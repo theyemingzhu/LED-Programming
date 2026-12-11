@@ -12,6 +12,7 @@ import {
   publicShare,
 } from './projectShares.js';
 import {
+  compareArtworks,
   compareByName,
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
@@ -939,6 +940,7 @@ export function createMemoryLibraryStore(seed = {}) {
       id: artwork.id,
       name: artwork.name,
       place_id: artwork.placeId,
+      position: artwork.position,
       project_id: artwork.projectId,
       project_title: project?.title,
       card_id: artwork.cardId,
@@ -954,12 +956,19 @@ export function createMemoryLibraryStore(seed = {}) {
     }, { redactAudit: role(identity) === 'customer' });
   }
 
+  function compareArtworksInPlaces(left, right) {
+    const a = places.get(left.placeId);
+    const b = places.get(right.placeId);
+    if (a && b && a.id !== b.id) return compareByName(a, b);
+    return compareArtworks(left, right);
+  }
+
   async function listArtworks({ identity }) {
     const visibleArtworks = [...artworks.values()].filter(artwork => canSeeArtwork(artwork, identity));
     const visiblePlaces = [...places.values()].filter(place => canSeePlace(place, identity));
     return {
       places: visiblePlaces.sort(compareByName).map(publicPlaceFromRow),
-      artworks: visibleArtworks.sort(compareByName).map(artwork => artworkAnswer(artwork, identity)),
+      artworks: visibleArtworks.sort(compareArtworksInPlaces).map(artwork => artworkAnswer(artwork, identity)),
     };
   }
 
@@ -1011,6 +1020,7 @@ export function createMemoryLibraryStore(seed = {}) {
       placeId: artwork.placeId,
       projectId: artwork.projectId,
       cardId: artwork.cardId,
+      position: artwork.position ?? 0,
       publishedRevision: null,
       publishedAt: null,
       publishedBy: null,
@@ -1036,6 +1046,7 @@ export function createMemoryLibraryStore(seed = {}) {
       placeId: changes.placeId ?? record.placeId,
       projectId: changes.projectId ?? record.projectId,
       cardId: changes.cardId === undefined ? record.cardId : changes.cardId,
+      position: changes.position ?? record.position,
     };
     if (next.placeId !== record.placeId && !places.has(next.placeId)) throw notFound();
     if (next.projectId !== record.projectId) requireOfficialProject(next.projectId);

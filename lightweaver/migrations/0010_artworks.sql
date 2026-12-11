@@ -12,11 +12,13 @@ CREATE TABLE IF NOT EXISTS places (
 -- project_id is always an official project, never a customer draft.
 -- published_revision is the library revision the owner chose to send to the card.
 -- installed_revision is what a browser near the card last reported. It is a report, not a proof.
+-- position orders artworks within a place, left to right.
 -- card_id is optional, and when set no other artwork may use it.
 CREATE TABLE IF NOT EXISTS artworks (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
   place_id TEXT NOT NULL REFERENCES places(id),
+  position INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0 AND position <= 999),
   project_id TEXT NOT NULL REFERENCES projects(id),
   card_id TEXT CHECK (card_id IS NULL OR (length(card_id) = 15 AND card_id GLOB 'lw-*')),
   published_revision INTEGER CHECK (published_revision IS NULL OR published_revision >= 1),

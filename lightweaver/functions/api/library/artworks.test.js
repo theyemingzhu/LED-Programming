@@ -143,6 +143,7 @@ test('artworks: create returns the full shape and refuses a card another artwork
     id: artwork.id,
     name: 'Hall',
     placeId: place.id,
+    position: 0,
     projectId: ctx.project.id,
     projectTitle: 'Austin piece',
     cardId: CARD_A,
@@ -224,6 +225,35 @@ test('artworks: update changes name, place and card, and null clears the card', 
   assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { placeId: 'nope' })).status, 404);
   assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${artwork.id}`, { name: 'No' })).status, 403);
   assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `/artworks/${artwork.id}`)).status, 403);
+});
+
+test('artworks: position defaults to 0, is validated, and orders the list by place, position, then name', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx, { cardId: null, name: 'Zed' });
+  assert.equal(artwork.position, 0);
+  const make = async (name, position) => (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name, placeId: place.id, projectId: ctx.project.id, ...(position === undefined ? {} : { position }),
+  }));
+  for (const bad of [-1, 1000, 1.5, '2', null]) {
+    assert.equal((await make('Bad', bad)).status, 400, String(bad));
+  }
+  const rings = (await make('Rings', 2)).body.artwork;
+  const lotus = (await make('Lotus', 0)).body.artwork;
+  const tree = (await make('Tree', 1)).body.artwork;
+  assert.equal(rings.position, 2);
+  const before = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.deepEqual(before, ['Lotus', 'Zed', 'Tree', 'Rings']);
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${rings.id}`, { position: 0 });
+  assert.equal(moved.body.artwork.position, 0);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${tree.id}`, { position: 1000 })).status, 400);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${lotus.id}`, { position: 5 })).body.artwork.position, 5);
+  const after = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.deepEqual(after, ['Rings', 'Zed', 'Tree', 'Lotus']);
+  // Places come first: an artwork in an earlier-named place sorts before a later place.
+  const first = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Aachen' })).body.place;
+  await ctx.call(ctx.who.owner, 'POST', '/artworks', { name: 'Aaa', placeId: first.id, projectId: ctx.project.id, position: 9 });
+  const grouped = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.equal(grouped[0], 'Aaa');
 });
 
 test('changing the project clears published and installed fields, and keeps the card report', async () => {

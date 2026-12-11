@@ -1643,7 +1643,9 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   const ARTWORK_SELECT = `
     SELECT a.*, p.title AS project_title, p.current_revision AS latest_revision
-    FROM artworks a JOIN projects p ON p.id = a.project_id
+    FROM artworks a
+    JOIN projects p ON p.id = a.project_id
+    JOIN places pl ON pl.id = a.place_id
   `;
 
   // Owners and workers see everything. A customer sees what a grant covers.
@@ -1737,7 +1739,8 @@ export function createD1R2LibraryStore(env, options = {}) {
     const scope = artworkScope(identity);
     if (!scope) return { places: [], artworks: [] };
     const { results: artworkRows } = await db.prepare(`
-      ${ARTWORK_SELECT} WHERE 1 = 1 ${scope.sql} ORDER BY a.name COLLATE NOCASE, a.id
+      ${ARTWORK_SELECT} WHERE 1 = 1 ${scope.sql}
+      ORDER BY pl.name COLLATE NOCASE, a.place_id, a.position, a.name COLLATE NOCASE, a.id
     `).bind(...scope.values).all();
     let placeRows;
     if (!scope.sql) {
@@ -1845,9 +1848,9 @@ export function createD1R2LibraryStore(env, options = {}) {
     const attemptId = crypto.randomUUID();
     await artworkBatch([
       db.prepare(`
-        INSERT INTO artworks (id, name, place_id, project_id, card_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, createdAt, createdAt),
+        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, createdAt, createdAt),
       mutationStatement(db, {
         actor,
         attemptId,
@@ -1870,6 +1873,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       placeId: changes.placeId ?? current.place_id,
       projectId: changes.projectId ?? current.project_id,
       cardId: changes.cardId === undefined ? current.card_id : changes.cardId,
+      position: changes.position ?? current.position,
     };
     if (next.placeId !== current.place_id) await requirePlaceExists(next.placeId);
     if (next.projectId !== current.project_id) await officialProjectRow(next.projectId);
@@ -1881,7 +1885,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     await artworkBatch([
       db.prepare(`
         UPDATE artworks SET
-          name = ?, place_id = ?, project_id = ?, card_id = ?,
+          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?,
           published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
           published_at = CASE WHEN ? THEN NULL ELSE published_at END,
           published_by = CASE WHEN ? THEN NULL ELSE published_by END,
@@ -1890,7 +1894,7 @@ export function createD1R2LibraryStore(env, options = {}) {
           updated_at = ?
         WHERE id = ?
       `).bind(
-        next.name, next.placeId, next.projectId, next.cardId,
+        next.name, next.placeId, next.projectId, next.cardId, next.position,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         updatedAt, id,

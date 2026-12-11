@@ -8,7 +8,7 @@ const CARD_ID = /^lw-[a-f\d]{12}$/;
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId'];
+const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position'];
 const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber'];
 
 function fail(message) {
@@ -42,6 +42,11 @@ function positiveInteger(value, label) {
   return value;
 }
 
+function position(value) {
+  if (!Number.isInteger(value) || value < 0 || value > 999) fail('The position must be a whole number from 0 to 999.');
+  return value;
+}
+
 function cardId(value) {
   if (typeof value !== 'string' || !CARD_ID.test(value)) fail('A valid card id is required.');
   return value;
@@ -61,6 +66,7 @@ export function validateArtworkCreate(body) {
     placeId: recordId(body.placeId, 'place'),
     projectId: recordId(body.projectId, 'project'),
     cardId: body.cardId === undefined || body.cardId === null ? null : cardId(body.cardId),
+    position: body.position === undefined ? 0 : position(body.position),
   };
 }
 
@@ -73,6 +79,7 @@ export function validateArtworkChanges(body) {
   if (body.placeId !== undefined) changes.placeId = recordId(body.placeId, 'place');
   if (body.projectId !== undefined) changes.projectId = recordId(body.projectId, 'project');
   if (body.cardId !== undefined) changes.cardId = body.cardId === null ? null : cardId(body.cardId);
+  if (body.position !== undefined) changes.position = position(body.position);
   if (!Object.keys(changes).length) fail('Say what to change on the artwork.');
   return changes;
 }
@@ -129,6 +136,7 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     id: row.id,
     name: row.name,
     placeId: row.place_id,
+    position: row.position ?? 0,
     projectId: row.project_id,
     projectTitle: row.project_title ?? null,
     cardId: row.card_id ?? null,
@@ -152,6 +160,13 @@ export function publicArtworkGrantFromRow(row) {
     artworkId: row.artwork_id ?? null,
     createdAt: row.created_at,
   };
+}
+
+// Artworks in a place read left to right: position, then name.
+export function compareArtworks(left, right) {
+  if (left.placeId !== right.placeId) return left.placeId < right.placeId ? -1 : 1;
+  if (left.position !== right.position) return left.position - right.position;
+  return compareByName(left, right);
 }
 
 export function compareByName(left, right) {

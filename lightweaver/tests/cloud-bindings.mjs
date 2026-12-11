@@ -1626,6 +1626,17 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   await store.createArtwork({
     artwork: { name: 'Blank two', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
   });
+  // Position is stored, changeable, bounded by the table, and orders the list.
+  assert.equal(artwork.position, 0);
+  const late = await store.createArtwork({
+    artwork: { name: 'Early name', placeId: place.id, projectId: project.id, cardId: null, position: 7 }, actor: owner, idempotencyKey: key(),
+  });
+  assert.equal(late.position, 7);
+  assert.equal((await store.updateArtwork({ id: late.id, changes: { position: 3 }, actor: owner, idempotencyKey: key() })).position, 3);
+  await assert.rejects(db.prepare("UPDATE artworks SET position = 1000 WHERE id = ?").bind(late.id).run());
+  await assert.rejects(db.prepare("UPDATE artworks SET position = -1 WHERE id = ?").bind(late.id).run());
+  const ordered = (await store.listArtworks({ identity: owner })).artworks.map(item => item.name);
+  assert.equal(ordered.at(-1), 'Early name');
 
   await assert.rejects(store.deletePlace({ id: place.id, actor: owner, idempotencyKey: key() }), e => e.code === 'place_not_empty');
   await assert.rejects(store.publishArtwork({ id: artwork.id, revision: 7, actor: owner, idempotencyKey: key() }), e => e.code === 'revision_unavailable');
@@ -1666,7 +1677,7 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   const later = await store.createArtwork({
     artwork: { name: 'Added later', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
   });
-  assert.equal((await store.listArtworks({ identity: stranger })).artworks.length, 4);
+  assert.equal((await store.listArtworks({ identity: stranger })).artworks.length, 5);
   assert.ok((await store.listArtworks({ identity: stranger })).artworks.some(item => item.id === later.id));
   assert.equal((await store.listArtworkGrants({ targetAccount: strangerAccount, identity: owner })).length, 1);
 
