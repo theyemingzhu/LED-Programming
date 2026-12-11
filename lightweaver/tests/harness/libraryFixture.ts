@@ -121,6 +121,9 @@ export class LibraryFixture {
   places = new Map<string, { id: string; name: string }>();
   artworks = new Map<string, StoredArtwork>();
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
+  // Every /api/library request this page made, in order: `${method} ${path}`.
+  requestLog: string[] = [];
+  reports: Array<Record<string, any>> = [];
   nextId = 1;
   delayNextUpdate = false;
   delayedUpdateStarted: Promise<void> | null = null;
@@ -482,6 +485,7 @@ export class LibraryFixture {
       }
       const segments = url.pathname.slice('/api/library/'.length).split('/').filter(Boolean);
       const method = request.method();
+      this.requestLog.push(`${method} /${segments.join('/')}`);
       if (segments[0] === 'assets' && segments.length === 2) this.assetRequestCount += 1;
 
       if (segments[0] === 'login' && method === 'GET' && request.isNavigationRequest()) {
@@ -1066,6 +1070,47 @@ export class LibraryFixture {
               .map(artwork => this.artworkAnswer(artwork)),
           });
           return;
+        }
+        // Send, read and report: any account that may see the artwork.
+        if (segments[0] === 'artworks' && segments.length === 3) {
+          const target = this.artworks.get(segments[1]);
+          const maker = !account || account.role === 'owner' || account.role === 'worker' || owner;
+          if (!target || !this.visibleArtworks(account).includes(target)) {
+            await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+            return;
+          }
+          const project = this.projects.get(target.projectId);
+          if (segments[2] === 'publish' && method === 'POST') {
+            if (!maker) {
+              await json(route, { error: { code: 'forbidden', message: 'Only an owner or worker may send a version.' } }, 403);
+              return;
+            }
+            const revision = Number(request.postDataJSON().revision);
+            if (!project?.revisions.some(item => item.revision === revision)) {
+              await json(route, { error: { code: 'revision_unavailable', message: 'That version does not exist.' } }, 409);
+              return;
+            }
+            target.publishedRevision = revision;
+            await json(route, { artwork: this.artworkAnswer(target) });
+            return;
+          }
+          if (segments[2] === 'published' && method === 'GET') {
+            if (target.publishedRevision === null) {
+              await json(route, { error: { code: 'nothing_published', message: 'Nothing has been sent to this artwork yet.' } }, 409);
+              return;
+            }
+            const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
+            await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+            return;
+          }
+          if (segments[2] === 'report' && method === 'POST') {
+            const body = request.postDataJSON();
+            if (body.installedRevision !== undefined) target.installedRevision = body.installedRevision;
+            target.seenAt = '2026-12-11T00:00:00.000Z';
+            this.reports.push({ artworkId: target.id, ...body });
+            await json(route, { artwork: this.artworkAnswer(target) });
+            return;
+          }
         }
         if (!owner) {
           await refuse();

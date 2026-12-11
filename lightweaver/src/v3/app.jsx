@@ -9,6 +9,10 @@ import { FirstInstallCheckSheet } from '../components/card/FirstInstallCheckShee
 import { cardChangedSinceSeen } from '../lib/patternGate.js';
 import { ProjectProvider, useProject } from '../state/ProjectContext.jsx';
 import { CloudLibraryProvider, useCloudLibrary } from '../state/CloudLibraryContext.jsx';
+import { useArtworkSeenReport } from '../state/useArtworkSend.js';
+import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
+import { reachableScreenKeys } from '../lib/artworkSend.js';
+import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -365,8 +369,12 @@ class ScreenErrorBoundary extends Component {
 function defaultView() {
   return 'card';
 }
-function viewOptions() {
-  return { screenKeys: SCREEN_KEYS, fallbackView: defaultView() };
+// A project held as an artwork's version (a customer, see lib/artworkSend.js)
+// reaches the Card screen only. The restriction narrows the screens the hash
+// may name; an unreachable one resolves to the card, so the URL stays the one
+// place the current screen is recorded.
+function viewOptions(artworkReadOnly = false) {
+  return { screenKeys: reachableScreenKeys(SCREEN_KEYS, artworkReadOnly), fallbackView: defaultView() };
 }
 
 // Writing the card route into the hash before React mounts keeps every
@@ -515,7 +523,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
 
 /* ---------- Left rail: four rooms ---------- */
 const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern, play: I.playlist };
-function Rail({ view, navigate, openCard }) {
+function Rail({ view, navigate, openCard, readOnly = false }) {
   const currentRoom = roomForView(view)?.id;
   const item = ({ id, label, home }) => {
     const active = currentRoom === id;
@@ -527,19 +535,19 @@ function Rail({ view, navigate, openCard }) {
   };
   return (
     <aside className="rail">
-      {STUDIO_ROOMS.map(item)}
+      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(item)}
       <div className="spring" />
       {/* Workshop entry for manufacturing workers who type the bare domain.
           Kept at the bottom, visually secondary, and NOT part of the normal
           artwork journey — it opens Batch production directly. */}
-      <button
+      {!readOnly && <button
         aria-label="Workshop — Batch production"
         className="rail-item rail-workshop"
         title="Batch production for manufacturing workers"
         onClick={() => openCard('workshop')}
       >
         <span className="ico">{I.production}</span><span className="lbl">Workshop</span>
-      </button>
+      </button>}
     </aside>
   );
 }
@@ -921,6 +929,11 @@ function firmwareRecoveryStateFromSession(session) {
 }
 
 function Shell({ offlineUpdateController = null }) {
+  const artworkReadOnly = Boolean(useReadOnlyArtwork());
+  const artworkReadOnlyRef = useRef(artworkReadOnly);
+  artworkReadOnlyRef.current = artworkReadOnly;
+  const viewOpts = () => viewOptions(artworkReadOnlyRef.current);
+  useArtworkSeenReport();
   const [bridgeBooting, setBridgeBooting] = useState(() => isBridgeCallbackLocation());
   const [bridgeResult, setBridgeResult] = useState(readStoredBridgeResult);
   const bridgeResultAcceptedRef = useRef(Boolean(bridgeResult));
@@ -928,12 +941,12 @@ function Shell({ offlineUpdateController = null }) {
   // `cardRoute` are read out of it, never stored beside it — see
   // ../lib/studioRoute.js for why the second copy had to go.
   const initialResumeHash = useRef(originalStudioEntryHash);
-  const resumeEntryHash = useRef(canonicalStudioHash(window.location.hash, studioViewFromHash(window.location.hash, viewOptions())));
+  const resumeEntryHash = useRef(canonicalStudioHash(window.location.hash, studioViewFromHash(window.location.hash, viewOpts())));
   const resumeAttempted = useRef(false);
   const resumeUserNavigated = useRef(false);
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
-  const view = useMemo(() => studioViewFromHash(routeHash, viewOptions()), [routeHash]);
+  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly]);
   const cardRoute = useMemo(() => cardRouteFromHash(routeHash), [routeHash]);
   const cardSetupReturnHashRef = useRef('#screen=layout');
   const cardSetupHashRef = useRef('#screen=discovery');
@@ -987,11 +1000,11 @@ function Shell({ offlineUpdateController = null }) {
   // screen follows because it is derived from the URL. Nothing sets the screen
   // on its own, so nothing can leave the two disagreeing.
   const navigateToView = useCallback(nextView => {
-    const target = normalizeStudioView(nextView, viewOptions());
+    const target = normalizeStudioView(nextView, viewOpts());
     const current = routeStore.read();
     const next = canonicalStudioHash(current, target);
     // A different screen is a step Back can return to (studioRoute push).
-    if (studioViewFromHash(current, viewOptions()) !== target) routeStore.push(next);
+    if (studioViewFromHash(current, viewOpts()) !== target) routeStore.push(next);
     else routeStore.replace(next);
   }, [routeStore]);
   const {
@@ -1276,7 +1289,7 @@ function Shell({ offlineUpdateController = null }) {
     resumeUserNavigated.current = true;
     const currentHash = routeStore.read();
     const params = new URLSearchParams(currentHash.slice(1));
-    const fromOtherScreen = studioViewFromHash(currentHash, viewOptions()) !== 'card';
+    const fromOtherScreen = studioViewFromHash(currentHash, viewOpts()) !== 'card';
     params.set('screen', 'card');
     params.set('section', isCardSection(section) ? section : DEFAULT_CARD_SECTION);
     params.delete('mode');
@@ -1318,9 +1331,9 @@ function Shell({ offlineUpdateController = null }) {
   // screen → push, like a rail move. Blocked while a card write holds the route.
   const navigateRoomTab = useCallback((nextView, nextTab = '') => {
     if (installActiveRef.current) return;
-    const target = normalizeStudioView(nextView, viewOptions());
+    const target = normalizeStudioView(nextView, viewOpts());
     const current = routeStore.read();
-    const sameView = studioViewFromHash(current, viewOptions()) === target;
+    const sameView = studioViewFromHash(current, viewOpts()) === target;
     const params = new URLSearchParams(sameView ? current.replace(/^#/, '') : '');
     params.set('screen', target);
     if (nextTab) params.set('tab', nextTab); else params.delete('tab');
@@ -1333,7 +1346,7 @@ function Shell({ offlineUpdateController = null }) {
 
   const closeCardSetup = useCallback(() => {
     setCardSetupPersistent(false);
-    if (studioViewFromHash(routeStore.read(), viewOptions()) === 'discovery') {
+    if (studioViewFromHash(routeStore.read(), viewOpts()) === 'discovery') {
       routeStore.replace(cardSetupReturnHashRef.current || '#screen=layout');
     }
   }, [routeStore]);
@@ -1414,8 +1427,8 @@ function Shell({ offlineUpdateController = null }) {
       return;
     }
     const current = routeStore.read();
-    routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOptions())));
-  }, [routeHash, bridgeBooting, installActive, routeStore]);
+    routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOpts())));
+  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly]);
 
   useEffect(() => {
     if (!workspaceEvent || workspaceEvent.persistent) return undefined;
@@ -2811,7 +2824,7 @@ function Shell({ offlineUpdateController = null }) {
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
   const underlyingView = view === 'discovery'
-    ? studioViewFromHash(cardSetupReturnHashRef.current, viewOptions())
+    ? studioViewFromHash(cardSetupReturnHashRef.current, viewOpts())
     : view;
   const underlyingCardRoute = view === 'discovery'
     ? cardRouteFromHash(cardSetupReturnHashRef.current)
@@ -2925,6 +2938,26 @@ function Shell({ offlineUpdateController = null }) {
   const visiblePersistentNotice = persistentNotice?.key === dismissedPersistentKey ? null : persistentNotice;
   const visibleWorkspaceNotice = visiblePersistentNotice || workspaceEvent;
 
+  // A card save that worked but whose version could not be recorded online:
+  // one quiet line with a retry, on whatever screen the owner is on. The save
+  // itself is never shown as failed (state/useArtworkSend.js).
+  const artworkSendNotice = useSyncExternalStore(subscribeArtworkSendNotice, getArtworkSendNotice, getArtworkSendNotice);
+  useEffect(() => {
+    if (!artworkSendNotice) {
+      dismissNoticeKey('artwork-send');
+      return;
+    }
+    publishNotice({
+      key: 'artwork-send',
+      testId: 'artwork-send-notice',
+      tone: 'warning',
+      title: artworkSendNotice.sentence,
+      source: 'artwork-send',
+      action: artworkSendNotice.retry ? { label: 'Try again', onSelect: artworkSendNotice.retry } : null,
+      onDismiss: () => setArtworkSendNotice(null),
+    });
+  }, [artworkSendNotice]);
+
   // ── Workspace events into the notice layer ──────────────────────────────
   // These used to be two fixed-position `<aside>`s, the second pinned under
   // the first with a hardcoded `top: 122px`. The layer stacks them properly,
@@ -3033,7 +3066,7 @@ function Shell({ offlineUpdateController = null }) {
         onLoad={onLoad}
         onPreferences={() => openCardSection('preferences')}
       />
-      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} />
+      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} />
       <CardPickup cardLink={cardLink} active={underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 
       {wrapRoom(

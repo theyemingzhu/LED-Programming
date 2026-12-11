@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { artworkStatus } from '../../lib/artworkStatus.js';
+import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
 // Plain sentences for the two refusals an owner can meet here.
@@ -11,15 +13,6 @@ const KNOWN_ERRORS = {
 
 function errorSentence(error, fallback) {
   return KNOWN_ERRORS[error?.code] || error?.message || fallback;
-}
-
-/**
- * Where "open the published project read-only" plugs in for a customer.
- * ArtworksList calls this prop with the picked artwork after it has been set as
- * the current artwork. Until the read-only open exists it does nothing.
- */
-export function openPublishedArtworkReadOnly() {
-  return { ok: false, reason: 'not-available' };
 }
 
 function cardLabel(cardId, cards) {
@@ -112,8 +105,10 @@ function PlaceNameForm({ label, initial = '', busy, onSubmit, onClose }) {
   );
 }
 
-export function ArtworksList({ onProjectOpened, onOpenPublishedArtwork = openPublishedArtworkReadOnly }) {
+export function ArtworksList({ onProjectOpened }) {
   const library = useCloudLibrary();
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
   const [editing, setEditing] = useState(false);
   // One open form at a time: { kind: 'place' | 'rename-place' | 'add' | 'artwork', id }
   const [form, setForm] = useState(null);
@@ -156,8 +151,19 @@ export function ArtworksList({ onProjectOpened, onOpenPublishedArtwork = openPub
   const pick = async artwork => {
     setNotice('');
     if (isCustomer) {
+      // A customer holds the version the owner sent, to run it and nothing more.
       library.selectArtwork(artwork.id);
-      await onOpenPublishedArtwork?.(artwork);
+      setBusy(`open-${artwork.id}`);
+      const opened = await library.openArtworkReadOnly(artwork);
+      setBusy('');
+      if (opened?.ok) {
+        onProjectOpened?.(opened);
+        window.location.hash = '#screen=card&section=overview';
+      } else if (nothingSentError(opened?.error)) {
+        setNotice(NOTHING_SENT_SENTENCE);
+      } else if (!['cancelled', 'superseded', 'stale-session'].includes(opened?.reason)) {
+        setNotice(opened?.error?.message || 'The artwork could not be opened.');
+      }
       return;
     }
     setBusy(`open-${artwork.id}`);
@@ -200,6 +206,29 @@ export function ArtworksList({ onProjectOpened, onOpenPublishedArtwork = openPub
       return { ok: true };
     });
     return result;
+  };
+
+  // Send the project's latest version without being near the card. The online
+  // copy is already saved: an open artwork project is saved first so the
+  // version named is the one on screen.
+  const sendVersion = async (artwork, version) => {
+    setBusy(`send-${artwork.id}`);
+    setNotice('');
+    let revision = version;
+    if (library.activeRemoteProject?.id === artwork.projectId) {
+      const settled = await library.settleOnlineSave({ expectedRemoteId: artwork.projectId, marker: null });
+      if (settled.ok) revision = settled.project?.revision ?? version;
+      else {
+        setBusy('');
+        setNotice('The latest changes are not saved online yet. Try again in a moment.');
+        return;
+      }
+    }
+    const result = await library.publishArtwork(artwork.id, revision);
+    setBusy('');
+    if (!result.ok && result.reason !== 'stale-session') {
+      setNotice(errorSentence(result.error, 'The version could not be sent. Try again.'));
+    }
   };
 
   const removeArtwork = artwork => {
@@ -257,6 +286,12 @@ export function ArtworksList({ onProjectOpened, onOpenPublishedArtwork = openPub
           {inPlace.map(artwork => {
             const current = currentArtwork?.id === artwork.id;
             const editingThis = form?.kind === 'artwork' && form.id === artwork.id;
+            // The open project's own revision is newer than the list's until it is refreshed.
+            const openHere = library.activeRemoteProject?.id === artwork.projectId ? library.activeRemoteProject.revision : null;
+            const send = sendActionFor(
+              openHere > (artwork.latestRevision || 0) ? { ...artwork, latestRevision: openHere } : artwork,
+              { role, connectedCardId },
+            );
             return (
               <div className={`artworks-row${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
                 <button type="button" className="artworks-pick" aria-current={current ? 'true' : undefined}
@@ -265,6 +300,10 @@ export function ArtworksList({ onProjectOpened, onOpenPublishedArtwork = openPub
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
                   {current && <em className="artworks-current">Current</em>}
                 </button>
+                {send && (
+                  <button type="button" className="btn ghost-sm" data-testid="artwork-send"
+                    disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
+                )}
                 {isOwner && editing && !editingThis && (
                   <button type="button" className="btn ghost-sm" aria-label={`Edit ${artwork.name}`}
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>

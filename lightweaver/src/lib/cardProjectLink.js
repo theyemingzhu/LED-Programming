@@ -8,7 +8,7 @@
 import { isBenchProjectEvidence } from './benchConfig.js';
 
 export const CARD_LINK_STATES = Object.freeze([
-  'matches', 'different-in-library', 'different-not-in-library',
+  'new-version', 'matches', 'different-in-library', 'different-not-in-library',
   'bench-with-project', 'bench-starter', 'wiped-remembered', 'blank',
   'revision-differs', 'another-account', 'in-archive', 'removed-from-library', 'copy-pending',
 ]);
@@ -46,15 +46,48 @@ function benchLine(outputs) {
  *                                   False while the session or the list is still loading.
  * @param {string|null} input.role   the signed-in account's role; a customer is never offered a save
  * @param {object|null} input.account the signed-in account: { id }
+ * @param {object|null} input.newVersion a version the owner sent for this card that it does not hold yet
+ *                                   (lib/artworkSend.js newVersionForCard): { version, artworkName, publisher, maker, projectOpen }
  * @param {object|null} input.memory this browser's note for this card; or a library record bound to it:
  *                                   { projectId, name, cloudId? }
  */
-export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, memory, backup = null, account = null } = {}) {
+export function deriveCardProjectLink({ card, libraryMatch = null, archivedMatch = null, signedIn = false, libraryReady = false, role = null, openProject, memory, backup = null, account = null, newVersion = null } = {}) {
   const open = openProject && text(openProject.id) && openProject.starterPending !== true
     ? { id: text(openProject.id), name: text(openProject.name) || 'Untitled Project', fingerprint: text(openProject.fingerprint).toLowerCase(), origin: openProject.origin || null, draftMoved: openProject.draftMoved === true }
     : null;
   const cardId = text(card?.projectId);
   const cardName = text(card?.projectName) || 'another project';
+
+  // A version the owner sent for this card comes first: it is the one thing a
+  // person standing at the card can do, and it applies to a blank card, a bench
+  // card and a card holding an older version alike. A customer loads it; an
+  // owner or worker opens the artwork (or, with it already open, saves to card).
+  const sent = Number(newVersion?.version);
+  if (Number.isSafeInteger(sent) && sent >= 1) {
+    const artworkName = text(newVersion.artworkName) || 'this artwork';
+    if (newVersion.maker === true) {
+      return {
+        state: 'new-version',
+        line: `Version ${sent} is ready for this card`,
+        primary: newVersion.projectOpen === true
+          ? { id: 'save-changes', label: 'Save to card' }
+          : { id: 'open-artwork-project', label: `Open ${artworkName}` },
+        secondary: null,
+        version: sent,
+        artworkId: newVersion.artworkId,
+        artworkName,
+      };
+    }
+    return {
+      state: 'new-version',
+      line: `New version from ${text(newVersion.publisher) || 'the owner'}`,
+      primary: { id: 'load-artwork-version', label: `Load version ${sent}` },
+      secondary: null,
+      version: sent,
+      artworkId: newVersion.artworkId,
+      artworkName,
+    };
+  }
 
   if (card?.blank === true || (!cardId && !card?.outputs?.length)) {
     const note = memory && text(memory.projectId) ? memory : null;

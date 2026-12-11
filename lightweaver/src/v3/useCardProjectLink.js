@@ -17,7 +17,13 @@ import { projectFromCardParts } from '../lib/cardPickup.js';
 import { projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { createDefaultProject, createProjectId } from '../lib/projectModel.js';
 import { listProjectLibraryRecords } from '../lib/projectStorage.js';
+import { NOTHING_SENT_SENTENCE, newVersionForCard, nothingSentError } from '../lib/artworkSend.js';
 
+// A customer's Load is the ordinary install handoff: the save starts on its own
+// and replace=project says the press was the intent to replace whatever the card
+// plays. Its finish line is Patterns, which a read-only artwork project cannot
+// reach, so the route settles on Card Home (lib/artworkSend.js).
+export const LOAD_VERSION_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns&replace=project';
 export const INSTALL_ROUTE = '#screen=card&section=setup&task=install-project&next=patterns';
 const REPLACE_ROUTE = `${INSTALL_ROUTE}&replace=project`;
 
@@ -139,6 +145,13 @@ export function useCardProjectLink() {
     return found ? { cloudId: found.id, title: found.title || memory.name } : null;
   }, [active, memory?.projectId, memory?.name]);
 
+  const artworks = library?.artworks;
+  const openRemoteId = library?.activeRemoteProject?.id || '';
+  const newVersion = useMemo(
+    () => (signedIn && connected ? newVersionForCard(artworks, cardId, { role, openProjectId: openRemoteId }) : null),
+    [artworks, cardId, connected, openRemoteId, role, signedIn],
+  );
+
   const link = useMemo(() => {
     if (!connected || !readiness) return null;
     return deriveCardProjectLink({
@@ -160,6 +173,7 @@ export function useCardProjectLink() {
       backup,
       account: library?.session?.status === 'authenticated'
         ? { id: library.session.accountId || library.session.id || '', username: library.session.username || '' } : null,
+      newVersion,
       openProject: { id: projectId, name: projectName, fingerprint: openFingerprint, starterPending, origin: projectOrigin, draftMoved },
       memory: memory ? { ...memory, name: rememberedMatch?.title || memory.name } : null,
     });
@@ -262,6 +276,31 @@ export function useCardProjectLink() {
         // Same project, newer draft: the ordinary install task, not a replace.
         window.location.hash = INSTALL_ROUTE;
         return { ok: true };
+      case 'load-artwork-version': {
+        // A customer: open what the owner sent, read-only, and run the ordinary save.
+        const artwork = (library?.artworks || []).find(item => item.id === link?.artworkId);
+        if (!artwork || !library?.openArtworkReadOnly) return { ok: false, reason: 'artwork-missing' };
+        library.selectArtwork(artwork.id);
+        const opened = await library.openArtworkReadOnly(artwork);
+        if (!opened?.ok) {
+          if (nothingSentError(opened?.error)) report?.({ status: 'error', message: NOTHING_SENT_SENTENCE });
+          return opened || { ok: false, reason: 'open-failed' };
+        }
+        window.location.hash = LOAD_VERSION_ROUTE;
+        return { ok: true };
+      }
+      case 'open-artwork-project': {
+        // An owner or worker: the artwork's project from the library, then Save to card as usual.
+        const artwork = (library?.artworks || []).find(item => item.id === link?.artworkId);
+        if (!artwork) return { ok: false, reason: 'artwork-missing' };
+        const opened = await library.openProject(artwork.projectId);
+        if (!opened?.ok) {
+          report?.({ status: 'error', message: opened?.error?.message || 'The artwork could not be opened.' });
+          return opened || { ok: false, reason: 'open-failed' };
+        }
+        library.selectArtwork(artwork.id);
+        return { ok: true };
+      }
       case 'make-from-strips':
         return makeFromStrips();
       case 'restore-remembered':
@@ -274,7 +313,7 @@ export function useCardProjectLink() {
       default:
         return { ok: false, reason: 'unknown-action' };
     }
-  }, [backup, cardId, libraryMatch, library, makeFromStrips, projectName, openCardProject, restoreArchived, restoreRemembered]);
+  }, [backup, cardId, libraryMatch, library, link?.artworkId, makeFromStrips, projectName, openCardProject, restoreArchived, restoreRemembered]);
 
   return { link, run, cardId, installedId };
 }
