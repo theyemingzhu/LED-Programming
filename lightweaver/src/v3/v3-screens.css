@@ -1764,7 +1764,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .mini-seg button { min-height: var(--control-h-sm); padding: 2px var(--space-2); font-size: var(--text-caption); }
 .projects-panel .set-lib-empty { padding: var(--pp-gap) 0; font-size: var(--text-caption); color: var(--text-lo); }
 .projects-panel .project-library-management { display: grid; gap: 0; margin-top: var(--pp-gap); }
-.projects-panel .cloud-create-row { display: flex; flex-wrap: wrap; gap: 4px var(--pp-gap); padding: 4px 0 var(--pp-gap); }
+.projects-panel .cloud-create-row { display: flex; flex-wrap: wrap; gap: 4px var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
 .projects-panel .cloud-create-row label { flex: 1 1 100%; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .cloud-create-row .pm-input { flex: 1 1 140px; min-width: 0; }
 .projects-panel .cloud-claim-browser { justify-self: start; margin: 4px 0; }
@@ -1949,3 +1949,30 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); }
 .room-header .room-slots { flex: 1 1 auto; }
 .room-header .room-slot-status { margin-right: auto; padding-left: var(--space-4); }
+
+/* Artworks: one compact line per artwork, grouped by place. Owner controls sit behind Edit. */
+.projects-panel .artworks-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 var(--pp-gap); padding-bottom: var(--pp-gap); border-bottom: 1px solid var(--border-hair); }
+.projects-panel .artworks-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--pp-row); }
+.projects-panel .artworks-head h3 { margin: 0; flex: 1 1 auto; color: var(--text-lo); font-size: var(--text-caption); font-weight: 400; }
+.projects-panel .artworks-head .btn, .projects-panel .artworks-place-actions .btn, .projects-panel .artworks-row > .btn {
+  min-height: 0; padding: 0 var(--space-2); border: 0; background: none; color: var(--text-faint); font-size: var(--text-caption);
+}
+.projects-panel .artworks-head .btn:hover, .projects-panel .artworks-place-actions .btn:hover, .projects-panel .artworks-row > .btn:hover { color: var(--text-hi); }
+.projects-panel .artworks-place-head { display: flex; align-items: center; gap: var(--space-2); min-height: 0; padding: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-caption); }
+.projects-panel .artworks-place-head strong { flex: 1 1 auto; font-weight: 500; }
+.projects-panel .artworks-place-actions { display: flex; gap: 0; }
+.projects-panel .artworks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--pp-gap); min-height: var(--pp-row); border-bottom: 1px solid var(--border-hair); }
+.projects-panel .artworks-pick {
+  display: flex; flex: 1 1 0; align-items: baseline; gap: var(--space-2); min-width: 0; min-height: var(--pp-row); padding: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.projects-panel .artworks-pick strong { flex: none; font-size: var(--text-small); font-weight: 500; color: var(--text-hi); }
+.projects-panel .artworks-pick span { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.projects-panel .artworks-pick:hover strong { text-decoration: underline; }
+.projects-panel .artworks-row.is-current .artworks-pick strong { color: var(--accent); }
+.projects-panel .artworks-current { margin-left: auto; color: var(--accent); font-size: var(--text-micro); font-style: normal; }
+.projects-panel .artworks-edit { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--space-1) var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
+.projects-panel .artworks-edit .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
+.projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
+.projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
+.projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }

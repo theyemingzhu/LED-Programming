@@ -1,0 +1,248 @@
+// Sending a version of an artwork, and loading it near the card.
+// Practice card, Fast timing: this is rules and wording, not timing.
+// Contract: docs/remote-artworks.md section 5.
+import { type Page } from '@playwright/test';
+import { test, expect } from './studioTest';
+
+import { LibraryFixture } from './harness/libraryFixture';
+import { createPracticeCard } from './harness/practiceTiming';
+import { openCardHome } from './harness/cardHomeSetup';
+import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
+import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
+import { createDefaultProject } from '../src/lib/projectModel.js';
+
+test.describe.configure({ timeout: 150000 });
+
+// The library only accepts a real card id (lw- and twelve hex digits).
+const CARD_ID = 'lw-0123456789ab';
+
+// The default project made ready for the install control, as the card's own
+// topology: one document, used for the library and for the browser alike.
+function readyProject(name: string) {
+  const project: any = createDefaultProject();
+  project.id = MATRIX_PROJECT_ID;
+  project.name = name;
+  project.layout.starterPending = false;
+  project.layout.wiring.verified = true;
+  project.layout.wiring.locked = true;
+  project.layout.wiring.runs.forEach((run: Record<string, any>) => { run.verified = true; });
+  const led = project.devices.standaloneController.led;
+  led.colorOrder = led.colorOrder || 'GRB';
+  led.colorOrderConfirmed = true;
+  led.confirmedColorOrder = led.colorOrder;
+  return project;
+}
+
+function practiceCardFor(project: any) {
+  const { card } = createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true } as any, { timing: 'fast', cardId: CARD_ID });
+  const prepared = prepareCardDeployment({
+    projectId: project.id, projectName: project.name, projectRevision: 0, strips: project.layout.strips,
+    patchBoard: project.layout.patchBoard, wiring: project.layout.wiring, standaloneController: project.devices.standaloneController,
+  });
+  card.state.explicitOutputs = prepared.config.led.outputs;
+  card.state.pin = prepared.config.led.outputs[0].pin;
+  card.state.pixels = prepared.config.led.pixels;
+  return card;
+}
+
+// A library with one place, one artwork and a project that has two versions.
+function seedLibrary(fixture: LibraryFixture, { cardId, publishedRevision = null, installedRevision = null }: { cardId: string | null; publishedRevision?: number | null; installedRevision?: number | null }) {
+  const first = readyProject('Matrix piece');
+  const second = readyProject('Matrix piece');
+  second.layout.strips[0].name = 'Second version strip';
+  const project = fixture.seed('Matrix piece', { revisions: [first, second] });
+  const place = fixture.seedPlace('Austin');
+  const artwork = fixture.seedArtwork({ name: 'Lotus', placeId: place.id, projectId: project.id, cardId, publishedRevision, installedRevision });
+  return { project, place, artwork, first, second };
+}
+
+async function openProjects(page: Page) {
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Projects' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const rowText = async (page: Page) => {
+  const dialog = await openProjects(page);
+  const text = await dialog.getByTestId('artwork-status').first().textContent();
+  await page.keyboard.press('Escape');
+  return text;
+};
+
+// A card whose wiring differs from the project asks for the light check before
+// it keeps the new setup. The person at the card answers it.
+async function confirmLightsIfAsked(page: Page) {
+  const confirm = page.getByTestId('wiring-test-confirm');
+  const start = page.getByTestId('wiring-test-start');
+  await expect(confirm.or(start)).toBeVisible({ timeout: 60000 }).catch(() => {});
+  if (await start.isVisible().catch(() => false)) await start.click();
+  if (await confirm.isVisible().catch(() => false) || await confirm.waitFor({ timeout: 30000 }).then(() => true).catch(() => false)) {
+    await confirm.click();
+  }
+}
+
+test('an owner saves to the artwork card and the row reads the version that is now on it', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { project, artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+
+  // Pick the artwork: its project opens from the library and it becomes the current one.
+  let dialog = await openProjects(page);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await expect(page.getByRole('button', { name: /Matrix piece\s*Rename/ })).toBeVisible({ timeout: 30000 });
+
+  // One edit that the online copy may still be saving when the card save ends.
+  await page.getByRole('button', { name: /Matrix piece\s*Rename/ }).click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Matrix piece, edited');
+  await page.keyboard.press('Enter');
+
+  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
+  await page.getByTestId('layout-send-to-card').click();
+  await confirmLightsIfAsked(page);
+
+  // The version sent is a library revision whose content is what the card was given.
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 90000 }).not.toBeNull();
+  const stored = fixture.artworks.get(artwork.id)!;
+  expect(stored.publishedRevision).toBe(stored.installedRevision);
+  const sent = fixture.projects.get(project.id)!.revisions.find(item => item.revision === stored.publishedRevision)!;
+  expect(sent.document.name).toBe('Matrix piece, edited');
+  expect(sent.document.layout.strips[0].name).toBe('Second version strip');
+  // The card holds the very project the library sent.
+  expect(card.state.projectName).toBe('Matrix piece, edited');
+  // The card save is not shown as failed, and nothing quiet is added.
+  await expect(page.getByTestId('artwork-send-notice')).toHaveCount(0);
+  expect(fixture.reports.some(report => report.installedRevision === stored.installedRevision)).toBe(true);
+
+  dialog = await openProjects(page);
+  await expect(dialog.getByTestId('artwork-status').first()).toHaveText(new RegExp(`^version ${stored.publishedRevision}(,|$)`));
+});
+
+test('when the version cannot be recorded online the card save still reads as saved, with one quiet line and a retry', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { artwork, second } = seedLibrary(fixture, { cardId: CARD_ID });
+  const card = practiceCardFor(second);
+  await fixture.install(page);
+  await card.install(page);
+  let failures = 1;
+  // Registered after the fixture's own handler, so it runs first.
+  await page.route('**/api/library/artworks/*/publish', async route => {
+    if (failures > 0) { failures -= 1; await route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Try later.' } } }); return; }
+    await route.fallback();
+  });
+  await openCardHome(page, card);
+  const dialog = await openProjects(page);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
+  await page.getByTestId('layout-send-to-card').click();
+  await confirmLightsIfAsked(page);
+
+  const notice = page.getByTestId('artwork-send-notice');
+  await expect(notice).toContainText('The card has this version, but it could not be recorded online yet.', { timeout: 90000 });
+  expect(card.state.projectName).toBe('Matrix piece');
+  await expect(page.locator('.la-card-push-banner.is-err')).toHaveCount(0);
+  expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBeNull();
+
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 30000 }).toBe(2);
+  expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBe(2);
+  await expect(notice).toHaveCount(0);
+});
+
+test('an owner away from the card sends the latest version and the row reads that it is ready', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const row = dialog.getByTestId('artwork-row');
+  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  await row.getByTestId('artwork-send').click();
+  await expect(row.getByTestId('artwork-status')).toHaveText('version 2 ready');
+  expect(fixture.artworks.get(artwork.id)!.publishedRevision).toBe(2);
+  expect(fixture.artworks.get(artwork.id)!.installedRevision).toBeNull();
+  // Nothing new to send now.
+  await expect(row.getByTestId('artwork-send')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish/i);
+});
+
+async function customerAtCard(page: Page, { publishedRevision = 2, installedRevision = null as number | null } = {}) {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const seeded = seedLibrary(fixture, { cardId: CARD_ID, publishedRevision, installedRevision });
+  fixture.grantArtworks('client', { artworkId: seeded.artwork.id });
+  const card = practiceCardFor(seeded.second);
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  return { fixture, card, ...seeded };
+}
+
+test('a customer at the card sees the new version, loads it in one press, and the row then reads that version', async ({ page }) => {
+  const { fixture, artwork } = await customerAtCard(page);
+
+  await expect(page.getByTestId('card-project-link-line')).toHaveText('New version from the owner', { timeout: 60000 });
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2');
+  await expect(page.getByTestId('card-project-link-secondary')).toHaveCount(0);
+
+  await page.getByTestId('card-project-link-primary').click();
+  await confirmLightsIfAsked(page);
+  // The card receives the project (or already holds it) and the version is recorded as installed.
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 90000 }).toBe(2);
+  // Back on Card Home, with the offer gone.
+  await expect(page).toHaveURL(/screen=card/);
+  await expect(page.getByTestId('card-project-link-primary')).toHaveCount(0, { timeout: 30000 });
+  // The row reads the version now on the card.
+  const dialog = await openProjects(page);
+  await expect(dialog.getByTestId('artwork-status').first()).toHaveText(/^version 2(,|$)/);
+  expect(fixture.reports.some(report => report.installedRevision === 2)).toBe(true);
+});
+
+test('a customer holding a version cannot reach Layout or Patterns, and nothing is saved online', async ({ page }) => {
+  const { fixture, artwork } = await customerAtCard(page);
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2', { timeout: 60000 });
+  await page.getByTestId('card-project-link-primary').click();
+  await confirmLightsIfAsked(page);
+  await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 90000 }).toBe(2);
+  await expect(page.getByTestId('card-project-link-primary')).toHaveCount(0, { timeout: 30000 });
+
+  // No rail entry for Layout, Looks or Play.
+  const rail = page.locator('aside.rail');
+  await expect(rail.getByRole('button', { name: 'Card' })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Looks' })).toHaveCount(0);
+
+  for (const target of ['#screen=layout&mode=draw', '#screen=pattern', '#screen=playlist', '#screen=pattern-lab']) {
+    await page.evaluate(hash => { window.location.hash = hash; }, target);
+    await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=card/);
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => { window.location.hash = '#screen=layout'; });
+  await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=card/);
+
+  // Give any autosave time to try. No write reached the library, and no prompt appeared.
+  await page.waitForTimeout(3000);
+  const writes = fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/projects/.test(entry));
+  expect(writes).toEqual([]);
+  await expect(page.getByText(/save online|could not be saved online/i)).toHaveCount(0);
+});
+
+test('a customer who opens an artwork nothing has been sent to is told so', async ({ page }) => {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const { artwork } = seedLibrary(fixture, { cardId: CARD_ID });
+  fixture.grantArtworks('client', { artworkId: artwork.id });
+  await fixture.install(page);
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Nothing has been sent to this artwork yet.');
+});

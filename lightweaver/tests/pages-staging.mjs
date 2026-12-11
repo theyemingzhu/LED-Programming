@@ -115,7 +115,7 @@ assert.match(pkg.scripts['test:projects'], /accountAuth\.test\.js/);
 assert.match(pkg.scripts['test:projects'], /account\/passwordless\.test\.js/);
 assert.match(pkg.scripts['test:projects'], /library-api\.test\.js/);
 const browserProjectSuite = pkg.scripts['test:projects:browser'].split(' ');
-for (const spec of ['cloud-project-library', 'project-portable-backup', 'studio-passwordless']) {
+for (const spec of ['cloud-project-library', 'project-portable-backup', 'studio-passwordless', 'artworks-list', 'artwork-send-load']) {
   assert.ok(browserProjectSuite.includes(`tests/${spec}.spec.ts`), `the project browser gate includes ${spec}`);
 }
 assert.deepEqual(browserProjectSuite.slice(-2), ['--project=chromium', '--workers=1']);

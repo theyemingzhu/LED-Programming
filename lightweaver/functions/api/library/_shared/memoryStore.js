@@ -12,6 +12,13 @@ import {
   publicShare,
 } from './projectShares.js';
 import {
+  compareArtworks,
+  compareByName,
+  publicArtworkFromRow,
+  publicArtworkGrantFromRow,
+  publicPlaceFromRow,
+} from './artworks.js';
+import {
   ACCOUNT_CARD_LIMIT,
   accountKeyOf,
   validateAccountCardId,
@@ -109,6 +116,9 @@ export function createMemoryLibraryStore(seed = {}) {
   const assignments = new Map();
   const accountCards = new Map();
   const shares = new Map();
+  const places = new Map();
+  const artworks = new Map();
+  const artworkGrants = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
   let mutationTail = Promise.resolve();
@@ -358,6 +368,9 @@ export function createMemoryLibraryStore(seed = {}) {
     requireUnusedKey(idempotencyKey);
     const record = requireVisibleProject(id, actor, 'delete');
     requireHead(record, baseRevision);
+    if ([...artworks.values()].some(artwork => artwork.projectId === id)) {
+      throw new LibraryStoreError('project_in_use', 'An artwork still uses this project.', 409);
+    }
     if (record.draftOfProjectId) {
       assignments.delete(assignmentKey(record.draftOwnerAccountId, record.draftOfProjectId));
       projects.delete(id);
@@ -865,6 +878,303 @@ export function createMemoryLibraryStore(seed = {}) {
     return { forgotten: true };
   }
 
+  // ---- Places, artworks and who may see them ------------------------------
+
+  function storeError(code, message, status) {
+    return new LibraryStoreError(code, message, status);
+  }
+
+  function notFound() {
+    return storeError('not_found', 'The requested library record was not found.', 404);
+  }
+
+  function grantCovers(grant, artwork) {
+    return grant.artworkId === artwork.id || grant.placeId === artwork.placeId;
+  }
+
+  function canSeeArtwork(artwork, identity) {
+    if (role(identity) === 'owner' || role(identity) === 'worker') return true;
+    if (role(identity) !== 'customer' || typeof identity?.accountId !== 'string' || !identity.accountId) return false;
+    return [...artworkGrants.values()].some(grant => grant.accountId === identity.accountId && grantCovers(grant, artwork));
+  }
+
+  function canSeePlace(place, identity) {
+    if (role(identity) === 'owner' || role(identity) === 'worker') return true;
+    if (role(identity) !== 'customer' || typeof identity?.accountId !== 'string' || !identity.accountId) return false;
+    return [...artworkGrants.values()].some(grant => grant.accountId === identity.accountId && (
+      grant.placeId === place.id
+      || (grant.artworkId && artworks.get(grant.artworkId)?.placeId === place.id)
+    ));
+  }
+
+  function visibleArtwork(id, identity) {
+    const artwork = artworks.get(id);
+    if (!artwork || !canSeeArtwork(artwork, identity)) throw notFound();
+    return artwork;
+  }
+
+  function visiblePlace(id, identity) {
+    const place = places.get(id);
+    if (!place || !canSeePlace(place, identity)) throw notFound();
+    return place;
+  }
+
+  function requireOfficialProject(id) {
+    const record = projects.get(id);
+    if (!record || record.hidden || record.draftOfProjectId) throw notFound();
+    return record;
+  }
+
+  function requireCardFree(cardId, exceptArtworkId = null) {
+    if (!cardId) return;
+    for (const artwork of artworks.values()) {
+      if (artwork.cardId === cardId && artwork.id !== exceptArtworkId) {
+        throw storeError('card_in_use', 'That card already belongs to another artwork.', 409);
+      }
+    }
+  }
+
+  function artworkAnswer(artwork, identity) {
+    const project = projects.get(artwork.projectId);
+    return publicArtworkFromRow({
+      id: artwork.id,
+      name: artwork.name,
+      place_id: artwork.placeId,
+      position: artwork.position,
+      project_id: artwork.projectId,
+      project_title: project?.title,
+      card_id: artwork.cardId,
+      published_revision: artwork.publishedRevision,
+      published_at: artwork.publishedAt,
+      published_by: artwork.publishedBy,
+      installed_revision: artwork.installedRevision,
+      installed_at: artwork.installedAt,
+      firmware_version: artwork.firmwareVersion,
+      build_number: artwork.buildNumber,
+      seen_at: artwork.seenAt,
+      latest_revision: project?.revision,
+    }, { redactAudit: role(identity) === 'customer' });
+  }
+
+  function compareArtworksInPlaces(left, right) {
+    const a = places.get(left.placeId);
+    const b = places.get(right.placeId);
+    if (a && b && a.id !== b.id) return compareByName(a, b);
+    return compareArtworks(left, right);
+  }
+
+  async function listArtworks({ identity }) {
+    const visibleArtworks = [...artworks.values()].filter(artwork => canSeeArtwork(artwork, identity));
+    const visiblePlaces = [...places.values()].filter(place => canSeePlace(place, identity));
+    return {
+      places: visiblePlaces.sort(compareByName).map(publicPlaceFromRow),
+      artworks: visibleArtworks.sort(compareArtworksInPlaces).map(artwork => artworkAnswer(artwork, identity)),
+    };
+  }
+
+  async function createPlace({ place, actor, idempotencyKey }) {
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    const at = timestamp();
+    const record = { id: crypto.randomUUID(), name: place.name, createdAt: at, updatedAt: at };
+    places.set(record.id, record);
+    acceptKey(idempotencyKey);
+    return publicPlaceFromRow(record);
+  }
+
+  async function updatePlace({ id, place, actor, idempotencyKey }) {
+    const record = visiblePlace(id, actor);
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    record.name = place.name;
+    record.updatedAt = timestamp();
+    acceptKey(idempotencyKey);
+    return publicPlaceFromRow(record);
+  }
+
+  async function deletePlace({ id, actor, idempotencyKey }) {
+    visiblePlace(id, actor);
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    if ([...artworks.values()].some(artwork => artwork.placeId === id)) {
+      throw storeError('place_not_empty', 'This place still holds artworks.', 409);
+    }
+    for (const [grantId, grant] of [...artworkGrants]) {
+      if (grant.placeId === id) artworkGrants.delete(grantId);
+    }
+    places.delete(id);
+    acceptKey(idempotencyKey);
+    return { deleted: true };
+  }
+
+  async function createArtwork({ artwork, actor, idempotencyKey }) {
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    if (!places.has(artwork.placeId)) throw notFound();
+    requireOfficialProject(artwork.projectId);
+    requireCardFree(artwork.cardId);
+    const at = timestamp();
+    const record = {
+      id: crypto.randomUUID(),
+      name: artwork.name,
+      placeId: artwork.placeId,
+      projectId: artwork.projectId,
+      cardId: artwork.cardId,
+      position: artwork.position ?? 0,
+      publishedRevision: null,
+      publishedAt: null,
+      publishedBy: null,
+      installedRevision: null,
+      installedAt: null,
+      firmwareVersion: null,
+      buildNumber: null,
+      seenAt: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    artworks.set(record.id, record);
+    acceptKey(idempotencyKey);
+    return artworkAnswer(record, actor);
+  }
+
+  async function updateArtwork({ id, changes, actor, idempotencyKey }) {
+    const record = visibleArtwork(id, actor);
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    const next = {
+      name: changes.name ?? record.name,
+      placeId: changes.placeId ?? record.placeId,
+      projectId: changes.projectId ?? record.projectId,
+      cardId: changes.cardId === undefined ? record.cardId : changes.cardId,
+      position: changes.position ?? record.position,
+    };
+    if (next.placeId !== record.placeId && !places.has(next.placeId)) throw notFound();
+    if (next.projectId !== record.projectId) requireOfficialProject(next.projectId);
+    if (next.cardId !== record.cardId) requireCardFree(next.cardId, id);
+    if (next.projectId !== record.projectId) {
+      record.publishedRevision = null;
+      record.publishedAt = null;
+      record.publishedBy = null;
+      record.installedRevision = null;
+      record.installedAt = null;
+    }
+    Object.assign(record, next, { updatedAt: timestamp() });
+    acceptKey(idempotencyKey);
+    return artworkAnswer(record, actor);
+  }
+
+  async function deleteArtwork({ id, actor, idempotencyKey }) {
+    visibleArtwork(id, actor);
+    requireOwner(actor);
+    requireUnusedKey(idempotencyKey);
+    for (const [grantId, grant] of [...artworkGrants]) {
+      if (grant.artworkId === id) artworkGrants.delete(grantId);
+    }
+    artworks.delete(id);
+    acceptKey(idempotencyKey);
+    return { deleted: true };
+  }
+
+  async function publishArtwork({ id, revision, actor, idempotencyKey }) {
+    const record = visibleArtwork(id, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const project = projects.get(record.projectId);
+    if (!project?.revisions.some(item => item.revision === revision)) {
+      throw storeError('revision_unavailable', 'The project has no such version.', 409);
+    }
+    record.publishedRevision = revision;
+    record.publishedAt = timestamp();
+    record.publishedBy = editor(actor);
+    record.updatedAt = record.publishedAt;
+    acceptKey(idempotencyKey);
+    return artworkAnswer(record, actor);
+  }
+
+  async function readPublishedArtwork({ id, identity }) {
+    const record = visibleArtwork(id, identity);
+    if (record.publishedRevision === null) {
+      throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    const source = projects.get(record.projectId)?.revisions.find(item => item.revision === record.publishedRevision);
+    if (!source) throw storeError('revision_unavailable', 'The project has no such version.', 409);
+    return { artwork: artworkAnswer(record, identity), project: clone(source.document) };
+  }
+
+  async function reportArtwork({ id, report, identity }) {
+    const record = visibleArtwork(id, identity);
+    const seenAt = timestamp();
+    record.seenAt = seenAt;
+    if (report.installedRevision !== undefined) {
+      record.installedRevision = report.installedRevision;
+      record.installedAt = seenAt;
+    }
+    if (report.firmwareVersion !== undefined) record.firmwareVersion = report.firmwareVersion;
+    if (report.buildNumber !== undefined) record.buildNumber = report.buildNumber;
+    return artworkAnswer(record, identity);
+  }
+
+  function sortedGrants(accountId) {
+    return [...artworkGrants.values()]
+      .filter(grant => grant.accountId === accountId)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || (left.id < right.id ? -1 : 1));
+  }
+
+  async function listArtworkGrants({ targetAccount, identity }) {
+    requireOwner(identity, { native: true });
+    return sortedGrants(targetAccount?.id).map(grant => publicArtworkGrantFromRow({
+      id: grant.id,
+      place_id: grant.placeId,
+      artwork_id: grant.artworkId,
+      created_at: grant.createdAt,
+    }));
+  }
+
+  async function grantArtworkAccess({ targetAccount, placeId, artworkId, actor, idempotencyKey }) {
+    requireOwner(actor, { native: true });
+    requireUnusedKey(idempotencyKey);
+    if (!targetAccount || targetAccount.role !== 'customer' || typeof targetAccount.id !== 'string') {
+      throw storeError('invalid_assignment', 'Grants need a customer account.', 400);
+    }
+    if (placeId && !places.has(placeId)) throw notFound();
+    if (artworkId && !artworks.has(artworkId)) throw notFound();
+    let grant = sortedGrants(targetAccount.id).find(item => (
+      placeId ? item.placeId === placeId : item.artworkId === artworkId
+    ));
+    const created = !grant;
+    if (!grant) {
+      grant = {
+        id: crypto.randomUUID(),
+        accountId: targetAccount.id,
+        placeId: placeId ?? null,
+        artworkId: artworkId ?? null,
+        createdBy: editor(actor),
+        createdAt: timestamp(),
+      };
+      artworkGrants.set(grant.id, grant);
+    }
+    acceptKey(idempotencyKey);
+    return {
+      grant: publicArtworkGrantFromRow({
+        id: grant.id,
+        place_id: grant.placeId,
+        artwork_id: grant.artworkId,
+        created_at: grant.createdAt,
+      }),
+      created,
+    };
+  }
+
+  async function revokeArtworkAccess({ targetAccount, grantId, actor, idempotencyKey }) {
+    requireOwner(actor, { native: true });
+    requireUnusedKey(idempotencyKey);
+    const grant = artworkGrants.get(grantId);
+    if (!grant || grant.accountId !== targetAccount?.id) throw notFound();
+    artworkGrants.delete(grantId);
+    acceptKey(idempotencyKey);
+    return { deleted: true };
+  }
+
   return {
     listProjects,
     createProject: args => serializeMutation(() => createProject(args)),
@@ -887,6 +1197,19 @@ export function createMemoryLibraryStore(seed = {}) {
     listAccountCards,
     saveAccountCard: args => serializeMutation(() => saveAccountCard(args)),
     forgetAccountCard: args => serializeMutation(() => forgetAccountCard(args)),
+    listArtworks,
+    createPlace: args => serializeMutation(() => createPlace(args)),
+    updatePlace: args => serializeMutation(() => updatePlace(args)),
+    deletePlace: args => serializeMutation(() => deletePlace(args)),
+    createArtwork: args => serializeMutation(() => createArtwork(args)),
+    updateArtwork: args => serializeMutation(() => updateArtwork(args)),
+    deleteArtwork: args => serializeMutation(() => deleteArtwork(args)),
+    publishArtwork: args => serializeMutation(() => publishArtwork(args)),
+    readPublishedArtwork,
+    reportArtwork: args => serializeMutation(() => reportArtwork(args)),
+    listArtworkGrants,
+    grantArtworkAccess: args => serializeMutation(() => grantArtworkAccess(args)),
+    revokeArtworkAccess: args => serializeMutation(() => revokeArtworkAccess(args)),
     createProjectShare: args => serializeMutation(() => createProjectShare(args)),
     listProjectShares,
     revokeProjectShare: args => serializeMutation(() => revokeProjectShare(args)),

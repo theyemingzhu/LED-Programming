@@ -1,0 +1,145 @@
+import { type Page } from '@playwright/test';
+import { test, expect } from './studioTest';
+
+import { LibraryFixture } from './harness/libraryFixture';
+
+async function openProjects(page: Page) {
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Projects' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test('an owner makes a place and an artwork, sees it as not sent yet, and opens its project by picking it', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  fixture.seed('Lotus piece');
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  let dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  // With nothing yet, the owner sees one quiet control.
+  await expect(list.getByRole('button', { name: 'New place' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+
+  await list.getByRole('button', { name: 'New place' }).click();
+  await list.getByLabel('Place name').fill('Austin');
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(list.getByTestId('artworks-place')).toContainText('Austin');
+
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Add artwork', exact: true }).click();
+  await list.getByLabel('New artwork name').fill('Lotus');
+  await list.getByLabel('New artwork project').selectOption({ label: 'Lotus piece' });
+  await list.getByRole('button', { name: 'Add artwork', exact: true }).last().click();
+
+  const row = list.getByTestId('artwork-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Lotus');
+  await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  expect(fixture.artworks.size).toBe(1);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
+
+  await list.getByRole('button', { name: 'Done' }).click();
+  await row.getByRole('button', { name: /Lotus/ }).click();
+  await expect(page.locator('.crumb .proj')).toHaveText('Lotus piece');
+
+  dialog = await openProjects(page);
+  await expect(dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ })).toHaveAttribute('aria-current', 'true');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe([...fixture.artworks.keys()][0]);
+});
+
+test('an owner puts an artwork first in its place, and a place that holds artworks offers no remove', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0 });
+  fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1 });
+  fixture.seedArtwork({ name: 'Rings', placeId: austin.id, projectId: project.id, position: 2 });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  const names = () => list.getByTestId('artwork-row').locator('strong').allTextContents();
+  await expect.poll(names).toEqual(['Lotus', 'Tree', 'Rings']);
+
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Rings' }).click();
+  await list.getByLabel('Position').selectOption('0');
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(names).toEqual(['Rings', 'Lotus', 'Tree']);
+
+  // A place cannot be removed while it holds artworks: no button is offered for it.
+  await expect(list.getByRole('button', { name: 'Remove Austin' })).toHaveCount(0);
+});
+
+test('an owner gives a customer access to a place and to one artwork, and takes it away again', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  const berlin = fixture.seedPlace('Berlin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id });
+  fixture.seedArtwork({ name: 'Moss', placeId: berlin.id, projectId: project.id });
+  await fixture.install(page);
+  await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
+  const dialog = await openProjects(page);
+  await dialog.getByRole('button', { name: 'Online library', exact: true }).click();
+  const row = page.getByTestId('account-row').filter({ hasText: '@client' });
+  const access = row.getByTestId('artwork-access');
+  await expect(access).toContainText('Artwork access');
+
+  await row.getByLabel('Artwork access for client').selectOption({ label: 'Austin' });
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(access).toContainText('Austin (place)');
+  await row.getByLabel('Artwork access for client').selectOption({ label: 'Moss' });
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(access).toContainText('Moss');
+  expect(fixture.artworkGrants.map(grant => [grant.placeId, grant.artworkId])).toEqual([[austin.id, null], [null, expect.any(String)]]);
+
+  await row.getByRole('button', { name: /Remove access to Austin \(place\)/ }).click();
+  await expect(access).not.toContainText('Austin (place)');
+  expect(fixture.artworkGrants).toHaveLength(1);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
+});
+
+test('a customer with access to a place sees only that place, and one without access sees no Artworks section', async ({ page, browser }) => {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  const berlin = fixture.seedPlace('Berlin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, publishedRevision: 1, installedRevision: 1 });
+  fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1 });
+  fixture.seedArtwork({ name: 'Hidden', placeId: berlin.id, projectId: project.id, position: 0 });
+  fixture.grantArtworks('client', { placeId: austin.id });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await expect(list).toBeVisible();
+  await expect(list.getByTestId('artworks-place')).toHaveCount(1);
+  await expect(list.getByTestId('artworks-place')).toContainText('Austin');
+  await expect(list.getByTestId('artwork-row')).toHaveCount(2);
+  await expect(list).not.toContainText('Hidden');
+  await expect(list).not.toContainText('Berlin');
+  await expect(list.getByTestId('artwork-status').first()).toHaveText('version 1');
+  // A customer never gets owner controls.
+  await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(list.getByRole('button', { name: 'New place' })).toHaveCount(0);
+  // Picking only chooses the current artwork for now.
+  await list.getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ }).click();
+  await expect(list.getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ })).toHaveAttribute('aria-current', 'true');
+
+  const bare = new LibraryFixture('customer', 'other@example.test');
+  bare.seedArtwork({ name: 'Nope', placeId: bare.seedPlace('Austin').id, projectId: bare.seed('Piece').id });
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await bare.install(other);
+  await other.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const otherDialog = await openProjects(other);
+  await expect(otherDialog.getByTestId('artworks-list')).toHaveCount(0);
+  await expect(otherDialog.getByText('Artworks', { exact: true })).toHaveCount(0);
+  await context.close();
+});

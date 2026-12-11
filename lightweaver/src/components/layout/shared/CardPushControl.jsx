@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
+import { useArtworkSend } from '../../../state/useArtworkSend.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from '../../../lib/cardTransport.js';
 import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE, writeCardLayoutBackup } from '../../../lib/cardLayoutBackup.js';
@@ -197,6 +198,8 @@ export function CardPushControl({
     wiring, layoutLayerGroups, sectionFamilies, palette, hidden, bpm,
     gammaEnabled, gammaValue, symSettings, sidesMirrored, sectionTargets, setStandaloneController, serializeProject, commitProjectStateWithoutEdit } = useProject();
   const cloudSession = useOptionalCloudLibrary()?.session;
+  // Every confirmed card write goes through this one call (state/useArtworkSend.js).
+  const recordArtworkVersion = useArtworkSend();
   // The quiet second stage of a verified save: a small layout-only copy (no
   // artwork) goes into the card's own project store so the layout can be
   // reopened with no internet. Nothing here can fail the save; the only thing
@@ -556,6 +559,7 @@ export function CardPushControl({
         failedAttemptRef.current = null;
         setInstallAlreadyCurrent(true);
         setPushStatus(`This exact project is already on the card · ${attempt.zoneCount} zone${attempt.zoneCount === 1 ? '' : 's'} at ${cleanHost}. Nothing was sent.`);
+        recordArtworkVersion({ cardId: attempt.prepared.cardId });
         onInstalled?.();
         // The card may hold the install but no offline copy yet (flashed earlier).
         writeOfflineBackup(cleanHost);
@@ -783,6 +787,7 @@ export function CardPushControl({
         setInstallRestarting(false);
         setPushStatus(`Installed revision ${attempt.revision} on card · ${attempt.zoneCount} zone${attempt.zoneCount === 1 ? '' : 's'} at ${cleanHost}`);
         if (attempt.compSentences?.length) showCompSaveNotice(attempt.compSentences);
+        recordArtworkVersion({ cardId: verification.cardId });
         onInstalled?.();
         writeOfflineBackup(cleanHost);
       } catch (postVerifyError) {
@@ -894,6 +899,7 @@ export function CardPushControl({
       failedAttemptRef.current = null;
       setPushStatus(`Installed revision ${pending.revision} on card · ${pending.zoneCount} zone${pending.zoneCount === 1 ? '' : 's'} at ${pending.host}`);
       if (pending.compSentences?.length) showCompSaveNotice(pending.compSentences);
+      recordArtworkVersion({ cardId: verification.cardId });
       onInstalled?.();
       writeOfflineBackup(pending.host);
     } catch (error) {
@@ -1036,6 +1042,7 @@ export function CardPushControl({
       const { mediaProject, prepared } = confirmedAttempt;
       const confirmedRunIds = (mediaProject?.compiledWiring?.runs || []).filter(run => run.type === 'strip').map(run => run.id);
       recordInstallerWiringConfirmation({ cardId: prepared.cardId, projectId: confirmedAttempt.projectId, wiring: mediaProject?.wiring, confirmedRunIds });
+      recordArtworkVersion({ cardId: prepared.cardId });
       onInstalled?.();
     } catch (error) {
       dispatchAction({ type: 'fail', error: 'The confirmed card status did not reach Studio.' });

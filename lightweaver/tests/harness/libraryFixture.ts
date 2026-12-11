@@ -87,6 +87,18 @@ export function portable(name: string, id = `lwproj-${name.toLowerCase().replace
   return project;
 }
 
+export type StoredArtwork = {
+  id: string;
+  name: string;
+  placeId: string;
+  position: number;
+  projectId: string;
+  cardId: string | null;
+  publishedRevision: number | null;
+  installedRevision: number | null;
+  seenAt: string | null;
+};
+
 export class LibraryFixture {
   role: Role;
   email: string;
@@ -105,6 +117,13 @@ export class LibraryFixture {
   projects = new Map<string, StoredProject>();
   assignments = new Map<string, Set<string>>();
   assets = new Map<string, StoredAsset>();
+  // Places, artworks and who may see them, answered the way the library does.
+  places = new Map<string, { id: string; name: string }>();
+  artworks = new Map<string, StoredArtwork>();
+  artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
+  // Every /api/library request this page made, in order: `${method} ${path}`.
+  requestLog: string[] = [];
+  reports: Array<Record<string, any>> = [];
   nextId = 1;
   delayNextUpdate = false;
   delayedUpdateStarted: Promise<void> | null = null;
@@ -224,6 +243,52 @@ export class LibraryFixture {
     } as const;
     this.accounts.set(username, { ...account });
     return this.accounts.get(username)!;
+  }
+
+  seedPlace(name: string) {
+    const place = { id: `place-${this.nextId++}`, name };
+    this.places.set(place.id, place);
+    return place;
+  }
+
+  seedArtwork(options: { name: string; placeId: string; projectId: string } & Partial<StoredArtwork>) {
+    const artwork: StoredArtwork = {
+      position: 0, cardId: null, publishedRevision: null, installedRevision: null, seenAt: null,
+      id: `artwork-${this.nextId++}`, ...options,
+    };
+    this.artworks.set(artwork.id, artwork);
+    return artwork;
+  }
+
+  grantArtworks(username: string, target: { placeId: string } | { artworkId: string }) {
+    const grant = {
+      id: `grant-${this.nextId++}`,
+      accountId: this.accounts.get(username)!.id,
+      placeId: 'placeId' in target ? target.placeId : null,
+      artworkId: 'artworkId' in target ? target.artworkId : null,
+    };
+    this.artworkGrants.push(grant);
+    return grant;
+  }
+
+  private artworkAnswer(artwork: StoredArtwork) {
+    const project = this.projects.get(artwork.projectId);
+    return {
+      ...artwork,
+      projectTitle: project?.title ?? null,
+      publishedAt: artwork.publishedRevision ? '2026-12-10T00:00:00.000Z' : null,
+      installedAt: artwork.installedRevision ? '2026-12-10T00:00:00.000Z' : null,
+      firmwareVersion: null,
+      buildNumber: null,
+      latestRevision: project?.revision ?? null,
+    };
+  }
+
+  private visibleArtworks(account: { id: string; role: string } | null | undefined) {
+    const all = [...this.artworks.values()];
+    if (account?.role === 'owner' || account?.role === 'worker' || !account) return all;
+    return all.filter(artwork => this.artworkGrants.some(grant => grant.accountId === account.id
+      && (grant.artworkId === artwork.id || grant.placeId === artwork.placeId)));
   }
 
   assignCustomer(username: string, official: StoredProject) {
@@ -420,6 +485,7 @@ export class LibraryFixture {
       }
       const segments = url.pathname.slice('/api/library/'.length).split('/').filter(Boolean);
       const method = request.method();
+      this.requestLog.push(`${method} /${segments.join('/')}`);
       if (segments[0] === 'assets' && segments.length === 2) this.assetRequestCount += 1;
 
       if (segments[0] === 'login' && method === 'GET' && request.isNavigationRequest()) {
@@ -588,6 +654,29 @@ export class LibraryFixture {
         if (!target) {
           await json(route, { error: { code: 'account_not_found', message: 'Account not found.' } }, 404);
           return;
+        }
+        if (segments[2] === 'artwork-access') {
+          if (actor.role !== 'owner') {
+            await json(route, { error: { code: 'forbidden', message: 'Only an owner may change who sees artworks.' } }, 403);
+            return;
+          }
+          const grants = this.artworkGrants.filter(grant => grant.accountId === target.id);
+          if (segments.length === 3 && method === 'GET') {
+            await json(route, { grants: grants.map(({ id, placeId, artworkId }) => ({ id, placeId, artworkId, createdAt: '2026-12-10T00:00:00.000Z' })) });
+            return;
+          }
+          if (segments.length === 3 && method === 'POST') {
+            const body = request.postDataJSON();
+            const existing = grants.find(grant => grant.placeId === (body.placeId ?? null) && grant.artworkId === (body.artworkId ?? null));
+            const grant = existing || this.grantArtworks(target.username, body.placeId ? { placeId: body.placeId } : { artworkId: body.artworkId });
+            await json(route, { grant: { id: grant.id, placeId: grant.placeId, artworkId: grant.artworkId, createdAt: '2026-12-10T00:00:00.000Z' } }, existing ? 200 : 201);
+            return;
+          }
+          if (segments.length === 4 && method === 'DELETE') {
+            this.artworkGrants = this.artworkGrants.filter(grant => grant.id !== segments[3]);
+            await json(route, { deleted: true });
+            return;
+          }
         }
         if (segments[2] === 'assignments' && segments.length === 3 && method === 'GET') {
           const projectIds = this.assignments.get(target.id) || new Set();
@@ -963,6 +1052,131 @@ export class LibraryFixture {
         });
         await json(route, { project: metadata(project) });
         return;
+      }
+      if (segments[0] === 'artworks' || segments[0] === 'places') {
+        const account = this.username ? this.accounts.get(this.username) : null;
+        const owner = (account?.role ?? this.role) === 'owner';
+        const refuse = () => json(route, { error: { code: 'forbidden', message: 'Only an owner may change places and artworks.' } }, 403);
+        if (segments[0] === 'artworks' && segments.length === 1 && method === 'GET') {
+          const visible = this.visibleArtworks(account);
+          const shownPlaces = [...this.places.values()].filter(place => (
+            owner || !account || account.role === 'worker' || visible.some(artwork => artwork.placeId === place.id)
+          ));
+          const placeName = (id: string) => this.places.get(id)?.name.toLowerCase() ?? '';
+          await json(route, {
+            places: shownPlaces.sort((a, b) => a.name.localeCompare(b.name)),
+            artworks: visible
+              .sort((a, b) => placeName(a.placeId).localeCompare(placeName(b.placeId)) || a.position - b.position || a.name.localeCompare(b.name))
+              .map(artwork => this.artworkAnswer(artwork)),
+          });
+          return;
+        }
+        // Send, read and report: any account that may see the artwork.
+        if (segments[0] === 'artworks' && segments.length === 3) {
+          const target = this.artworks.get(segments[1]);
+          const maker = !account || account.role === 'owner' || account.role === 'worker' || owner;
+          if (!target || !this.visibleArtworks(account).includes(target)) {
+            await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+            return;
+          }
+          const project = this.projects.get(target.projectId);
+          if (segments[2] === 'publish' && method === 'POST') {
+            if (!maker) {
+              await json(route, { error: { code: 'forbidden', message: 'Only an owner or worker may send a version.' } }, 403);
+              return;
+            }
+            const revision = Number(request.postDataJSON().revision);
+            if (!project?.revisions.some(item => item.revision === revision)) {
+              await json(route, { error: { code: 'revision_unavailable', message: 'That version does not exist.' } }, 409);
+              return;
+            }
+            target.publishedRevision = revision;
+            await json(route, { artwork: this.artworkAnswer(target) });
+            return;
+          }
+          if (segments[2] === 'published' && method === 'GET') {
+            if (target.publishedRevision === null) {
+              await json(route, { error: { code: 'nothing_published', message: 'Nothing has been sent to this artwork yet.' } }, 409);
+              return;
+            }
+            const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
+            await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+            return;
+          }
+          if (segments[2] === 'report' && method === 'POST') {
+            const body = request.postDataJSON();
+            if (body.installedRevision !== undefined) target.installedRevision = body.installedRevision;
+            target.seenAt = '2026-12-11T00:00:00.000Z';
+            this.reports.push({ artworkId: target.id, ...body });
+            await json(route, { artwork: this.artworkAnswer(target) });
+            return;
+          }
+        }
+        if (!owner) {
+          await refuse();
+          return;
+        }
+        const body = method === 'GET' || method === 'DELETE' ? {} : request.postDataJSON();
+        if (segments[0] === 'places') {
+          if (segments.length === 1 && method === 'POST') {
+            const place = this.seedPlace(String(body.name));
+            await json(route, { place }, 201);
+            return;
+          }
+          const place = this.places.get(segments[1]);
+          if (!place) {
+            await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+            return;
+          }
+          if (method === 'PUT') {
+            place.name = String(body.name);
+            await json(route, { place });
+            return;
+          }
+          if (method === 'DELETE') {
+            if ([...this.artworks.values()].some(artwork => artwork.placeId === place.id)) {
+              await json(route, { error: { code: 'place_not_empty', message: 'This place still holds artworks. Move or remove them first.' } }, 409);
+              return;
+            }
+            this.places.delete(place.id);
+            await json(route, { deleted: true });
+            return;
+          }
+        }
+        const cardTaken = (cardId: string | null, except = '') => cardId
+          && [...this.artworks.values()].some(artwork => artwork.cardId === cardId && artwork.id !== except);
+        if (segments.length === 1 && method === 'POST') {
+          if (cardTaken(body.cardId ?? null)) {
+            await json(route, { error: { code: 'card_in_use', message: 'That card already belongs to another artwork.' } }, 409);
+            return;
+          }
+          const artwork = this.seedArtwork({
+            name: String(body.name), placeId: body.placeId, projectId: body.projectId,
+            cardId: body.cardId ?? null, position: body.position ?? 0,
+          });
+          await json(route, { artwork: this.artworkAnswer(artwork) }, 201);
+          return;
+        }
+        const artwork = this.artworks.get(segments[1]);
+        if (!artwork) {
+          await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+          return;
+        }
+        if (segments.length === 2 && method === 'PUT') {
+          if (body.cardId !== undefined && cardTaken(body.cardId, artwork.id)) {
+            await json(route, { error: { code: 'card_in_use', message: 'That card already belongs to another artwork.' } }, 409);
+            return;
+          }
+          Object.assign(artwork, body);
+          await json(route, { artwork: this.artworkAnswer(artwork) });
+          return;
+        }
+        if (segments.length === 2 && method === 'DELETE') {
+          this.artworks.delete(artwork.id);
+          this.artworkGrants = this.artworkGrants.filter(grant => grant.artworkId !== artwork.id);
+          await json(route, { deleted: true });
+          return;
+        }
       }
       if (segments[0] === 'backup' && method === 'GET') {
         if (this.role === 'customer') {
