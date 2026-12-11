@@ -441,6 +441,7 @@ async function localBindings() {
     '0007_project_summary.sql',
     '0008_account_cards.sql',
     '0009_project_shares.sql',
+    '0010_artworks.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1570,4 +1571,160 @@ test('D1 account cards upsert in place, stay per account, forget, and keep the 6
   assert.equal(kept.some(row => row.cardId === id(0) || row.cardId === id(1)), false);
   const count = await db.prepare('SELECT COUNT(*) AS n FROM account_cards WHERE account_id = ?').bind('acct-a').first();
   assert.equal(count.n, 64);
+});
+
+test('D1 artworks: places, cards, grants, publish, read-published, report and cleanup run on real SQL', async t => {
+  const { mf, db, bucket } = await localBindings();
+  t.after(() => mf.dispose());
+  let tick = 0;
+  const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: bucket }, {
+    now: () => new Date(Date.UTC(2026, 11, 11, 0, 0, tick++)).toISOString(),
+  });
+  const accountStore = createD1AccountStore({ PROJECTS_DB: db }, { passwordIterations: 1 });
+  const ownerAccount = await accountStore.createAccount({
+    username: 'art-owner', displayName: 'Art Owner', role: 'owner', temporaryPassword: 'temporary-passphrase',
+  });
+  const keeperAccount = await accountStore.createAccount({
+    username: 'art-keeper', displayName: 'Art Keeper', role: 'customer', temporaryPassword: 'temporary-passphrase',
+  });
+  const strangerAccount = await accountStore.createAccount({
+    username: 'art-stranger', displayName: 'Art Stranger', role: 'customer', temporaryPassword: 'temporary-passphrase',
+  });
+  const owner = { accountId: ownerAccount.id, role: 'owner', email: 'Art Owner', subject: 'owner' };
+  const worker = { role: 'worker', email: 'worker@example.test', subject: 'worker' };
+  const keeper = { accountId: keeperAccount.id, role: 'customer', email: 'Art Keeper', subject: 'keeper' };
+  const stranger = { accountId: strangerAccount.id, role: 'customer', email: 'Art Stranger', subject: 'stranger' };
+  const key = () => crypto.randomUUID();
+  const project = await store.createProject({
+    title: 'Austin piece', project: portableProject({ id: 'lwproj-art' }), actor: owner, idempotencyKey: key(),
+  });
+
+  const place = await store.createPlace({ place: { name: 'Austin' }, actor: owner, idempotencyKey: key() });
+  await assert.rejects(store.createPlace({ place: { name: 'No' }, actor: worker, idempotencyKey: key() }), e => e.code === 'forbidden');
+  const artwork = await store.createArtwork({
+    artwork: { name: 'Hall', placeId: place.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' },
+    actor: owner, idempotencyKey: key(),
+  });
+  assert.equal(artwork.projectTitle, 'Austin piece');
+  assert.equal(artwork.latestRevision, 1);
+  await assert.rejects(store.createArtwork({
+    artwork: { name: 'Twin', placeId: place.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' },
+    actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'card_in_use');
+  // The partial unique index also guards a direct insert, and allows many empty cards.
+  await assert.rejects(db.prepare(`
+    INSERT INTO artworks (id, name, place_id, project_id, card_id, created_at, updated_at)
+    VALUES ('x', 'x', ?, ?, 'lw-b0fe81f61b44', 't', 't')
+  `).bind(place.id, project.id).run());
+  await assert.rejects(db.prepare(`
+    INSERT INTO artworks (id, name, place_id, project_id, card_id, created_at, updated_at)
+    VALUES ('y', 'y', ?, ?, 'not-a-card-id!', 't', 't')
+  `).bind(place.id, project.id).run());
+  const blank = await store.createArtwork({
+    artwork: { name: 'Blank', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
+  });
+  await store.createArtwork({
+    artwork: { name: 'Blank two', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
+  });
+
+  await assert.rejects(store.deletePlace({ id: place.id, actor: owner, idempotencyKey: key() }), e => e.code === 'place_not_empty');
+  await assert.rejects(store.publishArtwork({ id: artwork.id, revision: 7, actor: owner, idempotencyKey: key() }), e => e.code === 'revision_unavailable');
+  await assert.rejects(store.publishArtwork({ id: artwork.id, revision: 1, actor: keeper, idempotencyKey: key() }), e => e.code === 'not_found');
+  await assert.rejects(store.readPublishedArtwork({ id: artwork.id, identity: worker }), e => e.code === 'nothing_published');
+  const published = await store.publishArtwork({ id: artwork.id, revision: 1, actor: worker, idempotencyKey: key() });
+  assert.equal(published.publishedRevision, 1);
+  assert.equal(published.publishedBy, 'worker@example.test');
+  await store.updateProject({
+    id: project.id, baseRevision: 1, project: portableProject({ id: 'lwproj-art', brightness: 0.4 }),
+    actor: owner, idempotencyKey: key(),
+  });
+
+  // No grant: nothing visible. A direct grant shows one artwork. A place grant covers later ones.
+  assert.deepEqual(await store.listArtworks({ identity: keeper }), { places: [], artworks: [] });
+  await assert.rejects(store.readPublishedArtwork({ id: artwork.id, identity: keeper }), e => e.code === 'not_found');
+  await assert.rejects(store.grantArtworkAccess({
+    targetAccount: ownerAccount, placeId: place.id, actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'invalid_assignment');
+  const direct = await store.grantArtworkAccess({
+    targetAccount: keeperAccount, artworkId: artwork.id, actor: owner, idempotencyKey: key(),
+  });
+  assert.equal(direct.created, true);
+  assert.equal((await store.grantArtworkAccess({
+    targetAccount: keeperAccount, artworkId: artwork.id, actor: owner, idempotencyKey: key(),
+  })).created, false);
+  const seen = await store.listArtworks({ identity: keeper });
+  assert.deepEqual(seen.artworks.map(item => item.name), ['Hall']);
+  assert.equal('publishedBy' in seen.artworks[0], false);
+  assert.deepEqual(seen.places, [{ id: place.id, name: 'Austin' }]);
+  const read = await store.readPublishedArtwork({ id: artwork.id, identity: keeper });
+  assert.equal(read.project.pattern.masterBrightness, 1, 'the published revision, not the newest');
+  await assert.rejects(store.readProject({ id: project.id, identity: keeper }), e => e.code === 'not_found');
+  await assert.rejects(store.readPublishedArtwork({ id: artwork.id, identity: stranger }), e => e.code === 'not_found');
+  const placeGrant = await store.grantArtworkAccess({
+    targetAccount: strangerAccount, placeId: place.id, actor: owner, idempotencyKey: key(),
+  });
+  const later = await store.createArtwork({
+    artwork: { name: 'Added later', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
+  });
+  assert.equal((await store.listArtworks({ identity: stranger })).artworks.length, 4);
+  assert.ok((await store.listArtworks({ identity: stranger })).artworks.some(item => item.id === later.id));
+  assert.equal((await store.listArtworkGrants({ targetAccount: strangerAccount, identity: owner })).length, 1);
+
+  // Reports: only what was sent changes, and seenAt always moves.
+  const reported = await store.reportArtwork({
+    id: artwork.id, report: { installedRevision: 1, firmwareVersion: '1.2.21', buildNumber: 1906 }, identity: keeper,
+  });
+  assert.equal(reported.installedRevision, 1);
+  assert.ok(reported.installedAt && reported.seenAt);
+  const partial = await store.reportArtwork({ id: artwork.id, report: { buildNumber: 1907 }, identity: worker });
+  assert.equal(partial.installedRevision, 1);
+  assert.equal(partial.firmwareVersion, '1.2.21');
+  assert.equal(partial.buildNumber, 1907);
+
+  // A different project clears published and installed fields. The card report stays.
+  const otherProject = await store.createProject({
+    title: 'Other', project: portableProject({ id: 'lwproj-art-other' }), actor: owner, idempotencyKey: key(),
+  });
+  await assert.rejects(store.updateArtwork({
+    id: artwork.id, changes: { projectId: 'nope' }, actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'not_found');
+  const moved = await store.updateArtwork({
+    id: artwork.id, changes: { projectId: otherProject.id }, actor: owner, idempotencyKey: key(),
+  });
+  assert.equal(moved.publishedRevision, null);
+  assert.equal(moved.publishedAt, null);
+  assert.equal(moved.installedRevision, null);
+  assert.equal(moved.installedAt, null);
+  assert.equal(moved.firmwareVersion, '1.2.21');
+  assert.equal(moved.projectTitle, 'Other');
+  const cleared = await store.updateArtwork({ id: artwork.id, changes: { cardId: null }, actor: owner, idempotencyKey: key() });
+  assert.equal(cleared.cardId, null);
+  await store.updateArtwork({ id: blank.id, changes: { cardId: 'lw-b0fe81f61b44' }, actor: owner, idempotencyKey: key() });
+
+  // The project is held by artworks, so it cannot be deleted.
+  await assert.rejects(store.deleteProject({
+    id: otherProject.id, baseRevision: 1, actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'project_in_use');
+
+  // Cleanup: an artwork takes its grants with it, and a place takes its own.
+  await store.deleteArtwork({ id: artwork.id, actor: owner, idempotencyKey: key() });
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_access WHERE artwork_id = ?').bind(artwork.id).first()).n, 0);
+  await assert.rejects(store.revokeArtworkAccess({
+    targetAccount: keeperAccount, grantId: placeGrant.grant.id, actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'not_found');
+  await store.revokeArtworkAccess({
+    targetAccount: strangerAccount, grantId: placeGrant.grant.id, actor: owner, idempotencyKey: key(),
+  });
+  const emptyPlace = await store.createPlace({ place: { name: 'Empty' }, actor: owner, idempotencyKey: key() });
+  await store.grantArtworkAccess({
+    targetAccount: keeperAccount, placeId: emptyPlace.id, actor: owner, idempotencyKey: key(),
+  });
+  assert.deepEqual(await store.deletePlace({ id: emptyPlace.id, actor: owner, idempotencyKey: key() }), { deleted: true });
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_access WHERE place_id = ?').bind(emptyPlace.id).first()).n, 0);
+  const renamed = await store.updatePlace({ id: place.id, place: { name: 'Boston' }, actor: owner, idempotencyKey: key() });
+  assert.equal(renamed.name, 'Boston');
+  // An idempotency key that was already accepted is refused, as everywhere else.
+  const reused = key();
+  await store.createPlace({ place: { name: 'Once' }, actor: owner, idempotencyKey: reused });
+  await assert.rejects(store.createPlace({ place: { name: 'Twice' }, actor: owner, idempotencyKey: reused }), e => e.code === 'idempotency_conflict');
 });
