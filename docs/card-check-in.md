@@ -114,19 +114,19 @@ Linked playback and same-moment switching need every card to agree on the time.
   check-in task runs apart from the LED loop and never blocks a frame.
 - No instruction changes Wi-Fi, the power ceiling or the enrolment.
 
-## 5. How fast (open question with Adrian, 2026-12-11)
+## 5. How fast: an open line (decided 2026-12-11)
 
 Adrian: "It can scan for new with a button rather than every 30 seconds."
-A button pressed far away can only reach a card that is listening, so there are
-three honest shapes:
+Asked which kind of button, he chose "Open line, button in Studio".
 
-1. **Open line.** The card keeps one quiet connection; a press arrives in about
-   a second. Needed for switching three pieces at the same moment from afar.
-   Needs a small always-on piece on the website side (a Cloudflare Durable
-   Object) to wake the waiting request.
-2. **Button on site.** No card connection at all. A person on the card's Wi-Fi
-   presses "Check for a new version". This is stage 1 and needs no firmware.
-3. **Timed check.** The card asks every few minutes; a press waits for the next
-   ask.
-
-The contract above serves 1 and 3 with the same card code.
+- The card keeps one `/api/card/wait` request open. The website holds it for up
+  to 25 s and answers the moment an instruction arrives, so a press in Studio
+  reaches the card in about a second. An idle card makes about three small
+  requests a minute and nothing else.
+- Studio's button is "Send now" on an artwork or a place. There is no timer the
+  owner has to think about.
+- Waking a held request needs one always-on piece per place on the website (a
+  Cloudflare Durable Object bound to the Pages project). The place is the right
+  unit: an instruction for three cards is handed to all three waits at once.
+- Not chosen: a button pressed by someone on site only (that is stage 1's
+  "Load version N", and it stays), and a check every few minutes.
