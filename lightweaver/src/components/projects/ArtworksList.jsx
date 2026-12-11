@@ -1,0 +1,324 @@
+import { useMemo, useState, useSyncExternalStore } from 'react';
+
+import { artworkStatus } from '../../lib/artworkStatus.js';
+import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+
+// Plain sentences for the two refusals an owner can meet here.
+const KNOWN_ERRORS = {
+  place_not_empty: 'This place still has artworks. Move or remove them first.',
+  card_in_use: 'That card already belongs to another artwork.',
+};
+
+function errorSentence(error, fallback) {
+  return KNOWN_ERRORS[error?.code] || error?.message || fallback;
+}
+
+function cardLabel(cardId, cards) {
+  if (!cardId) return 'No card';
+  const known = cards.find(card => card.cardId === cardId);
+  return known?.name || cardId;
+}
+
+function CardSelect({ id, label, value, cards, onChange }) {
+  const known = cards.some(card => card.cardId === value);
+  return (
+    <select id={id} className="pm-input" aria-label={label} value={value || ''} onChange={event => onChange(event.target.value || null)}>
+      <option value="">No card</option>
+      {value && !known && <option value={value}>{value}</option>}
+      {cards.map(card => <option key={card.cardId} value={card.cardId}>{card.name || card.cardId}</option>)}
+    </select>
+  );
+}
+
+function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+  const [name, setName] = useState(artwork.name);
+  const [placeId, setPlaceId] = useState(artwork.placeId);
+  const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
+  const [cardId, setCardId] = useState(artwork.cardId);
+  const [projectId, setProjectId] = useState(artwork.projectId);
+  const samePlace = placeId === artwork.placeId;
+  const count = samePlace ? siblings.length : 0;
+  return (
+    <form className="artworks-edit" aria-label={`Edit ${artwork.name}`} onSubmit={event => {
+      event.preventDefault();
+      onSave({ name: name.trim(), placeId, index: samePlace ? index : null, cardId, projectId });
+    }}>
+      <input className="pm-input" aria-label="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+      <select className="pm-input" aria-label="Place" value={placeId} onChange={event => setPlaceId(event.target.value)}>
+        {places.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
+      </select>
+      {samePlace && (
+        <select className="pm-input" aria-label="Position" value={index} onChange={event => setIndex(Number(event.target.value))}>
+          {Array.from({ length: count }, (_, i) => <option key={i} value={i}>{i + 1}</option>)}
+        </select>
+      )}
+      <select className="pm-input" aria-label="Project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+        {!projects.some(project => project.id === projectId) && <option value={projectId}>{artwork.projectTitle || projectId}</option>}
+        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+      </select>
+      <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
+      <div className="artworks-edit-actions">
+        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
+        <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={onRemove}>Remove</button>
+      </div>
+    </form>
+  );
+}
+
+function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
+  const [name, setName] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [cardId, setCardId] = useState(null);
+  return (
+    <form className="artworks-edit" aria-label={`Add artwork to ${place.name}`} onSubmit={event => {
+      event.preventDefault();
+      onAdd({ name: name.trim(), placeId: place.id, projectId, cardId, position: Math.min(count, 999) });
+    }}>
+      <input className="pm-input" aria-label="New artwork name" placeholder="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+      <select className="pm-input" aria-label="New artwork project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+        <option value="">Choose a project</option>
+        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+      </select>
+      <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} />
+      <div className="artworks-edit-actions">
+        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId}>Add artwork</button>
+        <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function PlaceNameForm({ label, initial = '', busy, onSubmit, onClose }) {
+  const [name, setName] = useState(initial);
+  return (
+    <form className="artworks-edit artworks-edit-inline" aria-label={label} onSubmit={event => {
+      event.preventDefault();
+      onSubmit(name.trim());
+    }}>
+      <input autoFocus className="pm-input" aria-label="Place name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+      <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
+      <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
+    </form>
+  );
+}
+
+export function ArtworksList({ onProjectOpened }) {
+  const library = useCloudLibrary();
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
+  const [editing, setEditing] = useState(false);
+  // One open form at a time: { kind: 'place' | 'rename-place' | 'add' | 'artwork', id }
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  const [now] = useState(() => Date.now());
+
+  const signedIn = library.session.status === 'authenticated' && !library.session.mustChangePassword;
+  const role = library.session.role;
+  const isOwner = signedIn && role === 'owner';
+  const isCustomer = role === 'customer';
+  const { places, artworks, currentArtwork } = library;
+  const cards = library.cards || [];
+  const projects = library.activeProjects || [];
+
+  const grouped = useMemo(() => places.map(place => ({
+    place,
+    artworks: artworks
+      .filter(artwork => artwork.placeId === place.id)
+      .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)),
+  })), [artworks, places]);
+
+  if (!signedIn) return null;
+  const hasAny = places.length > 0 || artworks.length > 0;
+  if (!hasAny && !isOwner) return null;
+
+  const act = async (key, action, { closeForm = true } = {}) => {
+    setBusy(key);
+    setNotice('');
+    const result = await action();
+    setBusy('');
+    if (result && result.ok === false) {
+      if (result.reason !== 'stale-session') setNotice(errorSentence(result.error, 'That could not be done. Try again.'));
+      return result;
+    }
+    if (closeForm) setForm(null);
+    return result;
+  };
+
+  const pick = async artwork => {
+    setNotice('');
+    if (isCustomer) {
+      // A customer holds the version the owner sent, to run it and nothing more.
+      library.selectArtwork(artwork.id);
+      setBusy(`open-${artwork.id}`);
+      const opened = await library.openArtworkReadOnly(artwork);
+      setBusy('');
+      if (opened?.ok) {
+        onProjectOpened?.(opened);
+        window.location.hash = '#screen=card&section=overview';
+      } else if (nothingSentError(opened?.error)) {
+        setNotice(NOTHING_SENT_SENTENCE);
+      } else if (!['cancelled', 'superseded', 'stale-session'].includes(opened?.reason)) {
+        setNotice(opened?.error?.message || 'The artwork could not be opened.');
+      }
+      return;
+    }
+    setBusy(`open-${artwork.id}`);
+    const result = await library.openProject(artwork.projectId);
+    setBusy('');
+    if (result?.ok) {
+      library.selectArtwork(artwork.id);
+      onProjectOpened?.(result);
+    } else if (!['cancelled', 'superseded'].includes(result?.reason)) {
+      setNotice(result?.error?.message || 'The artwork could not be opened.');
+    }
+  };
+
+  const saveArtwork = async (artwork, siblings, edit) => {
+    const changes = {};
+    if (edit.name !== artwork.name) changes.name = edit.name;
+    if (edit.projectId !== artwork.projectId) changes.projectId = edit.projectId;
+    if (edit.cardId !== artwork.cardId) changes.cardId = edit.cardId;
+    if (edit.placeId !== artwork.placeId) {
+      changes.placeId = edit.placeId;
+      // Moving to another place puts the artwork last there.
+      changes.position = Math.min(artworks.filter(item => item.placeId === edit.placeId).length, 999);
+    }
+    const result = await act(`edit-${artwork.id}`, async () => {
+      if (Object.keys(changes).length) {
+        const first = await library.updateArtwork(artwork.id, changes);
+        if (!first.ok) return first;
+      }
+      if (edit.index !== null) {
+        // Number the whole place again so the order is exact, not tied.
+        const order = siblings.filter(item => item.id !== artwork.id);
+        order.splice(edit.index, 0, artwork);
+        for (let i = 0; i < order.length; i += 1) {
+          const wanted = order[i].position;
+          if (wanted === i) continue;
+          const moved = await library.updateArtwork(order[i].id, { position: i });
+          if (!moved.ok) return moved;
+        }
+      }
+      return { ok: true };
+    });
+    return result;
+  };
+
+  // Send the project's latest version without being near the card. The online
+  // copy is already saved: an open artwork project is saved first so the
+  // version named is the one on screen.
+  const sendVersion = async (artwork, version) => {
+    setBusy(`send-${artwork.id}`);
+    setNotice('');
+    let revision = version;
+    if (library.activeRemoteProject?.id === artwork.projectId) {
+      const settled = await library.settleOnlineSave({ expectedRemoteId: artwork.projectId, marker: null });
+      if (settled.ok) revision = settled.project?.revision ?? version;
+      else {
+        setBusy('');
+        setNotice('The latest changes are not saved online yet. Try again in a moment.');
+        return;
+      }
+    }
+    const result = await library.publishArtwork(artwork.id, revision);
+    setBusy('');
+    if (!result.ok && result.reason !== 'stale-session') {
+      setNotice(errorSentence(result.error, 'The version could not be sent. Try again.'));
+    }
+  };
+
+  const removeArtwork = artwork => {
+    if (!window.confirm(`Remove ${artwork.name}? Its project and card are not changed.`)) return;
+    void act(`remove-${artwork.id}`, () => library.deleteArtwork(artwork.id));
+  };
+
+  const removePlace = place => {
+    if (!window.confirm(`Remove the place ${place.name}?`)) return;
+    void act(`remove-place-${place.id}`, () => library.deletePlace(place.id));
+  };
+
+  return (
+    <section className="artworks-list" data-testid="artworks-list" aria-label="Artworks">
+      <div className="artworks-head">
+        <h3>Artworks</h3>
+        {isOwner && hasAny && (
+          <button type="button" className="btn ghost-sm" aria-pressed={editing} onClick={() => { setEditing(value => !value); setForm(null); }}>
+            {editing ? 'Done' : 'Edit'}
+          </button>
+        )}
+        {isOwner && (!hasAny || editing) && form?.kind !== 'place' && (
+          <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'place' })}>New place</button>
+        )}
+      </div>
+      {form?.kind === 'place' && (
+        <PlaceNameForm label="New place" busy={busy === 'new-place'} onClose={() => setForm(null)}
+          onSubmit={name => act('new-place', () => library.createPlace(name))} />
+      )}
+      {grouped.map(({ place, artworks: inPlace }) => (
+        <div className="artworks-place" key={place.id} data-testid="artworks-place">
+          {form?.kind === 'rename-place' && form.id === place.id ? (
+            <PlaceNameForm label={`Rename ${place.name}`} initial={place.name} busy={busy === `rename-${place.id}`}
+              onClose={() => setForm(null)}
+              onSubmit={name => act(`rename-${place.id}`, () => library.renamePlace(place.id, name))} />
+          ) : (
+            <div className="artworks-place-head">
+              <strong>{place.name}</strong>
+              {isOwner && editing && (
+                <span className="artworks-place-actions">
+                  <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'add', id: place.id })}>Add artwork</button>
+                  <button type="button" className="btn ghost-sm" aria-label={`Rename ${place.name}`} onClick={() => setForm({ kind: 'rename-place', id: place.id })}>Rename</button>
+                  {inPlace.length === 0 && (
+                    <button type="button" className="btn ghost-sm danger" aria-label={`Remove ${place.name}`} onClick={() => removePlace(place)}>Remove</button>
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+          {form?.kind === 'add' && form.id === place.id && (
+            <AddArtwork place={place} count={inPlace.length} cards={cards} projects={projects}
+              busy={busy === 'add'} onClose={() => setForm(null)}
+              onAdd={artwork => act('add', () => library.createArtwork(artwork))} />
+          )}
+          {inPlace.map(artwork => {
+            const current = currentArtwork?.id === artwork.id;
+            const editingThis = form?.kind === 'artwork' && form.id === artwork.id;
+            // The open project's own revision is newer than the list's until it is refreshed.
+            const openHere = library.activeRemoteProject?.id === artwork.projectId ? library.activeRemoteProject.revision : null;
+            const send = sendActionFor(
+              openHere > (artwork.latestRevision || 0) ? { ...artwork, latestRevision: openHere } : artwork,
+              { role, connectedCardId },
+            );
+            return (
+              <div className={`artworks-row${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
+                <button type="button" className="artworks-pick" aria-current={current ? 'true' : undefined}
+                  disabled={busy === `open-${artwork.id}`} onClick={() => void pick(artwork)}>
+                  <strong>{artwork.name}</strong>
+                  <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
+                  {current && <em className="artworks-current">Current</em>}
+                </button>
+                {send && (
+                  <button type="button" className="btn ghost-sm" data-testid="artwork-send"
+                    disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
+                )}
+                {isOwner && editing && !editingThis && (
+                  <button type="button" className="btn ghost-sm" aria-label={`Edit ${artwork.name}`}
+                    title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
+                )}
+                {editingThis && (
+                  <ArtworkEditor artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                    busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
+                    onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
+    </section>
+  );
+}

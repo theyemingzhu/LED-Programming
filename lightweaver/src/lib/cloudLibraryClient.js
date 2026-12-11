@@ -214,6 +214,66 @@ function isAccountCard(value) {
     && (value.buildNumber === null || Number.isSafeInteger(value.buildNumber));
 }
 
+const ARTWORK_RECORD_ID = /^[A-Za-z\d][A-Za-z\d._:-]{0,63}$/;
+
+function isPlace(value) {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && Boolean(value.id)
+    && typeof value.name === 'string'
+    && Boolean(value.name.trim());
+}
+
+function nullableText(value) {
+  return value === null || typeof value === 'string';
+}
+
+function nullableCount(value) {
+  return value === null || (Number.isSafeInteger(value) && value >= 1);
+}
+
+export function isArtwork(value) {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && Boolean(value.id)
+    && typeof value.name === 'string'
+    && typeof value.placeId === 'string'
+    && Boolean(value.placeId)
+    && Number.isSafeInteger(value.position)
+    && typeof value.projectId === 'string'
+    && Boolean(value.projectId)
+    && nullableText(value.projectTitle)
+    && (value.cardId === null || (typeof value.cardId === 'string' && ACCOUNT_CARD_ID.test(value.cardId)))
+    && nullableCount(value.publishedRevision)
+    && nullableText(value.publishedAt)
+    && nullableCount(value.installedRevision)
+    && nullableText(value.installedAt)
+    && nullableText(value.firmwareVersion)
+    && nullableCount(value.buildNumber)
+    && nullableText(value.seenAt)
+    && nullableCount(value.latestRevision);
+}
+
+function isArtworkGrant(value) {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && Boolean(value.id)
+    && (value.placeId === null || typeof value.placeId === 'string')
+    && (value.artworkId === null || typeof value.artworkId === 'string')
+    && (value.placeId === null) !== (value.artworkId === null)
+    && typeof value.createdAt === 'string';
+}
+
+function artworkPath(id, suffix = '') {
+  if (typeof id !== 'string' || !ARTWORK_RECORD_ID.test(id)) throw new TypeError('An id is required.');
+  return `artworks/${encodeURIComponent(id)}${suffix}`;
+}
+
+function placePath(id) {
+  if (typeof id !== 'string' || !ARTWORK_RECORD_ID.test(id)) throw new TypeError('A place id is required.');
+  return `places/${encodeURIComponent(id)}`;
+}
+
 export function createCloudLibraryClient({
   fetchImpl = fetch,
   baseUrl = '/api/library',
@@ -412,6 +472,91 @@ export function createCloudLibraryClient({
       if (!ACCOUNT_CARD_ID.test(cardId || '')) throw new TypeError('A card id is required.');
       const result = await send(`cards/${encodeURIComponent(cardId)}`, { method: 'DELETE' });
       if (!isRecord(result.payload) || result.payload.forgotten !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    async listArtworks() {
+      const result = await send('artworks');
+      return {
+        places: resultField(result.payload, 'places', value => Array.isArray(value) && value.every(isPlace), result.status)
+          .map(({ id, name }) => ({ id, name })),
+        artworks: resultField(result.payload, 'artworks', value => Array.isArray(value) && value.every(isArtwork), result.status),
+      };
+    },
+
+    async createPlace({ name }, { requestId: mutationRequestId } = {}) {
+      const result = await send('places', { method: 'POST', body: { name }, mutationRequestId });
+      return resultField(result.payload, 'place', isPlace, result.status);
+    },
+
+    async renamePlace(id, { name }, { requestId: mutationRequestId } = {}) {
+      const result = await send(placePath(id), { method: 'PUT', body: { name }, mutationRequestId });
+      return resultField(result.payload, 'place', isPlace, result.status);
+    },
+
+    async deletePlace(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(placePath(id), { method: 'DELETE', body: {}, mutationRequestId });
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    // Fields: name, placeId, projectId, cardId (null for none), position (0 to 999).
+    async createArtwork(artwork, { requestId: mutationRequestId } = {}) {
+      const result = await send('artworks', { method: 'POST', body: artwork, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    async updateArtwork(id, changes, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id), { method: 'PUT', body: changes, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    async deleteArtwork(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id), { method: 'DELETE', body: {}, mutationRequestId });
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    async publishArtwork(id, { revision }, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/publish'), { method: 'POST', body: { revision }, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    // The project exactly as it was at the published version.
+    async readPublishedArtwork(id) {
+      const result = await send(artworkPath(id, '/published'));
+      const artwork = resultField(result.payload, 'artwork', isArtwork, result.status);
+      const project = resultField(result.payload, 'project', isPortableProjectDocument, result.status);
+      const document = await projectMediaOperation(restoreOnlineProjectMedia, project);
+      return { artwork, project: document };
+    },
+
+    // Every field is optional: installedRevision, firmwareVersion, buildNumber.
+    async reportArtwork(id, report = {}, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/report'), { method: 'POST', body: report, mutationRequestId });
+      return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    async listArtworkAccess(accountId) {
+      const result = await send(`accounts/${encodeURIComponent(accountId)}/artwork-access`);
+      return resultField(result.payload, 'grants', value => Array.isArray(value) && value.every(isArtworkGrant), result.status);
+    },
+
+    // Give exactly one of placeId or artworkId.
+    async addArtworkAccess(accountId, { placeId, artworkId }, { requestId: mutationRequestId } = {}) {
+      const body = placeId ? { placeId } : { artworkId };
+      const result = await send(`accounts/${encodeURIComponent(accountId)}/artwork-access`, {
+        method: 'POST', body, mutationRequestId,
+      });
+      return resultField(result.payload, 'grant', isArtworkGrant, result.status);
+    },
+
+    async removeArtworkAccess(accountId, grantId, { requestId: mutationRequestId } = {}) {
+      const result = await send(
+        `accounts/${encodeURIComponent(accountId)}/artwork-access/${encodeURIComponent(grantId)}`,
+        { method: 'DELETE', body: {}, mutationRequestId },
+      );
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
       return result.payload;
     },
 

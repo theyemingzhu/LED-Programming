@@ -314,3 +314,42 @@ test('a customer is never offered the online save', () => {
   assert.equal(link.primary, null);
   assert.equal(link.notInLibrary, undefined);
 });
+
+const sentVersion = { version: 7, artworkId: 'art-1', artworkName: 'Lotus', publisher: 'the owner', maker: false, projectOpen: false };
+
+test('a version sent for this card is the line for a customer, with one button', () => {
+  const link = deriveCardProjectLink({ card: lotusCard, role: 'customer', signedIn: true, openProject: testStrip, newVersion: sentVersion });
+  assert.equal(link.state, 'new-version');
+  assert.equal(link.line, 'New version from the owner');
+  assert.deepEqual(link.primary, { id: 'load-artwork-version', label: 'Load version 7' });
+  assert.equal(link.secondary, null);
+});
+
+test('the sender is named when it is known', () => {
+  const link = deriveCardProjectLink({ card: lotusCard, newVersion: { ...sentVersion, publisher: 'Adrian' } });
+  assert.equal(link.line, 'New version from Adrian');
+});
+
+test('a sent version outranks every other state, including a blank card and a matching card', () => {
+  const blank = deriveCardProjectLink({ card: { blank: true }, newVersion: sentVersion });
+  assert.equal(blank.state, 'new-version');
+  const matching = deriveCardProjectLink({ card: { projectId: 'strip-proj', projectFingerprint: FP_A }, openProject: testStrip, newVersion: sentVersion });
+  assert.equal(matching.state, 'new-version');
+});
+
+test('an owner or worker is told a version is ready and offered the artwork', () => {
+  const link = deriveCardProjectLink({ card: lotusCard, role: 'owner', openProject: testStrip, newVersion: { ...sentVersion, maker: true } });
+  assert.equal(link.state, 'new-version');
+  assert.equal(link.line, 'Version 7 is ready for this card');
+  assert.deepEqual(link.primary, { id: 'open-artwork-project', label: 'Open Lotus' });
+});
+
+test('an owner who already has the artwork open is offered Save to card', () => {
+  const link = deriveCardProjectLink({ card: lotusCard, role: 'owner', openProject: testStrip, newVersion: { ...sentVersion, maker: true, projectOpen: true } });
+  assert.deepEqual(link.primary, { id: 'save-changes', label: 'Save to card' });
+});
+
+test('with no version sent every existing state is unchanged', () => {
+  const link = deriveCardProjectLink({ card: { projectId: 'strip-proj', projectFingerprint: FP_A }, openProject: testStrip, newVersion: null });
+  assert.equal(link.state, 'matches');
+});

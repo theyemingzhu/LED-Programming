@@ -9,6 +9,15 @@ import {
   validateWorkspaceAsset,
 } from './validation.js';
 import { validateAccountCard, validateAccountCardId } from './accountCards.js';
+import {
+  validateArtworkChanges,
+  validateArtworkCreate,
+  validateArtworkGrantBody,
+  validateArtworkReport,
+  validatePlaceBody,
+  validatePublishBody,
+  validateRecordId,
+} from './artworks.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import {
@@ -29,6 +38,11 @@ const SAFE_STORE_ERRORS = {
   rate_limited: [429, 'Too many share link attempts. Try again in a few minutes.'],
   revision_conflict: [409, 'The library record changed since it was opened.'],
   revision_not_found: [404, 'The requested revision was not found.'],
+  place_not_empty: [409, 'This place still holds artworks. Move or remove them first.'],
+  card_in_use: [409, 'That card already belongs to another artwork.'],
+  revision_unavailable: [409, 'The project has no such version.'],
+  nothing_published: [409, 'No version has been sent for this artwork yet.'],
+  project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
 };
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',
@@ -295,6 +309,41 @@ export async function handleLibraryRequest({
         }));
       }
 
+      if (segments.length === 3 && segments[2] === 'artwork-access') {
+        if (!store) {
+          return errorResponse(503, 'library_unavailable', 'The project library is unavailable.', requestId);
+        }
+        const targetAccount = await accountStore.getAccount(segments[1]);
+        if (method === 'GET') {
+          return jsonResponse({ grants: await store.listArtworkGrants({ targetAccount, identity }) });
+        }
+        if (method === 'POST') {
+          const grant = validateArtworkGrantBody(await readJson(request, 4096));
+          const result = await store.grantArtworkAccess({
+            targetAccount,
+            ...grant,
+            ...mutationContext(identity, requestId),
+          });
+          return jsonResponse({ grant: result.grant }, result.created ? 201 : 200);
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+
+      if (segments.length === 4 && segments[2] === 'artwork-access') {
+        if (method !== 'DELETE') {
+          return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        }
+        if (!store) {
+          return errorResponse(503, 'library_unavailable', 'The project library is unavailable.', requestId);
+        }
+        const targetAccount = await accountStore.getAccount(segments[1]);
+        return jsonResponse(await store.revokeArtworkAccess({
+          targetAccount,
+          grantId: segments[3],
+          ...mutationContext(identity, requestId),
+        }));
+      }
+
       if (segments.length === 1) {
         if (method === 'GET') {
           return jsonResponse({ accounts: await accountStore.listAccounts() });
@@ -377,6 +426,73 @@ export async function handleLibraryRequest({
           return jsonResponse(await store.forgetAccountCard({ identity, cardId }));
         }
         return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+    }
+
+    if (segments[0] === 'places') {
+      if (segments.length === 1) {
+        if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        if (identity.role !== 'owner') {
+          return errorResponse(403, 'forbidden', 'Only an owner may change places and artworks.', requestId);
+        }
+        const place = validatePlaceBody(await readJson(request, 4096));
+        return jsonResponse({ place: await store.createPlace({ place, ...mutationContext(identity, requestId) }) }, 201);
+      }
+      if (segments.length === 2) {
+        const id = validateRecordId(segments[1], 'place');
+        if (method === 'PUT') {
+          const place = validatePlaceBody(await readJson(request, 4096));
+          return jsonResponse({ place: await store.updatePlace({ id, place, ...mutationContext(identity, requestId) }) });
+        }
+        if (method === 'DELETE') {
+          return jsonResponse(await store.deletePlace({ id, ...mutationContext(identity, requestId) }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+    }
+
+    if (segments[0] === 'artworks') {
+      if (segments.length === 1) {
+        if (method === 'GET') return jsonResponse(await store.listArtworks({ identity }));
+        if (method === 'POST') {
+          if (identity.role !== 'owner') {
+            return errorResponse(403, 'forbidden', 'Only an owner may change places and artworks.', requestId);
+          }
+          const artwork = validateArtworkCreate(await readJson(request, 4096));
+          return jsonResponse({
+            artwork: await store.createArtwork({ artwork, ...mutationContext(identity, requestId) }),
+          }, 201);
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+      const id = validateRecordId(segments[1], 'artwork');
+      if (segments.length === 2) {
+        if (method === 'PUT') {
+          const changes = validateArtworkChanges(await readJson(request, 4096));
+          return jsonResponse({
+            artwork: await store.updateArtwork({ id, changes, ...mutationContext(identity, requestId) }),
+          });
+        }
+        if (method === 'DELETE') {
+          return jsonResponse(await store.deleteArtwork({ id, ...mutationContext(identity, requestId) }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
+      if (segments.length === 3 && segments[2] === 'publish') {
+        if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        const { revision } = validatePublishBody(await readJson(request, 4096));
+        return jsonResponse({
+          artwork: await store.publishArtwork({ id, revision, ...mutationContext(identity, requestId) }),
+        });
+      }
+      if (segments.length === 3 && segments[2] === 'published') {
+        if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        return jsonResponse(await store.readPublishedArtwork({ id, identity }));
+      }
+      if (segments.length === 3 && segments[2] === 'report') {
+        if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        const report = validateArtworkReport(await readJson(request, 4096));
+        return jsonResponse({ artwork: await store.reportArtwork({ id, report, identity }) });
       }
     }
 

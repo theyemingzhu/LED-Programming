@@ -67,6 +67,12 @@ function normalizeProjectOrigin(value) {
       sourceProjectId: String(value.sourceProjectId || '').trim(),
       partial: value.partial === true,
     } : {}),
+    // A project a customer opened from an artwork. The restriction to the
+    // Card screen follows this marker (lib/artworkSend.js).
+    ...(kind === 'artwork-readonly' ? {
+      artworkId: String(value.artworkId || '').trim(),
+      revision: Number.isSafeInteger(Number(value.revision)) && Number(value.revision) >= 1 ? Number(value.revision) : 0,
+    } : {}),
   };
 }
 

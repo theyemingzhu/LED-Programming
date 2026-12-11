@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+
+import {
+  ARTWORK_CHANGED_SINCE,
+  ARTWORK_NOT_RECORDED,
+  artworkReportBody,
+  planArtworkSend,
+  readOnlyArtworkFrom,
+} from '../lib/artworkSend.js';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
+import { setArtworkSendNotice } from '../lib/artworkSendNotice.js';
+import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
+import { useProject } from './ProjectContext.jsx';
+
+// After a card save is confirmed, record the version online. Every success path
+// of CardPushControl calls the one function this returns, so the rule lives
+// here once. It never throws and never touches the card save's own result: a
+// failure becomes one quiet sentence with a retry.
+export function useArtworkSend() {
+  const library = useOptionalCloudLibrary();
+  const { readProjectLifecycle, origin } = useProject();
+  const latest = useRef({});
+  latest.current = { library, readProjectLifecycle, origin };
+
+  const run = useCallback(async job => {
+    const { library: lib } = latest.current;
+    const { artwork, plan, marker } = job;
+    const fail = (sentence, retry) => setArtworkSendNotice({ sentence, ...(retry ? { retry } : {}) });
+    const retry = () => { setArtworkSendNotice(null); void run(job); };
+    try {
+      if (plan.kind === 'report') {
+        const reported = await lib.reportArtwork(artwork.id, artworkReportBody({
+          installedRevision: plan.revision, readiness: getCardLinkState().readiness,
+        }));
+        if (!reported.ok && reported.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
+        return;
+      }
+      if (plan.setCardId) {
+        const claimed = await lib.updateArtwork(artwork.id, { cardId: job.cardId });
+        if (!claimed.ok) {
+          if (claimed.error?.code === 'card_in_use') fail('That card already belongs to another artwork. This version was not recorded.');
+          else if (claimed.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
+          return;
+        }
+      }
+      // The library must hold exactly what the card was given.
+      const saved = await lib.settleOnlineSave({ expectedRemoteId: artwork.projectId, marker });
+      if (!saved.ok) {
+        if (saved.reason === 'workspace-changed') fail(ARTWORK_CHANGED_SINCE);
+        else if (saved.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
+        return;
+      }
+      const revision = saved.project?.revision;
+      const sent = await lib.publishArtwork(artwork.id, revision);
+      if (!sent.ok) {
+        if (sent.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
+        return;
+      }
+      const reported = await lib.reportArtwork(artwork.id, artworkReportBody({
+        installedRevision: revision, readiness: getCardLinkState().readiness,
+      }));
+      if (!reported.ok && reported.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
+    } catch {
+      fail(ARTWORK_NOT_RECORDED, retry);
+    }
+  }, []);
+
+  // Call once a card write has been confirmed and read back. `cardId` is the
+  // card that was written.
+  return useCallback(({ cardId }) => {
+    const { library: lib, readProjectLifecycle: readLifecycle, origin: openOrigin } = latest.current;
+    if (!lib || lib.session?.status !== 'authenticated') return;
+    const artwork = lib.currentArtwork;
+    if (!artwork) return;
+    const plan = planArtworkSend({
+      artwork,
+      openRemoteProjectId: lib.activeRemoteProject?.id || '',
+      writtenCardId: cardId,
+      role: lib.session.role,
+      readOnly: readOnlyArtworkFrom(openOrigin, lib.session.role),
+    });
+    if (plan.kind === 'none') return;
+    const lifecycle = readLifecycle();
+    const marker = { generation: lifecycle.generation, revision: lifecycle.editedRevision };
+    setArtworkSendNotice(null);
+    void run({ artwork, plan, marker, cardId });
+  }, [run]);
+}
+
+// While Studio is connected to a card that belongs to a visible artwork, tell
+// the library once per connection that the card was seen, with its firmware.
+// Not on every status poll: the key is the card, and it resets when the link drops.
+export function useArtworkSeenReport() {
+  const library = useOptionalCloudLibrary();
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const reportedRef = useRef('');
+  const reportRef = useRef(null);
+  reportRef.current = library?.reportArtwork || null;
+  const connected = isCardLinkConnected(cardLink);
+  const cardId = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '');
+  const readiness = cardLink?.readiness || null;
+  const signedIn = library?.session?.status === 'authenticated';
+  const artworks = library?.artworks;
+  useEffect(() => {
+    if (!connected || !cardId) { reportedRef.current = ''; return; }
+    // Wait for the card's own answer so the report can carry its firmware.
+    if (!signedIn || !readiness || reportedRef.current === cardId) return;
+    const artwork = (artworks || []).find(item => item.cardId === cardId);
+    if (!artwork || !reportRef.current) return;
+    reportedRef.current = cardId;
+    void reportRef.current(artwork.id, artworkReportBody({ readiness }));
+  }, [artworks, cardId, connected, readiness, signedIn]);
+}

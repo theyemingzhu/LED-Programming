@@ -6,6 +6,7 @@ import { downloadJsonFile, downloadTextFile } from '../lib/downloadFile.js';
 import { canonicalProjectFileName } from '../lib/projectFiles.js';
 import { createProjectId, migrateProject } from '../lib/projectModel.js';
 import { makePortableProject } from '../lib/projectTransfer.js';
+import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend.js';
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
 import { beginStudioGoogleSignIn, readStudioPasswordlessMethods } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
@@ -23,6 +24,7 @@ import {
 } from '../lib/workspaceAssets.js';
 import { useProject } from './ProjectContext.jsx';
 import { useAccountCards } from './useAccountCards.js';
+import { useArtworks } from './useArtworks.js';
 
 const ACTIVE_REMOTE_KEY = 'lw_cloud_active_project_v1';
 const RETURN_REFRESH_MS = 15000;
@@ -386,7 +388,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     requestReplacementConfirmation,
     markProjectPersisted,
     flushProjectAutosave,
+    origin: openOrigin,
   } = useProject();
+  const openOriginRef = useRef(openOrigin);
+  openOriginRef.current = openOrigin;
 
   const [session, setSession] = useState({ status: 'loading', username: '', displayName: '', role: null, error: null });
   const {
@@ -1636,6 +1641,52 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     });
   }, [captureAuthenticatedSession, performSave]);
 
+  // Make the online library hold exactly what is open, then say which revision
+  // that is. `marker` is the project marker the caller read when the card
+  // write was confirmed: if the project has been edited since, nothing is
+  // saved and the answer is workspace-changed, so a revision is never named
+  // for content the card does not hold. An autosave already in flight is
+  // waited out (saveNow answers `queued`), then the settled state is used.
+  const settleOnlineSave = useCallback(async ({ expectedRemoteId, marker }) => {
+    let result = { ok: false, reason: 'unassociated' };
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      result = await saveNow({ expectedRemoteId, expectedMarker: marker });
+      if (result.ok || result.reason !== 'queued') return result;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    return result;
+  }, [saveNow]);
+
+  // A customer's way to open the version the owner sent. The project opens in
+  // this browser only: it is not associated with any online project, so
+  // nothing autosaves and no save prompt can arise. The marker in its origin
+  // is what keeps Studio on the Card screen (lib/artworkSend.js).
+  const openArtworkReadOnly = useCallback(async artwork => {
+    const authToken = captureAuthenticatedSession();
+    if (!authToken) return { ok: false, reason: 'stale-session' };
+    const operation = ++openOperationRef.current;
+    try {
+      const read = await client.readPublishedArtwork(artwork.id);
+      if (!authenticatedSessionIsCurrent(authToken) || operation !== openOperationRef.current) return { ok: false, reason: 'superseded' };
+      const revision = read.artwork.publishedRevision;
+      const document = { ...read.project, origin: readOnlyArtworkOrigin(read.artwork, revision) };
+      // Holding another artwork's version has nothing worth asking about.
+      const holdingVersion = openOriginRef.current?.kind === ARTWORK_READONLY_KIND;
+      const result = await replaceProject(document, holdingVersion ? { confirmDiscard: () => true } : undefined);
+      if (!result.ok) return result;
+      setActiveRemote(null);
+      setCurrentConflict(null);
+      setSyncError(null);
+      setSyncStatus('idle');
+      openOperationRef.current += 1;
+      return { ok: true, artwork: read.artwork, revision };
+    } catch (error) {
+      const normalized = normalizeError(error);
+      if (authenticatedSessionIsCurrent(authToken) && isAuthenticationError(normalized)) demoteSession(normalized);
+      return { ok: false, error: normalized };
+    }
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, replaceProject, setActiveRemote, setCurrentConflict]);
+
   const detachProject = useCallback(() => {
     openOperationRef.current += 1;
     clearTimeout(saveTimerRef.current);
@@ -2076,6 +2127,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, demoteSession]);
 
+  const artworkState = useArtworks({ client, session, run: accountAction });
   const listAccounts = useCallback(() => accountAction(() => client.listAccounts()), [accountAction, client]);
   const createAccount = useCallback(input => accountAction(() => client.createAccount(input)), [accountAction, client]);
   const resetAccountPassword = useCallback((id, password) => accountAction(() => client.resetAccountPassword(id, password)), [accountAction, client]);
@@ -2147,6 +2199,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     syncState,
     workspaceAssets,
     browserProjects,
+    ...artworkState,
     cards: accountCardList,
     saveCard: saveAccountCard,
     forgetCard: forgetAccountCard,
@@ -2176,6 +2229,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     readCardProjectCandidate,
     openMatchingCardProject,
     saveNow,
+    settleOnlineSave,
+    openArtworkReadOnly,
     detachProject,
     renameProject,
     duplicateProject,
@@ -2192,12 +2247,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     claimBrowserProjects,
     resolveConflict,
   }), [
-    accountAction, accountCardList, activeRemoteProject, archiveProject, assignProject, bootstrapOwner, browserProjects,
+    accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
-    librarySettled, restoringOnlineProject, saveNow, saveAccountCard, forgetAccountCard, renameAccountCard,
+    librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, syncState, unarchiveProject, unassignProject, workspaceAssets,
   ]);
 

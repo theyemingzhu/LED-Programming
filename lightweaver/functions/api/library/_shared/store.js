@@ -5,6 +5,11 @@ import {
   publicAccountCardFromRow,
   validateAccountCardId,
 } from './accountCards.js';
+import {
+  publicArtworkFromRow,
+  publicArtworkGrantFromRow,
+  publicPlaceFromRow,
+} from './artworks.js';
 import { readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
 import {
@@ -553,6 +558,9 @@ export function createD1R2LibraryStore(env, options = {}) {
       await unusedKey(idempotencyKey);
       if (deletion.current_revision !== baseRevision) {
         fail('revision_conflict', 'The project changed since it was opened.', 409);
+      }
+      if (await db.prepare('SELECT 1 AS found FROM artworks WHERE project_id = ?').bind(id).first()) {
+        fail('project_in_use', 'An artwork still uses this project.', 409);
       }
       const deletedAt = timestamp();
       const attemptId = crypto.randomUUID();
@@ -1631,6 +1639,455 @@ export function createD1R2LibraryStore(env, options = {}) {
     return { forgotten: true };
   }
 
+  // ---- Places, artworks and who may see them ------------------------------
+
+  const ARTWORK_SELECT = `
+    SELECT a.*, p.title AS project_title, p.current_revision AS latest_revision
+    FROM artworks a
+    JOIN projects p ON p.id = a.project_id
+    JOIN places pl ON pl.id = a.place_id
+  `;
+
+  // Owners and workers see everything. A customer sees what a grant covers.
+  // Anyone else sees nothing.
+  function artworkScope(identity) {
+    if (identity?.role === 'owner' || identity?.role === 'worker') return { sql: '', values: [] };
+    if (identity?.role === 'customer' && typeof identity.accountId === 'string' && identity.accountId) {
+      return {
+        sql: `AND EXISTS (
+          SELECT 1 FROM artwork_access g
+          WHERE g.account_id = ? AND (g.artwork_id = a.id OR g.place_id = a.place_id)
+        )`,
+        values: [identity.accountId],
+      };
+    }
+    return null;
+  }
+
+  function redactsAudit(identity) {
+    return identity?.role === 'customer';
+  }
+
+  async function visibleArtworkRow(id, identity) {
+    const scope = artworkScope(identity);
+    const row = scope
+      ? await db.prepare(`${ARTWORK_SELECT} WHERE a.id = ? ${scope.sql}`).bind(id, ...scope.values).first()
+      : null;
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  async function visiblePlaceRow(id, identity) {
+    let row = null;
+    if (identity?.role === 'owner' || identity?.role === 'worker') {
+      row = await db.prepare('SELECT * FROM places WHERE id = ?').bind(id).first();
+    } else if (identity?.role === 'customer' && typeof identity.accountId === 'string' && identity.accountId) {
+      row = await db.prepare(`
+        SELECT pl.* FROM places pl
+        WHERE pl.id = ? AND EXISTS (
+          SELECT 1 FROM artwork_access g
+          WHERE g.account_id = ? AND (
+            g.place_id = pl.id
+            OR g.artwork_id IN (SELECT id FROM artworks WHERE place_id = pl.id)
+          )
+        )
+      `).bind(id, identity.accountId).first();
+    }
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  async function officialProjectRow(id) {
+    const row = await db.prepare(`
+      SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL AND draft_of_project_id IS NULL
+    `).bind(id).first();
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  async function requirePlaceExists(id) {
+    const row = await db.prepare('SELECT id FROM places WHERE id = ?').bind(id).first();
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+  }
+
+  async function requireCardFree(cardId, exceptArtworkId = null) {
+    if (!cardId) return;
+    const row = await db.prepare('SELECT id FROM artworks WHERE card_id = ?').bind(cardId).first();
+    if (row && row.id !== exceptArtworkId) {
+      fail('card_in_use', 'That card already belongs to another artwork.', 409);
+    }
+  }
+
+  async function artworkAnswer(id, identity) {
+    const row = await db.prepare(`${ARTWORK_SELECT} WHERE a.id = ?`).bind(id).first();
+    return publicArtworkFromRow(row, { redactAudit: redactsAudit(identity) });
+  }
+
+  // Runs one guarded batch. If it throws something unexpected, recheck lets the
+  // caller turn a lost race into the same named failure the pre-check would give.
+  async function artworkBatch(statements, { attemptId, idempotencyKey, recheck }) {
+    try {
+      await guardedBatch(statements, { attemptId, idempotencyKey });
+    } catch (error) {
+      if (error instanceof LibraryStoreError) throw error;
+      if (recheck) await recheck();
+      throw error;
+    }
+  }
+
+  async function listArtworks({ identity }) {
+    const scope = artworkScope(identity);
+    if (!scope) return { places: [], artworks: [] };
+    const { results: artworkRows } = await db.prepare(`
+      ${ARTWORK_SELECT} WHERE 1 = 1 ${scope.sql}
+      ORDER BY pl.name COLLATE NOCASE, a.place_id, a.position, a.name COLLATE NOCASE, a.id
+    `).bind(...scope.values).all();
+    let placeRows;
+    if (!scope.sql) {
+      ({ results: placeRows } = await db.prepare(
+        'SELECT * FROM places ORDER BY name COLLATE NOCASE, id',
+      ).all());
+    } else {
+      ({ results: placeRows } = await db.prepare(`
+        SELECT pl.* FROM places pl
+        WHERE EXISTS (
+          SELECT 1 FROM artwork_access g
+          WHERE g.account_id = ? AND (
+            g.place_id = pl.id
+            OR g.artwork_id IN (SELECT id FROM artworks WHERE place_id = pl.id)
+          )
+        )
+        ORDER BY pl.name COLLATE NOCASE, pl.id
+      `).bind(identity.accountId).all());
+    }
+    return {
+      places: (placeRows || []).map(publicPlaceFromRow),
+      artworks: (artworkRows || []).map(row => publicArtworkFromRow(row, { redactAudit: redactsAudit(identity) })),
+    };
+  }
+
+  async function createPlace({ place, actor, idempotencyKey }) {
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    const id = crypto.randomUUID();
+    const createdAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('INSERT INTO places (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+        .bind(id, place.name, createdAt, createdAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM places WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-place',
+        timestamp: createdAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return publicPlaceFromRow(await db.prepare('SELECT * FROM places WHERE id = ?').bind(id).first());
+  }
+
+  async function updatePlace({ id, place, actor, idempotencyKey }) {
+    await visiblePlaceRow(id, actor);
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    const updatedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE places SET name = ?, updated_at = ? WHERE id = ?').bind(place.name, updatedAt, id),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM places WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'update-place',
+        timestamp: updatedAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return publicPlaceFromRow(await db.prepare('SELECT * FROM places WHERE id = ?').bind(id).first());
+  }
+
+  async function deletePlace({ id, actor, idempotencyKey }) {
+    await visiblePlaceRow(id, actor);
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    const occupied = async () => {
+      if (await db.prepare('SELECT 1 AS found FROM artworks WHERE place_id = ?').bind(id).first()) {
+        fail('place_not_empty', 'This place still holds artworks.', 409);
+      }
+    };
+    await occupied();
+    const removedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'NOT EXISTS (SELECT 1 FROM artworks WHERE place_id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'delete-place',
+        timestamp: removedAt,
+      }),
+      db.prepare('DELETE FROM artwork_access WHERE place_id = ?').bind(id),
+      db.prepare('DELETE FROM places WHERE id = ?').bind(id),
+    ], { attemptId, idempotencyKey, recheck: occupied });
+    return { deleted: true };
+  }
+
+  async function createArtwork({ artwork, actor, idempotencyKey }) {
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    await requirePlaceExists(artwork.placeId);
+    await officialProjectRow(artwork.projectId);
+    await requireCardFree(artwork.cardId);
+    const id = crypto.randomUUID();
+    const createdAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare(`
+        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, createdAt, createdAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-artwork',
+        timestamp: createdAt,
+      }),
+    ], { attemptId, idempotencyKey, recheck: () => requireCardFree(artwork.cardId) });
+    return artworkAnswer(id, actor);
+  }
+
+  async function updateArtwork({ id, changes, actor, idempotencyKey }) {
+    const current = await visibleArtworkRow(id, actor);
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    const next = {
+      name: changes.name ?? current.name,
+      placeId: changes.placeId ?? current.place_id,
+      projectId: changes.projectId ?? current.project_id,
+      cardId: changes.cardId === undefined ? current.card_id : changes.cardId,
+      position: changes.position ?? current.position,
+    };
+    if (next.placeId !== current.place_id) await requirePlaceExists(next.placeId);
+    if (next.projectId !== current.project_id) await officialProjectRow(next.projectId);
+    if (next.cardId !== current.card_id) await requireCardFree(next.cardId, id);
+    // A different project starts with nothing sent and nothing installed.
+    const projectChanged = next.projectId !== current.project_id;
+    const updatedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare(`
+        UPDATE artworks SET
+          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?,
+          published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
+          published_at = CASE WHEN ? THEN NULL ELSE published_at END,
+          published_by = CASE WHEN ? THEN NULL ELSE published_by END,
+          installed_revision = CASE WHEN ? THEN NULL ELSE installed_revision END,
+          installed_at = CASE WHEN ? THEN NULL ELSE installed_at END,
+          updated_at = ?
+        WHERE id = ?
+      `).bind(
+        next.name, next.placeId, next.projectId, next.cardId, next.position,
+        projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
+        projectChanged ? 1 : 0, projectChanged ? 1 : 0,
+        updatedAt, id,
+      ),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'update-artwork',
+        timestamp: updatedAt,
+      }),
+    ], { attemptId, idempotencyKey, recheck: () => requireCardFree(next.cardId, id) });
+    return artworkAnswer(id, actor);
+  }
+
+  async function deleteArtwork({ id, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireOwner(actor);
+    await unusedKey(idempotencyKey);
+    const removedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'delete-artwork',
+        timestamp: removedAt,
+      }),
+      db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
+    ], { attemptId, idempotencyKey });
+    return { deleted: true };
+  }
+
+  async function publishArtwork({ id, revision, actor, idempotencyKey }) {
+    const current = await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const exists = async () => {
+      const found = await db.prepare(
+        'SELECT 1 AS found FROM project_revisions WHERE project_id = ? AND revision = ?',
+      ).bind(current.project_id, revision).first();
+      if (!found) fail('revision_unavailable', 'The project has no such version.', 409);
+    };
+    await exists();
+    const publishedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare(`
+        UPDATE artworks SET published_revision = ?, published_at = ?, published_by = ?, updated_at = ?
+        WHERE id = ?
+      `).bind(revision, publishedAt, actorEmail(actor), publishedAt, id),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: `EXISTS (
+          SELECT 1 FROM project_revisions WHERE project_id = ? AND revision = ?
+        )`,
+        conditionValues: [current.project_id, revision],
+        idempotencyKey,
+        kind: 'publish-artwork',
+        timestamp: publishedAt,
+      }),
+    ], { attemptId, idempotencyKey, recheck: exists });
+    return artworkAnswer(id, actor);
+  }
+
+  async function readPublishedArtwork({ id, identity }) {
+    const current = await visibleArtworkRow(id, identity);
+    if (current.published_revision === null || current.published_revision === undefined) {
+      fail('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    const source = await db.prepare(`
+      SELECT * FROM project_revisions WHERE project_id = ? AND revision = ?
+    `).bind(current.project_id, current.published_revision).first();
+    if (!source) fail('revision_unavailable', 'The project has no such version.', 409);
+    const project = validatePortableProject(
+      await readBody(source.object_key, source.content_hash),
+      { maxBytes },
+    );
+    return {
+      artwork: publicArtworkFromRow(current, { redactAudit: redactsAudit(identity) }),
+      project,
+    };
+  }
+
+  // A browser near the card says what it saw. Always counts as "seen". Fields
+  // that are left out keep what they had. Not audited, like account cards.
+  async function reportArtwork({ id, report, identity }) {
+    await visibleArtworkRow(id, identity);
+    const seenAt = timestamp();
+    const hasInstalled = report.installedRevision !== undefined;
+    await db.prepare(`
+      UPDATE artworks SET
+        seen_at = ?,
+        installed_revision = COALESCE(?, installed_revision),
+        installed_at = CASE WHEN ? THEN ? ELSE installed_at END,
+        firmware_version = COALESCE(?, firmware_version),
+        build_number = COALESCE(?, build_number)
+      WHERE id = ?
+    `).bind(
+      seenAt,
+      hasInstalled ? report.installedRevision : null,
+      hasInstalled ? 1 : 0, seenAt,
+      report.firmwareVersion ?? null,
+      report.buildNumber ?? null,
+      id,
+    ).run();
+    return artworkAnswer(id, identity);
+  }
+
+  async function listArtworkGrants({ targetAccount, identity }) {
+    requireOwner(identity, { native: true });
+    const { results } = await db.prepare(`
+      SELECT * FROM artwork_access WHERE account_id = ? ORDER BY created_at, id
+    `).bind(targetAccount?.id).all();
+    return (results || []).map(publicArtworkGrantFromRow);
+  }
+
+  async function grantArtworkAccess({ targetAccount, placeId, artworkId, actor, idempotencyKey }) {
+    requireOwner(actor, { native: true });
+    await unusedKey(idempotencyKey);
+    if (!targetAccount || targetAccount.role !== 'customer' || typeof targetAccount.id !== 'string') {
+      fail('invalid_assignment', 'Grants need a customer account.', 400);
+    }
+    if (placeId) await requirePlaceExists(placeId);
+    if (artworkId) {
+      if (!await db.prepare('SELECT id FROM artworks WHERE id = ?').bind(artworkId).first()) {
+        fail('not_found', 'The requested library record was not found.', 404);
+      }
+    }
+    const existing = async () => (placeId
+      ? db.prepare('SELECT * FROM artwork_access WHERE account_id = ? AND place_id = ?').bind(targetAccount.id, placeId)
+      : db.prepare('SELECT * FROM artwork_access WHERE account_id = ? AND artwork_id = ?').bind(targetAccount.id, artworkId)
+    ).first();
+    const already = await existing();
+    if (already) return { grant: publicArtworkGrantFromRow(already), created: false };
+    const id = crypto.randomUUID();
+    const createdAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    try {
+      await artworkBatch([
+        db.prepare(`
+          INSERT INTO artwork_access (id, account_id, place_id, artwork_id, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(id, targetAccount.id, placeId ?? null, artworkId ?? null, actorEmail(actor), createdAt),
+        mutationStatement(db, {
+          actor,
+          attemptId,
+          conditionSql: 'EXISTS (SELECT 1 FROM artwork_access WHERE id = ?)',
+          conditionValues: [id],
+          idempotencyKey,
+          kind: 'grant-artwork-access',
+          timestamp: createdAt,
+        }),
+      ], { attemptId, idempotencyKey });
+    } catch (error) {
+      // Two identical grants raced. The one that lost reports the winner.
+      const winner = await existing();
+      if (winner) return { grant: publicArtworkGrantFromRow(winner), created: false };
+      throw error;
+    }
+    const row = await db.prepare('SELECT * FROM artwork_access WHERE id = ?').bind(id).first();
+    return { grant: publicArtworkGrantFromRow(row), created: true };
+  }
+
+  async function revokeArtworkAccess({ targetAccount, grantId, actor, idempotencyKey }) {
+    requireOwner(actor, { native: true });
+    await unusedKey(idempotencyKey);
+    const row = await db.prepare(
+      'SELECT id FROM artwork_access WHERE id = ? AND account_id = ?',
+    ).bind(grantId, targetAccount?.id).first();
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    const removedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        idempotencyKey,
+        kind: 'revoke-artwork-access',
+        timestamp: removedAt,
+      }),
+      db.prepare('DELETE FROM artwork_access WHERE id = ? AND account_id = ?').bind(grantId, targetAccount.id),
+    ], { attemptId, idempotencyKey });
+    return { deleted: true };
+  }
+
   return {
     listProjects,
     createProject,
@@ -1653,6 +2110,19 @@ export function createD1R2LibraryStore(env, options = {}) {
     listAccountCards,
     saveAccountCard,
     forgetAccountCard,
+    listArtworks,
+    createPlace,
+    updatePlace,
+    deletePlace,
+    createArtwork,
+    updateArtwork,
+    deleteArtwork,
+    publishArtwork,
+    readPublishedArtwork,
+    reportArtwork,
+    listArtworkGrants,
+    grantArtworkAccess,
+    revokeArtworkAccess,
     createProjectShare,
     listProjectShares,
     revokeProjectShare,

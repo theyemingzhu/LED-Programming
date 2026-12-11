@@ -1,0 +1,515 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  createAccountStore,
+  createMemoryAccountRepository,
+} from './_shared/accountStore.js';
+import { createMemoryLibraryStore } from './_shared/memoryStore.js';
+import { handleLibraryRequest } from './_shared/router.js';
+
+const ORIGIN = 'https://led.mandalacodes.com';
+const CARD_A = 'lw-b0fe81f61b44';
+const CARD_B = 'lw-aaaaaaaaaaaa';
+
+function portableProject({ id = 'lwproj-art', name = 'Artwork Project', brightness = 1 } = {}) {
+  return {
+    version: 3,
+    id,
+    name,
+    layout: { strips: [], starterPending: false, viewBox: '0 0 640 400' },
+    pattern: { activePatternId: 'aurora', masterBrightness: brightness },
+    show: {},
+    live: {},
+    devices: {},
+  };
+}
+
+const accessOwner = { email: 'owner@example.test', role: 'owner', subject: 'access-owner' };
+const accessWorker = { email: 'worker@example.test', role: 'worker', subject: 'access-worker' };
+
+function nativeIdentity(account) {
+  return {
+    accountId: account.id,
+    username: account.username,
+    displayName: account.displayName,
+    role: account.role,
+    mustChangePassword: false,
+    subject: `account:${account.id}`,
+  };
+}
+
+async function setup() {
+  const store = createMemoryLibraryStore();
+  const accountStore = createAccountStore(createMemoryAccountRepository(), {
+    passwordIterations: 1,
+    now: () => '2026-12-01T00:00:00.000Z',
+  });
+  const accounts = {};
+  for (const [username, role] of [['boss', 'owner'], ['crew', 'worker'], ['keeper', 'customer'], ['visitor', 'customer'], ['neighbor', 'customer']]) {
+    accounts[username] = await accountStore.createAccount({
+      username, displayName: username, role, temporaryPassword: 'temporary-passphrase',
+    });
+  }
+  const who = {
+    accessOwner,
+    accessWorker,
+    owner: nativeIdentity(accounts.boss),
+    worker: nativeIdentity(accounts.crew),
+    keeper: nativeIdentity(accounts.keeper),
+    visitor: nativeIdentity(accounts.visitor),
+    neighbor: nativeIdentity(accounts.neighbor),
+  };
+
+  async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
+    const hasBody = body !== undefined;
+    const headers = new Headers({ 'x-lightweaver-request': crypto.randomUUID() });
+    if (hasBody) headers.set('content-type', 'application/json');
+    if (origin !== null) headers.set('origin', origin);
+    const response = await handleLibraryRequest({
+      request: new Request(`${ORIGIN}/api/library${path}`, {
+        method, headers, body: hasBody ? JSON.stringify(body) : undefined,
+      }),
+      identity,
+      store,
+      accountStore,
+      maxBytes: 1024 * 1024,
+    });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return { status: response.status, body: await response.json() };
+  }
+
+  const project = await store.createProject({
+    title: 'Austin piece', project: portableProject(), actor: accessOwner, idempotencyKey: crypto.randomUUID(),
+  });
+  const other = await store.createProject({
+    title: 'Other piece', project: portableProject({ id: 'lwproj-other', name: 'Other' }), actor: accessOwner, idempotencyKey: crypto.randomUUID(),
+  });
+  return { store, accountStore, accounts, who, call, project, other };
+}
+
+async function withArtwork(ctx, { cardId = CARD_A, name = 'Hall' } = {}) {
+  const place = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Austin' })).body.place;
+  const artwork = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name, placeId: place.id, projectId: ctx.project.id, ...(cardId ? { cardId } : {}),
+  })).body.artwork;
+  return { place, artwork };
+}
+
+test('places: owners create, rename and delete; everyone else gets 403 and the list is sorted', async () => {
+  const ctx = await setup();
+  for (const identity of [ctx.who.owner, ctx.who.accessOwner]) {
+    const made = await ctx.call(identity, 'POST', '/places', { name: 'Zurich' });
+    assert.equal(made.status, 201);
+    assert.deepEqual(Object.keys(made.body.place).sort(), ['id', 'name']);
+  }
+  const austin = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'austin' })).body.place;
+  for (const identity of [ctx.who.worker, ctx.who.accessWorker, ctx.who.keeper]) {
+    assert.equal((await ctx.call(identity, 'POST', '/places', { name: 'No' })).status, 403);
+  }
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/places/${austin.id}`, { name: 'No' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `/places/${austin.id}`)).status, 403);
+  const renamed = await ctx.call(ctx.who.owner, 'PUT', `/places/${austin.id}`, { name: 'Boston' });
+  assert.equal(renamed.status, 200);
+  assert.deepEqual(renamed.body.place, { id: austin.id, name: 'Boston' });
+  const listed = await ctx.call(ctx.who.worker, 'GET', '/artworks');
+  assert.deepEqual(listed.body.places.map(place => place.name), ['Boston', 'Zurich', 'Zurich']);
+  assert.deepEqual(await ctx.call(ctx.who.owner, 'DELETE', `/places/${austin.id}`), { status: 200, body: { deleted: true } });
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${austin.id}`)).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', '/places/missing', { name: 'x' })).status, 404);
+});
+
+test('places refuse bad names and unknown fields', async () => {
+  const ctx = await setup();
+  for (const body of [{}, { name: '' }, { name: '   ' }, { name: 'x'.repeat(81) }, { name: 5 }, { name: 'ok', extra: 1 }, { name: 'a\u0000b' }]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', '/places', body)).status, 400, JSON.stringify(body));
+  }
+});
+
+test('a place with artworks cannot be deleted until they are gone', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  const refused = await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'place_not_empty');
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`)).status, 200);
+});
+
+test('artworks: create returns the full shape and refuses a card another artwork holds', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  assert.deepEqual(artwork, {
+    id: artwork.id,
+    name: 'Hall',
+    placeId: place.id,
+    position: 0,
+    projectId: ctx.project.id,
+    projectTitle: 'Austin piece',
+    cardId: CARD_A,
+    publishedRevision: null,
+    publishedAt: null,
+    publishedBy: null,
+    installedRevision: null,
+    installedAt: null,
+    firmwareVersion: null,
+    buildNumber: null,
+    seenAt: null,
+    latestRevision: 1,
+  });
+  const twin = await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Twin', placeId: place.id, projectId: ctx.project.id, cardId: CARD_A,
+  });
+  assert.equal(twin.status, 409);
+  assert.equal(twin.body.error.code, 'card_in_use');
+  const noCard = await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'No card yet', placeId: place.id, projectId: ctx.project.id,
+  });
+  assert.equal(noCard.status, 201);
+  assert.equal(noCard.body.artwork.cardId, null);
+  const second = await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'No card either', placeId: place.id, projectId: ctx.project.id, cardId: null,
+  });
+  assert.equal(second.status, 201);
+  for (const identity of [ctx.who.worker, ctx.who.accessWorker, ctx.who.keeper]) {
+    const denied = await ctx.call(identity, 'POST', '/artworks', { name: 'No', placeId: place.id, projectId: ctx.project.id });
+    assert.equal(denied.status, 403);
+  }
+});
+
+test('artworks refuse bad bodies, unknown fields, missing places and projects, and customer drafts', async () => {
+  const ctx = await setup();
+  const place = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Austin' })).body.place;
+  const good = { name: 'Hall', placeId: place.id, projectId: ctx.project.id };
+  for (const body of [
+    { ...good, extra: 'no' }, { ...good, name: '' }, { ...good, name: 'x'.repeat(81) },
+    { ...good, cardId: 'lw-ABC' }, { ...good, cardId: 'lw-b0fe81f61b4' }, { ...good, cardId: 7 },
+    { name: 'Hall', projectId: ctx.project.id }, { name: 'Hall', placeId: place.id },
+    { ...good, publishedRevision: 3 },
+  ]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks', body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...good, placeId: 'nope' })).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...good, projectId: 'nope' })).status, 404);
+  // A customer's private draft is never an artwork's project.
+  const assigned = await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/assignments`, { projectId: ctx.project.id });
+  assert.equal(assigned.status, 201);
+  const draft = await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...good, projectId: assigned.body.assignment.draftProjectId });
+  assert.equal(draft.status, 404);
+});
+
+test('artworks: update changes name, place and card, and null clears the card', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const otherPlace = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Berlin' })).body.place;
+  const other = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Other', placeId: otherPlace.id, projectId: ctx.project.id, cardId: CARD_B,
+  })).body.artwork;
+  const changed = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { name: 'Renamed', placeId: otherPlace.id });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.artwork.name, 'Renamed');
+  assert.equal(changed.body.artwork.placeId, otherPlace.id);
+  assert.equal(changed.body.artwork.cardId, CARD_A);
+  const stolen = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: CARD_B });
+  assert.equal(stolen.status, 409);
+  assert.equal(stolen.body.error.code, 'card_in_use');
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: CARD_A })).status, 200);
+  const cleared = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: null });
+  assert.equal(cleared.body.artwork.cardId, null);
+  // The freed card can now belong to someone else.
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${other.id}`, { cardId: CARD_A })).status, 200);
+  for (const body of [{}, { extra: 1 }, { name: '' }, { placeId: 'nope' }, { projectId: 'nope' }]) {
+    assert.notEqual((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, body)).status, 200, JSON.stringify(body));
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { name: 'x', extra: 1 })).status, 400);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { placeId: 'nope' })).status, 404);
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${artwork.id}`, { name: 'No' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `/artworks/${artwork.id}`)).status, 403);
+});
+
+test('artworks: position defaults to 0, is validated, and orders the list by place, position, then name', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx, { cardId: null, name: 'Zed' });
+  assert.equal(artwork.position, 0);
+  const make = async (name, position) => (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name, placeId: place.id, projectId: ctx.project.id, ...(position === undefined ? {} : { position }),
+  }));
+  for (const bad of [-1, 1000, 1.5, '2', null]) {
+    assert.equal((await make('Bad', bad)).status, 400, String(bad));
+  }
+  const rings = (await make('Rings', 2)).body.artwork;
+  const lotus = (await make('Lotus', 0)).body.artwork;
+  const tree = (await make('Tree', 1)).body.artwork;
+  assert.equal(rings.position, 2);
+  const before = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.deepEqual(before, ['Lotus', 'Zed', 'Tree', 'Rings']);
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${rings.id}`, { position: 0 });
+  assert.equal(moved.body.artwork.position, 0);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${tree.id}`, { position: 1000 })).status, 400);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${lotus.id}`, { position: 5 })).body.artwork.position, 5);
+  const after = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.deepEqual(after, ['Rings', 'Zed', 'Tree', 'Lotus']);
+  // Places come first: an artwork in an earlier-named place sorts before a later place.
+  const first = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Aachen' })).body.place;
+  await ctx.call(ctx.who.owner, 'POST', '/artworks', { name: 'Aaa', placeId: first.id, projectId: ctx.project.id, position: 9 });
+  const grouped = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.map(item => item.name);
+  assert.equal(grouped[0], 'Aaa');
+});
+
+test('changing the project clears published and installed fields, and keeps the card report', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 });
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { installedRevision: 1, firmwareVersion: '1.2.21', buildNumber: 1900 });
+  const same = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { projectId: ctx.project.id });
+  assert.equal(same.body.artwork.publishedRevision, 1, 'the same project changes nothing');
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { projectId: ctx.other.id });
+  assert.equal(moved.status, 200);
+  const next = moved.body.artwork;
+  assert.equal(next.projectId, ctx.other.id);
+  assert.equal(next.projectTitle, 'Other piece');
+  for (const field of ['publishedRevision', 'publishedAt', 'publishedBy', 'installedRevision', 'installedAt']) {
+    assert.equal(next[field], null, field);
+  }
+  assert.equal(next.firmwareVersion, '1.2.21');
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/published`)).body.error.code, 'nothing_published');
+});
+
+test('publish: owner and worker only, a real revision only, autosave never moves it', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const first = await ctx.call(ctx.who.worker, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.artwork.publishedRevision, 1);
+  assert.equal(first.body.artwork.publishedBy, 'crew (crew)');
+  assert.ok(first.body.artwork.publishedAt);
+  assert.equal((await ctx.call(ctx.who.accessOwner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 })).status, 200);
+  const missing = await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 9 });
+  assert.equal(missing.status, 409);
+  assert.equal(missing.body.error.code, 'revision_unavailable');
+  for (const body of [{}, { revision: 0 }, { revision: 1.5 }, { revision: '1' }, { revision: 1, extra: true }]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, body)).status, 400, JSON.stringify(body));
+  }
+  const saved = await ctx.store.updateProject({
+    id: ctx.project.id, baseRevision: 1, project: portableProject({ brightness: 0.5 }),
+    actor: accessOwner, idempotencyKey: crypto.randomUUID(),
+  });
+  assert.equal(saved.revision, 2);
+  const listed = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks[0];
+  assert.equal(listed.publishedRevision, 1);
+  assert.equal(listed.latestRevision, 2);
+  const republished = await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 2 });
+  assert.equal(republished.body.artwork.publishedRevision, 2);
+});
+
+test('published: returns the portable project at the published revision', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const none = await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/published`);
+  assert.equal(none.status, 409);
+  assert.equal(none.body.error.code, 'nothing_published');
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 });
+  await ctx.store.updateProject({
+    id: ctx.project.id, baseRevision: 1, project: portableProject({ brightness: 0.5 }),
+    actor: accessOwner, idempotencyKey: crypto.randomUUID(),
+  });
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.accessWorker]) {
+    const read = await ctx.call(identity, 'GET', `/artworks/${artwork.id}/published`);
+    assert.equal(read.status, 200);
+    assert.equal(read.body.project.pattern.masterBrightness, 1, 'the published revision, not the newest');
+    assert.equal(read.body.artwork.id, artwork.id);
+  }
+});
+
+test('report: sets seenAt always, keeps omitted fields, and installedRevision stamps installedAt', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const empty = await ctx.call(ctx.who.worker, 'POST', `/artworks/${artwork.id}/report`, {});
+  assert.equal(empty.status, 200);
+  assert.ok(empty.body.artwork.seenAt);
+  assert.equal(empty.body.artwork.installedRevision, null);
+  assert.equal(empty.body.artwork.installedAt, null);
+  const full = await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, {
+    installedRevision: 1, firmwareVersion: '1.2.21', buildNumber: 1906,
+  });
+  assert.equal(full.body.artwork.installedRevision, 1);
+  assert.ok(full.body.artwork.installedAt);
+  assert.equal(full.body.artwork.firmwareVersion, '1.2.21');
+  assert.equal(full.body.artwork.buildNumber, 1906);
+  const partial = await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { buildNumber: 1907 });
+  assert.equal(partial.body.artwork.installedRevision, 1);
+  assert.equal(partial.body.artwork.firmwareVersion, '1.2.21');
+  assert.equal(partial.body.artwork.buildNumber, 1907);
+  for (const body of [{ installedRevision: 0 }, { installedRevision: '1' }, { buildNumber: -1 }, { firmwareVersion: '' }, { firmwareVersion: 'a b' }, { seenAt: 'now' }]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, body)).status, 400, JSON.stringify(body));
+  }
+});
+
+test('visibility: owner and worker see all, a customer sees only granted artworks, never 403', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  const second = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Second', placeId: place.id, projectId: ctx.project.id, cardId: CARD_B,
+  })).body.artwork;
+  const elsewhere = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Berlin' })).body.place;
+  const third = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Third', placeId: elsewhere.id, projectId: ctx.project.id,
+  })).body.artwork;
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 });
+
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.accessOwner, ctx.who.accessWorker]) {
+    const listed = (await ctx.call(identity, 'GET', '/artworks')).body;
+    assert.equal(listed.artworks.length, 3);
+    assert.equal(listed.places.length, 2);
+  }
+  // No grant: empty list and 404 on every artwork route, same answer as a missing id.
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body, { places: [], artworks: [] });
+  const missing = await ctx.call(ctx.who.keeper, 'GET', '/artworks/missing/published');
+  assert.equal(missing.status, 404);
+  for (const [method, path, body] of [
+    ['GET', `/artworks/${artwork.id}/published`],
+    ['POST', `/artworks/${artwork.id}/report`, {}],
+    ['POST', `/artworks/${artwork.id}/publish`, { revision: 1 }],
+    ['PUT', `/artworks/${artwork.id}`, { name: 'x' }],
+    ['DELETE', `/artworks/${artwork.id}`],
+  ]) {
+    const denied = await ctx.call(ctx.who.keeper, method, path, body);
+    assert.equal(denied.status, 404, `${method} ${path}`);
+    const probe = await ctx.call(ctx.who.keeper, method, path.replace(artwork.id, 'missing'), body);
+    assert.deepEqual(denied.body.error.code, probe.body.error.code);
+    assert.equal(denied.body.error.message, probe.body.error.message);
+  }
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `/places/${place.id}`, { name: 'x' })).status, 404);
+  assert.equal((await ctx.call(ctx.who.keeper, 'DELETE', `/places/${place.id}`)).status, 404);
+
+  // A direct artwork grant shows that artwork and its place, nothing else.
+  const direct = await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id });
+  assert.equal(direct.status, 201);
+  const seen = (await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body;
+  assert.deepEqual(seen.artworks.map(item => item.id), [artwork.id]);
+  assert.deepEqual(seen.places, [{ id: place.id, name: 'Austin' }]);
+  assert.equal('publishedBy' in seen.artworks[0], false, 'a customer never receives publishedBy');
+  assert.equal(seen.artworks[0].publishedRevision, 1);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${second.id}/published`)).status, 404);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${third.id}/published`)).status, 404);
+
+  // What a customer with a grant may do: read and report. Not publish, not manage.
+  const read = await ctx.call(ctx.who.keeper, 'GET', `/artworks/${artwork.id}/published`);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.project.id, 'lwproj-art');
+  assert.equal('publishedBy' in read.body.artwork, false);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${artwork.id}/report`, { installedRevision: 1 })).status, 200);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `/artworks/${artwork.id}`, { name: 'x' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'DELETE', `/artworks/${artwork.id}`)).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `/places/${place.id}`, { name: 'x' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/accounts/${ctx.accounts.keeper.id}/artwork-access`)).status, 403);
+  // The official project stays closed to a customer: the read goes through the artwork only.
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/projects/${ctx.project.id}`)).status, 404);
+  // A different customer with no grant is still shut out.
+  assert.equal((await ctx.call(ctx.who.visitor, 'GET', `/artworks/${artwork.id}/published`)).status, 404);
+});
+
+test('a place grant covers artworks added later, and revoking it removes them', async () => {
+  const ctx = await setup();
+  const { place } = await withArtwork(ctx);
+  const granted = await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { placeId: place.id });
+  assert.equal(granted.status, 201);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.length, 1);
+  const later = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Added later', placeId: place.id, projectId: ctx.project.id,
+  })).body.artwork;
+  const seen = (await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body;
+  assert.equal(seen.artworks.length, 2);
+  assert.ok(seen.artworks.some(item => item.id === later.id));
+  // A place granted but empty still lists, so the keeper can see where things will appear.
+  const empty = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Empty' })).body.place;
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { placeId: empty.id });
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.places.length, 2);
+  // A move out of the granted place removes sight of it.
+  await ctx.call(ctx.who.owner, 'PUT', `/artworks/${later.id}`, { placeId: (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Closed' })).body.place.id });
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.length, 1);
+  await ctx.call(ctx.who.owner, 'DELETE', `/accounts/${ctx.accounts.keeper.id}/artwork-access/${granted.body.grant.id}`);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.length, 0);
+});
+
+test('grants: native owner only, customers only, one per target, 200 when it already exists', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  const path = `/accounts/${ctx.accounts.keeper.id}/artwork-access`;
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { grants: [] });
+  const made = await ctx.call(ctx.who.owner, 'POST', path, { placeId: place.id });
+  assert.equal(made.status, 201);
+  assert.deepEqual(Object.keys(made.body.grant).sort(), ['artworkId', 'createdAt', 'id', 'placeId']);
+  assert.equal(made.body.grant.placeId, place.id);
+  assert.equal(made.body.grant.artworkId, null);
+  const again = await ctx.call(ctx.who.owner, 'POST', path, { placeId: place.id });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.grant.id, made.body.grant.id);
+  const direct = await ctx.call(ctx.who.owner, 'POST', path, { artworkId: artwork.id });
+  assert.equal(direct.status, 201);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { artworkId: artwork.id })).status, 200);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', path)).body.grants.length, 2);
+  for (const body of [{}, { placeId: place.id, artworkId: artwork.id }, { placeId: place.id, extra: 1 }, { placeId: 7 }]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', path, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { placeId: 'nope' })).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { artworkId: 'nope' })).status, 404);
+  // Only customers can hold a grant.
+  for (const target of [ctx.accounts.crew, ctx.accounts.boss]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', `/accounts/${target.id}/artwork-access`, { placeId: place.id })).status, 400);
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/accounts/missing/artwork-access', { placeId: place.id })).status, 404);
+  for (const identity of [ctx.who.worker, ctx.who.accessWorker, ctx.who.accessOwner, ctx.who.keeper]) {
+    assert.equal((await ctx.call(identity, 'POST', path, { placeId: place.id })).status, 403);
+    assert.equal((await ctx.call(identity, 'GET', path)).status, 403);
+  }
+  // A grant belongs to its account: another account cannot revoke it by id.
+  const foreign = `/accounts/${ctx.accounts.visitor.id}/artwork-access/${made.body.grant.id}`;
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', foreign)).status, 404);
+  const revoke = await ctx.call(ctx.who.owner, 'DELETE', `${path}/${made.body.grant.id}`);
+  assert.deepEqual(revoke, { status: 200, body: { deleted: true } });
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `${path}/${made.body.grant.id}`)).status, 404);
+  assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `${path}/${direct.body.grant.id}`)).status, 403);
+});
+
+test('deleting an artwork removes its grants; deleting a place removes its grants', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  const path = `/accounts/${ctx.accounts.keeper.id}/artwork-access`;
+  await ctx.call(ctx.who.owner, 'POST', path, { artworkId: artwork.id });
+  const emptyPlace = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Empty' })).body.place;
+  await ctx.call(ctx.who.owner, 'POST', path, { placeId: emptyPlace.id });
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', path)).body.grants.length, 2);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`)).status, 200);
+  const left = (await ctx.call(ctx.who.owner, 'GET', path)).body.grants;
+  assert.equal(left.length, 1);
+  assert.equal(left[0].placeId, emptyPlace.id);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${emptyPlace.id}`)).status, 200);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body.grants, []);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`)).status, 200);
+});
+
+test('a project an artwork uses cannot be deleted, and the library project is untouched', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const refused = await ctx.call(ctx.who.owner, 'DELETE', `/projects/${ctx.project.id}`, { baseRevision: 1, confirmation: 'DELETE' });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'project_in_use');
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/projects/${ctx.project.id}`, { baseRevision: 1, confirmation: 'DELETE' })).status, 200);
+});
+
+test('artwork routes need a signed-in identity, same origin for writes, and refuse other methods', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  assert.equal((await ctx.call(null, 'GET', '/artworks')).status, 401);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'x' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'x' }, { origin: null })).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', '/artworks')).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/places')).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/publish`)).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/published`, {})).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/report`)).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/nope`)).status, 404);
+});
