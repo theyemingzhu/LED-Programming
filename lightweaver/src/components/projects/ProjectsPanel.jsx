@@ -17,6 +17,7 @@ import { useStudioSignInMethods } from './useStudioSignInMethods.js';
 import { projectSummary, projectSummaryLine } from '../../lib/projectSummary.js';
 import { ProjectPreview } from './ProjectPreview.jsx';
 import { ProjectLibraryPanel } from './ProjectLibraryPanel.jsx';
+import { ArtworksList } from './ArtworksList.jsx';
 
 // Preferences (and any other surface) asks the shell to open the panel by
 // dispatching this event — the same pattern the Connect panel uses.
@@ -278,6 +279,8 @@ export function ProjectsPanel({
             {onSave && <button type="button" className="btn primary ghost-sm" onClick={() => void onSave()}>Save project</button>}
           </div>
         </div>
+
+        <ArtworksList onProjectOpened={onOpenOnlineProject} />
 
         {view === 'device' ? (<>
           <div className="topbar-project-source">

@@ -23,6 +23,7 @@ import {
 } from '../lib/workspaceAssets.js';
 import { useProject } from './ProjectContext.jsx';
 import { useAccountCards } from './useAccountCards.js';
+import { useArtworks } from './useArtworks.js';
 
 const ACTIVE_REMOTE_KEY = 'lw_cloud_active_project_v1';
 const RETURN_REFRESH_MS = 15000;
@@ -2076,6 +2077,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, demoteSession]);
 
+  const artworkState = useArtworks({ client, session, run: accountAction });
   const listAccounts = useCallback(() => accountAction(() => client.listAccounts()), [accountAction, client]);
   const createAccount = useCallback(input => accountAction(() => client.createAccount(input)), [accountAction, client]);
   const resetAccountPassword = useCallback((id, password) => accountAction(() => client.resetAccountPassword(id, password)), [accountAction, client]);
@@ -2147,6 +2149,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     syncState,
     workspaceAssets,
     browserProjects,
+    ...artworkState,
     cards: accountCardList,
     saveCard: saveAccountCard,
     forgetCard: forgetAccountCard,
@@ -2192,7 +2195,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     claimBrowserProjects,
     resolveConflict,
   }), [
-    accountAction, accountCardList, activeRemoteProject, archiveProject, assignProject, bootstrapOwner, browserProjects,
+    accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
     exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,

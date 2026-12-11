@@ -54,6 +54,74 @@ function PasswordChange({ library, onCancel, onDone }) {
   );
 }
 
+// The places and single artworks one customer may see. Same shape as the
+// project assignments beside it: what is allowed, a remove button, one select to add.
+function ArtworkAccess({ library, account }) {
+  const [grants, setGrants] = useState([]);
+  const [pick, setPick] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const accountId = account.id;
+
+  const load = async () => {
+    const result = await library.listArtworkAccess(accountId);
+    if (result.ok) setGrants(result.value);
+  };
+  useEffect(() => { void load(); }, [accountId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const placeName = id => library.places.find(place => place.id === id)?.name || 'A place';
+  const artworkName = id => library.artworks.find(artwork => artwork.id === id)?.name || 'An artwork';
+  const labelOf = grant => (grant.placeId ? `${placeName(grant.placeId)} (place)` : artworkName(grant.artworkId));
+  const heldPlaces = new Set(grants.map(grant => grant.placeId).filter(Boolean));
+  const heldArtworks = new Set(grants.map(grant => grant.artworkId).filter(Boolean));
+  const freePlaces = library.places.filter(place => !heldPlaces.has(place.id));
+  const freeArtworks = library.artworks.filter(artwork => !heldArtworks.has(artwork.id));
+  if (!grants.length && !freePlaces.length && !freeArtworks.length) return null;
+
+  const change = async action => {
+    setBusy(true);
+    setNotice('');
+    const result = await action();
+    setBusy(false);
+    if (!result.ok) {
+      setNotice(messageFor(result.error, 'The access could not be changed.'));
+      return;
+    }
+    await load();
+  };
+
+  const add = () => {
+    const [kind, id] = pick.split(':');
+    if (!id) return;
+    setPick('');
+    void change(() => library.addArtworkAccess(accountId, kind === 'place' ? { placeId: id } : { artworkId: id }));
+  };
+
+  return (
+    <div className="cloud-assignments cloud-artwork-access" data-testid="artwork-access">
+      <strong>Artwork access</strong>
+      {grants.map(grant => (
+        <span key={grant.id}>{labelOf(grant)}
+          <button type="button" className="btn ghost-sm" disabled={busy}
+            aria-label={`Remove access to ${labelOf(grant)} for ${account.username || account.displayName}`}
+            onClick={() => change(() => library.removeArtworkAccess(accountId, grant.id))}>Remove</button>
+        </span>
+      ))}
+      {account.status === 'active' && (freePlaces.length > 0 || freeArtworks.length > 0) && (
+        <div className="cloud-assignment-create">
+          <select className="pm-input" aria-label={`Artwork access for ${account.username || account.displayName}`} value={pick} onChange={event => setPick(event.target.value)}>
+            <option value="">Add access…</option>
+            {freePlaces.length > 0 && <optgroup label="Places">{freePlaces.map(place => <option key={place.id} value={`place:${place.id}`}>{place.name}</option>)}</optgroup>}
+            {freeArtworks.length > 0 && <optgroup label="Artworks">{freeArtworks.map(artwork => <option key={artwork.id} value={`artwork:${artwork.id}`}>{artwork.name}</option>)}</optgroup>}
+          </select>
+          <button type="button" className="btn ghost-sm" disabled={!pick || busy} onClick={add}>Add</button>
+        </div>
+      )}
+      {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
+    </div>
+  );
+}
+
 const EMPTY_ACCOUNT = { username: '', email: '', displayName: '', role: 'worker', temporaryPassword: '' };
 
 function OwnerAccounts({ library, passwordless = false }) {
@@ -169,6 +237,7 @@ function OwnerAccounts({ library, passwordless = false }) {
                         {account.role === 'customer' && account.status === 'active' && available.length > 0 && <div className="cloud-assignment-create"><select className="pm-input" aria-label={`Project for ${account.username}`} value={assignmentProjects[account.id] || ''} onChange={event => setAssignmentProjects(current => ({ ...current, [account.id]: event.target.value }))}><option value="">Assign project…</option>{available.map(project => <option value={project.id} key={project.id}>{project.title}</option>)}</select><button type="button" className="btn ghost-sm" disabled={!assignmentProjects[account.id]} onClick={() => assign(account)}>Assign</button></div>}
                       </div>
                     )}
+                    {account.role === 'customer' && <ArtworkAccess library={library} account={account} />}
                   </div>
                 </td>
               </tr>

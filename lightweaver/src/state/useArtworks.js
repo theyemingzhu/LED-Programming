@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+// Places and artworks the signed-in account may see, and which artwork the
+// person is working on. A customer with no access gets empty lists, and the
+// Studio then shows nothing about artworks at all.
+
+export const CURRENT_ARTWORK_KEY = 'lightweaver.currentArtwork.v1';
+
+function readCurrentArtworkId() {
+  try {
+    const value = localStorage.getItem(CURRENT_ARTWORK_KEY);
+    return typeof value === 'string' && value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCurrentArtworkId(id) {
+  try {
+    if (id) localStorage.setItem(CURRENT_ARTWORK_KEY, id);
+    else localStorage.removeItem(CURRENT_ARTWORK_KEY);
+  } catch { /* A private window may refuse storage; the choice then lasts for this visit. */ }
+}
+
+// run(action) is the context's accountAction: it answers { ok, value } or
+// { ok: false, error } and drops answers that belong to an older sign-in.
+export function useArtworks({ client, session, run }) {
+  const [data, setData] = useState({ places: [], artworks: [], loaded: false });
+  const [currentId, setCurrentId] = useState(readCurrentArtworkId);
+  const epochRef = useRef(0);
+  const signedIn = session?.status === 'authenticated' && !session.mustChangePassword;
+  const person = signedIn ? `${session.username || session.email || ''}:${session.role || ''}` : '';
+
+  const refreshArtworks = useCallback(async () => {
+    if (!signedIn || typeof client?.listArtworks !== 'function') return { ok: false, reason: 'signed-out' };
+    const epoch = epochRef.current;
+    const result = await run(() => client.listArtworks());
+    if (result.ok && epoch === epochRef.current) {
+      setData({ places: result.value.places, artworks: result.value.artworks, loaded: true });
+    }
+    return result;
+  }, [client, run, signedIn]);
+
+  useEffect(() => {
+    epochRef.current += 1;
+    setData({ places: [], artworks: [], loaded: false });
+    if (!signedIn) return undefined;
+    refreshArtworks();
+    return () => { epochRef.current += 1; };
+    // refreshArtworks changes identity with run; the person is what decides a reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person, signedIn, client]);
+
+  // Every write refreshes the lists afterward, so the rows always show what the library holds.
+  const mutate = useCallback(async action => {
+    const result = await run(action);
+    if (result.ok) await refreshArtworks();
+    return result;
+  }, [refreshArtworks, run]);
+
+  const createPlace = useCallback(name => mutate(() => client.createPlace({ name })), [client, mutate]);
+  const renamePlace = useCallback((id, name) => mutate(() => client.renamePlace(id, { name })), [client, mutate]);
+  const deletePlace = useCallback(id => mutate(() => client.deletePlace(id)), [client, mutate]);
+  const createArtwork = useCallback(artwork => mutate(() => client.createArtwork(artwork)), [client, mutate]);
+  const updateArtwork = useCallback((id, changes) => mutate(() => client.updateArtwork(id, changes)), [client, mutate]);
+  const deleteArtwork = useCallback(id => mutate(() => client.deleteArtwork(id)), [client, mutate]);
+  const publishArtwork = useCallback((id, revision) => mutate(() => client.publishArtwork(id, { revision })), [client, mutate]);
+  const reportArtwork = useCallback((id, report) => mutate(() => client.reportArtwork(id, report)), [client, mutate]);
+  const listArtworkAccess = useCallback(accountId => run(() => client.listArtworkAccess(accountId)), [client, run]);
+  const addArtworkAccess = useCallback((accountId, target) => run(() => client.addArtworkAccess(accountId, target)), [client, run]);
+  const removeArtworkAccess = useCallback((accountId, grantId) => run(() => client.removeArtworkAccess(accountId, grantId)), [client, run]);
+
+  const selectArtwork = useCallback(id => {
+    const next = typeof id === 'string' && id ? id : null;
+    writeCurrentArtworkId(next);
+    setCurrentId(next);
+  }, []);
+
+  // Forget an artwork that is gone, or that this account may no longer see.
+  useEffect(() => {
+    if (!data.loaded || !currentId) return;
+    if (!data.artworks.some(artwork => artwork.id === currentId)) selectArtwork(null);
+  }, [currentId, data.artworks, data.loaded, selectArtwork]);
+
+  const currentArtwork = useMemo(
+    () => data.artworks.find(artwork => artwork.id === currentId) || null,
+    [currentId, data.artworks],
+  );
+
+  return useMemo(() => ({
+    places: data.places,
+    artworks: data.artworks,
+    artworksLoaded: data.loaded,
+    currentArtwork,
+    selectArtwork,
+    refreshArtworks,
+    createPlace,
+    renamePlace,
+    deletePlace,
+    createArtwork,
+    updateArtwork,
+    deleteArtwork,
+    publishArtwork,
+    reportArtwork,
+    listArtworkAccess,
+    addArtworkAccess,
+    removeArtworkAccess,
+  }), [
+    addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
+    listArtworkAccess, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
+    selectArtwork, updateArtwork,
+  ]);
+}

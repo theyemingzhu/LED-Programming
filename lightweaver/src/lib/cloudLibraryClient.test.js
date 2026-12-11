@@ -108,6 +108,97 @@ test('account cards list, save and forget through the cards route', async () => 
   await assert.rejects(() => client.forgetCard('../x'), TypeError);
 });
 
+const ARTWORK = {
+  id: 'art-1', name: 'Lotus', placeId: 'place-1', position: 0, projectId: 'remote-one', projectTitle: 'Cloud piece',
+  cardId: 'lw-b0fe81f61b44', publishedRevision: 2, publishedAt: '2026-12-11T00:00:00.000Z',
+  installedRevision: 1, installedAt: '2026-12-10T00:00:00.000Z', firmwareVersion: '1.2.21', buildNumber: 1900,
+  seenAt: '2026-12-11T01:00:00.000Z', latestRevision: 3,
+};
+
+test('artworks and places use the section 4 routes with request ids on writes', async () => {
+  const calls = [];
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push({ url, method: init.method, body: init.body, request: init.headers['x-lightweaver-request'] });
+      if (init.method === 'DELETE') return Response.json({ deleted: true });
+      if (url.endsWith('/artworks') && init.method === 'GET') {
+        return Response.json({ places: [{ id: 'place-1', name: 'Austin' }], artworks: [ARTWORK] });
+      }
+      if (url.includes('/places')) return Response.json({ place: { id: 'place-1', name: 'Austin' } }, { status: 201 });
+      if (url.endsWith('/published')) return Response.json({ artwork: ARTWORK, project: { id: 'lwproj-a', name: 'A', version: 3 } });
+      return Response.json({ artwork: ARTWORK }, { status: 201 });
+    },
+  });
+  assert.deepEqual(await client.listArtworks(), { places: [{ id: 'place-1', name: 'Austin' }], artworks: [ARTWORK] });
+  assert.equal((await client.createPlace({ name: 'Austin' }, { requestId: 'req-1' })).name, 'Austin');
+  await client.renamePlace('place-1', { name: 'Austin TX' });
+  await client.deletePlace('place-1');
+  await client.createArtwork({ name: 'Lotus', placeId: 'place-1', projectId: 'remote-one', cardId: null, position: 0 });
+  await client.updateArtwork('art-1', { position: 2, cardId: null });
+  await client.publishArtwork('art-1', { revision: 3 });
+  await client.reportArtwork('art-1', { installedRevision: 3 });
+  await client.deleteArtwork('art-1');
+  assert.equal((await client.readPublishedArtwork('art-1')).artwork.id, 'art-1');
+  assert.deepEqual(calls.map(entry => [entry.method, entry.url]), [
+    ['GET', '/api/library/artworks'],
+    ['POST', '/api/library/places'],
+    ['PUT', '/api/library/places/place-1'],
+    ['DELETE', '/api/library/places/place-1'],
+    ['POST', '/api/library/artworks'],
+    ['PUT', '/api/library/artworks/art-1'],
+    ['POST', '/api/library/artworks/art-1/publish'],
+    ['POST', '/api/library/artworks/art-1/report'],
+    ['DELETE', '/api/library/artworks/art-1'],
+    ['GET', '/api/library/artworks/art-1/published'],
+  ]);
+  assert.equal(calls[1].request, 'req-1');
+  assert.ok(calls[2].request && calls[3].request, 'writes always carry a request id');
+  assert.equal(calls[0].request, undefined);
+  assert.deepEqual(JSON.parse(calls[5].body), { position: 2, cardId: null });
+  assert.deepEqual(JSON.parse(calls[6].body), { revision: 3 });
+  assert.deepEqual(JSON.parse(calls[7].body), { installedRevision: 3 });
+  await assert.rejects(() => client.updateArtwork('../x', {}), TypeError);
+  await assert.rejects(() => client.deletePlace(''), TypeError);
+});
+
+test('artwork access lists, adds and removes by place or artwork', async () => {
+  const calls = [];
+  const grant = { id: 'grant-1', placeId: 'place-1', artworkId: null, createdAt: '2026-12-11T00:00:00.000Z' };
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push({ url, method: init.method, body: init.body });
+      if (init.method === 'DELETE') return Response.json({ deleted: true });
+      if (init.method === 'POST') return Response.json({ grant }, { status: 201 });
+      return Response.json({ grants: [grant] });
+    },
+  });
+  assert.deepEqual(await client.listArtworkAccess('account-one'), [grant]);
+  assert.deepEqual(await client.addArtworkAccess('account-one', { placeId: 'place-1' }), grant);
+  await client.addArtworkAccess('account-one', { artworkId: 'art-1' });
+  await client.removeArtworkAccess('account-one', 'grant-1');
+  assert.deepEqual(calls.map(entry => [entry.method, entry.url]), [
+    ['GET', '/api/library/accounts/account-one/artwork-access'],
+    ['POST', '/api/library/accounts/account-one/artwork-access'],
+    ['POST', '/api/library/accounts/account-one/artwork-access'],
+    ['DELETE', '/api/library/accounts/account-one/artwork-access/grant-1'],
+  ]);
+  assert.deepEqual(JSON.parse(calls[1].body), { placeId: 'place-1' });
+  assert.deepEqual(JSON.parse(calls[2].body), { artworkId: 'art-1' });
+});
+
+test('artwork answers that are malformed are refused, and errors keep their codes', async () => {
+  const bad = createCloudLibraryClient({ fetchImpl: async () => Response.json({ places: [], artworks: [{ id: 'x' }] }) });
+  await assert.rejects(() => bad.listArtworks(), error => error.code === 'invalid_response');
+  const full = createCloudLibraryClient({
+    fetchImpl: async () => Response.json({ error: { code: 'place_not_empty', message: 'This place still holds artworks.' } }, { status: 409 }),
+  });
+  await assert.rejects(() => full.deletePlace('place-1'), error => error.code === 'place_not_empty' && error.status === 409);
+  const taken = createCloudLibraryClient({
+    fetchImpl: async () => Response.json({ error: { code: 'card_in_use', message: 'That card already belongs to another artwork.' } }, { status: 409 }),
+  });
+  await assert.rejects(() => taken.createArtwork({ name: 'A' }), error => error.code === 'card_in_use');
+});
+
 test('account cards refuse a malformed list and surface network failures', async () => {
   const bad = createCloudLibraryClient({ fetchImpl: async () => Response.json({ cards: [{ cardId: 'x' }] }) });
   await assert.rejects(() => bad.listCards(), error => error.code === 'invalid_response');
