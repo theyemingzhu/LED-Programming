@@ -1,0 +1,157 @@
+# Remote artworks
+
+How Lightweaver looks after pieces that are not in the room: artworks, places,
+who may see them, and how a version reaches a card. Decided with Adrian on
+2026-12-11 ("Cards check in, in stages"). Design:
+https://claude.ai/artifact/7SvSNE5TSQ2HkAAM9zfrFx
+
+- Stage 1 (this document, sections 1 to 4): website and Studio only. No card change.
+- Stage 2: cards check in. Contract in `docs/card-check-in.md`.
+
+## 1. Words
+
+- **Artwork**: one card plus the library project it plays, with a name, in one place.
+- **Place**: a named group of artworks ("Austin").
+- **Published version**: the library revision of the artwork's project that the
+  owner chose to send to the card. Autosave never changes it.
+- **Installed version**: the library revision a browser last wrote to the card
+  and reported. It is a report, not a proof.
+- **Keeper**: an account with role `customer` that holds at least one artwork
+  grant. There is no new role value: the `accounts.role` CHECK cannot be changed
+  without rebuilding the table, and a grant already says everything.
+
+## 2. Data (migration `0010_artworks.sql`)
+
+```
+places(id TEXT PK, name TEXT 1..80, created_at, updated_at)
+
+artworks(
+  id TEXT PK,
+  name TEXT 1..80,
+  place_id TEXT NOT NULL REFERENCES places(id),
+  position INTEGER NOT NULL DEFAULT 0,                 -- order within the place, left to right (0, 1, 2)
+  project_id TEXT NOT NULL REFERENCES projects(id),   -- an official project, never a draft
+  card_id TEXT NULL  CHECK (lw-<12 hex>),              -- UNIQUE when set
+  published_revision INTEGER NULL, published_at TEXT NULL, published_by TEXT NULL,
+  installed_revision INTEGER NULL, installed_at TEXT NULL,
+  firmware_version TEXT NULL, build_number INTEGER NULL,
+  seen_at TEXT NULL,                                   -- last report from a browser near the card
+  created_at, updated_at)
+
+artwork_access(
+  id TEXT PK,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  place_id TEXT NULL REFERENCES places(id),
+  artwork_id TEXT NULL REFERENCES artworks(id),
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  CHECK ((place_id IS NULL) <> (artwork_id IS NULL)),
+  UNIQUE (account_id, place_id), UNIQUE (account_id, artwork_id))
+```
+
+Deleting a place is refused while it holds artworks. Deleting an artwork removes
+its grants. Nothing here deletes a project.
+
+## 3. Who sees and does what
+
+| | owner | worker | customer with a grant | customer without |
+| --- | --- | --- | --- | --- |
+| List places and artworks | all | all | granted only | none (empty list) |
+| Read the published project of an artwork | yes | yes | granted only | no (404) |
+| Report what a card holds | yes | yes | granted only | no (404) |
+| Publish a version | yes | yes | no (403) | no |
+| Create, change, delete places and artworks | yes | no (403) | no | no |
+| Manage grants | native owner only | no | no | no |
+
+An artwork a caller may not see answers 404, never 403, so ids cannot be probed.
+A grant on a place covers every artwork in it, including ones added later.
+
+## 4. Routes (all under `/api/library`, same origin rule as the rest)
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /artworks` | | `{ places: [{ id, name }], artworks: [Artwork] }`, visible ones only, places sorted by name, artworks by place, then `position`, then name |
+| `POST /places` | `{ name }` | `201 { place }` |
+| `PUT /places/:id` | `{ name }` | `{ place }` |
+| `DELETE /places/:id` | | `{ deleted: true }`, `409 place_not_empty` |
+| `POST /artworks` | `{ name, placeId, projectId, cardId?, position? }` | `201 { artwork }`, `409 card_in_use` |
+| `PUT /artworks/:id` | any of `{ name, placeId, projectId, cardId, position }` (`cardId: null` clears) | `{ artwork }` |
+| `DELETE /artworks/:id` | | `{ deleted: true }` |
+| `POST /artworks/:id/publish` | `{ revision }` | `{ artwork }`, `409 revision_unavailable` when the project has no such revision |
+| `GET /artworks/:id/published` | | `{ artwork, project }` where `project` is the portable project at the published revision; `409 nothing_published` |
+| `POST /artworks/:id/report` | `{ installedRevision?, firmwareVersion?, buildNumber? }` | `{ artwork }`; always sets `seenAt` |
+| `GET /accounts/:id/artwork-access` | | `{ grants: [{ id, placeId, artworkId, createdAt }] }` |
+| `POST /accounts/:id/artwork-access` | `{ placeId }` or `{ artworkId }` | `201 { grant }` (200 when it already exists) |
+| `DELETE /accounts/:id/artwork-access/:grantId` | | `{ deleted: true }` |
+
+`Artwork` is `{ id, name, placeId, position, projectId, projectTitle, cardId,
+publishedRevision, publishedAt, installedRevision, installedAt,
+firmwareVersion, buildNumber, seenAt, latestRevision }`. `latestRevision` is the
+project's current library revision, so Studio can say "version 9 on the card,
+version 11 saved". A customer never receives `publishedBy`.
+
+Changing `projectId` on an artwork clears the published and installed fields.
+Unknown body fields are refused, as in `accountCards.js`.
+
+## 5. Studio behaviour (stage 1)
+
+- **Artworks list** at the top of the Projects panel, grouped by place. One line
+  per artwork: name, then the most useful fact:
+  `version 12` (installed equals published), `version 9 on the card, version 11
+  ready` (published is newer than installed), `not sent yet` (nothing published),
+  plus `seen 3 hours ago` when there is a report. No live "online" dot until
+  stage 2; do not fake one.
+- **Picking an artwork** as owner or worker opens its project from the library
+  (the existing open path) and remembers the artwork as the current one.
+  As a keeper it opens the published project read-only: no online save, no
+  Layout or Patterns editing, Card Home only.
+- **Save to card** with a current artwork whose card is the connected card:
+  after the card confirms, publish the library revision that was written and
+  report it as installed. One press, no second step.
+- **Send to artwork** when the artwork's card is not the connected card: publish
+  only. The row then reads "version N ready".
+- **Near the card, a newer version is ready** (published > installed, the
+  connected card is the artwork's card): Card Home's status row says
+  "New version from <owner display name>" with one button, "Load version N".
+  It writes the published project through the normal Save to card path and
+  reports it.
+- **Managing**: owner sees "New place", "Add artwork" (choose project, choose a
+  card from the account's known cards or leave empty) and rename and remove in
+  the Artworks list. Grants are edited in the existing Manage accounts fold,
+  next to project assignments.
+- Wording: say artwork, place, version. Never "keeper", "grant" or "publish" on
+  screen. No em dashes.
+
+## 6. Running a place together (design, built in stage 2)
+
+Adrian, 2026-12-11: "The real question is how to manage all 3 at the same
+time.. if I want all to switch to a pattern at the same time.. or even to link
+3 at once", and later "the middle could glow and ripple into others.. it's not
+in the mvp but build in a way that's possible".
+
+A place is also the group. Four things make it work, and the first two are
+already in stage 1 data:
+
+1. **Order.** `artworks.position` says where each piece sits in the place. A
+   ripple needs to know which one is the middle and how far the others are.
+2. **One screen.** The place row is a control too: look, brightness, play and
+   pause for every artwork in it.
+3. **One clock.** Every card keeps wall-clock time (see `docs/card-check-in.md`,
+   "Clock"). Every instruction may carry `startAt`. Cards told the same
+   `startAt` change on the same frame, to within about 50 ms.
+4. **Scenes.** A scene is a named choice of one look per artwork in a place
+   ("Evening": Lotus plays Ember, Tree plays Drift, Rings plays Ember). Pressing
+   a scene sends each card its look with one shared `startAt`.
+
+**Linked** means the cards share a playlist anchor: the same list of scenes and
+durations plus one start time. Each card works out from its own clock which
+entry is playing, so they stay in step with no further messages, including
+while the internet is down.
+
+**Ripple (later).** An effect instruction names an origin artwork and a travel
+time per step. Each card starts at `startAt + |position - origin| * stepMs`.
+Nothing else is needed, which is why `position`, `startAt` and the clock are in
+the first version even though the effect is not.
+
+When all three cards and a phone are on the same Wi-Fi, the same place controls
+can also be sent locally to each card with the same `startAt`; the cloud is only
+needed when nobody is there.
