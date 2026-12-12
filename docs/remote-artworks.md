@@ -6,7 +6,9 @@ who may see them, and how a version reaches a card. Decided with Adrian on
 https://claude.ai/artifact/7SvSNE5TSQ2HkAAM9zfrFx
 
 - Stage 1 (this document, sections 1 to 4): website and Studio only. No card change.
-- Stage 2: cards check in. Contract in `docs/card-check-in.md`.
+- Stage 2: refresh on connect and running a place together on the local
+  network. The card never contacts the internet. Contract in
+  `docs/artwork-refresh.md`.
 
 ## 1. Words
 
@@ -128,30 +130,26 @@ time.. if I want all to switch to a pattern at the same time.. or even to link
 3 at once", and later "the middle could glow and ripple into others.. it's not
 in the mvp but build in a way that's possible".
 
-A place is also the group. Four things make it work, and the first two are
-already in stage 1 data:
+A place is also the group. Four things make it work:
 
 1. **Order.** `artworks.position` says where each piece sits in the place. A
    ripple needs to know which one is the middle and how far the others are.
 2. **One screen.** The place row is a control too: look, brightness, play and
    pause for every artwork in it.
-3. **One clock.** Every card keeps wall-clock time (see `docs/card-check-in.md`,
-   "Clock"). Every instruction may carry `startAt`. Cards told the same
-   `startAt` change on the same frame, to within about 50 ms.
+3. **Sent together.** One app session on the same Wi-Fi holds every card of
+   the place and sends to all of them at once.
 4. **Scenes.** A scene is a named choice of one look per artwork in a place
    ("Evening": Lotus plays Ember, Tree plays Drift, Rings plays Ember). Pressing
-   a scene sends each card its look with one shared `startAt`.
+   a scene sends each card its look together.
 
-**Linked** means the cards share a playlist anchor: the same list of scenes and
-durations plus one start time. Each card works out from its own clock which
-entry is playing, so they stay in step with no further messages, including
-while the internet is down.
+**Linked (later)** means the cards share a playlist anchor and a start time
+given by the app, so each card works out by itself which entry is playing.
+The card has no internet, so the app is the clock: see
+`docs/artwork-refresh.md`, section 2.
 
 **Ripple (later).** An effect instruction names an origin artwork and a travel
 time per step. Each card starts at `startAt + |position - origin| * stepMs`.
-Nothing else is needed, which is why `position`, `startAt` and the clock are in
-the first version even though the effect is not.
+`position` is stored now so the effect needs no data change later.
 
-When all three cards and a phone are on the same Wi-Fi, the same place controls
-can also be sent locally to each card with the same `startAt`; the cloud is only
-needed when nobody is there.
+There is no cloud path to a card. Place controls work from an app session on
+the cards' own network.
