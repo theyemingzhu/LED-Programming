@@ -65,6 +65,10 @@ its grants. Nothing here deletes a project.
 An artwork a caller may not see answers 404, never 403, so ids cannot be probed.
 A grant on a place covers every artwork in it, including ones added later.
 
+An artwork may also carry the code of a registry plate. The registered keeper of
+that plate is then treated like a customer with a grant on that one artwork, with
+no hand-made grant. See `docs/registry-keepers.md`.
+
 ## 4. Routes (all under `/api/library`, same origin rule as the rest)
 
 | Route | Body | Answer |

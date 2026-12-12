@@ -32,7 +32,7 @@ async function fixture(t) {
   });
   t.after(() => miniflare.dispose());
   const db = await miniflare.getD1Database('PROJECTS_DB');
-  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks']) {
+  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks', '0011_artwork_registry_code']) {
     const migration = await readFile(new URL(`../../../migrations/${name}.sql`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
@@ -83,7 +83,7 @@ async function fixture(t) {
     await db.prepare('INSERT INTO account_sign_in_emails (email, account_id) VALUES (?, ?)')
       .bind(email, owner.id).run();
   }
-  function library(path, cookie, body, method = body ? 'POST' : 'GET') {
+  function library(path, cookie, body, method = body ? 'POST' : 'GET', options = {}) {
     return handleLibraryPagesRequest({
       env,
       request: new Request(`${ROOT}/api/library/${path}`, {
@@ -91,7 +91,7 @@ async function fixture(t) {
         headers: { cookie, ...(body ? { 'content-type': 'application/json', origin: ROOT } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       }),
-    }, { accountStore });
+    }, { accountStore, ...options });
   }
   return { env, db, owner, mail, request, library, migrateAndLink, advance: ms => { time += ms; },
     setExchange: handler => { exchange = handler; } };
@@ -569,4 +569,58 @@ test('in the real store, a share-born copy stays out of review, cannot be applie
   assert.equal((await f.library(`projects/${copy.id}/revisions`, guest)).status, 200);
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM project_shares').first()).count, 0);
   assert.equal((await f.library(`shares/${token}/redeem`, guest, {})).status, 404);
+});
+
+test('the registered keeper of a plate an artwork carries gets a customer account and sees only that artwork', async t => {
+  const { f, owner, official } = await shareFixture(t, { mandala: true });
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  async function artwork(name, registryCode) {
+    const made = await f.library('artworks', owner, { name, placeId: place.id, projectId: official.id, registryCode });
+    assert.equal(made.status, 201);
+    return (await made.json()).artwork;
+  }
+  const mine = await artwork('Mine', PLATE);
+  await artwork('Theirs', 'AR-ABCDEFGH');
+  const claims = { email: 'keeper@gmail.com', email_verified: true, subject: 'person-keeper', google_subject: 'google-keeper' };
+  let kept = [];
+  const registryKeepers = async subjects => (subjects.includes('person-keeper') ? kept : []);
+  async function visit(overrides = {}, options = {}) {
+    const started = await f.request('google/start');
+    const authorize = new URL(started.headers.get('location'));
+    const cookie = started.headers.getSetCookie()[0].split(';')[0];
+    return f.request(`mandala/callback?code=grant&state=${authorize.searchParams.get('state')}`, {
+      headers: { cookie },
+      options: { providerFetch: async () => Response.json({ ...claims, ...overrides }), ...options },
+    });
+  }
+  const accounts = () => accountCount(f);
+  const before = await accounts();
+  // The registry says nothing, or is not bound: still refused, nothing created.
+  assert.equal((await visit({}, { registryKeepers })).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal((await visit({})).headers.get('location'), '/?lwSignIn=not-approved');
+  kept = ['AR-ZZZZZZZZ'];
+  assert.equal((await visit({}, { registryKeepers })).headers.get('location'), '/?lwSignIn=not-approved');
+  kept = [PLATE];
+  // A registry that throws, or an identity not verified by Google, is refused.
+  assert.equal((await visit({}, { registryKeepers: async () => { throw new Error('down'); } })).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal((await visit({ google_subject: null }, { registryKeepers })).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal(await accounts(), before);
+  const signedIn = await visit({}, { registryKeepers });
+  assert.equal(signedIn.headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accounts(), before + 1);
+  const cookie = cookieFrom(signedIn);
+  const session = await (await f.request('session', { headers: { cookie } })).json();
+  assert.equal(session.session.role, 'customer');
+  const listed = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers })).json();
+  assert.deepEqual(listed.artworks.map(item => item.id), [mine.id]);
+  assert.equal(listed.places.length, 1);
+  // The registry stops returning the plate: access goes with it.
+  const gone = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers: async () => [] })).json();
+  assert.deepEqual(gone, { places: [], artworks: [] });
+  const none = await (await f.library('artworks', cookie)).json();
+  assert.deepEqual(none, { places: [], artworks: [] });
+  // Signing in again reuses the account.
+  assert.equal((await visit({}, { registryKeepers })).headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accounts(), before + 1);
 });
