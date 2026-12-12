@@ -758,3 +758,48 @@ in an old build loses those entries there. Studio is a web app that updates on
 load, so this is accepted. Open: copies made by "Save a copy as..." each take a
 card zone set (limit three beyond the live one) because zone ids follow layer
 ids; merging structurally equal copies needs an id remap.
+
+## 2026-12-12 — A piece in someone's home never contacts the internet
+
+**Topic:** Three artworks in Austin, Adrian in Bali. The first plan had each
+card check in with the website so versions, looks and card updates could be
+sent with nobody on site. Over two days Adrian narrowed it: first no 30-second
+check, then one lasting connection with pushes, then neither.
+
+**Decision, Adrian's words:** "I want to be respectful to the customers. This
+is why I don't want to set something up where my art piece is polling the house
+again and again. I think the manual refresh through the app when they connect
+to the art piece makes sense."
+
+**What it means.** The card makes no internet traffic of its own. The app, in a
+browser a person opened on the piece's Wi-Fi, asks the website whether a newer
+version or a card update exists, and the person presses to load it. Running
+several pieces together is done by one app session on their local network.
+Contracts: `docs/remote-artworks.md`, `docs/artwork-refresh.md`.
+
+**Honest cost.** A change made far away waits until someone opens the app near
+the piece. With nobody there, nothing changes.
+
+**Rejected, with reasons:**
+- **A timed check from the card.** Background traffic on a customer's network.
+- **One lasting connection with pushes.** Less chatter, but still a piece that
+  talks to its maker from inside a home. Chosen on 2026-12-11, withdrawn the
+  next day.
+- **Card self-update.** Same reason; the 2026-07-26 entry stands. Updates stay
+  app-initiated.
+
+**What this supersedes:** nothing shipped. Stage 1 (artworks, places, access,
+"Load version N", Studio build 3326) already works this way. This extends the
+2026-05-28 rule of thumb: accounts and the library are fine because a person
+uses them; the card stays a local device.
+
+**Open:** the player has no sign-in, so an owner without an account cannot yet
+load a new version; the plan is a read-only artwork token in the installation
+link. Linked playback and a ripple across pieces need a shared time that the
+app would hand to the cards, which is a card software change.
+
+Future Claude: do not re-propose a card that polls, holds a connection, or
+phones home for updates, including "only a tiny keep-alive". The trigger to
+revisit is Adrian asking for control with nobody on site and accepting traffic
+from the piece. A relay device on site that keeps the card itself offline was
+not taken but does not break this rule.
