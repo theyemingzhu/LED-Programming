@@ -20,6 +20,7 @@ import {
 } from './artworks.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
+import { keptPlateCodes } from './registryKeepers.js';
 import {
   FirmwareUpdateGrantUnavailableError,
   FirmwareUpdateGrantValidationError,
@@ -40,6 +41,7 @@ const SAFE_STORE_ERRORS = {
   revision_not_found: [404, 'The requested revision was not found.'],
   place_not_empty: [409, 'This place still holds artworks. Move or remove them first.'],
   card_in_use: [409, 'That card already belongs to another artwork.'],
+  plate_in_use: [409, 'That plate already belongs to another artwork.'],
   revision_unavailable: [409, 'The project has no such version.'],
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
@@ -186,6 +188,7 @@ export async function handleLibraryRequest({
   accountStore,
   passwordlessAccounts = false,
   firmwareUpdateGrantIssuer,
+  registryKeepers,
   maxBytes = DEFAULT_MAX_BYTES,
   maxBackupBytes = DEFAULT_MAX_BACKUP_BYTES,
 }) {
@@ -452,6 +455,12 @@ export async function handleLibraryRequest({
     }
 
     if (segments[0] === 'artworks') {
+      // A customer also sees the artworks whose plate they keep in the art
+      // registry. Only customers on these routes pay for the lookup.
+      if (identity.role === 'customer' && isNativeIdentity(identity)) {
+        const subjects = await accountStore?.listMandalaSubjects?.(identity.accountId);
+        identity = { ...identity, keptPlateCodes: await keptPlateCodes(registryKeepers, subjects) };
+      }
       if (segments.length === 1) {
         if (method === 'GET') return jsonResponse(await store.listArtworks({ identity }));
         if (method === 'POST') {

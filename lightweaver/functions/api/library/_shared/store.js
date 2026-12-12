@@ -9,6 +9,7 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  REGISTRY_CODE,
 } from './artworks.js';
 import { readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
@@ -1648,21 +1649,35 @@ export function createD1R2LibraryStore(env, options = {}) {
     JOIN places pl ON pl.id = a.place_id
   `;
 
-  // Owners and workers see everything. A customer sees what a grant covers.
-  // Anyone else sees nothing.
+  // The plate codes the art registry says this person keeps, as one JSON
+  // array parameter. The router resolves them per request.
+  function keptCodesJson(identity) {
+    const codes = Array.isArray(identity?.keptPlateCodes)
+      ? identity.keptPlateCodes.filter(code => typeof code === 'string' && REGISTRY_CODE.test(code))
+      : [];
+    return JSON.stringify(codes);
+  }
+
+  // Owners and workers see everything. A customer sees what a grant covers and
+  // the artworks whose plate they keep in the registry. Anyone else sees nothing.
   function artworkScope(identity) {
     if (identity?.role === 'owner' || identity?.role === 'worker') return { sql: '', values: [] };
     if (identity?.role === 'customer' && typeof identity.accountId === 'string' && identity.accountId) {
       return {
-        sql: `AND EXISTS (
+        sql: `AND (EXISTS (
           SELECT 1 FROM artwork_access g
           WHERE g.account_id = ? AND (g.artwork_id = a.id OR g.place_id = a.place_id)
-        )`,
-        values: [identity.accountId],
+        ) OR a.registry_code IN (SELECT value FROM json_each(?)))`,
+        values: [identity.accountId, keptCodesJson(identity)],
       };
     }
     return null;
   }
+
+  const KEPT_PLACE_SQL = `EXISTS (
+    SELECT 1 FROM artworks k
+    WHERE k.place_id = pl.id AND k.registry_code IN (SELECT value FROM json_each(?))
+  )`;
 
   function redactsAudit(identity) {
     return identity?.role === 'customer';
@@ -1684,14 +1699,14 @@ export function createD1R2LibraryStore(env, options = {}) {
     } else if (identity?.role === 'customer' && typeof identity.accountId === 'string' && identity.accountId) {
       row = await db.prepare(`
         SELECT pl.* FROM places pl
-        WHERE pl.id = ? AND EXISTS (
+        WHERE pl.id = ? AND (EXISTS (
           SELECT 1 FROM artwork_access g
           WHERE g.account_id = ? AND (
             g.place_id = pl.id
             OR g.artwork_id IN (SELECT id FROM artworks WHERE place_id = pl.id)
           )
-        )
-      `).bind(id, identity.accountId).first();
+        ) OR ${KEPT_PLACE_SQL})
+      `).bind(id, identity.accountId, keptCodesJson(identity)).first();
     }
     if (!row) fail('not_found', 'The requested library record was not found.', 404);
     return row;
@@ -1715,6 +1730,14 @@ export function createD1R2LibraryStore(env, options = {}) {
     const row = await db.prepare('SELECT id FROM artworks WHERE card_id = ?').bind(cardId).first();
     if (row && row.id !== exceptArtworkId) {
       fail('card_in_use', 'That card already belongs to another artwork.', 409);
+    }
+  }
+
+  async function requirePlateFree(registryCode, exceptArtworkId = null) {
+    if (!registryCode) return;
+    const row = await db.prepare('SELECT id FROM artworks WHERE registry_code = ?').bind(registryCode).first();
+    if (row && row.id !== exceptArtworkId) {
+      fail('plate_in_use', 'That plate already belongs to another artwork.', 409);
     }
   }
 
@@ -1750,15 +1773,15 @@ export function createD1R2LibraryStore(env, options = {}) {
     } else {
       ({ results: placeRows } = await db.prepare(`
         SELECT pl.* FROM places pl
-        WHERE EXISTS (
+        WHERE (EXISTS (
           SELECT 1 FROM artwork_access g
           WHERE g.account_id = ? AND (
             g.place_id = pl.id
             OR g.artwork_id IN (SELECT id FROM artworks WHERE place_id = pl.id)
           )
-        )
+        ) OR ${KEPT_PLACE_SQL})
         ORDER BY pl.name COLLATE NOCASE, pl.id
-      `).bind(identity.accountId).all());
+      `).bind(identity.accountId, keptCodesJson(identity)).all());
     }
     return {
       places: (placeRows || []).map(publicPlaceFromRow),
@@ -1843,14 +1866,15 @@ export function createD1R2LibraryStore(env, options = {}) {
     await requirePlaceExists(artwork.placeId);
     await officialProjectRow(artwork.projectId);
     await requireCardFree(artwork.cardId);
+    await requirePlateFree(artwork.registryCode ?? null);
     const id = crypto.randomUUID();
     const createdAt = timestamp();
     const attemptId = crypto.randomUUID();
     await artworkBatch([
       db.prepare(`
-        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, createdAt, createdAt),
+        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, registry_code, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, artwork.registryCode ?? null, createdAt, createdAt),
       mutationStatement(db, {
         actor,
         attemptId,
@@ -1860,7 +1884,10 @@ export function createD1R2LibraryStore(env, options = {}) {
         kind: 'create-artwork',
         timestamp: createdAt,
       }),
-    ], { attemptId, idempotencyKey, recheck: () => requireCardFree(artwork.cardId) });
+    ], { attemptId, idempotencyKey, recheck: async () => {
+      await requireCardFree(artwork.cardId);
+      await requirePlateFree(artwork.registryCode ?? null);
+    } });
     return artworkAnswer(id, actor);
   }
 
@@ -1874,10 +1901,12 @@ export function createD1R2LibraryStore(env, options = {}) {
       projectId: changes.projectId ?? current.project_id,
       cardId: changes.cardId === undefined ? current.card_id : changes.cardId,
       position: changes.position ?? current.position,
+      registryCode: changes.registryCode === undefined ? current.registry_code ?? null : changes.registryCode,
     };
     if (next.placeId !== current.place_id) await requirePlaceExists(next.placeId);
     if (next.projectId !== current.project_id) await officialProjectRow(next.projectId);
     if (next.cardId !== current.card_id) await requireCardFree(next.cardId, id);
+    if (next.registryCode !== (current.registry_code ?? null)) await requirePlateFree(next.registryCode, id);
     // A different project starts with nothing sent and nothing installed.
     const projectChanged = next.projectId !== current.project_id;
     const updatedAt = timestamp();
@@ -1885,7 +1914,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     await artworkBatch([
       db.prepare(`
         UPDATE artworks SET
-          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?,
+          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?,
           published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
           published_at = CASE WHEN ? THEN NULL ELSE published_at END,
           published_by = CASE WHEN ? THEN NULL ELSE published_by END,
@@ -1894,7 +1923,7 @@ export function createD1R2LibraryStore(env, options = {}) {
           updated_at = ?
         WHERE id = ?
       `).bind(
-        next.name, next.placeId, next.projectId, next.cardId, next.position,
+        next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         updatedAt, id,
@@ -1908,7 +1937,10 @@ export function createD1R2LibraryStore(env, options = {}) {
         kind: 'update-artwork',
         timestamp: updatedAt,
       }),
-    ], { attemptId, idempotencyKey, recheck: () => requireCardFree(next.cardId, id) });
+    ], { attemptId, idempotencyKey, recheck: async () => {
+      await requireCardFree(next.cardId, id);
+      await requirePlateFree(next.registryCode, id);
+    } });
     return artworkAnswer(id, actor);
   }
 

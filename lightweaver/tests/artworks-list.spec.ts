@@ -31,12 +31,17 @@ test('an owner makes a place and an artwork, sees it as not sent yet, and opens 
   await list.getByRole('button', { name: 'Add artwork', exact: true }).click();
   await list.getByLabel('New artwork name').fill('Lotus');
   await list.getByLabel('New artwork project').selectOption({ label: 'Lotus piece' });
+  await list.getByLabel('New artwork plate code').fill('ar-7k2m9qxp');
+  await expect(list.getByLabel('New artwork plate code')).toHaveValue('AR-7K2M9QXP');
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
   await list.getByRole('button', { name: 'Add artwork', exact: true }).last().click();
 
   const row = list.getByTestId('artwork-row');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('Lotus');
   await expect(row.getByTestId('artwork-status')).toHaveText('not sent yet');
+  await expect(row.getByTestId('artwork-plate')).toHaveText('AR-7K2M9QXP');
   expect(fixture.artworks.size).toBe(1);
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
 

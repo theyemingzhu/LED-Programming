@@ -94,6 +94,7 @@ export type StoredArtwork = {
   position: number;
   projectId: string;
   cardId: string | null;
+  registryCode?: string | null;
   publishedRevision: number | null;
   installedRevision: number | null;
   seenAt: string | null;
@@ -1153,6 +1154,7 @@ export class LibraryFixture {
           const artwork = this.seedArtwork({
             name: String(body.name), placeId: body.placeId, projectId: body.projectId,
             cardId: body.cardId ?? null, position: body.position ?? 0,
+            registryCode: body.registryCode ?? null,
           });
           await json(route, { artwork: this.artworkAnswer(artwork) }, 201);
           return;
