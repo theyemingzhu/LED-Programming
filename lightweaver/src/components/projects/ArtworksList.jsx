@@ -22,7 +22,7 @@ function cardLabel(cardId, cards) {
   return known?.name || cardId;
 }
 
-const PLATE_HELP = "The code on the piece's registry plate. Its registered keeper can then open this artwork.";
+const PLATE_HELP = "The code on the piece's registry plate. Whoever is registered to it can then open this artwork.";
 
 // Letters and digits only. The server holds the exact pattern.
 function PlateInput({ label, value, onChange }) {
