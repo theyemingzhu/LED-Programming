@@ -203,6 +203,7 @@ async function projectMediaOperation(operation, document) {
 }
 
 const ACCOUNT_CARD_ID = /^lw-[a-f\d]{12}$/;
+const REGISTRY_CODE = /^AR-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 const ACCOUNT_CARD_TEXT = ['name', 'hostname', 'address', 'firmwareVersion', 'projectId', 'projectTitle'];
 
 function isAccountCard(value) {
@@ -244,6 +245,7 @@ export function isArtwork(value) {
     && Boolean(value.projectId)
     && nullableText(value.projectTitle)
     && (value.cardId === null || (typeof value.cardId === 'string' && ACCOUNT_CARD_ID.test(value.cardId)))
+    && (value.registryCode === undefined || value.registryCode === null || (typeof value.registryCode === 'string' && REGISTRY_CODE.test(value.registryCode)))
     && nullableCount(value.publishedRevision)
     && nullableText(value.publishedAt)
     && nullableCount(value.installedRevision)
@@ -500,7 +502,8 @@ export function createCloudLibraryClient({
       return result.payload;
     },
 
-    // Fields: name, placeId, projectId, cardId (null for none), position (0 to 999).
+    // Fields: name, placeId, projectId, cardId (null for none), position (0 to 999),
+    // registryCode (the plate code, null for none).
     async createArtwork(artwork, { requestId: mutationRequestId } = {}) {
       const result = await send('artworks', { method: 'POST', body: artwork, mutationRequestId });
       return resultField(result.payload, 'artwork', isArtwork, result.status);

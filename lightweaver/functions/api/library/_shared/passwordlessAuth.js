@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
+import { keptPlateCodes, registryKeeperReader } from './registryKeepers.js';
 
 const CODE_TTL_MS = 10 * 60_000;
 const RESEND_DELAY_MS = 60_000;
@@ -299,9 +300,54 @@ function createPasswordlessAuth(env, options) {
   // existing email, an existing Google identity, or a link revoked a moment ago
   // creates nothing.
   async function createShareCustomer(request, { email, googleSubject, mandalaSubject = null, shareHash }) {
+    if (!shareHash) return null;
+    return createVerifiedCustomer(request, {
+      email,
+      googleSubject,
+      mandalaSubject,
+      action: 'share-account',
+      allowedSql: `EXISTS (
+              SELECT 1 FROM project_shares AS s
+              JOIN projects AS p ON p.id = s.project_id AND p.deleted_at IS NULL AND p.draft_of_project_id IS NULL
+              WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
+            )`,
+      allowedValues: createdAt => [shareHash, createdAt],
+    });
+  }
+
+  // A person the art registry says keeps a plate that some artwork here carries
+  // gets a customer account, so their first sign-in needs no hand-made account.
+  // The registry is asked first; nothing is created when it is missing or silent.
+  async function createKeeperCustomer(request, { email, googleSubject, mandalaSubject }) {
+    if (!googleSubject || !mandalaSubject) return null;
+    const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [mandalaSubject]);
+    if (!codes.length) return null;
+    try {
+      const carried = await db.prepare(
+        'SELECT 1 AS found FROM artworks WHERE registry_code IN (SELECT value FROM json_each(?)) LIMIT 1',
+      ).bind(JSON.stringify(codes)).first();
+      if (!carried) return null;
+    } catch {
+      return null;
+    }
+    return createVerifiedCustomer(request, {
+      email,
+      googleSubject,
+      mandalaSubject,
+      action: 'keeper-account',
+      allowedSql: 'EXISTS (SELECT 1 FROM artworks WHERE registry_code IN (SELECT value FROM json_each(?)))',
+      allowedValues: () => [JSON.stringify(codes)],
+    });
+  }
+
+  // Creates the customer account for a verified Google identity that has none.
+  // Every condition is checked inside the insert, so a concurrent callback, an
+  // existing email, an existing Google identity, or a reason that lapsed a
+  // moment ago creates nothing.
+  async function createVerifiedCustomer(request, { email, googleSubject, mandalaSubject = null, action, allowedSql, allowedValues }) {
     const current = now();
-    if (!shareHash || !googleSubject) return null;
-    if (!await limit(request, 'share-account', 10, 10 * 60_000)) return null;
+    if (!googleSubject) return null;
+    if (!await limit(request, action, 10, 10 * 60_000)) return null;
     const id = crypto.randomUUID();
     const createdAt = new Date(current).toISOString();
     const handle = email.split('@')[0].replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 42);
@@ -313,14 +359,10 @@ function createPasswordlessAuth(env, options) {
           INSERT INTO accounts (id, username, normalized_username, display_name, role, status,
             password_hash, must_change_password, created_at, updated_at)
           SELECT ?, ?, ?, ?, 'customer', 'active', 'passwordless', 0, ?, ?
-          WHERE EXISTS (
-              SELECT 1 FROM project_shares AS s
-              JOIN projects AS p ON p.id = s.project_id AND p.deleted_at IS NULL AND p.draft_of_project_id IS NULL
-              WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?
-            )
+          WHERE ${allowedSql}
             AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR google_subject = ?)
         `).bind(id, username, username, displayName, createdAt, createdAt,
-          shareHash, createdAt, email, googleSubject),
+          ...allowedValues(createdAt), email, googleSubject),
         mandalaSubject
           ? db.prepare(`
             INSERT INTO account_sign_in_emails (email, account_id, google_subject, mandala_subject)
@@ -419,9 +461,11 @@ function createPasswordlessAuth(env, options) {
     // A verified identity with no approved Studio account is a wrong account,
     // not a failed sign-in, so the owner is told to pick another account.
     if (linked.results.length && login.results.length) return { ...login.results[0], email };
-    // Only a Google-verified identity may start an account from a share link.
+    // Only a Google-verified identity may start an account from a share link,
+    // or because the art registry says they keep a plate an artwork here carries.
     return (shareHash && googleSubject
       && await createShareCustomer(request, { email, googleSubject, mandalaSubject: subject, shareHash }))
+      || await createKeeperCustomer(request, { email, googleSubject, mandalaSubject: subject })
       || NOT_APPROVED;
   }
 

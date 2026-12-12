@@ -17,6 +17,7 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  REGISTRY_CODE,
 } from './artworks.js';
 import {
   ACCOUNT_CARD_LIMIT,
@@ -892,15 +893,23 @@ export function createMemoryLibraryStore(seed = {}) {
     return grant.artworkId === artwork.id || grant.placeId === artwork.placeId;
   }
 
+  function keepsPlate(artwork, identity) {
+    return Boolean(artwork.registryCode)
+      && Array.isArray(identity?.keptPlateCodes)
+      && identity.keptPlateCodes.some(code => REGISTRY_CODE.test(code) && code === artwork.registryCode);
+  }
+
   function canSeeArtwork(artwork, identity) {
     if (role(identity) === 'owner' || role(identity) === 'worker') return true;
     if (role(identity) !== 'customer' || typeof identity?.accountId !== 'string' || !identity.accountId) return false;
+    if (keepsPlate(artwork, identity)) return true;
     return [...artworkGrants.values()].some(grant => grant.accountId === identity.accountId && grantCovers(grant, artwork));
   }
 
   function canSeePlace(place, identity) {
     if (role(identity) === 'owner' || role(identity) === 'worker') return true;
     if (role(identity) !== 'customer' || typeof identity?.accountId !== 'string' || !identity.accountId) return false;
+    if ([...artworks.values()].some(artwork => artwork.placeId === place.id && keepsPlate(artwork, identity))) return true;
     return [...artworkGrants.values()].some(grant => grant.accountId === identity.accountId && (
       grant.placeId === place.id
       || (grant.artworkId && artworks.get(grant.artworkId)?.placeId === place.id)
@@ -934,6 +943,15 @@ export function createMemoryLibraryStore(seed = {}) {
     }
   }
 
+  function requirePlateFree(registryCode, exceptArtworkId = null) {
+    if (!registryCode) return;
+    for (const artwork of artworks.values()) {
+      if (artwork.registryCode === registryCode && artwork.id !== exceptArtworkId) {
+        throw storeError('plate_in_use', 'That plate already belongs to another artwork.', 409);
+      }
+    }
+  }
+
   function artworkAnswer(artwork, identity) {
     const project = projects.get(artwork.projectId);
     return publicArtworkFromRow({
@@ -944,6 +962,7 @@ export function createMemoryLibraryStore(seed = {}) {
       project_id: artwork.projectId,
       project_title: project?.title,
       card_id: artwork.cardId,
+      registry_code: artwork.registryCode,
       published_revision: artwork.publishedRevision,
       published_at: artwork.publishedAt,
       published_by: artwork.publishedBy,
@@ -1013,6 +1032,7 @@ export function createMemoryLibraryStore(seed = {}) {
     if (!places.has(artwork.placeId)) throw notFound();
     requireOfficialProject(artwork.projectId);
     requireCardFree(artwork.cardId);
+    requirePlateFree(artwork.registryCode ?? null);
     const at = timestamp();
     const record = {
       id: crypto.randomUUID(),
@@ -1020,6 +1040,7 @@ export function createMemoryLibraryStore(seed = {}) {
       placeId: artwork.placeId,
       projectId: artwork.projectId,
       cardId: artwork.cardId,
+      registryCode: artwork.registryCode ?? null,
       position: artwork.position ?? 0,
       publishedRevision: null,
       publishedAt: null,
@@ -1047,10 +1068,12 @@ export function createMemoryLibraryStore(seed = {}) {
       projectId: changes.projectId ?? record.projectId,
       cardId: changes.cardId === undefined ? record.cardId : changes.cardId,
       position: changes.position ?? record.position,
+      registryCode: changes.registryCode === undefined ? record.registryCode ?? null : changes.registryCode,
     };
     if (next.placeId !== record.placeId && !places.has(next.placeId)) throw notFound();
     if (next.projectId !== record.projectId) requireOfficialProject(next.projectId);
     if (next.cardId !== record.cardId) requireCardFree(next.cardId, id);
+    if (next.registryCode !== (record.registryCode ?? null)) requirePlateFree(next.registryCode, id);
     if (next.projectId !== record.projectId) {
       record.publishedRevision = null;
       record.publishedAt = null;
