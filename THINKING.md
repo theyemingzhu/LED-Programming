@@ -758,3 +758,33 @@ in an old build loses those entries there. Studio is a web app that updates on
 load, so this is accepted. Open: copies made by "Save a copy as..." each take a
 card zone set (limit three beyond the live one) because zone ids follow layer
 ids; merging structurally equal copies needs an id remap.
+
+## 2026-12-12 - A registered keeper is a Lightweaver keeper
+
+**Topic:** Adrian wants the pieces, their lights and their owners to be one
+system, not islands. The art registry already records who keeps each plate, and
+Lightweaver already has artworks with customer access. The question was how a
+keeper gets access to the lights of their own piece without anyone typing in a
+grant.
+
+**Decision:** The registry plate is the one record of who keeps a piece.
+Lightweaver reads it and never copies it. An artwork carries an optional
+`registryCode`. On each request from a customer, Studio's server asks the registry
+which plates that person keeps (through the person id their account already
+stores) and shows them the artworks carrying those plates. A first sign-in by a
+registered keeper creates their customer account. The reader only SELECTs, and
+any failure means no extra access.
+
+**Rejected, with reasons:**
+- **Copying keepers into Lightweaver's own tables at sign-in.** It goes stale the
+  moment a piece passes to someone else: the old keeper would keep the lights
+  until someone remembered to remove them.
+- **A signed HTTP call between the two sites.** More moving parts (keys,
+  rotation, a second failure mode) than one read-only D1 binding in the same
+  Cloudflare account.
+
+**Open:** The `REGISTRY_DB` binding has to be added in the Cloudflare dashboard on
+the Lightweaver Pages project. Until it is, nothing changes. Access follows the
+registry on the next request, so a transfer of a plate moves access with it
+without any Lightweaver step. Hand grants stay for people the registry does not
+know.

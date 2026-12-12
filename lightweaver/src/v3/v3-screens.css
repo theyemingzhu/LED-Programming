@@ -1973,6 +1973,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-current { margin-left: auto; color: var(--accent); font-size: var(--text-micro); font-style: normal; }
 .projects-panel .artworks-edit { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--space-1) var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
 .projects-panel .artworks-edit .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
+.projects-panel .artworks-edit .artworks-hint { flex: 1 1 100%; margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }

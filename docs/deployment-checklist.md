@@ -179,6 +179,10 @@ The resource/binding procedure remains in
       remains a public static Studio route.
 - [ ] Preview D1 and private R2 bindings use `PROJECTS_DB` and `PROJECT_BLOBS`;
       production has separate resources with the same binding names.
+- [ ] Optional: a `REGISTRY_DB` D1 binding on the Lightweaver Pages project, pointing
+      at the shared art registry database. It lets the registered keeper of a plate
+      open the artwork carrying that plate with no hand-made grant. Without it
+      everything behaves as before. See `docs/registry-keepers.md`.
 - [ ] Pages Preview Access is enabled because preview deployment URLs are public
       by default. Its Access application allows only the approved exact-email
       identities, covers hash and branch-alias URLs, and the preview Function
