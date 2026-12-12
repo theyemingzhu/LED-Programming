@@ -5,10 +5,11 @@ import { LibraryValidationError } from './validation.js';
 
 const RECORD_ID = /^[A-Za-z\d][A-Za-z\d._:-]{0,63}$/;
 const CARD_ID = /^lw-[a-f\d]{12}$/;
+export const REGISTRY_CODE = /^AR-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position'];
+const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode'];
 const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber'];
 
 function fail(message) {
@@ -52,6 +53,13 @@ function cardId(value) {
   return value;
 }
 
+function registryCode(value) {
+  if (typeof value !== 'string' || !REGISTRY_CODE.test(value)) {
+    fail('The plate code must look like AR-7K2M9QXP.');
+  }
+  return value;
+}
+
 export function validatePlaceBody(body) {
   requireObject(body, 'A place');
   refuseUnknown(body, ['name'], 'place');
@@ -67,6 +75,7 @@ export function validateArtworkCreate(body) {
     projectId: recordId(body.projectId, 'project'),
     cardId: body.cardId === undefined || body.cardId === null ? null : cardId(body.cardId),
     position: body.position === undefined ? 0 : position(body.position),
+    registryCode: body.registryCode === undefined || body.registryCode === null ? null : registryCode(body.registryCode),
   };
 }
 
@@ -80,6 +89,7 @@ export function validateArtworkChanges(body) {
   if (body.projectId !== undefined) changes.projectId = recordId(body.projectId, 'project');
   if (body.cardId !== undefined) changes.cardId = body.cardId === null ? null : cardId(body.cardId);
   if (body.position !== undefined) changes.position = position(body.position);
+  if (body.registryCode !== undefined) changes.registryCode = body.registryCode === null ? null : registryCode(body.registryCode);
   if (!Object.keys(changes).length) fail('Say what to change on the artwork.');
   return changes;
 }
@@ -140,6 +150,7 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     projectId: row.project_id,
     projectTitle: row.project_title ?? null,
     cardId: row.card_id ?? null,
+    registryCode: row.registry_code ?? null,
     publishedRevision: row.published_revision ?? null,
     publishedAt: row.published_at ?? null,
     installedRevision: row.installed_revision ?? null,

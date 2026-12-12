@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
@@ -7,6 +8,7 @@ import {
 } from './_shared/accountStore.js';
 import { createMemoryLibraryStore } from './_shared/memoryStore.js';
 import { handleLibraryRequest } from './_shared/router.js';
+import { createRegistryKeeperReader } from './_shared/registryKeepers.js';
 
 const ORIGIN = 'https://led.mandalacodes.com';
 const CARD_A = 'lw-b0fe81f61b44';
@@ -41,7 +43,8 @@ function nativeIdentity(account) {
 
 async function setup() {
   const store = createMemoryLibraryStore();
-  const accountStore = createAccountStore(createMemoryAccountRepository(), {
+  const repository = createMemoryAccountRepository();
+  const accountStore = createAccountStore(repository, {
     passwordIterations: 1,
     now: () => '2026-12-01T00:00:00.000Z',
   });
@@ -61,6 +64,8 @@ async function setup() {
     neighbor: nativeIdentity(accounts.neighbor),
   };
 
+  const registry = { reader: undefined };
+
   async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
     const hasBody = body !== undefined;
     const headers = new Headers({ 'x-lightweaver-request': crypto.randomUUID() });
@@ -73,6 +78,7 @@ async function setup() {
       identity,
       store,
       accountStore,
+      registryKeepers: registry.reader,
       maxBytes: 1024 * 1024,
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -85,7 +91,7 @@ async function setup() {
   const other = await store.createProject({
     title: 'Other piece', project: portableProject({ id: 'lwproj-other', name: 'Other' }), actor: accessOwner, idempotencyKey: crypto.randomUUID(),
   });
-  return { store, accountStore, accounts, who, call, project, other };
+  return { store, accountStore, repository, registry, accounts, who, call, project, other };
 }
 
 async function withArtwork(ctx, { cardId = CARD_A, name = 'Hall' } = {}) {
@@ -147,6 +153,7 @@ test('artworks: create returns the full shape and refuses a card another artwork
     projectId: ctx.project.id,
     projectTitle: 'Austin piece',
     cardId: CARD_A,
+    registryCode: null,
     publishedRevision: null,
     publishedAt: null,
     publishedBy: null,
@@ -512,4 +519,140 @@ test('artwork routes need a signed-in identity, same origin for writes, and refu
   assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/published`, {})).status, 405);
   assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/report`)).status, 405);
   assert.equal((await ctx.call(ctx.who.owner, 'GET', `/artworks/${artwork.id}/nope`)).status, 404);
+});
+
+// ---- Registry keepers ------------------------------------------------------
+
+const PLATE_A = 'AR-7K2M9QXP';
+const PLATE_B = 'AR-ABCDEFGH';
+
+async function keeperSetup() {
+  const ctx = await setup();
+  ctx.repository.linkMandalaSubject(ctx.accounts.keeper.id, 'person-keeper');
+  const place = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Austin' })).body.place;
+  async function add(name, registryCode) {
+    const made = await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+      name, placeId: place.id, projectId: ctx.project.id, ...(registryCode ? { registryCode } : {}),
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    return made.body.artwork;
+  }
+  const mine = await add('Mine', PLATE_A);
+  const theirs = await add('Theirs', PLATE_B);
+  const kept = new Set([PLATE_A]);
+  ctx.registry.reader = async subjects => (subjects.includes('person-keeper') ? [...kept] : []);
+  return { ctx, place, mine, theirs, kept };
+}
+
+test('registryCode: accepted on create and update, null clears, bad shapes are refused', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  assert.equal(artwork.registryCode, null);
+  const set = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.artwork.registryCode, PLATE_A);
+  const worker = await ctx.call(ctx.who.worker, 'GET', '/artworks');
+  assert.equal(worker.body.artworks[0].registryCode, PLATE_A);
+  const cleared = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: null });
+  assert.equal(cleared.body.artwork.registryCode, null);
+  for (const bad of ['ar-7K2M9QXP', 'AR-7K2M9QX', 'AR-7K2M9QXPP', 'AR-7K2M9QXO', 'AR-7K2M9QX1', 'XX-7K2M9QXP', 5, '']) {
+    const refused = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: bad });
+    assert.equal(refused.status, 400, String(bad));
+    assert.equal(refused.body.error.code, 'invalid_request');
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Bad', placeId: place.id, projectId: ctx.project.id, registryCode: 'nope',
+  })).status, 400);
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A })).status, 404);
+});
+
+test('a plate already on another artwork answers plate_in_use, on create and update', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A });
+  const twin = await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Twin', placeId: place.id, projectId: ctx.project.id, registryCode: PLATE_A,
+  });
+  assert.equal(twin.status, 409);
+  assert.equal(twin.body.error.code, 'plate_in_use');
+  assert.equal(twin.body.error.message, 'That plate already belongs to another artwork.');
+  const other = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Other', placeId: place.id, projectId: ctx.project.id,
+  })).body.artwork;
+  const taken = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${other.id}`, { registryCode: PLATE_A });
+  assert.equal(taken.status, 409);
+  assert.equal(taken.body.error.code, 'plate_in_use');
+  // Keeping its own plate while changing something else is fine.
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A, name: 'Renamed' })).status, 200);
+});
+
+test('a keeper sees the artwork whose plate they keep and nothing else', async () => {
+  const { ctx, place, mine, theirs } = await keeperSetup();
+  const listed = await ctx.call(ctx.who.keeper, 'GET', '/artworks');
+  assert.deepEqual(listed.body.artworks.map(artwork => artwork.id), [mine.id]);
+  assert.deepEqual(listed.body.places.map(item => item.id), [place.id]);
+  assert.equal(listed.body.artworks[0].registryCode, PLATE_A);
+  assert.equal('publishedBy' in listed.body.artworks[0], false);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${mine.id}/report`, { installedRevision: 1 })).status, 200);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${theirs.id}/report`, {})).status, 404);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${theirs.id}/published`)).status, 404);
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${mine.id}/published`)).status, 409);
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1 });
+  const read = await ctx.call(ctx.who.keeper, 'GET', `/artworks/${mine.id}/published`);
+  assert.equal(read.status, 200);
+  // Nothing beyond a grant: no changes, no publishing, no deleting.
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `/artworks/${mine.id}`, { name: 'x' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${mine.id}/publish`, { revision: 1 })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'DELETE', `/artworks/${mine.id}`)).status, 403);
+  // A customer with no link to the registry sees nothing.
+  assert.deepEqual((await ctx.call(ctx.who.visitor, 'GET', '/artworks')).body, { places: [], artworks: [] });
+});
+
+test('a keeper loses the artwork when the registry stops returning the plate, and a hand grant still works', async () => {
+  const { ctx, mine, theirs, kept } = await keeperSetup();
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.length, 1);
+  kept.clear();
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body, { places: [], artworks: [] });
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${mine.id}/published`)).status, 404);
+  const grant = await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: theirs.id });
+  assert.equal(grant.status, 201);
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.map(artwork => artwork.id), [theirs.id]);
+});
+
+test('without a reader only hand grants count, and a reader that throws gives no access and no error', async () => {
+  const { ctx, mine } = await keeperSetup();
+  ctx.registry.reader = undefined;
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body, { places: [], artworks: [] });
+  ctx.registry.reader = async () => { throw new Error('registry down'); };
+  const failed = await ctx.call(ctx.who.keeper, 'GET', '/artworks');
+  assert.equal(failed.status, 200);
+  assert.deepEqual(failed.body, { places: [], artworks: [] });
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', `/artworks/${mine.id}/published`)).status, 404);
+  ctx.registry.reader = async () => 'not a list';
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks, []);
+  ctx.registry.reader = async () => ['not-a-plate', PLATE_A.toLowerCase()];
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks, []);
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: mine.id });
+  ctx.registry.reader = async () => { throw new Error('registry down'); };
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/artworks')).body.artworks.length, 1);
+});
+
+test('the registry reader is injectable, fails closed, and never writes', async () => {
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      calls.push(sql);
+      return { bind: () => ({ all: async () => ({ results: [{ public_code: PLATE_A }, { public_code: 'bad' }, { public_code: null }] }) }) };
+    },
+  };
+  const reader = createRegistryKeeperReader({ REGISTRY_DB: db });
+  assert.deepEqual(await reader(['person']), [PLATE_A]);
+  assert.match(calls[0], /FROM keeper_pieces/);
+  assert.equal(createRegistryKeeperReader({}), null);
+  assert.deepEqual(await reader([]), []);
+  const broken = createRegistryKeeperReader({ REGISTRY_DB: { prepare() { throw new Error('boom'); } } });
+  assert.deepEqual(await broken(['person']), []);
+  const source = await readFile(new URL('./_shared/registryKeepers.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });

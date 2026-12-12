@@ -276,6 +276,16 @@ export function createAccountStore(repository, options = {}) {
     return (await repository.listAccounts()).map(publicAccount);
   }
 
+  // The shared person ids this account signed in with. Empty when there are none.
+  async function listMandalaSubjects(accountId) {
+    if (typeof repository.listMandalaSubjects !== 'function') return [];
+    try {
+      return await repository.listMandalaSubjects(accountId);
+    } catch {
+      return [];
+    }
+  }
+
   async function getAccount(id) {
     return publicAccount(await requireAccount(id));
   }
@@ -484,6 +494,7 @@ export function createAccountStore(repository, options = {}) {
     createSession,
     getAccount,
     listAccounts,
+    listMandalaSubjects,
     renewSession,
     resetPassword,
     revokeSession,
@@ -573,6 +584,13 @@ export function createD1AccountRepository(db, { passwordless = false } = {}) {
     },
     findAccountById(id) {
       return db.prepare(`${accountSelection} WHERE accounts.id = ?`).bind(id).first();
+    },
+    async listMandalaSubjects(accountId) {
+      const { results } = await db.prepare(`
+        SELECT mandala_subject FROM account_sign_in_emails
+        WHERE account_id = ? AND mandala_subject IS NOT NULL
+      `).bind(accountId).all();
+      return (results || []).map(row => row.mandala_subject);
     },
     findAccountByNormalizedUsername(username) {
       return db.prepare(
@@ -808,6 +826,7 @@ export function createD1AccountStore(env, options = {}) {
 export function createMemoryAccountRepository(seed = {}) {
   const accounts = new Map((seed.accounts || []).map(row => [row.id, structuredClone(row)]));
   const sessions = new Map((seed.sessions || []).map(row => [row.token_hash, structuredClone(row)]));
+  const mandalaSubjects = new Map();
 
   function account(id) {
     return accounts.get(id) || null;
@@ -937,6 +956,13 @@ export function createMemoryAccountRepository(seed = {}) {
       if (!session || session.revoked_at) return false;
       session.revoked_at = revokedAt;
       return true;
+    },
+    async listMandalaSubjects(accountId) {
+      return [...(mandalaSubjects.get(accountId) || [])];
+    },
+    // Test helper: the memory repository has no sign-in table.
+    linkMandalaSubject(accountId, subject) {
+      mandalaSubjects.set(accountId, [...(mandalaSubjects.get(accountId) || []), subject]);
     },
     snapshot() {
       return {

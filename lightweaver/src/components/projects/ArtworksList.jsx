@@ -9,6 +9,7 @@ import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 const KNOWN_ERRORS = {
   place_not_empty: 'This place still has artworks. Move or remove them first.',
   card_in_use: 'That card already belongs to another artwork.',
+  plate_in_use: 'That plate already belongs to another artwork.',
 };
 
 function errorSentence(error, fallback) {
@@ -19,6 +20,17 @@ function cardLabel(cardId, cards) {
   if (!cardId) return 'No card';
   const known = cards.find(card => card.cardId === cardId);
   return known?.name || cardId;
+}
+
+const PLATE_HELP = "The code on the piece's registry plate. Whoever is registered to it can then open this artwork.";
+
+// Letters and digits only. The server holds the exact pattern.
+function PlateInput({ label, value, onChange }) {
+  return (
+    <input className="pm-input" aria-label={label} placeholder="AR-XXXXXXXX" maxLength={11} spellCheck={false}
+      autoCapitalize="characters" title={PLATE_HELP} aria-description={PLATE_HELP}
+      value={value} onChange={event => onChange(event.target.value.toUpperCase().trim())} />
+  );
 }
 
 function CardSelect({ id, label, value, cards, onChange }) {
@@ -38,12 +50,13 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
   const [cardId, setCardId] = useState(artwork.cardId);
   const [projectId, setProjectId] = useState(artwork.projectId);
+  const [plate, setPlate] = useState(artwork.registryCode || '');
   const samePlace = placeId === artwork.placeId;
   const count = samePlace ? siblings.length : 0;
   return (
     <form className="artworks-edit" aria-label={`Edit ${artwork.name}`} onSubmit={event => {
       event.preventDefault();
-      onSave({ name: name.trim(), placeId, index: samePlace ? index : null, cardId, projectId });
+      onSave({ name: name.trim(), placeId, index: samePlace ? index : null, cardId, projectId, registryCode: plate || null });
     }}>
       <input className="pm-input" aria-label="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <select className="pm-input" aria-label="Place" value={placeId} onChange={event => setPlaceId(event.target.value)}>
@@ -59,6 +72,8 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
+      <PlateInput label="Plate code" value={plate} onChange={setPlate} />
+      <p className="artworks-hint">{PLATE_HELP}</p>
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -72,10 +87,14 @@ function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
+  const [plate, setPlate] = useState('');
   return (
     <form className="artworks-edit" aria-label={`Add artwork to ${place.name}`} onSubmit={event => {
       event.preventDefault();
-      onAdd({ name: name.trim(), placeId: place.id, projectId, cardId, position: Math.min(count, 999) });
+      onAdd({
+        name: name.trim(), placeId: place.id, projectId, cardId, position: Math.min(count, 999),
+        ...(plate ? { registryCode: plate } : {}),
+      });
     }}>
       <input className="pm-input" aria-label="New artwork name" placeholder="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <select className="pm-input" aria-label="New artwork project" value={projectId} onChange={event => setProjectId(event.target.value)}>
@@ -83,6 +102,8 @@ function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} />
+      <PlateInput label="New artwork plate code" value={plate} onChange={setPlate} />
+      <p className="artworks-hint">{PLATE_HELP}</p>
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId}>Add artwork</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -182,6 +203,7 @@ export function ArtworksList({ onProjectOpened }) {
     if (edit.name !== artwork.name) changes.name = edit.name;
     if (edit.projectId !== artwork.projectId) changes.projectId = edit.projectId;
     if (edit.cardId !== artwork.cardId) changes.cardId = edit.cardId;
+    if (edit.registryCode !== (artwork.registryCode ?? null)) changes.registryCode = edit.registryCode;
     if (edit.placeId !== artwork.placeId) {
       changes.placeId = edit.placeId;
       // Moving to another place puts the artwork last there.
@@ -298,6 +320,7 @@ export function ArtworksList({ onProjectOpened }) {
                   disabled={busy === `open-${artwork.id}`} onClick={() => void pick(artwork)}>
                   <strong>{artwork.name}</strong>
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
+                  {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
                   {current && <em className="artworks-current">Current</em>}
                 </button>
                 {send && (
