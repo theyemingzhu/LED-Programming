@@ -122,6 +122,8 @@ export class LibraryFixture {
   places = new Map<string, { id: string; name: string }>();
   artworks = new Map<string, StoredArtwork>();
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
+  // The cards the signed-in account remembers (GET /cards), as the library answers them.
+  accountCards: Array<Record<string, string | number | null>> = [];
   // Every /api/library request this page made, in order: `${method} ${path}`.
   requestLog: string[] = [];
   reports: Array<Record<string, any>> = [];
@@ -244,6 +246,15 @@ export class LibraryFixture {
     } as const;
     this.accounts.set(username, { ...account });
     return this.accounts.get(username)!;
+  }
+
+  seedAccountCard(card: { cardId: string; name?: string | null; hostname?: string | null; address?: string | null }) {
+    const row = {
+      name: null, hostname: null, address: null, firmwareVersion: null, buildNumber: null, projectId: null, projectTitle: null,
+      lastSeenAt: '2026-12-11T00:00:00.000Z', ...card,
+    };
+    this.accountCards.push(row);
+    return row;
   }
 
   seedPlace(name: string) {
@@ -1052,6 +1063,10 @@ export class LibraryFixture {
           document: structuredClone(project.document),
         });
         await json(route, { project: metadata(project) });
+        return;
+      }
+      if (segments[0] === 'cards' && segments.length === 1 && method === 'GET') {
+        await json(route, { cards: structuredClone(this.accountCards) });
         return;
       }
       if (segments[0] === 'artworks' || segments[0] === 'places') {

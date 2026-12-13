@@ -1,0 +1,167 @@
+// The place screen: one panel that looks at, brightens, plays and pauses every
+// piece of a place at once. Three practice cards share one page, each on its
+// own host and with its own card id. Contract: docs/artwork-refresh.md, section 2.
+// Fast timing by default; LW_PRACTICE_TIMING=real runs the same flow at real-card speeds.
+import { type Page } from '@playwright/test';
+import { test, expect } from './studioTest';
+
+import { LibraryFixture } from './harness/libraryFixture';
+import { createPracticeCard } from './harness/practiceTiming';
+import { cardState } from './harness/cardStates';
+
+test.describe.configure({ timeout: 150000 });
+
+type Piece = { name: string; cardId: string; host: string; prefix: string; limit?: number; extra?: string };
+const PIECES: Piece[] = [
+  { name: 'Lotus', cardId: 'lw-0123456789a1', host: 'lw-0123456789a1.local', prefix: 'lotus' },
+  { name: 'Tree', cardId: 'lw-0123456789a2', host: 'lw-0123456789a2.local', prefix: 'tree', extra: 'Ocean' },
+  { name: 'Rings', cardId: 'lw-0123456789a3', host: 'lw-0123456789a3.local', prefix: 'rings', limit: 0.5 },
+];
+
+function makeCard(piece: Piece) {
+  const looks = [{ id: `${piece.prefix}-ember`, label: 'Ember' }, { id: `${piece.prefix}-drift`, label: 'Drift' }];
+  if (piece.extra) looks.push({ id: `${piece.prefix}-ocean`, label: piece.extra });
+  const spec = {
+    ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true,
+    patterns: looks, currentIndex: 0, currentId: looks[0].id,
+    ...(piece.limit !== undefined ? { brightnessLimit: piece.limit } : {}),
+  } as any;
+  return createPracticeCard(spec, { cardId: piece.cardId }).card;
+}
+
+async function placeFixture(page: Page, role: 'owner' | 'customer') {
+  const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
+  if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const project = fixture.seed('Austin piece');
+  const place = fixture.seedPlace('Austin');
+  PIECES.forEach((piece, position) => {
+    const artwork = fixture.seedArtwork({ name: piece.name, placeId: place.id, projectId: project.id, cardId: piece.cardId, position, publishedRevision: 1, installedRevision: 1 });
+    if (role === 'customer') fixture.grantArtworks('client', { artworkId: artwork.id });
+    fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
+  });
+  const cards = PIECES.map(makeCard);
+  await fixture.install(page);
+  for (const [index, card] of cards.entries()) await card.install(page, [PIECES[index].host, `192.168.1.${20 + index}`]);
+  return { fixture, cards };
+}
+
+async function openPanel(page: Page) {
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Projects' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'All together' }).click();
+  const panel = page.getByTestId('place-panel');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+const controls = (card: ReturnType<typeof makeCard>) => card.requests.filter(request => request.path === '/api/control' && request.method === 'POST');
+
+test('an owner sets a look, brightness and pause on three pieces together, and one missing piece does not stop the rest', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+
+  // The pieces are found once, one row each.
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  // One read of each known address (the name and the last address), nothing more.
+  for (const card of cards) expect(card.requests.filter(request => request.path === '/api/status')).toHaveLength(2);
+
+  // Names on every piece come first; a name on some pieces says who lacks it.
+  const options = await panel.getByLabel('Look on all').locator('option').allTextContents();
+  expect(options).toEqual(['Look on all', 'Ember', 'Drift', 'Ocean (not on Lotus and Rings)']);
+
+  // A look on all: each card is told its own look id.
+  await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) {
+    const sent = controls(card).at(-1)!;
+    expect(sent.body).toEqual({ patternId: `${PIECES[index].prefix}-ember`, syncZones: true });
+    expect(sent.exact).toEqual({ cardId: PIECES[index].cardId, bootId: card.state.bootId });
+    expect(card.state.currentId).toBe(`${PIECES[index].prefix}-ember`);
+  }
+  // The spread between the first and last card to receive the instruction.
+  const arrivals = cards.map(card => controls(card).at(-1)!.at);
+  const spread = Math.max(...arrivals) - Math.min(...arrivals);
+  test.info().annotations.push({ type: 'send-to-all spread (ms), arrival at the cards', description: String(spread) });
+  console.log(`PLACE_SPREAD arrival_ms=${spread} sent_ms=${await page.getByTestId('place-sentence').getAttribute('data-spread-ms')} timing=${process.env.LW_PRACTICE_TIMING || 'fast'}`);
+
+  // A name only one piece has changes that piece and says who was skipped.
+  await panel.getByLabel('Look on all').selectOption({ label: 'Ocean (not on Lotus and Rings)' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 1 of 3. Lotus and Rings do not have that look.');
+  expect(cards[1].state.currentId).toBe('tree-ocean');
+  expect(cards[0].state.currentId).toBe('lotus-ember');
+
+  // Brightness applies on release and never passes a card's own ceiling (Rings reports 0.5).
+  const before = cards.map(card => controls(card).length);
+  await panel.getByLabel('Brightness on all').fill('80');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  expect(cards.map(card => controls(card).length)).toEqual(before.map(count => count + 1));
+  expect(controls(cards[0]).at(-1)!.body).toEqual({ brightness: 0.8 });
+  expect(controls(cards[2]).at(-1)!.body).toEqual({ brightness: 0.5 });
+
+  // Pause all.
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const card of cards) expect(controls(card).at(-1)!.body).toEqual({ playlist: 'pause' });
+
+  // One piece's own look picker changes that piece only.
+  const lotusSent = controls(cards[0]).length;
+  await panel.getByLabel('Look for Tree').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on Tree.');
+  expect(controls(cards[1]).at(-1)!.body).toEqual({ patternId: 'tree-drift', syncZones: true });
+  expect(controls(cards[0]).length).toBe(lotusSent);
+
+  // The Tree goes quiet. Look again finds two; the other two still change.
+  await cards[1].goOffline();
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
+  await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toContainText('not found on this network');
+  const treeBefore = controls(cards[1]).length;
+  await panel.getByRole('button', { name: 'Play all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Tree was not found on this network.');
+  expect(controls(cards[0]).at(-1)!.body).toEqual({ playlist: 'play' });
+  expect(controls(cards[2]).at(-1)!.body).toEqual({ playlist: 'play' });
+  expect(controls(cards[1]).length).toBe(treeBefore);
+
+  // Nothing repeats by itself: no new read while the panel sits open.
+  const reads = cards.map(card => card.requests.length);
+  await page.waitForTimeout(2500);
+  expect(cards.map(card => card.requests.length)).toEqual(reads);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|poll|sync(?!Zones)/i);
+});
+
+test('a piece that is off the network reads as not found and is never written to', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await cards[0].goOffline();
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
+  await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toContainText('Lotus');
+  expect(controls(cards[0])).toHaveLength(0);
+});
+
+test('a customer with access to the place controls it from a phone without opening any project', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { fixture, cards } = await placeFixture(page, 'customer');
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+  // No project was opened and nothing was saved online.
+  expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/projects/.test(entry))).toEqual([]);
+  const box = await panel.boundingBox();
+  expect(box!.width).toBeLessThanOrEqual(390);
+});
+
+test('when no piece answers the panel says so plainly and sends nothing', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  for (const card of cards) await card.goOffline();
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(page.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.', { timeout: 30000 });
+  await expect(panel.getByLabel('Look on all')).toHaveCount(0);
+  for (const card of cards) expect(controls(card)).toHaveLength(0);
+});
