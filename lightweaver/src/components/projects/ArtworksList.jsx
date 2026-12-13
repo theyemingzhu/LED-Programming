@@ -1,6 +1,8 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
+import { IconRefresh } from '../card/CardIcons.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
+import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
@@ -253,6 +255,15 @@ export function ArtworksList({ onProjectOpened }) {
     }
   };
 
+  // A person pressed refresh: read the list from the website once.
+  const checkForVersions = async () => {
+    setBusy('check');
+    setNotice('');
+    const result = await library.refreshArtworks();
+    setBusy('');
+    if (!result?.ok && result?.reason !== 'stale-session') setNotice(CHECK_OFFLINE_SENTENCE);
+  };
+
   const removeArtwork = artwork => {
     if (!window.confirm(`Remove ${artwork.name}? Its project and card are not changed.`)) return;
     void act(`remove-${artwork.id}`, () => library.deleteArtwork(artwork.id));
@@ -289,6 +300,10 @@ export function ArtworksList({ onProjectOpened }) {
           ) : (
             <div className="artworks-place-head">
               <strong>{place.name}</strong>
+              <button type="button" className="btn ghost-sm artworks-icon" aria-label="Check for new versions"
+                title="Check for new versions" disabled={busy === 'check'} onClick={() => void checkForVersions()}>
+                <IconRefresh size={14} />
+              </button>
               {isOwner && editing && (
                 <span className="artworks-place-actions">
                   <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'add', id: place.id })}>Add artwork</button>
