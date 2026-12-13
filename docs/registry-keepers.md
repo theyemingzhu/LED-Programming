@@ -60,5 +60,10 @@ checks the source for any write statement. Without the binding everything behave
 as before. With it, any failure of the query (missing table, outage, bad data)
 answers "no plates", so it can only ever mean less access, never an error page.
 
+Production bindings are not set in the Cloudflare dashboard (it shows them
+locked). `lightweaver/scripts/deploy-pages-production.mjs` writes them at each
+deploy, and that is where `REGISTRY_DB` is bound. Setting
+`REGISTRY_DB_DATABASE_ID=off` for the deploy leaves it out.
+
 For tests, `handleLibraryRequest` takes a `registryKeepers` function that stands in
 for the binding.
