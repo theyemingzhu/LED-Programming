@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { verifyProductionReleaseSet } from '../src/lib/productionReleaseGate.js';
 import { parseStudioBuildGraph } from '../src/lib/productionDeploymentCheck.js';
 import { parseStudioRelease } from '../src/lib/studioRelease.js';
-import { productionWranglerToml } from '../scripts/deploy-pages-production.mjs';
+import { productionWranglerToml, registryDatabaseId } from '../scripts/deploy-pages-production.mjs';
 import {
   ProductionLibraryConfigurationError,
   readProductionLibraryConfiguration,
@@ -234,6 +234,13 @@ const nativeToml = productionWranglerToml(nativeConfiguration);
 assert.doesNotMatch(nativeToml, /^ACCESS_TEAM_DOMAIN\s*=/m);
 assert.doesNotMatch(nativeToml, /^ACCESS_AUD\s*=/m);
 assert.doesNotMatch(nativeToml, /^OWNER_EMAILS\s*=/m);
+
+assert.match(nativeToml, /\[\[d1_databases\]\]\nbinding = "REGISTRY_DB"\ndatabase_id = "[0-9a-f-]{36}"\n/,
+  'production binds the art registry so a registered keeper can open their artwork');
+assert.doesNotMatch(productionWranglerToml(nativeConfiguration, { registryId: '' }), /REGISTRY_DB/);
+assert.equal(registryDatabaseId({ REGISTRY_DB_DATABASE_ID: 'off' }), '');
+assert.match(registryDatabaseId({}), /^[0-9a-f-]{36}$/);
+assert.throws(() => registryDatabaseId({ REGISTRY_DB_DATABASE_ID: 'nope' }));
 
 const passwordlessConfiguration = readProductionLibraryConfiguration({
   ...productionConfiguration,
