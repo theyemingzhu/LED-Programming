@@ -125,7 +125,12 @@
   /* The card's project name is the first thing to give way: the connection
      word and both build numbers are what a tester reads off this line. */
   .status-bar .sb-card { display: flex; align-items: center; flex: 1 1 auto; }
-  .status-bar .sb-firmware:not(.sb-offline) { flex: 0 0 auto; }
+  /* The connection word is the one control here that must stay pressable: on
+     the narrowest phones the firmware and Studio facts used to take the whole
+     row and squeeze it to its border (2px wide, unreachable). It keeps what
+     the button needs; only the project name beside it gives way. */
+  .status-bar .sb-card { min-width: min-content; }
+  .status-bar .sb-firmware:not(.sb-offline) { flex: 0 1 auto; }
   .status-bar .sb-spring { flex: 0 0 0; }
   .status-bar .card-status-control { flex: 0 0 auto; }
   .status-bar .sb-card-project { display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; white-space: nowrap; padding-inline: var(--space-1, 4px); }
