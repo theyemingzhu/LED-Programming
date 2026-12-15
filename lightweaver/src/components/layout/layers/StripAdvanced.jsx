@@ -119,6 +119,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
     const flipPathReason = actions.flipPathInfo?.(strip.id) || '';
     const removeReason = actions.removeInfo?.(strip.id) || '';
     const runs = actions.separateRunsInfo?.(strip.id) || { offered: false };
+    const reflectionPoints = actions.reflectionPoints?.(strip.id) || [];
     const hasReflection = Boolean(actions.hasReflection?.(strip.id));
 
     const divideStrip = (count, counts) => {
@@ -255,9 +256,19 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
           </button>
         )}
         {hasReflection && (
-          <button type="button" className="sadv-link" data-testid="sadv-remove-reflection"
-                  title="This strip mirrors its pattern at set points. Removing them makes it play straight."
-                  onClick={() => run(actions.removeReflection?.(strip.id))}>Remove reflection points</button>
+          <div className="sadv-parts" data-testid="sadv-reflection" role="group" aria-label="Reflection points">
+            <span className="sadv-label">Reflection points</span>
+            {reflectionPoints.map((led, index) => (
+              <div key={`${index}:${led}`} className="sadv-part">
+                <span className="sadv-part-name">LED {led + 1}</span>
+                <IconButton icon={Icon.minus} label={`Remove reflection point at LED ${led + 1}`} testId={`sadv-remove-reflection-point-${index}`}
+                            onClick={() => run(actions.removeReflectionPoint?.(strip.id, index))}/>
+              </div>
+            ))}
+            <button type="button" className="sadv-link" data-testid="sadv-remove-reflection"
+                    title="This strip mirrors its pattern at set points. Removing them makes it play straight."
+                    onClick={() => run(actions.removeReflection?.(strip.id))}>Remove all reflection points</button>
+          </div>
         )}
 
         {wiringLocked && <p className="sadv-note" data-testid="sadv-locked">Wiring is locked. Unlock it in Wiring to change this.</p>}

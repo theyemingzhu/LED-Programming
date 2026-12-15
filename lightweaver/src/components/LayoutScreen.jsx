@@ -476,7 +476,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const strip = strips.find(item => item.id === stripId);
     const next = removeReflectionPoint(strip, pointIndex);
     updateKaleidoscope(stripId, next.kaleidoscope, { reflectionPointDraft: next.reflectionPointDraft });
-    setKaleidoscopeEditor(current => ({ ...current, selectedPointIndex: 0, error: null }));
+    setKaleidoscopeEditor(current => (current ? { ...current, selectedPointIndex: 0, error: null } : current));
   };
   // Removes every reflection point of a strip, so it plays straight. The same
   // write as removing the last point by hand, without the one-by-one clicks.
