@@ -205,7 +205,7 @@ test('All at once is the default way changes arrive, and the ripple choice is sa
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await expect(panel.getByLabel('How changes arrive')).toHaveValue('all');
+  await expect(panel.getByRole('button', { name: 'Ripple', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.getByLabel('Ripple from')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Send a glow' })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Pause all' }).click();
@@ -220,7 +220,7 @@ test('a ripple from the middle reaches the middle piece first and the two sides 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   // The middle piece is the default start, shown by name.
   await expect(panel.getByLabel('Ripple from')).toHaveValue(/.+/);
   await expect(panel.getByLabel('Ripple from').locator('option:checked')).toHaveText('Tree');
@@ -259,7 +259,7 @@ test('a ripple gives a piece that was not found nothing, and the others still ch
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
-  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByRole('button', { name: 'Pause all' }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
   expect(controls(cards[0])).toHaveLength(0);
@@ -274,7 +274,7 @@ test('with one piece reachable there is nothing to ripple between, so the choice
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(1, { timeout: 30000 });
-  await expect(panel.getByLabel('How changes arrive')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Ripple', exact: true })).toHaveCount(0);
 });
 
 test('a mood recalled as a ripple still sends each piece its own writes, middle first', async ({ page }) => {
@@ -283,7 +283,7 @@ test('a mood recalled as a ripple still sends each piece its own writes, middle 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.', { timeout: 15000 });
   for (const [index, card] of cards.entries()) {
@@ -301,7 +301,7 @@ test('a glow dips each piece from the middle outward and puts every brightness b
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   // Under every piece's ceiling (Rings reports 0.5), so each can be put back exactly.
   await panel.getByLabel('Brightness on all').fill('40');
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
@@ -360,7 +360,7 @@ test('cards that can take a shared time are put in step after a look, and a ripp
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
   expect(cards.map(card => clockWrites(card).length)).toEqual(before);
 
-  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
   await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. 3 pieces are playing as a ripple.');
   const [lotus, tree, rings] = cards.map(card => (card.state as any).sharedClockMs);
@@ -534,7 +534,7 @@ test.describe('scene screenshots', () => {
   test.skip(!process.env.LW_SHOT, 'screenshots are made on request');
   test.use({ deviceScaleFactor: 2 });
 
-  for (const [name, width] of [['place-scenes', 480], ['place-scenes-phone', 390]] as const) {
+  for (const [name, width] of [['place-scenes', 480], ['place-scenes-phone', 390], ['place-ripple', 480], ['place-ripple-phone', 390]] as const) {
     test(`screenshot ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 760 });
       const { fixture } = await placeFixture(page, 'owner');
@@ -548,6 +548,7 @@ test.describe('scene screenshots', () => {
       await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
       await panel.getByTestId('place-scenes').getByRole('button', { name: 'Morning', exact: true }).click();
       await expect(page.getByTestId('place-sentence')).toHaveText('Morning is on all 3 pieces.');
+      if (name.startsWith('place-ripple')) await panel.getByRole('button', { name: 'Ripple', exact: true }).click();
       await page.screenshot({ path: `${process.env.LW_SHOT_DIR || '/mnt/project-files/remote-artworks/'}${name}.png` });
     });
   }

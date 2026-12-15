@@ -327,24 +327,21 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
               <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
+              {reachable.length >= 2 && (
+                <button type="button" className="btn ghost-sm place-toggle" aria-pressed={arrive === 'ripple'} disabled={sending}
+                  title="A look, play, pause or a mood starts at one piece and spreads to the others"
+                  onClick={() => setArrive(now => (now === 'ripple' ? 'all' : 'ripple'))}>Ripple</button>
+              )}
             </div>
           )}
-          {reachable.length >= 2 && (
+          {rippling && (
             <div className="place-arrive" data-testid="place-arrive">
-              <select className="pm-input" aria-label="How changes arrive" value={arrive} disabled={sending}
-                onChange={event => setArrive(event.target.value)}>
-                <option value="all">All at once</option>
-                <option value="ripple">Ripple from</option>
+              <span className="place-panel-line">from</span>
+              <select className="pm-input" aria-label="Ripple from" value={startId} disabled={sending}
+                onChange={event => setRippleFrom(event.target.value)}>
+                {reachable.map(piece => <option key={piece.artworkId} value={piece.artworkId}>{piece.name}</option>)}
               </select>
-              {arrive === 'ripple' && (
-                <select className="pm-input" aria-label="Ripple from" value={startId} disabled={sending}
-                  onChange={event => setRippleFrom(event.target.value)}>
-                  {reachable.map(piece => <option key={piece.artworkId} value={piece.artworkId}>{piece.name}</option>)}
-                </select>
-              )}
-              {arrive === 'ripple' && (
-                <button type="button" className="btn ghost-sm" disabled={sending} onClick={() => void glow()}>Send a glow</button>
-              )}
+              <button type="button" className="btn ghost-sm" disabled={sending} onClick={() => void glow()}>Send a glow</button>
             </div>
           )}
           {pieces && !nobody && scenes && (

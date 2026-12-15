@@ -1974,6 +1974,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .place-slider { flex: 2 1 8rem; min-width: 6rem; }
 .place-arrive { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .place-arrive .pm-input { flex: 1 1 9rem; min-width: 0; min-height: var(--control-h-sm); }
+.place-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--text-hi); }
 .place-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .place-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); border-bottom: 1px solid var(--border-hair); }
 .place-row strong { flex: 0 0 5.5rem; overflow: hidden; font-size: var(--text-small); font-weight: 500; color: var(--text-hi); text-overflow: ellipsis; white-space: nowrap; }

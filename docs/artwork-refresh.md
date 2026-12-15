@@ -179,8 +179,9 @@ code, routes and this document keep the name scene for the record.
 
 ## 4. Ripple
 
-"How changes arrive" in the All together panel has two choices: All at once
-(the default) and Ripple from a piece. With a ripple, a look change, play or
+The All together panel has one small "Ripple" button beside play and pause. Off
+(the default), changes arrive all at once. On, a second line shows the piece the
+ripple starts from and "Send a glow". With a ripple, a look change, play or
 pause, and a mood all reach the start piece first, then the pieces next to it,
 then the next ring out, in the order of the place. The start piece is the middle
 one unless the person picks another. The wait is 600 ms a step (200 to 2000
