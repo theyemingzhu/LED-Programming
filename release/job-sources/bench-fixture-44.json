@@ -6,8 +6,8 @@
   "batch": "rehearsal",
   "firmware": {
     "target": "esp32-s3-n16r8",
-    "version": "1.4.2",
-    "buildId": "b2a7a3cc2baa7b0c68f19d887ade8f3c5b953c61",
+    "version": "1.5.0",
+    "buildId": "8b16e3e9585c6cd1b5ababea6a5c4d077f25e9d4",
     "minimumVersion": "1.0.0"
   },
   "project": {
