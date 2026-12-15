@@ -208,6 +208,13 @@ const chipStyle = (on) => ({
   color: on ? 'var(--lw-live-ink, var(--accent))' : 'var(--text-mid)',
 });
 
+// Why the lights were let go (the reason strings suspendLights is called with), in plain words.
+const LIGHTS_LET_GO_TEXT = {
+  playlist: 'Live sound stopped: the playlist took over the lights.',
+  stop: 'Live sound stopped: the lights were stopped.',
+  recover: 'Live sound stopped: the card was recovering its lights.',
+};
+
 function Chip({ on, onClick, children, title }) {
   return (
     <button type="button" title={title} style={chipStyle(on)} onClick={onClick}>{children}</button>
@@ -1049,9 +1056,7 @@ function ShowScreen({
     if (!streamRef.current) return;
     void stopLights({
       kind: 'info',
-      text: reason === 'playlist'
-        ? 'Live sound stopped: the playlist took over the lights.'
-        : 'Live sound stopped: another screen took over the lights.',
+      text: LIGHTS_LET_GO_TEXT[reason] || 'Live sound stopped.',
     });
   }), [stopLights]);
 

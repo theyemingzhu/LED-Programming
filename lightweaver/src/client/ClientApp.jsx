@@ -326,6 +326,8 @@ export default function ClientApp() {
       ? <RangeControl label="Brightness" value={Math.round((data.controls.look.brightness || 0) * 100)} min={2} max={100} suffix="%" disabled={disabled} onCommit={value => control('brightness', value / 100)} />
       : null;
 
+  // The private link carries no artwork id or plate, only the website's answer to a press of Check does,
+  // so until then the record link stays hidden and Your pieces opens the plain list.
   const recordUrl = targetRef.current.link ? pieceRecordUrl(pieceWho.registryCode) : '';
 
   return <div className="cl-shell">

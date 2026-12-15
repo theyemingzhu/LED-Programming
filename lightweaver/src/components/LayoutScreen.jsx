@@ -529,14 +529,15 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const selected = pointIndex ?? kaleidoscopeEditor.selectedPointIndex;
     return moveKaleidoscopePoint(stripId, selected, ledIndex, options);
   };
-  const kaleidoscopeCard = useCardStatus({ enabled: true });
+  // Its own poller, so it runs only while the reflection editor is open: Layout alone never polls the card for this.
+  const kaleidoscopeCard = useCardStatus({ enabled: Boolean(kaleidoscopeEditor) });
   const kaleidoscopeCalibration = useKaleidoscopeCalibration({
     editor: kaleidoscopeEditor,
     strips,
     compiledWiring,
     connected,
     host: cardHost,
-    cardId: kaleidoscopeCard.status?.cardId,
+    cardId: kaleidoscopeEditor ? kaleidoscopeCard.status?.cardId : undefined,
     projectId,
     selectedStripId: selStripId,
     layoutMode: mode,
