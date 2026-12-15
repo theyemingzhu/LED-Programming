@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { ProductionRecovery } from './ProductionRecovery.jsx';
 import { createCardFrameStream } from '../../lib/cardFrameStream.js';
+import { suspendLights } from '../../lib/lightsHold.js';
 import { readCardProjectEvidence } from '../../lib/cardPushClient.js';
 import { invalidateCardLinkOperationLease } from '../../lib/cardLink.js';
 import { dismissNoticeKey, publishNotice } from '../../lib/noticeLayer.js';
@@ -274,6 +275,8 @@ export function ProductionPhysicalTest({ job, runId, cardLink, expectedCardId, p
         else recordDeliveryFailure(boundary.id, generation);
         return acknowledged ? STREAM_RESULT.delivered : STREAM_RESULT.deliveryFailed;
       }
+      await suspendLights('production-test');
+      if (generation !== generationRef.current || !mountedRef.current) return STREAM_RESULT.cancelled;
       const stream = createCardFrameStream({ host: lease.host, fps: 4, onHealth: health => {
         if (generation !== generationRef.current || !mountedRef.current) { void stream.stop(); return; }
         try { assertLease(lease); } catch (reason) {
