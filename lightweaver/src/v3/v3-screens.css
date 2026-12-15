@@ -2041,6 +2041,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .your-pieces-name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; padding: var(--space-1) 0; }
 .your-pieces-name strong { color: var(--text-hi); font-size: var(--text-small); font-weight: 500; }
 .your-pieces-name span { color: var(--text-lo); font-size: var(--text-caption); }
-.your-pieces-row.is-named, .your-pieces-row[data-named="true"] { background: var(--surface-2, rgba(255,255,255,0.04)); box-shadow: inset 2px 0 0 var(--accent, #dec49a); padding-left: var(--space-2); }
+.your-pieces-row.is-named, .your-pieces-row[data-named="true"] { background: var(--bg-sel); box-shadow: inset 2px 0 0 var(--accent); padding-left: var(--space-2); }
 .your-pieces-record { align-self: flex-start; color: var(--text-lo); font-size: var(--text-caption); text-decoration: underline; }
 .your-pieces-empty { margin: var(--space-4) 0; color: var(--text-lo); font-size: var(--text-small); }

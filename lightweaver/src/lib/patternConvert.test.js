@@ -35,8 +35,9 @@ test('coded, shape and journey sources keep colours and lose movement and shape'
 });
 
 test('too few colours fall back to the default palette', () => {
-  assert.equal(recipeFromColours(['#ffffff']).palette.length, 4);
-  assert.equal(recipeFromColours(undefined).palette.length, 4);
+  const fallback = recipeFromColours(undefined).palette;
+  assert.ok(fallback.length >= 2);
+  assert.deepEqual(recipeFromColours(['#ffffff']).palette, fallback);
 });
 
 test('loss sentences are plain', () => {

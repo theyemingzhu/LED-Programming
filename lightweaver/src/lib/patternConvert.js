@@ -9,20 +9,13 @@
 //   builtFromLabRecipe(lab)      a Pattern Lab recipe back to a built recipe
 
 import { normalizeBuiltPattern, sealBuiltPattern, BUILT_LIMITS } from './builtPattern.js';
+import { recipeFromColours as builderRecipeFromColours } from './patternBuilder.js';
 import {
   createPatternLabRecipe, normalizePatternLabRecipe, patternLabEffectiveBuiltRecipe,
 } from './patternLabRecipe.js';
 
-const DEFAULT_COLOURS = ['#1a0c05', '#8f3f18', '#f0a04a', '#ffe1a3'];
 const DEFAULT_MACROS = { color: 0.5, movement: 0.5, shape: 0.5, texture: 0.5 };
 
-/**
- * A first built recipe for a colour list: a calm glow with a soft wave and a few
- * sparkles (the "Ember tide" starter).
- * Minimal copy of recipeFromColours in lib/patternBuilder.js (Pattern Builder,
- * commit b3be1fc, not on this branch yet). When that file lands, replace this
- * body with an import and keep the export.
- */
 /** '#rgb' or '#rrggbb' as lower-case '#rrggbb'; null for anything else. */
 export function normaliseHexColour(color) {
   if (typeof color !== 'string') return null;
@@ -37,21 +30,9 @@ function usableColours(colours) {
   return (Array.isArray(colours) ? colours : []).map(normaliseHexColour).filter(Boolean).slice(0, BUILT_LIMITS.paletteMax);
 }
 
+/** A first built recipe for a colour list: the Builder's own starter in those colours (Ember tide when they cannot be read). */
 export function recipeFromColours(colours) {
-  const palette = usableColours(colours);
-  const stops = palette.length >= BUILT_LIMITS.paletteMin ? palette : DEFAULT_COLOURS;
-  const layer = (node, source, extra = {}) => ({
-    source: { node, colorIndex: 0, frequency: 1, speed: 0.05, phase: 0, scale: 1, density: 0.08, brightness: 1, ...source },
-    blend: 'max', opacity: 0.6, transforms: [], modulators: [], ...extra,
-  });
-  return sealBuiltPattern({
-    version: 1, seed: 1, palette: stops,
-    layers: [
-      layer('palette', { frequency: 1.2, speed: 0.04 }, { blend: 'crossfade', opacity: 1 }),
-      layer('wave', { frequency: 4, speed: 0.06 }, { blend: 'multiply', opacity: 0.7, threshold: 0.2 }),
-      layer('hash-sparkle', { density: 0.03, speed: 0.05 }, { blend: 'add', opacity: 0.25 }),
-    ],
-  });
+  return builderRecipeFromColours(usableColours(colours));
 }
 
 const COLOUR_ONLY_LOST = ['movement', 'shape'];
