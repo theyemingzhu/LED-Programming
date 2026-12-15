@@ -46,11 +46,6 @@
       "sizes": 18,
       "fonts": 11
     },
-    "src/components/layout/board/layout-section-board.css": {
-      "colors": 1,
-      "sizes": 14,
-      "fonts": 0
-    },
     "src/components/layout/canvas/LayoutCanvas.jsx": {
       "colors": 28,
       "sizes": 2,

@@ -36,6 +36,8 @@ function readyStatus(cardId: string, overrides = {}) {
     cardId, firmwareVersion: '1.4.0', buildId: 'a'.repeat(40),
     bootId: 'boot-quality-1', runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, outputReady: true, playbackReady: true,
+    // A ready card holding a project reports its id; only the blank shape omits it.
+    ...(overrides.knownGoodProject === false ? {} : { projectId: 'lwproj-fixture' }),
     ...overrides,
   };
 }

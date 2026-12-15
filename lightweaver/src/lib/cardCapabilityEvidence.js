@@ -11,8 +11,15 @@
 // The card link's `readiness` is the card's own status envelope, which carries
 // `capabilities` as the card reported them.
 import { getCardLinkState, isCardLinkConnected } from './cardLink.js';
-import { cardConfigLimitBytes } from './cardStoragePayload.js';
+import { cardConfigLimitBytes, prepareCardStoragePayload } from './cardStoragePayload.js';
+import { prepareCardDeployment } from './cardDeployment.js';
 import { cardProjectFingerprintVariants, reconcileCardProjectFingerprint } from './cardProjectResolver.js';
+
+// The size check that runs before a save: measures the config built for the
+// connected card (zone sets included), not the one an older card would get.
+export function preflightCardStorage(project, { link = getCardLinkState(), evidence = connectedCardEvidence(link), maxBytes = connectedCardConfigLimitBytes(link) } = {}) {
+  return prepareCardStoragePayload(prepareCardDeployment(project, evidence).runtimePackage, { maxBytes });
+}
 
 // Capabilities of the card Studio is connected to right now, or undefined when
 // no card is connected (export, offline preview) or the card reported none.

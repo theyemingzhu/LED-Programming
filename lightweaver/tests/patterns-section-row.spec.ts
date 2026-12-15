@@ -357,3 +357,39 @@ test('bank tiles stay a strip on a project with no placed lights', async ({ page
   await expect(tile.locator('.ledrow')).toHaveCount(1);
   await expect(page.getByTestId('led-mode-shape')).toHaveCount(0);
 });
+
+test.describe('phone at 2x', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('at 390x844 the section chips and pattern tiles are tappable, not covered by the preview pane', async ({ page }) => {
+    const project = sectionProject('section-row-phone-hit');
+    project.layout.wiring.outputs = [
+      { id: 'out1', name: 'Outer output', pin: 16, runIds: ['run-default-outer-circle'] },
+      { id: 'out2', name: 'Inner output', pin: 17, runIds: ['run-default-inner-circle'] },
+    ];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockReadyCard(page, project, compiledZones(project).map(zone => ({ id: zone.id, label: zone.label, ranges: zone.ranges })));
+    const chip = page.getByTestId('section-target-patch-default-inner-circle');
+    const tile = page.locator('.pm-cards .pmcard').first();
+    await expect(chip).toBeVisible();
+    if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+    const hits = async (locator) => {
+      await locator.scrollIntoViewIfNeeded();
+      return locator.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return Boolean(top && (top === node || node.contains(top)));
+      });
+    };
+    expect(await hits(chip), 'section chip is the element at its own centre').toBe(true);
+    expect(await hits(tile), 'pattern tile is the element at its own centre').toBe(true);
+    // Scrolled to the pattern list, the preview pane must leave most of the screen to it.
+    const pane = await page.locator('.pm-instrument').boundingBox();
+    expect(pane === null || pane.height <= 844 * 0.5, 'the instrument pane stays compact').toBe(true);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
+    const covered = await page.locator('.pm-instrument').evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return getComputedStyle(node).position === 'sticky' ? box.height : 0;
+    });
+    expect(covered).toBeLessThanOrEqual(844 * 0.35);
+  });
+});
