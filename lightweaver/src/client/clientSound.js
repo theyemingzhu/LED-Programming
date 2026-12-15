@@ -41,7 +41,14 @@ export function createClientListening({ createEngine, send, transport, requestWa
         return { ok: false, message: result?.message || '' };
       }
       pump.start();
-      try { lock = await requestWakeLock(); } catch { lock = null; /* a screen that may sleep is fine */ }
+      let got = null;
+      try { got = await requestWakeLock(); } catch { got = null; /* a screen that may sleep is fine */ }
+      // Stopped while the lock was on its way: let it go at once.
+      if (engine !== mine) {
+        try { void Promise.resolve(got?.release?.()).catch(() => {}); } catch { /* already released */ }
+        return { ok: false, message: '' };
+      }
+      lock = got;
       return { ok: true };
     },
     stop() {

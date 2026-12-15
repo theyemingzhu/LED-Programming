@@ -96,6 +96,8 @@ import { activateStackCardControl } from '../components/patterns/activateStackCa
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
 import { claimCardOutput } from '../lib/cardOutputOwner.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
+import { SoundMark } from '../components/layout/layers/SoundRow.jsx';
+import { groupingReactsToSound } from '../lib/soundSpread.js';
 
 function readPlaylistSource(projectId, hasStacks) {
   try {
@@ -1463,7 +1465,7 @@ function realPatternShape(patternId) {
                         </div>
                         {stackSummary ? <StackArtwork summary={stackSummary} /> : <span className="pl-art"><LedRow pal={p.pal} n={5} /></span>}
                         <div className="pl-copy">
-                          <strong>{displayLabel}{item.type === 'combo' && <span className="mixtag pl-look-kind">Look</span>}{item.type === 'sequence' && <span className="mixtag" title="Recording, plays over everything" aria-label="Recording, plays over everything">recording</span>}{item.type === 'comp' && <span className="mixtag" title="Plays a Layout arrangement. Tune it in Layout or Patterns.">Comp</span>}{item.type === 'comp' && hasVisibleOverlays(compArrangement) && <span className="mixtag pl-overlay-mark" data-testid="playlist-comp-overlays" title={OVERLAY_CARD_NOTE}>Overlays</span>}</strong>
+                          <strong>{displayLabel}{item.type === 'combo' && <span className="mixtag pl-look-kind">Look</span>}{item.type === 'sequence' && <span className="mixtag" title="Recording, plays over everything" aria-label="Recording, plays over everything">recording</span>}{item.type === 'comp' && <span className="mixtag" title="Plays a Layout arrangement. Tune it in Layout or Patterns.">Comp</span>}{item.type === 'comp' && groupingReactsToSound(arrangements, item.groupingId) && <SoundMark inline/>}{item.type === 'comp' && hasVisibleOverlays(compArrangement) && <span className="mixtag pl-overlay-mark" data-testid="playlist-comp-overlays" title={OVERLAY_CARD_NOTE}>Overlays</span>}</strong>
                           {item.type !== 'pattern' && <span className="pl-row-summary">{item.type === 'comp' ? compSummary(compArrangement) : item.type === 'sequence' ? `${recorded?.manifest?.fps || 24} fps recorded playback${recordingStore ? ` · ${recordingStore}` : ''}` : `${stackSummary?.sectionCount || 0} ${stackSummary?.sectionCount === 1 ? 'section' : 'sections'}`}</span>}
                           {recorded && <RecordedSequenceChoice asset={recorded} />}
                         </div>
@@ -1649,7 +1651,7 @@ function realPatternShape(patternId) {
                       {playingComps.map(grouping => {
                         const added = playlistContainsComp(playlist, grouping.id);
                         return <li key={grouping.id} className="pl-stack-card" data-testid="playlist-comp-card" data-grouping-id={grouping.id}>
-                          <div className="pl-stack-head"><strong>{compTitle(grouping)}</strong><span className="mixtag" title="A Layout arrangement. Tune it in Layout or Patterns.">Comp</span></div>
+                          <div className="pl-stack-head"><strong>{compTitle(grouping)}</strong><span className="mixtag" title="A Layout arrangement. Tune it in Layout or Patterns.">Comp</span>{groupingReactsToSound(arrangements, grouping.id) && <SoundMark inline/>}</div>
                           <div className="pl-stack-actions">
                             <button type="button" className={`btn${added ? '' : ' pl-stack-primary'}`} data-testid={added ? 'playlist-comp-in-playlist' : 'playlist-comp-add'}
                               disabled={added || recoveryPending} aria-label={added ? `${grouping.name} is in the playlist` : `Add ${grouping.name} to playlist`}

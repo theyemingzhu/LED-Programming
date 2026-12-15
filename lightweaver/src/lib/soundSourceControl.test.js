@@ -85,3 +85,41 @@ test('getState keeps the same object until something changes', () => {
   control.setTest(null);
   assert.equal(control.getState(), first);
 });
+
+test('a microphone left on in a hidden tab is released after 60 seconds, and coming back in time keeps it', async () => {
+  const listeners = {};
+  const doc = { hidden: false, addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const timers = [];
+  let cleared = 0;
+  const engines = [];
+  const control = createSoundSourceControl({
+    applySource: () => {}, applyLevels: () => {}, doc,
+    createEngine: () => { const e = { stopped: 0, start: async () => ({ ok: true }), stop() { this.stopped += 1; } }; engines.push(e); return e; },
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimer: () => { cleared += 1; },
+  });
+  await control.startMic();
+  doc.hidden = true; listeners.visibilitychange();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 60000);
+  // Back before the minute is up: the timer is cancelled and the microphone stays.
+  doc.hidden = false; listeners.visibilitychange();
+  assert.equal(cleared, 1);
+  assert.equal(control.getState().mode, 'mic');
+  // Hidden again and the minute passes: released.
+  doc.hidden = true; listeners.visibilitychange();
+  timers[1].fn();
+  assert.equal(control.getState().mode, 'off');
+  assert.equal(engines[0].stopped, 1);
+});
+
+test('a test sound is not released when the tab hides', () => {
+  const listeners = {};
+  const doc = { hidden: true, addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const timers = [];
+  const control = createSoundSourceControl({ applySource: () => {}, applyLevels: () => {}, doc, setTimer: fn => { timers.push(fn); return 1; }, clearTimer: () => {} });
+  control.setTest('beat');
+  listeners.visibilitychange();
+  assert.equal(timers.length, 0);
+  assert.equal(control.getState().mode, 'test');
+});

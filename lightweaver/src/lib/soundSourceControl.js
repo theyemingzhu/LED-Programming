@@ -3,7 +3,7 @@
 // rows never open two microphones. The levels go to soundLevelStore, which the
 // Layout preview samples; nothing here is React.
 
-import { createLiveAudioBands } from './liveAudioBands.js';
+import { SILENT_BANDS, createLiveAudioBands } from './liveAudioBands.js';
 import { TEST_SOUNDS } from './soundReaction.js';
 import { pushSoundLevels, setSoundSource } from './soundLevelStore.js';
 
@@ -18,6 +18,8 @@ export function nextTestKind(kind) {
   return at + 1 < TEST_ORDER.length ? TEST_ORDER[at + 1] : null;
 }
 
+export const HIDDEN_RELEASE_MS = 60000;
+
 export function createSoundSourceControl({
   createEngine = options => createLiveAudioBands({
     getUserMedia: constraints => navigator.mediaDevices.getUserMedia(constraints),
@@ -26,23 +28,42 @@ export function createSoundSourceControl({
   }),
   applySource = setSoundSource,
   applyLevels = pushSoundLevels,
+  // A microphone left on in a tab nobody is looking at is let go after this long.
+  hiddenReleaseMs = HIDDEN_RELEASE_MS,
+  doc = typeof document !== 'undefined' ? document : null,
+  setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimer = handle => globalThis.clearTimeout(handle),
 } = {}) {
   let state = { mode: 'off', testKind: null, error: '' };
   let engine = null;
   const listeners = new Set();
+  // The full bands (with energy) of the microphone, for screens that draw them.
+  const bandListeners = new Set();
+  const tellBands = bands => { for (const listener of [...bandListeners]) listener(bands); };
 
   const set = next => {
     if (next.mode === state.mode && next.testKind === state.testKind && next.error === state.error) return;
     state = next;
     for (const listener of [...listeners]) listener();
   };
+  let hiddenTimer = null;
+  const clearHidden = () => { if (hiddenTimer !== null) { clearTimer(hiddenTimer); hiddenTimer = null; } };
+  const onVisibility = () => {
+    if (state.mode !== 'mic') { clearHidden(); return; }
+    if (doc?.hidden) {
+      if (hiddenTimer === null) hiddenTimer = setTimer(() => { hiddenTimer = null; if (state.mode === 'mic' && doc?.hidden) stopAll(); }, hiddenReleaseMs);
+    } else clearHidden();
+  };
+  doc?.addEventListener?.('visibilitychange', onVisibility);
   const dropEngine = () => {
     const old = engine;
     engine = null;
     try { old?.stop(); } catch { /* already released */ }
+    if (old) tellBands({ ...SILENT_BANDS });
   };
 
   function stopAll() {
+    clearHidden();
     dropEngine();
     applySource({ kind: null });
     set({ mode: 'off', testKind: null, error: '' });
@@ -51,7 +72,7 @@ export function createSoundSourceControl({
   async function startMic() {
     if (state.mode === 'mic') return;
     dropEngine();
-    const mine = createEngine({ onBands: bands => applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }) });
+    const mine = createEngine({ onBands: bands => { applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }); tellBands(bands); } });
     engine = mine;
     applySource({ kind: 'mic' });
     set({ mode: 'mic', testKind: null, error: '' });
@@ -75,6 +96,8 @@ export function createSoundSourceControl({
   return {
     getState: () => state,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    // Called with each reading of the microphone, and with silence when it lets go.
+    subscribeBands(listener) { bandListeners.add(listener); return () => { bandListeners.delete(listener); }; },
     startMic,
     stopMic() { if (state.mode === 'mic') stopAll(); },
     toggleMic() { if (state.mode === 'mic') stopAll(); else return startMic(); return undefined; },

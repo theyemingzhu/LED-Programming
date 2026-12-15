@@ -158,6 +158,7 @@ import {
 import { groupSectionRows, sectionRegisterScale } from '../lib/sectionHierarchy.js';
 import { LookArtwork } from '../components/patterns/LookArtwork.jsx';
 import { useGroupings } from '../components/layout/hooks/useGroupings.js';
+import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { CompSections, CompShelf, CompTunePane, compPlayers, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -1305,6 +1306,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       () => (compId ? compPreviewSegments(patternPreviewSegments, arrangements, compId, compPreviewOptions) : null),
       [compId, patternPreviewSegments, arrangements, compPreviewOptions],
     );
+    // The open comp has a swatch that reacts: Listen shows, and the preview hears it.
+    const compReacts = Boolean(compId) && groupingReactsToSound(arrangements, compId);
     const visiblePatternPreviewSegments = comp
       ? comp
       : previewMode === 'piece'
@@ -3680,7 +3683,7 @@ function writeSectionDisplayOrder(projectId, ids) {
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
               <div className="pm-actions">
-                <ListenToggle pattern={sel} connected={connected} cardLink={cardLink} cardHost={cardHost} />
+                <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
                 <button
                   className={`btn${cardBlackedOut ? '' : ' primary'}`}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
@@ -3891,6 +3894,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                           dotSize={3}
                           motionSmoothing="soft"
                           targetFps={30}
+                          reactToSound={Boolean(comp)}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         />
                       ) : (
