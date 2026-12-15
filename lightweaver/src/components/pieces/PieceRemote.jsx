@@ -10,8 +10,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { directProbingBlocked } from '../../lib/cardPicker.js';
 import {
-  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, localNetworkAnswer, nothingFoundSentence, sendToOne,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, candidateHosts, findPiece, localNetworkAnswer, nothingFoundSentence, sendToOne,
 } from '../../lib/placeSession.js';
 import { brightnessPercent, lookTiles, pieceShape, remoteStatusLine, sliderToBrightness } from '../../lib/pieceLooks.js';
 import { IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
@@ -22,7 +23,10 @@ import PatternShapeTile from '../../v3/PatternShapeTile.jsx';
 import { adaptPattern } from '../../v3/v3-data.js';
 import './piece-remote.css';
 
-const PLACEHOLDERS = [0, 1, 2, 3, 4, 5];
+// The stage draws the shape with this look when the piece cannot say which one
+// is playing; it is shown dimmed, so it only reads as the shape.
+const SHAPE_ONLY_LOOK = 'ember';
+const FALLBACK_HOST = 'lightweaver.local';
 
 function Glyph({ children }) {
   return (
@@ -33,9 +37,12 @@ function Glyph({ children }) {
 const Back = () => <Glyph><path d="M12.5 4.5L7 10l5.5 5.5" /></Glyph>;
 const Gear = () => <Glyph><circle cx="10" cy="10" r="2.6" /><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4" /></Glyph>;
 
+// Tests run on http, where the real check never fires; they set the flag.
+const probingBlocked = () => (typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
+
 const paletteOf = id => adaptPattern(id).pal;
 
-export default function PieceRemote({ secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions }) {
+export default function PieceRemote({ secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
   const { strips } = useProject();
@@ -64,6 +71,8 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
     const current = artworkRef.current;
     if (!current) return;
     const mine = ++generation.current;
+    // An iPhone browser cannot reach a card from an https page: no search, no wait.
+    if (blocked) { setPiece(null); setFinding(false); setSentence(''); return; }
     if (!quiet) { setFinding(true); setSentence(''); }
     const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
     if (!live.current || mine !== generation.current) return;
@@ -81,7 +90,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
     } else {
       setSentence(nothingFoundSentence({ secure, answer: asked === 'prompt' ? await localNetworkAnswer(permissions) : asked }));
     }
-  }, [secure, permissions]);
+  }, [secure, permissions, blocked]);
 
   // When the piece is known, and again only on a press or when the tab is shown.
   useEffect(() => {
@@ -130,6 +139,12 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
   const selected = tiles.find(tile => tile.selected) || null;
   const status = remoteStatusLine({ finding, piece, sentence });
   const stageId = selected?.drawId || tiles[0]?.drawId || '';
+  const ownPage = useMemo(() => {
+    const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
+    return { href: `http://${host}/`, known: host !== FALLBACK_HOST };
+  }, [artwork, library.cards]);
+  const missing = !finding && !reachable;
+  const heading = blocked ? `On this phone, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
 
   if (!artwork) {
     return (
@@ -156,20 +171,42 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
       </header>
 
       <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
-        {stageId && shape.points.length > 0 ? (
-          <PatternShapeTile patternId={stageId} palette={paletteOf(stageId)} points={shape.points}
-            geometryHash={shape.hash} live={reachable} />
+        {shape.points.length > 0 ? (
+          <span className="piece-stage-shape" data-dim={missing ? 'yes' : 'no'}>
+            <PatternShapeTile patternId={stageId || SHAPE_ONLY_LOOK} palette={paletteOf(stageId || SHAPE_ONLY_LOOK)}
+              points={shape.points} geometryHash={shape.hash} live={reachable} />
+          </span>
         ) : <span className="piece-stage-empty" aria-hidden="true" />}
-        <p className="piece-remote-status" role="status" data-testid="piece-status">
-          <span>{status}</span>
-          {!finding && !reachable && (
-            <button type="button" className="piece-retry" onClick={() => void find()}>Try again</button>
-          )}
-        </p>
+        {!missing && (
+          <p className="piece-remote-status" role="status" data-testid="piece-status">
+            <span>{status}</span>
+          </p>
+        )}
       </section>
 
+      {missing && (
+        <section className="piece-remote-missing" role="status" data-testid="piece-status" data-blocked={blocked ? 'yes' : 'no'}>
+          <h2>{heading}</h2>
+          <p>{blocked ? (ownPage.known ? 'Its own page lets you change the looks from this phone.' : 'Join the piece\'s Wi-Fi first.') : (sentence || status)}</p>
+          <div className="piece-missing-actions">
+            {blocked ? (
+              <a className="piece-cta" data-primary="yes" data-testid="piece-open-card" href={ownPage.href}
+                target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
+            ) : (
+              <>
+                <button type="button" className="piece-cta" data-primary="yes" onClick={() => void find()}>Try again</button>
+                <a className="piece-cta" data-testid="piece-open-card" href={ownPage.href}
+                  target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
+              </>
+            )}
+          </div>
+          {!ownPage.known && !blocked && <p className="piece-missing-hint">Join the piece's Wi-Fi first.</p>}
+        </section>
+      )}
+
+      {tiles.length > 0 && (
       <ul className="piece-look-grid" data-testid="piece-look-grid" aria-label="Looks">
-        {tiles.length ? tiles.map(tile => (
+        {tiles.map(tile => (
           <li key={tile.id}>
             <button type="button" className="piece-look" data-testid={`piece-look-${tile.id}`}
               aria-pressed={tile.selected} disabled={!reachable || sending}
@@ -181,11 +218,11 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
               <span className="piece-look-name">{tile.name}</span>
             </button>
           </li>
-        )) : PLACEHOLDERS.map(index => (
-          <li key={index}><button type="button" className="piece-look" disabled data-testid="piece-look-placeholder"><span className="piece-look-name">&nbsp;</span></button></li>
         ))}
       </ul>
+      )}
 
+      {reachable && (
       <div className="piece-remote-dock" role="group" aria-label="Brightness and playing">
         <input ref={sliderRef} type="range" className="piece-brightness" min="0" max="100" step="1"
           data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
@@ -198,6 +235,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
           {piece?.playing ? <IconPause size={20} /> : <IconPlay size={20} />}
         </button>
       </div>
+      )}
     </main>
   );
 }

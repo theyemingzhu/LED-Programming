@@ -104,15 +104,42 @@ test('the gear leads to Card Home and back leads to Your pieces', async ({ page 
   await expect(page.getByTestId('your-pieces')).toBeVisible();
 });
 
-test('a piece that is not on this Wi-Fi says so, keeps the grid visible but off, and offers Try again', async ({ page }) => {
+test('a piece that is not on this Wi-Fi shows a calm empty state, no placeholders and no dock', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await remote(page, { online: false });
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('heading', { name: 'Lotus is not on this Wi-Fi' })).toBeVisible();
   await expect(page.getByTestId('piece-status')).toContainText(/not found|No pieces|could not reach/i);
-  await expect(page.getByTestId('piece-look-grid')).toBeVisible();
-  await expect(page.getByTestId('piece-look-placeholder').first()).toBeDisabled();
-  await expect(page.getByTestId('piece-brightness')).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Open Lotus' })).toHaveAttribute('href', /^http:\/\/(lw-0123456789a1\.local|192\.168\.1\.20)\/$/);
+  await expect(page.getByTestId('piece-remote').locator('[class*="placeholder"], [data-testid*="placeholder"]')).toHaveCount(0);
+  await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
+  await expect(page.getByTestId('piece-playpause')).toHaveCount(0);
   await expect(page.getByTestId('piece-remote')).not.toContainText(/keeper|grant|publish|GPIO|firmware/i);
+  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-notfound-393x852.png' });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-notfound-375x667.png' });
+});
+
+test('an iPhone browser is sent to the piece\'s own page and never probes the card', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 393, height: 852 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
+  const { card } = await remote(page);
+  await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 10000 });
+  const link = page.getByRole('link', { name: 'Open Lotus' });
+  await expect(link).toHaveAttribute('href', /^http:\/\/(lw-0123456789a1\.local|192\.168\.1\.20)\/$/);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', /noopener/);
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
+  expect(card.requests.filter((request: any) => request.path === '/api/status')).toHaveLength(0);
+  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-blocked-393x852.png' });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-blocked-375x667.png' });
+  await context.close();
 });
 
 test('a maker address a customer types still resolves to an allowed screen', async ({ page }) => {
