@@ -68,6 +68,20 @@ index 1413dcb5..694ef8b2 100644
    lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
    doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
    doc["capabilities"]["firmwareUpdate"]["network"] = true;
+diff --git a/firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs b/firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs
+index a9b51e78..173c3a5d 100644
+--- a/firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs
++++ b/firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs
+@@ -50,7 +50,8 @@ assert.match(
+   /setTimeout\([^;]*\/api\/reboot/,
+   'bridge config handler should schedule /api/reboot on a timer so the reply goes out first',
+ );
+-const configBranchStart = script.search(/m\.type===['"]config['"]/);
++// The branch that handles the message, not the earlier check that names the player's config message.
++const configBranchStart = script.search(/if\(m\.type===['"]config['"]\)\{/);
+ const configBranchEnd = script.indexOf('}else{throw', configBranchStart);
+ const configBranch = script.slice(configBranchStart, configBranchEnd);
+ assert.doesNotMatch(
 diff --git a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs b/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
 index c476c834..d778ee04 100644
 --- a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
