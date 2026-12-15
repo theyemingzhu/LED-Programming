@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
+import { buildFromSwatch, builtRecipeOfSwatch, duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
+import { recipeFromColours } from '../../../lib/patternBuilder.js';
+import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
@@ -20,7 +22,15 @@ function uniqueCopyName(state, base) {
   return name;
 }
 
-export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }) {
+// A built pattern opens the Pattern Builder; any other pattern opens these
+// options, with Build to make an editable pattern from its colours.
+export function SwatchOptions(props) {
+  return builtRecipeOfSwatch(props.groupings, props.swatchId)
+    ? <PatternBuilder key="builder" {...props}/>
+    : <CodedSwatchOptions key="coded" {...props}/>;
+}
+
+function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose }) {
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
   const focusName = useRef(false);
@@ -70,6 +80,16 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
       return made.state;
     });
   };
+  // Build: a pattern of layers you can change, from this one's colours. Every
+  // layer and strip that played this swatch moves onto the new one, so the
+  // wall shows each change as it is made.
+  const build = () => {
+    update(current => {
+      const made = buildFromSwatch(current, swatch.id, recipeFromColours(pattern.pal), `${label} built`);
+      if (made.swatchId) onSwitch(made.swatchId);
+      return made.state;
+    });
+  };
   const reset = () => update(current => removeSwatch(current, swatch.id));
   const remove = () => {
     if (usage.layers + usage.strips > 0
@@ -114,6 +134,8 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
         <div className="lopt-section">
           <p className="lopt-help lopt-help-first" data-testid="swatch-usage">{usageLine}</p>
           <div className="lopt-buttons">
+            <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
+                    title="Make a pattern of layers you can change, from these colours">Build from this</button>
             <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
             {!swatch.custom && swatch.changed && <button type="button" className="btn" data-testid="swatch-reset" onClick={reset}>Reset</button>}
             {swatch.custom && <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>}
