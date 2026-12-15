@@ -1,7 +1,9 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
-import { keptPlateCodes, registryKeeperReader } from './registryKeepers.js';
+import {
+  keptPlateCodes, personIdForGoogle, registryKeeperReader, registryPersonReader,
+} from './registryKeepers.js';
 
 const CODE_TTL_MS = 10 * 60_000;
 const RESEND_DELAY_MS = 60_000;
@@ -295,6 +297,36 @@ function createPasswordlessAuth(env, options) {
     }
   }
 
+  // A direct Google sign-in does not pass through mandalacodes.com, so the
+  // shared person is not handed over. Ask the registry's sign-in database which
+  // person owns this Google subject. Read only; null when it is missing, silent
+  // or does not know the subject.
+  function personForGoogle(googleSubject) {
+    return personIdForGoogle(registryPersonReader(env, options.registryPeople), googleSubject);
+  }
+
+  // After a direct Google sign-in to an existing account: remember the shared
+  // person on the sign-in row when it is empty, so plate keepers get their
+  // access. A value already stored is never replaced. Best effort, never
+  // throws, and never stops the sign-in.
+  async function rememberPerson(email, googleSubject) {
+    try {
+      const row = await db.prepare(
+        'SELECT mandala_subject FROM account_sign_in_emails WHERE email = ? AND google_subject = ?',
+      ).bind(email, googleSubject).first();
+      if (!row || row.mandala_subject) return;
+      const person = await personForGoogle(googleSubject);
+      if (!person) return;
+      await db.prepare(`
+        UPDATE account_sign_in_emails SET mandala_subject = ?
+        WHERE email = ? AND google_subject = ? AND mandala_subject IS NULL
+          AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE mandala_subject = ?)
+      `).bind(person, email, googleSubject, person).run();
+    } catch {
+      // The person link is an extra; the sign-in itself is already verified.
+    }
+  }
+
   // Creates the customer account for a verified Google identity that has none.
   // Every condition is checked inside the insert, so a concurrent callback, an
   // existing email, an existing Google identity, or a link revoked a moment ago
@@ -428,6 +460,18 @@ function createPasswordlessAuth(env, options) {
     return redirect(authorize.href, oauthCookie(state, GOOGLE_TTL_MS / 1000));
   }
 
+  // The direct Google twin of the mandala path: the registered keeper of a
+  // plate gets their customer account, with the person found through the
+  // registry instead of handed over by mandalacodes.com.
+  async function createDirectKeeperCustomer(request, { email, googleSubject }) {
+    try {
+      const mandalaSubject = await personForGoogle(googleSubject);
+      return await createKeeperCustomer(request, { email, googleSubject, mandalaSubject });
+    } catch {
+      return null;
+    }
+  }
+
   async function finishMandalaLogin(request, code, verifier, shareHash) {
     const exchanged = await fetchImpl(new URL('exchange', MANDALA_PROVIDER).href, {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(8_000),
@@ -500,9 +544,13 @@ function createPasswordlessAuth(env, options) {
         WHERE e.email = ? AND e.google_subject = ? AND a.status = 'active'
       `).bind(email, subject),
     ]);
-    if (link.results.length && login.results.length) return { ...login.results[0], email };
+    if (link.results.length && login.results.length) {
+      await rememberPerson(email, subject);
+      return { ...login.results[0], email };
+    }
     return (shareHash
       && await createShareCustomer(request, { email, googleSubject: subject, shareHash }))
+      || await createDirectKeeperCustomer(request, { email, googleSubject: subject })
       || NOT_APPROVED;
   }
 

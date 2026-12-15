@@ -9,6 +9,7 @@ import {
 import { createMemoryLibraryStore } from './_shared/memoryStore.js';
 import { handleLibraryRequest } from './_shared/router.js';
 import { createRegistryKeeperReader } from './_shared/registryKeepers.js';
+import { createPieceLightWriter } from './_shared/registryLight.js';
 
 const ORIGIN = 'https://led.mandalacodes.com';
 const CARD_A = 'lw-b0fe81f61b44';
@@ -64,7 +65,7 @@ async function setup() {
     neighbor: nativeIdentity(accounts.neighbor),
   };
 
-  const registry = { reader: undefined };
+  const registry = { reader: undefined, light: undefined };
 
   async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
     const hasBody = body !== undefined;
@@ -79,6 +80,7 @@ async function setup() {
       store,
       accountStore,
       registryKeepers: registry.reader,
+      registryLight: registry.light,
       maxBytes: 1024 * 1024,
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -936,4 +938,102 @@ test('private link: removing the artwork removes its links', async () => {
   const { hashLinkToken } = await import('./_shared/artworkLinks.js');
   await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
   await assert.rejects(ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(made.token) }), error => error.code === 'not_found');
+});
+
+// ---- The piece light --------------------------------------------------------
+
+test('the piece light: written when a version is sent for an artwork with a plate', async () => {
+  const { ctx, mine, theirs } = await keeperSetup();
+  const written = [];
+  ctx.registry.light = async (code, light) => { written.push({ code, light }); };
+  const light = { name: ' Aurora ', colors: ['#003311', '#00CC66'] };
+  const sent = await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.artwork.publishedRevision, 1);
+  assert.deepEqual(written, [{ code: PLATE_A, light: { name: 'Aurora', colors: ['#003311', '#00cc66'] } }]);
+  // Workers record versions too.
+  assert.equal((await ctx.call(ctx.who.worker, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light })).status, 200);
+  assert.equal(written.length, 2);
+  // The answer is the same with or without the light.
+  const plain = await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1 });
+  assert.deepEqual(Object.keys(plain.body.artwork), Object.keys(sent.body.artwork));
+  assert.equal(plain.body.artwork.publishedRevision, 1);
+  assert.equal(written.length, 2, 'no light, nothing written');
+  // A customer cannot record a version, so cannot write a light.
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light })).status, 403);
+  assert.equal(written.length, 2);
+  void theirs;
+});
+
+test('the piece light: nothing is written without a plate, a binding or a light', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const written = [];
+  ctx.registry.light = async (code, light) => { written.push({ code, light }); };
+  const light = { name: 'Aurora', colors: ['#003311'] };
+  const noPlate = await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1, light });
+  assert.equal(noPlate.status, 200);
+  assert.deepEqual(written, []);
+  await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: PLATE_A });
+  // Changing the plate does not clear the published version; send again with a plate and no light.
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1 })).status, 200);
+  assert.deepEqual(written, []);
+  // No writer and no binding: the version is still recorded.
+  ctx.registry.light = undefined;
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/publish`, { revision: 1, light })).status, 200);
+  assert.equal(createPieceLightWriter({}), null);
+});
+
+test('the piece light: a bad light is refused with a sentence and nothing is recorded or written', async () => {
+  const { ctx, mine } = await keeperSetup();
+  const written = [];
+  ctx.registry.light = async (code, light) => { written.push({ code, light }); };
+  const six = ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555'];
+  const bad = [
+    'text', [], { colors: ['#000000'] }, { name: 'x' }, { name: '', colors: ['#000000'] },
+    { name: '   ', colors: ['#000000'] }, { name: 'x'.repeat(81), colors: ['#000000'] },
+    { name: 'a\u0000b', colors: ['#000000'] }, { name: 5, colors: ['#000000'] },
+    { name: 'ok', colors: [...six, '#666666'] },
+    { name: 'ok', colors: ['red'] }, { name: 'ok', colors: ['#fff'] }, { name: 'ok', colors: ['#00000g'] },
+    { name: 'ok', colors: [5] }, { name: 'ok', colors: '#000000' }, { name: 'ok', colors: ['#000000'], extra: 1 },
+  ];
+  for (const light of bad) {
+    const refused = await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light });
+    assert.equal(refused.status, 400, JSON.stringify(light));
+    assert.equal(refused.body.error.code, 'invalid_request');
+    assert.match(refused.body.error.message, /\.$/);
+  }
+  assert.deepEqual(written, []);
+  const listed = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks.find(item => item.id === mine.id);
+  assert.equal(listed.publishedRevision, null, 'a refused request records nothing');
+  const edge = await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, {
+    revision: 1, light: { name: 'x'.repeat(80), colors: six },
+  });
+  assert.equal(edge.status, 200);
+  assert.equal(written.length, 1);
+});
+
+test('the piece light: a failing writer never fails the version', async () => {
+  const { ctx, mine } = await keeperSetup();
+  const light = { name: 'Aurora', colors: ['#003311'] };
+  ctx.registry.light = async () => { throw new Error('registry down'); };
+  const sent = await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.artwork.publishedRevision, 1);
+  ctx.registry.light = () => { throw new Error('sync throw'); };
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${mine.id}/publish`, { revision: 1, light })).status, 200);
+});
+
+test('the piece light writer writes exactly the contract statement, never throws, and the reader stays read only', async () => {
+  const seen = [];
+  const db = { prepare(sql) { return { bind: (...args) => ({ run: async () => { seen.push({ sql, args }); } }) }; } };
+  const write = createPieceLightWriter({ REGISTRY_DB: db }, () => 1234);
+  assert.equal(await write(PLATE_A, { name: 'Aurora', colors: ['#003311'] }), true);
+  assert.equal(seen[0].sql, 'INSERT INTO piece_lights (public_code, look_name, colors, updated_at) VALUES (?,?,?,?) ON CONFLICT(public_code) DO UPDATE SET look_name=excluded.look_name, colors=excluded.colors, updated_at=excluded.updated_at');
+  assert.deepEqual(seen[0].args, [PLATE_A, 'Aurora', '["#003311"]', 1234]);
+  assert.doesNotMatch(seen[0].sql, /hidden_at/);
+  const broken = createPieceLightWriter({ REGISTRY_DB: { prepare() { throw new Error('no such table'); } } });
+  assert.equal(await broken(PLATE_A, { name: 'a', colors: ['#000000'] }), false);
+  const source = await readFile(new URL('./_shared/registryLight.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, '').replace(/'INSERT INTO piece_lights[^;]*;/s, ''), /hidden_at/);
 });

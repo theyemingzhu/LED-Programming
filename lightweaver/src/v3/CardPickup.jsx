@@ -15,6 +15,7 @@ import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } fr
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { createProjectLibraryRecord, saveProjectLibraryRecord } from '../lib/projectStorage.js';
 import { createProjectId } from '../lib/projectModel.js';
+import { ARTWORK_READONLY_KIND } from '../lib/artworkSend.js';
 import { cardCopyOrigin, cardPartialOrigin } from '../lib/projectCopyLabel.js';
 import { installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
@@ -43,8 +44,11 @@ export function readCardBackupOnce(cardLink) {
 export function forgetCardBackupReads() { backupReads.clear(); }
 
 export function useOpenCardProject() {
-  const { serializeProject, replaceProject, markProjectInstalled } = useProject();
+  const { serializeProject, replaceProject, markProjectInstalled, origin } = useProject();
   const cardActions = useCardActions();
+  // Read live: an adoption that began before a piece was opened must still see it.
+  const originRef = useRef(origin);
+  originRef.current = origin;
   return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
@@ -83,6 +87,11 @@ export function useOpenCardProject() {
         }, { confirmDiscard: () => true });
         return replacement?.ok ? { ok: true } : { ok: false, reason: replacement?.reason || 'replace-failed' };
       }
+      // A piece opened read-only keeps its marker: the card's own parts never
+      // replace it. Without this a card that finishes connecting a moment after
+      // the piece was opened swaps in a project that has no marker, and the
+      // person is no longer held to the version they were shown.
+      if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
       const readiness = getCardLinkState()?.readiness || {};
       const replacement = await replaceProject(projectFromCardParts(serializeProject(), parts, status), { confirmDiscard: () => true });
       if (!replacement?.ok) return { ok: false, reason: replacement?.reason || 'replace-failed' };

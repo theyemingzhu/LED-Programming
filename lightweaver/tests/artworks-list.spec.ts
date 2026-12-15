@@ -109,7 +109,7 @@ test('an owner gives a customer access to a place and to one artwork, and takes 
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
 });
 
-test('a customer with access to a place sees only that place, and one without access sees no Artworks section', async ({ page, browser }) => {
+test('a customer with access to a place sees only that place on Your pieces, and one without access sees the empty home', async ({ page, browser }) => {
   const fixture = new LibraryFixture('customer', 'client@example.test');
   const project = fixture.seed('Shared piece');
   const austin = fixture.seedPlace('Austin');
@@ -121,26 +121,14 @@ test('a customer with access to a place sees only that place, and one without ac
   await fixture.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  const dialog = await openProjects(page);
-  const list = dialog.getByTestId('artworks-list');
-  await expect(list).toBeVisible();
-  await expect(list.getByTestId('artworks-place')).toHaveCount(1);
-  await expect(list.getByTestId('artworks-place')).toContainText('Austin');
-  await expect(list.getByTestId('artwork-row')).toHaveCount(2);
+  const list = page.getByTestId('your-pieces');
+  await expect(list.getByTestId('your-pieces-row')).toHaveCount(2);
   await expect(list).not.toContainText('Hidden');
   await expect(list).not.toContainText('Berlin');
-  await expect(list.getByTestId('artwork-status').first()).toHaveText('version 1');
+  await expect(list.getByTestId('your-pieces-row').first()).toContainText('Version 1');
   // A customer never gets owner controls.
   await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
   await expect(list.getByRole('button', { name: 'New place' })).toHaveCount(0);
-  // Picking opens the version that was sent and goes to the card screen, which
-  // closes this panel. The choice is checked after reopening it, not in the
-  // moment before it closes.
-  await list.getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ }).click();
-  await expect(page).toHaveURL(/screen=card/);
-  const reopened = await openProjects(page);
-  await expect(reopened.getByTestId('artworks-list').getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ }))
-    .toHaveAttribute('aria-current', 'true');
 
   const bare = new LibraryFixture('customer', 'other@example.test');
   bare.seedArtwork({ name: 'Nope', placeId: bare.seedPlace('Austin').id, projectId: bare.seed('Piece').id });
@@ -148,9 +136,8 @@ test('a customer with access to a place sees only that place, and one without ac
   const other = await context.newPage();
   await bare.install(other);
   await other.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  const otherDialog = await openProjects(other);
-  await expect(otherDialog.getByTestId('artworks-list')).toHaveCount(0);
-  await expect(otherDialog.getByText('Artworks', { exact: true })).toHaveCount(0);
+  await expect(other.getByTestId('your-pieces-empty')).toBeVisible();
+  await expect(other.getByTestId('your-pieces-row')).toHaveCount(0);
   await context.close();
 });
 

@@ -127,6 +127,44 @@ Unknown body fields are refused, as in `accountCards.js`.
 - Wording: say artwork, place, version. Never "keeper", "grant" or "publish" on
   screen. No em dashes.
 
+### Your pieces (the home of someone who lives with a piece)
+
+A signed-in account with role `customer` does not get the maker's Studio. Studio
+shows one screen, `#screen=pieces`, headed "Your pieces":
+
+- The artworks the account may open, grouped by place (a place heading only when
+  there is more than one place with artworks). Each row: name, then "Version N,
+  11 Dec 2026" or "Nothing sent yet", and one "Open" button. One artwork still
+  shows the list; nothing auto-opens.
+- Nothing linked yet: "Your piece will appear here once it is linked to your
+  account." The signed-in email and "Sign out" sit in the heading row.
+- Open uses the read-only artwork flow above, unchanged. The rail then offers
+  "Pieces" (back to the list) and "Card"; Projects, Preferences, Layout, Looks,
+  Play, Workshop and Manage accounts are not shown.
+- The gate is one decision, `isCustomerHome` in `src/lib/customerHome.js`, read in
+  the shell's `viewOptions`. It narrows which screens the hash may name (strict, so
+  aliases such as `#screen=patterns` and `#screen=flash` cannot slip through); the
+  hash stays the only store of the current screen. Owners, workers and signed-out
+  visitors are untouched.
+- Left as they were: a customer who has projects assigned to edit (the older draft
+  flow) and a visitor opening a shared link keep the Studio they had. Until the
+  project lists have loaded a customer sees the plain home and the URL is not
+  rewritten.
+- **All together** sits beside a place's name when two or more of its pieces have
+  a card, the same condition and the same panel (`PlacePanel`) the Projects
+  dialog uses for owners and workers. It finds the pieces once when it opens and
+  talks to the cards on the local network; nothing polls. A place with fewer than
+  two pieces that have a card shows no such button, and a heading is then shown
+  only when there is more than one place.
+- On an opened piece a customer can reach Card Home and, from "Check for a new
+  version", the card update it can lead to (`#screen=card&section=install&intent=update-card`).
+  The screens the address may name stay `pieces` and `card` only. While a piece is
+  open read-only, the card's own project is never swapped in over it (Card pickup
+  refuses with `read-only-artwork`), so a card that finishes connecting late
+  cannot drop the person back to the list.
+- No card contact, polling or background check is added by this screen. Nothing
+  reads a card until a person opens a piece and presses something in it.
+
 ## 6. Running a place together (design, built in stage 2)
 
 Adrian, 2026-12-11: "The real question is how to manage all 3 at the same

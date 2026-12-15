@@ -402,7 +402,7 @@ async function shareFixture(t, { mandala = false } = {}) {
   return { f, owner, official, share, token };
 }
 
-async function googleVisitor(f, { email, subject, share }) {
+async function googleVisitor(f, { email, subject, share, options = {} }) {
   const keys = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
@@ -419,7 +419,7 @@ async function googleVisitor(f, { email, subject, share }) {
       .setSubject(subject).setIssuer('https://accounts.google.com').setAudience(credentials.STUDIO_GOOGLE_CLIENT_ID)
       .setIssuedAt(clockStart / 1000).setExpirationTime(clockStart / 1000 + 60).sign(keys.privateKey),
   }));
-  return f.request(`google/callback?state=${state}&code=google-code`, { headers: { cookie }, options: { googleJwks } });
+  return f.request(`google/callback?state=${state}&code=google-code`, { headers: { cookie }, options: { googleJwks, ...options } });
 }
 
 async function accountCount(f) {
@@ -623,4 +623,82 @@ test('the registered keeper of a plate an artwork carries gets a customer accoun
   // Signing in again reuses the account.
   assert.equal((await visit({}, { registryKeepers })).headers.get('location'), '/?lwSignIn=success');
   assert.equal(await accounts(), before + 1);
+});
+
+test('a direct Google sign-in finds the shared person, links it once, and a registered keeper gets their account', async t => {
+  const { f, owner, official } = await shareFixture(t);
+  const migration = await readFile(new URL('../../../migrations/0005_mandala_account_link.sql', import.meta.url), 'utf8');
+  for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
+    await f.db.prepare(statement).run();
+  }
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  const made = await f.library('artworks', owner, { name: 'Mine', placeId: place.id, projectId: official.id, registryCode: PLATE });
+  assert.equal(made.status, 201);
+  const mine = (await made.json()).artwork;
+  const people = { 'google-keeper': 'person-keeper', 'google-founder': 'person-founder', 'google-other': 'person-other' };
+  const looked = [];
+  const registryPeople = async sub => { looked.push(sub); return people[sub] ?? null; };
+  const kept = { 'person-keeper': [PLATE] };
+  const registryKeepers = async subjects => subjects.flatMap(person => kept[person] || []);
+  const accounts = () => accountCount(f);
+  const before = await accounts();
+
+  // A person the registry does not know, no registry at all, a registry that
+  // throws, and a person who keeps nothing: refused, nothing created.
+  const stranger = { email: 'stranger@gmail.com', subject: 'google-stranger' };
+  for (const options of [{ registryPeople, registryKeepers }, { registryKeepers }, { registryPeople: async () => { throw new Error('down'); }, registryKeepers }]) {
+    assert.equal((await googleVisitor(f, { ...stranger, options })).headers.get('location'), '/?lwSignIn=not-approved');
+  }
+  assert.equal((await googleVisitor(f, { email: 'other@gmail.com', subject: 'google-other', options: { registryPeople, registryKeepers } })).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal(await accounts(), before);
+
+  // The registered keeper signs in directly with Google and gets the account.
+  const keeper = { email: 'keeper@gmail.com', subject: 'google-keeper' };
+  assert.equal((await googleVisitor(f, { ...keeper, options: { registryPeople } })).headers.get('location'), '/?lwSignIn=not-approved');
+  const signedIn = await googleVisitor(f, { ...keeper, options: { registryPeople, registryKeepers } });
+  assert.equal(signedIn.headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accounts(), before + 1);
+  const row = await f.db.prepare('SELECT mandala_subject, google_subject FROM account_sign_in_emails WHERE email = ?').bind(keeper.email).first();
+  assert.deepEqual({ ...row }, { mandala_subject: 'person-keeper', google_subject: 'google-keeper' });
+  const cookie = cookieFrom(signedIn);
+  assert.equal((await (await f.request('session', { headers: { cookie } })).json()).session.role, 'customer');
+  const listed = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers })).json();
+  assert.deepEqual(listed.artworks.map(item => item.id), [mine.id]);
+  // Signing in again reuses the account.
+  assert.equal((await googleVisitor(f, { ...keeper, options: { registryPeople, registryKeepers } })).headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accounts(), before + 1);
+
+  // An existing account with no person gets it linked on a direct sign-in...
+  assert.equal((await googleVisitor(f, { email: 'founder@gmail.com', subject: 'google-founder', options: { registryPeople } })).headers.get('location'), '/?lwSignIn=success');
+  const founder = () => f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE email = ?').bind('founder@gmail.com').first();
+  assert.equal((await founder()).mandala_subject, 'person-founder');
+  // ...and a stored person is never replaced, nor looked up again.
+  const lookups = looked.length;
+  const changed = { ...people, 'google-founder': 'person-different' };
+  assert.equal((await googleVisitor(f, { email: 'founder@gmail.com', subject: 'google-founder', options: { registryPeople: async sub => changed[sub] } })).headers.get('location'), '/?lwSignIn=success');
+  assert.equal((await founder()).mandala_subject, 'person-founder');
+  assert.equal(looked.length, lookups);
+  // A failing lookup never stops an existing account from signing in.
+  await f.db.prepare('UPDATE account_sign_in_emails SET mandala_subject = NULL WHERE email = ?').bind('founder@gmail.com').run();
+  assert.equal((await googleVisitor(f, { email: 'founder@gmail.com', subject: 'google-founder', options: { registryPeople: async () => { throw new Error('down'); } } })).headers.get('location'), '/?lwSignIn=success');
+  assert.equal((await founder()).mandala_subject, null);
+});
+
+test('the registry person lookup reads only, asks for the Google subject, and fails closed', async () => {
+  const { createRegistryPersonReader, personIdForGoogle } = await import('../library/_shared/registryKeepers.js');
+  const calls = [];
+  const db = { prepare(sql) { calls.push({ sql }); return { bind: (...args) => ({ first: async () => { calls.at(-1).args = args; return { userId: 'person-1' }; } }) }; } };
+  const reader = createRegistryPersonReader({ REGISTRY_DB: db });
+  assert.equal(await reader('google-sub'), 'person-1');
+  assert.match(calls[0].sql, /SELECT userId FROM account WHERE providerId = 'google' AND accountId = \? LIMIT 1/);
+  assert.deepEqual(calls[0].args, ['google-sub']);
+  assert.equal(createRegistryPersonReader({}), null);
+  assert.equal(await reader(''), null);
+  const broken = createRegistryPersonReader({ REGISTRY_DB: { prepare() { throw new Error('no such table'); } } });
+  assert.equal(await broken('google-sub'), null);
+  const empty = createRegistryPersonReader({ REGISTRY_DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } });
+  assert.equal(await empty('google-sub'), null);
+  assert.equal(await personIdForGoogle(null, 'x'), null);
+  assert.equal(await personIdForGoogle(async () => { throw new Error('x'); }, 'x'), null);
 });

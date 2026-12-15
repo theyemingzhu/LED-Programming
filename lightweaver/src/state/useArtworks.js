@@ -64,7 +64,7 @@ export function useArtworks({ client, session, run }) {
   const createArtwork = useCallback(artwork => mutate(() => client.createArtwork(artwork)), [client, mutate]);
   const updateArtwork = useCallback((id, changes) => mutate(() => client.updateArtwork(id, changes)), [client, mutate]);
   const deleteArtwork = useCallback(id => mutate(() => client.deleteArtwork(id)), [client, mutate]);
-  const publishArtwork = useCallback((id, revision) => mutate(() => client.publishArtwork(id, { revision })), [client, mutate]);
+  const publishArtwork = useCallback((id, revision, light) => mutate(() => client.publishArtwork(id, { revision, ...(light ? { light } : {}) })), [client, mutate]);
   const reportArtwork = useCallback((id, report) => mutate(() => client.reportArtwork(id, report)), [client, mutate]);
   const listArtworkAccess = useCallback(accountId => run(() => client.listArtworkAccess(accountId)), [client, run]);
   const addArtworkAccess = useCallback((accountId, target) => run(() => client.addArtworkAccess(accountId, target)), [client, run]);

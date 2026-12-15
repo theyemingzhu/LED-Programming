@@ -45,6 +45,16 @@ async function placeFixture(page: Page, role: 'owner' | 'customer') {
   return { fixture, cards };
 }
 
+// A customer has no Projects dialog: the place's action sits on Your pieces.
+async function openPanelFromYourPieces(page: Page) {
+  const home = page.getByTestId('your-pieces');
+  await expect(home).toBeVisible({ timeout: 60000 });
+  await home.getByRole('button', { name: 'All together' }).click();
+  const panel = page.getByTestId('place-panel');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
 async function openPanel(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
@@ -144,8 +154,8 @@ test('a piece that is off the network reads as not found and is never written to
 test('a customer with access to the place controls it from a phone without opening any project', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const { fixture, cards } = await placeFixture(page, 'customer');
-  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
-  const panel = await openPanel(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');

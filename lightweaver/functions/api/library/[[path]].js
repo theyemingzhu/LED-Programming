@@ -5,6 +5,7 @@ import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.j
 import { handleLibraryRequest } from './_shared/router.js';
 import { createD1R2LibraryStore } from './_shared/store.js';
 import { registryKeeperReader } from './_shared/registryKeepers.js';
+import { pieceLightWriter } from './_shared/registryLight.js';
 import { studioPasswordlessEnabled } from './_shared/passwordlessAuth.js';
 
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
@@ -20,7 +21,7 @@ function configuredPositiveInteger(env, name) {
 }
 
 export async function handleLibraryPagesRequest(context, options = {}) {
-  const { accountStore: injectedAccountStore, registryKeepers: injectedKeepers, ...authOptions } = options;
+  const { accountStore: injectedAccountStore, registryKeepers: injectedKeepers, registryLight: injectedLight, ...authOptions } = options;
   const accountStore = injectedAccountStore || createD1AccountStore(context.env);
   const passwordlessAccounts = studioPasswordlessEnabled(context.env);
   let identity = null;
@@ -66,6 +67,7 @@ export async function handleLibraryPagesRequest(context, options = {}) {
     passwordlessAccounts,
     firmwareUpdateGrantIssuer,
     registryKeepers: registryKeeperReader(context.env, injectedKeepers),
+    registryLight: pieceLightWriter(context.env, injectedLight),
     maxBytes,
     store,
   });
