@@ -12,11 +12,32 @@ import {
 const PROJECT_DIR = fileURLToPath(new URL('..', import.meta.url));
 const REDIRECT_PATH = join(PROJECT_DIR, '.wrangler', 'deploy', 'config.json');
 
+// The shared art registry (read only, see docs/registry-keepers.md). Production
+// bindings are generated here at deploy time, so the dashboard cannot add one.
+// REGISTRY_DB_DATABASE_ID=off leaves the binding out.
+const REGISTRY_DB_DATABASE_ID = 'd0e93f04-203c-4dbd-945a-e14a9a364dd5';
+const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function registryDatabaseId(env = process.env) {
+  const value = env.REGISTRY_DB_DATABASE_ID?.trim() || '';
+  if (value === 'off') return '';
+  if (!value) return REGISTRY_DB_DATABASE_ID;
+  if (!D1_ID.test(value)) throw new Error('REGISTRY_DB_DATABASE_ID is not a valid D1 database UUID.');
+  return value;
+}
+
 function tomlString(value) {
   return JSON.stringify(String(value));
 }
 
-export function productionWranglerToml(config) {
+export function productionWranglerToml(config, { registryId = REGISTRY_DB_DATABASE_ID } = {}) {
+  const registryBinding = registryId
+    ? `[[d1_databases]]
+binding = "REGISTRY_DB"
+database_id = ${tomlString(registryId)}
+
+`
+    : '';
   const accessVariables = config.LIGHTWEAVER_NATIVE_AUTH_READY === 'confirmed'
     ? ''
     : `ACCESS_TEAM_DOMAIN = ${tomlString(config.ACCESS_TEAM_DOMAIN)}
@@ -38,7 +59,7 @@ binding = "PROJECTS_DB"
 database_name = ${tomlString(config.PROJECTS_DB_DATABASE_NAME)}
 database_id = ${tomlString(config.PROJECTS_DB_DATABASE_ID)}
 
-[[r2_buckets]]
+${registryBinding}[[r2_buckets]]
 binding = "PROJECT_BLOBS"
 bucket_name = ${tomlString(config.PROJECT_BLOBS_BUCKET_NAME)}
 
@@ -74,6 +95,7 @@ function runCommand(command, args, env) {
 }
 
 async function deployWithGeneratedConfig(config, env, run) {
+  const registryId = registryDatabaseId(env);
   const deployDirectory = dirname(REDIRECT_PATH);
   const configPath = join(deployDirectory, `lightweaver-production-${process.pid}-${randomUUID()}.toml`);
   let configCreated = false;
@@ -81,7 +103,7 @@ async function deployWithGeneratedConfig(config, env, run) {
   await mkdir(deployDirectory, { recursive: true, mode: 0o700 });
 
   try {
-    await writeFile(configPath, productionWranglerToml(config), {
+    await writeFile(configPath, productionWranglerToml(config, { registryId }), {
       encoding: 'utf8',
       flag: 'wx',
       mode: 0o600,
