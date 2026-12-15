@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { LibraryFixture } from './harness/libraryFixture';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 const route = '/#screen=card&section=boards';
 const v10 = 'espressif-devkitc-1-n16r8-v1.0';
@@ -37,6 +38,8 @@ async function dragPin(page: Page, handle: Locator, contact: Locator, touch: boo
     await cdp?.detach();
   }
 }
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 for (const width of [1280, 390]) {
   test(`select, create, reorder, reopen and transfer a profile at ${width}px`, async ({ page, browser, baseURL }) => {

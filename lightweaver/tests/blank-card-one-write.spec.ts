@@ -11,8 +11,11 @@ import { answerFirstInstallCheck } from './ux/drivers';
 import type { Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { createBenchDiscoveryPracticeCard } from './harness/benchDiscoveryCard';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 const PROJECT = fileURLToPath(new URL('./fixtures/real-card-bench-2026-11-21/nov19-restore.lw.json', import.meta.url));
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 test.describe.configure({ timeout: 300000 });
 
