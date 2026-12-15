@@ -206,9 +206,19 @@ export function CardActionsProvider({ deps, children }) {
     return { ok: true, cloudId: meta.id, title: meta.title || document?.name || '' };
   }, []);
 
+  // The manual "Check for a new version" press. One read of the signed card
+  // release, and the same Card update flow the update box starts. Never timed.
+  const checkFirmwareRelease = useCallback(() => (
+    depsRef.current.checkFirmwareRelease?.() || Promise.resolve({ reached: false, cardUpdate: false })
+  ), []);
+  const startCardUpdate = useCallback(() => depsRef.current.startCardUpdate?.(), []);
+
   const value = useMemo(
-    () => ({ adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch }),
-    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch],
+    () => ({
+      adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject,
+      saveBeforeSwitch, checkFirmwareRelease, startCardUpdate,
+    }),
+    [adoptCardProject, recoverLights, importProjectFile, openInstalledCardControl, saveSceneDraft, openLibraryProject, saveBeforeSwitch, checkFirmwareRelease, startCardUpdate],
   );
   return <CardActionsContext.Provider value={value}>{children}</CardActionsContext.Provider>;
 }

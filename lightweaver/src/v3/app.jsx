@@ -131,6 +131,7 @@ import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
 import {
   dismissCardUpdate, readDismissedCardUpdate, requestCardUpdateAutostart,
 } from '../lib/cardUpdatePrompt.js';
+import { cardUpdateReady } from '../lib/versionCheck.js';
 import { deriveCardLifecycle } from '../lib/cardLifecycle.js';
 import { chooseCardResumePlace, rememberCardResumePlace } from '../lib/cardResumePlace.js';
 import { deriveCardSessionView } from '../lib/cardSessionView.js';
@@ -1771,6 +1772,22 @@ function Shell({ offlineUpdateController = null }) {
     firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null,
     { checking: CARD_LINK_SETTLING_STATES.has(cardLink?.state) || usbInspectedFirmware?.verification === 'restarting' },
   ), [cardLink, firmwareReleaseIdentity.manifest, firmwareReleaseIdentity.state, usbInspectedFirmware]);
+  // The manual check: ask the website for the signed release once, then say
+  // whether the connected card should take it. Only a press calls this.
+  const checkFirmwareRelease = async () => {
+    const settled = await firmwareReleaseIdentity.retry();
+    if (settled.state !== 'verified') return { reached: false, cardUpdate: false };
+    const status = classifyFooterFirmwareStatus(
+      resolveFooterFirmwareInstalled({
+        transportConnected: isCardTransportConnected(cardLink),
+        connectedCard: cardLink.card,
+        usbInspectedFirmware,
+      }),
+      settled.manifest,
+      { checking: false },
+    );
+    return { reached: true, cardUpdate: cardUpdateReady(status) };
+  };
   const openSetupTask = useCallback(taskId => {
     if (installActiveRef.current) return;
     markCardSectionNavigation();
@@ -3088,6 +3105,11 @@ function Shell({ offlineUpdateController = null }) {
         openInstalledCardControl,
         cardLifecycle,
         saveProjectToCard,
+        checkFirmwareRelease,
+        startCardUpdate: () => {
+          requestCardUpdateAutostart(summaryCardId);
+          openSetupTask('update-firmware');
+        },
       }}
     >
     <div className="app" onClickCapture={rememberCardSetupOpener}>

@@ -1,0 +1,339 @@
+// A place session: one page talking to several cards at once, directly over
+// the local network, so one person can change every piece of a place together.
+//
+// What this is not: it is not the shared card link. Studio's own connection
+// stays one card (cardLink.js, cardTransport.js). This module holds no state
+// between calls, opens no socket and runs nothing on a timer. A person pressed
+// Look again or a control; each press is one round of requests.
+//
+// The card never contacts the internet and neither does this module: every
+// host it speaks to is a local name or a private address (isLocalCardHost).
+//
+// Reads, per piece, in parallel:  GET /api/status, /api/patterns, /api/zones
+// Writes, per piece:              POST /api/control with exactly one of
+//   { patternId, syncZones: true }   a look
+//   { brightness }                   brightness, clamped to the card's ceiling
+//   { playlist: 'play' | 'pause' }   transport
+//
+// Every write is bound to the card it was read from. A card that advertises
+// exact writes (capabilities.exactWrites.version 1) gets the exact route with
+// X-Lightweaver-Card-Id and X-Lightweaver-Boot-Id (cardExactWrites.js), so the
+// card itself refuses a write meant for another card or an earlier boot. An
+// older card cannot check, so the id and boot are read again immediately before
+// the write and the write is not sent if either moved. fetchCardMutation is not
+// used: it binds to the single paired card of the shared link, which is the
+// thing this module must not touch.
+import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnection.js';
+import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
+
+export const PLACE_TIMEOUT_MS = 4000;
+export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist']);
+export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
+
+const NOT_REACHED_SENTENCE = 'This browser could not reach the pieces directly. Open this on the same Wi-Fi as the pieces, in Chrome or Edge.';
+export { NOT_REACHED_SENTENCE };
+
+const text = value => String(value ?? '').trim();
+const nameKey = value => text(value).toLowerCase();
+const unit = value => {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : null;
+};
+
+// The artworks of one place that have a card, in the order of the place.
+export function placeArtworks(artworks, placeId) {
+  return (Array.isArray(artworks) ? artworks : [])
+    .filter(artwork => artwork?.placeId === placeId && text(artwork.cardId))
+    .sort((a, b) => (a.position - b.position) || text(a.name).localeCompare(text(b.name)));
+}
+
+// Hosts to try for one artwork, best first, local ones only.
+//   connected: { cardId, host } of the card Studio is connected to, or null
+//   cards: the account's known cards { cardId, hostname, address }
+export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
+  const cardId = text(artwork?.cardId);
+  const hosts = [];
+  const add = value => {
+    const raw = text(value);
+    if (!raw) return;
+    const host = normalizeCardHost(raw);
+    if (isLocalCardHost(host) && !hosts.includes(host)) hosts.push(host);
+  };
+  if (connected && text(connected.cardId) === cardId) add(connected.host);
+  const known = (Array.isArray(cards) ? cards : []).find(card => text(card?.cardId) === cardId);
+  if (known) {
+    add(known.hostname);
+    add(known.address);
+  }
+  return hosts;
+}
+
+async function readJson(fetchImpl, url, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(url, {
+      ...init,
+      signal: controller.signal,
+      cache: 'no-store',
+      credentials: 'omit',
+      targetAddressSpace: 'local',
+    });
+    if (!response?.ok) throw Object.assign(new Error(`HTTP ${response?.status || 0}`), { reason: 'http' });
+    return await response.json();
+  } catch (error) {
+    if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { reason: 'timeout' });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Turn the three reads into the facts the panel and the writes need.
+export function pieceFromReads(artwork, host, status, patterns, zones) {
+  const looks = (Array.isArray(patterns?.patterns) ? patterns.patterns : [])
+    .map(entry => ({ id: text(entry?.id), name: text(entry?.label) || text(entry?.id) }))
+    .filter(entry => entry.id);
+  const zone = (Array.isArray(zones?.zones) ? zones.zones : []).find(item => unit(item?.brightness) !== null);
+  const ceiling = unit(status?.led?.brightnessLimit);
+  const build = Number(status?.buildNumber);
+  return {
+    artworkId: artwork.id,
+    name: text(artwork.name),
+    cardId: text(artwork.cardId),
+    host,
+    reachable: true,
+    exact: supportsExactCardWrites(status),
+    bootId: text(status?.bootId),
+    firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
+    looks,
+    currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
+    brightness: zone ? unit(zone.brightness) : null,
+    ceiling,
+    playing: status?.playlist?.playing === true,
+  };
+}
+
+function notFound(artwork, reason) {
+  return {
+    artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
+    host: '', reachable: false, reason, exact: false, bootId: '', firmwareBuild: null,
+    looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false,
+  };
+}
+
+// Read one card at one host. It is accepted only when the id it reports is the
+// artwork's own card id.
+async function readPieceAt(artwork, host, { fetchImpl, timeoutMs }) {
+  const base = cardHostToUrl(host);
+  const [status, patterns, zones] = await Promise.all([
+    readJson(fetchImpl, `${base}/api/status`, {}, timeoutMs),
+    readJson(fetchImpl, `${base}/api/patterns`, {}, timeoutMs).catch(() => null),
+    readJson(fetchImpl, `${base}/api/zones`, {}, timeoutMs).catch(() => null),
+  ]);
+  if (text(status?.cardId) !== text(artwork.cardId)) {
+    throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
+  }
+  return pieceFromReads(artwork, host, status, patterns, zones);
+}
+
+// The first host that answers as the right card. Hosts are asked together, so
+// a stale address never delays a good name.
+function firstPiece(attempts) {
+  return new Promise(resolve => {
+    let left = attempts.length;
+    let reason = 'not-found';
+    if (!left) { resolve(null); return; }
+    for (const attempt of attempts) {
+      attempt.then(piece => resolve(piece), error => {
+        if (error?.reason === 'wrong-card') reason = 'wrong-card';
+        left -= 1;
+        if (left === 0) resolve({ failed: reason });
+      });
+    }
+  });
+}
+
+export async function findPiece(artwork, { cards = [], connected = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const hosts = candidateHosts(artwork, { cards, connected });
+  const found = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
+  if (found && !found.failed) return found;
+  return notFound(artwork, found?.failed || 'not-found');
+}
+
+// Find every piece of a place at once. One round, nothing kept.
+export function findPlace(artworks, options = {}) {
+  return Promise.all(artworks.map(artwork => findPiece(artwork, options)));
+}
+
+// ---- looks matched by name ----
+
+// The names a place can switch to together. Names on every reachable piece come
+// first, then names on only some, each with the pieces that lack it.
+export function lookChoices(pieces) {
+  const reachable = pieces.filter(piece => piece.reachable);
+  const order = [];
+  const byKey = new Map();
+  for (const piece of reachable) {
+    for (const look of piece.looks) {
+      const key = nameKey(look.name);
+      if (!key) continue;
+      if (!byKey.has(key)) { byKey.set(key, { key, name: look.name, have: new Set() }); order.push(key); }
+      byKey.get(key).have.add(piece.artworkId);
+    }
+  }
+  const choices = order.map(key => {
+    const entry = byKey.get(key);
+    const missing = reachable.filter(piece => !entry.have.has(piece.artworkId)).map(piece => piece.name);
+    return { key, name: entry.name, onAll: missing.length === 0, missing };
+  });
+  return [...choices.filter(choice => choice.onAll), ...choices.filter(choice => !choice.onAll)];
+}
+
+export function lookChoiceLabel(choice) {
+  if (choice.onAll) return choice.name;
+  return `${choice.name} (not on ${joinNames(choice.missing)})`;
+}
+
+// This piece's own id for a look name, or null when it has no such look.
+export function lookIdFor(piece, name) {
+  const key = nameKey(name);
+  const look = piece.looks.find(entry => nameKey(entry.name) === key);
+  return look ? look.id : null;
+}
+
+function joinNames(names) {
+  if (names.length <= 1) return names[0] || '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// ---- writes ----
+
+// The one control body for one piece, or null when this piece is skipped.
+//   action: { kind: 'look', name } | { kind: 'brightness', value } | { kind: 'playlist', verb }
+// Brightness never goes above the ceiling the piece reports.
+export function controlBody(piece, action) {
+  if (action?.kind === 'look') {
+    const id = lookIdFor(piece, action.name);
+    return id ? { patternId: id, syncZones: true } : null;
+  }
+  if (action?.kind === 'look-id') {
+    return piece.looks.some(look => look.id === action.lookId) ? { patternId: action.lookId, syncZones: true } : null;
+  }
+  if (action?.kind === 'brightness') {
+    const wanted = unit(action.value);
+    if (wanted === null) return null;
+    return { brightness: piece.ceiling === null ? wanted : Math.min(wanted, piece.ceiling) };
+  }
+  if (action?.kind === 'playlist') {
+    return PLAYLIST_VERBS.includes(action.verb) ? { playlist: action.verb } : null;
+  }
+  return null;
+}
+
+// The write request for one piece, bound to the card it was read from.
+export function boundControlRequest(piece, body) {
+  const url = `${cardHostToUrl(piece.host)}/api/control`;
+  const init = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    credentials: 'omit',
+  };
+  const request = exactCardWriteRequest(url, init, { cardId: piece.cardId, bootId: piece.bootId });
+  return { url: request.url, init: { ...request.init, targetAddressSpace: 'local' } };
+}
+
+async function postControl(piece, body, { fetchImpl, timeoutMs }) {
+  let request;
+  if (piece.exact) {
+    request = boundControlRequest(piece, body);
+  } else {
+    // A card that cannot check for itself: read who it is right now, and send
+    // only if it is still the same card on the same boot.
+    const now = await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/status`, {}, timeoutMs);
+    if (text(now?.cardId) !== piece.cardId) throw Object.assign(new Error('another card'), { reason: 'wrong-card' });
+    if (piece.bootId && text(now?.bootId) !== piece.bootId) throw Object.assign(new Error('restarted'), { reason: 'card-restarted' });
+    request = {
+      url: `${cardHostToUrl(piece.host)}/api/control`,
+      init: {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        cache: 'no-store', credentials: 'omit', redirect: 'error', targetAddressSpace: 'local',
+      },
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(request.url, { ...request.init, signal: controller.signal });
+    if (!response?.ok) throw Object.assign(new Error(`HTTP ${response?.status || 0}`), { reason: 'http' });
+  } catch (error) {
+    if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { reason: 'timeout' });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Send one kind of instruction to every reachable piece in one round. A piece
+// that is not reachable gets nothing. A piece that fails does not stop the rest.
+// Answers { results, spreadMs } where results has one entry per piece, in order:
+//   { artworkId, name, status: 'changed' | 'skipped' | 'failed' | 'not-found', reason? }
+// and spreadMs is the time between the first and last write leaving this page.
+export async function sendToAll(pieces, action, {
+  fetchImpl = globalThis.fetch,
+  timeoutMs = PLACE_TIMEOUT_MS,
+  now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+} = {}) {
+  const sentAt = [];
+  const settled = await Promise.allSettled(pieces.map(async piece => {
+    if (!piece.reachable) return { status: 'not-found' };
+    const body = controlBody(piece, action);
+    if (!body) return { status: 'skipped' };
+    sentAt.push(now());
+    await postControl(piece, body, { fetchImpl, timeoutMs });
+    return { status: 'changed' };
+  }));
+  const results = settled.map((entry, index) => {
+    const base = { artworkId: pieces[index].artworkId, name: pieces[index].name };
+    if (entry.status === 'fulfilled') return { ...base, ...entry.value };
+    return { ...base, status: 'failed', reason: entry.reason?.reason || 'failed' };
+  });
+  const spreadMs = sentAt.length > 1 ? Math.max(...sentAt) - Math.min(...sentAt) : 0;
+  return { results, spreadMs };
+}
+
+// Send to a single piece, with the same binding and clamp.
+export async function sendToOne(piece, action, options = {}) {
+  const { results } = await sendToAll([piece], action, options);
+  return results[0];
+}
+
+// ---- words ----
+
+export function findingSentence(count) {
+  return `Looking for ${count} ${count === 1 ? 'piece' : 'pieces'} on this network`;
+}
+
+// One sentence after a send, for example "Changed on 2 of 3. Rings was not found on this network."
+export function sendSentence(results) {
+  const total = results.length;
+  const changed = results.filter(result => result.status === 'changed').length;
+  const names = status => results.filter(result => result.status === status).map(result => result.name);
+  const parts = [`Changed on ${changed} of ${total}.`];
+  const missing = names('not-found');
+  if (missing.length) parts.push(`${joinNames(missing)} ${missing.length === 1 ? 'was' : 'were'} not found on this network.`);
+  const skipped = names('skipped');
+  if (skipped.length) parts.push(`${joinNames(skipped)} ${skipped.length === 1 ? 'does' : 'do'} not have that look.`);
+  const failed = names('failed');
+  if (failed.length) parts.push(`${joinNames(failed)} did not answer.`);
+  return parts.join(' ');
+}
+
+// What to say when nothing was found at all. On an https page the browser may
+// have refused the local requests, which this module cannot tell apart from
+// pieces that are simply not there, so the sentence names what to try.
+export function nothingFoundSentence({ secure = false } = {}) {
+  return secure ? NOT_REACHED_SENTENCE : 'No pieces were found on this network.';
+}
