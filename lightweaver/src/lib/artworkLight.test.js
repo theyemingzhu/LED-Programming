@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ARTWORK_LIGHT_FALLBACK_COLOR, artworkLightFrom, patternColors } from './artworkLight.js';
+import { artworkLightFrom, patternColors } from './artworkLight.js';
 import { makePatternPlaylistItem } from './cardPlaylist.js';
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -34,7 +34,7 @@ test('a saved look is named by its label and coloured by its default pattern', (
 test('an arrangement has no pattern colours, so the neutral fallback is sent with its name', () => {
   const controller = { playlist: [{ id: 'comp-a', type: 'comp', groupingId: 'a', label: 'Both sides', enabled: true }] };
   assert.deepEqual(artworkLightFrom({ standaloneController: controller }), {
-    name: 'Both sides', colors: [ARTWORK_LIGHT_FALLBACK_COLOR],
+    name: 'Both sides', colors: [],
   });
 });
 

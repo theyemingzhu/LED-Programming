@@ -6,9 +6,8 @@ import { isImplicitDefaultPatternPlaylist, normalizeCardPlaylist } from './cardP
 import { normalizeSavedLooks } from './sectionLookModel.js';
 
 export const ARTWORK_LIGHT_MAX_COLORS = 6;
-// Sent only when the look has no colours of its own to show (an arrangement or
-// a recording). The contract needs at least one colour; this is a warm white.
-export const ARTWORK_LIGHT_FALLBACK_COLOR = '#f4e4c7';
+// A look with no palette of its own (an arrangement or a recording) sends its
+// name with no colours rather than an invented one.
 
 const HEX = /#[0-9a-f]{6}/gi;
 // eslint-disable-next-line no-control-regex
@@ -63,5 +62,5 @@ export function artworkLightFrom({ standaloneController = null, activePatternId 
   const lightName = cleanName(name);
   if (!lightName) return null;
   const colors = patternColors(patternId);
-  return { name: lightName, colors: colors.length ? colors : [ARTWORK_LIGHT_FALLBACK_COLOR] };
+  return { name: lightName, colors };
 }

@@ -97,15 +97,16 @@ export function validateArtworkChanges(body) {
 const LIGHT_COLOR = /^#[0-9a-f]{6}$/;
 
 // The optional summary of the light the card plays first, sent with a version
-// so the art site can show it: a plain name and one to six colours.
+// so the art site can show it: a plain name and up to six colours
+// (none when the look has no palette of its own, such as a recording).
 export function validateLight(light) {
   if (!light || typeof light !== 'object' || Array.isArray(light)) fail('The light must have a name and colours.');
   refuseUnknown(light, ['name', 'colors'], 'light');
   if (typeof light.name !== 'string') fail('The light name must be text.');
   const lightName = light.name.trim();
   if (!lightName || lightName.length > 80 || CONTROL.test(lightName)) fail('The light name must be 1 to 80 characters.');
-  if (!Array.isArray(light.colors) || light.colors.length < 1 || light.colors.length > 6) {
-    fail('The light needs 1 to 6 colours.');
+  if (!Array.isArray(light.colors) || light.colors.length > 6) {
+    fail('The light takes at most 6 colours.');
   }
   const colors = light.colors.map(color => (typeof color === 'string' ? color.toLowerCase() : ''));
   if (!colors.every(color => LIGHT_COLOR.test(color))) fail('Each light colour must look like #rrggbb.');

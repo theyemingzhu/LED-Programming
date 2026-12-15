@@ -712,7 +712,7 @@ test('the piece light: a bad light is refused with a sentence and nothing is rec
     'text', [], { colors: ['#000000'] }, { name: 'x' }, { name: '', colors: ['#000000'] },
     { name: '   ', colors: ['#000000'] }, { name: 'x'.repeat(81), colors: ['#000000'] },
     { name: 'a\u0000b', colors: ['#000000'] }, { name: 5, colors: ['#000000'] },
-    { name: 'ok', colors: [] }, { name: 'ok', colors: [...six, '#666666'] },
+    { name: 'ok', colors: [...six, '#666666'] },
     { name: 'ok', colors: ['red'] }, { name: 'ok', colors: ['#fff'] }, { name: 'ok', colors: ['#00000g'] },
     { name: 'ok', colors: [5] }, { name: 'ok', colors: '#000000' }, { name: 'ok', colors: ['#000000'], extra: 1 },
   ];

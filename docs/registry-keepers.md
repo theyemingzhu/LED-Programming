@@ -63,7 +63,7 @@ the registry so the art site can show what light the piece plays.
   DO UPDATE`), and never reads or writes `hidden_at`.
 - `POST /api/library/artworks/:id/publish` accepts an optional
   `light: { name, colors }` beside `revision`. The name is trimmed, 1 to 80
-  characters, no control characters. Colours are 1 to 6 strings, each `#rrggbb`
+  characters, no control characters. Colours are 0 to 6 strings, each `#rrggbb`
   (upper case is lowered). Anything else is `400 invalid_request` with a plain
   sentence and nothing is recorded. No `light` writes nothing.
 - The write happens after the version is recorded, only when the artwork carries a
@@ -77,8 +77,8 @@ the registry so the art site can show what light the piece plays.
   playlist label of the first enabled entry, else the active pattern's label. The
   colours are that pattern's palette (`getCardPatternFingerprint`), up to six. A
   saved look uses its default pattern's palette. An arrangement or a recording has
-  no pattern colours of its own, so its name goes with one neutral warm white
-  (`#f4e4c7`), because the contract needs at least one colour.
+  no pattern colours of its own, so its name goes with no colours. An invented
+  colour would be a guess shown to the public as fact.
 
 ## Finding the person on a direct Google sign-in
 
