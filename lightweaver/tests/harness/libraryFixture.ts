@@ -121,6 +121,9 @@ export class LibraryFixture {
   // Places, artworks and who may see them, answered the way the library does.
   places = new Map<string, { id: string; name: string }>();
   artworks = new Map<string, StoredArtwork>();
+  // Plates the registry offers on the Edit form, and the searches asked of it.
+  registryPlates: Array<{ code: string; title: string; edition: string }> = [];
+  plateSearches: string[] = [];
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
   // The cards the signed-in account remembers (GET /cards), as the library answers them.
   accountCards: Array<Record<string, string | number | null>> = [];
@@ -1067,6 +1070,15 @@ export class LibraryFixture {
       }
       if (segments[0] === 'cards' && segments.length === 1 && method === 'GET') {
         await json(route, { cards: structuredClone(this.accountCards) });
+        return;
+      }
+      if (segments[0] === 'registry' && segments[1] === 'plates' && method === 'GET') {
+        const q = (new URL(route.request().url()).searchParams.get('q') || '').toLowerCase();
+        this.plateSearches.push(q);
+        const plates = this.registryPlates
+          .filter(plate => !q || plate.code.toLowerCase().includes(q) || plate.title.toLowerCase().includes(q))
+          .slice(0, 50);
+        await json(route, { plates });
         return;
       }
       if (segments[0] === 'artworks' || segments[0] === 'places') {
