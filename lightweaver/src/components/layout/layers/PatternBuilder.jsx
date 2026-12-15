@@ -9,15 +9,16 @@ import {
   updateLayer, withPalette,
 } from '../../../lib/patternBuilder.js';
 import { LookSliders } from './PatternPanel.jsx';
+import { FloatingPanel } from './FloatingPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { RecipeStrip } from './RecipeStrip.jsx';
 import './pattern-builder.css';
 
 // Pattern options for a built pattern: the Pattern Builder. Opened by
-// double-clicking a swatch of one. It floats beside the canvas with no dimming,
-// so the wall is visible while it changes. Every change is stored at once on the
+// double-clicking a swatch of one. It is a floating panel over the canvas stage
+// (FloatingPanel.jsx) with no dimming, so the wall is visible while it changes. Every change is stored at once on the
 // swatch (lib/groupings.js setSwatchRecipe), and every layer and strip using the
-// swatch follows. Escape, Done or a click outside closes it.
+// swatch follows. Escape or Done closes it.
 //
 // Quick first: a row of starters and a dice make a whole pattern in one click.
 // Then the colours (up to 8 stops), then up to 3 layers, top first as in the
@@ -27,6 +28,7 @@ const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
 const Icon = {
   close: svg(<path d="m4 4 8 8M12 4l-8 8"/>),
   dice: svg(<><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><circle cx="5.8" cy="5.8" r=".9" fill="currentColor"/><circle cx="10.2" cy="10.2" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/></>),
+  chevron: svg(<path d="m4 6 4 4 4-4"/>),
   plus: svg(<path d="M8 3v10M3 8h10"/>),
   grip: svg(<><circle cx="6" cy="4" r=".9" fill="currentColor"/><circle cx="10" cy="4" r=".9" fill="currentColor"/><circle cx="6" cy="8" r=".9" fill="currentColor"/><circle cx="10" cy="8" r=".9" fill="currentColor"/><circle cx="6" cy="12" r=".9" fill="currentColor"/><circle cx="10" cy="12" r=".9" fill="currentColor"/></>),
   left: svg(<path d="M13 8H3m4-4L3 8l4 4"/>),
@@ -91,8 +93,7 @@ function useReorder(onMove) {
   return props;
 }
 
-export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose }) {
-  const dialogRef = useRef(null);
+export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, slot = null }) {
   const swatch = swatchOf(groupings, swatchId);
   const recipe = builtRecipeOfSwatch(groupings, swatchId);
   const gone = !swatch || !recipe;
@@ -101,13 +102,10 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose 
   const [stop, setStop] = useState(null);
   const [adding, setAdding] = useState(false);
   const [roll, setRoll] = useState(1);
+  // The starters fold starts open for a fresh pattern and closed once it is yours.
+  const [startersOpen, setStartersOpen] = useState(() => swatch?.name === 'My pattern');
   const colourInput = useRef(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
-  }, []);
   useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setDraft(swatch?.name || ''); }, [swatchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -186,25 +184,30 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose 
 
   const rows = recipe.layers.map((entry, index) => ({ entry, index })).reverse();
 
-  return (
-    <dialog ref={dialogRef} className="lopt pb" data-testid="pattern-builder" aria-labelledby="pb-title"
-            onClose={onClose} onCancel={() => { /* Escape closes it; the close event follows. */ }}
-            onClick={event => { if (event.target === dialogRef.current) dialogRef.current.close(); }}>
-      <div className="pb-card">
-        <header className="pb-head">
-          <h2 id="pb-title" className="pb-title">Pattern options</h2>
-          <input className="pb-name" type="text" value={draft} aria-label="Name" data-testid="swatch-name"
-                 onChange={event => rename(event.target.value)}
-                 onBlur={() => { if (!draft.trim()) setDraft(swatch.name); }}
-                 onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }}/>
-          <button type="button" className="pb-icon" aria-label="Close" title="Close" data-testid="builder-close"
-                  onClick={() => dialogRef.current?.close()}>{Icon.close}</button>
-        </header>
+  const nameField = (
+    <input className="pb-name" type="text" value={draft} aria-label="Name" data-testid="swatch-name"
+           onChange={event => rename(event.target.value)}
+           onBlur={() => { if (!draft.trim()) setDraft(swatch.name); }}
+           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }}/>
+  );
 
+  return (
+    <FloatingPanel slot={slot} storageId="pattern-options" testId="pattern-builder" title="Pattern options" titleId="pb-title"
+                   className="pb" head={nameField} closeTestId="builder-close" onClose={onClose}>
+      <div className="pb-card">
         <RecipeStrip recipe={recipe} lights={90} className="pb-hero" testId="builder-preview" label={`${swatch.name}, playing`}/>
 
         <section className="pb-section" aria-label="Start from">
-          <div className="pb-starters" role="group" aria-label="Start from">
+          <div className="pb-section-head">
+            <button type="button" className="pb-fold" aria-expanded={startersOpen} data-testid="builder-starters-fold"
+                    title={startersOpen ? 'Hide the starters' : 'Show the starters'} onClick={() => setStartersOpen(!startersOpen)}>
+              {Icon.chevron}<span className="pb-kicker">Start from</span>
+            </button>
+            <span className="pb-hint"/>
+            <button type="button" className="pb-icon pb-dice" data-testid="builder-surprise" aria-label="Surprise me"
+                    title="Surprise me: a close variation of this pattern" onClick={surprise}>{Icon.dice}</button>
+          </div>
+          {startersOpen && <div className="pb-starters" role="group" aria-label="Start from">
             {starterTiles.map(starter => (
               <button key={starter.id} type="button" className="pb-starter" data-testid={`builder-starter-${starter.id}`}
                       title={`Start from ${starter.name}`} onClick={() => useStarter(starter.id)}>
@@ -212,11 +215,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose 
                 <span>{starter.name}</span>
               </button>
             ))}
-            <button type="button" className="pb-starter pb-dice" data-testid="builder-surprise"
-                    title="Surprise me: a close variation of this pattern" onClick={surprise}>
-              {Icon.dice}<span>Surprise</span>
-            </button>
-          </div>
+          </div>}
         </section>
 
         <section className="pb-section" aria-labelledby="pb-colour">
@@ -359,7 +358,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose 
         <details className="pb-section pb-fold">
           <summary className="pb-kicker">Brightness, hue and feel</summary>
           <div className="lopt-sliders">
-            <LookSliders prefix="lopt" look={swatch} testIds={false}
+            <LookSliders prefix="lopt" look={swatch} testIds={false} speedLabel="Overall speed"
                          onChange={patch => update(current => updateSwatch(current, swatch.id, patch))}/>
             <FeelRow swatch={swatch} update={update} bare/>
           </div>
@@ -371,9 +370,9 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose 
           </span>
           <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
           <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>
-          <button type="button" className="btn primary" data-testid="swatch-done" autoFocus onClick={() => dialogRef.current?.close()}>Done</button>
+          <button type="button" className="btn primary" data-testid="swatch-done" autoFocus onClick={onClose}>Done</button>
         </footer>
       </div>
-    </dialog>
+    </FloatingPanel>
   );
 }

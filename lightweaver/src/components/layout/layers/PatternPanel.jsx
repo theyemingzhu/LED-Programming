@@ -115,11 +115,11 @@ export function LookSlider({ prefix, label, testId, value, min, max, step, shown
 }
 
 // The three look sliders for one look, as the Patterns screen words them.
-export function LookSliders({ prefix, look, disabled, testIds = true, onChange }) {
+export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel = 'Speed', onChange }) {
   const current = look || { patternId: '', ...DEFAULT_LOOK };
   return (
     <>
-      <LookSlider prefix={prefix} label="Speed" testId={testIds ? 'pattern-speed' : undefined} value={lookSpeedToSliderValue(current.speed)}
+      <LookSlider prefix={prefix} label={speedLabel} testId={testIds ? 'pattern-speed' : undefined} value={lookSpeedToSliderValue(current.speed)}
                   min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1} shown={`${current.speed.toFixed(2)}×`} disabled={disabled}
                   onChange={position => onChange({ speed: sliderValueToLookSpeed(position) })}/>
       <LookSlider prefix={prefix} label="Brightness" testId={testIds ? 'pattern-brightness' : undefined} value={current.brightness}
@@ -153,7 +153,7 @@ export function LookSliders({ prefix, look, disabled, testIds = true, onChange }
 // show only there. Without `placed` there are no tabs.
 //
 // flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null }) {
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
@@ -270,6 +270,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // strip and opened in the Pattern Builder. A fresh seed each time, so two new
   // patterns are two swatches.
   const newPattern = () => {
+    beforeNew?.();
     const recipe = { ...starterRecipe('ember-tide'), seed: 1 + Math.floor(Math.random() * 0xfffff) };
     const made = addBuiltSwatch(groupings, recipe, 'My pattern');
     if (!made.swatchId) return;
@@ -376,7 +377,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 aria-label={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'} title={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         {tabbed ? (
-          <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" data-testid="pattern-tabs" onKeyDown={tabKey}>
+          <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" title={targetName || undefined} data-testid="pattern-tabs" onKeyDown={tabKey}>
             {TABS.map(item => (
               <button key={item.id} ref={node => { tabRefs.current[item.id] = node; }} type="button" role="tab"
                       className={`arr-tab ptn-tab${tab === item.id ? ' is-open' : ''}`} data-testid={`pattern-tab-${item.id}`}
@@ -388,7 +389,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             ))}
           </div>
         ) : <span className="pnl-title">Pattern</span>}
-        <span className="pnl-sub" title={targetName}>{targetName}</span>
+        {tabbed ? <span className="pnl-fill"/> : <span className="pnl-sub" title={targetName}>{targetName}</span>}
         {onEditSwatch && (
           <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-new" aria-label="New pattern"
                   title="New pattern: build your own with layers and colours" onClick={newPattern} onDoubleClick={event => event.stopPropagation()}>{Icon.build}</button>
@@ -422,6 +423,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             </div>
             {canPick && (
               <div className="ptn-preview" data-testid="pattern-preview-strip">
+                {!shown && <span className="ptn-none" data-testid="pattern-preview-none">No pattern</span>}
                 {shown && (
                   <div className="ptn-preview-fill" aria-hidden="true" style={{
                     background: `linear-gradient(90deg, ${[...shown.pattern.pal, ...shown.pattern.pal].join(', ')})`,

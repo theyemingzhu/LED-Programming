@@ -1,12 +1,9 @@
 /* Pattern options (the Pattern Builder). It floats over the canvas's left side
    with no dimming, so the wall stays in view while the pattern changes. */
-.lopt.pb { inset: calc(var(--space-12) * 2) auto auto calc(var(--space-12) + var(--space-6)); margin: 0; width: min(400px, calc(100vw - var(--space-6))); }
-.lopt.pb::backdrop { background: transparent; }
+/* The panel shell is FloatingPanel (floating-panel.css). */
 .pb-card { display: grid; }
 
-.pb-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-bottom: 1px solid var(--border-hair); background: var(--bg-elev); }
-.pb-title { flex: none; margin: 0; color: var(--text-hi); font-size: var(--text-small); font-weight: 600; }
-.pb-name { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: inherit; }
+.pb-name { flex: 1; width: 0; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: inherit; }
 .pb-name:hover { border-color: var(--border-soft); }
 .pb-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; color: var(--text-hi); background: var(--bg-canvas); }
 
@@ -27,7 +24,11 @@
 .pb-starter { display: grid; gap: 2px; min-width: 0; padding: var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-mid); font-size: var(--text-caption); text-align: left; }
 .pb-starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-starter:hover { border-color: var(--text-lo); color: var(--text-hi); }
-.pb-dice { grid-auto-flow: column; justify-content: start; align-items: center; gap: var(--space-1); }
+.pb-fold { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-h-sm); padding: 0; border: 0; background: transparent; color: var(--text-mid); cursor: pointer; }
+.pb-fold:hover { color: var(--text-hi); }
+.pb-fold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pb-fold svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.12s; }
+.pb-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 
 .pb-gradient { height: var(--space-4); border-radius: var(--r-sm); }
 .pb-stops { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); }
@@ -98,7 +99,6 @@
 .pb-foot .btn { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--text-small); }
 
 @media (max-width: 600px) {
-  .lopt.pb { inset: auto 0 0 0; width: 100vw; max-height: 70dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
   .pb-row { grid-template-columns: var(--space-4) 76px 1fr 84px var(--space-6) var(--control-h); }
 }
 @media (pointer: coarse) {

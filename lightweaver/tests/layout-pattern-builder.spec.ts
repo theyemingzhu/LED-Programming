@@ -87,3 +87,27 @@ test('Build from this turns a coded pattern on the layer into a built one', asyn
   await expect(builder).toHaveCount(0);
   await expect(page.getByTestId('pattern-name')).toHaveText(/built$/);
 });
+
+test('New pattern while Explore is open leaves only the Builder, and its title bar folds it', async ({ page }) => {
+  await openLayout(page);
+  await page.getByTestId('pattern-explore').click();
+  await expect(page.getByTestId('explore')).toBeVisible();
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await expect(builder).toBeVisible();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+
+  // Double-click the title bar: only the bar stays. Again: the body is back.
+  const body = page.getByTestId('pattern-builder-body');
+  await expect(body).toBeVisible();
+  await builder.locator('.fp-title').dblclick();
+  await expect(body).toHaveCount(0);
+  await expect(builder).toBeVisible();
+  await builder.locator('.fp-title').dblclick();
+  await expect(body).toBeVisible();
+
+  // Opening Explore puts the Builder away.
+  await page.getByTestId('pattern-explore').click();
+  await expect(page.getByTestId('explore')).toBeVisible();
+  await expect(builder).toHaveCount(0);
+});

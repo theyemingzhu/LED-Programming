@@ -1,0 +1,20 @@
+/* Floating panel shell: Pattern options and Swatch options. No dimming; the
+   stage stays visible and clickable around it. */
+.fp { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 5; display: flex; flex-direction: column; width: min(340px, calc(100% - var(--space-4))); max-height: calc(100% - var(--space-4)); overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-hi); font-size: var(--text-small); box-shadow: 0 6px 16px color-mix(in oklch, var(--bg-canvas) 60%, transparent); pointer-events: auto; }
+.fp:focus { outline: none; }
+.fp-bar { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--control-h-sm); padding: 0 var(--space-1); border-bottom: 2px solid var(--accent-line); background: var(--bg-canvas); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.fp-bar:active { cursor: grabbing; }
+.fp[data-folded="true"] .fp-bar { border-bottom-color: transparent; }
+.fp-title { flex: none; margin: 0; color: var(--text-hi); font-size: var(--text-small); font-weight: 700; }
+.fp-body { min-height: 0; overflow-y: auto; }
+.fp-icon { display: inline-grid; flex: none; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); cursor: pointer; }
+.fp-icon:hover { background: var(--control-hover); color: var(--text-hi); }
+.fp-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.fp-icon svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fp-chevron svg { transition: transform 0.12s; }
+.fp[data-folded="true"] .fp-chevron svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .fp-chevron svg { transition: none; } }
+@media (max-width: 600px) {
+  .fp { position: fixed; inset: auto 0 0 0 !important; width: auto; max-height: 70dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+}
+@media (pointer: coarse) { .fp-icon { min-width: var(--control-h); height: var(--control-h); } .fp-bar { height: var(--control-h); } }
