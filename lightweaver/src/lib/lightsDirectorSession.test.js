@@ -286,3 +286,39 @@ test('an ordinary failed frame is still given the grace and is not a permission 
   assert.equal(session.status().state, 'live');
   assert.equal(states.some(entry => entry.permissionRefused === true), false);
 });
+
+test('a refused frame on a card that names another window ends the stream as another Studio window', async () => {
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  streams[0].studioOwner = async () => ({ otherWindow: true, streamWindow: 'elsewhere' });
+  const lastError = Object.assign(new Error('refused'), { reason: 'http-frame-failed', status: 409 });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 10, lastError };
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 10, lastError, reason: 'http-frame-failed' });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.status().state, 'superseded');
+  assert.equal(session.status().otherWindow, true);
+});
+
+test('a card that does not name another window leaves a failing stream to the ordinary grace', async () => {
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  streams[0].studioOwner = async () => null;
+  const lastError = Object.assign(new Error('refused'), { reason: 'http-frame-failed', status: 409 });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 10, lastError };
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 10, lastError, reason: 'http-frame-failed' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.status().state, 'live');
+  assert.equal(session.status().otherWindow, false);
+});
+
+test('a refusal the transport already traced to another window ends the stream at once', async () => {
+  const { session, streams } = setup();
+  await session.start(['#111111']);
+  const lastError = Object.assign(new Error('refused'), { reason: 'http-frame-failed', status: 409, cardNamesOtherWindow: true });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 10, lastError };
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 10, lastError, reason: 'http-frame-failed' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.status().state, 'superseded');
+  assert.equal(session.status().otherWindow, true);
+});
