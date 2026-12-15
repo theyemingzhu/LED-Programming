@@ -10,6 +10,7 @@ import { createMemoryLibraryStore } from './_shared/memoryStore.js';
 import { handleLibraryRequest } from './_shared/router.js';
 import { createRegistryKeeperReader } from './_shared/registryKeepers.js';
 import { createPieceLightWriter } from './_shared/registryLight.js';
+import { createRegistryPlateReader } from './_shared/registryPlates.js';
 
 const ORIGIN = 'https://led.mandalacodes.com';
 const CARD_A = 'lw-b0fe81f61b44';
@@ -65,7 +66,7 @@ async function setup() {
     neighbor: nativeIdentity(accounts.neighbor),
   };
 
-  const registry = { reader: undefined, light: undefined };
+  const registry = { reader: undefined, light: undefined, plates: undefined };
 
   async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
     const hasBody = body !== undefined;
@@ -81,6 +82,7 @@ async function setup() {
       accountStore,
       registryKeepers: registry.reader,
       registryLight: registry.light,
+      registryPlates: registry.plates,
       maxBytes: 1024 * 1024,
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -1036,4 +1038,65 @@ test('the piece light writer writes exactly the contract statement, never throws
   assert.equal(await broken(PLATE_A, { name: 'a', colors: ['#000000'] }), false);
   const source = await readFile(new URL('./_shared/registryLight.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, '').replace(/'INSERT INTO piece_lights[^;]*;/s, ''), /hidden_at/);
+});
+
+// ---- The plate picker -------------------------------------------------------
+
+
+test('plate search: owners and workers get matches, anyone else is refused, and the query reaches the reader trimmed', async () => {
+  const ctx = await setup();
+  const asked = [];
+  ctx.registry.plates = async query => {
+    asked.push(query);
+    return [{ code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' }, { code: 'bad', title: 'x', edition: 'Unique' }];
+  };
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.accessOwner, ctx.who.accessWorker]) {
+    const found = await ctx.call(identity, 'GET', '/registry/plates?q=%20lotus%20');
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body, { plates: [{ code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' }] });
+  }
+  assert.equal(asked[0], 'lotus');
+  for (const identity of [ctx.who.keeper, ctx.who.visitor]) {
+    assert.equal((await ctx.call(identity, 'GET', '/registry/plates?q=lotus')).status, 403);
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/registry/plates', {})).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/registry/other')).status, 404);
+});
+
+test('plate search: no binding, a throwing reader or a bad answer is an empty list, and the list is capped at fifty', async () => {
+  const ctx = await setup();
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates?q=a')).body, { plates: [] });
+  ctx.registry.plates = async () => { throw new Error('registry down'); };
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates?q=a')).body, { plates: [] });
+  ctx.registry.plates = async () => 'nope';
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates')).body, { plates: [] });
+  ctx.registry.plates = async () => Array.from({ length: 80 }, () => ({ code: PLATE_B, title: 't', edition: 'Unique' }));
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/registry/plates')).body.plates.length, 50);
+});
+
+test('the plate reader selects with bound parameters, escapes wildcards, labels editions, and never writes', async () => {
+  const seen = [];
+  const db = {
+    prepare(sql) {
+      return { bind: (...args) => ({ all: async () => { seen.push({ sql, args }); return { results: [
+        { code: PLATE_A, title: 'Lotus Rising', edition: 3 },
+        { code: PLATE_B, title: 'UL-012', edition: 0 },
+        { code: 'bad', title: 'x', edition: 1 },
+      ] }; } }) };
+    },
+  };
+  const read = createRegistryPlateReader({ REGISTRY_DB: db });
+  assert.deepEqual(await read('50%_off'), [
+    { code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' },
+    { code: PLATE_B, title: 'UL-012', edition: 'Unique' },
+  ]);
+  assert.match(seen[0].sql, /FROM keeper_pieces kp\s+LEFT JOIN registry_artworks ra ON ra\.id = kp\.piece_id/);
+  assert.match(seen[0].sql, /LIMIT 50/);
+  assert.deepEqual(seen[0].args, ['%50\\%\\_off%']);
+  assert.doesNotMatch(seen[0].sql, /50%_off/);
+  assert.equal(createRegistryPlateReader({}), null);
+  const broken = createRegistryPlateReader({ REGISTRY_DB: { prepare() { throw new Error('no such table'); } } });
+  assert.deepEqual(await broken('x'), []);
+  const source = await readFile(new URL('./_shared/registryPlates.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });

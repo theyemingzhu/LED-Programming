@@ -893,6 +893,43 @@ revisit is Adrian asking for control with nobody on site and accepting traffic
 from the piece. A relay device on site that keeps the card itself offline was
 not taken but does not break this rule.
 
+## 2026-12-15 - The art site's staff list opens Lightweaver; plates are picked, not typed
+
+**Topic:** Two small follow-ons to the registry work. Setting an artwork's plate
+meant typing an eleven character code from memory. And the people who work for
+Adrian are already listed on the art site, so a second list of who may open
+Lightweaver would drift from the first.
+
+**Decision, plates:** The Edit form searches the registry's plates by code or title
+and lists up to 50. Picking fills the code; a hand-typed code still works and an
+empty list is an ordinary answer. The route is owners and workers, SELECT only,
+and answers an empty list for any failure.
+
+**Decision, staff:** The art site's `staff_members` table is the one record of who
+is staff. A Google-verified email on it, with no account here, gets a `worker`
+account at sign-in (list roles `admin` and `worker` both map to worker; an owner is
+only ever made by hand). The account is marked with the listed email, and every
+request asks the list again: not listed, or unreadable, means signed out. Hand-made
+accounts carry no mark and are never touched. This is the 2026-12-12 rule again:
+read it, never copy it.
+
+**Rejected, with reasons:**
+- **Copying the list into Lightweaver at sign-in.** A person removed on the art site
+  would keep access here until someone remembered to remove them.
+- **Mapping the list's `admin` to owner.** Owners can change places, artworks and
+  who sees what. That stays a hand decision.
+- **Checking the list only at sign-in.** A session lasts weeks, so removal would not
+  bite until it ended.
+- **Creating accounts from the email-code flow.** That flow has never created an
+  account, and a code to an unproven mailbox is a different trust question.
+
+**Open:** A marked account is gated whatever role it later holds, so promoting one by
+hand does not free it from the list. The staff table is built by the art site and
+the migration `0012` must be applied before a first listed sign-in. A per-request
+read costs one D1 query for marked accounts only. Catalog works have no title in the
+registry's own table, so the picker shows their piece id until the art site says
+more.
+
 ## 2026-12-15 - A private link lets the phone player load a new version
 
 **Topic:** Owners of a piece use the phone player and have no account. Under the

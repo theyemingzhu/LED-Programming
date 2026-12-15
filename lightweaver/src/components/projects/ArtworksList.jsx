@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
+import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
@@ -24,17 +25,6 @@ function cardLabel(cardId, cards) {
   if (!cardId) return 'No card';
   const known = cards.find(card => card.cardId === cardId);
   return known?.name || cardId;
-}
-
-const PLATE_HELP = "The code on the piece's registry plate. Whoever is registered to it can then open this artwork.";
-
-// Letters and digits only. The server holds the exact pattern.
-function PlateInput({ label, value, onChange }) {
-  return (
-    <input className="pm-input" aria-label={label} placeholder="AR-XXXXXXXX" maxLength={11} spellCheck={false}
-      autoCapitalize="characters" title={PLATE_HELP} aria-description={PLATE_HELP}
-      value={value} onChange={event => onChange(event.target.value.toUpperCase().trim())} />
-  );
 }
 
 function CardSelect({ id, label, value, cards, onChange }) {
@@ -148,7 +138,7 @@ function PrivateLinkRow({ artwork, cards }) {
   );
 }
 
-function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+function ArtworkEditor({ search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
@@ -176,7 +166,7 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
-      <PlateInput label="Plate code" value={plate} onChange={setPlate} />
+      <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
       <PrivateLinkRow artwork={artwork} cards={cards} />
       <div className="artworks-edit-actions">
@@ -188,7 +178,7 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
   );
 }
 
-function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
+function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClose }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
@@ -207,7 +197,7 @@ function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} />
-      <PlateInput label="New artwork plate code" value={plate} onChange={setPlate} />
+      <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId}>Add artwork</button>
@@ -427,7 +417,7 @@ export function ArtworksList({ onProjectOpened }) {
             </div>
           )}
           {form?.kind === 'add' && form.id === place.id && (
-            <AddArtwork place={place} count={inPlace.length} cards={cards} projects={projects}
+            <AddArtwork search={library.searchPlates} place={place} count={inPlace.length} cards={cards} projects={projects}
               busy={busy === 'add'} onClose={() => setForm(null)}
               onAdd={artwork => act('add', () => library.createArtwork(artwork))} />
           )}
@@ -458,7 +448,7 @@ export function ArtworksList({ onProjectOpened }) {
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
                 )}
                 {editingThis && (
-                  <ArtworkEditor artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                  <ArtworkEditor search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
                     busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
                     onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
                 )}

@@ -115,6 +115,18 @@ const ARTWORK = {
   seenAt: '2026-12-11T01:00:00.000Z', latestRevision: 3,
 };
 
+test('plate search asks the registry route with the typed text and keeps only well formed rows', async () => {
+  const urls = [];
+  const client = createCloudLibraryClient({
+    async fetchImpl(url) {
+      urls.push(url);
+      return Response.json({ plates: [{ code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Unique' }, { title: 'no code' }] });
+    },
+  });
+  assert.deepEqual(await client.searchPlates('lot us'), [{ code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Unique' }]);
+  assert.deepEqual(urls, ['/api/library/registry/plates?q=lot+us']);
+});
+
 test('artworks and places use the section 4 routes with request ids on writes', async () => {
   const calls = [];
   const client = createCloudLibraryClient({

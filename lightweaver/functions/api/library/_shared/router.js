@@ -25,6 +25,7 @@ import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import { keptPlateCodes } from './registryKeepers.js';
 import { writePieceLight } from './registryLight.js';
+import { listRegistryPlates } from './registryPlates.js';
 import {
   FirmwareUpdateGrantUnavailableError,
   FirmwareUpdateGrantValidationError,
@@ -197,6 +198,7 @@ export async function handleLibraryRequest({
   firmwareUpdateGrantIssuer,
   registryKeepers,
   registryLight,
+  registryPlates,
   maxBytes = DEFAULT_MAX_BYTES,
   maxBackupBytes = DEFAULT_MAX_BACKUP_BYTES,
 }) {
@@ -491,6 +493,15 @@ export async function handleLibraryRequest({
         }
         return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
+    }
+
+    if (segments.length === 2 && segments[0] === 'registry' && segments[1] === 'plates') {
+      if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      if (identity.role !== 'owner' && identity.role !== 'worker') {
+        return errorResponse(403, 'forbidden', 'Only an owner or a worker may look up plates.', requestId);
+      }
+      const q = new URL(request.url).searchParams.get('q') || '';
+      return jsonResponse({ plates: await listRegistryPlates(registryPlates, q) });
     }
 
     if (segments[0] === 'artworks') {

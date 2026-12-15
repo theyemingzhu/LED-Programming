@@ -58,7 +58,7 @@ half is parked.
   link for the phone"). Shown once, copied once. Making a new one turns the
   old one off, and so does "Turn off". The token is 32 random bytes in base64url
   (43 characters); only its SHA-256 is stored (`artwork_links`, migration
-  `0013`). One live link per artwork.
+  `0014`). One live link per artwork.
 - **Where the token lives.** In the link's fragment: `https://light.mandalacodes.com/#link=<token>`
   or, with the card's address, `#host=...&cardId=...&name=...&link=<token>`. A
   fragment never reaches a server. The player sends the token to the website
@@ -128,7 +128,7 @@ word for a look in `docs/journeys/GLOSSARY.md`, so the screen never says it;
 code, routes and this document keep the name scene for the record.
 
 - **Stored once per place, in the library.** Table `place_scenes` (migration
-  0012): `id`, `place_id`, `name`, `payload` (JSON), `created_by`, `created_at`,
+  0013): `id`, `place_id`, `name`, `payload` (JSON), `created_by`, `created_at`,
   `updated_at`. Up to 24 scenes per place (`too_many_scenes`). The name is 1 to
   60 characters, trimmed, no control characters, unique in the place whatever
   the letter case (`scene_name_in_use`). Rows are removed with their place.

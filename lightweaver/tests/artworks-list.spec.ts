@@ -54,6 +54,50 @@ test('an owner makes a place and an artwork, sees it as not sent yet, and opens 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe([...fixture.artworks.keys()][0]);
 });
 
+test('an owner finds a plate by title, picks it with the keyboard, and can still type a code by hand', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id });
+  fixture.registryPlates = [
+    { code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Edition 3' },
+    { code: 'AR-3HJ4N5RT', title: 'Moss Garden', edition: 'Unique' },
+  ];
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+
+  const field = list.getByRole('combobox', { name: 'Plate code' });
+  await field.fill('moss');
+  const options = list.getByRole('listbox', { name: 'Plate matches' }).getByRole('option');
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText('AR-3HJ4N5RT');
+  await expect(options.first()).toContainText('Moss Garden');
+  await expect(options.first()).toContainText('Unique');
+  await field.press('ArrowDown');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await field.press('Enter');
+  await expect(field).toHaveValue('AR-3HJ4N5RT');
+  await expect(options).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(list.getByTestId('artwork-plate')).toHaveText('AR-3HJ4N5RT');
+
+  // With nothing to offer, a code typed by hand is still taken.
+  fixture.registryPlates = [];
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const again = list.getByRole('combobox', { name: 'Plate code' });
+  await again.fill('ar-9zz8y7x6');
+  await expect(list.getByRole('listbox', { name: 'Plate matches' }).getByRole('option')).toHaveCount(0);
+  await expect(again).toHaveValue('AR-9ZZ8Y7X6');
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(list.getByTestId('artwork-plate')).toHaveText('AR-9ZZ8Y7X6');
+});
+
 test('an owner puts an artwork first in its place, and a place that holds artworks offers no remove', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Shared piece');

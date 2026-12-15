@@ -66,6 +66,7 @@ export function useArtworks({ client, session, run }) {
   const deleteArtwork = useCallback(id => mutate(() => client.deleteArtwork(id)), [client, mutate]);
   const publishArtwork = useCallback((id, revision, light) => mutate(() => client.publishArtwork(id, { revision, ...(light ? { light } : {}) })), [client, mutate]);
   const reportArtwork = useCallback((id, report) => mutate(() => client.reportArtwork(id, report)), [client, mutate]);
+  const searchPlates = useCallback(query => run(() => client.searchPlates(query)), [client, run]);
   const listArtworkAccess = useCallback(accountId => run(() => client.listArtworkAccess(accountId)), [client, run]);
   const addArtworkAccess = useCallback((accountId, target) => run(() => client.addArtworkAccess(accountId, target)), [client, run]);
   const removeArtworkAccess = useCallback((accountId, grantId) => run(() => client.removeArtworkAccess(accountId, grantId)), [client, run]);
@@ -115,6 +116,7 @@ export function useArtworks({ client, session, run }) {
     publishArtwork,
     reportArtwork,
     listArtworkAccess,
+    searchPlates,
     addArtworkAccess,
     removeArtworkAccess,
     listPlaceScenes,
@@ -126,7 +128,7 @@ export function useArtworks({ client, session, run }) {
     turnOffArtworkLink,
   }), [
     addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
-    listArtworkAccess, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
+    listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
     readArtworkLink, makeArtworkLink, turnOffArtworkLink,
   ]);
