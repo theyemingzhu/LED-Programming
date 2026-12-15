@@ -1,0 +1,831 @@
+{
+  "bytes": {
+    "pulse": [
+      140,
+      0,
+      255,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "swell": [
+      166,
+      1,
+      84,
+      84,
+      84,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "bloom": [
+      255,
+      1,
+      0,
+      0,
+      0,
+      0,
+      255,
+      0,
+      0,
+      0,
+      0
+    ],
+    "sparkle": [
+      255,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      255
+    ],
+    "full": [
+      153,
+      0,
+      255,
+      0,
+      0,
+      0,
+      171,
+      0,
+      0,
+      0,
+      171
+    ]
+  },
+  "effects": [
+    {
+      "id": "pulse",
+      "case": 0,
+      "state": {
+        "quick": [
+          1,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "pulse",
+      "case": 1,
+      "state": {
+        "quick": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "slow": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 198,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "pulse",
+      "case": 2,
+      "state": {
+        "quick": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "slow": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "presence": 0.5
+      },
+      "effect": {
+        "brightScale": 209,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "pulse",
+      "case": 3,
+      "state": {
+        "quick": [
+          1,
+          1,
+          1
+        ],
+        "slow": [
+          1,
+          1,
+          1
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "swell",
+      "case": 0,
+      "state": {
+        "quick": [
+          1,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 166,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "swell",
+      "case": 1,
+      "state": {
+        "quick": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "slow": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 210,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "swell",
+      "case": 2,
+      "state": {
+        "quick": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "slow": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "presence": 0.5
+      },
+      "effect": {
+        "brightScale": 232,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "swell",
+      "case": 3,
+      "state": {
+        "quick": [
+          1,
+          1,
+          1
+        ],
+        "slow": [
+          1,
+          1,
+          1
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 254,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "bloom",
+      "case": 0,
+      "state": {
+        "quick": [
+          1,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "bloom",
+      "case": 1,
+      "state": {
+        "quick": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "slow": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 21,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "bloom",
+      "case": 2,
+      "state": {
+        "quick": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "slow": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "presence": 0.5
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 19,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "bloom",
+      "case": 3,
+      "state": {
+        "quick": [
+          1,
+          1,
+          1
+        ],
+        "slow": [
+          1,
+          1,
+          1
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 42,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "sparkle",
+      "case": 0,
+      "state": {
+        "quick": [
+          1,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "sparkle",
+      "case": 1,
+      "state": {
+        "quick": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "slow": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 0.7
+      }
+    },
+    {
+      "id": "sparkle",
+      "case": 2,
+      "state": {
+        "quick": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "slow": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "presence": 0.5
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 0.88
+      }
+    },
+    {
+      "id": "sparkle",
+      "case": 3,
+      "state": {
+        "quick": [
+          1,
+          1,
+          1
+        ],
+        "slow": [
+          1,
+          1,
+          1
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 0.4
+      }
+    },
+    {
+      "id": "full",
+      "case": 0,
+      "state": {
+        "quick": [
+          1,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 0,
+        "satScale": 1
+      }
+    },
+    {
+      "id": "full",
+      "case": 1,
+      "state": {
+        "quick": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "slow": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 204,
+        "hueShift": 14,
+        "satScale": 0.798824
+      }
+    },
+    {
+      "id": "full",
+      "case": 2,
+      "state": {
+        "quick": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "slow": [
+          0.2,
+          0.9,
+          0.4
+        ],
+        "presence": 0.5
+      },
+      "effect": {
+        "brightScale": 214,
+        "hueShift": 13,
+        "satScale": 0.919529
+      }
+    },
+    {
+      "id": "full",
+      "case": 3,
+      "state": {
+        "quick": [
+          1,
+          1,
+          1
+        ],
+        "slow": [
+          1,
+          1,
+          1
+        ],
+        "presence": 1
+      },
+      "effect": {
+        "brightScale": 255,
+        "hueShift": 28,
+        "satScale": 0.597647
+      }
+    }
+  ],
+  "followers": [
+    {
+      "nowMs": 0,
+      "raw": {
+        "bass": 1,
+        "mid": 0,
+        "hi": 0
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0,
+          0,
+          0
+        ],
+        "slow": [
+          0,
+          0,
+          0
+        ],
+        "presence": 0
+      }
+    },
+    {
+      "nowMs": 50,
+      "raw": {
+        "bass": 1,
+        "mid": 0.5,
+        "hi": 0
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0.565402,
+          0.282701,
+          0
+        ],
+        "slow": [
+          0.066436,
+          0.033218,
+          0
+        ],
+        "presence": 0.033333
+      }
+    },
+    {
+      "nowMs": 100,
+      "raw": {
+        "bass": 1,
+        "mid": 0.5,
+        "hi": 1
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0.811124,
+          0.405562,
+          0.565402
+        ],
+        "slow": [
+          0.15394,
+          0.07697,
+          0.066436
+        ],
+        "presence": 0.066667
+      }
+    },
+    {
+      "nowMs": 400,
+      "raw": {
+        "bass": 0,
+        "mid": 0.5,
+        "hi": 1
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0.232391,
+          0.498536,
+          0.993262
+        ],
+        "slow": [
+          0.190399,
+          0.272888,
+          0.497168
+        ],
+        "presence": 0.233333
+      }
+    },
+    {
+      "nowMs": 450,
+      "raw": {
+        "bass": 0,
+        "mid": 0,
+        "hi": 0
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0.180986,
+          0.38826,
+          0.773553
+        ],
+        "slow": [
+          0.190167,
+          0.286444,
+          0.529644
+        ],
+        "presence": 0.266667
+      }
+    },
+    {
+      "nowMs": 1000,
+      "raw": {
+        "bass": 0,
+        "mid": 0,
+        "hi": 0
+      },
+      "alive": true,
+      "out": {
+        "quick": [
+          0.051853,
+          0.111238,
+          0.221627
+        ],
+        "slow": [
+          0.173914,
+          0.265857,
+          0.493451
+        ],
+        "presence": 0.433333
+      }
+    },
+    {
+      "nowMs": 1100,
+      "raw": {
+        "bass": 0,
+        "mid": 0,
+        "hi": 0
+      },
+      "alive": false,
+      "out": {
+        "quick": [
+          0,
+          0.067469,
+          0.134423
+        ],
+        "slow": [
+          0.165432,
+          0.256182,
+          0.475941
+        ],
+        "presence": 0.366667
+      }
+    }
+  ],
+  "tests": [
+    {
+      "kind": "beat",
+      "t": 0,
+      "levels": {
+        "bass": 1,
+        "mid": 0.2,
+        "hi": 0.001487
+      }
+    },
+    {
+      "kind": "beat",
+      "t": 0.1,
+      "levels": {
+        "bass": 0.301194,
+        "mid": 0.2,
+        "hi": 0.000135
+      }
+    },
+    {
+      "kind": "beat",
+      "t": 0.25,
+      "levels": {
+        "bass": 0.049787,
+        "mid": 0.2,
+        "hi": 0.6
+      }
+    },
+    {
+      "kind": "beat",
+      "t": 0.6,
+      "levels": {
+        "bass": 0.301194,
+        "mid": 0.2,
+        "hi": 0.000135
+      }
+    },
+    {
+      "kind": "beat",
+      "t": 1.7,
+      "levels": {
+        "bass": 0.090718,
+        "mid": 0.2,
+        "hi": 0.000012
+      }
+    },
+    {
+      "kind": "beat",
+      "t": 5.3,
+      "levels": {
+        "bass": 0.027324,
+        "mid": 0.2,
+        "hi": 0.180717
+      }
+    },
+    {
+      "kind": "music",
+      "t": 0,
+      "levels": {
+        "bass": 0.25,
+        "mid": 0.836588,
+        "hi": 0.668254
+      }
+    },
+    {
+      "kind": "music",
+      "t": 0.1,
+      "levels": {
+        "bass": 0.396156,
+        "mid": 0.854372,
+        "hi": 0.564112
+      }
+    },
+    {
+      "kind": "music",
+      "t": 0.25,
+      "levels": {
+        "bass": 0.647028,
+        "mid": 0.87581,
+        "hi": 0.326668
+      }
+    },
+    {
+      "kind": "music",
+      "t": 0.6,
+      "levels": {
+        "bass": 1,
+        "mid": 0.899683,
+        "hi": 0.006137
+      }
+    },
+    {
+      "kind": "music",
+      "t": 1.7,
+      "levels": {
+        "bass": 0.00029,
+        "mid": 0.737969,
+        "hi": 0.100959
+      }
+    },
+    {
+      "kind": "music",
+      "t": 5.3,
+      "levels": {
+        "bass": 0.966216,
+        "mid": 0.276486,
+        "hi": 0.564112
+      }
+    },
+    {
+      "kind": "room",
+      "t": 0,
+      "levels": {
+        "bass": 0.12,
+        "mid": 0.35,
+        "hi": 0.184147
+      }
+    },
+    {
+      "kind": "room",
+      "t": 0.1,
+      "levels": {
+        "bass": 0.125581,
+        "mid": 0.433755,
+        "hi": 0.193301
+      }
+    },
+    {
+      "kind": "room",
+      "t": 0.25,
+      "levels": {
+        "bass": 0.133892,
+        "mid": 0.542717,
+        "hi": 0.199795
+      }
+    },
+    {
+      "kind": "room",
+      "t": 0.6,
+      "levels": {
+        "bass": 0.152539,
+        "mid": 0.632908,
+        "hi": 0.179892
+      }
+    },
+    {
+      "kind": "room",
+      "t": 1.7,
+      "levels": {
+        "bass": 0.194175,
+        "mid": 0.575699,
+        "hi": 0.003537
+      }
+    },
+    {
+      "kind": "room",
+      "t": 5.3,
+      "levels": {
+        "bass": 0.077606,
+        "mid": 0.451054,
+        "hi": 0.026603
+      }
+    }
+  ]
+}

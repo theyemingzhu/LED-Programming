@@ -34,6 +34,7 @@ import { schematicStripColor } from '../shared/gpioColors.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold } from './usePointerDrag.js';
+import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
@@ -1571,7 +1572,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <span className={`lyr-pixels${selected ? ' is-selected' : ''}`} data-testid={`layer-pixels-${id}`}>{count}</span>
       <span className={`lyr-fx${pattern ? '' : ' is-empty'}${effect?.own ? ' is-own' : ''}`} title={label}
             data-testid={`layer-effect-${id}`} data-pattern={pattern ? effect.patternId : undefined}
-            style={pattern ? { background: patternGradient(pattern, effect.look) } : undefined}/>
+            style={pattern ? { background: patternGradient(pattern, effect.look) } : undefined}>
+        {pattern && reactsToSound(swatchOf(groupings, effect.look?.swatchId)) && <SoundMark/>}
+      </span>
       <span className={`lyr-target${selected ? ' is-on' : ''}`} data-testid={`layer-target-${id}`} title="Select" aria-hidden="true"
             onClick={event => { event.stopPropagation(); if (suppressClickRef.current) return; selectOnly(ref); anchorRef.current = ref; }}><i/></span>
     </>;

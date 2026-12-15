@@ -211,7 +211,8 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
   const led = normalizeLed(config.led);
   CARD_HARDWARE_CAPABILITIES.assertSupported({ ...config, led, controls }, tableLimits);
   const totalPixels = led.pixels;
-  const zones = normalizeZones(config.zones, totalPixels, limits);
+  const reactions = normalizeReactions(config.reactions);
+  const zones = normalizeZones(config.zones, totalPixels, limits, reactions.length);
   assertMirrorTargets(zones, 'Live');
   const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels, limits);
   const kaleidoscopeMappings = normalizeCardKaleidoscopeMappings(
@@ -220,7 +221,7 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     zones,
   );
   const patterns = normalizePatterns(config.patterns);
-  const looks = normalizeLooks(config.looks, patterns, totalPixels, limits);
+  const looks = normalizeLooks(config.looks, patterns, totalPixels, limits, reactions.length);
   if (zoneSets.length) {
     if (config.provisional === true || (Array.isArray(config.kaleidoscopeMappings) && config.kaleidoscopeMappings.length)) {
       throw new RangeError('Zone sets cannot be combined with Kaleidoscope reflection points or a provisional project.');
@@ -261,6 +262,10 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     // card reports capabilities.lookZoneSets, so every other config is
     // byte-identical to before.
     ...(zoneSets.length ? { zoneSets } : {}),
+    // Sound reactions: up to 8 recipes of 11 bytes, zones name one by 1-based
+    // `react`. Emitted only for a card that plays them (the project compile
+    // decides), so every other config is byte-identical to before.
+    ...(reactions.length ? { reactions } : {}),
     // Which LED position table shape looks read (uploaded to
     // /positions/<sha>.lwpos first). Emitted only beside a shape look, so every
     // other config is byte-identical to before.
@@ -448,7 +453,7 @@ export function patchBoardToZones(patchBoard, strips = []) {
   return zones;
 }
 
-function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS) {
+function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
   if (!Array.isArray(zones) || zones.length === 0) return [];
   return zones
     .slice(0, limits.zones)
@@ -464,6 +469,7 @@ function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS) {
       customBreathe: Boolean(z.customBreathe),
       ...normalizeBreatheSettings(z),
       customDrift: Boolean(z.customDrift),
+      ...reactField(z, reactionCount),
       // `continuous`: the zone's ranges are ONE pattern run in range order.
       // `mirrorOf`/`mirrorFlip`: after rendering, copy the source zone's
       // logical pixels, stretched, reversed when flipped. Both are emitted
@@ -564,6 +570,7 @@ export function buildCardRuntimeConfig({
   startupPatternId = '',
   zones,
   zoneSets,
+  reactions,
   shapeMap,
   kaleidoscopeMappings,
   syncZones,
@@ -586,6 +593,7 @@ export function buildCardRuntimeConfig({
     startupPatternId,
     zones,
     zoneSets,
+    reactions,
     shapeMap,
     kaleidoscopeMappings,
     syncZones,
@@ -731,12 +739,12 @@ function normalizePatternIds(ids = []) {
     .filter(Boolean))];
 }
 
-function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, limits = CARD_LEGACY_TABLE_LIMITS) {
+function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
   const input = Array.isArray(looks) && looks.length ? looks : patterns;
   return input.slice(0, limits.looks).map((look, index) => {
     const preset = sanitizeId(look.preset || look.patternId || look.id || `look-${index + 1}`);
     const id = sanitizeId(look.id || preset || `look-${index + 1}`);
-    const zones = normalizeLookZones(look.zones, limits);
+    const zones = normalizeLookZones(look.zones, limits, reactionCount);
     const pattern = DEFAULT_CARD_PATTERN_BANK.find(item => item.id === preset);
     const requestedMode = String(look.mode || '').trim().toLowerCase();
     const mode = zones.length
@@ -815,7 +823,7 @@ function normalizeNativeColorJourney(value, totalPixels) {
   } };
 }
 
-function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS) {
+function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
   if (!Array.isArray(zones) || !zones.length) return [];
   return zones.slice(0, limits.zones).map((zone, index) => ({
     id: sanitizeId(zone.id || `zone-${index + 1}`),
@@ -829,8 +837,24 @@ function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS) {
     customBreathe: Boolean(zone.customBreathe),
     ...normalizeBreatheSettings(zone),
     customDrift: Boolean(zone.customDrift),
+    ...reactField(zone, reactionCount),
     ...mirrorFields(zone),
   })).filter(zone => zone.id && zone.patternId);
+}
+
+// The root `reactions` table: at most 8 recipes, each exactly 11 whole bytes.
+function normalizeReactions(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(recipe => Array.isArray(recipe) && recipe.length === 11)
+    .slice(0, 8)
+    .map(recipe => recipe.map((byte, at) => clampInt(byte, 0, 0, at === 1 ? 1 : 255)));
+}
+
+// A zone's 1-based reaction index, only when it names a recipe in the table.
+function reactField(zone, reactionCount) {
+  const index = Number(zone?.react);
+  return Number.isInteger(index) && index >= 1 && index <= reactionCount ? { react: index } : {};
 }
 
 function mirrorFields(zone) {

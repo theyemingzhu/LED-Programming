@@ -3,6 +3,7 @@ import { CARD_HARDWARE_CAPABILITIES, DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DE
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
+import { cardPlaysReactions, indexReactions } from './soundReaction.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
@@ -285,6 +286,11 @@ export function buildCardRuntimePackageFromProject({
   ];
   const patterns = resolvePackagePatterns(standaloneController, requestedPatternIds);
 
+  // Sound reactions: the card gets a table of the recipes in use and zones name
+  // one by index, only if it reports `soundReactions`. Any other card has the
+  // bytes removed, so its config is exactly what it was before reactions.
+  const reactionPlan = planCardReactions({ runtimeZones, looks, capabilities: cardCapabilities });
+
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -315,10 +321,11 @@ export function buildCardRuntimePackageFromProject({
     },
     controls: cardSafeControls(standaloneController?.controls, playlist),
     patterns,
-    looks,
+    looks: reactionPlan.looks,
     startupPatternId,
-    zones: runtimeZones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
+    zones: reactionPlan.zones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
     ...(zoneSetPlan ? { zoneSets: zoneSetPlan.zoneSets } : {}),
+    ...(reactionPlan.reactions.length ? { reactions: reactionPlan.reactions } : {}),
     kaleidoscopeMappings: compiled?.kaleidoscopeMappings,
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,
@@ -332,6 +339,27 @@ export function buildCardRuntimePackageFromProject({
   const positions = runtimeConfigUsesShape({ looks }) ? shapeMapMediaAsset(shapeMap) : null;
   if (positions) mediaAssets.push(positions);
   return mediaAssets.length ? { ...runtimePackage, mediaAssets } : runtimePackage;
+}
+
+// zones and looks with `react` as indexes into one `reactions` table, or with
+// `react` removed when the card does not play them.
+export function planCardReactions({ runtimeZones, looks, capabilities }) {
+  const withoutReact = zones => (Array.isArray(zones) ? zones.map(({ react, ...rest }) => rest) : zones);
+  const touched = runtimeZones.some(zone => 'react' in zone) || looks.some(look => Array.isArray(look.zones) && look.zones.some(zone => 'react' in zone));
+  if (!touched) return { zones: runtimeZones, looks, reactions: [] };
+  if (!cardPlaysReactions(capabilities)) {
+    return {
+      zones: withoutReact(runtimeZones),
+      looks: looks.map(look => (Array.isArray(look.zones) ? { ...look, zones: withoutReact(look.zones) } : look)),
+      reactions: [],
+    };
+  }
+  const { lists, reactions } = indexReactions([runtimeZones, ...looks.map(look => look.zones)]);
+  return {
+    zones: lists[0],
+    looks: looks.map((look, at) => (Array.isArray(look.zones) ? { ...look, zones: lists[at + 1] } : look)),
+    reactions,
+  };
 }
 
 function shapeRefFor(shapeMap, looks) {
@@ -660,6 +688,7 @@ function zoneLooksFromZones(zones = []) {
     breatheUpperPct: zone.breatheUpperPct,
     breatheCycleSeconds: zone.breatheCycleSeconds,
     customDrift: zone.customDrift,
+    ...(zone.react ? { react: zone.react } : {}),
   }));
 }
 
