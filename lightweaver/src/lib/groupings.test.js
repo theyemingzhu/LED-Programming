@@ -1385,3 +1385,38 @@ test('a project with no feel serializes exactly as before', () => {
   assert.equal(JSON.stringify(state), before);
   assert.equal(JSON.stringify(normalizeGroupings(JSON.parse(before), strips)), before);
 });
+
+// ---- react: a sound reaction on a swatch
+
+test('a swatch takes a sound reaction, off or null removes the key', () => {
+  const state = fresh();
+  const set = updateSwatch(state, 'plasma', { react: 'pulse' });
+  assert.equal(swatchOf(set, 'plasma').react, 'pulse');
+  assert.equal(swatchOf(set, 'plasma').changed, true, 'a reaction alone counts as a change');
+  assert.deepEqual(set.swatches.plasma, { patternId: 'plasma', speed: 1, brightness: 1, hueShift: 0, react: 'pulse' });
+  assert.equal(updateSwatch(set, 'plasma', { react: 'pulse' }), set);
+  for (const off of ['off', null]) {
+    const cleared = updateSwatch(set, 'plasma', { react: off });
+    assert.equal(cleared.swatches.plasma, undefined);
+    assert.equal('react' in swatchOf(cleared, 'plasma'), false);
+  }
+  assert.equal(updateSwatch(state, 'plasma', { react: 'off' }), state);
+  const custom = { quiet: 30, slow: false, bass: { to: 'white', amount: 40 }, mid: { to: 'none', amount: 0 }, high: { to: 'none', amount: 0 } };
+  assert.deepEqual(swatchOf(updateSwatch(state, 'plasma', { react: custom }), 'plasma').react, custom);
+});
+
+test('a reaction is kept through normalisation and copies, and an unknown one is dropped', () => {
+  const set = updateSwatch(fresh(), 'plasma', { react: 'bloom' });
+  const again = normalizeGroupings(JSON.parse(JSON.stringify(set)), strips);
+  assert.equal(swatchOf(again, 'plasma').react, 'bloom');
+  const copy = duplicateSwatch(set, 'plasma');
+  assert.equal(copy.state.swatches[copy.swatchId].react, 'bloom');
+  const read = normalizeGroupings({ version: 3, swatches: { plasma: { patternId: 'plasma', speed: 2, react: 'shimmer' } }, groupings: [] }, strips);
+  assert.deepEqual(read.swatches.plasma, { patternId: 'plasma', speed: 2, brightness: 1, hueShift: 0 });
+});
+
+test('resolveLook hands the reaction on as 11 card bytes, and only when it reacts', () => {
+  assert.equal('react' in resolveLook(fresh(), 'plasma'), false);
+  const state = updateSwatch(fresh(), 'plasma', { react: 'pulse' });
+  assert.deepEqual(resolveLook(state, 'plasma').react, [140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
