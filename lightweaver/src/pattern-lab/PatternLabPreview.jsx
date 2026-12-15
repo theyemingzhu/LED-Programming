@@ -24,6 +24,7 @@ import {
   readStudioStripProfile,
   writeStudioStripProfile,
   DEFAULT_STUDIO_STRIP_PROFILE,
+  NEUTRAL_PATTERN_LAB_CALIBRATION,
 } from '../lib/patternLabPreviewCalibration.js';
 
 const INTERACTION_SETTLE_MS = 180;
@@ -729,7 +730,7 @@ export default function PatternLabPreview({
               <button
                 type="button"
                 className="plab-strip-calibration-action"
-                onClick={() => writeStudioStripProfile(previewCalibration.green < 1 ? previewCalibration : DEFAULT_STUDIO_STRIP_PROFILE)}
+                onClick={() => writeStudioStripProfile(previewCalibration.green < 1 || previewCalibration.blue < 1 ? NEUTRAL_PATTERN_LAB_CALIBRATION : DEFAULT_STUDIO_STRIP_PROFILE)}
                 aria-pressed={previewCalibration.green < 1 || previewCalibration.blue < 1}
               >
                 {previewCalibration.green < 1 || previewCalibration.blue < 1 ? 'Strip match on' : 'Match my strip'}
@@ -783,7 +784,7 @@ export default function PatternLabPreview({
             </button>
             <span role="status" aria-live="polite">
               {statusText}
-              {!usesNativeLook && ' Keep Studio open and this phone awake for streamed playback.'}
+              {!usesNativeLook && ' Keep Studio open and this screen awake for streamed playback.'}
             </span>
           </div>
         );

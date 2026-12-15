@@ -79,6 +79,7 @@ test('canonical manifest bytes are stable across object key order', async () => 
   const reordered = {
     image: { sha256: manifest.image.sha256, url: manifest.image.url, size: manifest.image.size },
     buildId: manifest.buildId,
+    buildNumber: manifest.buildNumber,
     target: manifest.target,
     minimumInstallerVersion: manifest.minimumInstallerVersion,
     firmwareVersion: manifest.firmwareVersion,
@@ -120,13 +121,14 @@ test('validates the exact supported target, immutable URL, and installer floor',
   assert.throws(() => validateFirmwareManifest(stale), /older than the minimum trusted release/i);
 });
 
-test('build number is tolerated on read, validated when present, and required of new builds', async () => {
+test('build number is required on read, validated, and required of new builds', async () => {
   const manifest = JSON.parse(await fixture('valid-manifest.json'));
-  // The one already-signed release that predates numbered builds must keep
-  // verifying — cards in the wild flash from it.
-  assert.equal(manifest.buildNumber, undefined);
+  // The committed signed release carries a build number, so a manifest without
+  // one no longer verifies.
+  assert.equal(typeof manifest.buildNumber, 'number');
   assert.doesNotThrow(() => validateFirmwareManifest(manifest, { installerVersion: '1.4.0' }));
-  assert.doesNotThrow(() => validateFirmwareManifest({ ...manifest, buildNumber: 411 }, { installerVersion: '1.4.0' }));
+  const { buildNumber: _omitted, ...numberless } = manifest;
+  assert.throws(() => validateFirmwareManifest(numberless, { installerVersion: '1.4.0' }), /firmware manifest/i);
   for (const bad of [0, -1, 1.5, '411', null]) {
     assert.throws(
       () => validateFirmwareManifest({ ...manifest, buildNumber: bad }, { installerVersion: '1.4.0' }),
@@ -134,11 +136,11 @@ test('build number is tolerated on read, validated when present, and required of
       String(bad),
     );
   }
-  // But nothing this repo BUILDS may omit it.
-  assert.throws(() => assertFirmwareManifestBuildNumber(manifest), /must carry a positive integer buildNumber/);
+  // Nothing this repo BUILDS may omit it either.
+  assert.throws(() => assertFirmwareManifestBuildNumber(numberless), /must carry a positive integer buildNumber/);
   assert.equal(assertFirmwareManifestBuildNumber({ ...manifest, buildNumber: 411 }).buildNumber, 411);
   assert.equal(formatFirmwareBuildLabel({ ...manifest, buildNumber: 411 }), 'Build 411');
-  assert.equal(formatFirmwareBuildLabel(manifest), `Build ${manifest.buildId.slice(0, 12)}`);
+  assert.equal(formatFirmwareBuildLabel(numberless), `Build ${manifest.buildId.slice(0, 12)}`);
 });
 
 test('verifies a fixed signed manifest before fetching and hashing its image', async () => {

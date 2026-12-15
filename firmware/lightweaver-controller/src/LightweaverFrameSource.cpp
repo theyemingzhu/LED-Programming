@@ -12,13 +12,9 @@ void frameSourceMarkExternal(FrameSource src) {
 
 bool frameSourceClaim(FrameSource src) {
   uint32_t now = millis();
-  // Another external source owns the canvas if it is non-internal, different
-  // from us, and still within the streaming window. First claimant holds the
-  // canvas until it stops feeding (or a local action cancels the stream).
-  bool ownedByOther = g_activeFrameSource != FRAME_INTERNAL &&
-                      g_activeFrameSource != src &&
-                      (now - g_lastExternalFrameAt) < LW_STREAM_TIMEOUT_MS;
-  if (ownedByOther) return false;
+  // The decision lives in LightweaverFrameSourcePolicy.h so it is host tested.
+  if (!frameSourceClaimAllowed(uint8_t(g_activeFrameSource), uint8_t(src),
+                               now - g_lastExternalFrameAt)) return false;
   g_activeFrameSource = src;
   g_lastExternalFrameAt = now;
   return true;
@@ -27,6 +23,10 @@ bool frameSourceClaim(FrameSource src) {
 bool frameSourceIsStreaming() {
   if (g_activeFrameSource == FRAME_INTERNAL) return false;
   return (millis() - g_lastExternalFrameAt) < LW_STREAM_TIMEOUT_MS;
+}
+
+bool frameSourceStudioStreaming() {
+  return frameSourceIsStreaming() && frameSourceIsStudio(uint8_t(g_activeFrameSource));
 }
 
 void frameSourceTick() {

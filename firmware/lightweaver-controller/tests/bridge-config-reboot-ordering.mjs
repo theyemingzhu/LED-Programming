@@ -50,7 +50,8 @@ assert.match(
   /setTimeout\([^;]*\/api\/reboot/,
   'bridge config handler should schedule /api/reboot on a timer so the reply goes out first',
 );
-const configBranchStart = script.search(/m\.type===['"]config['"]/);
+// The branch that handles the message, not the earlier check that names the player's config message.
+const configBranchStart = script.search(/if\(m\.type===['"]config['"]\)\{/);
 const configBranchEnd = script.indexOf('}else{throw', configBranchStart);
 const configBranch = script.slice(configBranchStart, configBranchEnd);
 assert.doesNotMatch(

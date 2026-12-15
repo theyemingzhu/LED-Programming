@@ -84,7 +84,7 @@ const saveBody = between(storage, 'bool saveRuntimeConfigJson(', 'bool suppressS
 const stageBody = between(storage, 'bool stageRuntimeConfigJson(', 'bool activateStagedRuntimeConfig(');
 for (const [name, body] of [['save', saveBody], ['stage', stageBody]]) {
   assert.match(body, /runtimeConfigFitsStorage\(json, message,/, `${name} checks the room before parsing`);
-  assert.ok(body.indexOf('runtimeConfigFitsStorage') < body.indexOf('new (std::nothrow) RuntimeConfig'),
+  assert.ok(body.indexOf('runtimeConfigFitsStorage') < body.indexOf('lwNewLarge<RuntimeConfig>()'),
     `${name} refuses an oversized project before any allocation`);
   assert.doesNotMatch(body, /json\.length\(\) > NVS_STRING_LIMIT/,
     `${name} no longer caps the project at the NVS limit when it is saved as a file`);

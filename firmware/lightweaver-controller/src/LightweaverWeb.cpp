@@ -9,6 +9,7 @@
 #include "LightweaverConnectivityPolicy.h"
 #include "LightweaverControlTransaction.h"
 #include "LightweaverRecipe.h"
+#include "LightweaverTable.h"
 #include "LightweaverColorJourney.h"
 #include "LightweaverShapeMap.h"
 #include "LightweaverSoundLevels.h"
@@ -21,6 +22,7 @@
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverHttpFrameStream.h"
+#include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
@@ -373,9 +375,10 @@ String sanitizeHostname(const String& raw) {
 void sendCors() {
   lightweaverCrashNoteActivity(server.uri().c_str());
   String origin = server.header("Origin");
-  const bool clientRoute = server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
+  const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
-      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info";
+      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
+      server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
   if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
     server.sendHeader("Access-Control-Allow-Origin", origin);
     server.sendHeader("Vary", "Origin");
@@ -674,10 +677,10 @@ String studioBridgeScript() {
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:{released:true}});"
                   "setTimeout(()=>lwCloseBridgeUtility('disconnected'),0);return"
                 "}"
-                "try{let response=null;"
-                  "if(ev.origin==='https://light.mandalacodes.com'){"
+                "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
+                  "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
-                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
                   "}"
                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
@@ -687,7 +690,7 @@ String studioBridgeScript() {
                   "else if(m.type==='zones'){response=await get('/api/zones')}"
                   // The wall check reads what the lights hold (GET /api/frame, binary).
                   // postMessage carries text, so the slice travels as base64.
-                  "else if(m.type==='frame'){const p=m.payload||{};const st=Math.max(0,p.start|0),ct=Math.max(0,p.count|0);const r=await fetch('/api/frame?start='+st+'&count='+ct,{cache:'no-store'});if(!r.ok)throw lwBridgeError('frame-unavailable','the card answered '+r.status+' for its frame');const b=new Uint8Array(await r.arrayBuffer());let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);response={frame:btoa(s)}}"
+                  "else if(m.type==='frame'&&!Array.isArray((m.payload||{}).pixels)){const p=m.payload||{};const st=Math.max(0,p.start|0),ct=Math.max(0,p.count|0);const r=await fetch('/api/frame?start='+st+'&count='+ct,{cache:'no-store'});if(!r.ok)throw lwBridgeError('frame-unavailable','the card answered '+r.status+' for its frame');const b=new Uint8Array(await r.arrayBuffer());let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);response={frame:btoa(s)}}"
                   "else if(m.type==='patterns'){response=await get('/api/patterns')}"
                   // Blank-card port probe. GET lists the ports this card can light;
                   // POST pins one so the owner can ask a named port directly instead
@@ -711,7 +714,7 @@ String studioBridgeScript() {
                   "else if(m.type==='wifi-handoff-ack'){response=await lwRelayWifiHandoffAck(ev)}"
                   "else if(m.type==='levels'){const sent=lwLevelsSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
                   "else if(m.type==='frame'){const sent=lwFrameSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
-                  "else if(m.type==='control'){const c=m.payload||{};if(c.cancelStream)lwFrameCancel();response=await post('/api/control',c)}"
+                  "else if(m.type==='control'){const c=ev.origin==='https://light.mandalacodes.com'?(m.payload||{}):Object.assign({},m.payload||{},{lwFromStudio:true});if(c.cancelStream)lwFrameCancel();response=await post('/api/control',c)}"
                   "else if(m.type==='recover-lights'){response=await post('/api/recover-lights',m.payload||{})}"
                   // clear-project (bridge v5): the non-destructive "clear
                   // temporary setup" relay — clears the saved project, keeps
@@ -732,7 +735,7 @@ String studioBridgeScript() {
                     "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload||{})});"
                     "response=await r.json().catch(()=>({ok:r.ok}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
-                    "const shouldReboot=response.state!=='staged'&&(m.reboot===true||response.requiresReboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false));"
+                    "const shouldReboot=response.state!=='staged'&&(response.requiresReboot===true||(ev.origin!=='https://light.mandalacodes.com'&&(m.reboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false))));"
                     "if(shouldReboot){response.rebooting=true;setTimeout(()=>post('/api/reboot',{}),250)}"
                   "}else{throw lwBridgeError('invalid-payload','unknown bridge request')}"
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response})"
@@ -1104,7 +1107,7 @@ void handleRoot() {
             /*LW_CONFIRMED_CONTROL_START*/
             "const makeConfirmedControl=({initial,render,setDisabled,send,description})=>{let confirmed=initial,activeRequest=0,failed=null,state='idle';const owner={};const request=async value=>{const requestId=++activeRequest;failed=null;state='pending';setDisabled(true,value);render(value);try{await send(value);if(requestId!==activeRequest)return;confirmed=value;state='confirmed';setDisabled(false);render(confirmed);clearControlError(owner)}catch(error){if(requestId!==activeRequest)return;failed=value;state='failed';setDisabled(false);render(confirmed);showControlError('Could not '+description+'. '+((error&&error.message)||'Try again.'),retry,owner)}};const retry=()=>{if(failed===null)return Promise.resolve();const value=failed;clearControlError(owner);return request(value)};const setConfirmed=value=>{activeRequest++;confirmed=value;failed=null;state='confirmed';render(value);setDisabled(false);clearControlError(owner)};const snapshot=()=>({state,confirmed,failed,activeRequest});return{request,retry,setConfirmed,snapshot}};"
             /*LW_CONFIRMED_CONTROL_END*/
-            "const controlPost=async body=>{const payload=await post('/api/control',body);if(payload.ok!==true)throw new Error('The card did not confirm the change.');return payload};"
+            "const controlPost=async body=>{const payload=await post('/api/control',body);if(payload.ok!==true)throw new Error('The card did not confirm the change.');if(payload.streamKept)applyStream({streaming:true,frameSource:'studio'});return payload};"
             // Generic coalescing sender per field
             "const makeSender=key=>{let pending=null,inflight=false;const flush=async()=>{if(inflight||pending===null)return;inflight=true;const v=pending;pending=null;try{await post('/api/control',{[key]:v,...zoneField()})}catch(e){}finally{inflight=false;if(pending!==null)flush()}};return v=>{pending=v;flush()}};"
             "const sendHue=makeSender('hue');"
@@ -1217,7 +1220,7 @@ void handleRoot() {
             // card is also processing. When streaming flips on, dim the pattern
             // grid and show the source banner; when it flips off, fade banner.
             "let _streamWasOn=false;let _streamFadeT=null;"
-            "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':'external source';"
+            "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':k==='studio'?'Studio':'external source';"
             "const applyStream=s=>{const on=!!(s&&s.streaming);const bn=$('stream-banner');const gr=$('grid');"
               "if(on){"
                 "$('stream-src').textContent=srcLabel(s.frameSource);"
@@ -1665,13 +1668,13 @@ void handleAdvancedRoot() {
               // confirmed pattern on failed/non-ok POST, Retry re-sends.
               "const patternControl=(()=>{let confirmed='',active=0,failed=null;"
                 "const request=async id=>{const req=++active;failed=null;patPending=true;currentId=id;renderGrid();setNow(selectedPattern());"
-                  "try{const r=await post('/api/control',{patternId:id,syncZones:true});if(r.appliedPatternId!==id)throw new Error('Card did not confirm the requested pattern.');if(req!==active)return;confirmed=id;patPending=false;renderGrid();patError(null)}"
+                  "try{const r=await post('/api/control',{patternId:id,syncZones:true});if(r.appliedPatternId!==id)throw new Error('Card did not confirm the requested pattern.');if(r.streamKept)applyStream({streaming:true,frameSource:'studio'});if(req!==active)return;confirmed=id;patPending=false;renderGrid();patError(null)}"
                   "catch(e){if(req!==active)return;failed=id;currentId=confirmed;patPending=false;renderGrid();setNow(selectedPattern());patError('Could not change pattern. '+((e&&e.message)||'Try again.'))}};"
                 "const retry=()=>{if(failed===null)return;const id=failed;patError(null);return request(id)};"
                 "const setConfirmed=id=>{active++;confirmed=id;failed=null;currentId=id;patPending=false;patError(null)};"
                 "return{request,retry,setConfirmed}})();"
               "$('pat-retry').onclick=()=>patternControl.retry();"
-              "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':'external source';"
+              "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':k==='studio'?'Studio':'external source';"
               "const applyStream=s=>{const on=!!(s&&s.streaming);if(on)$('stream-src').textContent=srcLabel(s.frameSource);if(on===patStreaming)return;patStreaming=on;$('stream-note').style.display=on?'block':'none';renderGrid()};"
               "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
               "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s)}catch(_){}};"
@@ -1718,6 +1721,14 @@ void handleAdvancedRoot() {
   server.send(200, "text/html", page);
 }
 
+String jsonQuotedString(const String& text) {
+  JsonDocument holder;
+  holder["v"] = text.c_str();
+  String quoted;
+  serializeJson(holder["v"], quoted);
+  return quoted;
+}
+
 void handleStatus() {
   sendCors();
   String body = runtimeStatusJson(
@@ -1730,7 +1741,11 @@ void handleStatus() {
   // Art-Net / WLED-realtime layer; the customer page polls /api/status so
   // it only needs the flag + source label.
   uint8_t src = runtimeFrameSource();
-  const char* srcLabel = src == 1 ? "wled-realtime" : src == 2 ? "artnet" : "internal";
+  const char* srcLabel = frameSourceLabel(src);
+  // The window and screen are free text from the lease request: let the JSON
+  // writer escape them.
+  const String streamWindowJson = jsonQuotedString(lightweaverHttpStreamWindow());
+  const String streamScreenJson = jsonQuotedString(lightweaverHttpStreamScreen());
   int lastBrace = body.lastIndexOf('}');
   if (lastBrace > 0) {
     // maxMilliampsSource makes the silent throttle visible: FastLED scales
@@ -1750,6 +1765,9 @@ void handleStatus() {
         !runtimeIsStreaming();
     String tail = String(",\"streaming\":") + (runtimeIsStreaming() ? "true" : "false") +
                   ",\"frameSource\":\"" + srcLabel + "\"" +
+                  ",\"studioStream\":" + (runtimeStudioStreaming() ? "true" : "false") +
+                  ",\"streamWindow\":" + streamWindowJson +
+                  ",\"streamScreen\":" + streamScreenJson +
                   ",\"nativeRenderArmSupported\":true" +
                   ",\"nativeRenderArmed\":" + (runtimeNativeRenderArmed() ? "true" : "false") +
                   ",\"nativeRendering\":" + (nativeRendering ? "true" : "false") +
@@ -1765,9 +1783,28 @@ void handleStatus() {
   server.send(200, "application/json", body);
 }
 
+// The 423 every gated route answers with: the same body the playback routes
+// send, so Studio's one "card is not ready, try again" path covers all of them.
+void sendRuntimeNotReady(const char* error) {
+  JsonDocument rejected;
+  rejected["ok"] = false;
+  rejected["error"] = error;
+  rejected["cardId"] = runtimeCardId();
+  rejected["bootId"] = runtimeBootId();
+  rejected["runtimePhase"] = runtimeProvisioningPhase();
+  rejected["commandReady"] = false;
+  String body;
+  serializeJson(rejected, body);
+  server.send(423, "application/json", body);
+}
+
 void handleConfigPost() {
   sendCors();
   RuntimeRequestBodyRelease bodyRelease;
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for configuration changes");
+    return;
+  }
   if (!runtimeRequestBodyReady || runtimeRequestBodyRejected || !runtimeRequestBody) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing json body\"}");
     return;
@@ -1918,6 +1955,10 @@ void handleWiringCandidate() {
   JsonDocument doc(lwPsramJsonAllocator());
   String message;
   RuntimeRequestBodyRelease bodyRelease;
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   if (!runtimeRequestBodyReady || runtimeRequestBodyRejected || !runtimeRequestBody) {
     sendWiringOperation(false, "known-good", "", "missing json body");
     return;
@@ -1957,6 +1998,10 @@ String wiringActivationId(JsonDocument& doc) {
 
 void handleWiringActivate() {
   sendCors();
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   JsonDocument doc;
   String message;
   if (!readWiringRequest(doc, message)) {
@@ -1998,6 +2043,10 @@ void handleWiringRollback() {
 
 void handleWiringDiscover() {
   sendCors();
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   JsonDocument doc;
   if (server.hasArg("plain") && server.arg("plain").length()) {
     DeserializationError parseError = deserializeJson(doc, server.arg("plain"));
@@ -2042,6 +2091,12 @@ void handleWiringDiscover() {
 
 void handleWifiPost() {
   sendCors();
+  if (!runtimeMutationAdmitted(true)) {
+    wifiRequestBodyReady = false;
+    wifiRequestBodyLength = 0;
+    sendRuntimeNotReady("card is not ready for Wi-Fi changes");
+    return;
+  }
   if (!wifiRequestBodyReady || wifiRequestBodyRejected) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi request body unavailable\"}");
     return;
@@ -2677,6 +2732,40 @@ void handleLookTuningControl(JsonObjectConst request) {
   server.send(200, "application/json", body);
 }
 
+// capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
+// zone's animation clock at that value as of now. The body is the number on its
+// own (the exact-write ids may ride along as expectedCardId). It sets no look,
+// restarts nothing, blanks nothing and writes no storage; it does not advance
+// the state revision, because no saved or reported setting changed.
+void handleSharedClockControl(JsonDocument& doc) {
+  bool valid = doc["clockMs"].is<uint32_t>() && server.args() == 0;
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    if (key != "clockMs" && key != "expectedCardId") valid = false;
+  }
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"clockMs must be a whole number from 0 to 4294967295, sent on its own\"}");
+    return;
+  }
+  const uint32_t clockMs = doc["clockMs"].as<uint32_t>();
+  runtimeSetSharedClock(clockMs);
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = runtimeStateRevision();
+  out["clockMs"] = clockMs;
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
 void handleControlPost() {
   sendCors();
   if (!provisioningControlAdmitted(runtimePlaybackReady())) {
@@ -2720,6 +2809,10 @@ void handleControlPost() {
           key != "lookTuning") valid = false;
     }
     if (!valid) { server.send(403, "application/json", "{\"ok\":false,\"error\":\"client control unavailable\"}"); return; }
+  }
+  if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
+    handleSharedClockControl(doc);
+    return;
   }
   if (!doc["lookTuning"].isNull()) {
     if (doc.size() != 1 || server.args() != 0) {
@@ -2793,6 +2886,14 @@ void handleControlPost() {
       : currentSyncZones;
   bool syncStateChanged = syncZonesRequested && effectiveSyncZones != currentSyncZones;
   bool colorOrderRequested = hasControlField(doc, "colorOrder");
+  // A colour order is a persistent global output change. The playback gate
+  // (widened so a Wi-Fi blip does not stop pattern control) is not enough for it.
+  if (colorOrderRequested && !runtimeCommandReady()) {
+    controlRequestBodyReady = false;
+    controlRequestBodyLength = 0;
+    sendRuntimeNotReady("card is not ready for output changes");
+    return;
+  }
   if (colorOrderRequested &&
       !runtimeCanSetLedColorOrder(controlString(doc, "colorOrder"))) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid color order\"}");
@@ -2888,8 +2989,30 @@ void handleControlPost() {
   }
   bool nextCanChange = nextRequested;
   bool previousCanChange = previousRequested;
-  bool cancelStreamRequested =
+  // While a Studio stream drives, a tap on the card's own page must not end it
+  // (decideStreamCancel). Studio is a direct request from an allowed origin, or
+  // a command the card page relayed for Studio and marked lwFromStudio.
+  const bool cancelStreamAsked =
       hasControlField(doc, "cancelStream") && controlBool(doc, "cancelStream");
+  const bool controlFromStudio = corsOriginAllowed(server.header("Origin")) ||
+      (!doc["lwFromStudio"].isNull() && doc["lwFromStudio"].as<bool>());
+  static const char* const kLookChangeFields[] = {
+      "patternId", "next", "previous", "zone", "syncZones", "brightness", "speed",
+      "hueShift", "blackout", "hue", "saturation", "breathe", "breatheLowerPct",
+      "breatheUpperPct", "breatheCycleSeconds", "drift", "driftMin", "driftMax",
+      "colorOrder", "outputCalibration"};
+  bool controlChangesLook = false;
+  for (const char* field : kLookChangeFields)
+    if (hasControlField(doc, field)) controlChangesLook = true;
+  StreamCancelRequest cancelRequest;
+  cancelRequest.cancelAsked = cancelStreamAsked;
+  cancelRequest.studioDriving = runtimeStudioStreaming();
+  cancelRequest.fromStudio = controlFromStudio;
+  cancelRequest.cancelOnly = !controlChangesLook;
+  cancelRequest.changesLook = controlChangesLook;
+  const StreamCancelDecision cancelDecision = decideStreamCancel(cancelRequest);
+  bool cancelStreamRequested = cancelDecision.honorCancel;
+  const bool streamKept = cancelDecision.streamKept;
   bool cancelStreamEffective = provisioningCancelStreamEffective(
       cancelStreamRequested, runtimeIsStreaming());
   bool patternAffectsAllOutputs = patternRequested &&
@@ -3022,6 +3145,8 @@ void handleControlPost() {
     confirmedLook["zone"] = zoneTarget;
     confirmedLook["syncZones"] = runtimeGetSyncZones();
   }
+  // The tap applied its look, but a Studio stream is still on the lights.
+  if (streamKept) out["streamKept"] = true;
   out["brightness"] = runtimeGetBrightnessZ(zoneTarget);
   out["speed"] = runtimeGetSpeed();
   out["hueShift"] = runtimeGetHueShift();
@@ -3593,7 +3718,12 @@ void handlePatterns() {
     p["sequenceBytes"] = cfg.looks[i].sequenceBytes;
     p["sequenceSha256"] = cfg.looks[i].sequenceSha256;
     if (cfg.looks[i].hasNativeRecipe) {
-      lightweaver::NativeRecipe readback = cfg.looks[i].nativeRecipe;
+      // A copy of the recipe (about 800 bytes) is held off the loop stack. If
+      // none can be had the recipe is simply left out of this readback.
+      LwScratch<lightweaver::NativeRecipe> readbackHolder;
+      if (readbackHolder) {
+      lightweaver::NativeRecipe& readback = *readbackHolder;
+      readback = cfg.looks[i].nativeRecipe;
       // v1 phases were mapped into logical framebuffer order at config load.
       // Undo that reversible mapping for card readback. Affine v2/v3 recipes
       // remain in physical order, so reverseColorJourneyPhaseSpan is a no-op.
@@ -3602,6 +3732,7 @@ void handlePatterns() {
       });
       if (!lightweaver::writeNativeRecipeJson(p["nativeRecipe"].to<JsonObject>(), readback)) {
         p.remove("nativeRecipe");
+      }
       }
     }
     const bool supportsCustomTuning = cfg.looks[i].preset == "custom-color";
@@ -3626,6 +3757,7 @@ void handlePatterns() {
       z["breatheCycleSeconds"] = cfg.looks[i].zones[zoneIndex].breatheCycleSeconds;
       z["customDrift"] = cfg.looks[i].zones[zoneIndex].customDrift;
       z["blackout"] = cfg.looks[i].zones[zoneIndex].blackout;
+      if (cfg.looks[i].zoneReact[zoneIndex] != 0) z["react"] = cfg.looks[i].zoneReact[zoneIndex];
       const LookZoneConfig& lookZone = cfg.looks[i].zones[zoneIndex];
       if (lookZone.mirrorSource < cfg.zoneCount) {
         z["mirrorOf"] = cfg.zones[lookZone.mirrorSource].id;

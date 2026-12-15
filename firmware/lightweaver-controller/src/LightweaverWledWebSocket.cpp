@@ -17,7 +17,7 @@ extern CRGB* leds;
 extern uint16_t totalPixels;
 extern RuntimeConfig runtimeConfig;
 extern uint8_t lookCount;
-extern LookConfig looks[];
+extern LookConfig* looks;
 
 namespace {
 

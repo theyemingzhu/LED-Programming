@@ -104,6 +104,15 @@ inline bool copyCanvasToPhysicalOutputs(Pixel* physical, const Pixel* canvas,
     }
     return true;
   }
+  // Pixels that no output segment covers (a count larger than the mapped
+  // strips, or a gap between outputs) must be driven black, not left holding
+  // whatever an earlier frame or layout wrote there. Black is written
+  // channel by channel because FastLED's CRGB() does not zero itself.
+  for (uint16_t index = 0; index < limit; index++) {
+    physical[index].r = 0;
+    physical[index].g = 0;
+    physical[index].b = 0;
+  }
   for (uint8_t outputIndex = 0; outputIndex < outputCount; outputIndex++) {
     const Output& output = outputs[outputIndex];
     size_t segmentStart = output.start;

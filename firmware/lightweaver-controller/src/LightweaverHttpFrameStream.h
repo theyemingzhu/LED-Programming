@@ -26,3 +26,8 @@ void registerLightweaverHttpFrameStream(WebServer& server);
 void handleLightweaverHttpFrameStream();
 bool lightweaverHttpFrameStreamActive();
 void stopLightweaverHttpFrameStream();
+// Who holds the lease, as the window sent it with the lease request: an opaque
+// window id and the Studio screen name (each at most 40 printable ASCII bytes).
+// Empty when there is no lease or the window sent none.
+const String& lightweaverHttpStreamWindow();
+const String& lightweaverHttpStreamScreen();

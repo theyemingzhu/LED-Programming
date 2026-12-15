@@ -41,7 +41,7 @@ const saveEnd = storage.indexOf('bool suppressSdProjectAutorunAfterFactoryReset(
 assert.ok(saveStart >= 0 && saveEnd > saveStart, 'internal-flash config save should exist');
 const save = storage.slice(saveStart, saveEnd);
 assert.ok(
-  save.indexOf('writeKnownGood(prefs, json)') < save.indexOf('config = *parsed'),
+  save.indexOf('writeKnownGood(prefs, json)') < save.indexOf('config = std::move(*parsed)'),
   'install acknowledgement must persist the startup selection before replacing live config state',
 );
 assert.match(

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { CARD_HARDWARE_CAPABILITIES } from '../src/lib/cardRuntimeContract.js';
+import { CARD_LARGE_TABLE_LIMITS } from '../src/lib/cardHardwareContract.js';
 
 const types = fs.readFileSync('../firmware/lightweaver-controller/src/LightweaverTypes.h', 'utf8');
 const hardware = fs.readFileSync('../firmware/lightweaver-controller/src/LightweaverHardwareContract.h', 'utf8');
@@ -24,8 +25,10 @@ for (const source of [main, storage]) {
   assert.match(source, /doc\["limits"\]\["outputs"\] = LW_MAX_OUTPUTS/);
   assert.match(source, /writeOutputTopologyCapabilities\(doc\["capabilities"\]\["outputTopology"\].to<JsonObject>\(\)\)/);
 }
-assert.equal(CARD_HARDWARE_CAPABILITIES.maxZones, integer(types, /LW_MAX_ZONES\s*=\s*(\d+)/, 'LW_MAX_ZONES'));
-assert.equal(CARD_HARDWARE_CAPABILITIES.maxRangesPerZone, integer(types, /LW_MAX_RANGES_PER_ZONE\s*=\s*(\d+)/, 'LW_MAX_RANGES_PER_ZONE'));
+// Studio's default limits are the legacy ones (a card with no table evidence);
+// the firmware's tables are the large-table ceiling a 1.5.0 card reports.
+assert.equal(CARD_LARGE_TABLE_LIMITS.zones, integer(types, /LW_MAX_ZONES\s*=\s*(\d+)/, 'LW_MAX_ZONES'));
+assert.equal(CARD_LARGE_TABLE_LIMITS.rangesPerZone, integer(types, /LW_MAX_RANGES_PER_ZONE\s*=\s*(\d+)/, 'LW_MAX_RANGES_PER_ZONE'));
 
 // The header's #define is only the fallback; the card is actually built with
 // the -D flag, and the firmware static_assert ties that to the contract. Pin

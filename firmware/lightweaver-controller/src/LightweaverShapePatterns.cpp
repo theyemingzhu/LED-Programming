@@ -32,7 +32,6 @@ inline double smoothstepd(double e0, double e1, double x) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   return t * t * (3.0 - 2.0 * t);
 }
-inline float waveF(float x) { return (std::sin(x * kWaveKF) + 1.0f) * 0.5f; }
 inline double waveD(double x) { return (std::sin(x * kWaveK) + 1.0) * 0.5; }
 inline float mixf(float a, float b, float t) { return a + (b - a) * t; }
 inline float maxf(float a, float b) { return a > b ? a : b; }

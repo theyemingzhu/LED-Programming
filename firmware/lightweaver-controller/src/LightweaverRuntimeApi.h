@@ -71,6 +71,9 @@ String runtimeAffectedOutputId(const String& targetId, bool syncZones,
                                ProvisioningOutputScope scope, uint8_t affectedIndex);
 uint32_t runtimeAdvanceStateRevision();
 uint32_t runtimeStateRevision();
+// capability sharedClock: set every zone's animation clock (milliseconds) as of
+// now. Applied at the next frame. Writes nothing to storage.
+void runtimeSetSharedClock(uint32_t clockMs);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();
@@ -105,6 +108,9 @@ bool runtimeSequenceFileInUse(const String& file);
 String runtimeBootId();
 const char* runtimeProvisioningPhase();
 bool runtimeCommandReady();
+// Config, wiring and Wi-Fi mutations. Command-ready, plus the blank/recovery
+// phases and Wi-Fi-only changes that provisioningMutationAdmitted keeps open.
+bool runtimeMutationAdmitted(bool credentialOnly);
 bool runtimeFirmwareUpdateReady();
 // Pattern/brightness/scene control. Ignores WiFi transport transitions: local
 // playback is safe while the radio is unsettled.
@@ -158,6 +164,9 @@ bool runtimeRename(const String& pieceName, const String& hostname, String& mess
 // runtimeCancelStream() forces an immediate return to internal rendering —
 // used when the customer taps a pattern tile during a stream.
 bool runtimeIsStreaming();
+// True while one of Studio's own stream kinds (HTTP, HTTP physical, Studio
+// physical websocket) is driving the lights.
+bool runtimeStudioStreaming();
 uint8_t runtimeFrameSource();
 void runtimeCancelStream();
 // Explicit provisional-only handoff from external frames to native playback.

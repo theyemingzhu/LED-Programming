@@ -192,7 +192,7 @@ assert.match(
 );
 assert.ok(
   advancedRegion.includes('Streaming from <b id=') &&
-    advancedRegion.includes("srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':'external source'"),
+    advancedRegion.includes("srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':k==='studio'?'Studio':'external source'"),
   "advanced page must show a 'Streaming from <source>' explanation using the customer page's source labels",
 );
 assert.ok(
