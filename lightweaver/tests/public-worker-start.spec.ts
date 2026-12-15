@@ -93,7 +93,7 @@ test('a worker can import artwork, count and split it, choose a pattern, save, a
   await openFreshStudio(page);
   await page.getByRole('button', { name: 'Start a layout' }).click();
 
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'worker-artwork.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from(WORKER_ARTWORK),

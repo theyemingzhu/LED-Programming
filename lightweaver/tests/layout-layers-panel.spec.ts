@@ -126,7 +126,7 @@ test('importing a four-layer SVG into an empty piece wires each layer to its own
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'four-layers.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(FOUR_LAYER_ARTWORK),
   });
   await expect(page.getByTestId('mode-wiring')).toHaveAttribute('aria-selected', 'true');
@@ -141,7 +141,7 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'four-layers.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(FOUR_LAYER_ARTWORK),
   });
   await expect(page.getByTestId('mode-wiring')).toHaveAttribute('aria-selected', 'true');
@@ -254,7 +254,7 @@ async function arrangeFourLayers(page: any) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'four-layers.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(FOUR_LAYER_ARTWORK),
   });
   await expect(page.getByTestId('mode-wiring')).toHaveAttribute('aria-selected', 'true');
