@@ -65,6 +65,20 @@ look starts, next to the mirrors.
 - Status adds `soundReactionPresence` (0..100) and `soundReactionCount` (recipes
   loaded). `soundSource` is the existing field.
 
+## Sound from the phone page
+
+The phone player page (`https://light.mandalacodes.com`) may send room sound
+levels to the card, so a phone's microphone can drive reactions. Capability
+`clientSoundLevels: 1` on `/api/firmware-info` and `/api/status`.
+
+- `POST /api/sound/levels` (and its OPTIONS preflight) is allowed for that origin,
+  with the same bounded body as for Studio. The card-page bridge also accepts a
+  `levels` message from it, relayed exactly as Studio's is.
+- Nothing else opens for that origin. The levels are three bytes kept for 300 ms
+  and never stored, which is why this is safe.
+- Pinned by `tests/client-route-policy.mjs` (the full allowed list) and
+  `tests/client-playlist-contract.mjs` (bridge messages).
+
 ## Not proven on hardware
 
 This change was written and host-tested only. It was NOT compiled for the

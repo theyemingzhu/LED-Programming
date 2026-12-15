@@ -39,6 +39,17 @@ assert.deepEqual(calls.at(-1), ['GET', '/api/client-pattern?patternId=installed'
 const patternBody = { expectedCardId: 'lw-test', expectedRevision: 'saved-revision', patternId: 'installed', changes: { brightness: 0.4, speed: 1.2, hueShift: 14 } };
 await send('client-pattern', { method: 'POST', body: patternBody });
 assert.deepEqual(calls.at(-1), ['POST', '/api/client-pattern', patternBody]);
+// Sound levels (capability clientSoundLevels): the one relay this origin gained. The
+// relay itself is the Studio one (pinned in sound-levels.mjs); here only the gate.
+assert.match(script, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'\]\.includes\(m\.type\)/,
+  'client bridge allowlist is exactly the old list plus levels');
+const sentBefore = calls.length;
+await send('levels', { levels: [1, 2, 3] });
+assert.equal(calls.length, sentBefore, 'levels never reaches card fetch; it goes over the frame relay');
+assert.notEqual(replies.at(-1).error?.code, 'forbidden', 'client origin may send levels');
+const repliesBefore = replies.length;
+await send('levels', { levels: [1, 2, 3] }, { postMessage() {} });
+assert.equal(replies.length, repliesBefore, 'non-opener cannot send levels');
 const count = calls.length;
 await send('control', { armNative: true });
 assert.equal(calls.length, count);
@@ -47,3 +58,4 @@ assert.equal(calls.length, count, 'non-opener cannot use client relay');
 assert.doesNotMatch(web.slice(web.indexOf('bool corsOriginAllowed(const String& origin)')), /origin == "https:\/\/light\.mandalacodes\.com"/, 'client must not inherit shared websocket/editor origin authority');
 assert.match(web, /server\.protectRegisteredHandlers\(\);\s*server\.begin\(\)/);
 console.log('client playlist bridge contract passed');
+process.exit(0); // the bridge's levels relay leaves a timer armed
