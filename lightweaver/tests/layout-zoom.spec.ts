@@ -120,7 +120,7 @@ test('Fit all frames artwork geometry outside the imported viewBox', async ({ pa
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const preImportViewBox = await page.locator('.lw-viewport svg').getAttribute('viewBox');
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   // Wait for the view to have actually re-fitted to the imported artwork
   // before fitting again, and for the artwork to be in the document. Both
   // waits guard real behaviour, not just timing: the import commits the
@@ -160,7 +160,7 @@ test('Cmd/Ctrl+0 prevents browser zoom and fits all content', async ({ page }) =
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const preImportViewBox = await page.locator('.lw-viewport svg').getAttribute('viewBox');
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   // Wait for the view to have actually re-fitted to the imported artwork
   // before fitting again, and for the artwork to be in the document. Both
   // waits guard real behaviour, not just timing: the import commits the

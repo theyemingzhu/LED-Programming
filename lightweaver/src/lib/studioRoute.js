@@ -153,7 +153,10 @@ export function normalizeStudioView(value, { screenKeys = [], fallbackView = 'la
   if (requested === 'patterns' || requested === 'looks') return 'pattern';
   if (requested === 'play') return 'playlist';
   if (LEGACY_CARD_SCREENS.has(requested)) return 'card';
-  return screenKeys.includes(requested) ? requested : fallbackView;
+  // The Mapper screen was retired on 15 Dec 2026: its LED map export, light
+  // direction, coverage view and save files all live in Layout now.
+  const screen = requested === 'mapper' ? 'layout' : requested;
+  return screenKeys.includes(screen) ? screen : fallbackView;
 }
 
 export function studioViewFromHash(hash, options = {}) {

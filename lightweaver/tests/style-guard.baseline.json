@@ -1,7 +1,7 @@
 {
   "master": "src/v3/v3-styles.css",
   "totals": {
-    "colors": 783,
+    "colors": 826,
     "sizes": 1285,
     "fonts": 150
   },
@@ -460,6 +460,11 @@
       "colors": 51,
       "sizes": 233,
       "fonts": 16
+    },
+    "src/lib/patternBuilder.js": {
+      "colors": 43,
+      "sizes": 0,
+      "fonts": 0
     }
   }
 }

@@ -305,3 +305,11 @@ test('the tab key survives only where it names a real tab of that screen', () =>
   assert.equal(studioTabFromHash('#screen=pattern&tab=scenes', 'pattern'), '');
   assert.equal(studioTabFromHash('#screen=show', 'show'), '');
 });
+
+test('the retired Mapper address opens Layout', () => {
+  const options = { screenKeys: ['card', 'layout', 'pattern'], fallbackView: 'card' };
+  assert.equal(normalizeStudioView('mapper', options), 'layout');
+  assert.equal(studioViewFromHash('#screen=mapper', options), 'layout');
+  // A customer who cannot reach Layout still lands on the card.
+  assert.equal(normalizeStudioView('mapper', { screenKeys: ['card'], fallbackView: 'card' }), 'card');
+});

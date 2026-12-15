@@ -6,6 +6,8 @@ import {
 import { normalizePatchBoard } from '../../../lib/patchBoard.js';
 import { prepareSvgDocumentForImport } from '../../../lib/svgImportGeometry.js';
 import { isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
+import { mapperStripsToLayout, readMapperProject } from '../../../lib/mapperImport.js';
+import { useProject } from '../../../state/ProjectContext.jsx';
 
 // SVG artwork import from the file picker or canvas drop.
 // `ctx` is the shared layout bundle; view-state resets flow in via `deps`.
@@ -31,18 +33,14 @@ export function useLayoutImport(ctx, deps) {
   const [error, setError]       = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef(null);
+  const { replaceLayoutGeometry } = useProject();
 
-  // ── File processing (shared by button + drag-drop) ─────────────────────────
-  const processFile = useCallback(async (file) => {
-    setError(null);
-    if (!file.name.toLowerCase().endsWith('.svg')) {
-      setError('Only .svg files are supported. In Illustrator: File → Export As → SVG.');
-      return;
-    }
-    const text = await file.text();
+  // Artwork from SVG text: measured into layers, replacing the artwork. With
+  // `forStrips`, the caller brings its own strips and has already asked.
+  const processSvgText = useCallback(async (text, { forStrips = false } = {}) => {
     if (!text.includes('<svg') && !text.includes('<SVG')) {
       setError('This does not appear to be a valid SVG file.');
-      return;
+      return false;
     }
     const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
     const srcSvg = doc.querySelector('svg');
@@ -71,18 +69,20 @@ export function useLayoutImport(ctx, deps) {
     const parsed = measureLayers(doc);
     if (!parsed.length) {
       setError('No layers found. In Illustrator use File → Export As → SVG (not Save As).');
-      return;
+      return false;
     }
     // Strips that came from the card and have no place yet are the card's own
     // wiring: artwork is loaded under them, and they are then traced onto it.
-    const keepCardStrips = strips.length > 0 && strips.every(isCardPlaceholderStrip);
-    if (keepCardStrips) {
+    const keepCardStrips = !forStrips && strips.length > 0 && strips.every(isCardPlaceholderStrip);
+    if (forStrips) {
+      // The caller asked already.
+    } else if (keepCardStrips) {
       if ((svgText || layers.length) && !window.confirm(
         'Replace the current artwork? The strips from your card and their wiring are kept. Choose Cancel to keep this artwork.',
-      )) return;
+      )) return false;
     } else if ((svgText || layers.length || (!starterLayoutActive && strips.length)) && !window.confirm(
       'Replace the current artwork and LED strips? This clears the existing layout and its strip connections. Review affected looks before installing again. Choose Cancel to keep this layout.',
-    )) return;
+    )) return false;
     colorIdxRef.current = 0;
     const newLayers = parsed.map(l => ({ ...l, _color: nextColor(), _emit: 'dir', _angle: 0 }));
     const newLayerOrder = parsed.map(l => ({ type: 'layer', id: l.layerId }));
@@ -103,8 +103,47 @@ export function useLayoutImport(ctx, deps) {
     clearLayoutSelection();
     setDrawMode(false);
     setWaypoints([]);
+    if (!forStrips) resetView();
+    return true;
+  }, [strips, layers, svgText, starterLayoutActive, pushLayoutHistory, setPatchBoard, clearLayoutSelection]);
+
+  // A Mapper save: its artwork (when it has one) and its paths, as one change.
+  const processMapperFile = useCallback(async (file) => {
+    const read = readMapperProject(await file.text());
+    if (!read.ok) { setError(read.reason); return; }
+    const mapper = read.project;
+    let next;
+    try { next = mapperStripsToLayout(mapper.strips, []); }
+    catch (cause) { setError(cause.message); return; }
+    const hasWork = svgText || layers.length || (!starterLayoutActive && strips.length);
+    if (hasWork && !window.confirm(
+      `Replace the current layout with this Mapper design (${next.length} path${next.length === 1 ? '' : 's'})? The strips here and their wiring are cleared. Choose Cancel to keep this layout.`,
+    )) return;
+    if (mapper.svgSource) {
+      const applied = await processSvgText(mapper.svgSource, { forStrips: true });
+      if (!applied) return;
+    } else {
+      pushLayoutHistory();
+    }
+    setSectionFamilies([]);
+    replaceLayoutGeometry(next);
+    clearLayoutSelection();
     resetView();
-  }, [strips, layers, svgText, starterLayoutActive, pushLayoutHistory, setPatchBoard, clearLayoutSelection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [svgText, layers, starterLayoutActive, strips, processSvgText, pushLayoutHistory, replaceLayoutGeometry, clearLayoutSelection]); // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── File processing (shared by button + drag-drop) ─────────────────────────
+  const processFile = useCallback(async (file) => {
+    setError(null);
+    if (file.name.toLowerCase().endsWith('.json')) {
+      await processMapperFile(file);
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.svg')) {
+      setError('Choose an .svg file (in Illustrator: File, Export As, SVG) or a Mapper save (.json).');
+      return;
+    }
+    await processSvgText(await file.text());
+  }, [processSvgText, processMapperFile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFile = async (e) => {
     const file = e.target.files[0];
