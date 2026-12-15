@@ -118,7 +118,7 @@
   }
   .status-bar .sb-firmware { padding-inline: 0; white-space: nowrap; display: block; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; line-height: 34px; }
   .status-bar .sb-card { flex: 0 1 auto; max-width: 60%; min-width: 0; }
-  .status-bar .sb-freshness { flex: 0 0 auto; }
+  .status-bar .sb-freshness { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* "Card firmware 3307 ✓" reads "Card 3307 ✓" here, so the number is never
      what the ellipsis takes. The full sentence stays in the accessible name. */
   .status-bar .sb-fw-word { display: none; }
@@ -133,7 +133,7 @@
   .status-bar .sb-firmware:not(.sb-offline) { flex: 0 1 auto; }
   .status-bar .sb-spring { flex: 0 0 0; }
   .status-bar .card-status-control { flex: 0 0 auto; }
-  .status-bar .sb-card-project { display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; white-space: nowrap; padding-inline: var(--space-1, 4px); }
+  .status-bar .sb-card-project { display: inline-flex; align-items: center; min-width: 0; flex: 1 1 auto; contain: inline-size; white-space: nowrap; padding-inline: var(--space-1, 4px); }
   .status-bar .sb-card-project > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .status-bar .sb-copy-versions { width: 26px; align-self: stretch; height: auto; margin-left: calc(-1 * var(--space-1)); }
   /* The short-strip preview is a bench tool with its own row of
