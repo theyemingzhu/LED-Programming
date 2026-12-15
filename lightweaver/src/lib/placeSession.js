@@ -73,9 +73,11 @@ export function placeArtworks(artworks, placeId) {
 
 // Hosts to try for one artwork, best first, local ones only.
 //   connected: { cardId, host } of the card Studio is connected to, or null
+//   found: { [cardId]: host | [host] } what a search of this Wi-Fi found while
+//     this panel has been open; tried first, because it is the freshest word
 //   cards: the account's known cards { cardId, hostname, address }
 //   Then the artwork's own remembered cardHostname and cardAddress.
-export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
+export function candidateHosts(artwork, { cards = [], connected = null, found = null } = {}) {
   const cardId = text(artwork?.cardId);
   const hosts = [];
   const add = value => {
@@ -84,6 +86,8 @@ export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
     const host = normalizeCardHost(raw);
     if (isLocalCardHost(host) && !hosts.includes(host)) hosts.push(host);
   };
+  const fresh = found && typeof found === 'object' ? found[cardId] : null;
+  for (const host of Array.isArray(fresh) ? fresh : [fresh]) add(host);
   if (connected && text(connected.cardId) === cardId) add(connected.host);
   const known = (Array.isArray(cards) ? cards : []).find(card => text(card?.cardId) === cardId);
   if (known) {
@@ -184,11 +188,11 @@ function firstPiece(attempts) {
   });
 }
 
-export async function findPiece(artwork, { cards = [], connected = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
-  const hosts = candidateHosts(artwork, { cards, connected });
-  const found = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
-  if (found && !found.failed) return found;
-  return notFound(artwork, found?.failed || 'not-found');
+export async function findPiece(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const hosts = candidateHosts(artwork, { cards, connected, found });
+  const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
+  if (answer && !answer.failed) return answer;
+  return notFound(artwork, answer?.failed || 'not-found');
 }
 
 // Find every piece of a place at once. One round, nothing kept.

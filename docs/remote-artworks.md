@@ -193,6 +193,37 @@ piece holds, one line at the top offers to attach it: choose a piece with no
 card, press Attach. This writes to the library only, never to the card. Workers
 do not see the line, because only an owner may change an artwork.
 
+### From fresh cards
+
+Nobody types a card id. For a new home with several pieces: flash each card,
+join them all to the home's Wi-Fi, then open Studio on a computer on that Wi-Fi
+(Chrome or Edge; Safari and phones cannot look for cards by themselves). In the
+Artworks list, press Edit, then "Find cards on this Wi-Fi". The press runs the
+existing card search once, with its network sweep. It never runs by itself or
+on a timer. One line shows progress, then each card that answered and is on no
+piece is listed with a checkbox (on by default), its own name if it has one
+(else "Card" and the last characters of its id), and a piece name to edit ("Piece
+1", "Piece 2" when the card has no name). Choose a place (an existing one, or New
+place and its name) and a project, then press "Make these pieces". Cards that
+are already pieces are not listed; one quiet line says how many were recognised.
+
+The pieces are made in the listed order, continuing after the pieces the place
+already has. Each remembers where its card was seen (a private address, and a
+`.local` name when the card gave one), so "All together" can find it from any
+browser. The library only accepts those two kinds of place; the owner's create
+and update of a piece take `cardHostname` and `cardAddress` with the same checks
+as a report, and changing the card clears them, as before. Nothing is written to
+a card. The search needs one card it already knows to learn the network: connect
+to one card first, or have one on the account. Cards that cannot be reached are
+simply not listed.
+
+On Card Home, an owner connected to a card that is on no piece sees one row: "This
+card is not one of your pieces yet." with "Add it to a place" and "Not now".
+"Add it to a place" opens the Projects panel on a small form: place (existing or
+new), piece name (the card's own name if it has one), project, Add. "Not now"
+hides the row for that card in this browser only. Customers, workers and signed
+out people never see it.
+
 ## 6. Running a place together (design, built in stage 2)
 
 Adrian, 2026-12-11: "The real question is how to manage all 3 at the same

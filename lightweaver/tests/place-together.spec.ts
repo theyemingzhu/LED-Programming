@@ -32,7 +32,9 @@ function makeCard(piece: Piece, sharedClock = false) {
 
 // `remembered`: the account knows no cards at all; the artworks carry where
 // each card was last seen, as the library would hand them to anyone who may see them.
-async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false, clocks = [] as boolean[] } = {}) {
+// `installAt`: where each card really answers, when that is not where the library
+// remembers it (a router handed out new addresses).
+async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false, clocks = [] as boolean[], installAt = null as null | ((index: number) => string[]) } = {}) {
   const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
   if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const project = fixture.seed('Austin piece');
@@ -45,7 +47,7 @@ async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered
   });
   const cards = PIECES.map((piece, index) => makeCard(piece, clocks[index] === true));
   await fixture.install(page);
-  for (const [index, card] of cards.entries()) await card.install(page, [PIECES[index].host, `192.168.1.${20 + index}`]);
+  for (const [index, card] of cards.entries()) await card.install(page, installAt ? installAt(index) : [PIECES[index].host, `192.168.1.${20 + index}`]);
   return { fixture, cards };
 }
 
@@ -191,6 +193,111 @@ test('when no piece answers the panel says so plainly and sends nothing', async 
   await expect(page.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.', { timeout: 30000 });
   await expect(panel.getByLabel('Look on all')).toHaveCount(0);
   for (const card of cards) expect(controls(card)).toHaveLength(0);
+});
+
+// ---- Search this Wi-Fi ----
+// The library remembers .local names and 192.168.1.2x, but the router has since
+// handed the cards 192.168.1.6x and the names do not resolve (as on many phones).
+// The sweep is Studio's own card search (searchPickerCards). A headless browser
+// cannot grant the local network permission, so the page is told it was granted;
+// the requests themselves are real page requests answered by the practice cards,
+// and every other address on the subnet is refused by the network guard.
+const NEW_HOST = (index: number) => `192.168.1.${60 + index}`;
+const OUTSIDER_ID = 'lw-0123456789b9';
+
+async function staleFixture(page: Page, role: 'owner' | 'customer' = 'customer') {
+  await page.addInitScript(() => {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (descriptor: any) => (descriptor?.name === 'local-network'
+      ? Promise.resolve({ state: 'granted' } as PermissionStatus) : query(descriptor));
+  });
+  const made = await placeFixture(page, role, { remembered: true, installAt: index => [NEW_HOST(index)] });
+  // A card on the same Wi-Fi that is not a piece of this place.
+  const outsider = createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true } as any, { cardId: OUTSIDER_ID }).card;
+  await outsider.install(page, ['192.168.1.70']);
+  return { ...made, outsider };
+}
+
+async function openStalePanel(page: Page, role: 'owner' | 'customer') {
+  if (role === 'customer') {
+    await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+    return openPanelFromYourPieces(page);
+  }
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  return openPanel(page);
+}
+
+test('stale addresses read not found, then Search this Wi-Fi finds all three and a look change reaches them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { fixture, cards, outsider } = await staleFixture(page);
+  const panel = await openStalePanel(page, 'customer');
+  await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toHaveCount(3, { timeout: 30000 });
+  await expect(page.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.');
+  const search = panel.getByRole('button', { name: 'Search this Wi-Fi' });
+  await expect(search).toBeVisible();
+  // Nothing was read at the new addresses by the first look.
+  for (const card of cards) expect(card.requests).toHaveLength(0);
+
+  await search.click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('All 3 pieces were found.', { timeout: 60000 });
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3);
+  // Gone once everything is found.
+  await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toHaveCount(0);
+
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) {
+    expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+    expect(controls(card).at(-1)!.exact).toEqual({ cardId: PIECES[index].cardId, bootId: card.state.bootId });
+  }
+
+  // A card that is on the Wi-Fi but not in the place is only ever read.
+  expect(outsider.requests.filter(request => request.method !== 'GET')).toEqual([]);
+  expect(outsider.requests.length).toBeGreaterThan(0);
+  await expect(panel).not.toContainText(OUTSIDER_ID);
+
+  // Look again keeps using what the search found, so no search is needed.
+  await panel.getByRole('button', { name: 'Look again' }).click();
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+
+  // The library was told where each piece was found: a private address, never the setup network.
+  await expect.poll(() => fixture.reports.length, { timeout: 15000 }).toBe(3);
+  for (const report of fixture.reports) expect(String(report.address)).toMatch(/^192\.168\.1\.6[0-2]$/);
+  await expect(page.locator('body')).not.toContainText(/scan|keeper|grant|publish|poll|token|sync(?!Zones)/i);
+});
+
+test('an owner searches the same way and the cards are only read', async ({ page }) => {
+  const { cards, outsider } = await staleFixture(page, 'owner');
+  const panel = await openStalePanel(page, 'owner');
+  await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByRole('button', { name: 'Search this Wi-Fi' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('All 3 pieces were found.', { timeout: 60000 });
+  for (const card of [...cards, outsider]) expect(card.requests.filter(request => request.method !== 'GET')).toEqual([]);
+});
+
+test('a piece that is truly off is named after the search, and the others still change', async ({ page }) => {
+  const { cards, outsider } = await staleFixture(page);
+  await cards[0].goOffline();
+  const panel = await openStalePanel(page, 'customer');
+  await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByRole('button', { name: 'Search this Wi-Fi' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText(
+    'Found Tree and Rings. Lotus was still not found. Check that it is switched on and on this Wi-Fi.', { timeout: 60000 });
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2);
+  // The button stays, because one piece is still missing.
+  await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
+  expect(controls(cards[0])).toHaveLength(0);
+  expect(controls(outsider)).toHaveLength(0);
+});
+
+test('the button is not offered when every piece was found at once', async ({ page }) => {
+  await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toHaveCount(0);
 });
 
 // ---- Ripple ----
@@ -528,6 +635,21 @@ test('a customer with no moods saved sees nothing about moods in the panel', asy
   await expect(panel.locator('[data-testid="place-row"]')).toHaveCount(3, { timeout: 30000 });
   await expect(panel.getByTestId('place-scenes')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Save as mood' })).toHaveCount(0);
+});
+
+test.describe('search screenshots', () => {
+  test.skip(!process.env.LW_SHOT, 'screenshots are made on request');
+  test.use({ deviceScaleFactor: 2 });
+
+  test('screenshot place-search-wifi-phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    const { cards } = await staleFixture(page, 'customer');
+    await cards[0].goOffline();
+    const panel = await openStalePanel(page, 'customer');
+    await expect(panel.locator('[data-testid="place-row"][data-found="no"]')).toHaveCount(3, { timeout: 30000 });
+    await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toBeVisible();
+    await page.screenshot({ path: `${process.env.LW_SHOT_DIR || '/mnt/project-files/remote-artworks/'}place-search-wifi-phone.png` });
+  });
 });
 
 test.describe('scene screenshots', () => {

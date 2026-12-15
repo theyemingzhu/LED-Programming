@@ -4,7 +4,10 @@ import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
-import { attachOffer, normalizeCardId, parsePieceNames } from '../../lib/artworkSetup.js';
+import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../lib/artworkSetup.js';
+import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
+import { AddCardForm, FindCards } from './FindCards.jsx';
+import { createPiecesInOrder } from './createPieces.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
 import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
@@ -296,6 +299,7 @@ export function ArtworksList({ onProjectOpened }) {
   const [together, setTogether] = useState(null);
   const [notice, setNotice] = useState('');
   const [attachId, setAttachId] = useState('');
+  const addRequest = useSyncExternalStore(subscribeAddCardRequest, getAddCardRequest, getAddCardRequest);
   const [now] = useState(() => Date.now());
 
   const signedIn = library.session.status === 'authenticated' && !library.session.mustChangePassword;
@@ -315,6 +319,9 @@ export function ArtworksList({ onProjectOpened }) {
 
   if (!signedIn) return null;
   const offer = attachOffer({ role, connectedCardId, artworks, places });
+  const connectedSeen = seenWhere({ host: cardLink?.host, hostname: cardLink?.card?.hostname, address: cardLink?.card?.address });
+  const connectedUnattached = isOwner && Boolean(connectedCardId) && !artworks.some(artwork => artwork.cardId === connectedCardId.toLowerCase());
+  const connectedName = String(cardLink?.readiness?.cardNameSupported === true ? cardLink.readiness.cardName || '' : '').trim();
   const hasAny = places.length > 0 || artworks.length > 0;
   if (!hasAny && !isOwner) return null;
 
@@ -428,26 +435,47 @@ export function ArtworksList({ onProjectOpened }) {
       return;
     }
     const placeId = made.value?.id;
-    for (let index = 0; index < pieces.length; index += 1) {
-      const result = await library.createArtwork({ name: pieces[index], placeId, projectId, cardId: null, position: index });
-      if (!result.ok) {
-        setBusy('');
-        setForm(null);
-        await library.refreshArtworks();
-        if (result.reason !== 'stale-session') {
-          setNotice(`${pieces[index]} was not made. ${errorSentence(result.error, 'Try again.')}`);
-        }
-        return;
-      }
-    }
+    await finishPieces(placeId, projectId, pieces.map((piece, index) => ({ name: piece, position: index })));
+  };
+
+  // Make pieces in order. If one is refused, keep what was made, say which piece,
+  // and read the list again.
+  const finishPieces = async (placeId, projectId, pieces) => {
+    const made = await createPiecesInOrder(library, { placeId, projectId, pieces });
     setBusy('');
     setForm(null);
+    if (made.ok) return true;
+    await library.refreshArtworks();
+    if (made.result.reason !== 'stale-session') {
+      setNotice(`${made.failed} was not made. ${errorSentence(made.result.error, 'Try again.')}`);
+    }
+    return false;
+  };
+
+  // Pieces from cards found on the Wi-Fi, or the one connected card: into an
+  // existing place, or into a new one made first.
+  const makeFromCards = async ({ placeId, placeName, projectId, pieces }) => {
+    setBusy('found');
+    setNotice('');
+    let into = placeId;
+    if (!into) {
+      const made = await library.createPlace(placeName);
+      if (!made.ok) {
+        setBusy('');
+        if (made.reason !== 'stale-session') setNotice(errorSentence(made.error, 'That could not be done. Try again.'));
+        return;
+      }
+      into = made.value?.id;
+    }
+    const ok = await finishPieces(into, projectId, pieces);
+    if (ok) clearAddCardRequest();
   };
 
   const attachCard = async () => {
     const offer = attachOffer({ role, connectedCardId, artworks, places });
     if (!offer || !attachId) return;
-    const result = await act('attach', () => library.updateArtwork(attachId, { cardId: offer.cardId }), { closeForm: false });
+    // Where the card is reached right now goes with it, so All together can find the piece from any browser.
+    const result = await act('attach', () => library.updateArtwork(attachId, { cardId: offer.cardId, ...connectedSeen }), { closeForm: false });
     if (result?.ok) setAttachId('');
   };
 
@@ -482,7 +510,29 @@ export function ArtworksList({ onProjectOpened }) {
         {isOwner && (!hasAny || editing) && form?.kind !== 'place' && (
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'place' })}>New place</button>
         )}
+        {isOwner && (!hasAny || editing) && form?.kind !== 'find' && (
+          <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'find' })}>Find cards on this Wi-Fi</button>
+        )}
       </div>
+      {form?.kind === 'find' && (
+        <FindCards places={places} artworks={artworks} projects={projects} accountCards={cards}
+          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
+          busy={busy === 'found'} onClose={() => setForm(null)} onMake={makeFromCards} />
+      )}
+      {isOwner && addRequest && connectedUnattached && addRequest.cardId === connectedCardId.toLowerCase() && (
+        <AddCardForm request={addRequest} places={places} artworks={artworks} projects={projects}
+          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
+          busy={busy === 'found'} onClose={clearAddCardRequest}
+          onAdd={({ placeId, placeName, projectId, piece }) => makeFromCards({ placeId, placeName, projectId, pieces: [piece] })} />
+      )}
+      {connectedUnattached && !offer && !addRequest && (
+        <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
+          <span className="artworks-hint">The connected card is not one of your pieces yet.</span>
+          <button type="button" className="btn primary ghost-sm" onClick={() => requestAddCard({ cardId: connectedCardId.toLowerCase(), name: connectedName, ...connectedSeen })}>
+            New piece for this card
+          </button>
+        </div>
+      )}
       {offer && (
         <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
           <span className="artworks-hint">The connected card is not one of your pieces yet.</span>
@@ -491,6 +541,9 @@ export function ArtworksList({ onProjectOpened }) {
             {offer.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
           <button type="button" className="btn primary ghost-sm" disabled={!attachId || busy === 'attach'} onClick={() => void attachCard()}>Attach</button>
+          {!addRequest && (
+            <button type="button" className="btn ghost-sm" onClick={() => requestAddCard({ cardId: offer.cardId, name: connectedName, ...connectedSeen })}>New piece for this card</button>
+          )}
         </div>
       )}
       {form?.kind === 'place' && (
@@ -580,6 +633,7 @@ export function ArtworksList({ onProjectOpened }) {
               list: library.listPlaceScenes, create: library.createPlaceScene, update: library.updatePlaceScene, remove: library.deletePlaceScene,
             } : null}
             canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
+            onRemember={signedIn ? library.reportArtwork : null}
             onClose={() => setTogether(null)} />
         ) : null;
       })()}

@@ -6,6 +6,9 @@ import { createPracticeCard } from './harness/practiceTiming';
 import { openCardHome } from './harness/cardHomeSetup';
 import { cardState } from './harness/cardStates';
 
+// Screenshots are taken at twice the pixel density when a shot path is given.
+if (process.env.LW_SHOT_FIND || process.env.LW_SHOT_HOME) test.use({ deviceScaleFactor: 2 });
+
 async function openProjects(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
@@ -341,4 +344,176 @@ test('a customer connected to a card on no artwork is not offered the attach lin
   await expect(home.getByTestId('your-pieces-row')).toHaveCount(2);
   await expect(page.getByText(ATTACH_LINE)).toHaveCount(0);
   await expect(page.getByTestId('attach-card')).toHaveCount(0);
+});
+
+// ---- Cards found on the Wi-Fi and the Card Home line ------------------------
+
+type Found = { id: string; host: string; address: string; cardName?: string };
+const FOUND: Found[] = [
+  { id: 'lw-0123456789a1', host: 'lw-0123456789a1.local', address: '192.168.1.21', cardName: 'Lotus' },
+  { id: 'lw-0123456789a2', host: 'lw-0123456789a2.local', address: '192.168.1.22' },
+  { id: 'lw-0123456789a3', host: 'lw-0123456789a3.local', address: '192.168.1.23' },
+];
+
+function foundCard(entry: Found) {
+  const spec = { ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true,
+    ...(entry.cardName ? { cardNameSupported: true, cardName: entry.cardName } : {}) } as any;
+  return createPracticeCard(spec, { cardId: entry.id }).card;
+}
+
+// The cards are on the account (so the search knows where to try first) and on
+// two practice hosts each. Every other address on the subnet fails at once.
+async function installFound(page: Page, entries: Found[]) {
+  await page.route(/^http:\/\/192\.168\.1\.\d+\//, route => route.abort('connectionrefused'));
+  for (const entry of entries) await foundCard(entry).install(page, [entry.host, entry.address]);
+}
+
+test('an owner finds two new cards on the Wi-Fi and makes a new place with two pieces from them', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const berlin = fixture.seedPlace('Berlin');
+  // The third card is already a piece, so it is counted and not offered.
+  fixture.seedArtwork({ name: 'Moss', placeId: berlin.id, projectId: project.id, cardId: FOUND[2].id });
+  for (const entry of FOUND) fixture.seedAccountCard({ cardId: entry.id, hostname: entry.host, address: entry.address });
+  await fixture.install(page);
+  await installFound(page, FOUND);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Find cards on this Wi-Fi' }).click();
+
+  const found = list.getByTestId('found-card');
+  await expect(found).toHaveCount(2, { timeout: 60000 });
+  // Own name first, else "Piece 1"; both checked; the card already on an artwork is not listed.
+  await expect(found.nth(0)).toContainText('Lotus');
+  await expect(found.nth(0).getByLabel(/Piece name for card/)).toHaveValue('Lotus');
+  await expect(found.nth(1).getByLabel(/Piece name for card/)).toHaveValue('Piece 1');
+  await expect(found.getByRole('checkbox')).toHaveCount(2);
+  await expect(found.nth(0).getByRole('checkbox')).toBeChecked();
+  await expect(found.nth(1).getByRole('checkbox')).toBeChecked();
+  await expect(list).toContainText('1 card here is already a piece.');
+  await expect(list.getByRole('button', { name: 'Make these pieces' })).toBeDisabled();
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+
+  await list.getByLabel('Place for these pieces').selectOption({ label: 'New place' });
+  await list.getByLabel('New place name').fill('Austin');
+  await list.getByLabel('Project for the pieces').selectOption({ label: 'Lotus piece' });
+  await found.nth(1).getByLabel(/Piece name for card/).fill('Tree');
+  if (process.env.LW_SHOT_FIND) await page.screenshot({ path: process.env.LW_SHOT_FIND, scale: 'device' });
+  await list.getByRole('button', { name: 'Make these pieces' }).click();
+
+  await expect(list.getByTestId('found-card')).toHaveCount(0);
+  await expect.poll(() => [...fixture.artworks.values()].filter((item: any) => item.placeId !== berlin.id).length).toBe(2);
+  const made = [...fixture.artworks.values()].filter((item: any) => item.placeId !== berlin.id).sort((a: any, b: any) => a.position - b.position) as any[];
+  expect(made.map(item => [item.name, item.position, item.cardId])).toEqual([['Lotus', 0, FOUND[0].id], ['Tree', 1, FOUND[1].id]]);
+  expect(new Set(made.map(item => item.placeId)).size).toBe(1);
+  expect([...fixture.places.values()].map(place => place.name).sort()).toEqual(['Austin', 'Berlin']);
+  // Where each card was seen is remembered, so All together can find it from any browser.
+  expect(made.map(item => item.cardAddress)).toEqual([FOUND[0].address, FOUND[1].address]);
+  for (const item of made) expect(item.cardHostname === null || /\.local$/.test(item.cardHostname)).toBe(true);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+});
+
+test('finding cards with every card already a piece says so in one line and offers nothing to make', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  for (const entry of FOUND.slice(0, 2)) {
+    fixture.seedArtwork({ name: entry.id, placeId: austin.id, projectId: project.id, cardId: entry.id, cardAddress: entry.address });
+  }
+  await fixture.install(page);
+  await installFound(page, FOUND.slice(0, 2));
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Find cards on this Wi-Fi' }).click();
+  await expect(list).toContainText('2 cards here are already pieces.', { timeout: 60000 });
+  await expect(list.getByTestId('found-card')).toHaveCount(0);
+  await expect(list.getByRole('button', { name: 'Make these pieces' })).toHaveCount(0);
+  expect(fixture.artworks.size).toBe(2);
+});
+
+async function homeFixture(role: 'owner' | 'customer', { attached = false } = {}) {
+  const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
+  if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, ...(attached ? { cardId: NEW_CARD_ID } : {}) });
+  if (role === 'customer') fixture.grantArtworks('client', { placeId: austin.id });
+  return { fixture, lotus, austin };
+}
+
+const HOME_LINE = 'This card is not one of your pieces yet.';
+
+test('Card Home offers an owner on an unattached card one row, adds it to a place, and Not now hides it for that card', async ({ page }) => {
+  const { fixture, austin } = await homeFixture('owner');
+  const card = connectableCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+
+  const row = page.getByTestId('card-add-to-place');
+  await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
+  await expect(row.locator('button')).toHaveText(['Add it to a place', 'Not now']);
+  if (process.env.LW_SHOT_HOME) await page.screenshot({ path: process.env.LW_SHOT_HOME, scale: 'device' });
+
+  await row.getByRole('button', { name: 'Add it to a place' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Projects' });
+  const form = dialog.getByTestId('add-card-form');
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await form.getByLabel('Place for this card').selectOption({ label: 'Austin' });
+  await form.getByLabel('Piece name').fill('Rings');
+  await form.getByLabel('Project for this piece').selectOption({ label: 'Lotus piece' });
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => [...fixture.artworks.values()].find((item: any) => item.name === 'Rings')?.cardId).toBe(NEW_CARD_ID);
+  const rings = [...fixture.artworks.values()].find((item: any) => item.name === 'Rings') as any;
+  expect([rings.placeId, rings.position]).toEqual([austin.id, 1]);
+  await expect(dialog.getByTestId('add-card-form')).toHaveCount(0);
+  expect(card.requests.filter(request => request.method === 'POST' && request.path !== '/api/owner/capability')).toEqual([]);
+  await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
+});
+
+test('Not now hides the Card Home row for that card in this browser', async ({ page }) => {
+  const { fixture } = await homeFixture('owner');
+  const card = connectableCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+
+  const row = page.getByTestId('card-add-to-place');
+  await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
+  await row.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('lightweaver.addCardNotNow.v1:')))).toEqual([`lightweaver.addCardNotNow.v1:${NEW_CARD_ID}`]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('card-check-version')).toHaveCount(0);
+  await page.waitForTimeout(3000);
+  await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
+});
+
+test('Card Home shows no add row for a card already on an artwork, nor for a customer', async ({ page }) => {
+  const attached = await homeFixture('owner', { attached: true });
+  const card = connectableCard();
+  await attached.fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  await expect(page.getByTestId('card-check-version')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
+  await expect(page.getByText(HOME_LINE)).toHaveCount(0);
+});
+
+test('Card Home shows a customer on an unattached card no add row', async ({ page }) => {
+  const { fixture } = await homeFixture('customer');
+  const card = connectableCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  await expect(page.getByTestId('your-pieces')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
+  await expect(page.getByText(HOME_LINE)).toHaveCount(0);
 });
