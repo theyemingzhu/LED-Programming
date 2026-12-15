@@ -306,7 +306,7 @@ test('a customer sees and recalls scenes but cannot save or remove them', async 
   const { fixture, cards } = await placeFixture(page, 'customer');
   eveningScene(fixture);
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
-  const panel = await openPanel(page);
+  const panel = await openPanelFromYourPieces(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
   const block = panel.getByTestId('place-scenes');
   await expect(block.getByRole('button', { name: 'Evening', exact: true })).toBeVisible();
@@ -323,15 +323,13 @@ test('a customer sees and recalls scenes but cannot save or remove them', async 
   expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/places\/[^/]+\/scenes/.test(entry))).toEqual([]);
 });
 
-test('a customer with no scenes sees no scenes block, and one with a single piece may open the panel', async ({ page }) => {
-  const { fixture } = await placeFixture(page, 'customer');
-  // Narrow the customer to one piece: the panel still opens, and there is nothing about scenes.
-  const only = [...fixture.artworks.values()].slice(1);
-  for (const artwork of only) fixture.artworks.delete(artwork.id);
+test('a customer with no moods saved sees nothing about moods in the panel', async ({ page }) => {
+  await placeFixture(page, 'customer');
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
-  const panel = await openPanel(page);
-  await expect(panel.locator('[data-testid="place-row"]')).toHaveCount(1, { timeout: 30000 });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"]')).toHaveCount(3, { timeout: 30000 });
   await expect(panel.getByTestId('place-scenes')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Save as mood' })).toHaveCount(0);
 });
 
 test.describe('scene screenshots', () => {
