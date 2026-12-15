@@ -17,7 +17,6 @@
 // recordings gets the comp as zones without its overlays, with a sentence.
 
 import { prepareCardDeployment } from './cardDeployment.js';
-import { cardPlaysBuiltNatively } from './builtCardNative.js';
 import { normalizeGroupings, resolveGrouping } from './groupings.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 import { applyRecordedSequenceAsset, createRecordedSequenceAsset } from './recordedSequenceAsset.js';
@@ -56,13 +55,13 @@ export async function compOverlayRecordingCurrent({ bytes = null, sidecar } = {}
 }
 
 /** The enabled comp entries whose arrangement has an overlay showing. */
-export function compsNeedingRecording(controller = {}, groupings = null, strips = [], options = {}) {
+export function compsNeedingRecording(controller = {}, groupings = null, strips = []) {
   const state = normalizeGroupings(groupings, strips);
   const byId = new Map(state.groupings.map(grouping => [grouping.id, grouping]));
   return (Array.isArray(controller?.playlist) ? controller.playlist : [])
     .filter(entry => entry?.type === 'comp' && entry.enabled !== false && byId.has(entry.groupingId))
     .map(entry => ({ entry, grouping: resolveGrouping(state, byId.get(entry.groupingId)) }))
-    .filter(({ grouping }) => compNeedsRecording(grouping, options));
+    .filter(({ grouping }) => compNeedsRecording(grouping));
 }
 
 /** The recording a comp already has in the project, if any. */
@@ -105,20 +104,19 @@ export async function prepareCompOverlaysForCard({
   capabilities = null, renderBaseFor = null, signal = null,
   seconds = COMP_OVERLAY_RECORD_SECONDS, record = recordCompOverlay,
 } = {}) {
-  const builtNative = cardPlaysBuiltNatively(capabilities);
-  const comps = compsNeedingRecording(controller, groupings, strips, { builtNative });
+  const comps = compsNeedingRecording(controller, groupings, strips);
   if (!comps.length) return { storedController: controller, cardController: controller, sentences: [], recorded: [], swapped: false };
   const room = cardRecordingRoom(capabilities, compiledWiring?.outputs?.length || 1);
   if (!room) {
     return { storedController: controller, cardController: controller, recorded: [], swapped: false,
-      sentences: comps.map(({ grouping }) => compNoRecordingsSentence(compName(grouping), compRecordingReason(grouping, { builtNative }))) };
+      sentences: comps.map(({ grouping }) => compNoRecordingsSentence(compName(grouping), compRecordingReason(grouping))) };
   }
 
   // Size first: nothing is recorded when any of them will not fit.
   const plans = [];
   for (const { entry, grouping } of comps) {
     const estimate = estimateCompOverlayBake(compiledWiring, { seconds, maxBytes: room.perFile });
-    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, compRecordingReason(grouping, { builtNative })));
+    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, compRecordingReason(grouping)));
     const existing = compRecordingAsset(controller, grouping.id);
     const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry });
     const reuse = Boolean(existing?.mediaRef && existing.mediaRef.sha256 === existing.manifest?.lwseqSha256
@@ -174,7 +172,7 @@ export async function prepareCompOverlaysForCard({
   };
   return {
     storedController: stored, cardController, recorded, swapped: true,
-    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds, compRecordingReason(plan.grouping, { builtNative }))),
+    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds, compRecordingReason(plan.grouping))),
   };
 }
 

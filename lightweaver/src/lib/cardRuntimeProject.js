@@ -5,7 +5,6 @@ import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
-import { builtCarrierLooks, builtRoutesInZones, cardPlaysBuiltNatively } from './builtCardNative.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
 import { sideFlipped } from './pieceSymmetry.js';
@@ -33,24 +32,7 @@ export function totalPhysicalAddresses(patchBoard, strips = []) {
   return patchBoard ? Math.max(sourcePixels, chainAddressCount(patchBoard, strips)) : sourcePixels;
 }
 
-// A card that plays built patterns itself gets a carrier look per pattern
-// (lib/builtCardNative.js). If the carriers would not fit beside the project's
-// own looks, the project compiles again the older way: a stand-in pattern on
-// the zone, and a recording for a comp (lib/compOverlayRecording.js).
-class BuiltCarrierOverflow extends Error {}
-
-export function buildCardRuntimePackageFromProject(options = {}) {
-  const builtNative = cardPlaysBuiltNatively(options?.cardCapabilities);
-  if (!builtNative) return compileCardRuntimePackage(options, false);
-  try {
-    return compileCardRuntimePackage(options, true);
-  } catch (error) {
-    if (error instanceof BuiltCarrierOverflow) return compileCardRuntimePackage(options, false);
-    throw error;
-  }
-}
-
-function compileCardRuntimePackage({
+export function buildCardRuntimePackageFromProject({
   projectId = '',
   projectName = 'Lightweaver Piece',
   projectRevision,
@@ -73,7 +55,7 @@ function compileCardRuntimePackage({
   shapeMap = null,
   palette = null,
   standaloneController = {},
-} = {}, builtNative = false) {
+} = {}) {
   const usesKaleidoscope = strips.some(strip => strip?.kaleidoscope?.enabled === true);
   if (usesKaleidoscope && !compiledWiring && !wiring) {
     throw new Error('Kaleidoscope card setup requires current project wiring so its standalone mapping can be compiled safely.');
@@ -151,7 +133,7 @@ function compileCardRuntimePackage({
   // Layout's active arrangement (lib/cardArrangement.js): layers play as one
   // line each, mirrors copy their source layer, so the wall matches the Layout
   // preview. Without one the card plays the sections exactly as before.
-  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], builtNative }) : null;
+  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [] }) : null;
   let runtimeZones = arrangement ? arrangement.zones : sectionZones;
   const arrangementRecord = groupings ?? compiled?.groupings ?? null;
   const playlist = normalizeCardPlaylist(rawPlaylist, {
@@ -167,7 +149,7 @@ function compileCardRuntimePackage({
   // card"). Only for a card that reports `lookZoneSets`; any other card, and
   // any playlist over one arrangement, takes the path above unchanged.
   const zoneSetPlan = compiled && Number(cardCapabilities?.lookZoneSets) >= 1 && !compiled.kaleidoscopeMappings?.length
-    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, builtNative })
+    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist })
     : null;
   if (zoneSetPlan) {
     arrangement = zoneSetPlan.base;
@@ -227,7 +209,7 @@ function compileCardRuntimePackage({
     symmetry: appliedSymmetry,
     palette,
     compZonesFor: groupingId => {
-      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled, builtNative });
+      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled });
       if (arranged) compArranged.set(groupingId, arranged);
       return arranged;
     },
@@ -292,17 +274,6 @@ function compileCardRuntimePackage({
       zones: sectionLooks,
     });
     startupPatternId = id;
-  }
-  // Built patterns the zones play by name need their carrier looks. They go
-  // last, so the playlist's own looks keep their places, and the startup look.
-  if (builtNative) {
-    const routes = builtRoutesInZones(runtimeZones, ...looks.map(look => look.zones));
-    if (routes.length) {
-      const built = arrangementRecord && typeof arrangementRecord === 'object' ? normalizeGroupings(arrangementRecord).built || {} : {};
-      const carriers = builtCarrierLooks({ routes, built, existingLooks: looks });
-      if (!carriers.ok) throw new BuiltCarrierOverflow(carriers.reason);
-      looks.push(...carriers.looks);
-    }
   }
   const requestedPatternIds = [
     visualLook.patternId,

@@ -55,17 +55,13 @@ async function sha256(input) {
 // Three things the card's zones cannot play yet: an overlay, a Flow (light
 // travelling through a layer in space), and a pattern kept from Explore. Pass a
 // RESOLVED grouping, so a look carries its pattern id.
-//
-// builtNative: the card plays Explore patterns itself (lib/builtCardNative.js),
-// so a pattern from Explore alone is no reason to record. An overlay or a flow
-// still is.
-export function compRecordingReason(grouping, { builtNative = false } = {}) {
+export function compRecordingReason(grouping) {
   if (visibleOverlays(grouping).length > 0) return 'an overlay';
   if (groupingHasFlows(grouping)) return 'a flow';
-  if (!builtNative && groupingHasBuiltPatterns(null, grouping)) return 'a pattern from Explore';
+  if (groupingHasBuiltPatterns(null, grouping)) return 'a pattern from Explore';
   return '';
 }
-export const compNeedsRecording = (grouping, options) => compRecordingReason(grouping, options) !== '';
+export const compNeedsRecording = grouping => compRecordingReason(grouping) !== '';
 
 /** The sentence the save shows when a comp goes to the card as a recording. */
 export function compRecordingSentence(name, seconds = COMP_OVERLAY_RECORD_SECONDS, reason = 'an overlay') {
