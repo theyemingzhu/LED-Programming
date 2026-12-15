@@ -485,6 +485,39 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
   };
 }
 
+// A strip with reflection points is a Kaleidoscope mapping bound to ONE card
+// part by zone id, and its spans must lie inside that part's ranges. An
+// arrangement replaces the sections' zones, so the part a mapping was compiled
+// against can be gone (the strip now plays in a layer). Re-aim each mapping at
+// the part that draws its pixels: a continuous part folds the strip inside its
+// run (card capability `sideReflections`), any other part folds it in place.
+// A mapping whose part still holds its pixels is returned untouched; one that no
+// single drawing part holds stops the save with a sentence.
+export function retargetKaleidoscopeMappings(mappings, zones = []) {
+  if (!Array.isArray(mappings) || !mappings.length) return mappings;
+  const holds = (zone, spans) => spans.every(span => {
+    for (let offset = 0; offset < span.count; offset++) {
+      const pixel = span.start + offset;
+      if (!(zone.ranges || []).some(range => pixel >= range.start && pixel < range.start + range.count)) return false;
+    }
+    return true;
+  });
+  const draws = zone => zone.sourceOnly !== true && !zone.mirrorOf;
+  return mappings.map(mapping => {
+    const spans = Array.isArray(mapping.spans) ? mapping.spans : [];
+    const current = zones.find(zone => zone.id === mapping.zoneId);
+    if (current && holds(current, spans)) return mapping;
+    const target = zones.find(zone => draws(zone) && holds(zone, spans));
+    if (!target) {
+      throw new CardArrangementError(
+        'A strip with reflection points has to play inside one card part. Keep it in one layer, or turn its reflection points off.',
+        'arrangement-reflection-split',
+      );
+    }
+    return { ...mapping, zoneId: target.id };
+  });
+}
+
 // How the open arrangement fits on a card, for the Layers panel: the exact
 // number of card parts it needs (the same zones a save would send, including
 // strips in no layer, mirrors and source-only lines), and the first limit it

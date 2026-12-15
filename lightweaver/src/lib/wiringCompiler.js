@@ -119,7 +119,9 @@ export function compileWiring(options = {}) {
   return options?.groupings ? { ...compiled, groupings: options.groupings } : compiled;
 }
 
-function compileWiringCore({ wiring, strips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+// `sideReflections`: the card folds a strip with reflection points inside a
+// symmetry side (capability `sideReflections`), so such a strip may join a side.
+function compileWiringCore({ wiring, strips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES, sideReflections = false } = {}) {
   const validation = validateWiring(wiring, strips, capabilities);
   const model = validation.wiring;
   const errors = [...validation.errors];
@@ -145,7 +147,7 @@ function compileWiringCore({ wiring, strips = [], groups = [], symmetry = null, 
   }
   let symmetryRejection = null;
   if (symmetry) {
-    const structure = findSymmetryStructureErrors(symmetry, strips);
+    const structure = findSymmetryStructureErrors(symmetry, strips, { sideReflections });
     const grouped = (symmetry.sides || []).flatMap(side => side.stripIds || []).find(id => groupedStripIds.has(String(id)));
     if (structure.length) symmetryRejection = structure[0].message;
     else if (!requestedSymmetry) symmetryRejection = 'Choose 2 sides or 4 sides.';

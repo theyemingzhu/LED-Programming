@@ -27,7 +27,7 @@ import { dismissNoticeKey, publishNotice } from '../../lib/noticeLayer.js';
 import { isTransientCardFailure, retryWhileTransient } from '../../lib/cardTransientFailure.js';
 import { clearDanglingWiringTransaction } from '../../lib/cardSetupDeploy.js';
 import { getCardBridgeState, sendCardBridgeRequest } from '../../lib/cardBridge.js';
-import { stopCardPlayback } from '../../lib/cardPlayback.js';
+import { getLightsDirector } from '../../lib/lightsDirector.js';
 import { connectCardTransport, fetchCardMutation } from '../../lib/cardTransport.js';
 import { cardConnectionOptionsFor, cardHostToUrl, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
 import { prepareCardDeployment } from '../../lib/cardDeployment.js';
@@ -98,6 +98,7 @@ const DISCOVERY_BENCH_HEADROOM = BENCH_DEFAULT_PORT_PIXELS;
 // that an unknown strip on an unknown supply is never driven hard.
 const PROBE_PROVISION_PIXELS = 120;
 const PROBE_LIGHT_COLOR = '303030';
+const PROBE_CLAIM_ID = 'find-my-strips-probe';
 // The card can select these exact compiled patterns by zone. The extended
 // Studio catalog contains visual aliases whose preset differs from their name,
 // so offering those here would falsely promise their displayed look on card.
@@ -537,12 +538,16 @@ export function StripDiscoveryPanel({
   // asking about a port — on unmount, or once the real discovery run begins and
   // takes the outputs over.
   useEffect(() => () => {
+    probeStreamRef.current?.stop?.();
+    probeStreamRef.current = null;
     if (pinnedPortRef.current !== null) {
       releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version });
     }
   }, [host]);
   useEffect(() => {
     if (!phaseIsPastIdle || pinnedPortRef.current === null) return;
+    probeStreamRef.current?.stop?.();
+    probeStreamRef.current = null;
     releaseBeaconPort(host, { bridgeVersion: getCardBridgeState().version });
     setPinnedPort(null);
   }, [phaseIsPastIdle, host]);
@@ -599,11 +604,21 @@ export function StripDiscoveryPanel({
         // light without stopping it means the pattern immediately paints over
         // the probe, which looks exactly like "the button did nothing". Stop
         // playback first, then drive the port.
-        await stopCardPlayback(host);
+        //
+        // The probe is a claim on this window's lights director at the 'test'
+        // level, not a stream of its own: the first frame goes out at once, a
+        // second probe only changes who drives, and when the claim is released
+        // the card resumes its own look by itself (nothing to stop or restore).
         const frame = new Array(Number(existing.pixels)).fill(PROBE_LIGHT_COLOR);
-        probeStreamRef.current = createCardFrameStream({ host, transport: cardLink?.transport });
-        probeStreamRef.current.start();
-        probeStreamRef.current.push(frame);
+        const probeClaim = getLightsDirector().claim({
+          id: PROBE_CLAIM_ID,
+          level: 'test',
+          getFrame: () => frame,
+          host,
+          cardId: readPersistedCardIdentity()?.id || '',
+          projectId: String(status?.projectId || ''),
+        });
+        probeStreamRef.current = { stop: () => probeClaim.release() };
         setPinnedPort(pin);
         setProbeBusy(null);
         return;

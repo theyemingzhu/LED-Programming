@@ -1,5 +1,5 @@
 import { retainCardPhysicalVerification } from '../lib/cardVerificationRetention.js';
-import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, useReducer } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, useReducer, useSyncExternalStore } from 'react';
 import { useWled } from '../hooks/useWled.js';
 import { useUsbLed } from '../hooks/useUsbLed.js';
 import { samplePath } from '../lib/mapper.js';
@@ -65,6 +65,7 @@ import {
 } from '../lib/projectLifecycle.js';
 import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabilities, cardWiringLimits } from '../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../lib/useCardTableLimits.js';
+import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
 import { applyExpressionScenesUpdate } from '../lib/sceneExpressionProject.js';
@@ -599,8 +600,16 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   }, []);
   // Layout's arrangements ride on the compiled wiring so every save-to-card
   // path plays the active one (lib/cardArrangement.js).
+  // A strip with reflection points may join a symmetry side only for a card that
+  // reports `sideReflections`; the compile follows the connected card. This reads
+  // the firmware's own report from the link (a blank card counts too: it is not
+  // "command ready", but its firmware is just as able). The push re-checks the
+  // exact card before anything is written (assertCardSymmetrySupport).
+  const cardLinkForCompile = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const sideReflections = (cardLinkForCompile?.state === 'connected-direct' || cardLinkForCompile?.state === 'connected-bridge')
+    && Number(cardLinkForCompile?.readiness?.capabilities?.sideReflections) >= 1;
   const { limits: cardTableLimits, connected: cardTablesConnected } = useCardTableLimits();
-  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, cardTableLimits, cardTablesConnected]);
+  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, sideReflections, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, sideReflections, cardTableLimits, cardTablesConnected]);
 
   // Selection dispatchers (LayoutScreen's single selection model rides on these).
   const selectStrip       = useCallback(id => dispatchLayout(layoutActions.selectStrip(id)), []);
@@ -1371,7 +1380,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       layoutLayerOrder,  setLayoutLayerOrder,
       patchBoard,        setPatchBoard,
       updatePatchBoard,
-      wiring, updateWiring, compiledWiring, applyRunSectionConversion,
+      wiring, updateWiring, compiledWiring, sideReflections, applyRunSectionConversion,
       sectionTargets, deriveProjectSectionTargets,
       updateStripKaleidoscope,
       replaceLayoutGeometry, mapArtworkStrips,

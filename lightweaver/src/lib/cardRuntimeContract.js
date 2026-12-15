@@ -1006,6 +1006,19 @@ export function runtimeConfigUsesArrangementLines(configOrPackage = {}) {
   return Array.isArray(config?.zones) && config.zones.some(zone => zone?.sourceOnly === true);
 }
 
+// True when a card config puts a strip with reflection points inside a
+// symmetry side: a Kaleidoscope mapping whose zone plays as one continuous run.
+// Older firmware refuses that config, so Studio asks for `sideReflections`.
+export function runtimeConfigUsesSideReflections(configOrPackage = {}) {
+  const config = configOrPackage?.config && typeof configOrPackage.config === 'object'
+    ? configOrPackage.config
+    : configOrPackage;
+  const continuous = new Set((Array.isArray(config?.zones) ? config.zones : [])
+    .filter(zone => zone?.continuous === true).map(zone => zone.id));
+  return (Array.isArray(config?.kaleidoscopeMappings) ? config.kaleidoscopeMappings : [])
+    .some(mapping => continuous.has(mapping?.zoneId));
+}
+
 // True when a card config needs firmware that lets a look name its own set of
 // zones: a `zoneSets` block, or any look with `zoneSet` >= 1.
 export function runtimeConfigUsesZoneSets(configOrPackage = {}) {
