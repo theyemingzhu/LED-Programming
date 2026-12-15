@@ -192,12 +192,16 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     setSceneLoading(false);
   };
 
+  const stopRef = useRef(null);
   // Once, when the panel opens. Nothing else triggers a read.
   useEffect(() => {
     live.current = true;
+    const stop = new AbortController();
+    stopRef.current = stop;
     void find();
     void loadScenes();
-    return () => { live.current = false; };
+    // Closing the panel stops a ripple that is still travelling.
+    return () => { live.current = false; stop.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -254,7 +258,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     setSentence('');
     // Brightness is dragged, so it always goes out at once.
     const { results, spreadMs } = ripplingRef.current && action.kind !== 'brightness'
-      ? await sendRipple(piecesRef.current, () => action, { startArtworkId: startRef.current, ...optionsRef.current })
+      ? await sendRipple(piecesRef.current, () => action, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })
       : await sendToAll(piecesRef.current, action, optionsRef.current);
     if (!live.current) return;
     apply(results, action);
@@ -282,7 +286,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     setSending(true);
     setSentence('');
     const results = ripplingRef.current
-      ? (await recallRipple(scene.payload, piecesRef.current, { startArtworkId: startRef.current, ...optionsRef.current })).results
+      ? (await recallRipple(scene.payload, piecesRef.current, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })).results
       : await recallScene(scene.payload, piecesRef.current, optionsRef.current);
     if (!live.current) return;
     const next = piecesRef.current.map(piece => {
@@ -302,7 +306,12 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    const { results } = await sendGlow(piecesRef.current, { startArtworkId: startRef.current, ...optionsRef.current });
+    // Each piece is read again just before its dip, so what is put back is what it has now.
+    const refresh = piece => {
+      const artwork = artworks.find(item => item.id === piece.artworkId);
+      return artwork ? findPiece(artwork, { ...optionsRef.current, found: { ...foundRef.current, [piece.cardId]: [piece.host] } }) : null;
+    };
+    const { results } = await sendGlow(piecesRef.current, { startArtworkId: startRef.current, signal: stopRef.current?.signal, refresh, ...optionsRef.current });
     if (!live.current) return;
     setSentence(glowSentence(results));
     setSending(false);
