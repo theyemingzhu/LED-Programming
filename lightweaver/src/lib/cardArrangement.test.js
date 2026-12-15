@@ -509,3 +509,31 @@ test('too many Kaleidoscope groups name the one-part-per-side rule', () => {
   assert.equal(fit.parts, 14);
   assert.match(fit.problem.message, /one card part per side/);
 });
+
+// ---- A strip with reflection points follows its part when an arrangement replaces the sections.
+import { retargetKaleidoscopeMappings } from './cardArrangement.js';
+
+test('a mapping whose part still holds its pixels is left alone', () => {
+  const mappings = [{ id: 'b', zoneId: 'side-1', spans: [{ start: 5, count: 8, sourceStart: 0, sourceStep: 1 }] }];
+  const zones = [{ id: 'side-1', continuous: true, ranges: [{ start: 0, count: 5 }, { start: 5, count: 8 }] }];
+  assert.deepEqual(retargetKaleidoscopeMappings(mappings, zones), mappings);
+});
+
+test('a mapping follows its strip into the layer part that draws it, never a mirror or source-only part', () => {
+  const mappings = [{ id: 'b', zoneId: 'side-1', spans: [{ start: 5, count: 8, sourceStart: 0, sourceStep: 1 }] }];
+  const zones = [
+    { id: 'line', sourceOnly: true, ranges: [{ start: 5, count: 8 }] },
+    { id: 'copy', mirrorOf: 'layer', ranges: [{ start: 5, count: 8 }] },
+    { id: 'layer', continuous: true, ranges: [{ start: 0, count: 13 }] },
+  ];
+  assert.equal(retargetKaleidoscopeMappings(mappings, zones)[0].zoneId, 'layer');
+});
+
+test('a strip with reflection points split across parts stops the save with a sentence', () => {
+  const mappings = [{ id: 'b', zoneId: 'gone', spans: [{ start: 5, count: 8, sourceStart: 0, sourceStep: 1 }] }];
+  const zones = [{ id: 'one', ranges: [{ start: 0, count: 8 }] }, { id: 'two', ranges: [{ start: 8, count: 8 }] }];
+  assert.throws(
+    () => retargetKaleidoscopeMappings(mappings, zones),
+    error => error.code === 'arrangement-reflection-split' && /reflection points has to play inside one card part/.test(error.message),
+  );
+});

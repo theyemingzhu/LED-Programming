@@ -3,7 +3,7 @@ import { DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, mak
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
-import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
+import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, retargetKaleidoscopeMappings, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
@@ -60,7 +60,7 @@ export function buildCardRuntimePackageFromProject({
   if (usesKaleidoscope && !compiledWiring && !wiring) {
     throw new Error('Kaleidoscope card setup requires current project wiring so its standalone mapping can be compiled safely.');
   }
-  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry, groupings }) : null);
+  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry, groupings, sideReflections: Number(cardCapabilities?.sideReflections) >= 1 }) : null);
   if (compiled && !compiled.ok) throw new Error(compiled.errors.map(error => error.message).join(' '));
   const totalPixels = compiled?.totalPixels ?? totalPhysicalAddresses(patchBoard, strips);
   const configuredOutputs = standaloneController?.outputs || [];
@@ -316,7 +316,7 @@ export function buildCardRuntimePackageFromProject({
     startupPatternId,
     zones: runtimeZones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
     ...(zoneSetPlan ? { zoneSets: zoneSetPlan.zoneSets } : {}),
-    kaleidoscopeMappings: compiled?.kaleidoscopeMappings,
+    kaleidoscopeMappings: arrangement ? retargetKaleidoscopeMappings(compiled?.kaleidoscopeMappings, runtimeZones) : compiled?.kaleidoscopeMappings,
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
