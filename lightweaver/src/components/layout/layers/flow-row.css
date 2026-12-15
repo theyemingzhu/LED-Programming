@@ -19,3 +19,42 @@
   .ptn-flow-repeats input { height: var(--control-h); }
 }
 .ptn-feel-bare { padding-top: var(--space-1); }
+
+/* The Sound row: the same row as Feel, with Listen and Test sound at the right end. */
+.ptn-sound-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.ptn-sound-tool { display: inline-grid; place-items: center; width: var(--space-6); height: var(--control-h-sm); padding: 0; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-mid); }
+.ptn-sound-tool svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ptn-sound-tool:hover { color: var(--text-hi); background: var(--bg-elev-2); }
+.ptn-sound-tool[aria-pressed="true"] { border-color: var(--accent-hi); background: var(--accent-soft); color: var(--text-hi); }
+.ptn-sound-tool:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.ptn-sound-meter { --b: 0; --m: 0; --h: 0; display: inline-flex; align-items: flex-end; gap: calc(var(--space-1) / 4); width: var(--space-4); height: var(--space-4); }
+.ptn-sound-meter i { flex: 1; min-height: calc(var(--space-1) / 2); background: var(--accent-hi); transform-origin: bottom; }
+.ptn-sound-meter i:nth-child(1) { height: calc(100% * var(--b)); }
+.ptn-sound-meter i:nth-child(2) { height: calc(100% * var(--m)); }
+.ptn-sound-meter i:nth-child(3) { height: calc(100% * var(--h)); }
+.ptn-sound-notes { padding-top: var(--space-1); }
+.ptn-sound-note { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
+@media (pointer: coarse) {
+  .ptn-sound-tool { width: var(--space-12); height: var(--control-h); }
+}
+/* The reaction mark: three tiny bars on a swatch chip or a layer's pattern chip. */
+.ptn-sound-mark { position: absolute; left: var(--space-1); bottom: var(--space-1); display: inline-flex; align-items: flex-end; gap: calc(var(--space-1) / 4); width: var(--space-2); height: var(--space-2); pointer-events: none; }
+.ptn-sound-mark i { flex: 1; background: var(--text-hi);  }
+.ptn-sound-mark i:nth-child(1) { height: calc(var(--space-2) * 0.6); }
+.ptn-sound-mark i:nth-child(2) { height: var(--space-2); }
+.ptn-sound-mark i:nth-child(3) { height: calc(var(--space-2) * 0.4); }
+
+/* Swatch options, Sound section: Bass, Mid, High, then Quiet and Response. */
+.lopt-sound { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--space-1) / 2); padding-top: var(--space-1); }
+.lopt-sound-row { min-width: 0; display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
+.lopt-sound-label { flex: none; width: var(--space-8); color: var(--text-mid); font-size: var(--text-caption); }
+.lopt-sound-amount { flex: 1; width: 0; min-width: 0; margin: 0; accent-color: var(--accent-hi); }
+.lopt-sound-amount:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.lopt-sound-amount:disabled { opacity: 0.4; }
+.lopt-sound .lopt-slider-value { flex: none; width: var(--space-8); color: var(--text-hi); font: var(--text-caption) var(--font-mono); text-align: right; }
+.lopt-sound-word { width: auto; padding: 0 var(--space-2); font-size: var(--text-caption); }
+
+/* Seven choices and two tools must fit the narrow Pattern panel and Swatch options. */
+.ptn-sound-choices .ptn-flow-choice { width: var(--space-6); }
+.ptn-sound-choices { min-width: 0; }
+.lopt-sound { min-width: 0; }

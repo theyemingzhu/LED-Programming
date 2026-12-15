@@ -4,10 +4,13 @@ import { renderIsolatedPixelFrame } from '../../../lib/isolatedFrameEngine.js';
 import { CUSTOM_PATTERNS_EVENT, WORKSPACE_ASSETS_EVENT } from '../../../lib/customPatterns.js';
 import { createLayoutFrameOwner } from './layoutFrameOwner.js';
 import { mapLayoutPatternFrame } from './layoutFrameMapping.js';
+import { sampleSound } from '../../../lib/soundLevelStore.js';
 
-export async function renderIsolatedLayoutFrame({ inputs, t, previewTime }, service) {
+// `sound` (a sound state) is given only by the live preview below. Recordings and
+// card-save renders call this without it, so they never contain a reaction.
+export async function renderIsolatedLayoutFrame({ inputs, t, previewTime, sound = null }, service) {
   // Freeze the physical LED mapping alongside the engine's own input snapshot.
-  const mapping = structuredClone({ ...inputs.mapping, previewTime });
+  const mapping = structuredClone({ ...inputs.mapping, previewTime, sound });
   const frame = await renderIsolatedPixelFrame({ ...inputs.options, t }, service);
   return mapLayoutPatternFrame(frame, mapping);
 }
@@ -29,7 +32,9 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
   }, []);
   useEffect(() => {
     const owner = createLayoutFrameOwner({
-      createService: createPatternFrameService, renderFrame: renderIsolatedLayoutFrame,
+      createService: createPatternFrameService,
+      // Real time, read when the frame is made, so a reaction follows the room and not the preview clock.
+      renderFrame: (request, service) => renderIsolatedLayoutFrame({ ...request, sound: sampleSound(globalThis.performance?.now?.() ?? Date.now()) }, service),
       onFrame: setFrame, onError: setError,
     });
     ownerRef.current = owner;
