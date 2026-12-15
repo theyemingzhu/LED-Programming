@@ -2387,6 +2387,9 @@
     min-height: var(--lw-tap, 44px) !important;
     font-size: var(--text-body) !important;
   }
+  /* The gain sliders live on Card Home too; over a 220 px phone stage they
+     covered half the artwork. The on/off toggle stays. */
+  .plab-live-preview-headline .plab-strip-calibration > :not(.plab-strip-calibration-action) { display: none; }
   .plab-live-preview.plab-live-preview-headline > span {
     position: absolute;
     width: 1px;
@@ -2520,6 +2523,12 @@
   .plab-edit-area { gap: var(--space-1); }
   .plab-edit-area select { min-width: 0; width: 100%; min-height: var(--lw-tap, 44px); }
   .plab-edit-area > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* At 390 px the bar's name field kept its intrinsic 192 px and pushed
+     Controls 60 px off the right edge; Piece and Strip did the same below. */
+  .plab-draft-name { flex: 1 1 0; width: 0; }
+  .plab-preview-meta { flex: 0 0 auto; gap: var(--space-1); }
+  .plab-views { min-width: 0; }
+  .plab-views button { min-width: 0; padding-inline: var(--space-1); }
 }
 
 .plab-strip-calibration {

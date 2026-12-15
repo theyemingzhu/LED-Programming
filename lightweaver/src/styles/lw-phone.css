@@ -126,6 +126,11 @@
      word and both build numbers are what a tester reads off this line. */
   .status-bar .sb-card { display: flex; align-items: center; flex: 1 1 auto; }
   .status-bar .sb-firmware:not(.sb-offline) { flex: 0 0 auto; }
+  /* Not connected, the firmware line reads "Card unknown · latest 3324"; it
+     carries no number to protect, so it gives way before the connection
+     word does ("Not connected" was clipped to "Not cc" at 390 px). */
+  .status-bar .sb-firmware.is-disconnected { flex: 0 1 auto; min-width: 0; }
+  .status-bar .sb-card { min-width: min-content; }
   .status-bar .sb-spring { flex: 0 0 0; }
   .status-bar .card-status-control { flex: 0 0 auto; }
   .status-bar .sb-card-project { display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; white-space: nowrap; padding-inline: var(--space-1, 4px); }
