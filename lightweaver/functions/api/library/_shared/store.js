@@ -2078,13 +2078,13 @@ export function createD1R2LibraryStore(env, options = {}) {
     if (payload) {
       const inPlace = await artworkIdsInPlace(placeId, { role: 'owner' });
       if (payload.pieces.some(piece => !inPlace.has(piece.artworkId))) {
-        fail('scene_piece_unknown', 'Every piece in a scene must be an artwork of this place.', 400);
+        fail('scene_piece_unknown', 'Every piece in a mood must be an artwork of this place.', 400);
       }
     }
     if (name !== undefined) {
       const key = sceneNameKey(name);
       if (rows.some(row => row.id !== exceptSceneId && sceneNameKey(row.name) === key)) {
-        fail('scene_name_in_use', 'This place already has a scene with that name.', 409);
+        fail('scene_name_in_use', 'This place already has a mood with that name.', 409);
       }
     }
   }
@@ -2094,14 +2094,14 @@ export function createD1R2LibraryStore(env, options = {}) {
     requireSharedRole(actor);
     await unusedKey(idempotencyKey);
     const rows = await placeSceneRows(placeId);
-    if (rows.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 scenes.', 409);
+    if (rows.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 moods.', 409);
     await checkSceneAgainstPlace(placeId, rows, scene);
     const id = crypto.randomUUID();
     const createdAt = timestamp();
     const attemptId = crypto.randomUUID();
     const recheck = async () => {
       const again = await placeSceneRows(placeId);
-      if (again.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 scenes.', 409);
+      if (again.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 moods.', 409);
       await checkSceneAgainstPlace(placeId, again, { name: scene.name });
     };
     await artworkBatch([

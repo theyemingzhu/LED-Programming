@@ -1228,13 +1228,13 @@ export function createMemoryLibraryStore(seed = {}) {
     if (payload) {
       const inPlace = new Set([...artworks.values()].filter(item => item.placeId === placeId).map(item => item.id));
       if (payload.pieces.some(piece => !inPlace.has(piece.artworkId))) {
-        throw storeError('scene_piece_unknown', 'Every piece in a scene must be an artwork of this place.', 400);
+        throw storeError('scene_piece_unknown', 'Every piece in a mood must be an artwork of this place.', 400);
       }
     }
     if (name !== undefined) {
       const key = sceneNameKey(name);
       if (scenesOf(placeId).some(scene => scene.id !== exceptSceneId && sceneNameKey(scene.name) === key)) {
-        throw storeError('scene_name_in_use', 'This place already has a scene with that name.', 409);
+        throw storeError('scene_name_in_use', 'This place already has a mood with that name.', 409);
       }
     }
   }
@@ -1254,7 +1254,7 @@ export function createMemoryLibraryStore(seed = {}) {
     requireSharedRole(actor);
     requireUnusedKey(idempotencyKey);
     if (scenesOf(placeId).length >= SCENES_PER_PLACE) {
-      throw storeError('too_many_scenes', 'A place can hold 24 scenes.', 409);
+      throw storeError('too_many_scenes', 'A place can hold 24 moods.', 409);
     }
     checkScene(placeId, scene);
     const at = timestamp();

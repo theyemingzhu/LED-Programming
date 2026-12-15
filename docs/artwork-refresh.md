@@ -84,6 +84,10 @@ path, group control runs from one app session on the same Wi-Fi as the cards.
 A scene is a named snapshot of a place: for each piece, the look it plays, its
 brightness, and whether it plays. One press recalls it on every piece.
 
+On screen a scene is called a **mood** ("Save as mood"). "Scene" is a rejected
+word for a look in `docs/journeys/GLOSSARY.md`, so the screen never says it;
+code, routes and this document keep the name scene for the record.
+
 - **Stored once per place, in the library.** Table `place_scenes` (migration
   0012): `id`, `place_id`, `name`, `payload` (JSON), `created_by`, `created_at`,
   `updated_at`. Up to 24 scenes per place (`too_many_scenes`). The name is 1 to

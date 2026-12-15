@@ -206,9 +206,9 @@ function sceneText(value, label, max) {
 }
 
 function sceneName(value) {
-  if (typeof value !== 'string') fail('The scene name must be text.');
+  if (typeof value !== 'string') fail('The mood name must be text.');
   const text = value.trim();
-  if (!text || text.length > 60 || CONTROL.test(text)) fail('The scene name must be 1 to 60 characters.');
+  if (!text || text.length > 60 || CONTROL.test(text)) fail('The mood name must be 1 to 60 characters.');
   return text;
 }
 
@@ -217,12 +217,12 @@ function nullable(value) {
 }
 
 function scenePiece(piece) {
-  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) fail('Each piece in a scene must be an object.');
-  refuseUnknown(piece, SCENE_PIECE_FIELDS, 'scene piece');
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) fail('Each piece in a mood must be an object.');
+  refuseUnknown(piece, SCENE_PIECE_FIELDS, 'mood piece');
   let brightness = null;
   if (!nullable(piece.brightness)) {
     if (typeof piece.brightness !== 'number' || !Number.isFinite(piece.brightness) || piece.brightness < 0 || piece.brightness > 1) {
-      fail('Brightness in a scene must be a number from 0 to 1.');
+      fail('Brightness in a mood must be a number from 0 to 1.');
     }
     brightness = piece.brightness;
   }
@@ -235,33 +235,33 @@ function scenePiece(piece) {
 }
 
 export function validateScenePayload(payload) {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('A scene needs its pieces.');
-  refuseUnknown(payload, SCENE_PAYLOAD_FIELDS, 'scene');
-  if (payload.version !== 1) fail('This scene is not a version this library understands.');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('A mood needs its pieces.');
+  refuseUnknown(payload, SCENE_PAYLOAD_FIELDS, 'mood');
+  if (payload.version !== 1) fail('This mood is not a version this library understands.');
   if (!Array.isArray(payload.pieces) || payload.pieces.length < 1 || payload.pieces.length > SCENE_PIECES_MAX) {
-    fail(`A scene needs 1 to ${SCENE_PIECES_MAX} pieces.`);
+    fail(`A mood needs 1 to ${SCENE_PIECES_MAX} pieces.`);
   }
   const pieces = payload.pieces.map(scenePiece);
-  if (new Set(pieces.map(piece => piece.artworkId)).size !== pieces.length) fail('A piece can be in a scene only once.');
-  if (!nullable(payload.playing) && typeof payload.playing !== 'boolean') fail('Playing in a scene must be true, false or empty.');
+  if (new Set(pieces.map(piece => piece.artworkId)).size !== pieces.length) fail('A piece can be in a mood only once.');
+  if (!nullable(payload.playing) && typeof payload.playing !== 'boolean') fail('Playing in a mood must be true, false or empty.');
   const clean = { version: 1, pieces, playing: nullable(payload.playing) ? null : payload.playing };
-  if (new TextEncoder().encode(JSON.stringify(clean)).length > SCENE_PAYLOAD_MAX_BYTES) fail('This scene is too large.');
+  if (new TextEncoder().encode(JSON.stringify(clean)).length > SCENE_PAYLOAD_MAX_BYTES) fail('This mood is too large.');
   return clean;
 }
 
 export function validateSceneCreate(body) {
-  requireObject(body, 'A scene');
-  refuseUnknown(body, ['name', 'payload'], 'scene');
+  requireObject(body, 'A mood');
+  refuseUnknown(body, ['name', 'payload'], 'mood');
   return { name: sceneName(body.name), payload: validateScenePayload(body.payload) };
 }
 
 export function validateSceneChanges(body) {
-  requireObject(body, 'A scene change');
-  refuseUnknown(body, ['name', 'payload'], 'scene');
+  requireObject(body, 'A mood change');
+  refuseUnknown(body, ['name', 'payload'], 'mood');
   const changes = {};
   if (body.name !== undefined) changes.name = sceneName(body.name);
   if (body.payload !== undefined) changes.payload = validateScenePayload(body.payload);
-  if (!Object.keys(changes).length) fail('Say what to change on the scene.');
+  if (!Object.keys(changes).length) fail('Say what to change on the mood.');
   return changes;
 }
 

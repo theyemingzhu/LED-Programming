@@ -431,7 +431,7 @@ export async function recallScene(scene, pieces, options = {}) {
 // One plain sentence, for example "Evening is on all 3 pieces." or
 // "Evening is on 2 of 3 pieces. Tree was not reached. Lotus does not have the look Ember."
 export function sceneSentence(results, sceneName) {
-  const label = text(sceneName) || 'The scene';
+  const label = text(sceneName) || 'The mood';
   const total = results.length;
   if (!total) return `${label} has no pieces here.`;
   const on = results.filter(result => result.status === 'changed').length;

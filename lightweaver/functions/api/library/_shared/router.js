@@ -47,9 +47,9 @@ const SAFE_STORE_ERRORS = {
   revision_unavailable: [409, 'The project has no such version.'],
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
-  scene_name_in_use: [409, 'This place already has a scene with that name.'],
-  too_many_scenes: [409, 'A place can hold 24 scenes.'],
-  scene_piece_unknown: [400, 'Every piece in a scene must be an artwork of this place.'],
+  scene_name_in_use: [409, 'This place already has a mood with that name.'],
+  too_many_scenes: [409, 'A place can hold 24 moods.'],
+  scene_piece_unknown: [400, 'Every piece in a mood must be an artwork of this place.'],
 };
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',

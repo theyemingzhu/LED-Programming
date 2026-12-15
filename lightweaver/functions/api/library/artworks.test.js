@@ -755,7 +755,7 @@ test('scenes refuse bad names, bad payloads and pieces from another place', asyn
   }));
   const tooLarge = await post({ name: 'Big', payload: scenePayload(big) });
   assert.equal(tooLarge.status, 400);
-  assert.equal(tooLarge.body.error.message, 'This scene is too large.');
+  assert.equal(tooLarge.body.error.message, 'This mood is too large.');
   // Changing a scene to a stray piece is refused too.
   const scene = lean.body.scene;
   const bad = await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/${scene.id}`, { payload: scenePayload([{ ...piece, artworkId: stray.id }]) });

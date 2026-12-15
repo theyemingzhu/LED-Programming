@@ -189,7 +189,7 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await expect(panel.getByTestId('place-scenes-empty')).toHaveText('No scenes yet. Set the pieces how you like, then save that as a scene.');
+  await expect(panel.getByTestId('place-scenes-empty')).toHaveText('No moods yet. Set the pieces how you like, then save that as a mood.');
 
   // Set the pieces how Evening should be: Ember, 30 percent, playing.
   await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
@@ -199,8 +199,8 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   await panel.getByRole('button', { name: 'Play all' }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
 
-  await panel.getByRole('button', { name: 'Save as scene' }).click();
-  await panel.getByLabel('Scene name').fill('Evening');
+  await panel.getByRole('button', { name: 'Save as mood' }).click();
+  await panel.getByLabel('Mood name').fill('Evening');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Evening is saved.');
   const saved = [...fixture.scenes.values()];
@@ -239,8 +239,8 @@ test('an owner saves a scene from three pieces, changes them, and one press brin
   // Saving under a name that exists offers Replace, and replaces that scene instead of adding one.
   await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
   await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
-  await panel.getByRole('button', { name: 'Save as scene' }).click();
-  await panel.getByLabel('Scene name').fill('evening');
+  await panel.getByRole('button', { name: 'Save as mood' }).click();
+  await panel.getByLabel('Mood name').fill('evening');
   await panel.getByRole('button', { name: 'Replace' }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('evening is saved.');
   expect([...fixture.scenes.values()]).toHaveLength(1);
@@ -280,12 +280,12 @@ test('an owner removes a scene only after one question', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const panel = await openPanel(page);
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
-  await panel.getByRole('button', { name: 'Remove scene Evening' }).click();
+  await panel.getByRole('button', { name: 'Remove mood Evening' }).click();
   await expect(panel.getByText('Remove Evening?')).toBeVisible();
   await panel.getByRole('button', { name: 'Keep' }).click();
   expect(fixture.scenes.size).toBe(1);
-  await panel.getByRole('button', { name: 'Remove scene Evening' }).click();
-  await panel.getByRole('group', { name: 'Remove scene Evening' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await panel.getByRole('button', { name: 'Remove mood Evening' }).click();
+  await panel.getByRole('group', { name: 'Remove mood Evening' }).getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Evening is removed.');
   expect(fixture.scenes.size).toBe(0);
   await expect(panel.getByTestId('place-scenes-empty')).toBeVisible();
@@ -300,8 +300,8 @@ test('a customer sees and recalls scenes but cannot save or remove them', async 
   await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
   const block = panel.getByTestId('place-scenes');
   await expect(block.getByRole('button', { name: 'Evening', exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Save as scene' })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: /Remove scene/ })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Save as mood' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /Remove mood/ })).toHaveCount(0);
   await expect(panel.getByTestId('place-scenes-empty')).toHaveCount(0);
   await block.getByRole('button', { name: 'Evening', exact: true }).click();
   await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.');

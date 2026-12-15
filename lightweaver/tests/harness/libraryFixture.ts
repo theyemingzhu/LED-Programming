@@ -1113,7 +1113,7 @@ export class LibraryFixture {
         const clash = (name: string, except = '') => inPlace.some(scene => scene.id !== except && scene.name.toLowerCase() === String(name).trim().toLowerCase());
         if (segments.length === 3 && method === 'POST') {
           if (clash(body.name)) {
-            await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a scene with that name.' } }, 409);
+            await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a mood with that name.' } }, 409);
             return;
           }
           await json(route, { scene: this.seedScene(place.id, String(body.name).trim(), body.payload) }, 201);
@@ -1127,7 +1127,7 @@ export class LibraryFixture {
         if (method === 'PUT') {
           if (body.name !== undefined) {
             if (clash(body.name, scene.id)) {
-              await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a scene with that name.' } }, 409);
+              await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a mood with that name.' } }, 409);
               return;
             }
             scene.name = String(body.name).trim();

@@ -39,25 +39,25 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
           <span className="place-scene" key={item.id}>
             <button type="button" className="btn ghost-sm place-scene-btn" disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
             {canEdit && (
-              <button type="button" className="btn ghost-sm place-icon place-scene-x" aria-label={`Remove scene ${item.name}`}
+              <button type="button" className="btn ghost-sm place-icon place-scene-x" aria-label={`Remove mood ${item.name}`}
                 title="Remove" disabled={busy} onClick={() => setForm({ kind: 'remove', id: item.id })}><IconClose size={12} /></button>
             )}
           </span>
         ))}
         {canEdit && form?.kind !== 'save' && (
-          <button type="button" className="btn ghost-sm" disabled={disabled} onClick={() => setForm({ kind: 'save', name: '' })}>Save as scene</button>
+          <button type="button" className="btn ghost-sm" disabled={disabled} onClick={() => setForm({ kind: 'save', name: '' })}>Save as mood</button>
         )}
       </div>
       {canEdit && !items.length && form?.kind !== 'save' && (
-        <p className="place-panel-line" data-testid="place-scenes-empty">No scenes yet. Set the pieces how you like, then save that as a scene.</p>
+        <p className="place-panel-line" data-testid="place-scenes-empty">No moods yet. Set the pieces how you like, then save that as a mood.</p>
       )}
       {canEdit && form?.kind === 'save' && (
-        <form className="place-scene-form" aria-label="Save as scene" onSubmit={event => {
+        <form className="place-scene-form" aria-label="Save as mood" onSubmit={event => {
           event.preventDefault();
           if (!known || busy) return;
           void onSave(form.name.trim(), existing).then(done => { if (done) setForm(null); });
         }}>
-          <input autoFocus className="pm-input" aria-label="Scene name" maxLength={SCENE_NAME_MAX} value={form.name}
+          <input autoFocus className="pm-input" aria-label="Mood name" maxLength={SCENE_NAME_MAX} value={form.name}
             onChange={event => setForm({ kind: 'save', name: event.target.value })} />
           <button type="submit" className="btn primary ghost-sm" disabled={busy || !known}>{existing ? 'Replace' : 'Save'}</button>
           <button type="button" className="btn ghost-sm" onClick={() => setForm(null)}>Cancel</button>
@@ -66,7 +66,7 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
       {canEdit && form?.kind === 'remove' && (() => {
         const target = items.find(item => item.id === form.id);
         return target ? (
-          <div className="place-scene-form" role="group" aria-label={`Remove scene ${target.name}`}>
+          <div className="place-scene-form" role="group" aria-label={`Remove mood ${target.name}`}>
             <span className="place-panel-line">Remove {target.name}?</span>
             <button type="button" className="btn ghost-sm danger" disabled={busy}
               onClick={() => void onRemove(target).then(() => setForm(null))}>Remove</button>
@@ -206,7 +206,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
       : await api.create(place.id, { name, payload });
     if (!live.current) return false;
     setSceneBusy(false);
-    if (!result.ok) { setSentence(result.error?.message || 'The scene was not saved.'); return false; }
+    if (!result.ok) { setSentence(result.error?.message || 'The mood was not saved.'); return false; }
     setSentence(`${name} is saved.`);
     await loadScenes();
     return true;
@@ -219,7 +219,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     const result = await api.remove(place.id, scene.id);
     if (!live.current) return;
     setSceneBusy(false);
-    setSentence(result.ok ? `${scene.name} is removed.` : (result.error?.message || 'The scene was not removed.'));
+    setSentence(result.ok ? `${scene.name} is removed.` : (result.error?.message || 'The mood was not removed.'));
     if (result.ok) await loadScenes();
   };
 
