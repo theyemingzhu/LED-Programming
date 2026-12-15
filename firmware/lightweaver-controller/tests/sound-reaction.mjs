@@ -153,6 +153,11 @@ try {
   assert.equal(parse(...RECIPES.full.map((v, i) => (i === 1 ? 2 : v))), bad, 'slow must be 0 or 1');
   checked += 10;
 
+  // Every shipped recipe parses to exactly its own bytes, which is what the
+  // readout (/api/zones `reactions`) writes back out: save then read round-trips.
+  for (const bytes of Object.values(RECIPES)) assert.equal(parse(...bytes), `ok ${bytes.join(' ')}`);
+  checked += Object.keys(RECIPES).length;
+
   // --- zone index -----------------------------------------------------------
   const index = (v, n) => Number(run([`I ${v} ${n}`])[0]);
   assert.equal(index(1, 3), 1);
@@ -202,4 +207,45 @@ const lookZone = types.slice(types.indexOf('struct LookZoneConfig'), types.index
 const zone = types.slice(types.indexOf('struct ZoneConfig'), types.indexOf('struct ZoneSetZone'));
 assert.doesNotMatch(lookZone, /react/i, 'LookZoneConfig is unchanged');
 assert.doesNotMatch(zone, /react/i, 'ZoneConfig is unchanged');
+
+// --- readouts: what a save wrote is what the card reports ---
+// /api/zones (runtimeZonesJson) and /api/patterns write `reactions` and `react`
+// only when set, so a project without reactions reads back byte-identical.
+// (LightweaverStorage.cpp and main.cpp need the ESP32 toolchain, so these are
+// source pins, not a host parse of the config.)
+const zonesJson = main.slice(main.indexOf('String runtimeZonesJson()'));
+assert.match(zonesJson, /if \(runtimeConfig\.reactionCount > 0\) \{[\s\S]*?doc\["reactions"\]\.to<JsonArray>\(\)[\s\S]*?recipe\.add\(runtimeConfig\.reactions\[r\]\[b\]\)/,
+  'root table only when it has entries');
+assert.match(zonesJson, /if \(activeZoneSet == 0 && runtimeConfig\.zoneReact\[i\] != 0\) obj\["react"\] = runtimeConfig\.zoneReact\[i\];/,
+  'zone react only when set, and only for the project zones');
+assert.ok(zonesJson.indexOf('obj["react"]') > zonesJson.indexOf('obj["blackout"]') && zonesJson.indexOf('obj["react"]') < zonesJson.indexOf('obj["ranges"]'),
+  'react sits after the appearance keys, before ranges');
+const web = code(read('src/LightweaverWeb.cpp'));
+assert.match(web, /if \(cfg\.looks\[i\]\.zoneReact\[zoneIndex\] != 0\) z\["react"\] = cfg\.looks\[i\]\.zoneReact\[zoneIndex\];/,
+  'a look zone reports its own react when set');
+assert.equal((zonesJson.match(/\["react"\]/g) ?? []).length, 1);
+
+// --- look swaps never leave a stale reaction index ---
+// Resolve is called at every point the zone arrangement or a look's zone
+// appearance can change: config load (base zones), and every look start,
+// right after the zone set swap in or out (base restored on return).
+const apply = main.slice(main.indexOf('void applyLookToRuntimeZones(const LookConfig& look) {'));
+assert.match(apply, /swapRuntimeZoneSet\(look\);\s*resolveActiveZoneMirrors\(runtimeConfig, &look\);\s*resolveActiveZoneReactions\(runtimeConfig, &look\);/,
+  'resolve follows the swap on every look start');
+assert.match(main, /activeZoneSet = 0;\s*savedBaseZonesValid = false;[\s\S]*?resolveActiveZoneMirrors\(config, nullptr\);\s*resolveActiveZoneReactions\(config, nullptr\);/,
+  'config load resolves the base zones');
+assert.equal((main.match(/resolveActiveZoneReactions\(/g) ?? []).length, 4, 'declaration, definition and the two calls');
+assert.equal((main.match(/resolveActiveZoneMirrors\(/g) ?? []).length, (main.match(/resolveActiveZoneReactions\(/g) ?? []).length,
+  'every mirror resolve has a reaction resolve beside it');
+const resolveFn = main.slice(main.indexOf('static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look) {'));
+assert.match(resolveFn, /live = zoneIndex < config\.zoneCount && activeZoneSet == 0;[\s\S]*?live \? config\.zoneReact\[zoneIndex\] : 0/,
+  'a zone set playing has no reactions of its own, base zones get theirs back on return');
+// Live per-zone controls (applyToZones) change appearance only, never the
+// zone order or count, so the positional index stays valid and they need no
+// resolve; they must not write the reaction state either.
+const applyZones = main.slice(main.indexOf('uint8_t applyToZones('), main.indexOf('bool runtimeControlTargetExists'));
+assert.doesNotMatch(applyZones, /React/, 'applyToZones leaves reactions alone');
+// Recovery shows a plain pattern with no reaction on it.
+const recovery = main.slice(main.indexOf('selectLookTuning("");\n  \n  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneReact'));
+assert.match(recovery, /activeZoneReact\[i\] = 0;/);
 console.log('sound-reaction wiring pins passed');

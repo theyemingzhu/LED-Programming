@@ -4144,6 +4144,8 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
     zone.blackout = false;
   }
   selectLookTuning("");
+  // Recovery shows a plain pattern: no sound reaction rides on it.
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneReact[i] = 0;
   activePatternId = id;
 
   PatternModifiers mods;
@@ -4227,6 +4229,15 @@ String runtimeZonesJson() {
   if (runtimeLookTuningAvailable()) runtimeWriteLookTuning(doc["lookTuning"].to<JsonObject>());
   serializeKaleidoscopeMappings(
       doc["kaleidoscopeMappings"].to<JsonArray>(), runtimeConfig);
+  // Sound reactions, as installed: the root table only when it has entries, so
+  // a project without reactions reads back byte-for-byte as before.
+  if (runtimeConfig.reactionCount > 0) {
+    JsonArray table = doc["reactions"].to<JsonArray>();
+    for (uint8_t r = 0; r < runtimeConfig.reactionCount; r++) {
+      JsonArray recipe = table.add<JsonArray>();
+      for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) recipe.add(runtimeConfig.reactions[r][b]);
+    }
+  }
   JsonArray arr = doc["zones"].to<JsonArray>();
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     const ZoneConfig& z = runtimeConfig.zones[i];
@@ -4247,6 +4258,9 @@ String runtimeZonesJson() {
     obj["driftHueMin"] = z.driftHueMin;
     obj["driftHueMax"] = z.driftHueMax;
     obj["blackout"] = z.blackout;
+    // The installed reaction (1-based table index), only for the project's own
+    // zones[]: a zone set's geometry has none. Emitted only when set.
+    if (activeZoneSet == 0 && runtimeConfig.zoneReact[i] != 0) obj["react"] = runtimeConfig.zoneReact[i];
     // Symmetry sides, as installed (a look may override mirroring while it
     // plays). Emitted only when set, so a project without sides reads back
     // byte-for-byte as it did before the feature existed.

@@ -64,6 +64,16 @@ look starts, next to the mirrors.
 - `capabilities.soundReactions` = 1 on `/api/firmware-info` and `/api/status`.
 - Status adds `soundReactionPresence` (0..100) and `soundReactionCount` (recipes
   loaded). `soundSource` is the existing field.
+- `GET /api/zones` reports what was saved, so a save then a read-back
+  round-trips exactly: the root `reactions` table (arrays of 11 numbers, only
+  when it has entries) and each zone's `react` (1-based index, only when
+  non-zero). Zones of an active zone set carry no `react`. `GET /api/patterns`
+  reports a look zone's own `react` the same way. A project without reactions
+  reads back byte-identical to before.
+- The active reaction indexes are re-resolved at config load and on every look
+  start, right after the zone set swaps in or out, so they never go stale.
+  Live per-zone controls change appearance only and need no resolve. Recovery
+  patterns clear the reactions.
 
 ## Sound from the phone page
 
