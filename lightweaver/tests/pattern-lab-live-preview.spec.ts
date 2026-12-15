@@ -234,4 +234,9 @@ test('Pattern Lab strip matching keeps recipe colors intact while reducing strea
   expect(await page.getByTestId('pattern-lab-runtime-tools').getAttribute('data-source-recipe-snapshot')).toBe(sourceSnapshot);
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Match my strip', exact: true })).toBeVisible();
+  // The toggle is a real toggle: on, then pressed again, off.
+  await page.getByRole('button', { name: 'Match my strip', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Strip match on', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Strip match on', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Match my strip', exact: true })).toHaveAttribute('aria-pressed', 'false');
 });

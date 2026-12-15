@@ -100,7 +100,8 @@
 .pl-stack-assignment-list li span:first-child { color: var(--text-mid); }
 .pl-stack-assignment-list li span:last-child { text-align: right; }
 .pl-stack-add-selected { width: 100%; min-height: var(--lw-tap, 44px); margin: var(--space-2) 0 var(--space-3); }
-.pl-stack-feedback { margin: var(--space-2) 0 0; color: var(--danger, #c85a50); font-size: var(--text-small); }
+/* "Added to playlist" is a receipt, not an error: it read in the danger colour. */
+.pl-stack-feedback { margin: var(--space-2) 0 0; color: var(--text-mid); font-size: var(--text-small); }
 .pl-project-save-status { margin: -2px 0 var(--space-3); color: var(--text-mid); font-size: var(--text-small); }
 .pm .pl-art.pl-art-combo { display: flex; align-items: stretch; justify-content: stretch; gap: 1px; }
 .pm .pl-art.pl-art-combo .pl-art-slice { display: block; flex: 1 1 0; min-width: 5px; height: 100%; }
