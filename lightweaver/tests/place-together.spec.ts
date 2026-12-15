@@ -169,6 +169,45 @@ test('a customer with access to the place controls it from a phone without openi
   expect(box!.width).toBeLessThanOrEqual(390);
 });
 
+for (const [width, height] of [[393, 852], [375, 667]] as const) {
+  test(`phone ${width}x${height}: the panel is a bottom sheet with moods first as big buttons`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const { fixture } = await placeFixture(page, 'customer');
+    eveningScene(fixture);
+    await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+    const panel = await openPanelFromYourPieces(page);
+    await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+    const box = (await panel.boundingBox())!;
+    expect(Math.abs(box.y + box.height - height)).toBeLessThanOrEqual(1);
+    expect(box.width).toBeGreaterThanOrEqual(width - 1);
+    const mood = panel.locator('.place-scene-btn').first();
+    await expect(mood).toBeVisible();
+    expect((await mood.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    expect(await mood.getAttribute('data-testid')).toMatch(/^place-mood-/);
+    // Moods, then brightness, then the per-piece rows.
+    const moodY = (await mood.boundingBox())!.y;
+    const sliderY = (await panel.getByLabel('Brightness on all').boundingBox())!.y;
+    const rowY = (await panel.getByTestId('place-row').first().boundingBox())!.y;
+    expect(moodY).toBeLessThan(sliderY);
+    expect(sliderY).toBeLessThan(rowY);
+    const select = panel.getByLabel('Look for Lotus');
+    expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (process.env.LW_SHOT) await page.screenshot({ path: `${process.env.LW_SHOT}-${width}.png` });
+  });
+}
+
+test('at 1280 wide the panel is still a centred dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  const box = (await panel.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThanOrEqual(2);
+  expect(box.y).toBeGreaterThan(5);
+  expect(box.y + box.height).toBeLessThan(795);
+  if (process.env.LW_SHOT) await page.screenshot({ path: `${process.env.LW_SHOT}-1280.png` });
+});
+
 test('a customer whose account knows no cards finds every piece through where the artworks were last seen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const { fixture, cards } = await placeFixture(page, 'customer', { remembered: true });

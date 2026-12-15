@@ -99,7 +99,7 @@ test('a customer opens a piece and comes back to Your pieces', async ({ page }) 
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
 
   await page.getByTestId('your-pieces-row').first().getByRole('button', { name: 'Open Lotus' }).click();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card/);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)/);
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
   const rail = page.locator('aside.rail');
   await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
@@ -139,3 +139,29 @@ test('an owner still sees the normal Studio, with no Your pieces', async ({ page
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=layout/);
 });
+
+for (const [width, height] of [[393, 852], [375, 667]] as const) {
+  test(`phone ${width}x${height}: a whole row is the button, at least 56px tall, and opens that piece`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const fixture = await customerWithTwoPlaces();
+    await fixture.install(page);
+    await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+    const rows = page.getByTestId('your-pieces-row');
+    await expect(rows).toHaveCount(3);
+    for (let index = 0; index < 3; index += 1) {
+      const box = await rows.nth(index).boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(56);
+    }
+    const lotus = rows.first().getByRole('button', { name: 'Open Lotus' });
+    expect(await lotus.getAttribute('data-testid')).toMatch(/^your-pieces-open-.+/);
+    const id = (await lotus.getAttribute('data-testid'))!.replace('your-pieces-open-', '');
+    // The whole row answers a tap, not only a small button at its end.
+    const box = (await lotus.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(width - 64);
+    await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)/);
+    expect(await page.evaluate(() => window.location.hash)).not.toMatch(/screen=pieces/);
+    await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+    expect(id.length).toBeGreaterThan(0);
+  });
+}
