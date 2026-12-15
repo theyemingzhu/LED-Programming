@@ -14,6 +14,9 @@
 //   { patternId, syncZones: true }   a look
 //   { brightness }                   brightness, clamped to the card's ceiling
 //   { playlist: 'play' | 'pause' }   transport
+//   { clockMs }                      the shared animation clock (a card that
+//                                    says capabilities.sharedClock), sent by
+//                                    placeClock.js only on a person's press
 //
 // Every write is bound to the card it was read from. A card that advertises
 // exact writes (capabilities.exactWrites.version 1) gets the exact route with
@@ -27,7 +30,8 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnect
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
-export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist']);
+export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
+export const MAX_CLOCK_MS = 4294967295;
 export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
 
 const NOT_REACHED_SENTENCE = 'This browser could not reach the pieces directly. Open this on the same Wi-Fi as the pieces, in Chrome or Edge.';
@@ -69,9 +73,11 @@ export function placeArtworks(artworks, placeId) {
 
 // Hosts to try for one artwork, best first, local ones only.
 //   connected: { cardId, host } of the card Studio is connected to, or null
+//   found: { [cardId]: host | [host] } what a search of this Wi-Fi found while
+//     this panel has been open; tried first, because it is the freshest word
 //   cards: the account's known cards { cardId, hostname, address }
 //   Then the artwork's own remembered cardHostname and cardAddress.
-export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
+export function candidateHosts(artwork, { cards = [], connected = null, found = null } = {}) {
   const cardId = text(artwork?.cardId);
   const hosts = [];
   const add = value => {
@@ -80,6 +86,8 @@ export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
     const host = normalizeCardHost(raw);
     if (isLocalCardHost(host) && !hosts.includes(host)) hosts.push(host);
   };
+  const fresh = found && typeof found === 'object' ? found[cardId] : null;
+  for (const host of Array.isArray(fresh) ? fresh : [fresh]) add(host);
   if (connected && text(connected.cardId) === cardId) add(connected.host);
   const known = (Array.isArray(cards) ? cards : []).find(card => text(card?.cardId) === cardId);
   if (known) {
@@ -125,6 +133,11 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     }))
     .filter(entry => entry.id);
   const zone = (Array.isArray(zones?.zones) ? zones.zones : []).find(item => unit(item?.brightness) !== null);
+  // Parts of one piece can be set to different brightnesses. A place write sets
+  // them all to one value, so anything that must put a brightness back exactly
+  // (the glow) leaves such a piece alone.
+  const levels = (Array.isArray(zones?.zones) ? zones.zones : []).map(item => unit(item?.brightness)).filter(value => value !== null);
+  const mixedBrightness = levels.some(value => Math.abs(value - levels[0]) > 0.001);
   const ceiling = unit(status?.led?.brightnessLimit);
   const build = Number(status?.buildNumber);
   return {
@@ -134,11 +147,13 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     host,
     reachable: true,
     exact: supportsExactCardWrites(status),
+    sharedClock: Number(status?.capabilities?.sharedClock) >= 1,
     bootId: text(status?.bootId),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
     looks,
     currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
     brightness: zone ? unit(zone.brightness) : null,
+    mixedBrightness,
     ceiling,
     playing: status?.playlist?.playing === true,
   };
@@ -147,7 +162,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
 function notFound(artwork, reason) {
   return {
     artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
-    host: '', reachable: false, reason, exact: false, bootId: '', firmwareBuild: null,
+    host: '', reachable: false, reason, exact: false, sharedClock: false, bootId: '', firmwareBuild: null,
     looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false,
   };
 }
@@ -184,11 +199,11 @@ function firstPiece(attempts) {
   });
 }
 
-export async function findPiece(artwork, { cards = [], connected = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
-  const hosts = candidateHosts(artwork, { cards, connected });
-  const found = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
-  if (found && !found.failed) return found;
-  return notFound(artwork, found?.failed || 'not-found');
+export async function findPiece(artwork, { cards = [], connected = null, found = null, fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  const hosts = candidateHosts(artwork, { cards, connected, found });
+  const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
+  if (answer && !answer.failed) return answer;
+  return notFound(artwork, answer?.failed || 'not-found');
 }
 
 // Find every piece of a place at once. One round, nothing kept.
@@ -257,6 +272,12 @@ export function controlBody(piece, action) {
   }
   if (action?.kind === 'playlist') {
     return PLAYLIST_VERBS.includes(action.verb) ? { playlist: action.verb } : null;
+  }
+  if ((action?.kind || action?.type) === 'clock') {
+    // Whole number 0..4294967295, and only for a piece whose card says it can.
+    const value = action.clockMs;
+    if (!piece.sharedClock || !Number.isInteger(value) || value < 0 || value > MAX_CLOCK_MS) return null;
+    return { clockMs: value };
   }
   return null;
 }

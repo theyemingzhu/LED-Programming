@@ -48,6 +48,7 @@ import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
+import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { CardHealthLine, useCardHealthFacts } from '../components/card/CardHealthLine.jsx';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
@@ -1527,6 +1528,7 @@ export function SetupScreen({
             {startActions}
             <CardProjectLinkRow />
             <CheckForNewVersion />
+            <AddCardToPlace />
             {installedHome
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>
               : <div className="lw-status-body">{body}</div>}
