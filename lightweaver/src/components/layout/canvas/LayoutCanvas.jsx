@@ -149,7 +149,7 @@ export function LayoutCanvas({
   const axisLine = useMemo(() => symmetryAxisLine(symmetry, strips.filter(strip => !hidden[strip.id])), [symmetry, strips, hidden]);
   const {
     effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev, directedGlow,
-    showHeat, showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+    showHeat, heatRadius = 0, showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
     patternDrop = null, patternLanded = null, wiringMarker = null,
   } = lightPreview;
   // A pattern that just landed shows for LANDED_RUN_MS, then its token is spent.
@@ -599,8 +599,8 @@ export function LayoutCanvas({
                 {strips.filter(s => !hidden[s.id]).flatMap(s =>
                   s.pixels.map((px, i) => (
                     <circle key={`${s.id}-heat-${i}`} cx={px.x} cy={px.y}
-                            r={vbScale * 18}
-                            fill="url(#heat-grad)" opacity={0.09}
+                            r={heatRadius > 0 ? heatRadius : vbScale * 18}
+                            fill="url(#heat-grad)" opacity={0.22}
                             style={{ mixBlendMode: 'screen' }}/>
                   ))
                 )}
