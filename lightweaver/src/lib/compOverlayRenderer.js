@@ -8,7 +8,7 @@ import { buildLayoutFrameInputs } from './layoutFrameInputs.js';
 import { createPatternFrameService } from './patternFrameIsolation.js';
 import { renderIsolatedLayoutFrame } from '../components/layout/hooks/useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../v3/v3-data.js';
-import { compsNeedingRecording, prepareCompOverlaysForCard } from './compOverlayCardSave.js';
+import { compsNeedingRecording, liveArrangementSentences, prepareCompOverlaysForCard } from './compOverlayCardSave.js';
 
 const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
 
@@ -48,20 +48,34 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
   const controller = snapshot.devices?.standaloneController || {};
   const strips = layout.strips || [];
   const groupings = layout.groupings ?? compiledWiring?.groupings ?? null;
-  if (!compsNeedingRecording(controller, groupings, strips).length) return null;
+  // What the connected card is already known to play itself decides first;
+  // a card that reports more later is handled inside prepareCompOverlaysForCard.
+  const known = { capabilities, compiledWiring };
+  const needsRecording = compsNeedingRecording(controller, groupings, strips, known).length > 0;
+  // The live arrangement may lose a pattern or a flow on a card that cannot play it.
+  const liveLoses = liveArrangementSentences({ controller, groupings, strips, ...known }).length > 0;
+  if (!needsRecording && !liveLoses) return null;
   let reported = null;
   try { reported = typeof readCapabilities === 'function' ? await readCapabilities() : null; } catch { reported = null; }
+  const cardCapabilities = { ...(capabilities || {}), ...(reported || {}) };
+  const liveSentences = liveArrangementSentences({ controller, groupings, strips, capabilities: cardCapabilities, compiledWiring });
+  if (!compsNeedingRecording(controller, groupings, strips, { capabilities: cardCapabilities, compiledWiring }).length) {
+    return liveSentences.length
+      ? { storedController: controller, cardController: controller, sentences: liveSentences, recorded: [], swapped: false }
+      : null;
+  }
   const symmetry = layout.symmetry || null;
   const renderer = createCompOverlayRenderer({
     strips, patchBoard: layout.patchBoard, wiring: layout.wiring, compiledWiring, sectionTargets, symmetry,
     sidesMirrored: snapshot.pattern?.sidesMirrored !== false, pattern: snapshot.pattern || {},
   });
   try {
-    return await prepareCompOverlaysForCard({
+    const result = await prepareCompOverlaysForCard({
       controller, groupings, strips, compiledWiring, symmetry, signal,
-      capabilities: { ...(capabilities || {}), ...(reported || {}) },
+      capabilities: cardCapabilities,
       renderBaseFor: grouping => renderer.renderBaseFor(grouping),
     });
+    return liveSentences.length ? { ...result, sentences: [...result.sentences, ...liveSentences] } : result;
   } finally {
     renderer.dispose();
   }

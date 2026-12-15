@@ -186,7 +186,7 @@ test('imports SVG, creates strips, saves, reloads, and previews on the Show scre
 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Import SVG' }).first()).toBeVisible();
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   await expect(page.locator('.layer-row')).toHaveCount(3);
 
   await page.getByTestId('layout-tab-details').click();
@@ -258,7 +258,7 @@ test('groups selected strips and merges them into one composite strip', async ({
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   await page.getByTestId('layout-tab-details').click();
   await expect(page.locator('.la-strip-row')).toHaveCount(3);
 
@@ -336,7 +336,7 @@ test('clicked vector path can be deleted from the canvas with the keyboard', asy
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   await page.getByTestId('layout-tab-details').click();
   await expect(page.locator('.layer-row')).toHaveCount(3);
   await expect(page.locator('.la-strip-row')).toHaveCount(3);
@@ -528,7 +528,7 @@ test('imports SVG built from one wedge and rotated copies as the whole mandala, 
 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Import SVG' }).first()).toBeVisible();
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
 
   // Two authored layers: the repeated motif, and the transformed frame.
   await expect(page.locator('.layer-row')).toHaveCount(2);
