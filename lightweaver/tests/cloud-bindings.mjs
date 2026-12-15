@@ -443,6 +443,7 @@ async function localBindings() {
     '0009_project_shares.sql',
     '0010_artworks.sql',
     '0011_artwork_registry_code.sql',
+    '0012_account_staff_list.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {

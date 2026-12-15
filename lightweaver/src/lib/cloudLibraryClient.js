@@ -486,6 +486,15 @@ export function createCloudLibraryClient({
       };
     },
 
+    // Plates the registry has made, matched on code or title. An empty list is
+    // an ordinary answer: the field still takes a typed code.
+    async searchPlates(query = '') {
+      const result = await send('registry/plates', { searchParams: { q: String(query).slice(0, 40) } });
+      const plates = resultField(result.payload, 'plates', value => Array.isArray(value), result.status);
+      return plates.filter(plate => plate && typeof plate.code === 'string')
+        .map(plate => ({ code: plate.code, title: String(plate.title || ''), edition: String(plate.edition || '') }));
+    },
+
     async createPlace({ name }, { requestId: mutationRequestId } = {}) {
       const result = await send('places', { method: 'POST', body: { name }, mutationRequestId });
       return resultField(result.payload, 'place', isPlace, result.status);
