@@ -737,6 +737,26 @@ test('a listed email with no account gets a worker account marked as from the st
   assert.equal(await accountCount(f), before + 1);
 });
 
+test('the account list marks a staff-list account for owners and workers only', async t => {
+  const { f, owner } = await shareFixture(t);
+  f.staff.ask = async email => (email === STAFF.email ? 'worker' : null);
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=success');
+  const listed = (await (await f.library('accounts', owner)).json()).accounts;
+  const crew = listed.find(account => account.email === STAFF.email);
+  assert.equal(crew.fromStaffList, true);
+  assert.equal(Object.hasOwn(crew, 'staff_list_email'), false);
+  assert.equal(listed.filter(account => account.fromStaffList).length, 1);
+  const store = createD1AccountStore(f.env, { passwordIterations: 1000 });
+  for (const viewerRole of ['owner', 'worker']) {
+    assert.equal((await store.listAccounts({ viewerRole })).find(account => account.email === STAFF.email).fromStaffList, true);
+  }
+  for (const viewerRole of ['customer', null, undefined, 'admin']) {
+    const accounts = await store.listAccounts({ viewerRole });
+    assert.equal(accounts.some(account => 'fromStaffList' in account), false, String(viewerRole));
+  }
+  assert.equal((await store.listAccounts()).some(account => 'fromStaffList' in account), false);
+});
+
 test('the mandala flow also makes a worker for a listed worker, and refuses an identity Google did not verify', async t => {
   const { f } = await shareFixture(t, { mandala: true });
   const claims = { email: STAFF.email, email_verified: true, subject: 'person-crew', google_subject: STAFF.subject };
