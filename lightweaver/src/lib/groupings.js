@@ -170,7 +170,7 @@ export function kaleidoscopeParts(length, sides) {
 const nodeRef = node => (isStrip(node) ? stripRef(node.stripId) : layerRef(node.id));
 
 // Every layer in a list of layers, depth first.
-function allLayers(layers, out = []) {
+export function allLayers(layers, out = []) {
   for (const layer of layers) {
     out.push(layer);
     allLayers(layer.children.filter(node => !isStrip(node)), out);

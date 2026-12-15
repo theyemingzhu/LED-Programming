@@ -561,6 +561,8 @@ function statusBody(state: CardSimulator['state']) {
       } : {}),
       ...(state.shapePatterns ? { shapePatterns: 1 } : {}),
       ...(state.soundLevels ? { soundLevels: 1 } : {}),
+      ...((state as { soundReactions?: boolean }).soundReactions ? { soundReactions: 1 } : {}),
+      ...((state as { clientSoundLevels?: boolean }).clientSoundLevels ? { clientSoundLevels: 1 } : {}),
       ...(state.cardMic ? { cardMic: 1 } : {}),
       ...(state.cardNameSupported ? { cardName: 1 } : {}),
       // Opt-in: firmware 1.3.3 saves a flipped run without staging it.

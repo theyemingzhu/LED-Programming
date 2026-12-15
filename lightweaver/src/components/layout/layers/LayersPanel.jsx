@@ -7,6 +7,7 @@ import {
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, unsortedStripIds,
 } from '../../../lib/groupings.js';
+import { groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
 import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
@@ -1961,6 +1962,20 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-from-pins" onClick={arrangementFromPins}>New from GPIO pins</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="arrange-symmetry"
                     onClick={() => { closeMenu(); openSymmetryOptions(); }}>Symmetry</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="sound-spread" aria-disabled={spreadPlayers(grouping).length < 1 || undefined}
+                    title="The layers answer different parts of the sound: the first the bass, the middle the mids, the last the highs"
+                    onClick={() => {
+                      if (spreadPlayers(grouping).length < 1) return;
+                      closeMenu(true);
+                      update(current => spreadSoundAcrossLayers(current, grouping.id));
+                    }}>Sound across layers</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="sound-spread-off" aria-disabled={!groupingReactsToSound(groupings, grouping.id) || undefined}
+                    title="Stop every layer of this comp from reacting to sound"
+                    onClick={() => {
+                      if (!groupingReactsToSound(groupings, grouping.id)) return;
+                      closeMenu(true);
+                      update(current => soundOffForLayers(current, grouping.id));
+                    }}>Sound off for all layers</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-remove" aria-disabled={arrangementCount < 2 || undefined}
                     title={arrangementCount < 2 ? 'The last arrangement cannot be deleted' : `Delete "${grouping.name}". The strips are not touched.`}
                     onClick={() => {

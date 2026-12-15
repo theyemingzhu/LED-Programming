@@ -118,3 +118,48 @@ test('rendering: the virtual segment survives the engine and paints every real l
   const outerRight = Array.from(byStrip.get('s3').leds).map(hex);
   assert.deepEqual(outerLeft, outerRight);
 });
+
+// ---- a sound reaction reaches every kind of segment that plays a look
+
+import { addKaleidoscope, setStripLook, updateSwatch } from './groupings.js';
+
+test('visualLook.react is present for a layer, a flowing layer, a strip with its own look and a Kaleidoscope', () => {
+  const reactive = state => updateSwatch(state, 'plasma', { react: 'pulse' });
+  const build = change => {
+    const runs = strips.map(strip => ({ id: `run-${strip.id}`, type: 'strip', source: { stripId: strip.id, from: 0, to: 4 }, physicalDirection: 'source-forward', verified: true }));
+    const wiring = { version: 1, locked: true, verified: true, runs, outputs: [{ id: 'main', pin: 16, runIds: runs.map(run => run.id) }] };
+    const compiledWiring = compileWiring({ strips, wiring });
+    let state = normalizeGroupings(null, strips);
+    const gid = activeGrouping(state).id;
+    state = change(state, gid);
+    const base = buildPatternPreviewSegments({ strips, compiledWiring, targets, previewPlaybackDirection: true, patchBoard: createDefaultPatchBoard(strips) });
+    return applyGroupingToPreviewSegments(base, resolveGrouping(reactive(state), activeGrouping(state)));
+  };
+  const look = { patternId: 'plasma', speed: 1, brightness: 1, hueShift: 0 };
+  const reacts = segment => Array.isArray(segment.visualLook?.react) && segment.visualLook.react.length === 11;
+
+  const layered = build((state, gid) => {
+    const made = addLayer(state, gid, { name: 'L', refs: ['strip:s1', 'strip:s2'] });
+    return setLayerLook(made.state, gid, made.layerId, look);
+  });
+  assert.ok(reacts(layered.find(segment => segment.id.startsWith('layer:'))), 'layer');
+
+  const flowing = build((state, gid) => {
+    const made = addLayer(state, gid, { name: 'L', refs: ['strip:s1', 'strip:s2'] });
+    return setLayerFlow(setLayerLook(made.state, gid, made.layerId, look), gid, made.layerId, { kind: 'straight' });
+  });
+  const flowSegment = flowing.find(segment => segment.id.startsWith('layer:'));
+  assert.ok(flowSegment.pixels.every(pixel => String(pixel.stripId).startsWith('flow:')));
+  assert.ok(reacts(flowSegment), 'flow');
+
+  const own = build((state, gid) => setStripLook(state, gid, 's3', look));
+  assert.ok(reacts(own.find(segment => segment.id === 'strip:s3')), 'strip with its own look');
+
+  const kaleido = build((state, gid) => {
+    const made = addKaleidoscope(state, gid, ['strip:s1', 'strip:s2', 'strip:s3'], { name: 'K' });
+    const id = activeGrouping(made.state ?? made).layers.find(item => item.effect === 'kaleidoscope')?.id;
+    return setLayerLook(made.state ?? made, gid, id, look);
+  });
+  const kaleidoSegments = kaleido.filter(segment => segment.visualLook?.react);
+  assert.ok(kaleidoSegments.length >= 1, 'kaleidoscope');
+});

@@ -18,6 +18,8 @@ export function nextTestKind(kind) {
   return at + 1 < TEST_ORDER.length ? TEST_ORDER[at + 1] : null;
 }
 
+export const HIDDEN_RELEASE_MS = 60000;
+
 export function createSoundSourceControl({
   createEngine = options => createLiveAudioBands({
     getUserMedia: constraints => navigator.mediaDevices.getUserMedia(constraints),
@@ -26,6 +28,11 @@ export function createSoundSourceControl({
   }),
   applySource = setSoundSource,
   applyLevels = pushSoundLevels,
+  // A microphone left on in a tab nobody is looking at is let go after this long.
+  hiddenReleaseMs = HIDDEN_RELEASE_MS,
+  doc = typeof document !== 'undefined' ? document : null,
+  setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimer = handle => globalThis.clearTimeout(handle),
 } = {}) {
   let state = { mode: 'off', testKind: null, error: '' };
   let engine = null;
@@ -36,6 +43,15 @@ export function createSoundSourceControl({
     state = next;
     for (const listener of [...listeners]) listener();
   };
+  let hiddenTimer = null;
+  const clearHidden = () => { if (hiddenTimer !== null) { clearTimer(hiddenTimer); hiddenTimer = null; } };
+  const onVisibility = () => {
+    if (state.mode !== 'mic') { clearHidden(); return; }
+    if (doc?.hidden) {
+      if (hiddenTimer === null) hiddenTimer = setTimer(() => { hiddenTimer = null; if (state.mode === 'mic' && doc?.hidden) stopAll(); }, hiddenReleaseMs);
+    } else clearHidden();
+  };
+  doc?.addEventListener?.('visibilitychange', onVisibility);
   const dropEngine = () => {
     const old = engine;
     engine = null;
@@ -43,6 +59,7 @@ export function createSoundSourceControl({
   };
 
   function stopAll() {
+    clearHidden();
     dropEngine();
     applySource({ kind: null });
     set({ mode: 'off', testKind: null, error: '' });
