@@ -15,6 +15,10 @@ const DOWNLOAD_ICON = (
   </svg>
 );
 
+function describe(format) {
+  return `${format.hint} (${format.key === 'wled' ? format.filename : format.filename.split('.').pop()})`;
+}
+
 function fileStem(projectName) {
   const stem = String(name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return stem ? `${stem}-` : '';
