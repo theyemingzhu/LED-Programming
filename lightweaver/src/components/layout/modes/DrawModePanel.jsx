@@ -2723,7 +2723,7 @@ export function DrawModePanel({
                                   </span>
                                 )}
                                 <span className="la-kaleidoscope-footer-actions">
-                                  {kaleidoscopeCalibration?.active && !kaleidoscopeCalibration.physicalDelivered && (
+                                  {kaleidoscopeCalibration?.active && !kaleidoscopeCalibration.physicalDelivered && !kaleidoscopeCalibration.reconnecting && (
                                     <button type="button" className="btn la-kaleidoscope-footer-button"
                                       aria-label="Connect card for live preview"
                                       title="Connect card for live preview"

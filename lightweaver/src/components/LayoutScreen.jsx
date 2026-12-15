@@ -23,6 +23,7 @@ import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { useSymmetryRevealRequest } from './layout/canvas/mirrorEcho.js';
 import { useLayoutState } from './layout/hooks/useLayoutState.js';
 import { useProject } from '../state/ProjectContext.jsx';
+import { useCardStatus } from '../hooks/useCardStatus.js';
 import { classifyCardChanges, cardStatusAsConfig } from '../lib/cardDeployment.js';
 import { cardPixelAllocationNeedsTest } from '../lib/cardPushClient.js';
 import { getCardLinkState } from '../lib/cardLink.js';
@@ -526,12 +527,15 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const selected = pointIndex ?? kaleidoscopeEditor.selectedPointIndex;
     return moveKaleidoscopePoint(stripId, selected, ledIndex, options);
   };
+  const kaleidoscopeCard = useCardStatus({ enabled: true });
   const kaleidoscopeCalibration = useKaleidoscopeCalibration({
     editor: kaleidoscopeEditor,
     strips,
     compiledWiring,
     connected,
     host: cardHost,
+    cardId: kaleidoscopeCard.status?.cardId,
+    projectId,
     selectedStripId: selStripId,
     layoutMode: mode,
   });

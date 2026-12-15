@@ -94,6 +94,7 @@ export function createLightsDirector({
   const claims = new Map();
   const listeners = new Set();
   const statusCache = new Map();
+  const dropped = new Map(); // id -> the error of a claim whose validate said the context changed
   const tails = new Set(); // ids whose claim was released and whose ending is still being reported
   let sequence = 0;
   let snapshot = Object.freeze({ state: 'idle', driver: null, delivered: false, error: null, restored: null, stalledMs: 0, otherWindow: false });
@@ -135,6 +136,12 @@ export function createLightsDirector({
     if (!('stalledMs' in patch) && (next.state !== 'live' || next.delivered === true)) next.stalledMs = 0;
     if (sameFields(snapshot, next, SNAPSHOT_FIELDS)) return;
     snapshot = Object.freeze(next);
+    // Each claim remembers since when the card has been taking its frames.
+    const driving = snapshot.driver === null ? null : claims.get(snapshot.driver);
+    for (const entry of claims.values()) {
+      if (entry !== driving || snapshot.delivered !== true) entry.deliveredAt = null;
+      else if (entry.deliveredAt === null) entry.deliveredAt = now();
+    }
     emit();
   }
   const enqueue = work => { chain = chain.then(work).catch(() => {}); return chain; };
@@ -158,7 +165,24 @@ export function createLightsDirector({
   function frameFrom(claim) {
     try { return claim.getFrame((now() - claim.startedAt) / 1000); } catch { return null; }
   }
+  // A claim may carry validate(): false means what it was made for is gone.
+  function dropInvalidClaims() {
+    for (const entry of [...claims.values()]) {
+      if (typeof entry.validate !== 'function') continue;
+      let ok = true;
+      try { ok = entry.validate() !== false; } catch { ok = false; }
+      if (ok) continue;
+      const error = new Error('preview-context-changed');
+      error.reason = 'preview-context-changed';
+      releaseEntry(entry);
+      dropped.set(entry.id, error);
+      tails.delete(entry.id);
+      statusCache.delete(entry.id);
+      emit();
+    }
+  }
   function pushNow() {
+    dropInvalidClaims();
     const winner = pickWinner();
     if (!winner || !session || (snapshot.state !== 'live' && snapshot.state !== 'reconnecting')) return;
     const frame = frameFrom(winner);
@@ -397,13 +421,36 @@ export function createLightsDirector({
     }
   }
 
+  function releaseEntry(entry) {
+    const { id } = entry;
+    if (claims.get(id) !== entry) return;
+    claims.delete(id);
+    statusCache.delete(id);
+    tails.add(id);
+    const moved = syncDriver();
+    if (claims.size === 0) {
+      parked = null;
+      if (snapshot.state === 'stood-down' || snapshot.state === 'error' || (snapshot.state === 'reconnecting' && !session)) {
+        resetStoppedState();
+      } else if (session || snapshot.state === 'starting' || snapshot.state === 'stopping') {
+        cancelGrace();
+        graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
+      } else if (snapshot.state !== 'idle') {
+        commit({ state: 'idle' });
+      }
+    } else if (moved) {
+      pushNow();
+    }
+  }
+
   // `screen` (a name, or a list of names) is the screen this claim belongs to.
-  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', screen = null } = {}) {
+  function claim({ id, level = LIGHTS_LEVEL.screen, getFrame, host = '', cardId = '', projectId = '', screen = null, validate = null } = {}) {
     if (id === undefined || id === null) throw new Error('A lights claim needs an id');
     const screens = screen ? [].concat(screen).map(String) : null;
-    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, screens, seq: (sequence += 1), startedAt: now() };
+    const entry = { id, level: levelNumber(level), getFrame, host, cardId, projectId, screens, validate, deliveredAt: null, seq: (sequence += 1), startedAt: now() };
     claims.set(id, entry);
     tails.delete(id);
+    dropped.delete(id);
     statusCache.delete(id);
     parked = null;
     cancelGrace();
@@ -417,28 +464,7 @@ export function createLightsDirector({
     emit();
     void kick();
     return {
-      release() {
-        if (claims.get(id) !== entry) return;
-        claims.delete(id);
-        statusCache.delete(id);
-        tails.add(id);
-        const moved = syncDriver();
-        if (claims.size === 0) {
-          parked = null;
-          if (snapshot.state === 'stood-down' || snapshot.state === 'error' || (snapshot.state === 'reconnecting' && !session)) {
-            resetStoppedState();
-          } else if (session || snapshot.state === 'starting' || snapshot.state === 'stopping') {
-            cancelGrace();
-            graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
-          } else if (snapshot.state !== 'idle') {
-            commit({ state: 'idle' });
-          }
-        } else if (moved) {
-          pushNow();
-        }
-        emit();
-        if (claims.size > 0) void kick();
-      },
+      release() { releaseEntry(entry); emit(); if (claims.size > 0) void kick(); },
       isDriving: () => claims.get(id) === entry && snapshot.driver === id,
       // A claim can change its level without being made again.
       setLevel(next) {
@@ -477,15 +503,18 @@ export function createLightsDirector({
   // Stops reporting the ending of a released claim (its control went away).
   function forget(id) {
     if (claims.has(id)) return;
+    dropped.delete(id);
     tails.delete(id);
     statusCache.delete(id);
   }
 
   function statusFor(id) {
     const entry = claims.get(id);
-    if (!entry && !tails.has(id)) { statusCache.delete(id); return null; }
+    if (!entry && !tails.has(id) && !dropped.has(id)) { statusCache.delete(id); return null; }
     let next;
-    if (!entry) {
+    if (!entry && dropped.has(id)) {
+      next = { state: 'error', active: false, released: true, delivered: false, deliveredAt: null, error: dropped.get(id), restored: false };
+    } else if (!entry) {
       next = endingStatus();
     } else if (parked && parked.driver === id) {
       next = { state: 'superseded', active: false, delivered: false, error: parked.error, restored: null };
@@ -500,6 +529,7 @@ export function createLightsDirector({
       const stalledMs = state === 'live' && delivered !== true ? snapshot.stalledMs : 0;
       next = {
         state, active: state === 'live', delivered, error: snapshot.error, restored: snapshot.restored, stalledMs,
+        ...(delivered === true && entry.deliveredAt !== null ? { deliveredAt: entry.deliveredAt } : {}),
         ...(state === 'superseded' && snapshot.otherWindow ? { otherWindow: true } : {}),
       };
     }
