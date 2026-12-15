@@ -118,6 +118,16 @@ path, group control runs from one app session on the same Wi-Fi as the cards.
   each other in step over the local network only is a later option and still
   makes no internet traffic.
 
+- **Where a piece is.** The panel tries, for each piece, the card Studio is
+  connected to, then the signed-in account's own known cards, then where the
+  library last saw that artwork's card (`cardHostname`, `cardAddress`). The last
+  one is what lets a customer, or a new phone, whose account never met the card
+  find it. It is filled only by the seen-report that already happens after a
+  person connected or pressed (Studio's report, and the player's report after
+  "Update my piece"), never by the card and never on a timer. Only a `.local`
+  name or a private home-network address is stored, and both are cleared when
+  the artwork's card changes. The public `/api/piece/version` never returns them.
+
 ### Scenes
 
 A scene is a named snapshot of a place: for each piece, the look it plays, its

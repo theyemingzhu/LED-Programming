@@ -10,7 +10,7 @@ const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode'];
-const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber'];
+const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'];
 
 function fail(message) {
   throw new LibraryValidationError('invalid_request', message);
@@ -121,6 +121,35 @@ export function validatePublishBody(body) {
   return parsed;
 }
 
+const DNS_LABEL = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/;
+const HOST_SENTENCE = 'The card hostname must be one name ending in .local.';
+const ADDRESS_SENTENCE = 'The card address must be a private IPv4 address.';
+
+// Where the card was seen on its own network: a .local name only.
+function cardHostname(value) {
+  if (typeof value !== 'string') fail(HOST_SENTENCE);
+  const host = value.toLowerCase();
+  if (!host.endsWith('.local') || host.length > 69 || CONTROL.test(host)
+    || !DNS_LABEL.test(host.slice(0, -'.local'.length))) fail(HOST_SENTENCE);
+  return host;
+}
+
+// A private IPv4 address only: 10/8, 172.16/12, 192.168/16 or 169.254/16.
+function cardAddress(value) {
+  if (typeof value !== 'string') fail(ADDRESS_SENTENCE);
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+  if (!match) fail(ADDRESS_SENTENCE);
+  const octets = match.slice(1).map(part => {
+    if (part.length > 1 && part.startsWith('0')) fail(ADDRESS_SENTENCE);
+    return Number(part);
+  });
+  if (octets.some(octet => octet > 255)) fail(ADDRESS_SENTENCE);
+  const [a, b, , d] = octets;
+  const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  if (!isPrivate || d === 0 || d === 255) fail(ADDRESS_SENTENCE);
+  return octets.join('.');
+}
+
 // Every field is optional. A report with none of them still counts as "seen".
 export function validateArtworkReport(body) {
   requireObject(body, 'A report');
@@ -138,6 +167,8 @@ export function validateArtworkReport(body) {
   if (body.buildNumber !== undefined && body.buildNumber !== null) {
     report.buildNumber = positiveInteger(body.buildNumber, 'build number');
   }
+  if (body.hostname !== undefined && body.hostname !== null) report.hostname = cardHostname(body.hostname);
+  if (body.address !== undefined && body.address !== null) report.address = cardAddress(body.address);
   return report;
 }
 
@@ -145,12 +176,14 @@ export function validateArtworkReport(body) {
 // which version the piece now holds as `revision`.
 export function validatePieceReport(body) {
   requireObject(body, 'A report');
-  refuseUnknown(body, ['revision', 'firmwareVersion', 'buildNumber'], 'report');
+  refuseUnknown(body, ['revision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'], 'report');
   if (body.revision === undefined || body.revision === null) fail('The version number is required.');
   return validateArtworkReport({
     installedRevision: body.revision,
     firmwareVersion: body.firmwareVersion,
     buildNumber: body.buildNumber,
+    hostname: body.hostname,
+    address: body.address,
   });
 }
 
@@ -192,6 +225,8 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     firmwareVersion: row.firmware_version ?? null,
     buildNumber: row.build_number ?? null,
     seenAt: row.seen_at ?? null,
+    cardHostname: row.card_hostname ?? null,
+    cardAddress: row.card_address ?? null,
     latestRevision: row.latest_revision ?? null,
   };
   if (!redactAudit) artwork.publishedBy = row.published_by ?? null;

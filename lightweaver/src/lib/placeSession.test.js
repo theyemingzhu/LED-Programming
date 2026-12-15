@@ -77,6 +77,21 @@ test('hosts: the connected card first, then the known name, then the last addres
   assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.21' }, { cardId: 'lw-000000000001', hostname: 'x.local' }] }).length, 2);
 });
 
+test('hosts: the artwork\'s remembered name and address come after the account\'s own, local only, no duplicates', () => {
+  const art = { ...ART('a1', 'Lotus', 'lw-000000000001'), cardHostname: 'lw-000000000001.local', cardAddress: '192.168.1.21' };
+  // The account knows nothing: the remembered host is enough.
+  assert.deepEqual(candidateHosts(art), ['lw-000000000001.local', '192.168.1.21']);
+  assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-0000000000ff', hostname: 'other.local' }] }), ['lw-000000000001.local', '192.168.1.21']);
+  // After the connected host and the account's cards, without repeating any.
+  assert.deepEqual(candidateHosts(art, {
+    connected: { cardId: 'lw-000000000001', host: '192.168.1.99' },
+    cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.30' }],
+  }), ['192.168.1.99', 'lw-000000000001.local', '192.168.1.30', '192.168.1.21']);
+  // A remembered host outside the local network is never contacted.
+  assert.deepEqual(candidateHosts({ ...art, cardHostname: 'evil.example.com', cardAddress: '8.8.8.8' }), []);
+  assert.deepEqual(candidateHosts({ ...art, cardHostname: null, cardAddress: null }), []);
+});
+
 test('the pieces of a place are the ones with a card, in place order', () => {
   const list = [ART('x', 'Rings', 'lw-000000000003', 2), ART('y', 'Tree', null, 1), ART('z', 'Lotus', 'lw-000000000001', 0), { ...ART('w', 'Other', 'lw-000000000009'), placeId: 'p2' }];
   assert.deepEqual(placeArtworks(list, 'p1').map(item => item.name), ['Lotus', 'Rings']);

@@ -977,6 +977,8 @@ export function createMemoryLibraryStore(seed = {}) {
       installed_at: artwork.installedAt,
       firmware_version: artwork.firmwareVersion,
       build_number: artwork.buildNumber,
+      card_hostname: artwork.cardHostname,
+      card_address: artwork.cardAddress,
       seen_at: artwork.seenAt,
       latest_revision: project?.revision,
     }, { redactAudit: role(identity) === 'customer' });
@@ -1059,6 +1061,8 @@ export function createMemoryLibraryStore(seed = {}) {
       installedAt: null,
       firmwareVersion: null,
       buildNumber: null,
+      cardHostname: null,
+      cardAddress: null,
       seenAt: null,
       createdAt: at,
       updatedAt: at,
@@ -1090,6 +1094,10 @@ export function createMemoryLibraryStore(seed = {}) {
       record.publishedBy = null;
       record.installedRevision = null;
       record.installedAt = null;
+    }
+    if (next.cardId !== record.cardId) {
+      record.cardHostname = null;
+      record.cardAddress = null;
     }
     Object.assign(record, next, { updatedAt: timestamp() });
     acceptKey(idempotencyKey);
@@ -1153,6 +1161,8 @@ export function createMemoryLibraryStore(seed = {}) {
     }
     if (report.firmwareVersion !== undefined) record.firmwareVersion = report.firmwareVersion;
     if (report.buildNumber !== undefined) record.buildNumber = report.buildNumber;
+    if (report.hostname !== undefined) record.cardHostname = report.hostname;
+    if (report.address !== undefined) record.cardAddress = report.address;
     return artworkAnswer(record, identity);
   }
 

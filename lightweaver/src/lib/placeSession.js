@@ -50,6 +50,7 @@ export function placeArtworks(artworks, placeId) {
 // Hosts to try for one artwork, best first, local ones only.
 //   connected: { cardId, host } of the card Studio is connected to, or null
 //   cards: the account's known cards { cardId, hostname, address }
+//   Then the artwork's own remembered cardHostname and cardAddress.
 export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
   const cardId = text(artwork?.cardId);
   const hosts = [];
@@ -65,6 +66,10 @@ export function candidateHosts(artwork, { cards = [], connected = null } = {}) {
     add(known.hostname);
     add(known.address);
   }
+  // Where the library last saw this artwork's card on its own network. Lets a
+  // browser whose account never met the card still find it.
+  add(artwork?.cardHostname);
+  add(artwork?.cardAddress);
   return hosts;
 }
 
