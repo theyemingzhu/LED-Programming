@@ -1,4 +1,15 @@
 {
   "note": "Changes that are finished but are waiting for the next card update, because sending one costs a signed update to every card in a customer's home. Run \"npm run firmware:waiting\" to read this, and \"npm run firmware:release\" to carry it all at once.",
-  "waiting": []
+  "waiting": [
+    {
+      "id": "lights-firmware-round-1797329004",
+      "what": "The card keeps a Studio stream on the lights: a refused or stale request no longer stops it, Studio windows hand over with no 2 second gap, a tap on the card's own page leaves it running, and the card's status names Studio and the window driving.",
+      "why": "It only matters together with the rest of the card work agreed for firmware 1.5.0, so it waits for that one release.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/lights-firmware-round-1797329004"
+      }
+    }
+  ]
 }
