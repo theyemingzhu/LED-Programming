@@ -31,7 +31,7 @@ export function useArtworkSend() {
     try {
       if (plan.kind === 'report') {
         const reported = await lib.reportArtwork(artwork.id, artworkReportBody({
-          installedRevision: plan.revision, readiness: getCardLinkState().readiness,
+          installedRevision: plan.revision, readiness: getCardLinkState().readiness, link: getCardLinkState(),
         }));
         if (!reported.ok && reported.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
         return;
@@ -58,7 +58,7 @@ export function useArtworkSend() {
         return;
       }
       const reported = await lib.reportArtwork(artwork.id, artworkReportBody({
-        installedRevision: revision, readiness: getCardLinkState().readiness,
+        installedRevision: revision, readiness: getCardLinkState().readiness, link: getCardLinkState(),
       }));
       if (!reported.ok && reported.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
     } catch {
@@ -117,6 +117,6 @@ export function useArtworkSeenReport() {
     const artwork = (artworks || []).find(item => item.cardId === cardId);
     if (!artwork || !reportRef.current) return;
     reportedRef.current = cardId;
-    void reportRef.current(artwork.id, artworkReportBody({ readiness }));
-  }, [artworks, cardId, connected, readiness, signedIn]);
+    void reportRef.current(artwork.id, artworkReportBody({ readiness, link: cardLink }));
+  }, [artworks, cardId, cardLink, connected, readiness, signedIn]);
 }

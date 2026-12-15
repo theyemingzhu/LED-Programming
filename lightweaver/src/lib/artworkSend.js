@@ -3,6 +3,9 @@
 // ask these questions and do the work; nothing here touches the network.
 // Contract: docs/remote-artworks.md, section 5.
 
+import { accountCardAddress } from './accountCardRecord.js';
+import { pieceHostFields } from '../client/pieceHost.js';
+
 export const ARTWORK_READONLY_KIND = 'artwork-readonly';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
@@ -89,7 +92,9 @@ export function planArtworkSend({ artwork, openRemoteProjectId = '', writtenCard
 }
 
 // The body of POST /artworks/:id/report. Only fields the server accepts.
-export function artworkReportBody({ installedRevision, readiness } = {}) {
+// `link` is the card link Studio holds: where the card was reached on its own
+// network is added only when that is a .local name or a private address.
+export function artworkReportBody({ installedRevision, readiness, link = null } = {}) {
   const body = {};
   const revision = revisionOf(installedRevision);
   if (revision !== null) body.installedRevision = revision;
@@ -97,6 +102,12 @@ export function artworkReportBody({ installedRevision, readiness } = {}) {
   if (FIRMWARE_VERSION.test(firmware)) body.firmwareVersion = firmware;
   const build = Number(readiness?.buildNumber);
   if (Number.isSafeInteger(build) && build >= 1) body.buildNumber = build;
+  if (link) {
+    const named = pieceHostFields(link.card?.hostname).hostname;
+    if (named) body.hostname = named;
+    const address = pieceHostFields(accountCardAddress(link)).address;
+    if (address) body.address = address;
+  }
   return body;
 }
 
