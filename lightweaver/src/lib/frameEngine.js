@@ -5,6 +5,16 @@ import { parseParamsFromCode } from './patternParams.js';
 import { applySymmetry } from './symmetry.js';
 import { applyPreviewMirrors, sideRunByStrip } from './mirrorFrame.js';
 
+// Where a folded LED lands in its side's run: its own place in the run, moved by
+// how far the fold moved it along the strip, kept inside the run. Exported so
+// the unit test pins the one definition both the preview and the card follow.
+export function foldedAlongSide(sideRun, along, ledIndex, pt, stripLength) {
+  const progress = Number(pt?.kaleidoscopeProgress);
+  if (!Number.isFinite(progress) || stripLength < 2) return along;
+  const folded = Math.round(progress * (stripLength - 1));
+  return Math.max(0, Math.min(sideRun.length - 1, along + (folded - ledIndex)));
+}
+
 export function hexToNorm(hex) {
   const n = parseInt(String(hex).replace('#', ''), 16);
   if (!Number.isFinite(n)) return { r: 0, g: 0, b: 0 };
@@ -261,6 +271,14 @@ export function renderPixelFrame({
         const along = sideRun.before + ptIndex;
         evalIndex = along;
         if (!pt.hasKaleidoscope) stripProgress = sideRun.length > 1 ? along / (sideRun.length - 1) : 0.5;
+        else {
+          // A strip with reflection points inside a side: the fold is taken in
+          // the strip's own coordinates, then the LED is placed inside the
+          // side's run by how far the fold moved it along the strip. The card
+          // does the same (LightweaverPatterns.cpp, patternFoldedLogicalPixel).
+          evalIndex = foldedAlongSide(sideRun, along, ptIndex, pt, (s.pts || []).length);
+          stripProgress = sideRun.length > 1 ? evalIndex / (sideRun.length - 1) : 0.5;
+        }
       }
       ptIndex++;
       if (symSettings?.enabled) {
