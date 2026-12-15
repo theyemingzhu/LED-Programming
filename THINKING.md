@@ -964,3 +964,37 @@ rejected word (GLOSSARY.md); code and routes keep the name scene.
 **Open:** the player's entry file grew by about 87 kB when it gained the lazy
 load of Studio's save code; not traced. No real card and no deployed site has
 run this path yet.
+
+## 2026-12-15 - Pieces play in step because the app hands them a time
+
+**Topic:** Three pieces in one home should be able to play one look together, and
+a change should be able to ripple from the middle piece outward. Under the
+2026-12-12 rule the cards may not talk to anything by themselves.
+
+**Decision:** The time comes from the app, on a press. Two layers:
+- Today's cards: a ripple is ordinary writes spaced by the open panel (the start
+  piece first, each ring one step later). "Send a glow" dips each piece to 35
+  percent of its own brightness and puts it back; it never raises a brightness.
+  A brightness sent to `/api/control` is not stored on the card, so this wears
+  nothing.
+- Cards from the next release: `POST /api/control { clockMs }` sets every zone's
+  animation clock (capability `sharedClock`, parked as
+  `firmware-queue/patches/place-shared-clock.patch`, contract in
+  `docs/place-shared-clock.md`). The panel sends it after a look or a mood,
+  because a new look starts the card's clock again. In a ripple the outer pieces
+  get an earlier time, so the same look arrives later the further out it is.
+
+**Rejected, with reasons:**
+- **Cards finding each other and agreeing a time.** Traffic of their own on a
+  customer's network, which the 2026-12-12 entry rules out.
+- **A time server.** Same reason, and the cards have no clock that needs to be
+  right; they only need to agree.
+- **Storing the time or the ripple on the card.** Nothing is written; a restart
+  simply runs each card on its own clock until someone presses again.
+
+**Open:** not compiled for the card and not on a card. Cards drift apart again
+over time (separate crystals), and nothing corrects that until the next press.
+Colour journeys, the Breathe overlay, recordings and streamed frames do not read
+this clock. Earlier the same day the plan was to wait for real-card proof of
+"All together" first; Adrian asked for the whole thing built tonight, so it is
+built and unproven.
