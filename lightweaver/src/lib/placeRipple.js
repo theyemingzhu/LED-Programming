@@ -131,6 +131,8 @@ export async function sendGlow(pieces, { startArtworkId, stepMs, holdMs = GLOW_H
     if (!piece.reachable) return { ...base, status: 'not-found' };
     const before = piece.brightness;
     if (typeof before !== 'number' || !Number.isFinite(before) || before < GLOW_MIN_BRIGHTNESS) return { ...base, status: 'skipped' };
+    // Parts set to different brightnesses could not all be put back with one write.
+    if (piece.mixedBrightness) return { ...base, status: 'skipped' };
     // A write is clamped to the card's ceiling, so a value above it could not be put back exactly.
     if (typeof piece.ceiling === 'number' && before > piece.ceiling) return { ...base, status: 'skipped' };
     let dipped;

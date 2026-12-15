@@ -171,3 +171,15 @@ test('glowSentence is plain', () => {
   );
   assert.equal(glowSentence([{ status: 'changed', name: 'A' }, { status: 'skipped', name: 'B' }]), 'The glow went through 1 of 2 pieces. B was left as it is.');
 });
+
+test('a glow leaves a piece alone when its parts are set to different brightnesses', async () => {
+  const { sendGlow } = await import('./placeRipple.js');
+  const sent = [];
+  const pieces = [
+    { artworkId: 'a', name: 'Lotus', reachable: true, brightness: 0.5, ceiling: 1, mixedBrightness: true },
+    { artworkId: 'b', name: 'Tree', reachable: true, brightness: 0.5, ceiling: 1, mixedBrightness: false },
+  ];
+  const { results } = await sendGlow(pieces, { startArtworkId: 'b', holdMs: 0, wait: async () => {}, send: async (piece, action) => { sent.push([piece.artworkId, action.value]); return { status: 'changed' }; } });
+  assert.deepEqual(sent, [['b', 0.175], ['b', 0.5]]);
+  assert.equal(results.find(result => result.artworkId === 'a').status, 'skipped');
+});

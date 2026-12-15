@@ -128,6 +128,11 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     .map(entry => ({ id: text(entry?.id), name: text(entry?.label) || text(entry?.id) }))
     .filter(entry => entry.id);
   const zone = (Array.isArray(zones?.zones) ? zones.zones : []).find(item => unit(item?.brightness) !== null);
+  // Parts of one piece can be set to different brightnesses. A place write sets
+  // them all to one value, so anything that must put a brightness back exactly
+  // (the glow) leaves such a piece alone.
+  const levels = (Array.isArray(zones?.zones) ? zones.zones : []).map(item => unit(item?.brightness)).filter(value => value !== null);
+  const mixedBrightness = levels.some(value => Math.abs(value - levels[0]) > 0.001);
   const ceiling = unit(status?.led?.brightnessLimit);
   const build = Number(status?.buildNumber);
   return {
@@ -143,6 +148,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     looks,
     currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
     brightness: zone ? unit(zone.brightness) : null,
+    mixedBrightness,
     ceiling,
     playing: status?.playlist?.playing === true,
   };

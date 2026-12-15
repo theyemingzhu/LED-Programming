@@ -249,7 +249,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   };
 
   const sendAll = async action => {
-    if (sending || !piecesRef.current) return;
+    if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
     // Brightness is dragged, so it always goes out at once.
@@ -278,7 +278,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   };
 
   const recall = async scene => {
-    if (sending || !piecesRef.current) return;
+    if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
     const results = ripplingRef.current
@@ -299,7 +299,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
 
   // A glow: each piece dips and comes back to the brightness it had.
   const glow = async () => {
-    if (sending || !piecesRef.current) return;
+    if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
     const { results } = await sendGlow(piecesRef.current, { startArtworkId: startRef.current, ...optionsRef.current });
