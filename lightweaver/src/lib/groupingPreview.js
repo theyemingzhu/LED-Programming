@@ -10,6 +10,7 @@
 // segment, and every pixel of the other parts is an echo of it (reflected or
 // repeated), like a mirror. Pass a RESOLVED grouping
 // (`resolveGrouping`): a look is read as its swatch's pattern and settings.
+import { flowIndexes, flowSamplePositions, flowSampleCount } from './layerFlow.js';
 import { groupingLines, kaleidoscopeParts, lookWithPattern, mirrorSource, playsOwnLook } from './groupings.js';
 
 const pixelKey = pixel => `${pixel.stripId}:${pixel.sourceLed}`;
@@ -54,7 +55,9 @@ function giveLook(segment, template, look, { paletteForPattern, resolvePatternId
   if (palette) segment.palette = palette;
 }
 
-export function applyGroupingToPreviewSegments(segments, grouping, { paletteForPattern = null, resolvePatternId = null } = {}) {
+// `flows: false` plays every layer along the wire, for a preview that cannot
+// follow echoes (the Patterns screen's comp tile).
+export function applyGroupingToPreviewSegments(segments, grouping, { paletteForPattern = null, resolvePatternId = null, flows = true } = {}) {
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping || { layers: [] });
   const placed = new Set();
   for (const layer of grouping?.layers || []) collectStrips(layer, placed);
@@ -87,6 +90,10 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
     const template = stripIds.map(stripId => segmentByStrip.get(stripId)).find(Boolean);
     if (!line.length || !template) return [];
     const look = playsOwnLook(layer) ? lookWithPattern(layer.look) : null;
+    if (flows && layer.flow) {
+      const flowed = flowSegment({ layer, line, template, look, shows, rendered, echoes, giveLookTo: segment => look && giveLook(segment, template, look, { paletteForPattern, resolvePatternId }) });
+      if (flowed) return [flowed];
+    }
     const segment = {
       ...template,
       id: `layer:${layer.id}`,
@@ -177,6 +184,34 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
   }
   for (const [segment, echo] of echoes) segment.echo = echo;
   return [...kept, ...playerSegments, ...kaleidoscopeSegments, ...stripSegments];
+}
+
+// A layer with a flow plays on a short VIRTUAL line (a stripId that matches no
+// real strip, so the frame mapper skips it) and every real light of the layer
+// is an echo of the virtual sample at its place along the flow. No playback
+// order: flipping a strip must not change a spatial flow.
+function flowSegment({ layer, line, template, shows, rendered, echoes, giveLookTo }) {
+  const where = line.map(pixel => ({ x: Number(pixel.x) || 0, y: Number(pixel.y) || 0 }));
+  const samples = flowSampleCount(line.length);
+  const stripId = `flow:${layer.id}`;
+  const positions = flowSamplePositions(layer.flow, where, samples);
+  const segment = {
+    ...template,
+    id: `layer:${layer.id}`,
+    label: layer.name,
+    layerId: layer.id,
+    run: { before: 0, length: samples },
+    pixels: positions.map((at, index) => ({ stripId, sourceLed: index, index, x: at.x, y: at.y })),
+    playbackOrder: undefined,
+    echo: undefined,
+  };
+  giveLookTo(segment);
+  const indexes = flowIndexes(layer.flow, where, samples);
+  const echo = line.map((pixel, at) => ({ stripId: pixel.stripId, sourceLed: pixel.sourceLed, ledIndex: indexes[at] }));
+  // Anything that mirrors this layer copies the sample each light shows.
+  line.forEach((pixel, at) => rendered.set(pixelKey(pixel), { segment, ledIndex: indexes[at] }));
+  echoes.set(segment, echo);
+  return segment;
 }
 
 function collectStrips(layer, into) {

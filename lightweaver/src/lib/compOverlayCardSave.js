@@ -22,7 +22,7 @@ import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 import { applyRecordedSequenceAsset, createRecordedSequenceAsset } from './recordedSequenceAsset.js';
 import { lwseqTopologyVersion } from './standaloneController.js';
 import {
-  COMP_OVERLAY_MAX_BYTES, COMP_OVERLAY_RECORD_SECONDS, compNeedsRecording, compRecordingSentence,
+  COMP_OVERLAY_MAX_BYTES, COMP_OVERLAY_RECORD_SECONDS, compNeedsRecording, compRecordingReason, compRecordingSentence,
   compRecordingTooBigSentence, estimateCompOverlayBake, hashCompOverlaySource, recordCompOverlay,
   verifyCompOverlayRecording,
 } from './compOverlayRecording.js';
@@ -37,8 +37,9 @@ const symmetryOf = project => project?.layoutSymmetry ?? project?.symmetry ?? nu
 const compName = grouping => String(grouping?.name || '').trim() || 'This comp';
 
 /** The sentence for a card that cannot play recordings. */
-export function compNoRecordingsSentence(name) {
-  return `${name || 'This comp'} is saved without its overlay, because this card cannot play recordings. Update the card to play it.`;
+export function compNoRecordingsSentence(name, reason = 'an overlay') {
+  const lost = reason === 'a flow' ? 'its flow' : reason === 'a pattern from Explore' ? 'its Explore pattern' : 'its overlay';
+  return `${name || 'This comp'} is saved without ${lost}, because this card cannot play recordings. Update the card to play it.`;
 }
 
 /** Is this comp recording still the comp as the project has it now? */
@@ -108,14 +109,14 @@ export async function prepareCompOverlaysForCard({
   const room = cardRecordingRoom(capabilities, compiledWiring?.outputs?.length || 1);
   if (!room) {
     return { storedController: controller, cardController: controller, recorded: [], swapped: false,
-      sentences: comps.map(({ grouping }) => compNoRecordingsSentence(compName(grouping))) };
+      sentences: comps.map(({ grouping }) => compNoRecordingsSentence(compName(grouping), compRecordingReason(grouping))) };
   }
 
   // Size first: nothing is recorded when any of them will not fit.
   const plans = [];
   for (const { entry, grouping } of comps) {
     const estimate = estimateCompOverlayBake(compiledWiring, { seconds, maxBytes: room.perFile });
-    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes));
+    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, compRecordingReason(grouping)));
     const existing = compRecordingAsset(controller, grouping.id);
     const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry });
     const reuse = Boolean(existing?.mediaRef && existing.mediaRef.sha256 === existing.manifest?.lwseqSha256
@@ -171,7 +172,7 @@ export async function prepareCompOverlaysForCard({
   };
   return {
     storedController: stored, cardController, recorded, swapped: true,
-    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds)),
+    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds, compRecordingReason(plan.grouping))),
   };
 }
 
