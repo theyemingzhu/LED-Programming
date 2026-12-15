@@ -60,6 +60,7 @@ import { copyOverlays, normalizeOverlays, overlaysField } from './overlays.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
+import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -67,11 +68,14 @@ const text = value => (typeof value === 'string' ? value.trim() : '');
 
 const DEFAULT_SETTINGS = { speed: 1, brightness: 1, hueShift: 0 };
 const SETTING_KEYS = ['speed', 'brightness', 'hueShift'];
-const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]);
+const feelIdOf = source => (isFeelId(source?.feel) ? source.feel : DEFAULT_FEEL);
+const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b);
+// The feel is stored only when it is not Still, so a swatch without one keeps its old shape.
 const settingsOf = source => ({
   speed: Number.isFinite(source?.speed) ? source.speed : DEFAULT_SETTINGS.speed,
   brightness: Number.isFinite(source?.brightness) ? source.brightness : DEFAULT_SETTINGS.brightness,
   hueShift: Number.isFinite(source?.hueShift) ? source.hueShift : DEFAULT_SETTINGS.hueShift,
+  ...(feelIdOf(source) === DEFAULT_FEEL ? {} : { feel: source.feel }),
 });
 // Custom swatch ids look like s1, s2. A built-in id is any pattern id.
 const looksLikeCustomId = id => /^s\d+$/.test(id);
@@ -874,6 +878,10 @@ export function updateSwatch(state, swatchId, patch = {}) {
   if (!current) return state;
   const next = { ...settingsOf(current) };
   for (const key of SETTING_KEYS) if (Number.isFinite(patch?.[key])) next[key] = patch[key];
+  if (isFeelId(patch?.feel)) {
+    if (patch.feel === DEFAULT_FEEL) delete next.feel;
+    else next.feel = patch.feel;
+  }
   const swatches = { ...(state.swatches || {}) };
   if (current.custom) {
     const name = text(patch?.name) || current.name;
@@ -956,7 +964,10 @@ export function resolveLook(state, look) {
   const id = typeof look === 'string' ? text(look) : text(look?.swatchId);
   const swatch = id ? swatchOf(state, id) : null;
   if (!swatch) return null;
-  return { swatchId: swatch.id, patternId: swatch.patternId, speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift };
+  return {
+    swatchId: swatch.id, patternId: swatch.patternId, speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift,
+    ...(feelIdOf(swatch) === DEFAULT_FEEL ? {} : feelFields(swatch.feel)),
+  };
 }
 
 // A copy of a grouping in which every layer look and strip look is resolved.

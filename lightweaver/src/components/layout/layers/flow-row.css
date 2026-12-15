@@ -18,3 +18,4 @@
   .ptn-flow-choice { width: var(--space-12); height: var(--control-h); }
   .ptn-flow-repeats input { height: var(--control-h); }
 }
+.ptn-feel-bare { padding-top: var(--space-1); }

@@ -8,6 +8,7 @@ import {
 } from '../../../lib/controlScale.js';
 import { DockBarTools } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
+import { FeelRow } from './FeelRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -409,6 +410,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             )}
             {/* Flow: only for one selected layer that plays (not a mirror or a Kaleidoscope). */}
             {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
+            {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
+            {canPick && own && <FeelRow swatch={own} update={update}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

@@ -122,8 +122,14 @@ function withLook(base, look) {
     brightness: Number.isFinite(full.brightness) ? Math.max(0, Math.min(1, full.brightness)) : 1,
     speed: Number.isFinite(full.speed) ? full.speed : 1,
     hueShift: cardHueShift(full.hueShift),
+    ...feelFieldsOf(full),
   };
 }
+
+// A swatch's feel reaches the zone as its breathe and drift fields, only when
+// the look carries them, so a look without a feel compiles exactly as before.
+const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
+const feelFieldsOf = look => Object.fromEntries(FEEL_KEYS.filter(key => look[key] !== undefined).map(key => [key, look[key]]));
 
 export class CardArrangementError extends Error {
   constructor(message, code) {

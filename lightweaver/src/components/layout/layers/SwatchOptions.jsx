@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
+import { FeelRow } from './FeelRow.jsx';
 
 // Swatch options: a small modal like Layer options, opened by double-clicking a
 // swatch. A swatch is global, like a global swatch in Illustrator: its speed,
@@ -106,6 +107,7 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
           <div className="lopt-sliders">
             <LookSliders prefix="lopt" look={swatch} testIds={false}
                          onChange={change => update(current => updateSwatch(current, swatch.id, change))}/>
+            <FeelRow swatch={swatch} update={update} bare/>
           </div>
         </div>
 

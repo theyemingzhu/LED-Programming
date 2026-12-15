@@ -1328,3 +1328,60 @@ test('flow: copies carry it, as separate objects (new arrangement, duplicate lay
   const asMirror = duplicateLayer(on, 'g1', one, { mirror: true });
   assert.equal('flow' in findLayer(grouping(asMirror.state), asMirror.layerId), false);
 });
+
+// ---- feel: a slow movement over a swatch
+
+test('a swatch takes a feel, clearing it back to Still removes the key', () => {
+  const state = fresh();
+  const set = updateSwatch(state, 'plasma', { feel: 'breathe' });
+  assert.equal(swatchOf(set, 'plasma').feel, 'breathe');
+  assert.equal(swatchOf(set, 'plasma').changed, true, 'a feel alone counts as a change');
+  assert.deepEqual(set.swatches.plasma, { patternId: 'plasma', speed: 1, brightness: 1, hueShift: 0, feel: 'breathe' });
+  const cleared = updateSwatch(set, 'plasma', { feel: 'still' });
+  assert.equal(cleared.swatches.plasma, undefined);
+  assert.equal('feel' in swatchOf(cleared, 'plasma'), false);
+  assert.equal(updateSwatch(state, 'plasma', { feel: 'still' }), state);
+});
+
+test('an unknown feel id is dropped', () => {
+  const state = fresh();
+  assert.equal(updateSwatch(state, 'plasma', { feel: 'shimmer' }), state);
+  const read = normalizeGroupings({ version: 3, swatches: { plasma: { patternId: 'plasma', speed: 2, feel: 'shimmer' } }, groupings: [] }, strips);
+  assert.deepEqual(read.swatches.plasma, { patternId: 'plasma', speed: 2, brightness: 1, hueShift: 0 });
+});
+
+test('a feel is kept through normalisation, and duplicating a swatch carries it', () => {
+  const set = updateSwatch(fresh(), 'plasma', { feel: 'deep-breathe' });
+  const again = normalizeGroupings(JSON.parse(JSON.stringify(set)), strips);
+  assert.equal(swatchOf(again, 'plasma').feel, 'deep-breathe');
+  const copy = duplicateSwatch(set, 'plasma');
+  assert.equal(swatchOf(copy.state, copy.swatchId).feel, 'deep-breathe');
+  assert.equal(copy.state.swatches[copy.swatchId].feel, 'deep-breathe');
+  // A custom swatch whose only change from the defaults is a feel is kept, and clearing it keeps the swatch.
+  const plain = duplicateSwatch(fresh(), 'plasma');
+  const fed = updateSwatch(plain.state, plain.swatchId, { feel: 'wander' });
+  assert.equal(swatchOf(fed, plain.swatchId).changed, true);
+  assert.equal(swatchOf(updateSwatch(fed, plain.swatchId, { feel: 'still' }), plain.swatchId).changed, false);
+});
+
+test('resolveLook hands the feel fields on, and only when there is a feel', () => {
+  let state = fresh();
+  const plain = resolveLook(state, 'plasma');
+  assert.deepEqual(Object.keys(plain).sort(), ['brightness', 'hueShift', 'patternId', 'speed', 'swatchId']);
+  state = updateSwatch(state, 'plasma', { feel: 'breathe-wander' });
+  const got = resolveLook(state, 'plasma');
+  assert.equal(got.customBreathe, true);
+  assert.equal(got.customDrift, true);
+  assert.equal(got.breatheLowerPct, 70);
+  assert.equal(got.breatheUpperPct, 100);
+  assert.equal(got.breatheCycleSeconds, 9);
+});
+
+test('a project with no feel serializes exactly as before', () => {
+  let state = updateSwatch(fresh(), 'plasma', { speed: 2 });
+  const before = JSON.stringify(state);
+  state = updateSwatch(state, 'plasma', { feel: 'breathe' });
+  state = updateSwatch(state, 'plasma', { feel: 'still' });
+  assert.equal(JSON.stringify(state), before);
+  assert.equal(JSON.stringify(normalizeGroupings(JSON.parse(before), strips)), before);
+});
