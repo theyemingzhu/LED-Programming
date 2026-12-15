@@ -201,6 +201,11 @@ export function cardConfigRefusalMessage(status, text = '') {
 // A server error is ambiguous: the save may or may not have been kept. The
 // raw reply ("card returned 503: {\"ok\":false}") used to reach the owner.
 export function cardConfigServerErrorMessage(status) {
+  // 423 is the card refusing before it touched anything: it is starting up,
+  // restarting or changing Wi-Fi. Nothing was saved, and a moment fixes it.
+  if (Number(status) === 423) {
+    return 'The card is busy (starting up, restarting or changing Wi-Fi), so nothing was saved. Wait a few seconds, then save again.';
+  }
   return `The card could not confirm the save (code ${status}). Check what the card shows, then try saving again.`;
 }
 

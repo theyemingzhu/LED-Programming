@@ -1036,6 +1036,14 @@ test('a card server error reads as an unconfirmed save, never as the raw reply',
   assert.doesNotMatch(message, /card returned|\{/);
 });
 
+test('a 423 from the card reads as busy and unsaved, not as an unconfirmed save', async () => {
+  const { cardConfigServerErrorMessage } = await import('./cardPushClient.js');
+  const message = cardConfigServerErrorMessage(423);
+  assert.match(message, /busy/);
+  assert.match(message, /nothing was saved/i);
+  assert.doesNotMatch(message, /could not confirm|423|\{/);
+});
+
 test('a save whose identity check meets a quiet card asks again instead of "Nothing was sent"', { concurrency: false }, async () => {
   // todo/plans/false-failures.md, sweep item S1: the guard used to give the
   // card one 1.5 s chance before refusing the save.
