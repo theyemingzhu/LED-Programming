@@ -117,7 +117,12 @@ async function readJson(fetchImpl, url, init, timeoutMs) {
 // Turn the three reads into the facts the panel and the writes need.
 export function pieceFromReads(artwork, host, status, patterns, zones) {
   const looks = (Array.isArray(patterns?.patterns) ? patterns.patterns : [])
-    .map(entry => ({ id: text(entry?.id), name: text(entry?.label) || text(entry?.id) }))
+    .map(entry => ({
+      id: text(entry?.id),
+      name: text(entry?.label) || text(entry?.id),
+      // The patterns this look draws, one per zone, for showing it. Kept apart from id.
+      patternIds: (Array.isArray(entry?.zones) ? entry.zones : []).map(zone => text(zone?.patternId)).filter(Boolean),
+    }))
     .filter(entry => entry.id);
   const zone = (Array.isArray(zones?.zones) ? zones.zones : []).find(item => unit(item?.brightness) !== null);
   const ceiling = unit(status?.led?.brightnessLimit);
