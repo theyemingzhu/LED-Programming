@@ -145,8 +145,11 @@ export function cardRouteFromHash(hash = '') {
   return { section: safeSection, supportTool: '' };
 }
 
-export function normalizeStudioView(value, { screenKeys = [], fallbackView = 'layout' } = {}) {
+export function normalizeStudioView(value, { screenKeys = [], fallbackView = 'layout', strict = false } = {}) {
   const requested = String(value || '').trim().toLowerCase();
+  // A strict route (a customer's home) lets the URL name only the listed
+  // screens. The aliases below would otherwise slip a maker screen through.
+  if (strict) return screenKeys.includes(requested) ? requested : fallbackView;
   if (requested === 'patterns' || requested === 'looks') return 'pattern';
   if (requested === 'play') return 'playlist';
   if (LEGACY_CARD_SCREENS.has(requested)) return 'card';

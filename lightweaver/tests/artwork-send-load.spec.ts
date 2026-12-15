@@ -183,6 +183,9 @@ async function customerAtCard(page: Page, { publishedRevision = 2, installedRevi
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  // A customer lands on Your pieces and opens the piece to reach its card.
+  await page.getByTestId('your-pieces-row').getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page).toHaveURL(/screen=card/);
   return { fixture, card, ...seeded };
 }
 
@@ -201,8 +204,8 @@ test('a customer at the card sees the new version, loads it in one press, and th
   await expect(page).toHaveURL(/screen=card/);
   await expect(page.getByTestId('card-project-link-primary')).toHaveCount(0, { timeout: 30000 });
   // The row reads the version now on the card.
-  const dialog = await openProjects(page);
-  await expect(dialog.getByTestId('artwork-status').first()).toHaveText(/^version 2(,|$)/);
+  await page.locator('aside.rail').getByRole('button', { name: 'Your pieces' }).click();
+  await expect(page.getByTestId('your-pieces-row').first()).toContainText(/Version 2/);
   expect(fixture.reports.some(report => report.installedRevision === 2)).toBe(true);
 });
 
@@ -243,9 +246,8 @@ test('a customer who opens an artwork nothing has been sent to is told so', asyn
   await fixture.install(page);
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
 
-  const dialog = await openProjects(page);
-  await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('Nothing has been sent to this artwork yet.');
+  await page.getByTestId('your-pieces-row').getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Nothing has been sent to this artwork yet.');
 });
 
 // Check for a new version: one press, one sentence. Contract: docs/artwork-refresh.md, section 1.

@@ -1992,3 +1992,20 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
+
+/* Your pieces: the home of someone who lives with a piece. One quiet list. */
+.your-pieces { overflow-y: auto; }
+.your-pieces-body { width: min(560px, 100%); margin-inline: auto; padding: var(--space-4) var(--space-4) var(--space-6); }
+.your-pieces-head { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h-sm); }
+.your-pieces-head h1 { flex: 1 1 auto; margin: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
+.your-pieces-who { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-lo); font-size: var(--text-caption); }
+.your-pieces-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.your-pieces-place-head { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-3) 0 0; }
+.your-pieces-together { display: inline-flex; align-items: center; gap: var(--space-1); }
+.your-pieces-place-head h2 { margin: 0; }
+.your-pieces-place h2 { margin: var(--space-3) 0 0; color: var(--text-lo); font-size: var(--text-caption); font-weight: 500; }
+.your-pieces-row { display: flex; align-items: center; gap: var(--space-3); min-height: calc(var(--control-h) + var(--space-3)); border-bottom: 1px solid var(--border-hair); }
+.your-pieces-name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; padding: var(--space-1) 0; }
+.your-pieces-name strong { color: var(--text-hi); font-size: var(--text-small); font-weight: 500; }
+.your-pieces-name span { color: var(--text-lo); font-size: var(--text-caption); }
+.your-pieces-empty { margin: var(--space-4) 0; color: var(--text-lo); font-size: var(--text-small); }
