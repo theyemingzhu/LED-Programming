@@ -12,6 +12,7 @@
 #include "LightweaverWifiJoinDiagnostics.h"
 #include "LightweaverKaleidoscope.h"
 #include "LightweaverZoneSymmetry.h"
+#include "LightweaverSoundReaction.h"
 
 // Pure VALIDATION bound, not an allocation size. Every pixel-scaled buffer is
 // heap-allocated once at boot from the saved config's own totalPixels (see
@@ -224,6 +225,10 @@ struct LookConfig {
   // Zone sets (LightweaverZoneSymmetry.h): 0 plays zones[], k plays
   // RuntimeConfig.zoneSets[k-1]. Parse clamps an unknown set to 0.
   uint8_t zoneSet = 0;
+  // Sound reactions: zoneReact[i] is the 1-based reactions[] index of
+  // zones[i], 0 = none. A side array parallel to zones[] so LookZoneConfig
+  // keeps its size.
+  uint8_t zoneReact[LW_MAX_ZONES] = {};
   lightweaver::NativeRecipe nativeRecipe;
 };
 
@@ -405,6 +410,12 @@ struct RuntimeConfig {
   String activeHostname;
   ZoneConfig zones[LW_MAX_ZONES];
   uint8_t zoneCount = 0;
+  // Sound reactions (LightweaverSoundReaction.h): the root reactions[] table
+  // and zoneReact[i], the 1-based index for zones[i] (0 = none). Side arrays,
+  // so ZoneConfig keeps its size; a look's own live in LookConfig.zoneReact.
+  uint8_t reactions[lightweaver::LW_MAX_REACTIONS][lightweaver::LW_REACTION_RECIPE_BYTES] = {};
+  uint8_t reactionCount = 0;
+  uint8_t zoneReact[LW_MAX_ZONES] = {};
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
   ZoneSetConfig zoneSets[LW_MAX_ZONE_SETS];
   uint8_t zoneSetCount = 0;

@@ -176,25 +176,35 @@ void applyGlobalColorModifiers(CRGB* leds, uint16_t totalPixels, uint32_t now, c
   if (mods.customDrift) {
     hueShift16 += int32_t(resolveDriftHue16(patternClock(now, mods), mods)) - int32_t(mods.customHue) * 256;
   }
-  const bool shiftsHue = hueShift16 != 0;
   const bool changesSaturation = mods.customSaturation != LW_DEFAULT_CUSTOM_SATURATION;
   const uint8_t breatheScale = mods.customBreathe
     ? resolveBreatheScale(now, mods.breatheLowerPct, mods.breatheUpperPct, mods.breatheCycleSeconds)
     : 255;
-  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return;
+  // Sound reaction: extra hue turn and desaturation ride the same HSV step.
+  // At presence 0 the caller leaves the defaults, so none of this runs.
+  hueShift16 += int32_t(mods.reactHueShift) * 256;
+  const bool shiftsHueNow = hueShift16 != 0;
+  const bool reactDesaturates = mods.reactSatScale < 1.0f;
+  const uint8_t reactScale = mods.reactBrightScale;
+  if (!shiftsHueNow && !changesSaturation && !reactDesaturates &&
+      breatheScale >= 255 && reactScale >= 255) return;
 
   for (uint16_t i = 0; i < totalPixels; i++) {
     if (!(leds[i].r || leds[i].g || leds[i].b)) continue;
-    if (shiftsHue || changesSaturation) {
+    if (shiftsHueNow || changesSaturation || reactDesaturates) {
       LwExactHsv hsv = rgbToExactHsv(leds[i]);
       const uint16_t hue16 = static_cast<uint16_t>((int32_t(hsv.hue) << 8) + hueShift16);
       if (changesSaturation) {
         uint16_t sat = (uint16_t(hsv.saturation) * mods.customSaturation + (LW_DEFAULT_CUSTOM_SATURATION / 2)) / LW_DEFAULT_CUSTOM_SATURATION;
         hsv.saturation = uint8_t(sat > 255 ? 255 : sat);
       }
+      if (reactDesaturates) {
+        hsv.saturation = uint8_t(lroundf(float(hsv.saturation) * mods.reactSatScale));
+      }
       leds[i] = exactHsvToRgb16(hue16, hsv);
     }
     if (breatheScale < 255) leds[i].nscale8(breatheScale);
+    if (reactScale < 255) leds[i].nscale8(reactScale);
   }
 }
 

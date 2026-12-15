@@ -32,6 +32,7 @@
 #include "LightweaverShapeMapStore.h"
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
+#include "LightweaverSoundReaction.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
@@ -176,6 +177,9 @@ uint8_t activeZoneMirrorSource[LW_MAX_ZONES] = {
     LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR,
     LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR};
 bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
+// Sound reactions: the 1-based reactions[] index each runtime zone plays now
+// (0 = none). Rebuilt with the mirrors whenever a look starts.
+uint8_t activeZoneReact[LW_MAX_ZONES] = {};
 
 String pieceName = "Lightweaver";
 String runtimeMode = "sequence";
@@ -409,6 +413,7 @@ static void swapRuntimeZoneSet(const LookConfig& look);
 static void resetZoneAnimationClocks();
 void applyLookZoneToRuntimeZone(ZoneConfig& zone, const LookZoneConfig& lookZone);
 void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* look);
+static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look);
 bool renderMirrorZone(const ZoneConfig& zone, uint8_t zoneIndex);
 CRGB colorForPreset(const String& preset);
 void showLeds();
@@ -873,6 +878,7 @@ void applyRuntimeConfig(const RuntimeConfig& config) {
   // The zones may have changed shape, so no mirror from the previous config
   // survives; the next look start overlays its own on top of these.
   resolveActiveZoneMirrors(config, nullptr);
+  resolveActiveZoneReactions(config, nullptr);
 }
 
 void rebuildKaleidoscopePixelLookup(const RuntimeConfig& config) {
@@ -1709,6 +1715,40 @@ void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* loo
   }
 }
 
+// Which reaction each runtime zone plays. The project's own zones[] carry
+// config.zoneReact, but only while zones[] is what is playing: a zone set's
+// geometry has no reactions of its own. A look that names zones then sets the
+// reaction of every zone it lands on (including to none), the same targeting
+// applyLookToRuntimeZones uses for appearance. Pure bookkeeping, no rendering.
+static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look) {
+  for (uint8_t zoneIndex = 0; zoneIndex < LW_MAX_ZONES; zoneIndex++) {
+    const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0;
+    activeZoneReact[zoneIndex] = live ? config.zoneReact[zoneIndex] : 0;
+  }
+  if (look && look->hasZoneLooks && look->zoneCount > 0) {
+    bool touched[LW_MAX_ZONES] = {};
+    for (uint8_t lookZoneIndex = 0; lookZoneIndex < look->zoneCount; lookZoneIndex++) {
+      const LookZoneConfig& lookZone = look->zones[lookZoneIndex];
+      const uint8_t target = lookZoneRuntimeTarget(config, lookZone, lookZoneIndex, touched);
+      if (target >= config.zoneCount) continue;
+      touched[target] = true;
+      activeZoneReact[target] = look->zoneReact[lookZoneIndex];
+    }
+  }
+}
+
+// The effect this zone's reaction has this frame; a no-op unless the zone has
+// a valid reaction and the room is making sound.
+static lightweaver::SoundReactionEffect zoneReactionEffect(uint8_t zoneIndex) {
+  lightweaver::SoundReactionEffect effect;
+  if (zoneIndex >= LW_MAX_ZONES) return effect;
+  const uint8_t index = activeZoneReact[zoneIndex];
+  if (index == 0 || index > runtimeConfig.reactionCount) return effect;
+  const lightweaver::SoundReactionState& state = lightweaver::soundReaction();
+  return lightweaver::soundReactionEffect(
+      runtimeConfig.reactions[index - 1], state.quick, state.slow, state.presence);
+}
+
 // Zone sets: make runtimeConfig.zones hold the arrangement this look plays.
 // Runs only while a look starts, after the cross-fade has taken the output to
 // its floor, so no frame is ever drawn half in one arrangement and half in
@@ -1744,6 +1784,7 @@ void applyLookToRuntimeZones(const LookConfig& look) {
   removeActiveClientPatternOverrides(runtimeConfig);
   swapRuntimeZoneSet(look);
   resolveActiveZoneMirrors(runtimeConfig, &look);
+  resolveActiveZoneReactions(runtimeConfig, &look);
   if (runtimeConfig.zoneCount == 0) return;
 
   if (look.hasZoneLooks && look.zoneCount > 0) {
@@ -1936,6 +1977,13 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.driftHueMax = zone.driftHueMax;
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, mods.speed);
   mods.hasPatternClock = true;
+  {
+    // Sound reaction: colour post-pass only; the clock above is already final.
+    const lightweaver::SoundReactionEffect reaction = zoneReactionEffect(zoneIndex);
+    mods.reactBrightScale = reaction.brightScale;
+    mods.reactHueShift = static_cast<int16_t>(reaction.hueShift);
+    mods.reactSatScale = reaction.satScale;
+  }
 
   // Continuous zone (a symmetry side): the ranges are ONE pattern run in range
   // order, so each range renders its own slice of an index space as long as
@@ -2041,6 +2089,12 @@ bool renderCurrentLook(bool force) {
   // is sending. Levels scale what a shape draws; no clock reads them.
   lightweaverMicPoll(now);
   lightweaver::soundLevels().tick(now);
+  {
+    // The reactions follow the levels that tick just produced (never ticked
+    // twice) and are alive exactly while a sound source exists.
+    const lightweaver::SoundLevels& sound = lightweaver::soundLevels();
+    lightweaver::soundReaction().tick(now, sound.current(), sound.studioFresh(now) || sound.micFresh(now));
+  }
 
   // Two passes: every zone that plays its own pattern first, then every
   // mirroring zone copies its (already drawn) source. resolveActiveZoneMirrors
@@ -3120,6 +3174,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
+  doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;

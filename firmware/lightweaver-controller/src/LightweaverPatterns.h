@@ -26,6 +26,12 @@ struct PatternModifiers {
   // of their own (one-shot renders, tests), where speed never changes mid-render.
   uint32_t patternClockMs = 0;
   bool hasPatternClock = false;
+  // Sound reaction (LightweaverSoundReaction.h), resolved by the caller for
+  // this frame. Defaults are an exact no-op. Applied only in the colour
+  // post-pass: never touches the pattern clock or speed.
+  uint8_t reactBrightScale = 255;  // after Breathe
+  int16_t reactHueShift = 0;       // wheel steps, added to the hue shift
+  float reactSatScale = 1.0f;      // multiplies saturation after customSaturation
 };
 
 struct PatternCoordinateContext {

@@ -383,6 +383,35 @@ void resetControls(ControlsConfig& controls) {
   controls.brightnessStep = 18;
 }
 
+// Sound reactions (LightweaverSoundReaction.h). Lenient, like zoneSets: a
+// malformed recipe drops to "none" (zeros) and keeps its slot so the 1-based
+// zone indexes stay aligned; a root that is not an array, or any element past
+// the eighth, is ignored. Strict validation does not reject a project for it.
+static void parseSoundReactions(JsonDocument& doc, RuntimeConfig& config) {
+  config.reactionCount = 0;
+  JsonArray table = doc["reactions"].as<JsonArray>();
+  if (table.isNull()) return;
+  for (JsonVariant recipeValue : table) {
+    if (config.reactionCount >= lightweaver::LW_MAX_REACTIONS) break;
+    uint8_t* slot = config.reactions[config.reactionCount];
+    double numbers[lightweaver::LW_REACTION_RECIPE_BYTES + 1];
+    size_t count = 0;
+    JsonArray bytes = recipeValue.as<JsonArray>();
+    if (!bytes.isNull()) {
+      for (JsonVariant byteValue : bytes) {
+        if (count > lightweaver::LW_REACTION_RECIPE_BYTES) break;
+        numbers[count++] = byteValue.is<double>() ? byteValue.as<double>() : NAN;
+      }
+    }
+    lightweaver::soundReactionRecipeFromNumbers(numbers, count, slot);
+    config.reactionCount++;
+  }
+}
+
+static uint8_t reactIndexFromJson(JsonVariantConst value, uint8_t reactionCount) {
+  return lightweaver::soundReactionIndexFrom(value.is<double>() ? value.as<double>() : NAN, reactionCount);
+}
+
 void resetLookZone(LookZoneConfig& zone) {
   zone.id = "";
   zone.label = "";
@@ -417,6 +446,7 @@ void resetLook(LookConfig& look) {
   look.brightness = 0.65f;
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) resetLookZone(look.zones[i]);
   look.zoneCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) look.zoneReact[i] = 0;
   look.hasZoneLooks = false;
   look.hasNativeRecipe = false;
   look.nativeRecipe = lightweaver::NativeRecipe{};
@@ -539,6 +569,11 @@ void resetConfig(RuntimeConfig& config) {
   config.activeHostname = "";
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) resetZone(config.zones[i]);
   config.zoneCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) config.zoneReact[i] = 0;
+  config.reactionCount = 0;
+  for (uint8_t r = 0; r < lightweaver::LW_MAX_REACTIONS; r++) {
+    for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) config.reactions[r][b] = 0;
+  }
   for (uint8_t set = 0; set < LW_MAX_ZONE_SETS; set++) {
     for (uint8_t i = 0; i < LW_MAX_ZONES; i++) {
       ZoneSetZone& zone = config.zoneSets[set].zones[i];
@@ -1065,6 +1100,8 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
     }
   }
 
+  parseSoundReactions(doc, config);
+
   JsonArray looks = doc["looks"].as<JsonArray>();
   if (looks.isNull()) looks = doc["patterns"].as<JsonArray>();
   for (JsonVariant lookValue : looks) {
@@ -1126,6 +1163,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
         // the live zones below have been parsed.
         zone.mirrorSource = LW_ZONE_NO_MIRROR;
         zone.symmetryFlags = (zoneJson["mirrorFlip"] | false) ? LW_ZONE_FLAG_MIRROR_FLIP : 0;
+        look.zoneReact[look.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
         if (zone.id.length() > 0 && zone.patternId.length() > 0) look.zoneCount++;
       }
     }
@@ -1161,6 +1199,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
       zone.blackout = zoneJson["blackout"] | false;
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
+      config.zoneReact[config.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
       if (zoneJson["continuous"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_CONTINUOUS;
       if (zoneJson["mirrorFlip"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_MIRROR_FLIP;
       if (zoneJson["sourceOnly"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_SOURCE_ONLY;
@@ -4100,6 +4139,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
+  doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
@@ -4128,6 +4168,9 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["shapeRenderMicros"] = lightweaver::shapeMapState().renderMicros;
   doc["mic"] = lightweaverMicStatusName();
   doc["soundSource"] = lightweaver::soundLevels().sourceName(millis());
+  // 0..100: how far the sound reactions have faded in (0 = at rest).
+  doc["soundReactionPresence"] = static_cast<uint8_t>(lightweaver::soundReaction().presence * 100.0f + 0.5f);
+  doc["soundReactionCount"] = config.reactionCount;
   doc["resetReason"] = static_cast<uint8_t>(esp_reset_reason());
   doc["projectRevision"] = config.projectRevision;
   doc["projectFingerprint"] = config.projectFingerprint;
