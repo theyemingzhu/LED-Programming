@@ -6,6 +6,7 @@
 //
 //   npm run station:check            (from the repo root)
 //   npm run station:check -- --json
+//   npm run station:check -- --json --bench-only   (card + approval only; used by station:bench)
 //
 // Station files live in ~/.lightweaver-test-station/ (see docs/test-station.md).
 
@@ -22,7 +23,8 @@ const INNERSTELLAR = process.env.LW_INNERSTELLAR_SSH || 'innerstellar';
 const TREE_HOST = process.env.LW_TREE_HOST || '192.168.18.50';
 
 async function getJson(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  // lightweaver.local can take about 5 s to resolve, so the wait is overridable.
+  const response = await fetch(url, { signal: AbortSignal.timeout(Number(process.env.LW_BENCH_TIMEOUT_MS) || 4000) });
   if (!response.ok) throw new Error(`answered ${response.status}`);
   return response.json();
 }
@@ -32,7 +34,7 @@ function run(cmd, args, timeout = 12000) {
   return { status: res.status, stdout: res.stdout || '', stderr: res.stderr || '', error: res.error };
 }
 
-async function probe() {
+async function probe({ benchOnly = false } = {}) {
   const r = {};
 
   let ports = [];
@@ -50,6 +52,8 @@ async function probe() {
 
   const approvalFile = join(STATION_DIR, 'approval.json');
   r['bench-approved'] = parseApproval(existsSync(approvalFile) ? readFileSync(approvalFile, 'utf8') : '');
+
+  if (benchOnly) return r; // npm run station:bench needs only the card and its approval
 
   const ff = run('ffmpeg', ['-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', '']);
   if (ff.error) {
@@ -91,6 +95,6 @@ async function probe() {
   return r;
 }
 
-const results = await probe();
+const results = await probe({ benchOnly: process.argv.includes('--bench-only') });
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
 else process.stdout.write(`${renderReport(results)}\n`);

@@ -96,6 +96,7 @@ import { connectedCardConfigLimitBytes, connectedCardEvidence, studioFingerprint
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { runtimePackageForCardOperation } from '../lib/testStrip.js';
+import { captureCardOwnLook, releasePatternPreview } from '../lib/patternPreviewRelease.js';
 import { decideLiveControlProjectAuthority, cardZoneRangesMatch, pushLivePreviewToCard, readBackLivePreview, flashSectionOnCard } from '../lib/cardLiveControl.js';
 import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
@@ -955,6 +956,36 @@ function writeSectionDisplayOrder(projectId, ids) {
     // not keep a preview in flight: Lab owns the card preview while it shows.
     useEffect(() => { if (!active) invalidatePendingPreview(); }, [active, invalidatePendingPreview]);
 
+    // A try-out on the lights is not kept. While this screen is in front and
+    // nothing has been tried, the card's own look is read; the first try marks
+    // the screen dirty; leaving (or unmounting) puts the card's look back.
+    const previewRestoreRef = useRef({ captured: null, dirty: false, host: '', transport: '' });
+    previewRestoreRef.current.host = cardHost;
+    previewRestoreRef.current.transport = cardLink?.transport || '';
+    const previewRestoreReady = patternCardAccess === 'ready';
+    const previewRestoreLook = cardLink?.readiness?.currentPatternId || '';
+    useEffect(() => {
+      if (!active || !previewRestoreReady || !cardHost) return undefined;
+      const state = previewRestoreRef.current;
+      if (state.dirty) return undefined;
+      let current = true;
+      void captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined }).then(captured => {
+        if (current && !state.dirty && captured) state.captured = captured;
+      });
+      return () => { current = false; };
+    }, [active, previewRestoreReady, cardHost, cardLink?.transport, previewRestoreLook]);
+    const releaseTriedLook = useCallback(() => {
+      const state = previewRestoreRef.current;
+      if (!state.dirty) return;
+      const { captured, host, transport } = state;
+      state.dirty = false;
+      state.captured = null;
+      latestPreviewDelivery.current = null;
+      void releasePatternPreview(captured, { host, transport: transport === 'bridge' ? 'bridge' : undefined, preferBridge: transport === 'bridge' });
+    }, []);
+    useEffect(() => { if (!active) releaseTriedLook(); }, [active, releaseTriedLook]);
+    useEffect(() => releaseTriedLook, [releaseTriedLook]);
+
     // True only when the current refusal was raised while the card was NOT
     // ready. A refusal raised while access reads 'ready' (stale authority,
     // bridge not fresh) is about something else and must stay visible.
@@ -1663,6 +1694,7 @@ function writeSectionDisplayOrder(projectId, ids) {
             revision: sequence,
             ...(expectedControlPatch ? { expectedControlPatch } : {}),
           };
+          previewRestoreRef.current.dirty = true;
           await retryWhileTransient(
             () => pushLivePreviewToCard(previewLook, previewOptions),
             {
