@@ -40,7 +40,7 @@ function restoreLookFromZone(zone) {
   return { ...look, zone: String(zone.id), syncZones: false };
 }
 
-function snapshotLooks(snapshot) {
+export function snapshotLooks(snapshot) {
   if (Array.isArray(snapshot?.zones) && snapshot.zones.length) {
     const looks = snapshot.zones
       .filter(zone => zone && String(zone.id || '').trim())

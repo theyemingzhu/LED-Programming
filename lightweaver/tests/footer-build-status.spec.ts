@@ -29,6 +29,10 @@ function studioBuildGraph(marker) {
 }
 
 async function openStudio(page, card = null, { marker = currentStudioMarker(), releaseUnknown = false } = {}) {
+  // The first-run guide is the one thing asking on a new computer, so the card
+  // summary waits behind its chip dot (c43d3733). These tests are about the
+  // summary, not the guide: model a computer that has already seen it.
+  await page.addInitScript(() => localStorage.setItem('lw_first_run_guide_v1', 'done'));
   if (card) {
     await page.addInitScript(({ buildNumber, buildId }) => {
       localStorage.setItem('lw_card_identity_v1', JSON.stringify({

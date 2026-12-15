@@ -41,6 +41,7 @@ import {
   sampleWithEffects, softenOffsets,
 } from './overlayEffects.js';
 import { findLayer, layerRef, parseRef, stripIdsIn, stripRef } from './groupings.js';
+import { mediaDurationSeconds, overlayPictureKey } from './overlayMedia.js';
 import { mirrorSourceIndex, planSymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 
@@ -63,6 +64,7 @@ const capital = word => (word ? word.charAt(0).toUpperCase() + word.slice(1) : '
 
 /** A default name from the picture: "Rings" or "Sweep". */
 export function overlayDefaultName(picture, palette = '') {
+  if (picture?.mode === 'media') return text(picture.media?.name).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip';
   const mode = picture?.mode === 'sweep' ? 'sweep' : 'rings';
   return palette ? `${capital(palette)} ${mode}` : capital(mode);
 }
@@ -325,9 +327,13 @@ export function overlaySampler(overlay, strips, { symmetry = null, loopSeconds =
   const raw = t => pictureSamples(picture, strips, symmetry,
     at => sampleWithEffects((point, time) => placedLookSample(picture, point, time), at, t, effects, offsets));
   const processed = recolour ? t => raw(t).map(recolour) : raw;
-  if (!(loopSeconds > 0) || !hasOverlayEffects(overlay)) return processed;
+  // A clip always closes its loop: it runs on its own length, which the
+  // recording's seconds rarely hold a whole number of times.
+  const isClip = picture.mode === 'media';
+  if (!(loopSeconds > 0) || !(hasOverlayEffects(overlay) || isClip)) return processed;
   const L = loopSeconds;
-  const plan = overlayLoopPlan((picture.speed || 0) * (effects?.slow ?? 1), L);
+  const passesPerSecond = isClip ? (effects?.slow ?? 1) / Math.max(0.001, mediaDurationSeconds(picture.media)) : (picture.speed || 0) * (effects?.slow ?? 1);
+  const plan = overlayLoopPlan(passesPerSecond, L);
   return t => {
     const at = ((t % L) + L) % L;
     const now = processed(at * plan.scale);
@@ -338,7 +344,7 @@ export function overlaySampler(overlay, strips, { symmetry = null, loopSeconds =
   };
 }
 
-const trailKey = (overlay, strips) => JSON.stringify([overlay.picture, overlay.effects || null, overlay.targets || null,
+const trailKey = (overlay, strips) => JSON.stringify([overlayPictureKey(overlay.picture), overlay.effects || null, overlay.targets || null,
   strips.map(strip => [strip.id, strip.pixels?.length || 0])]);
 
 /** The overlay's samples at `t`, trailed through `trails` (createOverlayTrails) when it has Trails. */

@@ -1192,6 +1192,12 @@ export function DrawModePanel({
     confirmLegacyGpio: () => { setPatchBoard(current => ({ ...current, dataWireCountNeedsReview: false })); return ''; },
     // Reflection points: a strip that has them plays them on the card.
     hasReflection: stripId => reflectionEditorPoints(stripById.get(stripId)).length > 0,
+    reflectionPoints: stripId => reflectionEditorPoints(stripById.get(stripId)),
+    removeReflectionPoint: (stripId, pointIndex) => {
+      if (!onRemoveKaleidoscopePoint) return 'Reflection points could not be removed here.';
+      try { onRemoveKaleidoscopePoint(stripId, pointIndex); } catch (error) { return error.message; }
+      return '';
+    },
     removeReflection: stripId => {
       if (!reflectionEditorPoints(stripById.get(stripId)).length) return '';
       if (!onClearReflection) return 'Reflection points could not be removed here.';

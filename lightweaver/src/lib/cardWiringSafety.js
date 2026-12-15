@@ -129,7 +129,8 @@ export function normalizeCardWiringStatus(response = {}) {
 function selectedTransport(options = {}) {
   if (options.transport === 'bridge' || options.transport === 'direct') return options.transport;
   const protocol = typeof window !== 'undefined' ? window.location?.protocol : 'http:';
-  return canPushDirectlyToCard(protocol) ? 'direct' : 'bridge';
+  const hostname = typeof window !== 'undefined' ? window.location?.hostname : 'localhost';
+  return canPushDirectlyToCard(protocol, hostname) ? 'direct' : 'bridge';
 }
 
 function normalizeTransportError(error, transport) {
