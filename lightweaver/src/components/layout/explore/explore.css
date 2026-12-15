@@ -1,0 +1,59 @@
+/* Explore: the wall of variations that covers the canvas stage. Dark panel
+   chrome from the master style file; no colours of its own. */
+.xp-slot { grid-area: body; position: relative; z-index: 30; pointer-events: none; min-width: 0; min-height: 0; }
+.xp {
+  --xp-dim: var(--text-faint);
+  position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: auto;
+  background: var(--bg-app); color: var(--text-mid); outline: none; min-width: 0;
+}
+.xp-bar {
+  display: flex; align-items: center; gap: var(--space-3); flex: none;
+  height: var(--control-h); box-sizing: border-box; padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border); background: var(--bg-panel); white-space: nowrap; overflow: hidden;
+}
+.xp-title { margin: 0; flex: none; color: var(--text-hi); font-size: var(--text-small); font-weight: 600; }
+.xp-scope { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-lo); font-size: var(--text-small); }
+.xp-icon {
+  display: inline-grid; place-items: center; flex: none; width: var(--control-h-sm); height: var(--control-h-sm);
+  padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-lo); cursor: pointer;
+}
+.xp-icon:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+.xp-icon:focus-visible, .xp-lock:focus-visible, .xp-pic:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.xp-icon svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.xp-small { width: var(--control-h-sm); height: var(--control-h-sm); }
+.xp-small svg { width: 13px; }
+.xp-star[aria-pressed="true"] { color: var(--layer-1); }
+.xp-star[aria-pressed="true"] svg { fill: currentColor; }
+.xp-locks { display: flex; gap: var(--space-1); flex: none; }
+.xp-lock {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none;
+  height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--control-edge); border-radius: var(--r-md);
+  background: var(--control-fill); color: var(--text-mid); font-size: var(--text-small); cursor: pointer;
+}
+.xp-lock:hover { background: var(--control-hover); color: var(--text-hi); }
+.xp-lock svg { width: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.xp-lock[aria-pressed="true"] { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+.xp-wild { display: flex; align-items: center; gap: var(--space-2); flex: none; color: var(--text-lo); font-size: var(--text-small); }
+.xp-wild input { width: 110px; accent-color: var(--accent); }
+.xp-grid {
+  flex: 1; min-height: 0; overflow: auto; padding: var(--space-3);
+  display: grid; gap: var(--space-3);
+  grid-template-columns: repeat(var(--xp-cols), minmax(0, 1fr));
+  grid-auto-rows: minmax(150px, 1fr);
+}
+.xp-tile {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas);
+}
+.xp-tile:hover { border-color: var(--border); }
+.xp-tile.is-tried { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi); }
+.xp-pic { position: relative; flex: 1; min-height: 0; min-width: 0; display: block; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.xp-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; }
+.xp-foot {
+  display: flex; align-items: center; gap: var(--space-1); flex: none; box-sizing: border-box;
+  height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel);
+}
+.xp-chip { flex: none; width: 22px; aspect-ratio: 2 / 1; border-radius: var(--r-sm); border: 1px solid var(--border-soft); }
+.xp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-hi); font-size: var(--text-small); }
+@media (prefers-reduced-motion: no-preference) { .xp { animation: xp-in 0.12s ease-out; } }
+@keyframes xp-in { from { opacity: 0; } to { opacity: 1; } }

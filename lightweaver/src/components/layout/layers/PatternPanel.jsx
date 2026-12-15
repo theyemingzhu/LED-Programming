@@ -7,6 +7,8 @@ import {
   LOOK_SPEED_SLIDER_MAX, LOOK_SPEED_SLIDER_MIN, lookSpeedToSliderValue, sliderValueToLookSpeed,
 } from '../../../lib/controlScale.js';
 import { DockBarTools } from './dock/PanelDock.jsx';
+import { FlowRow } from './FlowRow.jsx';
+import { FeelRow } from './FeelRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -94,6 +96,7 @@ export function useRecentPatterns() {
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
+  explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>,
 };
 
 // A labelled range input with its value in mono text on the right. `prefix`
@@ -146,7 +149,9 @@ export function LookSliders({ prefix, look, disabled, testIds = true, onChange }
 // handlers(swatch), draggingId, overlayId }. Its pictures have a tab of their own,
 // Overlays, beside Swatches in the title bar, and the selected overlay's settings
 // show only there. Without `placed` there are no tabs.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null }) {
+//
+// flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
@@ -364,6 +369,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
           </div>
         ) : <span className="pnl-title">Pattern</span>}
         <span className="pnl-sub" title={targetName}>{targetName}</span>
+        {onExplore && (
+          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-explore" aria-label="Explore patterns"
+                  title="Explore: a wall of generated variations to try" onClick={onExplore} onDoubleClick={event => event.stopPropagation()}>{Icon.explore}</button>
+        )}
         <DockBarTools/>
       </div>
 
@@ -399,6 +408,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
               </div>
             )}
+            {/* Flow: only for one selected layer that plays (not a mirror or a Kaleidoscope). */}
+            {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
+            {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
+            {canPick && own && <FeelRow swatch={own} update={update}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

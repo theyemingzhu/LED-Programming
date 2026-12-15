@@ -12,7 +12,7 @@ import { prepareCardStoragePayload } from './cardStoragePayload.js';
 import { arrangementCardZoneSets, arrangementCardFit, arrangementCardZones, arrangementPlays, cardArrangementOf, cardHueShift, CardArrangementError } from './cardArrangement.js';
 import { normalizeCardProjectEvidence } from './cardIdentity.js';
 import { runtimeConfigUsesArrangementLines } from './cardRuntimeContract.js';
-import { addGrouping, addBlankGrouping, selectGrouping, addLayer, normalizeGroupings, setLayerLook, setLayerMirror, setStripLook, mirrorSource, activeGrouping } from './groupings.js';
+import { addGrouping, addBlankGrouping, selectGrouping, addLayer, normalizeGroupings, setLayerLook, setLayerMirror, setStripLook, mirrorSource, activeGrouping, updateSwatch } from './groupings.js';
 import { createDefaultPatchBoard } from './patchBoard.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
@@ -536,4 +536,31 @@ test('a strip with reflection points split across parts stops the save with a se
     () => retargetKaleidoscopeMappings(mappings, zones),
     error => error.code === 'arrangement-reflection-split' && /reflection points has to play inside one card part/.test(error.message),
   );
+});
+
+test("a swatch's feel reaches the zone, and a still swatch compiles exactly as before", () => {
+  const p = piece({ a: 4, b: 3 });
+  const build = feel => arrange(p.strips, s => {
+    let next = add(s, { name: 'Left', refs: [ref('a')] });
+    next = add(next, { name: 'Right', refs: [ref('b')] });
+    next = setLayerLook(next, gid(next), layerId(next, 'Right'), { patternId: 'fire', speed: 2, brightness: 0.5, hueShift: 200 });
+    return feel ? updateSwatch(next, 'fire', { feel }) : next;
+  });
+  const zoneOf = (state, label) => cardFor(p, state).config.zones.find(zone => zone.label === label);
+  const still = zoneOf(build(null), 'Right');
+  // Clearing a feel gives the very same zone as never having had one.
+  const cleared = arrange(p.strips, () => updateSwatch(build('breathe'), 'fire', { feel: 'still' }));
+  assert.deepEqual(zoneOf(cleared, 'Right'), still);
+  const breathing = zoneOf(build('breathe'), 'Right');
+  assert.equal(breathing.customBreathe, true);
+  assert.equal(breathing.breatheLowerPct, 70);
+  assert.equal(breathing.breatheUpperPct, 100);
+  assert.equal(breathing.breatheCycleSeconds, 9);
+  assert.notEqual(breathing.customDrift, true);
+  assert.equal(breathing.brightness, 0.5);
+  const deep = zoneOf(build('deep-breathe'), 'Right');
+  assert.deepEqual([deep.breatheLowerPct, deep.breatheUpperPct, deep.breatheCycleSeconds], [45, 100, 14]);
+  assert.equal(zoneOf(build('wander'), 'Right').customDrift, true);
+  // The other layer, with no feel, is untouched.
+  assert.deepEqual(zoneOf(build('breathe'), 'Left'), zoneOf(build(null), 'Left'));
 });

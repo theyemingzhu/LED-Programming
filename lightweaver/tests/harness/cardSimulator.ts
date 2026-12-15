@@ -550,6 +550,8 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
+      // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
+      ...(state.sharedClock ? { sharedClock: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.recordedMedia: 'sd' | 'flash'): where recordings play
       // from, as LightweaverMedia.cpp lightweaverReportRecordedMedia says it.
@@ -1543,6 +1545,25 @@ export function createCardSimulator(
             },
             status: 423,
           };
+        }
+        if (payload.clockMs !== undefined) {
+          // Real firmware (handleSharedClockControl): a whole number 0..4294967295, on its
+          // own, never stored. A spec reads what was sent from `requests` and the last
+          // accepted value from `state.sharedClockMs`. A card without the capability
+          // does not know the field and refuses a control that changes nothing.
+          if (!state.sharedClock) {
+            return { body: { ok: false, error: 'command affects zero outputs' }, status: 422 };
+          }
+          const keysOk = Object.keys(payload).every(key => key === 'clockMs' || key === 'expectedCardId');
+          const value = payload.clockMs;
+          if (!keysOk || typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 4294967295) {
+            return {
+              body: { ok: false, error: 'clockMs must be a whole number from 0 to 4294967295, sent on its own' },
+              status: 400,
+            };
+          }
+          (state as { sharedClockMs?: number }).sharedClockMs = value;
+          return ok({ ok: true, cardId: state.cardId, bootId: state.bootId, stateRevision: state.stateRevision, clockMs: value });
         }
         if (typeof payload.colorOrder === 'string' && /^[RGBW]{3,4}$/.test(payload.colorOrder)) {
           (state as { liveColorOrder?: string }).liveColorOrder = payload.colorOrder;

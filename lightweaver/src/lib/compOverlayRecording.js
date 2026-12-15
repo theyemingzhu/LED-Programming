@@ -32,6 +32,7 @@ import { LWSEQ_HEADER_BYTES, assertLwseqPixelCount, toLwseqBytes } from './stand
 import { PLACED_LOOK_MAX_BYTES, PLACED_LOOK_MAX_FPS } from './placedLook.js';
 import { canonicalProjectJson } from './projectRepository.js';
 import { createOverlayTrails, mixOverlays, preRollOverlayTrails, visibleOverlays } from './overlays.js';
+import { groupingHasBuiltPatterns, groupingHasFlows } from './groupings.js';
 
 export const COMP_OVERLAY_SIDECAR_FORMAT = 'lightweaver-comp-overlay-lwseq-sidecar';
 export const COMP_OVERLAY_RECORD_SECONDS = 20;
@@ -51,17 +52,26 @@ async function sha256(input) {
 }
 
 /** Does this arrangement need recording to play on the card? */
-export const compNeedsRecording = grouping => visibleOverlays(grouping).length > 0;
+// Three things the card's zones cannot play yet: an overlay, a Flow (light
+// travelling through a layer in space), and a pattern kept from Explore. Pass a
+// RESOLVED grouping, so a look carries its pattern id.
+export function compRecordingReason(grouping) {
+  if (visibleOverlays(grouping).length > 0) return 'an overlay';
+  if (groupingHasFlows(grouping)) return 'a flow';
+  if (groupingHasBuiltPatterns(null, grouping)) return 'a pattern from Explore';
+  return '';
+}
+export const compNeedsRecording = grouping => compRecordingReason(grouping) !== '';
 
 /** The sentence the save shows when a comp goes to the card as a recording. */
-export function compRecordingSentence(name, seconds = COMP_OVERLAY_RECORD_SECONDS) {
-  return `${name || 'This comp'} is saved as a ${Math.round(seconds)} second recording because it has an overlay.`;
+export function compRecordingSentence(name, seconds = COMP_OVERLAY_RECORD_SECONDS, reason = 'an overlay') {
+  return `${name || 'This comp'} is saved as a ${Math.round(seconds)} second recording because it has ${reason || 'an overlay'}.`;
 }
 
 /** The sentence the save shows when the recording would not fit. */
-export function compRecordingTooBigSentence(name, totalBytes, maxBytes) {
+export function compRecordingTooBigSentence(name, totalBytes, maxBytes, reason = 'an overlay') {
   const mb = bytes => (bytes / (1024 * 1024)).toFixed(1);
-  return `${name || 'This comp'} has an overlay, so it plays from a recording, and that recording would be ${mb(totalBytes)} MB. The card takes up to ${mb(maxBytes)} MB for one look. Fewer lights or a shorter loop would fit.`;
+  return `${name || 'This comp'} has ${reason || 'an overlay'}, so it plays from a recording, and that recording would be ${mb(totalBytes)} MB. The card takes up to ${mb(maxBytes)} MB for one look. Fewer lights or a shorter loop would fit.`;
 }
 
 function bakeOutputs(compiledWiring) {
@@ -100,6 +110,8 @@ function groupingFingerprint(grouping) {
   const walk = layers => (layers || []).map(layer => ({
     id: String(layer.id), mirrorOf: layer.mirrorOf || null, mirrorFlip: layer.mirrorFlip === true,
     lookOn: layer.lookOn !== false, look: layer.look || null,
+    // Only present on a layer with a Flow, so older recordings keep their hash.
+    ...(layer.flow ? { flow: layer.flow } : {}),
     children: (layer.children || []).map(node => (typeof node?.stripId === 'string' ? { stripId: node.stripId } : walk([node])[0])),
   }));
   return {
