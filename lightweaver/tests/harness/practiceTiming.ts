@@ -256,7 +256,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  * gives up, which is exactly what the traces show (ERR_ABORTED after Studio's
  * 0.6–3 s deadlines), and a late request is answered once the silence ends.
  */
-export async function applyPracticeTiming(page: Page, timing: TimingController) {
+export async function applyPracticeTiming(page: Page, timing: TimingController, hosts: string[] = CARD_HOSTS) {
   const handle = async (route: Route) => {
     const request = route.request();
     const method = request.method();
@@ -276,7 +276,7 @@ export async function applyPracticeTiming(page: Page, timing: TimingController) 
     }
     timing.answered(method, path);
   };
-  for (const host of CARD_HOSTS) {
+  for (const host of hosts) {
     await page.route(`http://${host}/**`, handle);
     await page.route(`https://${host}/**`, handle);
   }
@@ -322,9 +322,9 @@ export function createPracticeCard(
   };
 
   const install = card.install.bind(card);
-  card.install = async (page: Page) => {
-    await install(page);
-    await applyPracticeTiming(page, timing);
+  card.install = async (page: Page, hosts?: string[]) => {
+    await install(page, hosts);
+    await applyPracticeTiming(page, timing, hosts);
   };
   const handleBridge = card.handleBridge.bind(card);
   // bridgeTransport awaits the answer, so an async bridge is honoured there.

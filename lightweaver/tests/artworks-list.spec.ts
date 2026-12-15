@@ -133,9 +133,14 @@ test('a customer with access to a place sees only that place, and one without ac
   // A customer never gets owner controls.
   await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
   await expect(list.getByRole('button', { name: 'New place' })).toHaveCount(0);
-  // Picking only chooses the current artwork for now.
+  // Picking opens the version that was sent and goes to the card screen, which
+  // closes this panel. The choice is checked after reopening it, not in the
+  // moment before it closes.
   await list.getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ }).click();
-  await expect(list.getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page).toHaveURL(/screen=card/);
+  const reopened = await openProjects(page);
+  await expect(reopened.getByTestId('artworks-list').getByTestId('artwork-row').first().getByRole('button', { name: /Lotus/ }))
+    .toHaveAttribute('aria-current', 'true');
 
   const bare = new LibraryFixture('customer', 'other@example.test');
   bare.seedArtwork({ name: 'Nope', placeId: bare.seedPlace('Austin').id, projectId: bare.seed('Piece').id });

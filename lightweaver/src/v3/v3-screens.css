@@ -1961,6 +1961,21 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-place-head { display: flex; align-items: center; gap: var(--space-2); min-height: 0; padding: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-place-head strong { flex: 1 1 auto; font-weight: 500; }
 .projects-panel .artworks-place-actions { display: flex; gap: 0; }
+.projects-panel .artworks-place-head .artworks-icon { display: inline-flex; align-items: center; min-height: 0; padding: var(--space-1) var(--space-2); border: 0; background: none; color: var(--text-faint); }
+.projects-panel .artworks-place-head .artworks-icon:hover { color: var(--text-hi); }
+.place-panel { display: flex; flex-direction: column; gap: var(--space-2); }
+.place-panel-head { display: flex; align-items: center; gap: var(--space-2); }
+.place-panel-head h2 { flex: 1 1 auto; margin: 0; }
+.place-icon { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--space-2); }
+.place-panel-line, .place-sentence { margin: 0; min-height: 1.2em; color: var(--text-lo); font-size: var(--text-caption); }
+.place-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.place-controls .pm-input { flex: 1 1 9rem; min-width: 0; min-height: var(--control-h-sm); }
+.place-slider { flex: 2 1 8rem; min-width: 6rem; }
+.place-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.place-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); border-bottom: 1px solid var(--border-hair); }
+.place-row strong { flex: 0 0 5.5rem; overflow: hidden; font-size: var(--text-small); font-weight: 500; color: var(--text-hi); text-overflow: ellipsis; white-space: nowrap; }
+.place-row .pm-input { flex: 1 1 auto; min-width: 0; min-height: var(--control-h-sm); }
+.place-missing { color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--pp-gap); min-height: var(--pp-row); border-bottom: 1px solid var(--border-hair); }
 .projects-panel .artworks-pick {
   display: flex; flex: 1 1 0; align-items: baseline; gap: var(--space-2); min-width: 0; min-height: var(--pp-row); padding: 0;
