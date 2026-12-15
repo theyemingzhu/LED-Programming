@@ -153,6 +153,44 @@ constexpr bool provisioningControlAdmitted(bool commandReady) {
   return commandReady;
 }
 
+// Gate for the routes that change stored configuration, wiring or Wi-Fi
+// credentials (POST /api/config, /api/wiring/*, /api/wifi). A card that is
+// command-ready admits them. Two things must stay open besides:
+//  - a card whose saved phase is not Ready (blank factory card, recovery, safe
+//    mode). There is no running project to disturb and these routes ARE how it
+//    gets its first project, its Wi-Fi, or its repair, so they are admitted
+//    unless a restart or firmware update is already in flight.
+//  - a Wi-Fi credential change on a Ready card whose only pending transition is
+//    the Wi-Fi join itself: changing the credentials is how that is fixed.
+// `busy` is a pending restart or a firmware update; `localTransitionPending`
+// is any non-Wi-Fi transition (wiring probation, candidate, discovery, ...).
+inline bool provisioningMutationAdmitted(ProvisioningPhase savedPhase,
+                                         bool commandReady,
+                                         bool busy,
+                                         bool localTransitionPending,
+                                         bool credentialOnly) {
+  if (commandReady) return true;
+  if (busy) return false;
+  if (savedPhase != ProvisioningPhase::Ready) return true;
+  return credentialOnly && !localTransitionPending;
+}
+
+// What a person should do about the card's Wi-Fi, in one word, for /api/status
+// wifi.nextAction. Reporting only; nothing in the firmware branches on it.
+//   set-wifi       no credentials saved
+//   wait           a join or reconnect is in flight
+//   join-network   credentials saved but never reached a network (not proven)
+//   check-network  credentials were proven but the card is not on the network now
+//   none           commissioned and on the network
+inline const char* provisioningWifiNextAction(bool configured, bool proven,
+                                              bool transitionPending,
+                                              bool onStation) {
+  if (!configured) return "set-wifi";
+  if (transitionPending) return "wait";
+  if (!proven) return "join-network";
+  return onStation ? "none" : "check-network";
+}
+
 constexpr bool provisioningStorageReadFailed(ProvisioningStorageState state) {
   return state == ProvisioningStorageState::Error;
 }

@@ -105,6 +105,9 @@ bool runtimeSequenceFileInUse(const String& file);
 String runtimeBootId();
 const char* runtimeProvisioningPhase();
 bool runtimeCommandReady();
+// Config, wiring and Wi-Fi mutations. Command-ready, plus the blank/recovery
+// phases and Wi-Fi-only changes that provisioningMutationAdmitted keeps open.
+bool runtimeMutationAdmitted(bool credentialOnly);
 bool runtimeFirmwareUpdateReady();
 // Pattern/brightness/scene control. Ignores WiFi transport transitions: local
 // playback is safe while the radio is unsettled.

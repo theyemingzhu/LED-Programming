@@ -1782,9 +1782,28 @@ void handleStatus() {
   server.send(200, "application/json", body);
 }
 
+// The 423 every gated route answers with: the same body the playback routes
+// send, so Studio's one "card is not ready, try again" path covers all of them.
+void sendRuntimeNotReady(const char* error) {
+  JsonDocument rejected;
+  rejected["ok"] = false;
+  rejected["error"] = error;
+  rejected["cardId"] = runtimeCardId();
+  rejected["bootId"] = runtimeBootId();
+  rejected["runtimePhase"] = runtimeProvisioningPhase();
+  rejected["commandReady"] = false;
+  String body;
+  serializeJson(rejected, body);
+  server.send(423, "application/json", body);
+}
+
 void handleConfigPost() {
   sendCors();
   RuntimeRequestBodyRelease bodyRelease;
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for configuration changes");
+    return;
+  }
   if (!runtimeRequestBodyReady || runtimeRequestBodyRejected || !runtimeRequestBody) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing json body\"}");
     return;
@@ -1935,6 +1954,10 @@ void handleWiringCandidate() {
   JsonDocument doc(lwPsramJsonAllocator());
   String message;
   RuntimeRequestBodyRelease bodyRelease;
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   if (!runtimeRequestBodyReady || runtimeRequestBodyRejected || !runtimeRequestBody) {
     sendWiringOperation(false, "known-good", "", "missing json body");
     return;
@@ -1974,6 +1997,10 @@ String wiringActivationId(JsonDocument& doc) {
 
 void handleWiringActivate() {
   sendCors();
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   JsonDocument doc;
   String message;
   if (!readWiringRequest(doc, message)) {
@@ -2015,6 +2042,10 @@ void handleWiringRollback() {
 
 void handleWiringDiscover() {
   sendCors();
+  if (!runtimeMutationAdmitted(false)) {
+    sendRuntimeNotReady("card is not ready for wiring changes");
+    return;
+  }
   JsonDocument doc;
   if (server.hasArg("plain") && server.arg("plain").length()) {
     DeserializationError parseError = deserializeJson(doc, server.arg("plain"));
@@ -2059,6 +2090,12 @@ void handleWiringDiscover() {
 
 void handleWifiPost() {
   sendCors();
+  if (!runtimeMutationAdmitted(true)) {
+    wifiRequestBodyReady = false;
+    wifiRequestBodyLength = 0;
+    sendRuntimeNotReady("card is not ready for Wi-Fi changes");
+    return;
+  }
   if (!wifiRequestBodyReady || wifiRequestBodyRejected) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"wifi request body unavailable\"}");
     return;
@@ -2810,6 +2847,14 @@ void handleControlPost() {
       : currentSyncZones;
   bool syncStateChanged = syncZonesRequested && effectiveSyncZones != currentSyncZones;
   bool colorOrderRequested = hasControlField(doc, "colorOrder");
+  // A colour order is a persistent global output change. The playback gate
+  // (widened so a Wi-Fi blip does not stop pattern control) is not enough for it.
+  if (colorOrderRequested && !runtimeCommandReady()) {
+    controlRequestBodyReady = false;
+    controlRequestBodyLength = 0;
+    sendRuntimeNotReady("card is not ready for output changes");
+    return;
+  }
   if (colorOrderRequested &&
       !runtimeCanSetLedColorOrder(controlString(doc, "colorOrder"))) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid color order\"}");

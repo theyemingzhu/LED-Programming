@@ -7,6 +7,7 @@
 #include "LightweaverColorJourney.h"
 #include "LightweaverWifiCredentialPolicy.h"
 #include "LightweaverRuntimeApi.h"
+#include "LightweaverProvisioningPolicy.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverOutputColorParser.h"
 #include "LightweaverProjectRepository.h"
@@ -4583,6 +4584,10 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["wifi"]["artnetListenerReady"] = wifiState.artnetListenerReady;
   doc["wifi"]["lastBindingAttemptMs"] = wifiState.lastBindingAttemptMs;
   doc["wifi"]["configured"] = config.wifi.ssid.length() > 0;
+  doc["wifi"]["proven"] = config.wifi.proven;
+  doc["wifi"]["nextAction"] = provisioningWifiNextAction(
+      config.wifi.ssid.length() > 0, config.wifi.proven, wifiTransition,
+      config.activeTransport == WIFI_TRANSPORT_STATION);
   doc["wifi"]["ssid"] = config.wifi.ssid;
   doc["wifi"]["savedPasswordAvailable"] = config.wifi.password.length() > 0;
   String output;
