@@ -6,9 +6,10 @@ import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
 // Live in Layout: the practice card receives live frames while the
 // switch is on, and gets its own look back when it goes off. Nothing is saved.
 
-async function openLayoutWithCard(page: Page, practice: { timing?: 'real' | 'fast'; overrides?: Record<string, unknown> } = {}) {
+async function openLayoutWithCard(page: Page, practice: { timing?: 'real' | 'fast'; overrides?: Record<string, unknown> } = {}, cardOverrides: Record<string, unknown> = {}) {
   const { card, timing } = createPracticeCard({
     ...cardState('playing'),
+    ...cardOverrides,
     currentId: 'installed-evening',
     currentIndex: 0,
     patterns: [{ id: 'installed-evening', label: 'Evening' }, { id: 'aurora', label: 'Aurora' }, { id: 'fire', label: 'Fire' }],
@@ -504,4 +505,43 @@ test('Two windows: when another window takes the lights this one says so and sto
   await expect(pageB.getByTestId('wire-check-lights-take-back')).toBeVisible();
   expect(await directorState(pageB)).toBe('stood-down');
   expect(await directorState(pageA)).toBe('live');
+});
+
+test('Two windows on a card with studioStreamPriority: the lease names the window and screen, and the card naming another window ends this one as "following"', async ({ context }) => {
+  test.setTimeout(120_000);
+  const FOLLOWING = 'The lights are following another Studio window.';
+  const pageA = await context.newPage();
+  const { card } = await openLayoutWithCard(pageA, {}, { ownerNoTouch: true, studioStreamPriority: true });
+  await pageA.getByTestId('mode-wiring').click();
+  await expect(pageA.getByTestId('wire-live')).toBeEnabled({ timeout: 15_000 });
+  await pageA.getByTestId('wire-check').click();
+  await expect(pageA.getByTestId('wire-check-lights-state')).toHaveText('On the lights', { timeout: 15_000 });
+
+  // The lease told the card which window and screen asked, and nothing else new.
+  expect(card.httpLeaseLog.length).toBeGreaterThan(0);
+  const lease = card.httpLeaseLog[0] as { windowId?: string; screen?: string };
+  expect(lease.windowId).toMatch(/^[\x21-\x7e]{1,40}$/);
+  expect(lease.screen).toBe('layout');
+  const ours = lease.windowId;
+  expect((await card.handleBridge('status', {})).response).toMatchObject({ studioStream: true, frameSource: 'studio', streamWindow: ours, streamScreen: 'layout' });
+
+  // A window on another device takes the lease. The card names it; this window
+  // stands down as "following another Studio window" without any tab channel.
+  card.takeLeaseAs('other-device-window', 'patterns');
+  await expect(pageA.getByTestId('wire-check-lights-state')).toContainText(FOLLOWING, { timeout: 15_000 });
+  await expect(pageA.getByTestId('wire-check-lights-take-back')).toBeVisible();
+});
+
+test('A card without studioStreamPriority is sent no window or screen on the lease', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { card } = await openLayoutWithCard(page, {}, { ownerNoTouch: true });
+  await page.getByTestId('mode-wiring').click();
+  await expect(page.getByTestId('wire-live')).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId('wire-check').click();
+  await expect(page.getByTestId('wire-check-lights-state')).toHaveText('On the lights', { timeout: 15_000 });
+  expect(card.httpLeaseLog.length).toBeGreaterThan(0);
+  for (const lease of card.httpLeaseLog) {
+    expect(lease).not.toHaveProperty('windowId');
+    expect(lease).not.toHaveProperty('screen');
+  }
 });

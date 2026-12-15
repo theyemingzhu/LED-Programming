@@ -116,6 +116,24 @@ export function createLeanLightsSession({
     return stopPromise;
   }
 
+  // A card with studioStreamPriority names the window that holds the lights.
+  // A different, non-empty id than ours is another Studio window, even one on
+  // another device that no tab channel can see. Anything else (an older card,
+  // no answer, our own id) leaves the browser's own answer standing.
+  let ownerCheck = null;
+  function checkCardOwner() {
+    if (ownerCheck || typeof stream?.studioOwner !== 'function') return;
+    const asking = stream;
+    ownerCheck = Promise.resolve(asking.studioOwner()).catch(() => null).then(owner => {
+      ownerCheck = null;
+      if (owner?.otherWindow !== true || state !== 'live' || stopPromise || stream !== asking) return;
+      otherWindow = true;
+      lastError = Object.assign(new Error('Another Studio window took the lights'), { reason: 'stream-superseded', otherWindow: true });
+      delivered = false;
+      void yieldToNewOwner();
+    });
+  }
+
   function onHealth(health) {
     if (state !== 'live' || stopPromise) return;
     if (health?.reason === 'stream-superseded' || health?.reason === 'stream-reclaimed') {
@@ -140,6 +158,17 @@ export function createLeanLightsSession({
     const failingFor = Number(stats.failingForMs ?? health.failingForMs) || 0;
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
+    // A refused frame may mean another window holds the lease: ask the card.
+    if (failing > 0 && lastError.reason === 'http-frame-failed') {
+      // The transport already asked the card and was told another window holds it.
+      if (lastError.cardNamesOtherWindow === true) {
+        otherWindow = true;
+        delivered = false;
+        void yieldToNewOwner();
+        return;
+      }
+      checkCardOwner();
+    }
     if (delivered) { delivered = false; stalledMs = measureStall(); setState('live'); }
     // A refused permission ends the session on its first refusal so the director
     // can ask for a new one, instead of sending refused frames for the grace.
