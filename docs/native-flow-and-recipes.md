@@ -89,11 +89,43 @@ real free heap on the bench card before release.
 
 ## Studio writer
 
+Implemented in `lib/cardArrangement.js` (`cardNativeContext`,
+`finishNativeZones`, `nativeCompNeeds`), `lib/cardRuntimeProject.js`,
+`lib/cardRuntimeContract.js` (validation) and `lib/compOverlayCardSave.js`
+(which comps still record). Tests: `lib/nativeFlowRecipes.test.js`.
+
 - `layer.flow` (kind straight|centre|around) on a layer that compiles to a card
-  zone → a `flows[]` entry from `flowIndexes(flow, lightPositions, samples)`
-  reordered into the zone's logical light order, and `flow: k` on that zone.
-- A swatch `built:<hash>` on a layer → `recipes[]` entry with that id and the
-  normalized recipe; the zone/look zone's `patternId` is the id (no `aurora`
-  stand-in).
-- `compNeedsRecording` stays true only for what the card cannot play natively
-  (no capability, a drawn path, or anything else it already records for).
+  zone gives a `flows[]` entry from `flowIndexes(flow, lightPositions, samples)`
+  and `flow: k` on that zone (live zones and zone sets). Identical flows
+  (same samples and map) are listed once.
+- A swatch `built:<hash>` on a layer gives a `recipes[]` entry with that id and
+  the normalized recipe; the zone's and look zone's `patternId` is the id (no
+  `aurora` stand-in). Without `layerRecipes` the stand-in stays.
+- A comp is recorded only for what the card cannot play natively: an overlay,
+  a card without the capability, or a project over the limits. The limits are
+  counted across the enabled comps in playlist order; the first comp that would
+  go over is recorded, with the sentence "... because it has more flow detail
+  than the card holds" or "... more Explore patterns than the card holds". A
+  pool that still ends up over a limit when the config is built (for example
+  from the arrangement the live zones use) stops the save with a sentence.
+- Capability gate: `assertCardSymmetrySupport` refuses a config with flows or
+  recipes for a card that does not report `layerFlow` / `layerRecipes`.
+
+### Where the code followed the existing Studio, not this contract
+
+- **Light order.** The map byte at position `j` of a zone is the sample of the
+  light the card writes at logical LED `j`. A reversed run reverses logical to
+  physical in the output segments (`playbackSourceIndices`), so that light is
+  `compiled.pixels[playbackSourceIndices[j]]`, not `compiled.pixels[j]`. The
+  position used is the strip's own LED position (as the Layout preview reads it),
+  not the compiler's offset copy. `nativeFlowRecipes.test.js` simulates the card's
+  output segments and proves it with a reversed strip.
+- **Recipe ids keep their colon.** Studio normally sanitizes every pattern id
+  to `[a-z0-9-]`, which would turn `built:abc` into `built-abc`. The contract
+  normalizer keeps ids that match `built:[a-z0-9]{1,58}` as they are, so the
+  firmware must accept `:` in a zone `patternId` that names a recipe.
+- **No flow with Kaleidoscope reflection points.** A project that carries
+  Kaleidoscope mappings gets no native flow (the card refuses the pair); its
+  flow comps record as before.
+- A project holds at most 12 zones, so 16 recipes are reachable only across
+  several arrangements (comps), not inside one.

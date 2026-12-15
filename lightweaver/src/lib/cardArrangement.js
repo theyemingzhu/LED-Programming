@@ -24,7 +24,9 @@
 //
 // Contract: docs/layout-layers-design.md, "How it plays on the card".
 import { getCardPatternRuntimeId } from './cardPatternBank.js';
-import { isBuiltPatternId } from './builtPattern.js';
+import { isBuiltPatternId, normalizeBuiltPattern, BUILT_ID_PREFIX } from './builtPattern.js';
+import { flowIndexes, flowSampleCount } from './layerFlow.js';
+import { playbackSourceIndices } from './wiringCompiler.js';
 import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
 import { entryArrangementId } from './playlistArrangements.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
@@ -105,7 +107,7 @@ const sameRanges = (a, b) => a.length === b.length && a.every((range, i) => rang
 const lengthOf = ranges => ranges.reduce((sum, range) => sum + range.count, 0);
 
 const LOOK_KEYS = ['patternId', 'brightness', 'speed', 'hueShift', 'customHue', 'customSaturation', 'customBreathe',
-  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
+  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
 const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[key] !== undefined).map(key => [key, zone[key]]));
 
 // A pattern kept from Explore has no zone form on the card yet: a comp using
@@ -113,12 +115,91 @@ const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[k
 // made, the zone gets this calm stand-in so the card never sees an unknown id.
 export const BUILT_PATTERN_CARD_STAND_IN = 'aurora';
 
-function withLook(base, look) {
+// ---------------------------------------------------------------------------
+// Native Flow and Explore patterns (docs/native-flow-and-recipes.md).
+//
+// A card that reports `layerFlow` plays a layer's Flow itself: the zone names a
+// `flows[]` entry { samples, map }, where `map` holds one byte per light of the
+// zone, in the zone's light order, saying which of `samples` virtual samples
+// that light takes. A card that reports `layerRecipes` plays an Explore pattern
+// by id: the zone's patternId is `built:<hash>` and the recipe rides in
+// `recipes[]`. Without either, nothing here runs and the config is unchanged.
+//
+// `native` is built once per save by cardNativeContext and passed down; null
+// means the card has neither.
+// ---------------------------------------------------------------------------
+export const CARD_MAX_FLOWS = 16;
+export const CARD_MAX_FLOW_BYTES = 4096;
+export const CARD_MAX_RECIPES = 16;
+export const CARD_MAX_RECIPE_ID_BYTES = 64;
+
+export function cardNativeContext({ capabilities = null, strips = [], built = {}, compiled = null } = {}) {
+  // A flow on a zone that also has a Kaleidoscope mapping is refused by the card.
+  const flow = Number(capabilities?.layerFlow) >= 1 && !(compiled?.kaleidoscopeMappings?.length > 0);
+  const recipes = Number(capabilities?.layerRecipes) >= 1;
+  if (!flow && !recipes) return null;
+  const recipeCache = new Map();
+  let playback = null;
+  return {
+    flow,
+    recipes,
+    stripsById: new Map((strips || []).map(strip => [strip.id, strip])),
+    playbackSource: () => (playback ||= playbackSourceIndices(compiled)),
+    // The normalized recipe a `built:<hash>` id names, or null.
+    recipe(id) {
+      if (!recipes || !isBuiltPatternId(id)) return null;
+      if (!recipeCache.has(id)) recipeCache.set(id, normalizeBuiltPattern(built?.[id.slice(BUILT_ID_PREFIX.length)]));
+      return recipeCache.get(id);
+    },
+  };
+}
+
+const base64Of = bytes => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x2000) text += String.fromCharCode(...bytes.subarray(at, at + 0x2000));
+  return btoa(text);
+};
+
+// The artwork position of every light a zone writes, in the zone's LIGHT ORDER:
+// its ranges in listed order, each range from its first to its last logical
+// index. Logical index j is what the card writes at position j of the zone; the
+// card's output segments then carry it to a physical slot, and a reversed
+// run sends logical j to the slot playbackSourceIndices[j]. The light that
+// logical j therefore lights is compiled.pixels[playbackSourceIndices[j]]. The
+// position is the strip's own LED position, as the Layout preview reads it
+// (layerFlow.flowLightPositions), not the compiler's offset copy.
+function zoneLightPositions(ranges, compiled, native) {
+  const source = native.playbackSource();
+  const out = [];
+  for (const range of ranges) {
+    for (let offset = 0; offset < range.count; offset++) {
+      const pixel = compiled.pixels?.[source[range.start + offset]];
+      const own = pixel ? native.stripsById.get(pixel.stripId)?.pixels?.[pixel.sourceLed] : null;
+      out.push(own ? { x: Number(own.x) || 0, y: Number(own.y) || 0 } : { x: Number(pixel?.x) || 0, y: Number(pixel?.y) || 0 });
+    }
+  }
+  return out;
+}
+
+// The flow of one played layer as the wire form, or null when it plays along
+// the wire. `count` is the zone's light count (decoded map length).
+function nativeFlowOf(layer, ranges, compiled, native) {
+  if (!native?.flow || !layer?.flow) return null;
+  const positions = zoneLightPositions(ranges, compiled, native);
+  if (positions.length < 1) return null;
+  const samples = flowSampleCount(positions.length);
+  const map = Uint8Array.from(flowIndexes(layer.flow, positions, samples));
+  return { samples, map: base64Of(map), count: map.length };
+}
+
+function withLook(base, look, native = null) {
   if (!look) return base;
   const full = lookWithPattern(look);
   return {
     ...base,
-    patternId: isBuiltPatternId(full.patternId) ? BUILT_PATTERN_CARD_STAND_IN : getCardPatternRuntimeId(full.patternId) || full.patternId,
+    patternId: isBuiltPatternId(full.patternId)
+      ? (native?.recipe(full.patternId) ? full.patternId : BUILT_PATTERN_CARD_STAND_IN)
+      : getCardPatternRuntimeId(full.patternId) || full.patternId,
     brightness: Number.isFinite(full.brightness) ? Math.max(0, Math.min(1, full.brightness)) : 1,
     speed: Number.isFinite(full.speed) ? full.speed : 1,
     hueShift: cardHueShift(full.hueShift),
@@ -128,7 +209,10 @@ function withLook(base, look) {
 
 // A swatch's feel reaches the zone as its breathe and drift fields, only when
 // the look carries them, so a look without a feel compiles exactly as before.
-const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
+// A sound reaction rides the same way, as its 11 card bytes in `react`; the
+// save indexes those into the card's `reactions` table (indexReactions) or, for a
+// card that does not play them, removes them.
+const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
 const feelFieldsOf = look => Object.fromEntries(FEEL_KEYS.filter(key => look[key] !== undefined).map(key => [key, look[key]]));
 
 export class CardArrangementError extends Error {
@@ -167,12 +251,12 @@ export function groupingPlays(grouping) {
 // exactly what Layout shows. A comp is a reference to the arrangement, so there
 // is no copy to keep in step. Null when the arrangement or the wiring is
 // missing. An arrangement that asks for nothing plays the plain section zones.
-export function compLookZones({ groupings, groupingId, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function compLookZones({ groupings, groupingId, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
   const grouping = state.groupings?.find(item => item.id === groupingId);
   if (!grouping) return null;
-  const built = arrangementCardZonesForGrouping({ grouping: resolveGrouping(state, grouping), zones, compiled, capabilities });
+  const built = arrangementCardZonesForGrouping({ grouping: resolveGrouping(state, grouping), zones, compiled, capabilities, native });
   return built ? built.zones : zones;
 }
 
@@ -185,14 +269,14 @@ export function arrangementPlays(groupings, playlist = []) {
  * applied, sides mirrored). compiled: the compileWiring result they came from.
  * Returns { zones, sourceOnly } or null when there is no arrangement to play.
  */
-export function arrangementCardZones({ groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function arrangementCardZones({ groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
   if (!arrangementPlays(groupings, playlist) || !compiled?.ok) return null;
-  return arrangementCardZonesForGrouping({ grouping: cardArrangementOf(groupings, playlist), zones, compiled, capabilities });
+  return arrangementCardZonesForGrouping({ grouping: cardArrangementOf(groupings, playlist), zones, compiled, capabilities, native });
 }
 
 // The same, for one named arrangement (a grouping, with its swatches resolved
 // when it carries looks). Returns null when that arrangement asks for nothing.
-export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
   if (!groupingPlays(grouping) || !compiled?.ok) return null;
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping);
   const rangesByStrip = stripRanges(compiled);
@@ -255,11 +339,13 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     if (!ranges.length) continue;
     const look = playsOwnLook(layer) ? layer.look : null;
     const from = fromZoneOf(stripIds);
+    const flowDef = nativeFlowOf(layer, ranges, compiled, native);
     const zone = {
-      ...withLook(lookFieldsOf(from), look),
+      ...withLook(lookFieldsOf(from), look, native),
       id: idFor('layer', layer.id),
       label: String(layer.name || 'Layer'),
       ...(ranges.length > 1 ? { continuous: true } : {}),
+      ...(flowDef ? { flowDef } : {}),
       ranges,
     };
     played.push(zone);
@@ -270,7 +356,7 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     if (!ranges.length) continue;
     const from = zoneOfStrip.get(stripId) || null;
     const zone = {
-      ...withLook(lookFieldsOf(from || zones[0]), look),
+      ...withLook(lookFieldsOf(from || zones[0]), look, native),
       id: idFor('own', stripId),
       label: String(from?.label || stripId),
       ...(ranges.length > 1 ? { continuous: true } : {}),
@@ -289,7 +375,7 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     const from = fromZoneOf(stripIds);
     const head = sliceRanges(line, parts[0].start, parts[0].count);
     const headZone = {
-      ...withLook(lookFieldsOf(from), look),
+      ...withLook(lookFieldsOf(from), look, native),
       id: idFor('kal', groupId),
       label: String(groupName || 'Kaleidoscope'),
       ...(head.length > 1 ? { continuous: true } : {}),
@@ -458,6 +544,7 @@ function setZoneOf(zone) {
     ...(zone.continuous === true ? { continuous: true } : {}),
     ...(zone.mirrorOf ? { mirrorOf: zone.mirrorOf, ...(zone.mirrorFlip === true ? { mirrorFlip: true } : {}) } : {}),
     ...(zone.sourceOnly === true ? { sourceOnly: true } : {}),
+    ...(zone.flowDef ? { flowDef: zone.flowDef } : {}),
   };
 }
 export const zonesGeometryKey = zones => JSON.stringify(zones.map(setZoneOf));
@@ -476,7 +563,7 @@ const geometryKey = zonesGeometryKey;
  * Throws CardArrangementError('arrangement-set-limit') past three sets.
  */
 export function arrangementCardZoneSets({
-  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS,
+  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS, native = null,
 } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
@@ -496,7 +583,7 @@ export function arrangementCardZoneSets({
   const setOfArrangement = new Map();
   for (const id of ids) {
     const grouping = resolveGrouping(state, state.groupings.find(item => item.id === id));
-    const built = arrangementCardZonesForGrouping({ grouping, zones, compiled, capabilities });
+    const built = arrangementCardZonesForGrouping({ grouping, zones, compiled, capabilities, native });
     const layoutZones = built ? built.zones : zones;
     const key = geometryKey(layoutZones);
     const same = layouts.findIndex(layout => layout.key === key);
@@ -538,4 +625,94 @@ export function arrangementCardZoneSets({
         ));
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Gathering the root `flows[]` and `recipes[]` of a config.
+// ---------------------------------------------------------------------------
+
+const flowKeyOf = def => `${def.samples}:${def.map}`;
+const utf8Bytes = text => new TextEncoder().encode(String(text)).length;
+
+/** The sentence for a pool that is over a card limit, or '' when it fits. */
+export function nativeLimitProblem({ flows = [], recipes = [] } = {}) {
+  if (flows.length > CARD_MAX_FLOWS) return 'more flow detail than the card holds';
+  if (flows.reduce((sum, flow) => sum + flow.count, 0) > CARD_MAX_FLOW_BYTES) return 'more flow detail than the card holds';
+  if (recipes.length > CARD_MAX_RECIPES || recipes.some(recipe => utf8Bytes(recipe.id) > CARD_MAX_RECIPE_ID_BYTES)) return 'more Explore patterns than the card holds';
+  return '';
+}
+
+/**
+ * Turn the zones' transient `flowDef`s into `flow` indexes and gather the
+ * recipes they and the looks name. zones: the live zones. zoneSets: arrays of
+ * set zones. looks: the runtime looks (their zones may name a recipe).
+ * Returns { zones, zoneSets, flows, recipes }. flows and recipes are empty
+ * arrays when the card has neither capability. Throws CardArrangementError
+ * when the pool is over a limit (the comp save path records instead, so this
+ * is the safety net for a pool that grew after that decision).
+ */
+export function finishNativeZones({ zones = [], zoneSets = null, looks = [], native = null } = {}) {
+  const pool = new Map();
+  const flows = [];
+  const attach = zone => {
+    const { flowDef, ...rest } = zone;
+    if (!flowDef) return rest;
+    const key = flowKeyOf(flowDef);
+    if (!pool.has(key)) { pool.set(key, flows.length); flows.push({ samples: flowDef.samples, map: flowDef.map, count: flowDef.count }); }
+    return { ...rest, flow: pool.get(key) };
+  };
+  const finishedZones = zones.map(attach);
+  const finishedSets = zoneSets ? zoneSets.map(set => set.map(attach)) : null;
+
+  const recipes = [];
+  const seen = new Set();
+  const note = patternId => {
+    if (seen.has(patternId)) return;
+    const recipe = native?.recipe(patternId);
+    if (!recipe) return;
+    seen.add(patternId);
+    recipes.push({ id: patternId, recipe });
+  };
+  for (const zone of finishedZones) note(zone.patternId);
+  for (const look of looks) for (const zone of look.zones || []) note(zone.patternId);
+
+  const problem = nativeLimitProblem({ flows, recipes });
+  if (problem) {
+    throw new CardArrangementError(
+      `This project has ${problem}. Use fewer flows or Explore patterns in the arrangements the playlist plays.`,
+      'native-limit',
+    );
+  }
+  return {
+    zones: finishedZones,
+    zoneSets: finishedSets,
+    flows: flows.map(({ samples, map }) => ({ samples, map })),
+    bytes: flows.reduce((sum, flow) => sum + flow.count, 0),
+    recipes,
+  };
+}
+
+/**
+ * What one comp (a RESOLVED arrangement) asks of a card that plays Flow and
+ * Explore natively: the flows (by identity, with their byte size) and the
+ * recipe ids its zones use. Null when the arrangement cannot be laid out.
+ */
+export function nativeCompNeeds({ grouping, compiled, native } = {}) {
+  if (!native || !grouping || !compiled?.ok) return null;
+  let built;
+  try {
+    built = arrangementCardZonesForGrouping({
+      grouping, zones: compiled.zones || [], compiled, native,
+      capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: Number.POSITIVE_INFINITY, maxRangesPerZone: Number.POSITIVE_INFINITY },
+    });
+  } catch {
+    return null;
+  }
+  const flows = new Map();
+  const recipes = new Set();
+  for (const zone of built?.zones || []) {
+    if (zone.flowDef) flows.set(flowKeyOf(zone.flowDef), zone.flowDef.count);
+    if (native.recipe(zone.patternId)) recipes.add(zone.patternId);
+  }
+  return { flows, recipes };
 }

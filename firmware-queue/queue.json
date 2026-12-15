@@ -22,6 +22,26 @@
       }
     },
     {
+      "id": "native-flow-recipes-fw",
+      "what": "Flow and Explore patterns play live on the card instead of as 20 second recordings: zones can draw their pattern along a flow, and comps can carry their own built recipes.",
+      "why": "Rides in the 1.5.0 card update with the other agreed card work; Studio keeps recording these comps for cards without layerFlow / layerRecipes.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/native-flow-recipes-fw"
+      }
+    },
+    {
+      "id": "sound-reactions-fw",
+      "what": "The card plays sound reactions on any pattern: brightness, colour and white follow the bass, mids and highs, and the phone page may send the room's sound levels.",
+      "why": "It needs a card update, and the microphone has never run on a real card, so it waits for the one 1.5.0 release and its bench run.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/sound-reactions-fw"
+      }
+    },
+    {
       "id": "place-shared-clock",
       "what": "Pieces in a place can be put on one clock: the card takes a clock value from the app on a person's press and every look that runs on the animation clock shows the same phase on every piece, and the card reports that it can.",
       "why": "Nothing about a card on a wall changes until an owner asks for linked playback, so it waits for the next card update. Studio checks the card says sharedClock and never sends the value without it.",

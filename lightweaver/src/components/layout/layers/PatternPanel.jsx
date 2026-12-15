@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
+import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
+import { starterRecipe } from '../../../lib/patternBuilder.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { tintPaletteForLook } from '../../../lib/previewColorModifiers.js';
 import { PLACED_SWATCHES, isPlacedSwatchOn, placedLookGradient } from '../../../lib/placedSwatches.js';
@@ -9,6 +10,7 @@ import {
 import { DockBarTools } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { SoundMark, SoundRow, reactsToSound } from './SoundRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -96,6 +98,7 @@ export function useRecentPatterns() {
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
+  build: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5M5.5 5h5"/><path d="M2.5 10.5h11M2.5 13.5h7"/></svg>,
   explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>,
 };
 
@@ -113,11 +116,11 @@ export function LookSlider({ prefix, label, testId, value, min, max, step, shown
 }
 
 // The three look sliders for one look, as the Patterns screen words them.
-export function LookSliders({ prefix, look, disabled, testIds = true, onChange }) {
+export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel = 'Speed', onChange }) {
   const current = look || { patternId: '', ...DEFAULT_LOOK };
   return (
     <>
-      <LookSlider prefix={prefix} label="Speed" testId={testIds ? 'pattern-speed' : undefined} value={lookSpeedToSliderValue(current.speed)}
+      <LookSlider prefix={prefix} label={speedLabel} testId={testIds ? 'pattern-speed' : undefined} value={lookSpeedToSliderValue(current.speed)}
                   min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1} shown={`${current.speed.toFixed(2)}×`} disabled={disabled}
                   onChange={position => onChange({ speed: sliderValueToLookSpeed(position) })}/>
       <LookSlider prefix={prefix} label="Brightness" testId={testIds ? 'pattern-brightness' : undefined} value={current.brightness}
@@ -151,7 +154,7 @@ export function LookSliders({ prefix, look, disabled, testIds = true, onChange }
 // show only there. Without `placed` there are no tabs.
 //
 // flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null }) {
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
@@ -264,6 +267,25 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     onPicked?.(swatchId);
   };
 
+  // New pattern: a built pattern from a starter, put on the selected layer or
+  // strip and opened in the Pattern Builder. A fresh seed each time, so two new
+  // patterns are two swatches.
+  const newPattern = () => {
+    beforeNew?.();
+    const recipe = { ...starterRecipe('ember-tide'), seed: 1 + Math.floor(Math.random() * 0xfffff) };
+    const made = addBuiltSwatch(groupings, recipe, 'My pattern');
+    if (!made.swatchId) return;
+    update(current => {
+      const kept = addBuiltSwatch(current, recipe, 'My pattern');
+      if (!canPick) return kept.state;
+      if (layer) return setLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
+      if (stripId) return setStripLook(kept.state, groupingId, stripId, kept.swatchId);
+      return kept.state;
+    });
+    if (canPick) onPicked?.(made.swatchId);
+    onEditSwatch?.(made.swatchId);
+  };
+
   // One swatch as the panel draws it, or null when the id names nothing.
   const entryOf = swatchId => {
     const found = swatchOf(groupings, swatchId);
@@ -309,6 +331,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const marks = entry => <>
     {entry.custom && <i className="ptn-mark" aria-hidden="true"/>}
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
+    {reactsToSound(entry) && <SoundMark/>}
   </>;
   const swatch = pattern => {
     const entry = entryOf(pattern.id);
@@ -356,7 +379,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 aria-label={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'} title={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         {tabbed ? (
-          <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" data-testid="pattern-tabs" onKeyDown={tabKey}>
+          <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" title={targetName || undefined} data-testid="pattern-tabs" onKeyDown={tabKey}>
             {TABS.map(item => (
               <button key={item.id} ref={node => { tabRefs.current[item.id] = node; }} type="button" role="tab"
                       className={`arr-tab ptn-tab${tab === item.id ? ' is-open' : ''}`} data-testid={`pattern-tab-${item.id}`}
@@ -368,7 +391,11 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             ))}
           </div>
         ) : <span className="pnl-title">Pattern</span>}
-        <span className="pnl-sub" title={targetName}>{targetName}</span>
+        {tabbed ? <span className="pnl-fill"/> : <span className="pnl-sub" title={targetName}>{targetName}</span>}
+        {onEditSwatch && (
+          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-new" aria-label="New pattern"
+                  title="New pattern: build your own with layers and colours" onClick={newPattern} onDoubleClick={event => event.stopPropagation()}>{Icon.build}</button>
+        )}
         {onExplore && (
           <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-explore" aria-label="Explore patterns"
                   title="Explore: a wall of generated variations to try" onClick={onExplore} onDoubleClick={event => event.stopPropagation()}>{Icon.explore}</button>
@@ -398,6 +425,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             </div>
             {canPick && (
               <div className="ptn-preview" data-testid="pattern-preview-strip">
+                {!shown && <span className="ptn-none" data-testid="pattern-preview-none">No pattern</span>}
                 {shown && (
                   <div className="ptn-preview-fill" aria-hidden="true" style={{
                     background: `linear-gradient(90deg, ${[...shown.pattern.pal, ...shown.pattern.pal].join(', ')})`,
@@ -412,6 +440,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
             {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
             {canPick && own && <FeelRow swatch={own} update={update}/>}
+            {/* Sound: how the selected swatch answers the room; Listen and Test sound feed the preview. */}
+            {canPick && own && <SoundRow swatch={own} update={update} onOpenOptions={onEditSwatch}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

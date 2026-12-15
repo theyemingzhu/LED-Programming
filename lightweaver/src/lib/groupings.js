@@ -61,6 +61,7 @@ import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.j
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
+import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -69,13 +70,15 @@ const text = value => (typeof value === 'string' ? value.trim() : '');
 const DEFAULT_SETTINGS = { speed: 1, brightness: 1, hueShift: 0 };
 const SETTING_KEYS = ['speed', 'brightness', 'hueShift'];
 const feelIdOf = source => (isFeelId(source?.feel) ? source.feel : DEFAULT_FEEL);
-const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b);
-// The feel is stored only when it is not Still, so a swatch without one keeps its old shape.
+const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b) && sameReact(a?.react, b?.react);
+// The feel is stored only when it is not Still, and the sound reaction only when
+// it is not Off, so a swatch without them keeps its old shape.
 const settingsOf = source => ({
   speed: Number.isFinite(source?.speed) ? source.speed : DEFAULT_SETTINGS.speed,
   brightness: Number.isFinite(source?.brightness) ? source.brightness : DEFAULT_SETTINGS.brightness,
   hueShift: Number.isFinite(source?.hueShift) ? source.hueShift : DEFAULT_SETTINGS.hueShift,
   ...(feelIdOf(source) === DEFAULT_FEEL ? {} : { feel: source.feel }),
+  ...(normalizeReact(source?.react) ? { react: normalizeReact(source.react) } : {}),
 });
 // Custom swatch ids look like s1, s2. A built-in id is any pattern id.
 const looksLikeCustomId = id => /^s\d+$/.test(id);
@@ -449,8 +452,8 @@ function normalizeLayer(raw, ctx) {
   const kaleidoscope = raw.effect === 'kaleidoscope'
     ? { effect: 'kaleidoscope', sides: validSides(raw.sides) || MIN_KALEIDOSCOPE_SIDES, ...(raw.kaleidoscopeMode === 'repeat' ? { kaleidoscopeMode: 'repeat' } : {}) }
     : {};
-  // A flow never rides on a Kaleidoscope or a mirror.
-  const flow = !mirrorOf && !kaleidoscope.effect ? cleanFlow(raw.flow) : null;
+  // A flow never rides on a mirror. A Kaleidoscope may carry one: it runs through the source part first.
+  const flow = !mirrorOf ? cleanFlow(raw.flow) : null;
   return { id, name: text(raw.name) || 'Layer', ...kaleidoscope, mirrorOf, look, ...(look && raw.lookOn === false ? { lookOn: false } : {}), ...(mirrorOf && raw.mirrorFlip === true ? { mirrorFlip: true } : {}), ...(flow ? { flow } : {}), children };
 }
 
@@ -713,7 +716,7 @@ export function setKaleidoscope(state, groupingId, layerId, { sides, mode } = {}
   return withGrouping(state, groupingId, grouping => {
     if (!findLayer(grouping, layerId)) return grouping;
     const layers = updateLayer(grouping.layers, layerId, layer => {
-      const { mirrorFlip, kaleidoscopeMode, flow, ...rest } = layer;
+      const { mirrorFlip, kaleidoscopeMode, ...rest } = layer;
       const repeat = mode === 'repeat' || (mode !== 'reflect' && kaleidoscopeMode === 'repeat');
       return {
         ...rest,
@@ -882,6 +885,11 @@ export function updateSwatch(state, swatchId, patch = {}) {
     if (patch.feel === DEFAULT_FEEL) delete next.feel;
     else next.feel = patch.feel;
   }
+  if (patch && Object.hasOwn(patch, 'react')) {
+    const react = normalizeReact(patch.react);
+    if (react) next.react = react;
+    else delete next.react;
+  }
   const swatches = { ...(state.swatches || {}) };
   if (current.custom) {
     const name = text(patch?.name) || current.name;
@@ -967,6 +975,7 @@ export function resolveLook(state, look) {
   return {
     swatchId: swatch.id, patternId: swatch.patternId, speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift,
     ...(feelIdOf(swatch) === DEFAULT_FEEL ? {} : feelFields(swatch.feel)),
+    ...(swatch.react ? { react: reactBytes(swatch.react) } : {}),
   };
 }
 
@@ -1041,8 +1050,9 @@ export function setLayerLookOn(state, groupingId, layerId, on) {
   }));
 }
 
-// The layer's flow, or none. Only a layer that plays (a "player") can have one:
-// not a Kaleidoscope, not inside one, not a mirror. Same state back when the
+// The layer's flow, or none. Only a layer that plays (a "player") can have one,
+// or a Kaleidoscope itself (its flow runs through the source part, then the fold
+// copies it): not inside a Kaleidoscope, not a mirror. Same state back when the
 // layer is missing, cannot flow, or nothing changes.
 export function setLayerFlow(state, groupingId, layerId, flow) {
   return withGrouping(state, groupingId, grouping => {
@@ -1064,7 +1074,8 @@ export function setLayerFlow(state, groupingId, layerId, flow) {
 // Is this layer a player that can take a flow?
 export function layerCanFlow(grouping, layerId) {
   const layer = findLayer(grouping, layerId);
-  if (!layer || layer.mirrorOf || isKaleidoscope(layer)) return false;
+  if (!layer || layer.mirrorOf) return false;
+  if (isKaleidoscope(layer)) return groupingLines(grouping).kaleidoscopes.some(group => group.layer.id === layerId);
   return groupingLines(grouping).players.some(player => player.layer.id === layerId);
 }
 
@@ -1072,6 +1083,12 @@ export function layerCanFlow(grouping, layerId) {
 export function effectiveFlow(grouping, layerId) {
   const layer = findLayer(grouping, layerId);
   return layer?.flow && layerCanFlow(grouping, layerId) ? layer.flow : null;
+}
+
+// Does a Kaleidoscope layer in the arrangement carry a flow? A card cannot play
+// that pair natively (flow runs first, then the fold), so it needs a recording.
+export function groupingHasKaleidoscopeFlow(grouping) {
+  return groupingLines(grouping || { layers: [] }).kaleidoscopes.some(group => Boolean(group.layer.flow));
 }
 
 // Does any layer in the arrangement play a flow?
@@ -1398,6 +1415,43 @@ export function addBuiltSwatch(state, recipe, name = '') {
   swatches[id] = { patternId, name: label, ...DEFAULT_SETTINGS };
   registerBuiltPatterns({ [hash]: sealed });
   return { state: { ...state, built, swatches }, swatchId: id };
+}
+
+/**
+ * Pattern Builder: the recipe a built swatch plays becomes `recipe`. Recipes are
+ * named by their content, so this swaps the swatch's patternId to the new
+ * recipe's id; the swatch id, its name and every layer and strip using it stay,
+ * so they all follow. A recipe no swatch plays any more is dropped. A swatch
+ * that is not a built pattern, or a recipe that does not normalise, changes nothing.
+ */
+export function setSwatchRecipe(state, swatchId, recipe) {
+  const swatch = swatchOf(state, swatchId);
+  if (!swatch || !swatch.custom || !isBuiltPatternId(swatch.patternId)) return state;
+  const sealed = sealBuiltPattern(recipe);
+  if (!sealed) return state;
+  const hash = builtPatternHash(sealed);
+  const patternId = builtPatternId(sealed);
+  if (patternId === swatch.patternId) return state;
+  const swatches = { ...(state.swatches || {}), [swatch.id]: { ...state.swatches[swatch.id], patternId } };
+  registerBuiltPatterns({ [hash]: sealed });
+  const built = referencedBuilt(swatches, { ...(state.built || {}), [hash]: sealed });
+  const { built: _old, ...rest } = state;
+  return { ...rest, swatches, ...builtField(built) };
+}
+
+/**
+ * Pattern Builder from a pattern that is not built (a coded pattern, or a
+ * variant of one): keep `recipe` as a new built swatch named `name`, and move
+ * every layer and strip that used `swatchId` onto it, so the wall shows the
+ * edit at once. Returns { state, swatchId } (swatchId null when nothing was made).
+ */
+export function buildFromSwatch(state, swatchId, recipe, name = '') {
+  const from = swatchOf(state, swatchId);
+  const made = addBuiltSwatch(state, recipe, name);
+  if (!made.swatchId || !from) return made;
+  const repoint = look => (look?.swatchId === from.id ? { swatchId: made.swatchId } : look);
+  const next = made.state;
+  return { state: { ...next, groupings: next.groupings.map(grouping => mapGroupingLooks(grouping, repoint)) }, swatchId: made.swatchId };
 }
 
 /** True when any layer or strip look of the grouping plays a built pattern (the card save path must bake it). */
