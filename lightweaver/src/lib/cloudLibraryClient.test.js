@@ -137,6 +137,7 @@ test('artworks and places use the section 4 routes with request ids on writes', 
   await client.updateArtwork('art-1', { position: 2, cardId: null });
   await client.publishArtwork('art-1', { revision: 3 });
   await client.reportArtwork('art-1', { installedRevision: 3 });
+  await client.publishArtwork('art-1', { revision: 4, light: { name: 'Aurora', colors: ['#003311'] } });
   await client.deleteArtwork('art-1');
   assert.equal((await client.readPublishedArtwork('art-1')).artwork.id, 'art-1');
   assert.deepEqual(calls.map(entry => [entry.method, entry.url]), [
@@ -148,6 +149,7 @@ test('artworks and places use the section 4 routes with request ids on writes', 
     ['PUT', '/api/library/artworks/art-1'],
     ['POST', '/api/library/artworks/art-1/publish'],
     ['POST', '/api/library/artworks/art-1/report'],
+    ['POST', '/api/library/artworks/art-1/publish'],
     ['DELETE', '/api/library/artworks/art-1'],
     ['GET', '/api/library/artworks/art-1/published'],
   ]);
@@ -157,6 +159,7 @@ test('artworks and places use the section 4 routes with request ids on writes', 
   assert.deepEqual(JSON.parse(calls[5].body), { position: 2, cardId: null });
   assert.deepEqual(JSON.parse(calls[6].body), { revision: 3 });
   assert.deepEqual(JSON.parse(calls[7].body), { installedRevision: 3 });
+  assert.deepEqual(JSON.parse(calls[8].body), { revision: 4, light: { name: 'Aurora', colors: ['#003311'] } });
   await assert.rejects(() => client.updateArtwork('../x', {}), TypeError);
   await assert.rejects(() => client.deletePlace(''), TypeError);
 });

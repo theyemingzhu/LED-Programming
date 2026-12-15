@@ -60,3 +60,46 @@ export async function keptPlateCodes(reader, subjects) {
     return [];
   }
 }
+
+// Which shared person does a Google identity belong to? The registry's sign-in
+// database (Better Auth) stores each Google sign-in as an account row whose
+// accountId is the Google subject. Google's subject is the same across every
+// OAuth app of one person, so no pairwise id is needed. SELECT only; any
+// failure answers null, which only ever means "no person found".
+const PERSON_BY_GOOGLE_SQL = `
+  SELECT userId FROM account WHERE providerId = 'google' AND accountId = ? LIMIT 1
+`;
+
+// Returns an async function (googleSubject) => person id or null, or null when
+// the optional REGISTRY_DB binding is not there.
+export function createRegistryPersonReader(env) {
+  const db = env?.REGISTRY_DB;
+  if (!db || typeof db.prepare !== 'function') return null;
+  return async googleSubject => {
+    if (typeof googleSubject !== 'string' || !googleSubject.trim() || googleSubject.length > 255) return null;
+    try {
+      const row = await db.prepare(PERSON_BY_GOOGLE_SQL).bind(googleSubject).first();
+      return cleanPersonId(row?.userId);
+    } catch {
+      return null;
+    }
+  };
+}
+
+export function cleanPersonId(value) {
+  return typeof value === 'string' && value.trim() && value.length <= 255 ? value : null;
+}
+
+export function registryPersonReader(env, injected) {
+  return typeof injected === 'function' ? injected : createRegistryPersonReader(env);
+}
+
+// Never throws and never returns anything but a valid person id or null.
+export async function personIdForGoogle(reader, googleSubject) {
+  if (typeof reader !== 'function') return null;
+  try {
+    return cleanPersonId(await reader(googleSubject));
+  } catch {
+    return null;
+  }
+}

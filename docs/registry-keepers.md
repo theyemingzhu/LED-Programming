@@ -51,12 +51,63 @@ says they keep a plate that some artwork here carries, a `customer` account is
 created for them (the same way a share link creates one) and they are signed in.
 If the registry is missing, silent or broken, the refusal is unchanged.
 
+## The piece light
+
+When a version is sent for an artwork that carries a plate, Studio also sends a
+short summary of the light the card plays first, and Lightweaver writes it into
+the registry so the art site can show what light the piece plays.
+
+- Table (built and read by the art site, contract fixed): `piece_lights(public_code
+  PRIMARY KEY, look_name, colors, updated_at, hidden_at)`. Lightweaver writes only
+  the first four columns, with one statement (`INSERT ... ON CONFLICT(public_code)
+  DO UPDATE`), and never reads or writes `hidden_at`.
+- `POST /api/library/artworks/:id/publish` accepts an optional
+  `light: { name, colors }` beside `revision`. The name is trimmed, 1 to 80
+  characters, no control characters. Colours are 0 to 6 strings, each `#rrggbb`
+  (upper case is lowered). Anything else is `400 invalid_request` with a plain
+  sentence and nothing is recorded. No `light` writes nothing.
+- The write happens after the version is recorded, only when the artwork carries a
+  plate. It never throws and never changes the answer: no binding, a missing table
+  or any error leaves the version recorded and the response unchanged. Only owners
+  and workers record versions, so only they can write a light.
+- Code: `functions/api/library/_shared/registryLight.js` (the writer, injectable as
+  `registryLight` like `registryKeepers`). `registryKeepers.js` stays SELECT only.
+- The client works the light out because it has the project
+  (`src/lib/artworkLight.js`, called from `useArtworkSend`). The name is the
+  playlist label of the first enabled entry, else the active pattern's label. The
+  colours are that pattern's palette (`getCardPatternFingerprint`), up to six. A
+  saved look uses its default pattern's palette. An arrangement or a recording has
+  no pattern colours of its own, so its name goes with no colours. An invented
+  colour would be a guess shown to the public as fact.
+
+## Finding the person on a direct Google sign-in
+
+Signing in through mandalacodes.com hands Lightweaver the shared person id. Signing
+in with Lightweaver's own Google button (`STUDIO_GOOGLE_CLIENT_ID`) does not, so
+the person was unknown and a plate keeper got no automatic access.
+
+After Google verifies the identity, Lightweaver asks the registry database, read
+only: `SELECT userId FROM account WHERE providerId = 'google' AND accountId = ?
+LIMIT 1`, with the Google subject. Google's subject is the same across every OAuth
+app of one person, so no pairwise id is needed. Any error or a missing binding
+answers "not found".
+
+- An existing account whose sign-in row has no person id gets it stored
+  (`mandala_subject`). A stored value is never replaced, and is not looked up again.
+- A verified Google identity with no account, whose person keeps a plate an artwork
+  carries, gets a `customer` account exactly as in the mandala flow
+  (`createKeeperCustomer`). Otherwise it is refused as before.
+- The mandala flow is unchanged and no flag moved. Code: `registryKeepers.js`
+  (`createRegistryPersonReader`, injectable as `registryPeople` in tests) and
+  `passwordlessAuth.js` (`finishGoogle`).
+
 ## The `REGISTRY_DB` binding
 
 `REGISTRY_DB` is an optional D1 binding on the Lightweaver Pages project, pointing
-at the shared art registry database. It is read only by convention: the code in
+at the shared art registry database. Reading is by convention SELECT only: the code in
 `functions/api/library/_shared/registryKeepers.js` performs SELECT only, and a test
-checks the source for any write statement. Without the binding everything behaves
+checks the source for any write statement. The one write is the piece light, in its
+own file, `registryLight.js`. Without the binding everything behaves
 as before. With it, any failure of the query (missing table, outage, bad data)
 answers "no plates", so it can only ever mean less access, never an error page.
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { projectAction } from './harness/projectActions';
 
-const session = { username: 'member', displayName: 'Studio member', role: 'customer', mustChangePassword: false };
+const session = { username: 'member', displayName: 'Studio member', role: 'worker', mustChangePassword: false };
 
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, json: body });
