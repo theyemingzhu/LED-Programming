@@ -10,12 +10,20 @@ export function ClientListen({ session, disabled = false }) {
   const [error, setError] = useState('');
   const meterRef = useRef(null);
   const listeningRef = useRef(null);
+  // One start at a time: a second press, an unmount or a changed card while the
+  // code is loading must not leave a second listener running.
+  const runRef = useRef(0);
 
-  const stop = () => { listeningRef.current?.stop(); listeningRef.current = null; setOn(false); };
+  const stop = () => { runRef.current += 1; listeningRef.current?.stop(); listeningRef.current = null; setOn(false); };
 
   const start = async () => {
+    if (listeningRef.current) return;
+    const run = ++runRef.current;
     setError('');
+    setOn(true);
     const { createLiveAudioBands } = await import('../lib/liveAudioBands.js');
+    if (runRef.current !== run) return;
+    if (!session) { setOn(false); return; }
     const listening = createClientListening({
       transport: session.soundTransport,
       send: session.sendLevels,
@@ -44,9 +52,11 @@ export function ClientListen({ session, disabled = false }) {
   useEffect(() => {
     const hide = () => { if (document.hidden) stop(); };
     document.addEventListener('visibilitychange', hide);
-    return () => { document.removeEventListener('visibilitychange', hide); listeningRef.current?.stop(); listeningRef.current = null; };
+    return () => { document.removeEventListener('visibilitychange', hide); runRef.current += 1; listeningRef.current?.stop(); listeningRef.current = null; };
   }, []);
-  useEffect(() => { if (!session) stop(); }, [session]);
+  // A lost or replaced card ends the run: the old sender must not keep sending.
+  const firstSession = useRef(true);
+  useEffect(() => { if (firstSession.current) { firstSession.current = false; return; } stop(); }, [session]);
 
   return <div className="cl-listen">
     <button type="button" className="cl-button cl-listen-button" aria-pressed={on} disabled={disabled} data-testid="client-listen"
