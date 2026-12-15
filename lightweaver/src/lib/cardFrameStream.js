@@ -411,6 +411,7 @@ export function createHttpFrameTransport(host = '', {
       const error = new Error(said ? `The card refused the live frame: ${said}.` : `Card frame endpoint returned HTTP ${response?.status || 0}.`);
       error.reason = 'http-frame-failed';
       error.cardSaid = said;
+      error.status = Number(response?.status) || 0;
       throw error;
     }
     const result = await response.json().catch(() => ({ ok: true }));
@@ -529,7 +530,10 @@ export function createHttpFrameTransport(host = '', {
         try {
           return await sendFrameOnce(pixels, seg, options);
         } catch (error) {
+          // A refused permission is not a lost lease: asking again with the same
+          // permission only repeats the refusal, so it goes up at once.
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
+            || error.status === 401 || error.status === 403
             || Number.isSafeInteger(Number(options.sequence)) || revoked) throw error;
           lease = null;
         }
