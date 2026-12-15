@@ -428,6 +428,67 @@
   .pm.pm-workspace.pm-studio .project-stack-shelf { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .pm.pm-workspace.pm-studio .project-stack-art { height: 84px; }
   .pm.pm-workspace.pm-studio .pm-aside { position: static; max-height: none; overflow: visible; }
+
+  /* ── Phone dock: the piece preview stays at the top while the bank scrolls ── */
+  .pm.pm-workspace.pm-studio { --pm-dock: calc(clamp(110px, 20dvh, 170px) + 64px); }
+  /* Hero in one row: name, then actions. The h1 stays for screen readers. */
+  .pm.pm-workspace.pm-studio .pm-hero { flex-wrap: nowrap; gap: var(--space-2); }
+  .pm.pm-workspace.pm-studio .pm-title { min-width: 0; flex: 1 1 auto; }
+  .pm.pm-workspace.pm-studio .pm-title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pm.pm-workspace.pm-studio .pm-journey-chip { display: none; }
+  .pm.pm-workspace.pm-studio .pm-artwork-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pm.pm-workspace.pm-studio .pm-actions { flex: 0 0 auto; flex-wrap: nowrap; margin-left: auto; gap: 4px; }
+  .pm.pm-workspace.pm-studio .pm-actions > .btn,
+  .pm.pm-workspace.pm-studio .pm-actions .pm-menu > .btn { flex: 0 0 auto; min-height: var(--lw-tap, 36px); height: var(--lw-tap, 36px); width: auto; padding-inline: var(--space-2); }
+  .pm.pm-workspace.pm-studio .pm-actions .pm-btn-label,
+  .pm.pm-workspace.pm-studio .pm-actions .pm-btn-chev { display: none; }
+  .pm.pm-workspace.pm-studio .pm-actions .pm-menu > .btn,
+  .pm.pm-workspace.pm-studio .pm-actions > .btn[data-testid="recover-lights"] { width: var(--lw-tap, 36px); padding-inline: 0; }
+  .pm.pm-workspace.pm-studio .pm-actions .pm-menu { flex: 0 0 auto; }
+
+  .pm.pm-workspace.pm-studio .pm-piece-col,
+  .pm.pm-workspace.pm-studio .pm-target { display: contents; }
+  .pm.pm-workspace.pm-studio .pm-target .pm-preview-pane {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    /* Never the scroll anchor: it is always on screen, so anchoring to it would stop the bank growing under a jump from being compensated. */
+    overflow-anchor: none;
+    gap: var(--space-1);
+    padding: 4px var(--space-2);
+    background: var(--bg-app);
+    border-radius: 0;
+    margin-inline: calc(-1 * var(--space-2));
+  }
+  .pm.pm-workspace.pm-studio .pm-target .pm-piece-stage[data-preview-mode="piece"]:not(:has(.pm-preview-empty)) { height: clamp(110px, 20dvh, 170px); }
+  .pm.pm-workspace.pm-studio .pm-jump { position: static; z-index: auto; margin-bottom: var(--space-1); padding-block: 2px; }
+  .pm.pm-workspace.pm-studio .pm-jump button { min-height: var(--lw-tap, 36px); height: var(--lw-tap, 36px); }
+  .pm.pm-workspace.pm-studio :is(.pm-preview-pane, .pm-section-register, .pm-browse, .pm-instrument) { scroll-margin-top: var(--pm-dock); }
+
+  .pm.pm-workspace.pm-studio .pm-section-register { gap: 2px; padding: var(--space-1) var(--space-2); }
+  .pm.pm-workspace.pm-studio .pm-section-register > .pm-section-head { display: none; }
+  .pm.pm-workspace.pm-studio .pm-bank-bar > .sec-h { display: none; }
+  .pm.pm-workspace.pm-studio .pm-bank-bar { margin-bottom: var(--space-1); padding-bottom: 0; }
+  .pm.pm-workspace.pm-studio .project-stack-library-head { margin-block: 0 var(--space-1); }
+  .pm.pm-workspace.pm-studio .project-stack-library-head .btn,
+  .pm.pm-workspace.pm-studio .project-stack-library-head [role="tab"] { min-height: var(--lw-tap, 36px); height: var(--lw-tap, 36px); }
+  .pm.pm-workspace.pm-studio .pm-target .pm-preview-nav,
+  .pm.pm-workspace.pm-studio .pm-target .pm-preview-nav :is(.pm-piece-toggle, .pm-preview-step, select) { min-height: var(--lw-tap, 36px); height: var(--lw-tap, 36px); }
+  .pm.pm-workspace.pm-studio .pm-main { gap: 4px; }
+  .pm.pm-workspace.pm-studio .pm-jump { margin-bottom: 0; padding-block: 0; border-bottom: 0; }
+  .pm.pm-workspace.pm-studio .pm-browse { padding-block: var(--space-1); }
+  /* The bank pages in below the reader; anchor on what follows it (Tune) so a jump there is not left short. */
+  .pm.pm-workspace.pm-studio .pm-main { overflow-anchor: none; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters { margin-bottom: var(--space-1); }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .search { min-height: var(--lw-tap, 36px); height: var(--lw-tap, 36px); }
+  /* Filters: preferences hidden, chips in one row, count beside the search. */
+  .pm.pm-workspace.pm-studio .pm-bank-bar .pm-ledmode { display: none; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2); }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .search { grid-column: 1; grid-row: 1; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools { display: contents; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { grid-column: 2; grid-row: 1; margin: 0; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips .chip { flex: 0 0 auto; }
 }
 @media (pointer: coarse) {
   .pm.pm-workspace.pm-studio, .pm.pm-workspace.pm-studio:is([data-section-scale="medium"], [data-section-scale="large"]) { --pm-row: 44px; --pm-cell: 48px; }
