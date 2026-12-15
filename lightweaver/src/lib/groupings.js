@@ -1400,6 +1400,43 @@ export function addBuiltSwatch(state, recipe, name = '') {
   return { state: { ...state, built, swatches }, swatchId: id };
 }
 
+/**
+ * Pattern Builder: the recipe a built swatch plays becomes `recipe`. Recipes are
+ * named by their content, so this swaps the swatch's patternId to the new
+ * recipe's id; the swatch id, its name and every layer and strip using it stay,
+ * so they all follow. A recipe no swatch plays any more is dropped. A swatch
+ * that is not a built pattern, or a recipe that does not normalise, changes nothing.
+ */
+export function setSwatchRecipe(state, swatchId, recipe) {
+  const swatch = swatchOf(state, swatchId);
+  if (!swatch || !swatch.custom || !isBuiltPatternId(swatch.patternId)) return state;
+  const sealed = sealBuiltPattern(recipe);
+  if (!sealed) return state;
+  const hash = builtPatternHash(sealed);
+  const patternId = builtPatternId(sealed);
+  if (patternId === swatch.patternId) return state;
+  const swatches = { ...(state.swatches || {}), [swatch.id]: { ...state.swatches[swatch.id], patternId } };
+  registerBuiltPatterns({ [hash]: sealed });
+  const built = referencedBuilt(swatches, { ...(state.built || {}), [hash]: sealed });
+  const { built: _old, ...rest } = state;
+  return { ...rest, swatches, ...builtField(built) };
+}
+
+/**
+ * Pattern Builder from a pattern that is not built (a coded pattern, or a
+ * variant of one): keep `recipe` as a new built swatch named `name`, and move
+ * every layer and strip that used `swatchId` onto it, so the wall shows the
+ * edit at once. Returns { state, swatchId } (swatchId null when nothing was made).
+ */
+export function buildFromSwatch(state, swatchId, recipe, name = '') {
+  const from = swatchOf(state, swatchId);
+  const made = addBuiltSwatch(state, recipe, name);
+  if (!made.swatchId || !from) return made;
+  const repoint = look => (look?.swatchId === from.id ? { swatchId: made.swatchId } : look);
+  const next = made.state;
+  return { state: { ...next, groupings: next.groupings.map(grouping => mapGroupingLooks(grouping, repoint)) }, swatchId: made.swatchId };
+}
+
 /** True when any layer or strip look of the grouping plays a built pattern (the card save path must bake it). */
 export function groupingHasBuiltPatterns(state, grouping) {
   if (!grouping) return false;

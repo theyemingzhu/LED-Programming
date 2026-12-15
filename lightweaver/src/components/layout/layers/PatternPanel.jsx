@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
+import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
+import { starterRecipe } from '../../../lib/patternBuilder.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { tintPaletteForLook } from '../../../lib/previewColorModifiers.js';
 import { PLACED_SWATCHES, isPlacedSwatchOn, placedLookGradient } from '../../../lib/placedSwatches.js';
@@ -96,6 +97,7 @@ export function useRecentPatterns() {
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
+  build: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5M5.5 5h5"/><path d="M2.5 10.5h11M2.5 13.5h7"/></svg>,
   explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>,
 };
 
@@ -264,6 +266,24 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     onPicked?.(swatchId);
   };
 
+  // New pattern: a built pattern from a starter, put on the selected layer or
+  // strip and opened in the Pattern Builder. A fresh seed each time, so two new
+  // patterns are two swatches.
+  const newPattern = () => {
+    const recipe = { ...starterRecipe('ember-tide'), seed: 1 + Math.floor(Math.random() * 0xfffff) };
+    const made = addBuiltSwatch(groupings, recipe, 'My pattern');
+    if (!made.swatchId) return;
+    update(current => {
+      const kept = addBuiltSwatch(current, recipe, 'My pattern');
+      if (!canPick) return kept.state;
+      if (layer) return setLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
+      if (stripId) return setStripLook(kept.state, groupingId, stripId, kept.swatchId);
+      return kept.state;
+    });
+    if (canPick) onPicked?.(made.swatchId);
+    onEditSwatch?.(made.swatchId);
+  };
+
   // One swatch as the panel draws it, or null when the id names nothing.
   const entryOf = swatchId => {
     const found = swatchOf(groupings, swatchId);
@@ -369,6 +389,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
           </div>
         ) : <span className="pnl-title">Pattern</span>}
         <span className="pnl-sub" title={targetName}>{targetName}</span>
+        {onEditSwatch && (
+          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-new" aria-label="New pattern"
+                  title="New pattern: build your own with layers and colours" onClick={newPattern} onDoubleClick={event => event.stopPropagation()}>{Icon.build}</button>
+        )}
         {onExplore && (
           <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-explore" aria-label="Explore patterns"
                   title="Explore: a wall of generated variations to try" onClick={onExplore} onDoubleClick={event => event.stopPropagation()}>{Icon.explore}</button>

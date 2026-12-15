@@ -1,0 +1,109 @@
+/* Pattern options (the Pattern Builder). It floats over the canvas's left side
+   with no dimming, so the wall stays in view while the pattern changes. */
+.lopt.pb { inset: calc(var(--space-12) * 2) auto auto calc(var(--space-12) + var(--space-6)); margin: 0; width: min(400px, calc(100vw - var(--space-6))); }
+.lopt.pb::backdrop { background: transparent; }
+.pb-card { display: grid; }
+
+.pb-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-bottom: 1px solid var(--border-hair); background: var(--bg-elev); }
+.pb-title { flex: none; margin: 0; color: var(--text-hi); font-size: var(--text-small); font-weight: 600; }
+.pb-name { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: inherit; }
+.pb-name:hover { border-color: var(--border-soft); }
+.pb-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; color: var(--text-hi); background: var(--bg-canvas); }
+
+.pb-icon { display: inline-grid; flex: none; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); }
+.pb-icon:hover { background: var(--control-hover); color: var(--text-hi); }
+.pb-icon:focus-visible, .pb-stop:focus-visible, .pb-starter:focus-visible, .pb-gradient-chip:focus-visible, .pb-seg-btn:focus-visible, .pb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pb-icon svg, .pb-seg-btn svg, .pb-dice svg, .pb-grip svg, .pb-stop-x svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+.pb-strip { display: block; width: 100%; height: var(--space-3); border-radius: var(--r-sm); background: var(--bg-canvas); }
+.pb-hero { height: var(--space-6); border-radius: 0; }
+
+.pb-section { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
+.pb-section-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
+.pb-kicker { color: var(--text-mid); font-size: var(--text-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.pb-hint { flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
+
+.pb-starters { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+.pb-starter { display: grid; gap: 2px; min-width: 0; padding: var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-mid); font-size: var(--text-caption); text-align: left; }
+.pb-starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-starter:hover { border-color: var(--text-lo); color: var(--text-hi); }
+.pb-dice { grid-auto-flow: column; justify-content: start; align-items: center; gap: var(--space-1); }
+
+.pb-gradient { height: var(--space-4); border-radius: var(--r-sm); }
+.pb-stops { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); }
+.pb-stop-wrap { position: relative; display: inline-grid; }
+.pb-stop-wrap[data-drop="true"]::before { content: ''; position: absolute; inset: -2px auto -2px -4px; width: 2px; background: var(--accent-hi); }
+.pb-stop { width: var(--space-6); height: var(--space-6); padding: 0; border: 2px solid var(--border); border-radius: 50%; cursor: grab; }
+.pb-stop[aria-pressed="true"] { border-color: var(--text-hi); box-shadow: 0 0 0 1px var(--bg-panel), 0 0 0 3px var(--accent-hi); }
+.pb-stop-x { position: absolute; top: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); display: grid; place-items: center; width: var(--space-4); height: var(--space-4); padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--bg-elev-2); color: var(--text-hi); }
+.pb-stop-x svg { width: var(--space-3); height: var(--space-3); }
+.pb-stop-add { border: 1px dashed var(--border); border-radius: 50%; }
+.pb-colour-input { position: absolute; right: 0; bottom: 0; width: 0; height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.pb-gradients { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--space-1); padding-top: var(--space-1); }
+.pb-gradient-chip { height: var(--space-3); padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.pb-gradient-chip:hover { border-color: var(--text-hi); }
+
+.pb-kinds { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pb-chip { height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-hi); font-size: var(--text-small); }
+.pb-chip:hover { background: var(--control-hover); }
+
+.pb-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.pb-row { display: grid; grid-template-columns: var(--space-4) 84px 1fr 92px var(--space-6) var(--control-h-sm); align-items: center; gap: var(--space-1); min-height: var(--control-h-sm); padding: 0; border: 1px solid transparent; border-radius: var(--r-md); }
+.pb-row:hover { background: var(--bg-elev); }
+.pb-row[aria-current="true"] { border-color: var(--accent-line); background: var(--accent-soft); }
+.pb-row[data-drop="true"] { box-shadow: inset 0 2px 0 var(--accent-hi); }
+.pb-row:not(:has(.pb-row-x)) { grid-template-columns: var(--space-4) 84px 1fr 92px var(--space-6); }
+.pb-grip { display: grid; place-items: center; color: var(--text-lo); cursor: grab; }
+.pb-select { width: 100%; min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: inherit; font-size: var(--text-small); }
+.pb-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pb-kind { font-weight: 600; }
+.pb-row-strip { height: var(--space-3); }
+.pb-base { padding: 0 var(--space-1); color: var(--text-lo); font-size: var(--text-small); }
+.pb-amount { color: var(--text-mid); font: var(--text-caption) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+
+.pb-controls { display: grid; gap: 2px; padding-top: var(--space-1); }
+.pb-slider { display: grid; grid-template-columns: 72px 1fr 64px; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
+.pb-label { color: var(--text-mid); font-size: var(--text-small); }
+.pb-slider input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent-hi); }
+.pb-slider input[type="range"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pb-slider input:disabled { opacity: 0.4; }
+.pb-value { color: var(--text-hi); font: var(--text-caption) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.pb-link { padding: 0; border: 0; background: transparent; color: var(--text-mid); text-decoration: underline; cursor: pointer; }
+.pb-link:disabled { color: var(--text-lo); text-decoration: none; cursor: default; }
+
+.pb-seg { display: inline-flex; justify-self: start; border: 1px solid var(--border-soft); border-radius: var(--r-md); overflow: hidden; }
+.pb-seg-btn { display: inline-grid; place-items: center; width: var(--space-8); height: var(--control-h-sm); padding: 0; border: 0; background: transparent; color: var(--text-mid); }
+.pb-seg .pb-seg-btn + .pb-seg-btn { border-left: 1px solid var(--border-soft); }
+.pb-seg-btn:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+.pb-seg-btn[aria-pressed="true"] { background: var(--control-selected); color: var(--control-selected-ink); }
+.pb-solid { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pb-solid .pb-stop { width: var(--space-4); height: var(--space-4); cursor: pointer; }
+
+/* Where: two range inputs on one track; only their thumbs take the pointer. */
+.pb-where { position: relative; height: var(--control-h-sm); }
+.pb-where::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; height: var(--space-1); transform: translateY(-50%); border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--bg-canvas) var(--a), var(--accent-hi) var(--a), var(--accent-hi) var(--b), var(--bg-canvas) var(--b)); }
+.pb-where input[type="range"] { position: absolute; inset: 0; margin: 0; background: transparent; pointer-events: none; appearance: none; -webkit-appearance: none; }
+.pb-where input[type="range"]::-webkit-slider-thumb { pointer-events: auto; appearance: none; -webkit-appearance: none; width: var(--space-2); height: var(--space-4); border-radius: var(--r-sm); background: var(--text-hi); cursor: ew-resize; }
+.pb-where input[type="range"]::-moz-range-thumb { pointer-events: auto; width: var(--space-2); height: var(--space-4); border: 0; border-radius: var(--r-sm); background: var(--text-hi); cursor: ew-resize; }
+.pb-where input[type="range"]::-webkit-slider-runnable-track { background: transparent; }
+
+.pb-fold summary { cursor: pointer; list-style: none; }
+.pb-fold summary::-webkit-details-marker { display: none; }
+.pb-fold summary::before { content: '▸ '; }
+.pb-fold[open] summary::before { content: '▾ '; }
+
+.pb-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
+.pb-note { flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
+.pb-foot .btn { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--text-small); }
+
+@media (max-width: 600px) {
+  .lopt.pb { inset: auto 0 0 0; width: 100vw; max-height: 70dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .pb-row { grid-template-columns: var(--space-4) 76px 1fr 84px var(--space-6) var(--control-h); }
+}
+@media (pointer: coarse) {
+  .pb-icon, .pb-seg-btn { min-width: var(--control-h); height: var(--control-h); }
+  .pb-select, .pb-chip { height: var(--control-h); }
+  .pb-slider, .pb-row { min-height: var(--control-h); }
+  .pb-stop { width: var(--space-8); height: var(--space-8); }
+}
