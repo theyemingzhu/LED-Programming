@@ -15,9 +15,12 @@ import {
   validateArtworkGrantBody,
   validateArtworkReport,
   validatePlaceBody,
+  validateSceneChanges,
+  validateSceneCreate,
   validatePublishBody,
   validateRecordId,
 } from './artworks.js';
+import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import { keptPlateCodes } from './registryKeepers.js';
@@ -47,6 +50,9 @@ const SAFE_STORE_ERRORS = {
   revision_unavailable: [409, 'The project has no such version.'],
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
+  scene_name_in_use: [409, 'This place already has a mood with that name.'],
+  too_many_scenes: [409, 'A place can hold 24 moods.'],
+  scene_piece_unknown: [400, 'Every piece in a mood must be an artwork of this place.'],
 };
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',
@@ -456,6 +462,37 @@ export async function handleLibraryRequest({
         }
         return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
+      if (segments[2] === 'scenes' && segments.length <= 4) {
+        const placeId = validateRecordId(segments[1], 'place');
+        // A customer also sees the places whose plate they keep in the registry.
+        if (identity.role === 'customer' && isNativeIdentity(identity)) {
+          const subjects = await accountStore?.listMandalaSubjects?.(identity.accountId);
+          identity = { ...identity, keptPlateCodes: await keptPlateCodes(registryKeepers, subjects) };
+        }
+        if (segments.length === 3) {
+          if (method === 'GET') {
+            return jsonResponse(await store.listPlaceScenes({ placeId, identity }));
+          }
+          if (method === 'POST') {
+            const scene = validateSceneCreate(await readJson(request, 16384));
+            return jsonResponse({
+              scene: await store.createPlaceScene({ placeId, scene, ...mutationContext(identity, requestId) }),
+            }, 201);
+          }
+          return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        }
+        const sceneId = validateRecordId(segments[3], 'scene');
+        if (method === 'PUT') {
+          const changes = validateSceneChanges(await readJson(request, 16384));
+          return jsonResponse({
+            scene: await store.updatePlaceScene({ placeId, sceneId, changes, ...mutationContext(identity, requestId) }),
+          });
+        }
+        if (method === 'DELETE') {
+          return jsonResponse(await store.deletePlaceScene({ placeId, sceneId, ...mutationContext(identity, requestId) }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+      }
     }
 
     if (segments.length === 2 && segments[0] === 'registry' && segments[1] === 'plates') {
@@ -517,6 +554,22 @@ export async function handleLibraryRequest({
         if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
         const report = validateArtworkReport(await readJson(request, 4096));
         return jsonResponse({ artwork: await store.reportArtwork({ id, report, identity }) });
+      }
+      // The private link for the phone player. The token is made here, shown
+      // once in the answer to POST, and only its hash is stored.
+      if (segments.length === 3 && segments[2] === 'link') {
+        if (method === 'GET') return jsonResponse(await store.readArtworkLink({ id, identity }));
+        if (method === 'POST') {
+          const token = makeLinkToken();
+          const made = await store.createArtworkLink({
+            id, tokenHash: await hashLinkToken(token), ...mutationContext(identity, requestId),
+          });
+          return jsonResponse({ ...made, token }, 201);
+        }
+        if (method === 'DELETE') {
+          return jsonResponse(await store.revokeArtworkLink({ id, ...mutationContext(identity, requestId) }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
     }
 

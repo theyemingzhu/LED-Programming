@@ -70,6 +70,18 @@ export function useArtworks({ client, session, run }) {
   const listArtworkAccess = useCallback(accountId => run(() => client.listArtworkAccess(accountId)), [client, run]);
   const addArtworkAccess = useCallback((accountId, target) => run(() => client.addArtworkAccess(accountId, target)), [client, run]);
   const removeArtworkAccess = useCallback((accountId, grantId) => run(() => client.removeArtworkAccess(accountId, grantId)), [client, run]);
+  // Scenes of a place are read when a panel opens and after a save, never on a timer,
+  // and they do not change the artwork lists, so they skip the refresh.
+  const listPlaceScenes = useCallback(placeId => run(() => client.listPlaceScenes(placeId)), [client, run]);
+  const createPlaceScene = useCallback((placeId, scene) => run(() => client.createPlaceScene(placeId, scene)), [client, run]);
+  const updatePlaceScene = useCallback((placeId, sceneId, changes) => run(() => client.updatePlaceScene(placeId, sceneId, changes)), [client, run]);
+  const deletePlaceScene = useCallback((placeId, sceneId) => run(() => client.deletePlaceScene(placeId, sceneId)), [client, run]);
+
+  // The private link for the phone player. Read when the editor opens, never on a timer.
+  // It does not change the artwork lists, so it skips the refresh.
+  const readArtworkLink = useCallback(id => run(() => client.readArtworkLink(id)), [client, run]);
+  const makeArtworkLink = useCallback(id => run(() => client.makeArtworkLink(id)), [client, run]);
+  const turnOffArtworkLink = useCallback(id => run(() => client.turnOffArtworkLink(id)), [client, run]);
 
   const selectArtwork = useCallback(id => {
     const next = typeof id === 'string' && id ? id : null;
@@ -107,9 +119,17 @@ export function useArtworks({ client, session, run }) {
     searchPlates,
     addArtworkAccess,
     removeArtworkAccess,
+    listPlaceScenes,
+    createPlaceScene,
+    updatePlaceScene,
+    deletePlaceScene,
+    readArtworkLink,
+    makeArtworkLink,
+    turnOffArtworkLink,
   }), [
     addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
-    selectArtwork, updateArtwork,
+    selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
+    readArtworkLink, makeArtworkLink, turnOffArtworkLink,
   ]);
 }

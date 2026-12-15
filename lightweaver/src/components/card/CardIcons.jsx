@@ -123,3 +123,12 @@ export function IconTogether(props) {
     </Icon>
   );
 }
+
+/** Close: a cross, to remove something small. */
+export function IconClose(props) {
+  return (
+    <Icon {...props}>
+      <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
+    </Icon>
+  );
+}
