@@ -48,7 +48,9 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
   const controller = snapshot.devices?.standaloneController || {};
   const strips = layout.strips || [];
   const groupings = layout.groupings ?? compiledWiring?.groupings ?? null;
-  if (!compsNeedingRecording(controller, groupings, strips).length) return null;
+  // What the connected card is already known to play itself decides first;
+  // a card that reports more later is handled inside prepareCompOverlaysForCard.
+  if (!compsNeedingRecording(controller, groupings, strips, { capabilities, compiledWiring }).length) return null;
   let reported = null;
   try { reported = typeof readCapabilities === 'function' ? await readCapabilities() : null; } catch { reported = null; }
   const symmetry = layout.symmetry || null;

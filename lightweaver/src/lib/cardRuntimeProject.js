@@ -3,7 +3,7 @@ import { DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, mak
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
-import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
+import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
@@ -133,9 +133,15 @@ export function buildCardRuntimePackageFromProject({
   // Layout's active arrangement (lib/cardArrangement.js): layers play as one
   // line each, mirrors copy their source layer, so the wall matches the Layout
   // preview. Without one the card plays the sections exactly as before.
-  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [] }) : null;
-  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
+  // A card that reports layerFlow or layerRecipes plays a layer's Flow and an
+  // Explore pattern itself (docs/native-flow-and-recipes.md). `native` is null
+  // for any other card, and then nothing below changes.
   const arrangementRecord = groupings ?? compiled?.groupings ?? null;
+  const native = compiled?.ok && arrangementRecord && typeof arrangementRecord === 'object'
+    ? cardNativeContext({ capabilities: cardCapabilities, strips, built: normalizeGroupings(arrangementRecord).built, compiled })
+    : null;
+  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native }) : null;
+  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
   const playlist = normalizeCardPlaylist(rawPlaylist, {
     savedLooks,
     sequenceAssets,
@@ -149,7 +155,7 @@ export function buildCardRuntimePackageFromProject({
   // card"). Only for a card that reports `lookZoneSets`; any other card, and
   // any playlist over one arrangement, takes the path above unchanged.
   const zoneSetPlan = compiled && Number(cardCapabilities?.lookZoneSets) >= 1 && !compiled.kaleidoscopeMappings?.length
-    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist })
+    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, native })
     : null;
   if (zoneSetPlan) {
     arrangement = zoneSetPlan.base;
@@ -209,7 +215,7 @@ export function buildCardRuntimePackageFromProject({
     symmetry: appliedSymmetry,
     palette,
     compZonesFor: groupingId => {
-      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled });
+      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled, native });
       if (arranged) compArranged.set(groupingId, arranged);
       return arranged;
     },
@@ -282,6 +288,11 @@ export function buildCardRuntimePackageFromProject({
   ];
   const patterns = resolvePackagePatterns(standaloneController, requestedPatternIds);
 
+  // Flows and recipes ride at the root; each zone names its flow by index.
+  const finished = native
+    ? finishNativeZones({ zones: runtimeZones, zoneSets: zoneSetPlan ? zoneSetPlan.zoneSets : null, looks, native })
+    : null;
+  const cardZones = finished ? finished.zones : runtimeZones;
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -314,8 +325,10 @@ export function buildCardRuntimePackageFromProject({
     patterns,
     looks,
     startupPatternId,
-    zones: runtimeZones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
-    ...(zoneSetPlan ? { zoneSets: zoneSetPlan.zoneSets } : {}),
+    zones: cardZones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
+    ...(zoneSetPlan ? { zoneSets: finished ? finished.zoneSets : zoneSetPlan.zoneSets } : {}),
+    ...(finished?.flows.length ? { flows: finished.flows } : {}),
+    ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
     kaleidoscopeMappings: compiled?.kaleidoscopeMappings,
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,

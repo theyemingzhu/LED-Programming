@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/client-project-load.patch"
       }
+    },
+    {
+      "id": "native-flow-recipes-fw",
+      "what": "Flow and Explore patterns play live on the card instead of as 20 second recordings: zones can draw their pattern along a flow, and comps can carry their own built recipes.",
+      "why": "Rides in the 1.5.0 card update with the other agreed card work; Studio keeps recording these comps for cards without layerFlow / layerRecipes.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/native-flow-recipes-fw"
+      }
     }
   ]
 }

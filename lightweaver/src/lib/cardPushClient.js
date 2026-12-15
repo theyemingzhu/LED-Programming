@@ -31,7 +31,7 @@ import { classifyCardReadiness } from './cardReadiness.js';
 import { assertCardOutputCapacity } from './cardHardwareContract.js';
 import { stageCardWiringCandidate } from './cardWiringSafety.js';
 import { runtimeConfigUsesKaleidoscope } from './cardKaleidoscope.js';
-import { MAX_PRODUCTION_MAX_MILLIAMPS, MIN_PRODUCTION_MAX_MILLIAMPS, runtimeConfigUsesArrangementLines, runtimeConfigUsesSymmetry, runtimeConfigUsesWarmFade, runtimeConfigUsesZoneSets } from './cardRuntimeContract.js';
+import { MAX_PRODUCTION_MAX_MILLIAMPS, MIN_PRODUCTION_MAX_MILLIAMPS, runtimeConfigUsesArrangementLines, runtimeConfigUsesFlows, runtimeConfigUsesRecipes, runtimeConfigUsesSymmetry, runtimeConfigUsesWarmFade, runtimeConfigUsesZoneSets } from './cardRuntimeContract.js';
 import { BENCH_DEFAULT_PORT_PIXELS, BENCH_PROJECT_ID } from './benchConfig.js';
 import { hasColorJourneyRecipeCapability, runtimeConfigUsesColorJourney } from './colorJourneyNative.js';
 import { runtimeConfigUsesShape, SHAPE_NEEDS_LAYOUT_MESSAGE, SHAPE_UNSUPPORTED_MESSAGE } from './shapePatternNative.js';
@@ -117,6 +117,15 @@ export function assertCardSymmetrySupport(runtimePackage, evidence) {
   if (runtimeConfigUsesZoneSets(runtimePackage?.config || runtimePackage)
     && !(Number(evidence?.capabilities?.lookZoneSets) >= 1)) {
     throw new CardPushError('arrangement-unsupported', 'Update this card to play a different arrangement for each look in the playlist.');
+  }
+  // Flow and Explore patterns the card plays itself need firmware that says so.
+  if (runtimeConfigUsesFlows(runtimePackage?.config || runtimePackage)
+    && !(Number(evidence?.capabilities?.layerFlow) >= 1)) {
+    throw new CardPushError('flow-unsupported', 'Update this card to play flows.');
+  }
+  if (runtimeConfigUsesRecipes(runtimePackage?.config || runtimePackage)
+    && !(Number(evidence?.capabilities?.layerRecipes) >= 1)) {
+    throw new CardPushError('recipes-unsupported', 'Update this card to play Explore patterns.');
   }
   if (!runtimeConfigUsesSymmetry(runtimePackage?.config || runtimePackage)) return true;
   if (!(Number(evidence?.capabilities?.symmetrySides) >= 1)) {

@@ -548,6 +548,8 @@ function statusBody(state: CardSimulator['state']) {
       // Opt-in (state.exactWrites): firmware that checks the card and boot ids a write names.
       ...((state as { exactWrites?: boolean }).exactWrites ? { exactWrites: { version: 1 } } : {}),
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
+      ...(state.layerFlow ? { layerFlow: 1 } : {}),
+      ...(state.layerRecipes ? { layerRecipes: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),

@@ -52,16 +52,23 @@ async function sha256(input) {
 }
 
 /** Does this arrangement need recording to play on the card? */
-// Three things the card's zones cannot play yet: an overlay, a Flow (light
+// Three things the card's zones cannot always play: an overlay, a Flow (light
 // travelling through a layer in space), and a pattern kept from Explore. Pass a
 // RESOLVED grouping, so a look carries its pattern id.
-export function compRecordingReason(grouping) {
+//
+// `native` says what the connected card plays itself (cardArrangement.js
+// cardNativeContext, plus the budget the save worked out): { flow, recipes,
+// limit }. A card that plays Flow and Explore natively needs a recording only
+// for an overlay, or when `limit` (a sentence fragment) says the project holds
+// more than the card can. Without `native` the answer is the older one.
+export function compRecordingReason(grouping, native = null) {
   if (visibleOverlays(grouping).length > 0) return 'an overlay';
-  if (groupingHasFlows(grouping)) return 'a flow';
-  if (groupingHasBuiltPatterns(null, grouping)) return 'a pattern from Explore';
+  if (groupingHasFlows(grouping) && !native?.flow) return 'a flow';
+  if (groupingHasBuiltPatterns(null, grouping) && !native?.recipes) return 'a pattern from Explore';
+  if (native?.limit) return native.limit;
   return '';
 }
-export const compNeedsRecording = grouping => compRecordingReason(grouping) !== '';
+export const compNeedsRecording = (grouping, native = null) => compRecordingReason(grouping, native) !== '';
 
 /** The sentence the save shows when a comp goes to the card as a recording. */
 export function compRecordingSentence(name, seconds = COMP_OVERLAY_RECORD_SECONDS, reason = 'an overlay') {
