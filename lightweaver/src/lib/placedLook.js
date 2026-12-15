@@ -29,6 +29,7 @@
 import { playbackSlotsInStripFrame } from './wiringCompiler.js';
 import { applySymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
+import { normalizeOverlayMedia, overlayMediaSample } from './overlayMedia.js';
 import { LWSEQ_HEADER_BYTES, LWSEQ_MAX_PIXELS, assertLwseqPixelCount, toLwseqBytes } from './standaloneController.js';
 
 // The same two limits the other recorders use. Kept as literals so this file
@@ -95,10 +96,12 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
   const rawFrame = raw.frame && typeof raw.frame === 'object' ? raw.frame : {};
   const home = defaultPlacedLookFrame(strips || []);
   const limits = PLACED_LOOK_LIMITS;
+  // A GIF or video strip (lib/overlayMedia.js); without a whole strip it is a rings picture.
+  const media = raw.mode === 'media' ? normalizeOverlayMedia(raw.media) : null;
   const coloursIn = Array.isArray(raw.colours) ? raw.colours : [];
   return {
     kind: 'placed',
-    mode: raw.mode === 'sweep' ? 'sweep' : 'rings',
+    mode: media ? 'media' : raw.mode === 'sweep' ? 'sweep' : 'rings',
     frame: {
       x: number(rawFrame.x, home.x),
       y: number(rawFrame.y, home.y),
@@ -116,6 +119,7 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
     speed: clamp(number(raw.speed, 0.3), ...limits.speed),
     reverse: raw.reverse === true,
     alikeOnSides: raw.alikeOnSides !== false,
+    ...(media ? { media } : {}),
   };
 }
 
@@ -168,6 +172,10 @@ function levelAt(look, u, v, phase) {
 
 function colourAtPhase(look, point, phase) {
   const { u, v } = toPlacedFrame(look, point);
+  if (look.mode === 'media') {
+    const hit = u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayMediaSample(look.media, u, v, phase);
+    return hit ? hit.rgb : null;
+  }
   const hit = levelAt(look, u, v, phase);
   if (!hit) return null;
   const [a, b] = look.colours;
@@ -192,6 +200,9 @@ export function placedLookColour(look, point, t = 0) {
  */
 export function placedLookSample(look, point, t = 0) {
   const { u, v } = toPlacedFrame(look, point);
+  if (look.mode === 'media') {
+    return u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayMediaSample(look.media, u, v, t);
+  }
   const hit = levelAt(look, u, v, t * look.speed);
   if (!hit) return null;
   const [a, b] = look.colours;

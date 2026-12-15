@@ -12,7 +12,10 @@ export const PHYSICAL_TEST_CARD = 'lw-b0fe81f61b44';
 const CARD_ID = /^lw-[0-9a-f]{12}$/;
 
 // Keys that change on every read and must never count as a difference.
-const VOLATILE_KEY = /^(uptimeMs|bootId|rssi|lastFrame\w*|stateRevision|resetReason|nowMs|millis|heap\w*|freeHeap|stationIp|lastSeen|timestamp|uptime\w*)$/;
+// Live readings, not project state: free memory (the 1.5.0 `memory` object),
+// frame rate and timing, and which Studio stream is driving (bench card,
+// 2026-12-15: restore read RED on these alone while the project matched).
+const VOLATILE_KEY = /^(uptimeMs|bootId|rssi|lastFrame\w*|stateRevision|resetReason|nowMs|millis|heap\w*|freeHeap|stationIp|lastSeen|timestamp|uptime\w*|memory|psram\w*|fps|actualFps|\w*Fps|frameTime\w*|render\w*Us|loop\w*Us|studioStream|streamWindow|streamScreen|frameSource)$/;
 
 export const STEPS = Object.freeze([
   'hello', 'backup', 'flash', 'save', 'restart', 'wifi-rollback', 'restore',

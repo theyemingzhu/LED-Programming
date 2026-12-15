@@ -161,3 +161,88 @@ test('a refused frame takes a fresh lease and is sent again; refusal every time 
   refuse = 4;
   await assert.rejects(transport.sendFrame(['FF0000'], undefined, {}), error => error.reason === 'http-frame-failed');
 });
+
+function priorityAuthority() {
+  return {
+    transport: 'direct-lna', host: '192.168.18.70', cardId: 'lw-card-a', bootId: 'boot-2',
+    ownerSessionId: 'owner-1', operationGeneration: 4, revoked: false, ownerCapability: 'cap-1',
+    snapshot() { return { host: this.host, cardId: this.cardId, bootId: this.bootId, ownerSessionId: this.ownerSessionId, operationGeneration: this.operationGeneration }; },
+  };
+}
+
+function priorityCard({ capability, streamWindow = '' }) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push({ path, body: init?.body ? JSON.parse(init.body) : null });
+    if (path === '/api/status') return jsonResponse({
+      cardId: 'lw-card-a', bootId: 'boot-2', streamWindow,
+      capabilities: { physicalFrameOrder: { version: 1 }, ...(capability ? { studioStreamPriority: 1 } : {}) },
+    });
+    if (path === '/api/stream/lease') return jsonResponse({ ok: true, leaseId: 'lease-1', expiresInMs: 4000, nextSequence: 1 });
+    return jsonResponse({ ok: true, nextSequence: 2 });
+  };
+  return { calls, fetchImpl };
+}
+
+test('a card with studioStreamPriority is told this window and screen on the lease, and only then', async () => {
+  globalThis.location = { hash: '#screen=layout&x=1' };
+  for (const capability of [true, false]) {
+    const { calls, fetchImpl } = priorityCard({ capability });
+    const authority = priorityAuthority();
+    const transport = createHttpFrameTransport(authority.host, { authority, fetchImpl, nowImpl: () => 1000 });
+    await transport.sendFrame(['FF0000'], 0, { physicalOrder: true });
+    const lease = calls.find(call => call.path === '/api/stream/lease').body;
+    if (capability) {
+      assert.match(lease.windowId, /^[\x21-\x7e]{1,40}$/);
+      assert.equal(lease.screen, 'layout');
+    } else {
+      assert.equal('windowId' in lease, false);
+      assert.equal('screen' in lease, false);
+    }
+    // Frames never carry the identity: it belongs to the lease request alone.
+    assert.equal('windowId' in calls.find(call => call.path === '/api/stream/frame').body, false);
+  }
+  delete globalThis.location;
+});
+
+test('studioOwner reports another window only when the card names a different non-empty id', async () => {
+  const { studioWindowId } = await import('./studioStreamIdentity.js');
+  const ask = async (streamWindow, capability = true) => {
+    const { fetchImpl } = priorityCard({ capability, streamWindow });
+    const authority = priorityAuthority();
+    const transport = createHttpFrameTransport(authority.host, { authority, fetchImpl, nowImpl: () => 1000 });
+    await transport.sendFrame(['FF0000'], 0, { physicalOrder: true });
+    return transport.studioOwner();
+  };
+  assert.equal((await ask('someone-else')).otherWindow, true);
+  assert.equal((await ask(studioWindowId())).otherWindow, false);
+  assert.equal((await ask('')).otherWindow, false);
+  assert.equal(await ask('someone-else', false), null, 'an older card is never asked');
+});
+
+test('a 409 on a card that names another window is reported, not answered with a fresh lease', async () => {
+  const calls = [];
+  let statusReads = 0;
+  const authority = priorityAuthority();
+  const transport = createHttpFrameTransport(authority.host, {
+    authority, nowImpl: () => 1000,
+    fetchImpl: async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path === '/api/status') {
+        statusReads += 1;
+        return jsonResponse({ cardId: 'lw-card-a', bootId: 'boot-2', streamWindow: statusReads > 1 ? 'other-device' : '', capabilities: { physicalFrameOrder: { version: 1 }, studioStreamPriority: 1 } });
+      }
+      if (path === '/api/stream/lease') return jsonResponse({ ok: true, leaseId: 'lease-1', expiresInMs: 4000, nextSequence: 1 });
+      if (path === '/api/stream/frame' && calls.filter(c => c === '/api/stream/frame').length > 1) {
+        return { ok: false, status: 409, json: async () => ({ error: 'stream lease binding changed' }) };
+      }
+      return jsonResponse({ ok: true, nextSequence: 2 });
+    },
+  });
+  await transport.sendFrame(['FF0000'], 0, { physicalOrder: true });
+  const error = await transport.sendFrame(['00FF00'], 0, { physicalOrder: true }).catch(e => e);
+  assert.equal(error.cardNamesOtherWindow, true);
+  assert.equal(calls.filter(path => path === '/api/stream/lease').length, 1, 'no second lease was taken');
+});
