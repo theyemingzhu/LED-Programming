@@ -44,7 +44,8 @@ export function LedMapExport({ state }) {
         {LED_MAP_FORMATS.map(format => (
           <button key={format.key} type="button" className="btn"
                   data-testid={`led-map-${format.key}`}
-                  title={`${format.hint} (${format.key === 'wled' ? format.filename : format.filename.split('.').pop()})`}
+                  title={describe(format)}
+                  data-tooltip={describe(format)}
                   onClick={() => save(format)}>
             {DOWNLOAD_ICON}{format.label}
           </button>
