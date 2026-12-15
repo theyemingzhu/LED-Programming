@@ -56,7 +56,7 @@ test('an LED remains easy to select and drag beside its center at 17% zoom', asy
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.getByRole('button', { name: 'Create line', exact: true }).click();
-  const count = page.locator('.la-strip-row .la-row-count input');
+  const count = page.locator('.la-strip-detail input[type="number"]').first();
   await count.fill('41');
   await count.blur();
   await page.locator('[data-testid^="divide-toggle-"]').click();

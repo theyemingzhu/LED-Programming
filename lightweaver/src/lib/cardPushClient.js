@@ -31,7 +31,7 @@ import { classifyCardReadiness } from './cardReadiness.js';
 import { assertCardOutputCapacity } from './cardHardwareContract.js';
 import { stageCardWiringCandidate } from './cardWiringSafety.js';
 import { runtimeConfigUsesKaleidoscope } from './cardKaleidoscope.js';
-import { MAX_PRODUCTION_MAX_MILLIAMPS, MIN_PRODUCTION_MAX_MILLIAMPS, runtimeConfigUsesArrangementLines, runtimeConfigUsesFlows, runtimeConfigUsesRecipes, runtimeConfigUsesSymmetry, runtimeConfigUsesWarmFade, runtimeConfigUsesZoneSets } from './cardRuntimeContract.js';
+import { MAX_PRODUCTION_MAX_MILLIAMPS, MIN_PRODUCTION_MAX_MILLIAMPS, runtimeConfigUsesArrangementLines, runtimeConfigUsesFlows, runtimeConfigUsesRecipes, runtimeConfigUsesSideReflections, runtimeConfigUsesSymmetry, runtimeConfigUsesWarmFade, runtimeConfigUsesZoneSets } from './cardRuntimeContract.js';
 import { BENCH_DEFAULT_PORT_PIXELS, BENCH_PROJECT_ID } from './benchConfig.js';
 import { hasColorJourneyRecipeCapability, runtimeConfigUsesColorJourney } from './colorJourneyNative.js';
 import { runtimeConfigUsesShape, SHAPE_NEEDS_LAYOUT_MESSAGE, SHAPE_UNSUPPORTED_MESSAGE } from './shapePatternNative.js';
@@ -136,6 +136,12 @@ export function assertCardSymmetrySupport(runtimePackage, evidence) {
   if (runtimeConfigUsesArrangementLines(runtimePackage?.config || runtimePackage)
     && !(Number(evidence?.capabilities?.layerArrangements) >= 1)) {
     throw new CardPushError('arrangement-unsupported', 'Update this card to play this arrangement: one of its mirrors copies a layer that plays in several parts.');
+  }
+  // A strip with reflection points inside a side: older firmware refuses the
+  // mapping on a continuous zone.
+  if (runtimeConfigUsesSideReflections(runtimePackage?.config || runtimePackage)
+    && !(Number(evidence?.capabilities?.sideReflections) >= 1)) {
+    throw new CardPushError('symmetry-unsupported', 'Update this card to play a strip with reflection points inside a mirrored side.');
   }
   return true;
 }

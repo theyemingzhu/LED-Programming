@@ -37,6 +37,17 @@ import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
 // a plain grey dot, not the strip's own warm colour, which would read as lit.
+// A pick target may not reach past the midpoint to a neighbouring LED, so the
+// light an owner sees is the light they hit. Sparse strips keep the full reach.
+function ledPickRadius(pixels, i, reach, floor) {
+  let gap = Infinity;
+  for (const j of [i - 1, i + 1]) {
+    const o = pixels[j];
+    if (o) gap = Math.min(gap, Math.hypot(o.x - pixels[i].x, o.y - pixels[i].y));
+  }
+  return Math.min(reach, Math.max(floor, gap / 2));
+}
+
 const PLACED_DARK_LED = 'oklch(46% 0.008 75)';
 
 // How long the run along a strip stays mounted after a pattern lands on it.
@@ -385,6 +396,22 @@ export function LayoutCanvas({
     }
     return Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : null;
   }, [strips, hidden]);
+  // A strip's number dot sits DOT_REACH screen px before its LED 1. On a
+  // contiguous run zoomed far out that lands on the neighbouring strip's LEDs
+  // and would take their clicks and drags. Those dots stay drawn but stop
+  // catching the pointer, so the LED beneath selects and moves its own strip.
+  const stripDotsOverLeds = useMemo(() => {
+    const covered = new Set();
+    if (!showLeds) return covered;
+    const reach = annotationScale * 12;
+    const live = strips.filter(s => !hidden[s.id] && s.pixels?.length > 0);
+    for (const s of live) {
+      const dot = stripDotAt(s, annotationScale);
+      const hit = live.some(other => other.id !== s.id && other.pixels.some(px => Math.hypot(px.x - dot.x, px.y - dot.y) < reach));
+      if (hit) covered.add(s.id);
+    }
+    return covered;
+  }, [strips, hidden, annotationScale, showLeds]);
   const labelsShown = (!isEditingGesture || movingStripIds.length > 0) && showLeds;
 
   // ── Symmetry by eye ────────────────────────────────────────────────────────
@@ -1017,7 +1044,7 @@ export function LayoutCanvas({
                                 r={annotationScale * (selected ? 3.2 : 2.7)}
                                 fill={ledColor} opacity={coreOpacity}/>
                       )}
-                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={vbScale * 20}
+                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={ledPickRadius(s.pixels, i, vbScale * 20, vbScale * 2.2)}
                                                                   fill="transparent" pointerEvents="all"/>}
                     </g>
                     );
@@ -1048,7 +1075,7 @@ export function LayoutCanvas({
                               r={Math.max(vbScale * 2.2, annotationScale * 4)}
                               fill={ledColor}
                               opacity={Math.max(coreOpacity * (effectiveGlowMode === 'outward' ? 0.58 : 0.74), restOpacity)}/>
-                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={vbScale * 20}
+                      {(firstLedPicker?.stripId === s.id || (kaleidoscopeEditor?.stripId === s.id && kaleidoscopeEditor.mode === 'pick')) && <circle cx={px.x} cy={px.y} r={ledPickRadius(s.pixels, i, vbScale * 20, vbScale * 2.2)}
                                                                   fill="transparent" pointerEvents="all"/>}
                     </g>
                     );
@@ -1299,6 +1326,7 @@ export function LayoutCanvas({
                   )}
                   <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
                      data-flow-position={place ? place.position : undefined}
+                     pointerEvents={!place && stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
                     <circle r="9" fill="oklch(0.18 0.02 220 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
