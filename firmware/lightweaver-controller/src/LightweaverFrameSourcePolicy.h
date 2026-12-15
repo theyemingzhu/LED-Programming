@@ -42,7 +42,7 @@ constexpr bool frameSourceIsStudio(uint8_t source) {
 // other at once (newest claimant wins): a Studio window that switches between
 // the HTTP and websocket paths must not lose the lights for two seconds.
 // Art-Net and WLED realtime stay locked out from Studio and from each other.
-constexpr bool frameSourceClaimAllowed(uint8_t active, uint8_t requested,
+inline bool frameSourceClaimAllowed(uint8_t active, uint8_t requested,
                                        uint32_t sinceLastFrameMs) {
   if (active == LW_SRC_INTERNAL || active == requested) return true;
   if (sinceLastFrameMs >= LW_STREAM_TIMEOUT_MS) return true;
@@ -97,7 +97,7 @@ struct StreamCancelDecision {
 // button). A look tap from the card's page still applies its look, so that is
 // what the card returns to when Studio lets go, but it leaves the stream
 // alone. Art-Net and WLED realtime keep the older rule: a tap cancels them.
-constexpr StreamCancelDecision decideStreamCancel(const StreamCancelRequest& request) {
+inline StreamCancelDecision decideStreamCancel(const StreamCancelRequest& request) {
   StreamCancelDecision decision;
   decision.honorCancel = request.cancelAsked &&
       (!request.studioDriving || request.fromStudio || request.cancelOnly);
