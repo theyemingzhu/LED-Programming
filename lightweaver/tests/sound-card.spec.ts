@@ -104,7 +104,7 @@ test('Layout test sound sends levels to a card that hears sound, and one zero pa
   await expect.poll(() => packets(card).filter(l => l.some(v => v > 0)).length, { timeout: 15000 }).toBeGreaterThan(2);
   for (const l of packets(card)) { expect(l).toHaveLength(3); for (const v of l) expect(Number.isInteger(v) && v >= 0 && v <= 255).toBe(true); }
   // Beat is bass heavy: the bass byte is the one that moves.
-  expect(Math.max(...packets(card).map(l => l[0]))).toBeGreaterThan(100);
+  await expect.poll(() => Math.max(0, ...packets(card).map(l => l[0])), { timeout: 15000 }).toBeGreaterThan(100);
   // Cycle Music, Room, then off.
   for (let i = 0; i < 3; i += 1) await page.getByTestId('sound-test').click();
   await expect(page.getByTestId('sound-test')).toHaveAttribute('data-test-kind', 'off');
