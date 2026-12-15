@@ -799,7 +799,7 @@ through mandalacodes.com.
 
 **Decision, the light:** Saving a version for an artwork that carries a plate also
 writes one small public record into the registry's `piece_lights` table: a name
-(at most 80 characters) and one to six colours. The client sends it with the
+(at most 80 characters) and up to six colours. The client sends it with the
 version (`light` on the publish route), because the client already resolves look
 names and colours; the server validates strictly and writes after the version is
 recorded. The writer is its own file and can never fail the request.
@@ -820,7 +820,8 @@ the existing keeper-account rule run. The mandala flow is untouched.
   site; the version is the record of what the card plays.
 
 **Open:** An arrangement or a recording has no pattern colours of its own, so it
-goes out with one neutral warm white; real colours for those need a sampled frame.
+goes out with its name and no colours (an invented colour would be a guess shown
+as fact); real colours for those need a sampled frame.
 The art site's table and readers are built by another team; until the binding and
 table exist nothing is written.
 
