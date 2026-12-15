@@ -40,8 +40,8 @@ async function run() {
   console.log('    screenshot: 00-initial.png');
 
   // ── 2. Upload SVG ─────────────────────────────────────────────────────────
-  console.log('\n[2] Uploading SVG via input[accept=".svg"]');
-  const svgInput = await page.$('input[accept=".svg"]')
+  console.log('\n[2] Uploading SVG via input[accept^=".svg"]');
+  const svgInput = await page.$('input[accept^=".svg"]')
     ?? await page.$('input[accept*="svg"]')
     ?? await page.$('input[type="file"]');
 

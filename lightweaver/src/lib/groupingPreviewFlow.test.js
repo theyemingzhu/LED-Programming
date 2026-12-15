@@ -8,7 +8,7 @@ import { normalizeProjectRenderStrips } from './renderGeometry.js';
 import { createDefaultPatchBoard } from './patchBoard.js';
 import { compileWiring } from './wiringCompiler.js';
 import { applyGroupingToPreviewSegments } from './groupingPreview.js';
-import { activeGrouping, addLayer, normalizeGroupings, setLayerFlow, setLayerMirror, setLayerLook, resolveGrouping } from './groupings.js';
+import { activeGrouping, addLayer, normalizeGroupings, setLayerFlow, setLayerMirror, setLayerLook, setKaleidoscope, resolveGrouping } from './groupings.js';
 import { mapLayoutPatternFrame } from '../components/layout/hooks/layoutFrameMapping.js';
 
 // Four vertical strips of 5 lights at x = 0, 10, 20, 30, wired in a zig-zag
@@ -19,7 +19,7 @@ const strips = [0, 1, 2, 3].map(index => ({
 }));
 const targets = strips.map(strip => ({ kind: 'section', id: strip.id, look: { patternId: 'plasma' } }));
 
-function scene({ flow = null, mirror = false, flipped = [] } = {}) {
+function scene({ flow = null, mirror = false, flipped = [], kaleidoscope = 0 } = {}) {
   const runs = strips.map(strip => ({
     id: `run-${strip.id}`, type: 'strip', source: { stripId: strip.id, from: 0, to: 4 },
     physicalDirection: flipped.includes(strip.id) ? 'source-reverse' : 'source-forward', verified: true,
@@ -36,6 +36,7 @@ function scene({ flow = null, mirror = false, flipped = [] } = {}) {
   state = setLayerLook(state, gid, left.layerId, { patternId: 'plasma', speed: 1, brightness: 1, hueShift: 0 });
   if (mirror) state = setLayerMirror(state, gid, right.layerId, left.layerId);
   if (flow) state = setLayerFlow(state, gid, left.layerId, flow);
+  if (kaleidoscope) state = setKaleidoscope(state, gid, left.layerId, { sides: kaleidoscope, mode: 'repeat' });
   const base = buildPatternPreviewSegments({ strips, compiledWiring, targets, previewPlaybackDirection: true, patchBoard: createDefaultPatchBoard(strips) });
   const grouping = resolveGrouping(state, activeGrouping(state));
   return { base, segments: applyGroupingToPreviewSegments(base, grouping), left: left.layerId, right: right.layerId };
@@ -162,4 +163,22 @@ test('visualLook.react is present for a layer, a flowing layer, a strip with its
   });
   const kaleidoSegments = kaleido.filter(segment => segment.visualLook?.react);
   assert.ok(kaleidoSegments.length >= 1, 'kaleidoscope');
+});
+
+test('flow then Kaleidoscope: the flow runs through the source part, then the fold copies it', () => {
+  const { segments, left } = scene({ flow: { kind: 'straight' }, kaleidoscope: 2 });
+  const flowed = segments.find(segment => segment.id === `layer:kaleido-${left}-strips`) || segments.find(segment => segment.layerId === left);
+  assert.ok(flowed, 'the source part plays');
+  assert.ok(flowed.pixels.every(pixel => String(pixel.stripId).startsWith('flow:')), 'the flow is drawn on a virtual line');
+  const at = (stripId, led) => flowed.echo.find(e => e.stripId === stripId && e.sourceLed === led)?.ledIndex;
+  // Parts of 8 and 7 lights over s1, s3, s2 in line order.
+  // The first light of the second part copies the first light of the source part.
+  const line = ['s1', 's3', 's2'].flatMap(id => Array.from({ length: 5 }, (_, led) => ({ id, led })));
+  const second = line[8];
+  assert.equal(at(second.id, second.led), at('s1', 0), 'mirrored positions show the same sample');
+  const last = line[14];
+  assert.equal(at(last.id, last.led), at(line[7].id, line[7].led), 'the last light copies the last of the source part');
+  // Without a flow the same arrangement plays the plain source segment.
+  const plain = scene({ kaleidoscope: 2 }).segments.find(segment => segment.layerId === left);
+  assert.ok(plain.pixels.every(pixel => !String(pixel.stripId).startsWith('flow:')));
 });

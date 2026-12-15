@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
+import { FloatingPanel } from './FloatingPanel.jsx';
+import { buildFromSwatch, builtRecipeOfSwatch, duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
+import { recipeFromColours } from '../../../lib/patternBuilder.js';
+import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { SoundRow } from './SoundRow.jsx';
 import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
 
-// Swatch options: a small modal like Layer options, opened by double-clicking a
-// swatch. A swatch is global, like a global swatch in Illustrator: its speed,
+// Swatch options: a floating panel like Pattern options (FloatingPanel.jsx), opened
+// by double-clicking a swatch. It never dims the wall. A swatch is global, like a global swatch in Illustrator: its speed,
 // brightness and hue are stored once, and every layer and strip using it follows.
 // Duplicate makes an independent variant. Changes apply as they are made; Done
 // and Escape close it.
@@ -22,8 +25,15 @@ function uniqueCopyName(state, base) {
   return name;
 }
 
-export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }) {
-  const dialogRef = useRef(null);
+// A built pattern opens the Pattern Builder; any other pattern opens these
+// options, with Build to make an editable pattern from its colours.
+export function SwatchOptions(props) {
+  return builtRecipeOfSwatch(props.groupings, props.swatchId)
+    ? <PatternBuilder key="builder" {...props}/>
+    : <CodedSwatchOptions key="coded" {...props}/>;
+}
+
+function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, slot = null }) {
   const nameRef = useRef(null);
   const focusName = useRef(false);
   const swatch = swatchOf(groupings, swatchId);
@@ -31,12 +41,6 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
   const gone = !swatch || !pattern;
   const [draft, setDraft] = useState(swatch?.name || '');
 
-  // Open modally once, on mount; the native dialog handles Escape and focus.
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
-  }, []);
   // The swatch was removed from somewhere else: nothing to show.
   useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   // The name field follows the swatch shown, and takes focus after a Duplicate.
@@ -72,6 +76,16 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
       return made.state;
     });
   };
+  // Build: a pattern of layers you can change, from this one's colours. Every
+  // layer and strip that played this swatch moves onto the new one, so the
+  // wall shows each change as it is made.
+  const build = () => {
+    update(current => {
+      const made = buildFromSwatch(current, swatch.id, recipeFromColours(pattern.pal), `${label} built`);
+      if (made.swatchId) onSwitch(made.swatchId);
+      return made.state;
+    });
+  };
   const reset = () => update(current => removeSwatch(current, swatch.id));
   const remove = () => {
     if (usage.layers + usage.strips > 0
@@ -80,12 +94,8 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
   };
 
   return (
-    <dialog ref={dialogRef} className="lopt" data-testid="swatch-options-dialog" aria-labelledby="swopt-title"
-            onClose={onClose} onCancel={() => { /* Escape closes it; the close event follows. */ }}
-            onClick={event => { if (event.target === dialogRef.current) dialogRef.current.close(); }}>
+    <FloatingPanel slot={slot} storageId="pattern-options" testId="swatch-options-dialog" title="Swatch options" titleId="swopt-title" onClose={onClose}>
       <div className="lopt-card">
-        <h2 id="swopt-title" className="lopt-title">Swatch options</h2>
-
         <div className="lopt-grid">
           <label className="lopt-label" htmlFor="swopt-name">Name</label>
           {swatch.custom
@@ -118,6 +128,8 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
         <div className="lopt-section">
           <p className="lopt-help lopt-help-first" data-testid="swatch-usage">{usageLine}</p>
           <div className="lopt-buttons">
+            <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
+                    title="Make a pattern of layers you can change, from these colours">Build from this</button>
             <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
             {!swatch.custom && swatch.changed && <button type="button" className="btn" data-testid="swatch-reset" onClick={reset}>Reset</button>}
             {swatch.custom && <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>}
@@ -125,9 +137,9 @@ export function SwatchOptions({ groupings, update, swatchId, onSwitch, onClose }
         </div>
 
         <div className="lopt-foot">
-          <button type="button" className="btn primary" data-testid="swatch-done" onClick={() => dialogRef.current?.close()}>Done</button>
+          <button type="button" className="btn primary" data-testid="swatch-done" onClick={onClose}>Done</button>
         </div>
       </div>
-    </dialog>
+    </FloatingPanel>
   );
 }

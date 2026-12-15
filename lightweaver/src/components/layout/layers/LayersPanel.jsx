@@ -188,6 +188,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     setAdvancedReveal(count => count + 1);
   };
   const [editingSwatch, setEditingSwatch] = useState(null); // a swatch id while Swatch options is open
+  const exploreCloseRef = useRef(null); // the open Explore wall's own Back, so other routes close it the same way
   const [explore, setExplore] = useState(null); // while Explore covers the canvas: { groupingId, grouping, targets, scopeLabel }
   const [editingPlaced, setEditingPlaced] = useState(false); // while Placed look options is open
   const [editingSymmetry, setEditingSymmetry] = useState(false); // while Symmetry options is open
@@ -1737,6 +1738,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // Explore tries patterns on the selected layers, the one selected strip, or the whole piece.
   const openExplore = () => {
     if (explore) return;
+    if (editingSwatch) closeSwatchOptions(); // Explore and the pattern panels never share the stage
     const targets = exploreTargets(grouping, { layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
     if (!targets.length) return;
     const scopeLabel = liveLayerSel.length === 1 ? findLayer(grouping, liveLayerSel[0])?.name || 'Layer'
@@ -2027,7 +2029,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                         actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
         )}
         {editingSwatch && (
-          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions}/>
+          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot}/>
         )}
       </section>
     );
@@ -2041,7 +2043,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <DockPanel id="patterns" title="Pattern">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu}
-                    onExplore={strips.length ? openExplore : null}
+                    onExplore={strips.length ? openExplore : null} beforeNew={() => exploreCloseRef.current?.()}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay,
                               settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
@@ -2161,7 +2163,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   onToggle={() => chooseLive(!liveWanted)}/>
 
       {explore && exploreSlot && createPortal(
-        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)}/>,
+        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)}
+                     closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}/>,
         exploreSlot,
       )}
       {optionsTarget && (
@@ -2171,7 +2174,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
       )}
       {editingSwatch && (
-        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions}/>
+        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot}/>
       )}
 
       {editingPlaced && selectedOverlay && (

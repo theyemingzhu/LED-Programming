@@ -12,7 +12,7 @@ test('eight strips retain a compact overview and keyboard-accessible secondary a
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.setInputFiles('input[accept=".svg"]', { name: 'ribbons.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
+  await page.setInputFiles('input[accept^=".svg"]', { name: 'ribbons.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
   await page.getByTestId('layout-tab-details').click();
   await expect(page.locator('.la-strip-row')).toHaveCount(8);
   await page.locator('.la-strip-row .layer-name').first().click();
@@ -82,7 +82,7 @@ test('locked imported strip divides into four connected sections without card wr
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.setInputFiles('input[accept=".svg"]', { name: 'ribbon.svg', mimeType: 'image/svg+xml',
+  await page.setInputFiles('input[accept^=".svg"]', { name: 'ribbon.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 100"><g id="ribbon" data-name="Ribbon"><path d="M 30 50 L 550 50" stroke="white" fill="none"/></g></svg>') });
   await page.getByTestId('layout-tab-details').click();
   await page.locator('.la-strip-row .layer-name').click();
@@ -146,7 +146,7 @@ test('imported artwork becomes named strips and mapped layers open only their ow
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.setInputFiles('input[accept=".svg"]', { name: 'ribbons.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
+  await page.setInputFiles('input[accept^=".svg"]', { name: 'ribbons.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
   // Import wires every layer by itself; the old inspector is one press away.
   await page.getByTestId('layout-tab-details').click();
   const create = page.getByRole('region', { name: 'Add selected artwork as strip' });

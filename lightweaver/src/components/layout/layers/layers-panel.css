@@ -996,3 +996,7 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .dock-panel[data-sized]:not([data-floating]) .ptn-tabpanel:not([hidden]) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .dock-panel[data-sized]:not([data-floating]) .ptn-tabpanel > :not(.ptn-swatches) { flex: none; }
 .dock-panel[data-sized]:not([data-floating]) .ptn-tabpanel > .ptn-swatches { flex: 1 1 auto; height: auto; max-height: none; min-height: calc(var(--space-1) * 10); }
+
+/* The Pattern panel's title bar when tabbed: the tabs take the width; the layer name is the tablist's hover title. */
+.pnl-fill { flex: 1; min-width: 0; }
+.ptn-none { position: absolute; left: var(--space-2); top: 50%; transform: translateY(-50%); color: var(--text-lo); font-size: var(--text-caption); pointer-events: none; }
