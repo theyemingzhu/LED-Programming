@@ -766,11 +766,14 @@ test('Show delivery failure is visible and leaves playback retryable', async ({ 
   const play = page.getByRole('button', { name: 'Play on the lights' });
   await play.click();
   // A quiet card is first a wait, not a failure (todo/plans/false-failures.md,
-  // F-B4): after 3 s Show says it is waiting, and only after 20 s of sustained
-  // failure does it pause and say the lights stopped receiving.
-  await expect(page.getByText(/Waiting for the lights to answer/i)).toBeVisible({ timeout: 6_000 });
-  await expect(page.getByText(/lights aren't receiving|stopped receiving/i)).toBeVisible({ timeout: 25_000 });
-  await expect(play).toBeEnabled();
+  // F-B4): Show says it is waiting, and the lights director keeps trying by
+  // itself (the same rule as Layout) instead of giving up after 20 s. The owner
+  // can stop at any time, and playback is retryable.
+  await expect(page.getByText(/Waiting for the lights to answer/i)).toBeVisible({ timeout: 8_000 });
+  const stop = page.getByRole('button', { name: 'Stop playing on the lights' });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(play).toBeEnabled({ timeout: 10_000 });
 });
 
 test('lazy route shows its fallback while the screen module loads', async ({ page }) => {

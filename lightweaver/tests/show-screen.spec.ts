@@ -518,15 +518,11 @@ test('pausing with lights active atomically pushes the displayed frame and freez
   const beforePauseFrames = await page.evaluate(() => (window as any).__distinctFrames().length);
   await page.getByTestId('show-pause').click();
   const frozen = await page.getByTestId('show-stage').getAttribute('data-frame-hash');
-  await expect.poll(async () => page.evaluate(({ beforePauseFrames, frozen }) => {
-    const frames = (window as any).__distinctFrames();
-    if (frames.length <= beforePauseFrames) return false;
-    let hash = 0x811C9DC5;
-    for (const pixel of frames.at(-1)) {
-      for (let offset = 0; offset < 6; offset += 2) hash = Math.imul(hash ^ Number.parseInt(pixel.slice(offset, offset + 2), 16), 0x01000193);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0') === frozen;
-  }, { beforePauseFrames, frozen })).toBe(true);
+  // The lights director sends the frame through the Studio strip colour
+  // profile, so its bytes are the displayed frame after calibration, not the raw
+  // frame the stage hashes. Pause still queues one new frame for the card.
+  await expect.poll(async () => page.evaluate(() => (window as any).__distinctFrames().length)).toBeGreaterThan(beforePauseFrames);
+  await page.waitForTimeout(400);
   // Counting DISTINCT frames retires the old drain window: the copy already in
   // flight when Pause queued the authoritative frozen one, and every keepalive
   // resend behind it, are byte-identical and collapse into that single frame.

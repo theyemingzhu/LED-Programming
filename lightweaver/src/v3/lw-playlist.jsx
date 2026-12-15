@@ -93,7 +93,7 @@ import '../styles/project-stacks-playlist.css';
 import { StackSectionLink, stackEditHref } from '../components/patterns/StackSectionLink.jsx';
 import { activateStackCardControl } from '../components/patterns/activateStackCardControl.js';
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
-import { claimCardOutput } from '../lib/cardOutputOwner.js';
+import { suspendLights } from '../lib/lightsHold.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 
 function readPlaylistSource(projectId, hasStacks) {
@@ -572,7 +572,7 @@ function realPatternShape(patternId) {
     // ── live preview / card control ───────────────────────────────────────
     const previewPatternOnCard = async (patternId) => {
       if (recoveryPendingRef.current) return false;
-      await claimCardOutput('playlist');
+      await suspendLights('playlist');
       const sequence = ++previewSequence.current;
       const actionGeneration = ++cardActionGeneration.current;
       setPlaylistSyncing(false);
@@ -607,7 +607,7 @@ function realPatternShape(patternId) {
       if (!savedLook || recoveryPendingRef.current) return false;
       const patternId = savedLook.defaultLook?.patternId || savedLook.preset || '';
       if (onAdd && !canAuditionOnAdd(patternId)) return false;
-      await claimCardOutput('playlist');
+      await suspendLights('playlist');
       const sequence = ++previewSequence.current;
       const actionGeneration = ++cardActionGeneration.current;
       setPlaylistSyncing(false);
@@ -736,7 +736,7 @@ function realPatternShape(patternId) {
 
     const resetLiveOutput = async () => {
       if (recoveryPendingRef.current) return;
-      await claimCardOutput('playlist');
+      await suspendLights('playlist');
       const actionGeneration = ++cardActionGeneration.current;
       previewSequence.current += 1;
       setPlaylistSyncing(false);
@@ -827,7 +827,7 @@ function realPatternShape(patternId) {
     const loadPlaylistToCard = async ({ allowLayoutChange = false, allowProjectChange = false } = {}) => {
       if (recoveryPendingRef.current) return;
       // Live sound on the Play room's other tab lets go of the lights first.
-      await claimCardOutput('playlist');
+      await suspendLights('playlist');
       const actionGeneration = ++cardActionGeneration.current;
       const installRevision = playlistRevision.current;
       const projectGeneration = projectLifecycle.generation;
