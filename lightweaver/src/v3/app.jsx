@@ -2995,6 +2995,8 @@ function Shell({ offlineUpdateController = null }) {
     onExpressionSceneEditorOpenChange: setShowSceneEditorOpen,
     expressionPreviewContextKey: expressionPreviewContextKey,
     route: underlyingCardRoute,
+    customerHome,
+    onOpenCardControl: openCardControl,
   };
   let persistentNotice = null;
   if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {
