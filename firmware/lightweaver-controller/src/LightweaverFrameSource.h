@@ -38,7 +38,7 @@ void frameSourceMarkExternal(FrameSource src);
 // gives the canvas to whichever external source claimed it first and locks the
 // others out until the owner goes quiet, except that Studio's own stream kinds
 // (HTTP, HTTP physical, Studio physical) take it from each other at once; see
-// frameSourceClaimAllowed in the policy header — without it, Art-Net and a designer
+// frameSourceClaimAllowed in the policy header. Without it, Art-Net and a designer
 // preview stream would each overwrite leds[] every tick and the strip would
 // tear. A producer that is denied should skip its write (and drain its packet).
 bool frameSourceClaim(FrameSource src);
