@@ -129,6 +129,8 @@ jobs:
           npm ci --prefix lightweaver
           node lightweaver/scripts/ensure-rollup-native.mjs
           npm ci --prefix led-art-mapper/app
+          # The runner's Microsoft package source sometimes answers 403 and fails apt-get update.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
           npx --prefix lightweaver playwright install --with-deps chromium
       - name: Apply D1 migrations to isolated local CI state
         working-directory: lightweaver
@@ -172,7 +174,10 @@ jobs:
         if: matrix.part == 5
         working-directory: lightweaver
         run: npm run ci:pr-lane-node-specs
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - name: Run critical-workflow browser smoke
         working-directory: lightweaver
@@ -216,7 +221,10 @@ jobs:
         working-directory: lightweaver
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       # Two passes over the same shard number: the Real-timing specs (long
       # waits by design) sort next to each other, so a single pass dealt them
@@ -260,7 +268,10 @@ jobs:
         working-directory: lightweaver
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - name: Run windowless production preview
         working-directory: lightweaver
@@ -295,7 +306,10 @@ jobs:
         working-directory: lightweaver
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - name: Run preserving firmware update
         working-directory: lightweaver
@@ -329,7 +343,10 @@ jobs:
         working-directory: lightweaver
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - run: npm run ci:cloud
         working-directory: lightweaver
@@ -354,7 +371,10 @@ jobs:
         working-directory: lightweaver
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - run: npm run ci:production
         working-directory: lightweaver
@@ -463,7 +483,10 @@ jobs:
       # immediately before pushing to main, and it must stay browser-free.
       - run: node scripts/ensure-rollup-native.mjs
         working-directory: lightweaver
-      - run: npx playwright install --with-deps chromium
+      # The runner's Microsoft package source sometimes answers 403 and fails apt-get update. The tests need nothing from it.
+      - run: |
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f || true
+          npx playwright install --with-deps chromium
         working-directory: lightweaver
       - run: npm run ci:artifact:release-ui
         working-directory: lightweaver
