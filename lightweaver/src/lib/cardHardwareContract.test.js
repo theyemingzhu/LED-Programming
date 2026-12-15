@@ -59,8 +59,9 @@ test('canonical hardware manifest stays identical in Studio and firmware', async
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_OUTPUTS'), expected.maxOutputs);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT'), expected.defaultOutputLimit);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_PIXELS'), expected.maxPixels);
-  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_ZONES'), expected.maxZones);
-  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE'), expected.maxRangesPerZone);
+  // The firmware header carries the ceiling a 1.5.0 card holds.
+  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_ZONES'), hardwareManifest.limits.maxZones);
+  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE'), hardwareManifest.limits.maxRangesPerZone);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES'), expected.configCapacityBytes);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_LOOKS'), hardwareManifest.limits.maxLooks);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_ZONE_SETS'), hardwareManifest.limits.maxZoneSets);
