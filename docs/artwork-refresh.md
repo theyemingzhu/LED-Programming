@@ -176,3 +176,31 @@ code, routes and this document keep the name scene for the record.
   Adrian asks for control with nobody on site and accepts that trade.
 - **A hub device on site** that relays presses. Not taken for now; it would
   keep the card offline, so it does not break the rule and can be revisited.
+
+## 4. Ripple
+
+"How changes arrive" in the All together panel has two choices: All at once
+(the default) and Ripple from a piece. With a ripple, a look change, play or
+pause, and a mood all reach the start piece first, then the pieces next to it,
+then the next ring out, in the order of the place. The start piece is the middle
+one unless the person picks another. The wait is 600 ms a step (200 to 2000
+allowed). It shows only when two or more pieces are reachable. The choice lives
+in the open panel and is not saved.
+
+- **Ordinary writes, spaced by the app.** Each piece gets the same write it
+  gets "all at once" (`/api/control`, bound to its card, brightness under its
+  own ceiling). Only the time they leave this page differs. No card change, no
+  new capability, works on today's cards. Code: `lightweaver/src/lib/placeRipple.js`.
+- **Nothing on a timer.** The waits belong to one press. When the last ring is
+  sent, nothing is left scheduled. A piece that was not found gets no request;
+  a card that fails does not stop the rest; the usual sentence reports it.
+- **Brightness stays all at once**, because the slider is dragged.
+- **Send a glow** (ripple mode only). Each piece, in ripple order, dips to 35
+  percent of its own current brightness and returns to exactly the value it had
+  about half a second later, always trying to put it back, also if the dip did
+  not get through. A piece that is too dim to dip, or whose brightness is
+  unknown, is left alone. This is safe on today's cards because a brightness
+  sent to `/api/control` changes the running state only and is not written to
+  flash (`firmware/lightweaver-controller/src/main.cpp` `runtimeSetBrightnessZ`,
+  and `LightweaverWeb.cpp` `handleControlPost`; `persistLiveLookRecord` has no
+  caller). A card that restarts mid-glow comes back at its saved brightness.

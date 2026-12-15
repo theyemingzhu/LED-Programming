@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/client-project-load.patch"
       }
+    },
+    {
+      "id": "place-shared-clock",
+      "what": "Pieces in a place can be put on one clock: the card takes a clock value from the app on a person's press and every look that runs on the animation clock shows the same phase on every piece, and the card reports that it can.",
+      "why": "Nothing about a card on a wall changes until an owner asks for linked playback, so it waits for the next card update. Studio checks the card says sharedClock and never sends the value without it.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/place-shared-clock.patch"
+      }
     }
   ]
 }

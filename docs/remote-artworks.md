@@ -173,6 +173,26 @@ shows one screen, `#screen=pieces`, headed "Your pieces":
 - No card contact, polling or background check is added by this screen. Nothing
   reads a card until a person opens a piece and presses something in it.
 
+## Setting up a place quickly
+
+For a new place with several pieces, use New place in the Artworks list. Type
+the place name, then the pieces, one name per line (up to 12). Pick the project
+the pieces start on; it is the open project unless you change it. One press of
+Save makes the place and then each piece in the order typed. If a piece is
+refused, the ones already made are kept, a sentence names the piece that was
+not made, and the list is read again.
+
+A piece's card can be picked from the cards this account has met, or typed by
+hand with "Type a card id". Studio lowers the case and trims it. It must be
+`lw-` and 12 letters or numbers, the same rule the library enforces. A card the
+library refuses (for example a practice card such as `lw-practice-7101`) cannot
+be saved on a piece.
+
+When an owner has the Artworks list open while connected to a card that no
+piece holds, one line at the top offers to attach it: choose a piece with no
+card, press Attach. This writes to the library only, never to the card. Workers
+do not see the line, because only an owner may change an artwork.
+
 ## 6. Running a place together (design, built in stage 2)
 
 Adrian, 2026-12-11: "The real question is how to manage all 3 at the same

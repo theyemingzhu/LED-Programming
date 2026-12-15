@@ -18,20 +18,21 @@ const PIECES: Piece[] = [
   { name: 'Rings', cardId: 'lw-0123456789a3', host: 'lw-0123456789a3.local', prefix: 'rings', limit: 0.5 },
 ];
 
-function makeCard(piece: Piece) {
+function makeCard(piece: Piece, sharedClock = false) {
   const looks = [{ id: `${piece.prefix}-ember`, label: 'Ember' }, { id: `${piece.prefix}-drift`, label: 'Drift' }];
   if (piece.extra) looks.push({ id: `${piece.prefix}-ocean`, label: piece.extra });
   const spec = {
     ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true,
     patterns: looks, currentIndex: 0, currentId: looks[0].id,
     ...(piece.limit !== undefined ? { brightnessLimit: piece.limit } : {}),
+    ...(sharedClock ? { sharedClock: true } : {}),
   } as any;
   return createPracticeCard(spec, { cardId: piece.cardId }).card;
 }
 
 // `remembered`: the account knows no cards at all; the artworks carry where
 // each card was last seen, as the library would hand them to anyone who may see them.
-async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false } = {}) {
+async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false, clocks = [] as boolean[] } = {}) {
   const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
   if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const project = fixture.seed('Austin piece');
@@ -42,7 +43,7 @@ async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered
     if (role === 'customer') fixture.grantArtworks('client', { artworkId: artwork.id });
     if (!remembered) fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
   });
-  const cards = PIECES.map(makeCard);
+  const cards = PIECES.map((piece, index) => makeCard(piece, clocks[index] === true));
   await fixture.install(page);
   for (const [index, card] of cards.entries()) await card.install(page, [PIECES[index].host, `192.168.1.${20 + index}`]);
   return { fixture, cards };
@@ -192,9 +193,190 @@ test('when no piece answers the panel says so plainly and sends nothing', async 
   for (const card of cards) expect(controls(card)).toHaveLength(0);
 });
 
+// ---- Ripple ----
+// A ripple is ordinary writes spaced by the page: the middle piece first, the
+// pieces beside it one step (600 ms) later. Arrival is read from the cards' own
+// request logs.
+
+const arrival = (card: ReturnType<typeof makeCard>) => controls(card).at(-1)!.at;
+
+test('All at once is the default way changes arrive, and the ripple choice is saved nowhere', async ({ page }) => {
+  const { fixture, cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await expect(panel.getByLabel('How changes arrive')).toHaveValue('all');
+  await expect(panel.getByLabel('Ripple from')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Send a glow' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  const arrivals = cards.map(arrival);
+  expect(Math.max(...arrivals) - Math.min(...arrivals)).toBeLessThan(400);
+  expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) /.test(entry))).toEqual([]);
+});
+
+test('a ripple from the middle reaches the middle piece first and the two sides one step later', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  // The middle piece is the default start, shown by name.
+  await expect(panel.getByLabel('Ripple from')).toHaveValue(/.+/);
+  await expect(panel.getByLabel('Ripple from').locator('option:checked')).toHaveText('Tree');
+
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  const [lotus, tree, rings] = cards.map(arrival);
+  expect(tree).toBeLessThan(lotus);
+  expect(tree).toBeLessThan(rings);
+  expect(lotus - tree).toBeGreaterThan(400);
+  expect(rings - tree).toBeGreaterThan(400);
+  expect(Math.abs(lotus - rings)).toBeLessThan(400);
+  for (const [index, card] of cards.entries()) {
+    expect(controls(card).at(-1)!.body).toEqual({ patternId: `${PIECES[index].prefix}-drift`, syncZones: true });
+    expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+  }
+
+  // Brightness stays all at once even in ripple mode.
+  await panel.getByLabel('Brightness on all').fill('40');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  const spread = cards.map(arrival);
+  expect(Math.max(...spread) - Math.min(...spread)).toBeLessThan(400);
+
+  // A start chosen by name: from Rings, Lotus comes last.
+  await panel.getByLabel('Ripple from').selectOption({ label: 'Rings' });
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  const [l2, t2, r2] = cards.map(arrival);
+  expect(r2).toBeLessThan(t2);
+  expect(t2).toBeLessThan(l2);
+});
+
+test('a ripple gives a piece that was not found nothing, and the others still change', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await cards[0].goOffline();
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
+  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 2 of 3. Lotus was not found on this network.');
+  expect(controls(cards[0])).toHaveLength(0);
+  expect(controls(cards[1]).at(-1)!.body).toEqual({ playlist: 'pause' });
+  expect(controls(cards[2]).at(-1)!.body).toEqual({ playlist: 'pause' });
+});
+
+test('with one piece reachable there is nothing to ripple between, so the choice is not shown', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await cards[0].goOffline();
+  await cards[1].goOffline();
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(1, { timeout: 30000 });
+  await expect(panel.getByLabel('How changes arrive')).toHaveCount(0);
+});
+
+test('a mood recalled as a ripple still sends each piece its own writes, middle first', async ({ page }) => {
+  const { fixture, cards } = await placeFixture(page, 'owner');
+  eveningScene(fixture);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.', { timeout: 15000 });
+  for (const [index, card] of cards.entries()) {
+    expect(sceneBodies(card, 3)).toEqual([
+      { patternId: `${PIECES[index].prefix}-ember`, syncZones: true }, { brightness: 0.3 }, { playlist: 'play' },
+    ]);
+  }
+  const first = (card: ReturnType<typeof makeCard>) => controls(card).at(-3)!.at;
+  expect(first(cards[1])).toBeLessThan(first(cards[0]));
+  expect(first(cards[1])).toBeLessThan(first(cards[2]));
+});
+
+test('a glow dips each piece from the middle outward and puts every brightness back exactly', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  // Under every piece's ceiling (Rings reports 0.5), so each can be put back exactly.
+  await panel.getByLabel('Brightness on all').fill('40');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  const before = cards.map(card => controls(card).length);
+  await panel.getByRole('button', { name: 'Send a glow' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('The glow went through 3 of 3 pieces.', { timeout: 15000 });
+  for (const [index, card] of cards.entries()) {
+    const sent = controls(card).slice(before[index]);
+    expect(sent).toHaveLength(2);
+    const dip = (sent[0].body as { brightness: number }).brightness;
+    const back = (sent[1].body as { brightness: number }).brightness;
+    expect(back).toBe(0.4);
+    expect(dip).toBeLessThan(back);
+    expect(dip).toBeCloseTo(back * 0.35, 3);
+    expect(sent[1].at - sent[0].at).toBeGreaterThan(300);
+  }
+  const dips = cards.map(card => controls(card).at(-2)!.at);
+  expect(dips[1]).toBeLessThan(dips[0]);
+  expect(dips[1]).toBeLessThan(dips[2]);
+  // The panel's own reading is unchanged, and the brightness on the card is the one it started with.
+  const backs = cards.map(card => (controls(card).at(-1)!.body as { brightness: number }).brightness);
+  expect(backs).toEqual([0.4, 0.4, 0.4]);
+});
+
 // ---- Scenes ----
 
 const sceneBodies = (card: ReturnType<typeof makeCard>, count: number) => controls(card).slice(-count).map(request => request.body);
+
+const clockWrites = (card: ReturnType<typeof makeCard>) => controls(card).filter(request => (request.body as any)?.clockMs !== undefined);
+
+test('today\'s cards are never handed a time, and nothing is said about it', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const card of cards) expect(clockWrites(card)).toHaveLength(0);
+});
+
+test('cards that can take a shared time are put in step after a look, and a ripple gives the outer pieces an earlier time', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner', { clocks: [true, true, true] });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. 3 pieces are in step.');
+  const same = cards.map(card => (card.state as any).sharedClockMs);
+  expect(new Set(same).size).toBe(1);
+  // The time goes out after the look, because a new look starts the card's clock again.
+  for (const card of cards) expect((controls(card).at(-1)!.body as any).clockMs).toBe(same[0]);
+
+  // Brightness and pause do not need a new time.
+  const before = cards.map(card => clockWrites(card).length);
+  await panel.getByLabel('Brightness on all').fill('40');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  expect(cards.map(card => clockWrites(card).length)).toEqual(before);
+
+  await panel.getByLabel('How changes arrive').selectOption('ripple');
+  await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. 3 pieces are playing as a ripple.');
+  const [lotus, tree, rings] = cards.map(card => (card.state as any).sharedClockMs);
+  expect(tree - lotus).toBe(600);
+  expect(tree - rings).toBe(600);
+});
+
+test('one card that cannot take a time yet is named, and is not sent one', async ({ page }) => {
+  const { cards } = await placeFixture(page, 'owner', { clocks: [true, true, false] });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3. In step on 2 of 3. Rings needs a card update first.');
+  expect(clockWrites(cards[2])).toHaveLength(0);
+});
 
 function pieceIds(fixture: LibraryFixture) {
   return new Map([...fixture.artworks.values()].map(artwork => [artwork.name, artwork.id]));

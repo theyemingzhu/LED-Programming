@@ -14,6 +14,9 @@
 //   { patternId, syncZones: true }   a look
 //   { brightness }                   brightness, clamped to the card's ceiling
 //   { playlist: 'play' | 'pause' }   transport
+//   { clockMs }                      the shared animation clock (a card that
+//                                    says capabilities.sharedClock), sent by
+//                                    placeClock.js only on a person's press
 //
 // Every write is bound to the card it was read from. A card that advertises
 // exact writes (capabilities.exactWrites.version 1) gets the exact route with
@@ -27,7 +30,8 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost } from './cardConnect
 import { exactCardWriteRequest, supportsExactCardWrites } from './cardExactWrites.js';
 
 export const PLACE_TIMEOUT_MS = 4000;
-export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist']);
+export const PLACE_ACTIONS = Object.freeze(['look', 'brightness', 'playlist', 'clock']);
+export const MAX_CLOCK_MS = 4294967295;
 export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
 
 const NOT_REACHED_SENTENCE = 'This browser could not reach the pieces directly. Open this on the same Wi-Fi as the pieces, in Chrome or Edge.';
@@ -129,6 +133,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     host,
     reachable: true,
     exact: supportsExactCardWrites(status),
+    sharedClock: Number(status?.capabilities?.sharedClock) >= 1,
     bootId: text(status?.bootId),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
     looks,
@@ -142,7 +147,7 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
 function notFound(artwork, reason) {
   return {
     artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
-    host: '', reachable: false, reason, exact: false, bootId: '', firmwareBuild: null,
+    host: '', reachable: false, reason, exact: false, sharedClock: false, bootId: '', firmwareBuild: null,
     looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false,
   };
 }
@@ -252,6 +257,12 @@ export function controlBody(piece, action) {
   }
   if (action?.kind === 'playlist') {
     return PLAYLIST_VERBS.includes(action.verb) ? { playlist: action.verb } : null;
+  }
+  if ((action?.kind || action?.type) === 'clock') {
+    // Whole number 0..4294967295, and only for a piece whose card says it can.
+    const value = action.clockMs;
+    if (!piece.sharedClock || !Number.isInteger(value) || value < 0 || value > MAX_CLOCK_MS) return null;
+    return { clockMs: value };
   }
   return null;
 }

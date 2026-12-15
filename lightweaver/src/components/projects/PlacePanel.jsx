@@ -10,6 +10,8 @@ import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
+import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
+import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 
 const percent = value => Math.round(value * 100);
@@ -89,6 +91,9 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   const [spread, setSpread] = useState(null);
   const [allLook, setAllLook] = useState('');
   const [slider, setSlider] = useState(null);
+  // How changes arrive. Kept here only; nothing is saved.
+  const [arrive, setArrive] = useState('all');
+  const [rippleFrom, setRippleFrom] = useState('');
   const generation = useRef(0);
   const live = useRef(true);
   const [sceneItems, setSceneItems] = useState([]);
@@ -163,14 +168,44 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     }));
   };
 
+  // The piece a ripple starts from: the one chosen, else the middle one.
+  const startId = reachable.some(piece => piece.artworkId === rippleFrom) ? rippleFrom : (middlePiece(pieces || [])?.artworkId || '');
+  const startRef = useRef(startId);
+  startRef.current = startId;
+  const rippling = arrive === 'ripple' && reachable.length >= 2;
+  const ripplingRef = useRef(rippling);
+  ripplingRef.current = rippling;
+
+  // Cards that can take a shared time are handed one after a look or a mood,
+  // because a new look starts each card's own clock again. In a ripple the
+  // pieces further out get an earlier time, so the same look arrives later.
+  // Today's cards do not have this, and then nothing is sent or said.
+  const CLOCK_BASE_MS = 600000;
+  const inStep = async () => {
+    const now = piecesRef.current || [];
+    if (now.filter(piece => piece.reachable && piece.sharedClock).length < 2) return '';
+    const ripple = ripplingRef.current;
+    const plan = clockPlan(now, ripple
+      ? { startArtworkId: startRef.current, stepMs: RIPPLE_STEP_MS, baseMs: CLOCK_BASE_MS }
+      : { baseMs: CLOCK_BASE_MS });
+    const { results } = await sendClock(now, plan, optionsRef.current);
+    const reached = results.filter(result => result.status !== 'not-found');
+    return clockSentence(reached, reached.length, { ripple });
+  };
+
   const sendAll = async action => {
     if (sending || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    const { results, spreadMs } = await sendToAll(piecesRef.current, action, optionsRef.current);
+    // Brightness is dragged, so it always goes out at once.
+    const { results, spreadMs } = ripplingRef.current && action.kind !== 'brightness'
+      ? await sendRipple(piecesRef.current, () => action, { startArtworkId: startRef.current, ...optionsRef.current })
+      : await sendToAll(piecesRef.current, action, optionsRef.current);
     if (!live.current) return;
     apply(results, action);
-    setSentence(sendSentence(results));
+    const step = action.kind === 'look' ? await inStep() : '';
+    if (!live.current) return;
+    setSentence([sendSentence(results), step].filter(Boolean).join(' '));
     setSpread(Math.round(spreadMs));
     setSending(false);
   };
@@ -191,7 +226,9 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     if (sending || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    const results = await recallScene(scene.payload, piecesRef.current, optionsRef.current);
+    const results = ripplingRef.current
+      ? (await recallRipple(scene.payload, piecesRef.current, { startArtworkId: startRef.current, ...optionsRef.current })).results
+      : await recallScene(scene.payload, piecesRef.current, optionsRef.current);
     if (!live.current) return;
     const next = piecesRef.current.map(piece => {
       const result = results.find(item => item.artworkId === piece.artworkId);
@@ -199,7 +236,20 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     });
     setPieces(next);
     setSlider(averageBrightness(next));
-    setSentence(sceneSentence(results, scene.name));
+    const step = await inStep();
+    if (!live.current) return;
+    setSentence([sceneSentence(results, scene.name), step].filter(Boolean).join(' '));
+    setSending(false);
+  };
+
+  // A glow: each piece dips and comes back to the brightness it had.
+  const glow = async () => {
+    if (sending || !piecesRef.current) return;
+    setSending(true);
+    setSentence('');
+    const { results } = await sendGlow(piecesRef.current, { startArtworkId: startRef.current, ...optionsRef.current });
+    if (!live.current) return;
+    setSentence(glowSentence(results));
     setSending(false);
   };
 
@@ -279,7 +329,25 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
             </div>
           )}
- {pieces && !nobody && scenes && (
+          {reachable.length >= 2 && (
+            <div className="place-arrive" data-testid="place-arrive">
+              <select className="pm-input" aria-label="How changes arrive" value={arrive} disabled={sending}
+                onChange={event => setArrive(event.target.value)}>
+                <option value="all">All at once</option>
+                <option value="ripple">Ripple from</option>
+              </select>
+              {arrive === 'ripple' && (
+                <select className="pm-input" aria-label="Ripple from" value={startId} disabled={sending}
+                  onChange={event => setRippleFrom(event.target.value)}>
+                  {reachable.map(piece => <option key={piece.artworkId} value={piece.artworkId}>{piece.name}</option>)}
+                </select>
+              )}
+              {arrive === 'ripple' && (
+                <button type="button" className="btn ghost-sm" disabled={sending} onClick={() => void glow()}>Send a glow</button>
+              )}
+            </div>
+          )}
+          {pieces && !nobody && scenes && (
             <ScenesBlock scenes={{ loading: sceneLoading }} canEdit={canEditScenes} items={sceneItems} busy={sceneBusy}
               disabled={sending || sceneBusy} onRecall={scene => void recall(scene)}
               onSave={saveScene} onRemove={removeScene} />

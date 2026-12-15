@@ -2,6 +2,9 @@ import { type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 
 import { LibraryFixture } from './harness/libraryFixture';
+import { createPracticeCard } from './harness/practiceTiming';
+import { openCardHome } from './harness/cardHomeSetup';
+import { cardState } from './harness/cardStates';
 
 async function openProjects(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
@@ -233,4 +236,109 @@ test('an owner makes a private link for the phone, copies it once, and turns it 
   await reopened.getByRole('button', { name: 'Turn off' }).click();
   await expect(reopened).toContainText('No private link yet.');
   expect(fixture.links.has(lotus.id)).toBe(false);
+});
+
+const NEW_CARD_ID = 'lw-b0fe81f61b44';
+
+test('an owner makes a place with three pieces in one go, in the order typed', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  fixture.seed('Lotus piece');
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'New place' }).click();
+  await list.getByLabel('Place name').fill('Austin');
+  await list.getByLabel('Pieces, one name per line').fill('  Lotus \n\n Tree\nRings  ');
+  await list.getByLabel('Project for the pieces').selectOption({ label: 'Lotus piece' });
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT, scale: 'device' });
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(list.getByTestId('artwork-row')).toHaveCount(3);
+  await expect(list.getByTestId('artwork-row').locator('strong')).toHaveText(['Lotus', 'Tree', 'Rings']);
+  const made = [...fixture.artworks.values()].sort((a: any, b: any) => a.position - b.position);
+  expect(made.map((item: any) => [item.name, item.position, item.cardId ?? null])).toEqual([['Lotus', 0, null], ['Tree', 1, null], ['Rings', 2, null]]);
+  expect(new Set(made.map((item: any) => item.placeId)).size).toBe(1);
+});
+
+test('an owner types a card id the account has never seen, and a wrong one is refused with a sentence', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  await list.getByLabel('Card', { exact: true }).selectOption({ label: 'Type a card id' });
+  const field = list.getByLabel('Card id');
+  await expect(list).toContainText('It is printed in Studio when the card is connected, for example lw-b0fe81f61b44.');
+
+  await field.fill('lw-123');
+  await expect(list).toContainText('A card id looks like lw-b0fe81f61b44');
+  await expect(list.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+
+  await field.fill(`  ${NEW_CARD_ID.toUpperCase()} `);
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => [...fixture.artworks.values()][0].cardId).toBe(NEW_CARD_ID);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+});
+
+async function attachFixture(role: 'owner' | 'customer') {
+  const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
+  if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0 });
+  fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1 });
+  if (role === 'customer') fixture.grantArtworks('client', { placeId: austin.id });
+  return { fixture, lotus };
+}
+
+function connectableCard() {
+  return createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true } as any, { timing: 'fast', cardId: NEW_CARD_ID }).card;
+}
+
+const ATTACH_LINE = 'The connected card is not one of your pieces yet.';
+
+test('an owner connected to a card on no artwork attaches it to a piece with one press', async ({ page }) => {
+  const { fixture } = await attachFixture('owner');
+  const card = connectableCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+
+  const dialog = await openProjects(page);
+  const line = dialog.getByTestId('attach-card');
+  await expect(line).toContainText(ATTACH_LINE, { timeout: 60000 });
+  await expect(line.getByRole('button', { name: 'Attach' })).toBeDisabled();
+  await expect(line.getByLabel('Artwork for the connected card').locator('option')).toHaveText(['Choose an artwork', 'Austin: Lotus', 'Austin: Tree']);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+  if (process.env.LW_SHOT_ATTACH) await page.screenshot({ path: process.env.LW_SHOT_ATTACH, scale: 'device' });
+
+  await line.getByLabel('Artwork for the connected card').selectOption({ label: 'Austin: Tree' });
+  await line.getByRole('button', { name: 'Attach' }).click();
+  await expect.poll(() => [...fixture.artworks.values()].find((item: any) => item.name === 'Tree')?.cardId).toBe(NEW_CARD_ID);
+  // The card now belongs to a piece, so the line goes away. The card itself is not written.
+  await expect(dialog.getByTestId('attach-card')).toHaveCount(0);
+  expect(card.requests.filter(request => request.method === 'POST' && request.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('a customer connected to a card on no artwork is not offered the attach line', async ({ page }) => {
+  const { fixture } = await attachFixture('customer');
+  const card = connectableCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+
+  const home = page.getByTestId('your-pieces');
+  await expect(home).toBeVisible({ timeout: 60000 });
+  await expect(home.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(page.getByText(ATTACH_LINE)).toHaveCount(0);
+  await expect(page.getByTestId('attach-card')).toHaveCount(0);
 });
