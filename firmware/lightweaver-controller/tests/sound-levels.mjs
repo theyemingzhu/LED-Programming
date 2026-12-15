@@ -80,7 +80,7 @@ assert.equal(context.levels({ levels: [1, 2, 3] }).reason, 'relay-send-failed');
 assert.equal(sent.length, count);
 assert.match(emittedAll, /else if\(m\.type==='levels'\)\{const sent=lwLevelsSend\(m\.payload\|\|\{\}\)/, 'the bridge answers a levels message');
 // The light.mandalacodes.com client opener still has its short allowlist.
-assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'\]\.includes\(m\.type\)/);
+assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'config')?\]\.includes\(m\.type\)/);
 
 // --- HTTP fallback -----------------------------------------------------------
 assert.match(web, /constexpr size_t LW_MAX_SOUND_LEVELS_BODY_BYTES = lightweaver::kSoundLevelsHttpMaxBodyBytes;/);

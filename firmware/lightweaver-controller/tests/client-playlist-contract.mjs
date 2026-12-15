@@ -41,8 +41,8 @@ await send('client-pattern', { method: 'POST', body: patternBody });
 assert.deepEqual(calls.at(-1), ['POST', '/api/client-pattern', patternBody]);
 // Sound levels (capability clientSoundLevels): the one relay this origin gained. The
 // relay itself is the Studio one (pinned in sound-levels.mjs); here only the gate.
-assert.match(script, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'\]\.includes\(m\.type\)/,
-  'client bridge allowlist is exactly the old list plus levels');
+assert.match(script, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'(?:,'config')?,'levels'(?:,'config')?\]\.includes\(m\.type\)/,
+  'client bridge allowlist is the old list plus levels (and config when client-project-load is in the tree)');
 const sentBefore = calls.length;
 await send('levels', { levels: [1, 2, 3] });
 assert.equal(calls.length, sentBefore, 'levels never reaches card fetch; it goes over the frame relay');

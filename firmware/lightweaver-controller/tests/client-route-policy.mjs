@@ -12,8 +12,11 @@ try {
   execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'),
     resolve(root, 'tests/client-route-policy.cpp'), '-o', bin], { stdio: 'inherit' });
   const GET = ['/api/status', '/api/patterns', '/api/zones', '/api/firmware-info', '/api/client-playlist', '/api/client-pattern'];
-  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern'];
-  const probes = ['/api/config', '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
+  // The queued client-project-load change also opens POST /api/config for this
+  // origin (capability clientProjectLoad). When it is in the tree, it is allowed.
+  const withConfig = /"\/api\/config"/.test(readFileSync(resolve(root, 'src/LightweaverClientPolicy.h'), 'utf8'));
+  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : [])];
+  const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
     '/api/reboot', '/api/clear-project', '/api/card-name', '/api/stream/start', '/api/media/begin', '/api/owner/capability', '/api/rename'];
   const all = [...new Set([...GET, ...POST, ...probes])];
   const lines = [];
@@ -29,7 +32,7 @@ try {
 // The CORS list in sendCors names the same new route and nothing else new.
 const web = readFileSync(resolve(root, 'src/LightweaverWeb.cpp'), 'utf8');
 const cors = web.slice(web.indexOf('const bool clientRoute ='), web.indexOf('if (corsOriginAllowed(origin) ||'));
-assert.deepEqual([...cors.matchAll(/"(\/api\/[^"]+)"/g)].map((m) => m[1]).sort(),
+assert.deepEqual([...cors.matchAll(/"(\/api\/[^"]+)"/g)].map((m) => m[1]).filter((uri) => uri !== '/api/config').sort(),
   ['/api/client-pattern', '/api/client-playlist', '/api/control', '/api/firmware-info', '/api/patterns', '/api/sound/levels', '/api/status', '/api/zones']);
 for (const file of ['src/main.cpp', 'src/LightweaverStorage.cpp'])
   assert.match(readFileSync(resolve(root, file), 'utf8'), /doc\["capabilities"\]\["clientSoundLevels"\] = 1;/, file);
