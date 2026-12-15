@@ -83,6 +83,13 @@ test('preserves exact sequence media capability version for the topology-safe in
   }
 });
 
+test('keeps layerFlow and layerRecipes as 0 or 1, and says nothing when the card did not', () => {
+  const read = capabilities => normalizeCardProjectEvidence({ ...firmwareInfo, capabilities }).capabilities;
+  assert.deepEqual(read({ layerFlow: 1, layerRecipes: 1 }), { layerFlow: 1, layerRecipes: 1 });
+  assert.deepEqual(read({ layerFlow: 0, layerRecipes: 'x' }), { layerFlow: 0, layerRecipes: 0 });
+  assert.equal('layerFlow' in (read({ lookZoneSets: 1 }) || {}), false);
+});
+
 test('normalizes status payloads and rejects missing or wrong identities', () => {
   const status = normalizeCardIdentity({
     cardId: 'lw-aabbccddeeff',

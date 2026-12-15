@@ -87,7 +87,7 @@ function TileCanvas({ recipe, geometry, subscribe }) {
   return <canvas ref={canvasRef} className="xp-canvas" aria-hidden="true"/>;
 }
 
-export function ExploreWall({ groupings, update, strips, scope, onClose }) {
+export function ExploreWall({ groupings, update, strips, scope, onClose, closeRef = null, yieldTo = false }) {
   // What the visit plays on was fixed when it opened; the arrangement may change under it as tiles are tried.
   const { groupingId, grouping, targets, scopeLabel } = scope;
   const geometry = useMemo(() => buildExploreGeometry({ strips, grouping, targets }), [strips, grouping, targets]);
@@ -208,6 +208,16 @@ export function ExploreWall({ groupings, update, strips, scope, onClose }) {
   }, []);
 
   const close = () => { finish(); onClose(); };
+  // Another panel needs the stage (the Pattern Builder, Swatch options): leave
+  // exactly as Back does, so starred keeps stay and tried patterns go back.
+  const closeLatest = useRef(close);
+  closeLatest.current = close;
+  useEffect(() => {
+    if (!closeRef) return undefined;
+    closeRef.current = () => closeLatest.current();
+    return () => { closeRef.current = null; };
+  }, [closeRef]);
+  useEffect(() => { if (yieldTo) closeLatest.current(); }, [yieldTo]);
   useEffect(() => {
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
