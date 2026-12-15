@@ -38,7 +38,7 @@ async function run() {
   console.log('Screenshot: 01-initial.png');
 
   console.log('\nStep 2: Upload SVG');
-  const svgInput = await page.$('input[accept=".svg"]');
+  const svgInput = await page.$('input[accept^=".svg"]');
   await svgInput.setInputFiles(SVG_PATH);
   await page.waitForTimeout(1000);
   await page.screenshot({ path: `${OUT_DIR}/02-after-import.png` });

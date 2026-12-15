@@ -84,6 +84,10 @@ export type CardStateSpec = {
   ownerNoTouch?: boolean;
   /** Firmware 1.2.18+: a look can play on its own set of zones (capabilities.lookZoneSets). */
   lookZoneSets?: boolean;
+  /** Firmware 1.5.0+: flows[] and zone flow play on the card (capabilities.layerFlow). */
+  layerFlow?: boolean;
+  /** Firmware 1.5.0+: recipes[] are played by id (capabilities.layerRecipes). */
+  layerRecipes?: boolean;
   /** Firmware that lets the phone player's origin write a project (capabilities.clientProjectLoad). Off by default. */
   clientProjectLoad?: boolean;
   /** Firmware that takes POST /api/control { clockMs } to put every zone on one animation clock (capabilities.sharedClock). Off by default. */

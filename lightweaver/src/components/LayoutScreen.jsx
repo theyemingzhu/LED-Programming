@@ -18,6 +18,7 @@ import { DrawModePanel } from './layout/modes/DrawModePanel.jsx';
 import { SIDE_TAB_STORAGE_KEY, advancedBackLabel, canLeaveDetailsFlow, detailsFlowName, initialSideTab, legacyInspectorDefault, selectionInLayersPanel, shouldRememberSideTab } from '../lib/layoutSideTab.js';
 import { WirePlanTools } from './layout/modes/WirePlanTools.jsx';
 import { WireBuildSheet } from './layout/wire/WireBuildSheet.jsx';
+import { LedMapExport } from './layout/wire/LedMapExport.jsx';
 import { InstallerWiringSheetButton } from './layout/wire/InstallerWiringSheet.jsx';
 import { InstallerSetupProgress } from './card/InstallerSetupProgress.jsx';
 import { openCardFlow } from '../lib/cardFlowEntry.js';
@@ -347,6 +348,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     chopStripAtEvent,
     // canvas + preview
     showLight, toggleShowLight, previewPlaying, togglePreviewPlaying, showLeds, setShowLeds,
+    showHeat, setShowHeat, directedGlow, setDirectedGlow,
     effectiveShowLight, glowStdDev,
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
@@ -674,8 +676,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     viewBox, computedViewBox, vbScale, svgText, artworkHTML, totalLeds: starterStripsSuppressed ? 0 : totalLeds,
     selection: { selStripId, selectedStripIds, selLayer, pathSel, selectedPathDecorations, existingStrip },
     lightPreview: {
-      effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6, directedGlow: false,
-      showHeat: false, showLeds, layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+      effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6, directedGlow,
+      // Coverage: each LED lights a pool about 30 mm across on the artwork, so
+      // overlaps glow hotter and gaps stay dark at the piece's real scale.
+      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
       patternDrop, patternLanded, wiringMarker,
     },
     wire: {
@@ -895,7 +899,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       <div className={`la mode-${mode}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}`}
            style={!phone && sideWidth ? { '--la-side-w': `${sideWidth}px` } : undefined}>
 
-        <input ref={fileRef} type="file" accept=".svg" hidden onChange={handleFile}/>
+        <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
         <div className="toolbar la-workspace-toolbar" onKeyDown={event => {
           if (event.key !== 'Escape' || !previewToolsOpen) return;
@@ -1010,6 +1014,20 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             <button className={`tb-btn${showLeds ? ' active' : ''}`} onClick={() => setShowLeds(v => !v)}
                     aria-pressed={showLeds} title="Toggle LED dots">
               {TbIcon.grid}LEDs
+            </button>
+            <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
+                    aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
+                      // Facing shapes the light preview, so turning it on shows the light.
+                      if (!directedGlow && !showLight) toggleShowLight();
+                      setDirectedGlow(v => !v);
+                    }}
+                    title="Facing: light each strip the way it faces (set in Advanced). Off: an even glow around every LED">
+              {TbIcon.facing}
+            </button>
+            <button className={`tb-btn icon${showHeat ? ' active' : ''}`} data-testid="layout-preview-coverage"
+                    aria-pressed={showHeat} aria-label="Coverage" onClick={() => setShowHeat(v => !v)}
+                    title="Coverage: how evenly the LEDs light the artwork, dark gaps and hot spots">
+              {TbIcon.heat}
             </button>
             <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>
           </div>
@@ -1152,6 +1170,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               {/* The sheet reads from the compiled wire order produced by the
                   wiring controls above it. */}
               <WireBuildSheet state={state}/>
+              <LedMapExport state={state}/>
             </div>
           </section>
         </div>

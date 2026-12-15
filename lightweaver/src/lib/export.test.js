@@ -10,6 +10,10 @@ import {
   toCSV,
   toFastLED,
   toWLEDLedmap,
+  toCoordinateMap,
+  toWLEDIndexMap,
+  ledMapPixels,
+  LED_MAP_FORMATS,
 } from './export.js';
 
 const strips = [{
@@ -105,4 +109,53 @@ test('shared DMX address calculation rolls RGB pixels across Art-Net universes',
     'frame,channel,value\n0,1,1\n0,2,2\n0,3,3\n0,4,4\n0,5,5\n0,6,6',
     'the existing flat DMX export remains 1-based',
   );
+});
+
+test('WLED ledmap is a grid of LED numbers that places every lit LED once', () => {
+  const pixels = [
+    { index: 0, x: 0, y: 0 }, { index: 1, x: 10, y: 0 },
+    { index: 2, x: 10, y: 10 }, { index: 3, x: 0, y: 10 },
+    { index: 4, x: 5, y: 5, inactive: true },
+  ];
+  const map = JSON.parse(toWLEDIndexMap(pixels));
+  assert.equal(map.map.length, map.width * map.height);
+  const placed = map.map.filter(value => value !== -1).sort();
+  assert.deepEqual(placed, [0, 1, 2, 3]);
+  assert.equal(map.map[0], 0);
+  assert.equal(map.map[map.width * map.height - 1], 2);
+});
+
+test('WLED ledmap keeps LEDs that land on the same cell', () => {
+  const pixels = Array.from({ length: 6 }, (_, index) => ({ index, x: 0, y: 0 }));
+  const map = JSON.parse(toWLEDIndexMap(pixels));
+  assert.deepEqual(map.map.filter(value => value !== -1).sort(), [0, 1, 2, 3, 4, 5]);
+});
+
+test('coordinate map keeps the artwork proportions when normalising', () => {
+  const pixels = [{ index: 0, x: 0, y: 0 }, { index: 1, x: 200, y: 100 }];
+  assert.deepEqual(JSON.parse(toCoordinateMap(pixels)).map, [[0, 0], [1, 0.5]]);
+  assert.equal(toWLEDLedmap, toCoordinateMap);
+});
+
+test('FastLED header writes whole numbers as valid float literals', () => {
+  const text = toFastLED([{ index: 0, x: 0, y: 0 }, { index: 1, x: 1, y: 0 }]);
+  assert.match(text, /\{0\.0000f, 0\.0000f\}/);
+  assert.match(text, /\{1\.0000f, 0\.0000f\}/);
+  assert.doesNotMatch(text, /[^.\d]1f/);
+});
+
+test('LED map follows the wiring order when the wiring compiles, else the drawing order', () => {
+  const drawn = ledMapPixels(null, strips);
+  assert.equal(drawn.order, 'drawing');
+  assert.equal(drawn.pixels.length, 5);
+  const compiled = { ok: true, pixels: [
+    { index: 0, stripId: 'outer', sourceLed: 4, x: 4, y: 0, inactive: false },
+    { index: 1, stripId: null, sourceLed: null, x: 0, y: 0, inactive: true },
+    { index: 2, stripId: 'outer', sourceLed: 3, x: 3, y: 0, inactive: false },
+  ], runs: [] };
+  const wired = ledMapPixels(compiled, strips);
+  assert.equal(wired.order, 'wiring');
+  assert.deepEqual(wired.pixels.map(px => [px.index, px.x]), [[0, 4], [1, 4], [2, 3]]);
+  assert.equal(wired.pixels[1].inactive, true);
+  for (const format of LED_MAP_FORMATS) assert.ok(format.make(wired.pixels).length > 0, format.key);
 });

@@ -7,7 +7,7 @@ async function fourSections(page: any) {
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.setInputFiles('input[accept=".svg"]', { name: 'ribbon.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
+  await page.setInputFiles('input[accept^=".svg"]', { name: 'ribbon.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork) });
   await page.getByTestId('layout-tab-details').click();
   await page.locator('.la-strip-row').click({ position: { x: 8, y: 8 } });
   await page.getByRole('spinbutton', { name: 'Ribbon LED count' }).fill('41');
