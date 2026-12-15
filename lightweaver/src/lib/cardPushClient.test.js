@@ -1076,3 +1076,73 @@ test('a save whose identity check meets a quiet card asks again instead of "Noth
     else globalThis.window = previousWindow;
   }
 });
+
+test('a save that meets 423 while the card restarts waits and saves once the card is ready', { concurrency: false }, async () => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  let posts = 0;
+  const slept = [];
+  globalThis.window = browserWithIdentity('http:');
+  globalThis.fetch = async () => { throw new Error('push must use the supplied direct transport'); };
+  try {
+    const result = await pushConfigToCard(kaleidoscopeRuntimePackage, {
+      host: '192.168.18.70', transport: 'direct', autoDiscover: false, reboot: false,
+      busyWaitMs: 10000, busyRetryMs: 1000, sleep: async ms => { slept.push(ms); },
+      fetchImpl: async (url, init = {}) => {
+        if (String(url).endsWith('/api/firmware-info')) return response({
+          app: 'Lightweaver', cardId: 'lw-aabbccddeeff',
+          firmwareVersion: '2.0.0', buildId: 'build-kaleidoscope',
+          piece: { id: 'commissioned-piece' }, outputs: [{ pin: 16, pixels: 8 }],
+          capabilities: { kaleidoscopeReflectionPoints: 1 },
+        });
+        if (String(url).endsWith('/api/config')) {
+          posts += 1;
+          if (posts < 3) return busyResponse();
+          return response({ ok: true, saved: true });
+        }
+        throw new Error(`unexpected request ${url}`);
+      },
+    });
+    assert.equal(result.saved, true);
+    assert.equal(posts, 3);
+    assert.deepEqual(slept, [1000, 1000]);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a card that stays busy past the wait still reads as busy and unsaved', { concurrency: false }, async () => {
+  const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  let posts = 0;
+  globalThis.window = browserWithIdentity('http:');
+  globalThis.fetch = async () => { throw new Error('push must use the supplied direct transport'); };
+  try {
+    await assert.rejects(pushConfigToCard(kaleidoscopeRuntimePackage, {
+      host: '192.168.18.70', transport: 'direct', autoDiscover: false, reboot: false,
+      busyWaitMs: 0, busyRetryMs: 1000, sleep: async () => {},
+      fetchImpl: async (url) => {
+        if (String(url).endsWith('/api/firmware-info')) return response({
+          app: 'Lightweaver', cardId: 'lw-aabbccddeeff',
+          firmwareVersion: '2.0.0', buildId: 'build-kaleidoscope',
+          piece: { id: 'commissioned-piece' }, outputs: [{ pin: 16, pixels: 8 }],
+          capabilities: { kaleidoscopeReflectionPoints: 1 },
+        });
+        if (String(url).endsWith('/api/config')) { posts += 1; return busyResponse(); }
+        throw new Error(`unexpected request ${url}`);
+      },
+    }), error => error.status === 423 && /busy/.test(error.message));
+    assert.equal(posts, 1);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+function busyResponse() {
+  const body = { ok: false, error: 'card is not ready for configuration changes' };
+  return { ok: false, status: 423, json: async () => body, text: async () => JSON.stringify(body) };
+}
