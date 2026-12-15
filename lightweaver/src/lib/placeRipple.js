@@ -51,14 +51,27 @@ export function rippleDelays(order, stepMs = RIPPLE_STEP_MS) {
 }
 
 const defaultWait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A wait that ends early when the panel was closed.
+const waitOrStop = (wait, ms, signal) => {
+  if (!signal) return wait(ms);
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve();
+    signal.addEventListener('abort', stop, { once: true });
+    Promise.resolve(wait(ms)).then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+};
 const defaultNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 // Run one task per piece, ring by ring. The start piece goes first; each ring
 // waits until its delay, then all pieces of the ring go together. Pieces that
 // are not reachable run at once so the task can answer "not found"; the tasks
 // for those make no request. A task that throws becomes a failed result.
+// When the signal stops the run (the panel was closed), rings that have not
+// started yet are never written to and answer 'skipped'; a ring that already
+// started finishes, so a glow still puts its brightness back.
 // Answers { results, spreadMs } with one result per piece, in the pieces' order.
-async function rippleRun(pieces, task, { startArtworkId, stepMs, wait = defaultWait, now = defaultNow } = {}) {
+async function rippleRun(pieces, task, { startArtworkId, stepMs, signal = null, wait = defaultWait, now = defaultNow } = {}) {
   const list = Array.isArray(pieces) ? pieces : [];
   const delays = rippleDelays(rippleOrder(list, startArtworkId), stepMs);
   const delayOf = new Map(delays.map(entry => [entry.artworkId, entry.delayMs]));
@@ -78,12 +91,14 @@ async function rippleRun(pieces, task, { startArtworkId, stepMs, wait = defaultW
   const rings = [...new Set(delays.map(entry => entry.delayMs))].sort((a, b) => a - b);
   let waited = 0;
   for (const delayMs of rings) {
-    if (delayMs > waited) { await wait(delayMs - waited); waited = delayMs; }
+    if (delayMs > waited) { await waitOrStop(wait, delayMs - waited, signal); waited = delayMs; }
+    if (signal?.aborted) break;
     for (const piece of list) {
       if (piece.reachable && delayOf.get(piece.artworkId) === delayMs) running.set(piece.artworkId, guarded(piece));
     }
   }
-  const results = await Promise.all(list.map(piece => running.get(piece.artworkId)));
+  const results = await Promise.all(list.map(piece => running.get(piece.artworkId)
+    || { artworkId: piece.artworkId, name: piece.name, status: 'skipped', actions: [] }));
   const spreadMs = started.length > 1 ? Math.max(...started) - Math.min(...started) : 0;
   return { results, spreadMs };
 }
@@ -93,7 +108,7 @@ async function rippleRun(pieces, task, { startArtworkId, stepMs, wait = defaultW
 // actionFor(piece) answers the action for that piece, or null to skip it.
 // One card that fails does not stop the others. A piece that was not found
 // gets no request.
-export async function sendRipple(pieces, actionFor, { startArtworkId, stepMs, send = sendToOne, wait, now, ...options } = {}) {
+export async function sendRipple(pieces, actionFor, { startArtworkId, stepMs, signal, send = sendToOne, wait, now, ...options } = {}) {
   return rippleRun(pieces, async piece => {
     const base = { artworkId: piece.artworkId, name: piece.name };
     if (!piece.reachable) return { ...base, status: 'not-found' };
@@ -101,21 +116,21 @@ export async function sendRipple(pieces, actionFor, { startArtworkId, stepMs, se
     if (!action) return { ...base, status: 'skipped' };
     const result = await send(piece, action, options);
     return { ...base, status: result?.status || 'failed', ...(result?.reason ? { reason: result.reason } : {}) };
-  }, { startArtworkId, stepMs, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now });
 }
 
 // Recall a mood as a ripple. Each piece gets its own writes from sceneActions
 // (via recallScene, one piece at a time), in order, when its ring comes.
 // Answers { results, spreadMs } where results are recallScene's results, one
 // per piece the mood names, in the mood's order.
-export async function recallRipple(scene, pieces, { startArtworkId, stepMs, wait, now, ...options } = {}) {
+export async function recallRipple(scene, pieces, { startArtworkId, stepMs, signal, wait, now, ...options } = {}) {
   const entries = Array.isArray(scene?.pieces) ? scene.pieces : [];
   const named = (Array.isArray(pieces) ? pieces : []).filter(piece => entries.some(entry => entry.artworkId === piece.artworkId));
   const { results, spreadMs } = await rippleRun(named, async piece => {
     const mine = entries.filter(entry => entry.artworkId === piece.artworkId);
     const [result] = await recallScene({ ...scene, pieces: mine }, [piece], options);
     return result || { artworkId: piece.artworkId, name: piece.name, status: 'skipped', actions: [] };
-  }, { startArtworkId, stepMs, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now });
   const byId = new Map(results.map(result => [result.artworkId, result]));
   return { results: entries.map(entry => byId.get(entry.artworkId)).filter(Boolean), spreadMs };
 }
@@ -125,10 +140,19 @@ export async function recallRipple(scene, pieces, { startArtworkId, stepMs, wait
 // value above the one the piece had, and it always tries to put the old value
 // back, also when the dip failed. A piece with no known brightness, or one too
 // dim to dip, is left alone.
-export async function sendGlow(pieces, { startArtworkId, stepMs, holdMs = GLOW_HOLD_MS, send = sendToOne, wait = defaultWait, now, ...options } = {}) {
-  return rippleRun(pieces, async piece => {
-    const base = { artworkId: piece.artworkId, name: piece.name };
-    if (!piece.reachable) return { ...base, status: 'not-found' };
+// refresh(piece), when given, reads the piece again just before its dip, so the
+// value put back is the one the piece has now, not the one the panel last saw
+// (the dial or another phone may have changed it). A piece that does not answer
+// that read is not written to.
+export async function sendGlow(pieces, { startArtworkId, stepMs, signal, holdMs = GLOW_HOLD_MS, refresh = null, send = sendToOne, wait = defaultWait, now, ...options } = {}) {
+  return rippleRun(pieces, async seen => {
+    const base = { artworkId: seen.artworkId, name: seen.name };
+    if (!seen.reachable) return { ...base, status: 'not-found' };
+    let piece = seen;
+    if (refresh) {
+      try { piece = await refresh(seen); } catch { piece = null; }
+      if (!piece?.reachable) return { ...base, status: 'failed', reason: 'not-found' };
+    }
     const before = piece.brightness;
     if (typeof before !== 'number' || !Number.isFinite(before) || before < GLOW_MIN_BRIGHTNESS) return { ...base, status: 'skipped' };
     // Parts set to different brightnesses could not all be put back with one write.
@@ -153,7 +177,7 @@ export async function sendGlow(pieces, { startArtworkId, stepMs, holdMs = GLOW_H
     }
     const ok = dipped?.status === 'changed' && restored?.status === 'changed';
     return { ...base, status: ok ? 'changed' : 'failed', ...(ok ? {} : { reason: (dipped?.status !== 'changed' ? dipped?.reason : restored?.reason) || 'failed' }) };
-  }, { startArtworkId, stepMs, wait, now });
+  }, { startArtworkId, stepMs, signal, wait, now });
 }
 
 function joinNames(names) {

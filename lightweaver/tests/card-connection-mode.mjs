@@ -51,19 +51,34 @@ assert.equal(
 );
 
 assert.equal(canPushDirectlyToCard('https:'), false);
-assert.equal(canPushDirectlyToCard('http:'), true);
-assert.equal(canPushDirectlyToCard('file:'), true);
+// Only an http page served from the card itself or a local dev host may push
+// directly; any other http page, and file:, must use the bridge.
+assert.equal(canPushDirectlyToCard('http:', 'lightweaver.local'), true);
+assert.equal(canPushDirectlyToCard('http:', 'lightweaver-ddeeff.local'), true);
+assert.equal(canPushDirectlyToCard('http:', '192.168.4.1'), true);
+assert.equal(canPushDirectlyToCard('http:', '192.168.18.70'), true);
+assert.equal(canPushDirectlyToCard('http:', 'localhost'), true);
+assert.equal(canPushDirectlyToCard('http:', '127.0.0.1'), true);
+assert.equal(canPushDirectlyToCard('http:', 'example.com'), false);
+assert.equal(canPushDirectlyToCard('http:', 'led.mandalacodes.com'), false);
+assert.equal(canPushDirectlyToCard('http:', '203.0.113.10'), false);
+assert.equal(canPushDirectlyToCard('http:', ''), false);
+assert.equal(canPushDirectlyToCard('file:', 'localhost'), false);
+assert.equal(canPushDirectlyToCard('file:'), false);
+assert.equal(canPushDirectlyToCard('https:', 'lightweaver.local'), false);
 
 assert.deepEqual(cardLoadMethodForProtocol('https:'), {
   mode: 'copy-download',
   directPush: false,
   label: 'Copy or download',
 });
-assert.deepEqual(cardLoadMethodForProtocol('http:'), {
+assert.deepEqual(cardLoadMethodForProtocol('http:', 'lightweaver.local'), {
   mode: 'local-direct',
   directPush: true,
   label: 'Direct push available',
 });
+
+assert.equal(cardLoadMethodForProtocol('http:', 'example.com').directPush, false);
 
 const probed = [];
 const discovered = await discoverCardStatus({

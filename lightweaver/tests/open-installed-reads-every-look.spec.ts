@@ -60,7 +60,8 @@ for (const [name, answer] of [
   ['too large to read', async route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ ...JSON.parse(BENCH), padding: 'x'.repeat(140 * 1024) }),
+    // Past MAX_CARD_PATTERNS_RESPONSE_BYTES (256 KiB, room for a 64-look card).
+    body: JSON.stringify({ ...JSON.parse(BENCH), padding: 'x'.repeat(300 * 1024) }),
   })],
   ['never in time', async route => {
     await new Promise(resolve => setTimeout(resolve, 8_000));

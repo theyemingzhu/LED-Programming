@@ -118,7 +118,7 @@ assert.throws(
   const calls = [];
   const values = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-expected' })]]);
   globalThis.window = {
-    location: { protocol: 'http:' },
+    location: { protocol: 'http:', hostname: '192.168.18.70' },
     localStorage: {
       getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, value),
@@ -434,7 +434,7 @@ await assert.rejects(
   const identityCalls = [];
   const values = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-expected' })]]);
   globalThis.window = {
-    location: { protocol: 'http:' },
+    location: { protocol: 'http:', hostname: '192.168.18.70' },
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
   };
   globalThis.localStorage = globalThis.window.localStorage;

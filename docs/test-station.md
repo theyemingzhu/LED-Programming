@@ -47,6 +47,54 @@ the missing one blocks. Treat that output as the truth about what may run.
   own words, and still asks before any write to the Tree card.
 - Live specs skip when the station is missing, so they never run on GitHub.
 
+## One command for every real-card proof
+
+```
+npm run station:bench -- --i-hold-the-test-card     # on Creation, card on the network
+npm run station:bench -- --list                     # what it would run, touches nothing
+npm run station:bench -- --only card-status,wall-check --i-hold-the-test-card
+```
+
+It prints pass, fail or skip per proof and writes
+`~/.lightweaver-test-station/bench-reports/<timestamp>.json` and `.txt`, plus
+the card backup it took. Exit 0 is green, 1 is a failed proof or a restore that
+did not verify, 2 means it stopped before touching the card.
+
+- **Address.** `--host`, else `LW_BENCH_HOST`, else `host` in
+  `~/.lightweaver-test-station/bench.json` (or a `host`/`ip` on the approved
+  card in `approval.json`), else the stored IP `192.168.18.70`.
+  `lightweaver.local` works but can take about 5 s to resolve; requests wait up
+  to 15 s (`--timeout`, `LW_BENCH_TIMEOUT_MS`).
+- **Before anything.** It runs `station:check` (card only). A card that does not
+  answer, is not named in `approval.json`, or answers as a different card stops
+  the run with the reason. The shared test card also needs
+  `--i-hold-the-test-card`.
+- **Backup and restore.** The same readback `bench:rig --backup` takes, saved
+  next to the report. At the end, on failure, and on Ctrl-C or SIGTERM, it
+  releases any stream, puts the project back only if a proof wrote one (from the
+  card's own readback, as `bench:rig --restore` does), reads the card again and
+  compares it with the backup. The report says whether every readable endpoint
+  matched.
+- **Limits.** Brightness limit and power cap are read first. Any write above
+  them is refused before it is sent, streamed pixels are capped at 32/255, and
+  the end check fails the run if either number changed.
+- **Proofs** live in `scripts/test-station/bench-proofs/`: `id`, `title`,
+  `needs` (`card`, `usb`, `studio-browser`, `hands`) and `run(ctx)` returning
+  `{pass, detail}` or `{skip: reason}`. A proof whose needs are unmet is skipped,
+  never failed.
+
+| Proof | Checks |
+|---|---|
+| `card-status` | cardId, firmware, build number, runtimePhase ready, config valid, project head |
+| `wall-check` | `/api/frame` against `/api/zones` through Studio's own wall check (mirrors copy pixel for pixel); skipped without capability `frameReadback` |
+| `stream-timing` | owner permission, lease and dim frames for 3 s; status shows streaming; after stop, streaming false within 1.5 s |
+| `restart-recovery` | `POST /api/reboot`, new boot ready within 45 s, same project (id, revision, fingerprint, head) and same look |
+| `crash-record` | crash summary and `/api/crash-log` readable; prints count, last reason, uptime; fails if the count rose during the run |
+| `hands-power-pull`, `hands-wifi-rollback` | need a person; always skipped, with the instructions to run them by hand |
+
+A proof is not evidence about Studio's project: the wall check here compares the
+card with its own zones. Run it from Studio for the project comparison.
+
 ## One-time setup (Adrian)
 
 1. On Creation, in the led folder: `npm run station:setup`. It asks before each
