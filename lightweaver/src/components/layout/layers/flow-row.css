@@ -58,3 +58,6 @@
 .ptn-sound-choices .ptn-flow-choice { width: var(--space-6); }
 .ptn-sound-choices { min-width: 0; }
 .lopt-sound { min-width: 0; }
+/* On a narrow phone the seven choices plus Listen and Test sound are wider than the screen
+   (Test sound sat past the edge at 360 px). Let the two tools drop to their own line only when they do not fit. */
+.ptn-flow-row:has(> .ptn-sound-tools) { flex-wrap: wrap; row-gap: var(--space-1); }
