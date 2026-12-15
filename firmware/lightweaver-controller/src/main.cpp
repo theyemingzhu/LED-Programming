@@ -37,6 +37,7 @@
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
+#include "LightweaverVersionStamp.h"
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
@@ -479,6 +480,10 @@ static void initActiveZoneMirrors() {
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 void setup() {
+  // Keep the USB version stamp in the image. `used` only stops the compiler
+  // dropping it; nothing else reads lwVersionStamp, so the linker's section
+  // garbage collection removed it and the release stamp check found nothing.
+  (void)*static_cast<const volatile char*>(lwVersionStamp.magic);
   // Tables first, before anything reads a look or a recipe. Nothing here is
   // allocated at static-init time. If no look table could be made the card
   // still starts (safe mode, factory beacon) and says why.
