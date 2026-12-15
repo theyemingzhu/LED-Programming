@@ -210,3 +210,15 @@ test('imported mixed base requires finite speed and brightness without changing 
     sectionMix: { ...recipe.base.sectionMix, sections: [{ ...recipe.base.sectionMix.sections[0],
       look: { patternId: 'ocean' } }] } } }), /finite speed and brightness/);
 });
+
+test('a built base validates its recipe and names what plays as patternId', async () => {
+  const { recipeFromColours } = await import('./patternConvert.js');
+  const { builtPatternId } = await import('./builtPattern.js');
+  const built = recipeFromColours(['#112233', '#445566', '#778899']);
+  const recipe = createPatternLabRecipe({ base: { kind: 'built', recipe: built } });
+  assert.equal(recipe.base.kind, 'built');
+  assert.equal(recipe.base.patternId, builtPatternId(built));
+  assert.deepEqual(normalizePatternLabRecipe(recipe), recipe);
+  assert.throws(() => createPatternLabRecipe({ base: { kind: 'built' } }), /built base/i);
+  assert.throws(() => createPatternLabRecipe({ base: { kind: 'built', recipe: { palette: ['#000000'], layers: [] } } }), /built base/i);
+});

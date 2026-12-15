@@ -626,3 +626,13 @@ test('linked native Update preserves capacity, identity, playlist and portable e
   const duplicate = await createPatternLabHandoff({ recipe: draft, compatibility: compatibility('live-on-card'), controller, saveAsNew: true });
   assert.equal(duplicate.kind, 'blocked');
 });
+
+test('a Lab look on a built base keeps the built: reference in its recipe (card looks only name bank patterns)', async () => {
+  const { lookFromRecipe } = await import('./patternLabHandoff.js');
+  const { labRecipeFromBuilt, recipeFromColours } = await import('./patternConvert.js');
+  const { builtPatternId } = await import('./builtPattern.js');
+  const built = recipeFromColours(['#102030', '#405060', '#8090a0']);
+  const look = lookFromRecipe(labRecipeFromBuilt(built, { name: 'Dusk' }));
+  assert.equal(look.patternLabRecipe.base.patternId, builtPatternId(built));
+  assert.equal(look.patternLabRecipe.base.kind, 'built');
+});

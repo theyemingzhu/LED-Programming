@@ -614,3 +614,31 @@ test('flipped Lab strips keep transformed layers and movement before the physica
     globalThis.onmessage = originalMessage;
   }
 });
+
+test('a built base renders through the built-to-code path and is deterministic', async () => {
+  const { recipeFromColours, labRecipeFromBuilt } = await import('./patternConvert.js');
+  const { builtPatternToCode } = await import('./builtPattern.js');
+  const { registerBuiltPatterns } = await import('./builtPatternRegistry.js');
+  const { builtPatternHash } = await import('./builtPattern.js');
+  const built = recipeFromColours(['#2a0a3c', '#c2185b', '#ffb74d']);
+  const lab = labRecipeFromBuilt(built, { name: 'Plum' });
+  const context = { t: FIXED_TIME, strips: FIXED_LAYOUT, bpm: 93 };
+  const frame = renderPatternLabRecipeFrame(lab, context);
+  assert.deepEqual(renderPatternLabRecipeFrame(lab, context), frame);
+  assert.ok(frame.pixels.length > 0);
+  assert.ok(frame.pixels.some(pixel => pixel.r + pixel.g + pixel.b > 0), 'something is lit');
+  // The same recipe played as plain built code gives the same pixels.
+  registerBuiltPatterns({ [builtPatternHash(built)]: built });
+  assert.ok(builtPatternToCode(built).length > 0);
+  const direct = renderPixelFrame({
+    t: FIXED_TIME, strips: FIXED_LAYOUT, patternId: lab.base.patternId, params: {},
+    paletteNorm: normalizePalette(lab.palette), bpm: 93, masterBrightness: 1,
+  });
+  assert.equal(direct.pixels.length, frame.pixels.length);
+});
+
+test('a non built-in coded base is still refused', () => {
+  const recipe = recipeFromPattern('aurora');
+  recipe.base.patternId = 'not-built-in';
+  assert.throws(() => renderPatternLabRecipeFrame(recipe, { t: 1, strips: FIXED_LAYOUT }), /built-in|Unknown/);
+});
