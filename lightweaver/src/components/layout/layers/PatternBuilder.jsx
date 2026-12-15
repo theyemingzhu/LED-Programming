@@ -167,6 +167,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   };
   const useStarter = id => {
     const next = starterRecipe(id);
+    if (!next?.layers?.length) return;
     change(next);
     setSelected(next.layers.length - 1);
   };
