@@ -28,6 +28,7 @@ import { isTransientCardFailure, retryWhileTransient } from '../../lib/cardTrans
 import { clearDanglingWiringTransaction } from '../../lib/cardSetupDeploy.js';
 import { getCardBridgeState, sendCardBridgeRequest } from '../../lib/cardBridge.js';
 import { getLightsDirector } from '../../lib/lightsDirector.js';
+import { suspendLights } from '../../lib/lightsHold.js';
 import { connectCardTransport, fetchCardMutation } from '../../lib/cardTransport.js';
 import { cardConnectionOptionsFor, cardHostToUrl, normalizeCardHost, readStoredCardHost } from '../../lib/cardConnection.js';
 import { prepareCardDeployment } from '../../lib/cardDeployment.js';
@@ -375,6 +376,9 @@ export function StripDiscoveryPanel({
   const [channelProof, setChannelProof] = useState({ stage: 'first', firstSeen: '', map: null, retry: false });
   const [streamHealth, setStreamHealth] = useState(null);
   const streamRef = useRef(null);
+  const streamStartingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const outgoingFrameRef = useRef(null);
   // The "look at your strip" question assumes the light holds steady while the
   // owner walks over and looks. If the card restarts in that window, the answer
   // they were about to give no longer describes reality — say so.
@@ -792,13 +796,24 @@ export function StripDiscoveryPanel({
   // so the card's own bench look resumes rather than freezing on a probe frame.
   useEffect(() => {
     if (!session || session.phase === 'bench-install' || session.phase === 'done') return undefined;
-    if (!streamRef.current) {
+    if (streamStartingRef.current || streamRef.current) return undefined;
+    // The count stream keeps its own stream on purpose (its health counters,
+    // truncation notice and awaited stop() feed this screen), so it must not
+    // start while the window's lights director is still driving the card, for
+    // example a pin test claim: two streams would fight over the card. Let the
+    // director go first, then start.
+    streamStartingRef.current = true;
+    void Promise.resolve(suspendLights('discovery-count')).catch(() => {}).then(() => {
+      streamStartingRef.current = false;
+      if (streamRef.current || !mountedRef.current) return;
       // Without onHealth a strip receiving nothing looks exactly like a strip
       // that ends where the light stops — the one confusion this whole screen
       // exists to remove.
       streamRef.current = createCardFrameStream({ host, transport: cardLink?.transport, onHealth: noteStreamHealth });
       streamRef.current.start();
-    }
+      const frame = outgoingFrameRef.current?.();
+      if (frame) streamRef.current.push(frame);
+    });
     return undefined;
   }, [session?.phase, host, cardLink?.transport, noteStreamHealth]);
 
@@ -815,10 +830,14 @@ export function StripDiscoveryPanel({
     return () => clearInterval(timer);
   }, [lighting, noteStreamHealth]);
 
-  useEffect(() => () => {
-    const stream = streamRef.current;
-    streamRef.current = null;
-    void stream?.stop();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const stream = streamRef.current;
+      streamRef.current = null;
+      void stream?.stop();
+    };
   }, []);
 
   // The frame actually sent to the card. While a colour-proof question is open
@@ -834,6 +853,8 @@ export function StripDiscoveryPanel({
     if (session?.phase === 'decade' && channelProof.stage === 'skipped') return discoveryFrame(session)?.map(color => color === '000000' ? color : '080808');
     return correctFrameForChannelMap(discoveryFrame(session), channelProof.map);
   }, [session, channelProof]);
+
+  outgoingFrameRef.current = outgoingFrame;
 
   // Frames are pushed, not sent: the stream owns the throttle, the keepalive,
   // and (after chunking) the splitting of a long frame into card-sized writes.
