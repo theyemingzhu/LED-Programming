@@ -82,7 +82,11 @@ function cleanStatus(status) {
   return status;
 }
 
-function publicAccount(row) {
+// The staff-list mark is only for people who run the studio: it is added when a
+// caller says the viewer is an owner or a worker, and never otherwise.
+const STAFF_MARK_VIEWERS = new Set(['owner', 'worker']);
+
+function publicAccount(row, { viewerRole = null } = {}) {
   return {
     id: row.id,
     username: row.username,
@@ -93,6 +97,7 @@ function publicAccount(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.sign_in_email ? { email: row.sign_in_email } : {}),
+    ...(row.staff_list_email && STAFF_MARK_VIEWERS.has(viewerRole) ? { fromStaffList: true } : {}),
   };
 }
 
@@ -273,8 +278,8 @@ export function createAccountStore(repository, options = {}) {
     return publicAccount(row);
   }
 
-  async function listAccounts() {
-    return (await repository.listAccounts()).map(publicAccount);
+  async function listAccounts({ viewerRole = null } = {}) {
+    return (await repository.listAccounts()).map(row => publicAccount(row, { viewerRole }));
   }
 
   // The shared person ids this account signed in with. Empty when there are none.
