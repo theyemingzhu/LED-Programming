@@ -38,7 +38,7 @@
       "added": "2026-12-15",
       "source": {
         "kind": "branch",
-        "branch": "claude/firmware-connection-gates-1215"
+        "branch": "claude/firmware-connection-gates-v2-1215"
       }
     }
   ]
