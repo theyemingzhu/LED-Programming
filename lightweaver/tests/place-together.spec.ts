@@ -29,15 +29,18 @@ function makeCard(piece: Piece) {
   return createPracticeCard(spec, { cardId: piece.cardId }).card;
 }
 
-async function placeFixture(page: Page, role: 'owner' | 'customer') {
+// `remembered`: the account knows no cards at all; the artworks carry where
+// each card was last seen, as the library would hand them to anyone who may see them.
+async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false } = {}) {
   const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
   if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const project = fixture.seed('Austin piece');
   const place = fixture.seedPlace('Austin');
   PIECES.forEach((piece, position) => {
-    const artwork = fixture.seedArtwork({ name: piece.name, placeId: place.id, projectId: project.id, cardId: piece.cardId, position, publishedRevision: 1, installedRevision: 1 });
+    const artwork = fixture.seedArtwork({ name: piece.name, placeId: place.id, projectId: project.id, cardId: piece.cardId, position, publishedRevision: 1, installedRevision: 1,
+      ...(remembered ? { cardHostname: piece.host, cardAddress: `192.168.1.${20 + position}` } : {}) });
     if (role === 'customer') fixture.grantArtworks('client', { artworkId: artwork.id });
-    fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
+    if (!remembered) fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
   });
   const cards = PIECES.map(makeCard);
   await fixture.install(page);
@@ -164,6 +167,19 @@ test('a customer with access to the place controls it from a phone without openi
   expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/projects/.test(entry))).toEqual([]);
   const box = await panel.boundingBox();
   expect(box!.width).toBeLessThanOrEqual(390);
+});
+
+test('a customer whose account knows no cards finds every piece through where the artworks were last seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { fixture, cards } = await placeFixture(page, 'customer', { remembered: true });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+  // Nothing about the account's own cards was needed or written.
+  expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/(projects|account\/cards)/.test(entry))).toEqual([]);
 });
 
 test('when no piece answers the panel says so plainly and sends nothing', async ({ page }) => {

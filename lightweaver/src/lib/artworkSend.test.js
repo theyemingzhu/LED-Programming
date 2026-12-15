@@ -68,6 +68,16 @@ test('the report carries only fields the server accepts', () => {
   assert.deepEqual(artworkReportBody({ installedRevision: 0, readiness: { firmwareVersion: 'bad version!' } }), {});
 });
 
+test('the report adds where the card was reached only when that is local', () => {
+  const link = (host, hostname) => ({ host, card: { hostname }, readiness: {} });
+  assert.deepEqual(artworkReportBody({ installedRevision: 2, link: link('192.168.1.20', 'lw-abc.local') }),
+    { installedRevision: 2, hostname: 'lw-abc.local', address: '192.168.1.20' });
+  assert.deepEqual(artworkReportBody({ link: link('lw-abc.local', 'lw-abc.local') }), { hostname: 'lw-abc.local' });
+  assert.deepEqual(artworkReportBody({ link: link('192.168.4.1', 'lightweaver.local') }), {});
+  assert.deepEqual(artworkReportBody({ link: link('example.com', 'example.com') }), {});
+  assert.deepEqual(artworkReportBody({ installedRevision: 2 }), { installedRevision: 2 });
+});
+
 test('a newer version for the connected card is found, never one for another card', () => {
   const list = [
     artwork({ id: 'a', cardId: 'lw-000000000001', publishedRevision: 9 }),
