@@ -9,7 +9,7 @@ export const REGISTRY_CODE = /^AR-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode'];
+const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode', 'cardHostname', 'cardAddress'];
 const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'];
 
 function fail(message) {
@@ -76,6 +76,7 @@ export function validateArtworkCreate(body) {
     cardId: body.cardId === undefined || body.cardId === null ? null : cardId(body.cardId),
     position: body.position === undefined ? 0 : position(body.position),
     registryCode: body.registryCode === undefined || body.registryCode === null ? null : registryCode(body.registryCode),
+    ...whereSeen(body, body.cardId === undefined || body.cardId === null),
   };
 }
 
@@ -90,6 +91,7 @@ export function validateArtworkChanges(body) {
   if (body.cardId !== undefined) changes.cardId = body.cardId === null ? null : cardId(body.cardId);
   if (body.position !== undefined) changes.position = position(body.position);
   if (body.registryCode !== undefined) changes.registryCode = body.registryCode === null ? null : registryCode(body.registryCode);
+  Object.assign(changes, whereSeen(body, body.cardId === null));
   if (!Object.keys(changes).length) fail('Say what to change on the artwork.');
   return changes;
 }
@@ -148,6 +150,17 @@ function cardAddress(value) {
   const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
   if (!isPrivate || d === 0 || d === 255) fail(ADDRESS_SENTENCE);
   return octets.join('.');
+}
+
+// Where the owner's browser found the card on its own network, sent with a card
+// attach. The same validators as a report: a .local name or a private address.
+// Without a card there is nothing to remember it for.
+function whereSeen(body, noCard) {
+  const seen = {};
+  if (body.cardHostname !== undefined && body.cardHostname !== null) seen.cardHostname = cardHostname(body.cardHostname);
+  if (body.cardAddress !== undefined && body.cardAddress !== null) seen.cardAddress = cardAddress(body.cardAddress);
+  if (noCard && Object.keys(seen).length) fail('Say which card was seen where.');
+  return seen;
 }
 
 // Every field is optional. A report with none of them still counts as "seen".
