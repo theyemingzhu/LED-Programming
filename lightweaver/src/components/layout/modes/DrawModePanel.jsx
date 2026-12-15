@@ -1003,6 +1003,13 @@ export function DrawModePanel({
     // LEDs per metre, with the same handlers the strip's own density buttons use.
     // A part of a divided strip shares one density with the whole divided strip.
     densityChoices: DENSITY_OPTIONS,
+    // Which way the strip's light points: { emit: 'dir' | 'omni' } and/or { angle }.
+    // A preview and build-sheet fact only, so it stays editable with wiring locked.
+    setFacing: (stripId, patch) => {
+      if (!stripById.get(stripId)) return 'This strip is not in the project';
+      state.updateStripWithHistory?.(stripId, patch);
+      return '';
+    },
     densityOf: stripId => stripDensity(stripId),
     densityScope: stripId => connectedFamilyForStrip(sectionFamilies, stripId)?.parentName || '',
     setDensity: (stripId, value) => {

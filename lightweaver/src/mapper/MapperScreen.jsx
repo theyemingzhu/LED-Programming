@@ -1,8 +1,9 @@
+// Retired 15 Dec 2026: #screen=mapper now opens Layout (lib/studioRoute.js), and
+// Layout reads Mapper saves itself (lib/mapperImport.js). Kept for the standalone
+// led-art-mapper tool and in case the embedded screen is ever wanted again.
 import React, { useRef, useState } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
-import { validateMapperProject, preflightMapperProjectGeometry, MAPPER_MAX_PROJECT_JSON_BYTES } from '../../../led-art-mapper/app/src/project-format.js';
-import { assignIndices } from '../lib/mapper.js';
-import { sampleStripPixels } from '../lib/layoutGeometry.js';
+import { mapperStripsToLayout, readMapperProject } from '../lib/mapperImport.js';
 import './MapperScreen.css';
 export default function MapperScreen() {
   const project = useProject();
@@ -13,15 +14,9 @@ export default function MapperScreen() {
     const review = event => {
       if (event.source !== frameRef.current?.contentWindow || event.origin !== location.origin || event.data?.type !== 'lw-mapper-review') return;
       setError('');
-      try {
-        if (new TextEncoder().encode(JSON.stringify(event.data.project)).length > MAPPER_MAX_PROJECT_JSON_BYTES) throw new Error('Mapper project exceeds the import limit.');
-        const valid = validateMapperProject(event.data.project);
-        if (!valid.ok) throw new Error(valid.reason);
-        const geometry = preflightMapperProjectGeometry(valid.project);
-        if (!geometry.ok) throw new Error(geometry.reason);
-        if (!geometry.project.strips.length) throw new Error('Draw or import at least one mapped path first.');
-        setPending(geometry.project);
-      } catch (error) { setError(error.message); }
+      const read = readMapperProject(event.data.project);
+      if (!read.ok) { setError(read.reason === 'This Mapper file has no paths.' ? 'Draw or import at least one mapped path first.' : read.reason); return; }
+      setPending(read.project);
     };
     window.addEventListener('message', review);
     return () => window.removeEventListener('message', review);
@@ -30,19 +25,7 @@ export default function MapperScreen() {
   function addPaths() {
     if (!pending || artworkConflict) return;
     try {
-      const existing = project.starterPending ? [] : project.strips;
-      const ids = new Set(existing.map(strip => strip.id));
-      const added = pending.strips.map(strip => {
-        let id = strip.id;
-        while (ids.has(id)) id = `mapper-${id}`;
-        ids.add(id);
-        return { id, name: strip.name || strip.id, pathData: strip.pathData, pixelCount: strip.pixelCount,
-          color: strip.color, reversed: strip.reversed === true, x: strip.offsetX || 0, y: strip.offsetY || 0,
-          pixels: sampleStripPixels(strip.pathData, strip.pixelCount, strip.reversed, strip.offsetX || 0, strip.offsetY || 0) };
-      });
-      const strips = [...existing.map(strip => structuredClone(strip)), ...added];
-      assignIndices(strips);
-      if (strips.reduce((total, strip) => total + strip.pixels.length, 0) > 16384) throw new Error('Combined layout exceeds 16,384 LEDs.');
+      const strips = mapperStripsToLayout(pending.strips, project.starterPending ? [] : project.strips);
       project.pushLayoutHistory();
       project.replaceLayoutGeometry(strips);
       if (pending.svgSource && (!project.svgText || project.starterPending)) {

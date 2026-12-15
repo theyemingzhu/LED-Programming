@@ -24,7 +24,7 @@ test('glow has no dark lines — pixel score < 5%', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', fixture);
+  await page.setInputFiles('input[accept^=".svg"]', fixture);
   await page.getByTestId('layout-tab-details').click();
   await openStudioPlace(page, 'Patterns');
   await page.getByRole('button', { name: /Aurora/, exact: false }).first().click();

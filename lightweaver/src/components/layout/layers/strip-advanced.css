@@ -26,3 +26,4 @@
   .sadv-row .lopt-input, .sadv-icon { height: var(--control-h); }
   .sadv-icon { width: var(--control-h); }
 }
+.sadv-facing-arrow { display: inline-flex; transition: transform var(--dur-fast, 120ms) ease-out; }

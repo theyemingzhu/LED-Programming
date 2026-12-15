@@ -1,9 +1,11 @@
 /**
  * export.js — serialise pixel maps to WLED / FastLED / CSV formats
  *
- * WLED ledmap.json schema:
- *   { "n": <totalLEDs>, "map": [[x,y], [x,y], ...] }
- *   Upload via WLED web UI → Config → LED Preferences → 2D setup → Custom ledmap
+ * Two JSON shapes, easy to confuse:
+ *   WLED ledmap.json (toWLEDIndexMap): { "width": W, "height": H, "map": [led or -1, ...] }
+ *     Upload via WLED web UI, Config, LED Preferences, 2D setup, Custom ledmap.
+ *   Coordinate map (toCoordinateMap): { "n": <totalLEDs>, "map": [[x,y], ...] }
+ *     For Pixelblaze-style mappers and 2D effect code; stock WLED does not read it.
  *
  * Coordinates are in draw order (strip 0 pixel 0, strip 0 pixel 1, ... strip 1 pixel 0, ...)
  */
@@ -17,32 +19,30 @@ import { compileWiring, pixelsInPlaybackOrder } from './wiringCompiler.js';
  */
 
 /**
+ * Coordinate map: one [x,y] pair per LED in index order. This is what
+ * Pixelblaze-style mappers and most 2D effect code read. It is NOT a stock
+ * WLED ledmap (that is `toWLEDIndexMap`). Normalising keeps the artwork's
+ * proportions: both axes are divided by the larger side, so a wide piece
+ * stays wide.
+ *
  * @param {Pixel[]} pixels
  * @param {ExportOpts} opts
  * @returns {string}  pretty-printed JSON
  */
-export function toWLEDLedmap(pixels, opts = {}) {
+export function toCoordinateMap(pixels, opts = {}) {
   const {
     normalize = true,
     scaleX  = 1, scaleY  = 1,
     offsetX = 0, offsetY = 0,
   } = opts;
 
-  // Sort by index to guarantee order
   const sorted = [...pixels].sort((a, b) => a.index - b.index);
   let coords = sorted.map(px => [px.x, px.y]);
 
   if (normalize && coords.length > 0) {
-    const xs = coords.map(c => c[0]);
-    const ys = coords.map(c => c[1]);
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minY = Math.min(...ys), maxY = Math.max(...ys);
-    const rangeX = maxX - minX || 1; // avoid /0 for collinear vertical/horizontal strips
-    const rangeY = maxY - minY || 1;
-    coords = coords.map(([x, y]) => [
-      (x - minX) / rangeX,
-      (y - minY) / rangeY,
-    ]);
+    const { minX, minY, maxX, maxY } = bounds(sorted);
+    const range = Math.max(maxX - minX, maxY - minY) || 1;
+    coords = coords.map(([x, y]) => [(x - minX) / range, (y - minY) / range]);
   }
 
   const map = coords.map(([x, y]) => [
@@ -54,16 +54,95 @@ export function toWLEDLedmap(pixels, opts = {}) {
 }
 
 /**
+ * Kept for older callers and tests: this name always produced the coordinate
+ * map, which stock WLED does not read. New code names the format it means.
+ * @deprecated use toCoordinateMap or toWLEDIndexMap
+ */
+export const toWLEDLedmap = toCoordinateMap;
+
+/**
+ * Stock WLED ledmap.json (WLED 0.15: Config, LED Preferences, 2D, custom
+ * ledmap). WLED wants a grid: `map` is width*height cells in row order, each
+ * holding the LED number that sits there, or -1 for an empty cell. Each LED
+ * goes to its nearest cell; when two land on one cell the later one moves to
+ * the nearest free cell, so no LED is lost. Dark wiring blocks
+ * (`inactive`) take no cell.
+ *
+ * @param {Pixel[]} pixels
+ * @returns {string}  pretty-printed JSON
+ */
+export function toWLEDIndexMap(pixels) {
+  const sorted = [...pixels].sort((a, b) => a.index - b.index);
+  const lit = sorted.filter(px => !px.inactive);
+  const n = lit.length;
+  if (n === 0) return JSON.stringify({ width: 0, height: 0, map: [] }, null, 2);
+
+  const { minX, minY, maxX, maxY } = bounds(lit);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  // Two cells per LED leaves room to settle collisions without a sea of gaps.
+  const desired = Math.min(4096, Math.max(n, n * 2));
+  let width;
+  let height;
+  if (n === 1) { width = 1; height = 1; }
+  // A straight row or column needs no spare cells: one cell per LED.
+  else if (spanY === 0) { width = n; height = 1; }
+  else if (spanX === 0) { width = 1; height = n; }
+  else {
+    height = Math.max(1, Math.round(Math.sqrt(desired / (spanX / spanY))));
+    width = Math.max(1, Math.round(desired / height));
+  }
+  while (width * height < n) {
+    if (width <= height) width++; else height++;
+  }
+
+  const map = new Array(width * height).fill(-1);
+  const cellOf = (x, y) => [
+    clamp(Math.round(((x - minX) / (spanX || 1)) * (width - 1)), 0, width - 1),
+    clamp(Math.round(((y - minY) / (spanY || 1)) * (height - 1)), 0, height - 1),
+  ];
+  const nearestFree = (cx, cy) => {
+    if (map[cy * width + cx] === -1) return cy * width + cx;
+    for (let r = 1; r <= width + height; r++) {
+      let best = -1;
+      let bestD = Infinity;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const slot = ny * width + nx;
+          if (map[slot] !== -1) continue;
+          const d = dx * dx + dy * dy;
+          if (d < bestD) { bestD = d; best = slot; }
+        }
+      }
+      if (best !== -1) return best;
+    }
+    return -1;
+  };
+  for (const px of lit) {
+    const [cx, cy] = cellOf(px.x, px.y);
+    const slot = nearestFree(cx, cy);
+    if (slot !== -1) map[slot] = px.index;
+  }
+  return JSON.stringify({ width, height, map }, null, 2);
+}
+
+/**
  * @param {Pixel[]} pixels
  * @param {ExportOpts} opts
  * @returns {string}  C++ header snippet
  */
 export function toFastLED(pixels, opts = {}) {
-  const data  = JSON.parse(toWLEDLedmap(pixels, opts));
-  const lines = data.map.map((pt, i) => `  {${pt[0]}f, ${pt[1]}f},  // LED ${i}`);
+  const data  = JSON.parse(toCoordinateMap(pixels, opts));
+  // Whole numbers must still be C++ float literals: "1.0000f", never "1f".
+  const fmt   = value => `${value.toFixed(4)}f`;
+  const lines = data.map.map((pt, i) => `  {${fmt(pt[0])}, ${fmt(pt[1])}},  // LED ${i}`);
   return [
-    `// FastLED 2D coordinate map — ${pixels.length} LEDs`,
-    `// Generated by Light Weaver`,
+    `// FastLED 2D coordinate map, ${pixels.length} LEDs`,
+    `// Generated by Lightweaver`,
     ``,
     `struct Point { float x, y; };`,
     `const Point ledCoords[${pixels.length}] PROGMEM = {`,
@@ -81,6 +160,40 @@ export function toCSV(pixels) {
   const rows   = sorted.map(px => `${px.index},${px.x.toFixed(3)},${px.y.toFixed(3)}`);
   return `index,x,y\n${rows.join('\n')}`;
 }
+
+/**
+ * The LEDs of a project in the order the card numbers them: the compiled
+ * wiring when it compiles (pins in order, each strip in its wired direction),
+ * otherwise the drawing order. Dark wiring blocks keep their LED numbers but
+ * borrow the position of the nearest lit LED before them, so a coordinate
+ * list stays one entry per LED without dragging the bounds to the corner.
+ *
+ * @returns {{ pixels: Pixel[], order: 'wiring' | 'drawing' }}
+ */
+export function ledMapPixels(compiledWiring, strips = []) {
+  const wired = compiledWiring?.ok && compiledWiring.pixels?.length
+    ? pixelsInPlaybackOrder(compiledWiring)
+    : null;
+  if (!wired) return { pixels: pixelsFromStrips(strips), order: 'drawing' };
+  const firstLit = wired.find(px => !px.inactive);
+  let last = firstLit ? { x: firstLit.x, y: firstLit.y } : { x: 0, y: 0 };
+  const pixels = wired.map((px, index) => {
+    if (!px.inactive) {
+      last = { x: px.x, y: px.y };
+      return { index, stripId: px.stripId, x: px.x, y: px.y };
+    }
+    return { index, stripId: null, x: last.x, y: last.y, inactive: true };
+  });
+  return { pixels, order: 'wiring' };
+}
+
+/** The four LED map files, in the order Layout offers them. */
+export const LED_MAP_FORMATS = [
+  { key: 'wled', label: 'WLED', hint: 'ledmap.json for WLED 2D', filename: 'ledmap.json', mime: 'application/json', make: pixels => toWLEDIndexMap(pixels) },
+  { key: 'coords', label: 'Points', hint: 'x,y per LED, 0 to 1, for Pixelblaze and 2D effect code', filename: 'led-coordinates.json', mime: 'application/json', make: pixels => toCoordinateMap(pixels) },
+  { key: 'fastled', label: 'FastLED', hint: 'C++ header with one point per LED', filename: 'led-coordinates.h', mime: 'text/plain', make: pixels => toFastLED(pixels) },
+  { key: 'csv', label: 'CSV', hint: 'index, x, y in artwork units', filename: 'led-coordinates.csv', mime: 'text/csv', make: pixels => toCSV(pixels) },
+];
 
 export function pixelsFromStrips(strips = []) {
   const out = [];
@@ -227,6 +340,19 @@ export function download(content, filename, mimeType = 'application/json') {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+function bounds(pixels) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const px of pixels) {
+    if (px.x < minX) minX = px.x;
+    if (px.x > maxX) maxX = px.x;
+    if (px.y < minY) minY = px.y;
+    if (px.y > maxY) maxY = px.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function clamp(n, lo, hi) { return n < lo ? lo : n > hi ? hi : n; }
 
 /** Round to 2 decimal places */
 function r2(n) { return Math.round(n * 100) / 100; }
