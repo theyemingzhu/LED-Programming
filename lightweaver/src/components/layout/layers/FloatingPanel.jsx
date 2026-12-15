@@ -68,6 +68,12 @@ export function FloatingPanel({ slot = null, storageId, testId, title, titleId, 
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
+      // Only when the panel or nothing in particular has focus, and never while
+      // typing: Layout's own Escape (draw, preview tools) keeps working.
+      const target = event.target;
+      const inPanel = rootRef.current?.contains(target);
+      if (!inPanel && target !== document.body && target !== document.documentElement) return;
+      if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onClose();
