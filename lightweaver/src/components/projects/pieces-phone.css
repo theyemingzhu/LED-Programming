@@ -1,0 +1,40 @@
+/* Your pieces rows and the All together panel, made for a thumb.
+   Phone rules sit behind max-width: 640px; desktop is unchanged apart from the row button. */
+.your-pieces-row { display: block; padding: 0; }
+.your-pieces-open {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: var(--space-2) var(--space-1);
+  border: 0; background: none; color: var(--text-lo); font: inherit; text-align: left; cursor: pointer;
+}
+.your-pieces-open:hover:not(:disabled) { background: var(--bg-elev); }
+.your-pieces-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.your-pieces-open:disabled { opacity: .6; cursor: progress; }
+.your-pieces-open .your-pieces-name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.your-pieces-open .your-pieces-name strong { color: var(--text-hi); font-size: var(--text-small); font-weight: 500; }
+.your-pieces-open .your-pieces-name span { color: var(--text-lo); font-size: var(--text-caption); }
+.your-pieces-open > svg { flex: none; }
+.place-transport { display: contents; }
+
+@media (max-width: 640px) {
+  .your-pieces-together { min-height: 44px; }
+  .cloud-library-backdrop:has(.place-panel) { place-items: end stretch; padding: 0; }
+  .place-panel {
+    width: 100%; max-width: none; max-height: 85dvh; overflow-y: auto; box-sizing: border-box;
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0;
+  }
+  .place-controls { display: contents; }
+  .place-scenes { order: 1; }
+  .place-slider { order: 2; flex: none; width: 100%; min-height: 44px; margin: 0; }
+  .place-panel .place-controls > .pm-input { order: 3; flex: none; width: 100%; min-height: 44px; }
+  .place-transport { order: 4; display: flex; gap: var(--space-2); }
+  .place-transport .btn { flex: 1 1 0; justify-content: center; min-height: 44px; }
+  .place-sentence { order: 5; }
+  .place-rows { order: 6; }
+  .place-scene-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+  .place-scene { position: relative; display: block; }
+  .place-scene-btn { width: 100%; min-height: 56px; justify-content: center; text-align: center; }
+  .place-scene-x { position: absolute; top: 0; right: 0; min-height: 28px; padding: 0 var(--space-1); }
+  .place-scene-row > .btn { min-height: 56px; }
+  .place-row .pm-input { min-height: 44px; }
+  .place-row { min-height: 48px; }
+}

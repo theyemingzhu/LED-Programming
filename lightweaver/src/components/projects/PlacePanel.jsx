@@ -10,6 +10,7 @@ import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
+import './pieces-phone.css';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 
 const percent = value => Math.round(value * 100);
@@ -37,7 +38,7 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
       <div className="place-scene-row">
         {items.map(item => (
           <span className="place-scene" key={item.id}>
-            <button type="button" className="btn ghost-sm place-scene-btn" disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
+            <button type="button" className="btn ghost-sm place-scene-btn" data-testid={`place-mood-${item.id}`} disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
             {canEdit && (
               <button type="button" className="btn ghost-sm place-icon place-scene-x" aria-label={`Remove mood ${item.name}`}
                 title="Remove" disabled={busy} onClick={() => setForm({ kind: 'remove', id: item.id })}><IconClose size={12} /></button>
@@ -273,10 +274,12 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 aria-label="Brightness on all" disabled={sending}
                 value={slider === null ? 0 : percent(slider)}
                 onChange={event => setSlider(Number(event.target.value) / 100)} />
-              <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
+              <span className="place-transport">
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
-              <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
+              </span>
             </div>
           )}
  {pieces && !nobody && scenes && (
