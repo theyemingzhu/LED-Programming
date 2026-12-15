@@ -22,6 +22,7 @@
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverProjectStore.h"
 #include "LightweaverConfigFileStore.h"
+#include "LightweaverConfigValidation.h"
 #include "LightweaverHardwareContract.h"
 #include <FS.h>
 #include <cstring>
@@ -1610,6 +1611,17 @@ bool validateRuntimeConfigJsonStrict(const String& json,
   String ledType = String(doc["led"]["type"] | "WS2812B");
   if (ledType != "WS2812B" && ledType != "WS2815") {
     message = "led type must be WS2812B or WS2815";
+    return false;
+  }
+
+  // A missing colorOrder keeps its existing default; a present one must be a
+  // known order. Refuse the save rather than store text the pipeline would
+  // quietly treat as RGB.
+  JsonVariantConst colorOrderValue = doc["led"]["colorOrder"];
+  if (!colorOrderValue.isNull() &&
+      (!colorOrderValue.is<const char*>() ||
+       !isKnownLedColorOrderName(colorOrderValue.as<const char*>()))) {
+    message = "led color order must be RGB, GRB, BRG, BGR, RBG or GBR";
     return false;
   }
 
