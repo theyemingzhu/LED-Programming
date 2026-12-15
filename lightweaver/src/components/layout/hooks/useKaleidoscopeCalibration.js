@@ -47,9 +47,9 @@ export function useKaleidoscopeCalibration({
   latest.current = { compiledWiring, stripId: strip?.id, pointIndices, selectedPointIndex: editor?.selectedPointIndex, running, physicalGeometryKey };
 
   useEffect(() => {
-    if (running || !host) return;
+    if (running || !active || !host) return;
     void getLightsDirector().prewarm({ host });
-  }, [running, host]);
+  }, [running, active, host]);
 
   useEffect(() => {
     if (!running) return undefined;

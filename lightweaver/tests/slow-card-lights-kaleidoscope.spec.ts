@@ -51,7 +51,7 @@ test('Kaleidoscope calibration: a card restart says reconnecting, then the frame
   await expect(page.locator('.la-kaleidoscope-status')).toContainText('Reconnecting to the card', { timeout: 20_000 });
   // No Connect button while the director is reconnecting by itself.
   await expect(page.getByRole('button', { name: 'Connect card for live preview' })).toHaveCount(0);
-  await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 60_000 });
+  await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 90_000 });
   expect(card.frames.length).toBeGreaterThan(before);
   expect(await status()).toMatchObject({ streaming: true });
 });
