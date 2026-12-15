@@ -550,6 +550,8 @@ function statusBody(state: CardSimulator['state']) {
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
       // Opt-in (state.largeTables): firmware 1.5.0 tables (zones 32, looks 64, ...).
       ...(state.largeTables ? { largeTables: 1 } : {}),
+      ...(state.layerFlow ? { layerFlow: 1 } : {}),
+      ...(state.layerRecipes ? { layerRecipes: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.

@@ -138,9 +138,9 @@ async function run() {
     console.log(`  input[${i}]: accept="${accept}"`);
   }
 
-  const svgInput = await page.$('input[accept=".svg"]');
+  const svgInput = await page.$('input[accept^=".svg"]');
   if (!svgInput) {
-    console.log('No input[accept=".svg"] — trying input[type="file"]');
+    console.log('No input[accept^=".svg"] — trying input[type="file"]');
     if (fileInputs.length > 0) {
       await fileInputs[0].setInputFiles(SVG_PATH);
     } else {
@@ -150,7 +150,7 @@ async function run() {
     }
   } else {
     await svgInput.setInputFiles(SVG_PATH);
-    console.log('SVG uploaded via input[accept=".svg"]');
+    console.log('SVG uploaded via input[accept^=".svg"]');
   }
 
   // ── Step 3: Screenshot after import ─────────────────────────────────────

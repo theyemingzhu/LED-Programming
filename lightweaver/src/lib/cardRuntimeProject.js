@@ -4,7 +4,7 @@ import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normaliz
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
 import { cardPlaysReactions, indexReactions } from './soundReaction.js';
-import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
+import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
@@ -137,9 +137,15 @@ export function buildCardRuntimePackageFromProject({
   // Layout's active arrangement (lib/cardArrangement.js): layers play as one
   // line each, mirrors copy their source layer, so the wall matches the Layout
   // preview. Without one the card plays the sections exactly as before.
-  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], ...(cardTableLimits ? { capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) }) : null;
-  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
+  // A card that reports layerFlow or layerRecipes plays a layer's Flow and an
+  // Explore pattern itself (docs/native-flow-and-recipes.md). `native` is null
+  // for any other card, and then nothing below changes.
   const arrangementRecord = groupings ?? compiled?.groupings ?? null;
+  const native = compiled?.ok && arrangementRecord && typeof arrangementRecord === 'object'
+    ? cardNativeContext({ capabilities: cardCapabilities, strips, built: normalizeGroupings(arrangementRecord).built, compiled })
+    : null;
+  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native, ...(cardTableLimits ? { capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) }) : null;
+  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
   const playlist = normalizeCardPlaylist(rawPlaylist, {
     savedLooks,
     sequenceAssets,
@@ -153,7 +159,7 @@ export function buildCardRuntimePackageFromProject({
   // card"). Only for a card that reports `lookZoneSets`; any other card, and
   // any playlist over one arrangement, takes the path above unchanged.
   const zoneSetPlan = compiled && Number(cardCapabilities?.lookZoneSets) >= 1 && !compiled.kaleidoscopeMappings?.length
-    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, ...(cardTableLimits ? { maxSets: cardTableLimits.zoneSets, tableLimits: cardTableLimits, capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) })
+    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, native, ...(cardTableLimits ? { maxSets: cardTableLimits.zoneSets, tableLimits: cardTableLimits, capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) })
     : null;
   if (zoneSetPlan) {
     arrangement = zoneSetPlan.base;
@@ -213,7 +219,7 @@ export function buildCardRuntimePackageFromProject({
     symmetry: appliedSymmetry,
     palette,
     compZonesFor: groupingId => {
-      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled });
+      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled, native });
       if (arranged) compArranged.set(groupingId, arranged);
       return arranged;
     },
@@ -286,11 +292,16 @@ export function buildCardRuntimePackageFromProject({
   ];
   const patterns = resolvePackagePatterns(standaloneController, requestedPatternIds);
 
+  // Flows and recipes ride at the root; each zone names its flow by index.
+  const finished = native
+    ? finishNativeZones({ zones: runtimeZones, zoneSets: zoneSetPlan ? zoneSetPlan.zoneSets : null, looks, native })
+    : null;
+  const cardZones = finished ? finished.zones : runtimeZones;
+
   // Sound reactions: the card gets a table of the recipes in use and zones name
   // one by index, only if it reports `soundReactions`. Any other card has the
   // bytes removed, so its config is exactly what it was before reactions.
-  const reactionPlan = planCardReactions({ runtimeZones, looks, capabilities: cardCapabilities });
-
+  const reactionPlan = planCardReactions({ runtimeZones: cardZones, looks, capabilities: cardCapabilities });
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -324,7 +335,9 @@ export function buildCardRuntimePackageFromProject({
     looks: reactionPlan.looks,
     startupPatternId,
     zones: reactionPlan.zones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
-    ...(zoneSetPlan ? { zoneSets: zoneSetPlan.zoneSets } : {}),
+    ...(zoneSetPlan ? { zoneSets: finished ? finished.zoneSets : zoneSetPlan.zoneSets } : {}),
+    ...(finished?.flows.length ? { flows: finished.flows } : {}),
+    ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
     ...(reactionPlan.reactions.length ? { reactions: reactionPlan.reactions } : {}),
     kaleidoscopeMappings: compiled?.kaleidoscopeMappings,
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
