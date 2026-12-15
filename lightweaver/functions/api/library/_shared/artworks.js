@@ -94,10 +94,30 @@ export function validateArtworkChanges(body) {
   return changes;
 }
 
+const LIGHT_COLOR = /^#[0-9a-f]{6}$/;
+
+// The optional summary of the light the card plays first, sent with a version
+// so the art site can show it: a plain name and one to six colours.
+export function validateLight(light) {
+  if (!light || typeof light !== 'object' || Array.isArray(light)) fail('The light must have a name and colours.');
+  refuseUnknown(light, ['name', 'colors'], 'light');
+  if (typeof light.name !== 'string') fail('The light name must be text.');
+  const lightName = light.name.trim();
+  if (!lightName || lightName.length > 80 || CONTROL.test(lightName)) fail('The light name must be 1 to 80 characters.');
+  if (!Array.isArray(light.colors) || light.colors.length < 1 || light.colors.length > 6) {
+    fail('The light needs 1 to 6 colours.');
+  }
+  const colors = light.colors.map(color => (typeof color === 'string' ? color.toLowerCase() : ''));
+  if (!colors.every(color => LIGHT_COLOR.test(color))) fail('Each light colour must look like #rrggbb.');
+  return { name: lightName, colors };
+}
+
 export function validatePublishBody(body) {
   requireObject(body, 'A version');
-  refuseUnknown(body, ['revision'], 'version');
-  return { revision: positiveInteger(body.revision, 'version number') };
+  refuseUnknown(body, ['revision', 'light'], 'version');
+  const parsed = { revision: positiveInteger(body.revision, 'version number') };
+  if (body.light !== undefined && body.light !== null) parsed.light = validateLight(body.light);
+  return parsed;
 }
 
 // Every field is optional. A report with none of them still counts as "seen".

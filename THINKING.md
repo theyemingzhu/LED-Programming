@@ -788,3 +788,38 @@ the Lightweaver Pages project. Until it is, nothing changes. Access follows the
 registry on the next request, so a transfer of a plate moves access with it
 without any Lightweaver step. Hand grants stay for people the registry does not
 know.
+
+## 2026-12-15 - The light on a piece, and finding the person on a direct Google sign-in
+
+**Topic:** Adrian wants the pieces, their lights and their owners to be one system.
+Two server pieces followed from the registry work: the art site should be able to
+show what light a piece plays, and a registered keeper who signs in with
+Lightweaver's own Google button should be recognised, not only one who comes
+through mandalacodes.com.
+
+**Decision, the light:** Saving a version for an artwork that carries a plate also
+writes one small public record into the registry's `piece_lights` table: a name
+(at most 80 characters) and one to six colours. The client sends it with the
+version (`light` on the publish route), because the client already resolves look
+names and colours; the server validates strictly and writes after the version is
+recorded. The writer is its own file and can never fail the request.
+
+**Decision, the person:** A direct Google sign-in looks the Google subject up in
+the registry's Better Auth `account` table (SELECT only). That person id is stored
+on the sign-in row when it is empty and never replaces a stored one, and it lets
+the existing keeper-account rule run. The mandala flow is untouched.
+
+**Rejected, with reasons:**
+- **The server derives the light from the stored project.** The client already
+  resolves names (playlist labels, saved looks) and colours (the pattern palettes);
+  repeating that on the server would be a second copy of code that drifts.
+- **A pairwise id for the Google person.** Not needed: Google's `sub` is the same
+  across OAuth apps of one person, so Lightweaver's subject matches the one the
+  registry stored.
+- **Letting the light write fail the version.** The light is a courtesy to another
+  site; the version is the record of what the card plays.
+
+**Open:** An arrangement or a recording has no pattern colours of its own, so it
+goes out with one neutral warm white; real colours for those need a sampled frame.
+The art site's table and readers are built by another team; until the binding and
+table exist nothing is written.

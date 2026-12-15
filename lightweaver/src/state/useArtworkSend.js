@@ -7,6 +7,7 @@ import {
   planArtworkSend,
   readOnlyArtworkFrom,
 } from '../lib/artworkSend.js';
+import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { setArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
@@ -18,9 +19,9 @@ import { useProject } from './ProjectContext.jsx';
 // failure becomes one quiet sentence with a retry.
 export function useArtworkSend() {
   const library = useOptionalCloudLibrary();
-  const { readProjectLifecycle, origin } = useProject();
+  const { readProjectLifecycle, origin, standaloneController, activePatternId } = useProject();
   const latest = useRef({});
-  latest.current = { library, readProjectLifecycle, origin };
+  latest.current = { library, readProjectLifecycle, origin, standaloneController, activePatternId };
 
   const run = useCallback(async job => {
     const { library: lib } = latest.current;
@@ -51,7 +52,7 @@ export function useArtworkSend() {
         return;
       }
       const revision = saved.project?.revision;
-      const sent = await lib.publishArtwork(artwork.id, revision);
+      const sent = await lib.publishArtwork(artwork.id, revision, job.light);
       if (!sent.ok) {
         if (sent.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
         return;
@@ -68,7 +69,9 @@ export function useArtworkSend() {
   // Call once a card write has been confirmed and read back. `cardId` is the
   // card that was written.
   return useCallback(({ cardId }) => {
-    const { library: lib, readProjectLifecycle: readLifecycle, origin: openOrigin } = latest.current;
+    const {
+      library: lib, readProjectLifecycle: readLifecycle, origin: openOrigin, standaloneController: controller, activePatternId: activeId,
+    } = latest.current;
     if (!lib || lib.session?.status !== 'authenticated') return;
     const artwork = lib.currentArtwork;
     if (!artwork) return;
@@ -83,7 +86,13 @@ export function useArtworkSend() {
     const lifecycle = readLifecycle();
     const marker = { generation: lifecycle.generation, revision: lifecycle.editedRevision };
     setArtworkSendNotice(null);
-    void run({ artwork, plan, marker, cardId });
+    // The light the art site shows for a piece with a plate. Worked out here,
+    // where the project is; a failure to work it out only means no light.
+    let light;
+    if (plan.kind === 'send' && artwork.registryCode) {
+      try { light = artworkLightFrom({ standaloneController: controller, activePatternId: activeId }) || undefined; } catch { light = undefined; }
+    }
+    void run({ artwork, plan, marker, cardId, light });
   }, [run]);
 }
 

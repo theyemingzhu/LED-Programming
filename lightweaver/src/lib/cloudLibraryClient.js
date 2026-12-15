@@ -520,8 +520,9 @@ export function createCloudLibraryClient({
       return result.payload;
     },
 
-    async publishArtwork(id, { revision }, { requestId: mutationRequestId } = {}) {
-      const result = await send(artworkPath(id, '/publish'), { method: 'POST', body: { revision }, mutationRequestId });
+    async publishArtwork(id, { revision, light }, { requestId: mutationRequestId } = {}) {
+      const body = light ? { revision, light } : { revision };
+      const result = await send(artworkPath(id, '/publish'), { method: 'POST', body, mutationRequestId });
       return resultField(result.payload, 'artwork', isArtwork, result.status);
     },
 

@@ -21,6 +21,7 @@ import {
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import { keptPlateCodes } from './registryKeepers.js';
+import { writePieceLight } from './registryLight.js';
 import {
   FirmwareUpdateGrantUnavailableError,
   FirmwareUpdateGrantValidationError,
@@ -189,6 +190,7 @@ export async function handleLibraryRequest({
   passwordlessAccounts = false,
   firmwareUpdateGrantIssuer,
   registryKeepers,
+  registryLight,
   maxBytes = DEFAULT_MAX_BYTES,
   maxBackupBytes = DEFAULT_MAX_BACKUP_BYTES,
 }) {
@@ -489,10 +491,12 @@ export async function handleLibraryRequest({
       }
       if (segments.length === 3 && segments[2] === 'publish') {
         if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
-        const { revision } = validatePublishBody(await readJson(request, 4096));
-        return jsonResponse({
-          artwork: await store.publishArtwork({ id, revision, ...mutationContext(identity, requestId) }),
-        });
+        const { revision, light } = validatePublishBody(await readJson(request, 4096));
+        const artwork = await store.publishArtwork({ id, revision, ...mutationContext(identity, requestId) });
+        // The version is recorded; the light on the piece is a courtesy and
+        // can never change this answer.
+        if (light && artwork?.registryCode) await writePieceLight(registryLight, artwork.registryCode, light);
+        return jsonResponse({ artwork });
       }
       if (segments.length === 3 && segments[2] === 'published') {
         if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
