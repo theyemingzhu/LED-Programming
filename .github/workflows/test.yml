@@ -389,6 +389,7 @@ jobs:
       - run: npm run ci:firmware-sensitive
         working-directory: lightweaver
       - run: node --test scripts/firmware-update-release.test.mjs
+      - run: node --test scripts/check-firmware-stamp.test.mjs
       # The signer refuses a release whose VERSION is not greater than the one
       # already signed, and a firmware-sensitive revision cannot reach the live
       # site by any other route. Until this check existed the refusal happened
@@ -435,6 +436,7 @@ jobs:
           node firmware/lightweaver-controller/tests/color-journey-samples.mjs
           node firmware/lightweaver-controller/tests/saved-network-storage-native.mjs
           node firmware/lightweaver-controller/tests/usb-wifi-provisioning.mjs
+          node firmware/lightweaver-controller/tests/version-stamp-source.mjs
           node firmware/lightweaver-controller/tests/usb-wifi-change-storage.mjs
           node firmware/lightweaver-controller/tests/card-identity-capabilities.mjs
           node firmware/lightweaver-controller/tests/windowless-card-studio.mjs
