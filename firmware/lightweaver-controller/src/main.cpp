@@ -3116,6 +3116,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
@@ -3770,6 +3771,7 @@ void runtimeServicePlaylist() {
 
 // ---- Frame-source state surfaced to the web/runtime layer ----
 bool runtimeIsStreaming() { return frameSourceIsStreaming(); }
+bool runtimeStudioStreaming() { return frameSourceStudioStreaming(); }
 
 // GET /api/frame. Reads the logical canvas (leds[], after zone mirrors and
 // before brightness, gamma, colour order, power limit or the physical output

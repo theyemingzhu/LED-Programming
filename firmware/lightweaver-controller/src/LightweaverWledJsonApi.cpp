@@ -100,7 +100,8 @@ String buildInfoJson() {
   uint8_t src = uint8_t(frameSourceActive());
   doc["lwLive"]["streaming"] = frameSourceIsStreaming();
   doc["lwLive"]["source"] = src == 1 ? "wled-realtime"
-                          : src == 2 ? "artnet" : "self";
+                          : src == 2 ? "artnet"
+                          : frameSourceIsStudio(src) ? "studio" : "self";
   doc["lwOutput"]["contract"] = 1;
   doc["lwOutput"]["sourceClass"] = runtimeOutputSourceClass();
   doc["lwOutput"]["requestedBrightnessByte"] = runtimeOutputRequestedBrightnessByte();

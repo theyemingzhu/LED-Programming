@@ -158,6 +158,9 @@ bool runtimeRename(const String& pieceName, const String& hostname, String& mess
 // runtimeCancelStream() forces an immediate return to internal rendering —
 // used when the customer taps a pattern tile during a stream.
 bool runtimeIsStreaming();
+// True while one of Studio's own stream kinds (HTTP, HTTP physical, Studio
+// physical websocket) is driving the lights.
+bool runtimeStudioStreaming();
 uint8_t runtimeFrameSource();
 void runtimeCancelStream();
 // Explicit provisional-only handoff from external frames to native playback.

@@ -21,6 +21,7 @@
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
 #include "LightweaverHttpFrameStream.h"
+#include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverProjectRepository.h"
@@ -711,7 +712,7 @@ String studioBridgeScript() {
                   "else if(m.type==='wifi-handoff-ack'){response=await lwRelayWifiHandoffAck(ev)}"
                   "else if(m.type==='levels'){const sent=lwLevelsSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
                   "else if(m.type==='frame'){const sent=lwFrameSend(m.payload||{});response={ok:true,relayed:sent.relayed,wsOpen:!!(lwFrameWs&&lwFrameWs.readyState===1),reason:sent.reason}}"
-                  "else if(m.type==='control'){const c=m.payload||{};if(c.cancelStream)lwFrameCancel();response=await post('/api/control',c)}"
+                  "else if(m.type==='control'){const c=ev.origin==='https://light.mandalacodes.com'?(m.payload||{}):Object.assign({},m.payload||{},{lwFromStudio:true});if(c.cancelStream)lwFrameCancel();response=await post('/api/control',c)}"
                   "else if(m.type==='recover-lights'){response=await post('/api/recover-lights',m.payload||{})}"
                   // clear-project (bridge v5): the non-destructive "clear
                   // temporary setup" relay — clears the saved project, keeps
@@ -1104,7 +1105,7 @@ void handleRoot() {
             /*LW_CONFIRMED_CONTROL_START*/
             "const makeConfirmedControl=({initial,render,setDisabled,send,description})=>{let confirmed=initial,activeRequest=0,failed=null,state='idle';const owner={};const request=async value=>{const requestId=++activeRequest;failed=null;state='pending';setDisabled(true,value);render(value);try{await send(value);if(requestId!==activeRequest)return;confirmed=value;state='confirmed';setDisabled(false);render(confirmed);clearControlError(owner)}catch(error){if(requestId!==activeRequest)return;failed=value;state='failed';setDisabled(false);render(confirmed);showControlError('Could not '+description+'. '+((error&&error.message)||'Try again.'),retry,owner)}};const retry=()=>{if(failed===null)return Promise.resolve();const value=failed;clearControlError(owner);return request(value)};const setConfirmed=value=>{activeRequest++;confirmed=value;failed=null;state='confirmed';render(value);setDisabled(false);clearControlError(owner)};const snapshot=()=>({state,confirmed,failed,activeRequest});return{request,retry,setConfirmed,snapshot}};"
             /*LW_CONFIRMED_CONTROL_END*/
-            "const controlPost=async body=>{const payload=await post('/api/control',body);if(payload.ok!==true)throw new Error('The card did not confirm the change.');return payload};"
+            "const controlPost=async body=>{const payload=await post('/api/control',body);if(payload.ok!==true)throw new Error('The card did not confirm the change.');if(payload.streamKept)applyStream({streaming:true,frameSource:'studio'});return payload};"
             // Generic coalescing sender per field
             "const makeSender=key=>{let pending=null,inflight=false;const flush=async()=>{if(inflight||pending===null)return;inflight=true;const v=pending;pending=null;try{await post('/api/control',{[key]:v,...zoneField()})}catch(e){}finally{inflight=false;if(pending!==null)flush()}};return v=>{pending=v;flush()}};"
             "const sendHue=makeSender('hue');"
@@ -1217,7 +1218,7 @@ void handleRoot() {
             // card is also processing. When streaming flips on, dim the pattern
             // grid and show the source banner; when it flips off, fade banner.
             "let _streamWasOn=false;let _streamFadeT=null;"
-            "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':'external source';"
+            "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':k==='studio'?'Studio':'external source';"
             "const applyStream=s=>{const on=!!(s&&s.streaming);const bn=$('stream-banner');const gr=$('grid');"
               "if(on){"
                 "$('stream-src').textContent=srcLabel(s.frameSource);"
@@ -1665,13 +1666,13 @@ void handleAdvancedRoot() {
               // confirmed pattern on failed/non-ok POST, Retry re-sends.
               "const patternControl=(()=>{let confirmed='',active=0,failed=null;"
                 "const request=async id=>{const req=++active;failed=null;patPending=true;currentId=id;renderGrid();setNow(selectedPattern());"
-                  "try{const r=await post('/api/control',{patternId:id,syncZones:true});if(r.appliedPatternId!==id)throw new Error('Card did not confirm the requested pattern.');if(req!==active)return;confirmed=id;patPending=false;renderGrid();patError(null)}"
+                  "try{const r=await post('/api/control',{patternId:id,syncZones:true});if(r.appliedPatternId!==id)throw new Error('Card did not confirm the requested pattern.');if(r.streamKept)applyStream({streaming:true,frameSource:'studio'});if(req!==active)return;confirmed=id;patPending=false;renderGrid();patError(null)}"
                   "catch(e){if(req!==active)return;failed=id;currentId=confirmed;patPending=false;renderGrid();setNow(selectedPattern());patError('Could not change pattern. '+((e&&e.message)||'Try again.'))}};"
                 "const retry=()=>{if(failed===null)return;const id=failed;patError(null);return request(id)};"
                 "const setConfirmed=id=>{active++;confirmed=id;failed=null;currentId=id;patPending=false;patError(null)};"
                 "return{request,retry,setConfirmed}})();"
               "$('pat-retry').onclick=()=>patternControl.retry();"
-              "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':'external source';"
+              "const srcLabel=k=>k==='artnet'?'Madrix / Art-Net':k==='wled-realtime'?'designer live preview':k==='studio'?'Studio':'external source';"
               "const applyStream=s=>{const on=!!(s&&s.streaming);if(on)$('stream-src').textContent=srcLabel(s.frameSource);if(on===patStreaming)return;patStreaming=on;$('stream-note').style.display=on?'block':'none';renderGrid()};"
               "$('stream-cancel').onclick=async()=>{try{await post('/api/control',{cancelStream:true});applyStream({streaming:false})}catch(_){}};"
               "const pollStream=async()=>{try{const s=await get('/api/status');applyStream(s)}catch(_){}};"
@@ -1718,6 +1719,14 @@ void handleAdvancedRoot() {
   server.send(200, "text/html", page);
 }
 
+String jsonQuotedString(const String& text) {
+  JsonDocument holder;
+  holder["v"] = text.c_str();
+  String quoted;
+  serializeJson(holder["v"], quoted);
+  return quoted;
+}
+
 void handleStatus() {
   sendCors();
   String body = runtimeStatusJson(
@@ -1730,7 +1739,11 @@ void handleStatus() {
   // Art-Net / WLED-realtime layer; the customer page polls /api/status so
   // it only needs the flag + source label.
   uint8_t src = runtimeFrameSource();
-  const char* srcLabel = src == 1 ? "wled-realtime" : src == 2 ? "artnet" : "internal";
+  const char* srcLabel = frameSourceLabel(src);
+  // The window and screen are free text from the lease request: let the JSON
+  // writer escape them.
+  const String streamWindowJson = jsonQuotedString(lightweaverHttpStreamWindow());
+  const String streamScreenJson = jsonQuotedString(lightweaverHttpStreamScreen());
   int lastBrace = body.lastIndexOf('}');
   if (lastBrace > 0) {
     // maxMilliampsSource makes the silent throttle visible: FastLED scales
@@ -1750,6 +1763,9 @@ void handleStatus() {
         !runtimeIsStreaming();
     String tail = String(",\"streaming\":") + (runtimeIsStreaming() ? "true" : "false") +
                   ",\"frameSource\":\"" + srcLabel + "\"" +
+                  ",\"studioStream\":" + (runtimeStudioStreaming() ? "true" : "false") +
+                  ",\"streamWindow\":" + streamWindowJson +
+                  ",\"streamScreen\":" + streamScreenJson +
                   ",\"nativeRenderArmSupported\":true" +
                   ",\"nativeRenderArmed\":" + (runtimeNativeRenderArmed() ? "true" : "false") +
                   ",\"nativeRendering\":" + (nativeRendering ? "true" : "false") +
@@ -2888,8 +2904,30 @@ void handleControlPost() {
   }
   bool nextCanChange = nextRequested;
   bool previousCanChange = previousRequested;
-  bool cancelStreamRequested =
+  // While a Studio stream drives, a tap on the card's own page must not end it
+  // (decideStreamCancel). Studio is a direct request from an allowed origin, or
+  // a command the card page relayed for Studio and marked lwFromStudio.
+  const bool cancelStreamAsked =
       hasControlField(doc, "cancelStream") && controlBool(doc, "cancelStream");
+  const bool controlFromStudio = corsOriginAllowed(server.header("Origin")) ||
+      (!doc["lwFromStudio"].isNull() && doc["lwFromStudio"].as<bool>());
+  static const char* const kLookChangeFields[] = {
+      "patternId", "next", "previous", "zone", "syncZones", "brightness", "speed",
+      "hueShift", "blackout", "hue", "saturation", "breathe", "breatheLowerPct",
+      "breatheUpperPct", "breatheCycleSeconds", "drift", "driftMin", "driftMax",
+      "colorOrder", "outputCalibration"};
+  bool controlChangesLook = false;
+  for (const char* field : kLookChangeFields)
+    if (hasControlField(doc, field)) controlChangesLook = true;
+  StreamCancelRequest cancelRequest;
+  cancelRequest.cancelAsked = cancelStreamAsked;
+  cancelRequest.studioDriving = runtimeStudioStreaming();
+  cancelRequest.fromStudio = controlFromStudio;
+  cancelRequest.cancelOnly = !controlChangesLook;
+  cancelRequest.changesLook = controlChangesLook;
+  const StreamCancelDecision cancelDecision = decideStreamCancel(cancelRequest);
+  bool cancelStreamRequested = cancelDecision.honorCancel;
+  const bool streamKept = cancelDecision.streamKept;
   bool cancelStreamEffective = provisioningCancelStreamEffective(
       cancelStreamRequested, runtimeIsStreaming());
   bool patternAffectsAllOutputs = patternRequested &&
@@ -3022,6 +3060,8 @@ void handleControlPost() {
     confirmedLook["zone"] = zoneTarget;
     confirmedLook["syncZones"] = runtimeGetSyncZones();
   }
+  // The tap applied its look, but a Studio stream is still on the lights.
+  if (streamKept) out["streamKept"] = true;
   out["brightness"] = runtimeGetBrightnessZ(zoneTarget);
   out["speed"] = runtimeGetSpeed();
   out["hueShift"] = runtimeGetHueShift();
