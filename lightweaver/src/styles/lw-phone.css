@@ -259,3 +259,16 @@
   .card-setup-overlay h2 { font-size: 16px; }
   .card-setup-overlay-head { padding: var(--space-2) var(--space-3); }
 }
+
+/* Card Home on a phone: the status difference line reads as one line, and the
+   health chip row sits tighter, so the facts module starts higher. */
+@media (max-width: 640px) {
+  :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-status-diff:not(:has([role="alert"], .is-warn, .is-error)) > span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod-status .lw-mod-head { padding-block: var(--space-1); }
+  :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod { padding: var(--space-2); }
+}
