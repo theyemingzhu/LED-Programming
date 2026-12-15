@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
-import { buildCardRuntimePackageFromProject } from '../../lib/cardRuntimeProject.js';
+import { runtimePackageFromSnapshot } from '../../lib/commissioningRuntimePackage.js';
 import { keepCardPowerCeiling, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope } from '../../lib/cardPushClient.js';
 import {
   activateAndWaitForCardWiring,
@@ -98,24 +98,6 @@ const STAGE_LABELS = {
   'set-up-card': 'Set up card',
   'check-lights': 'Check lights',
 };
-
-function runtimePackageFromSnapshot(snapshot = {}, identity = {}) {
-  return buildCardRuntimePackageFromProject({
-    projectId: snapshot.id,
-    projectName: snapshot.name,
-    projectRevision: identity.revision,
-    projectFingerprint: identity.fingerprint,
-    productionJobId: identity.productionJobId,
-    productionJobDigest: identity.productionJobDigest,
-    strips: snapshot.layout?.strips || [],
-    patchBoard: snapshot.layout?.patchBoard || null,
-    wiring: snapshot.layout?.wiring || null,
-    symmetry: snapshot.layout?.symmetry || null, sidesMirrored: snapshot.pattern?.sidesMirrored !== false,
-    groupings: snapshot.layout?.groupings || null,
-    symSettings: snapshot.symSettings || null,
-    standaloneController: snapshot.devices?.standaloneController || {},
-  });
-}
 
 function finalOutputs(outputs = []) {
   return outputs.map(output => ({
@@ -1105,7 +1087,7 @@ export function CardCommissioningPanel({
       }
       // The card's own power ceiling is kept, before the wiring identity is
       // bound to the package (see keepCardPowerCeiling).
-      const runtimePackage = keepCardPowerCeiling(runtimePackageFromSnapshot(flow.project.snapshot, flow.project), freshStatus);
+      const runtimePackage = keepCardPowerCeiling(runtimePackageFromSnapshot(flow.project.snapshot, flow.project, freshStatus?.capabilities), freshStatus);
       await assignProductionWiringIdentity(runtimePackage.config, {
         revision: runtimePackage.config.wiringRevision || 1,
       });

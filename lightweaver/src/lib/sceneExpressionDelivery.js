@@ -58,7 +58,7 @@ function capabilityFailure(prepared, cardEvidence = {}) {
   if (Number.isFinite(maxPixels) && Number(prepared.config?.led?.pixels) > maxPixels) {
     return failure('card-capacity-exceeded', { capability: 'pixels', maximum: maxPixels });
   }
-  const maxLooks = Number(cardEvidence.maxLooks ?? cardEvidence.status?.limits?.maxLooks);
+  const maxLooks = Number(cardEvidence.maxLooks ?? cardEvidence.status?.limits?.looks ?? cardEvidence.status?.limits?.maxLooks);
   if (Number.isFinite(maxLooks) && (prepared.config?.looks?.length || 0) > maxLooks) {
     return failure('card-capacity-exceeded', { capability: 'looks', maximum: maxLooks });
   }

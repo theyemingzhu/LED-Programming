@@ -52,6 +52,26 @@
       }
     },
     {
+      "id": "firmware-small-round-1215",
+      "what": "The card refuses a saved project whose colour order is not one of the six real ones, any lights no strip covers go dark instead of keeping an old colour, and Studio's firmware installer requires the build number in every release manifest.",
+      "why": "Small card-side fixes agreed for the one 1.5.0 release, so they wait for it.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/firmware-small-round-1215"
+      }
+    },
+    {
+      "id": "firmware-connection-gates-1215",
+      "what": "The card refuses config, wiring and Wi-Fi changes with a clear busy answer while it is not ready (except the setup cases a fresh card needs), only changes colour order when ready, and reports whether its Wi-Fi was ever proven and what to do next.",
+      "why": "Connection reliability gates from the August audit, agreed to ride the one 1.5.0 card release.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/firmware-connection-gates-v2-1215"
+      }
+    },
+    {
       "id": "firmware-version-stamp-1215",
       "what": "Each card image carries a fixed version stamp near its start, so Studio reads a USB card's version in one small read instead of a long scan, and a release build without a readable stamp fails before signing.",
       "why": "Rides the one 1.5.0 card release; the Studio reader is on the same branch because it shares the installer's stamp parser.",

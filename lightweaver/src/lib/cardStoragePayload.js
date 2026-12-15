@@ -1,4 +1,4 @@
-import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
+import { CARD_HARDWARE_CONTRACT, CARD_LEGACY_TABLE_LIMITS } from './cardHardwareContract.js';
 
 export const CARD_CONFIG_STORAGE_LIMIT_BYTES = CARD_HARDWARE_CONTRACT.configCapacityBytes;
 
@@ -245,13 +245,12 @@ function isObject(value) {
 // sections would fit, estimated by serialising one more zone shaped like the
 // largest one already there. The estimate never exceeds the card's zone cap.
 // Nothing is thrown: a config already over the limit reports negative room.
-export function cardStorageRoom(runtimePackageOrConfig = {}, { maxBytes = CARD_CONFIG_STORAGE_LIMIT_BYTES } = {}) {
+export function cardStorageRoom(runtimePackageOrConfig = {}, { maxBytes = CARD_CONFIG_STORAGE_LIMIT_BYTES, zoneCap = CARD_LEGACY_TABLE_LIMITS.zones } = {}) {
   const config = compactCardStorageConfig(runtimePackageOrConfig);
   const measure = value => new TextEncoder().encode(JSON.stringify(value)).byteLength;
   const bytes = measure(config);
   const remaining = maxBytes - bytes;
   const zones = Array.isArray(config.zones) ? config.zones : [];
-  const zoneCap = CARD_HARDWARE_CONTRACT.maxZones;
   let sectionsLeft = Math.max(0, zoneCap - zones.length);
   if (zones.length && remaining > 0) {
     const largest = zones.reduce((best, zone) => (measure(zone) > measure(best) ? zone : best), zones[0]);

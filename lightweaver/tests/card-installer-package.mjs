@@ -56,7 +56,7 @@ assert.equal(new URLSearchParams(handoffParams).get('reboot'), '1');
   const calls = [];
   const values = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-config-expected' })]]);
   globalThis.window = {
-    location: { protocol: 'http:' },
+    location: { protocol: 'http:', hostname: '192.168.18.70' },
     localStorage: {
       getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, value),

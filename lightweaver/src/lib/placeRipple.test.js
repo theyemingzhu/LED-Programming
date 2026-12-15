@@ -183,3 +183,44 @@ test('a glow leaves a piece alone when its parts are set to different brightness
   assert.deepEqual(sent, [['b', 0.175], ['b', 0.5]]);
   assert.equal(results.find(result => result.artworkId === 'a').status, 'skipped');
 });
+
+test('a stopped ripple never writes to the rings that had not started', async () => {
+  const stop = new AbortController();
+  const log = [];
+  const send = async p => { log.push(p.artworkId); return { status: 'changed' }; };
+  // The first wait is the moment the panel closes.
+  const wait = async () => { stop.abort(); };
+  const list = [piece('a'), piece('b'), piece('c')];
+  const { results } = await sendRipple(list, () => ({ kind: 'look', name: 'Ember' }), { startArtworkId: 'a', signal: stop.signal, send, wait });
+  assert.deepEqual(log, ['a']);
+  assert.deepEqual(results.map(r => r.status), ['changed', 'skipped', 'skipped']);
+});
+
+test('a ripple stopped during a real wait ends at once', async () => {
+  const stop = new AbortController();
+  const log = [];
+  const send = async p => { log.push(p.artworkId); return { status: 'changed' }; };
+  setTimeout(() => stop.abort(), 10);
+  const began = Date.now();
+  await sendRipple([piece('a'), piece('b')], () => ({ kind: 'look', name: 'Ember' }), { startArtworkId: 'a', stepMs: 2000, signal: stop.signal, send });
+  assert.deepEqual(log, ['a']);
+  assert.ok(Date.now() - began < 1500);
+});
+
+test('a stopped glow still puts back the piece that already dipped', async () => {
+  const stop = new AbortController();
+  const calls = [];
+  const send = async (p, action) => { calls.push([p.artworkId, action.value]); return { status: 'changed' }; };
+  const wait = async () => { stop.abort(); };
+  await sendGlow([piece('a', { brightness: 0.8 }), piece('b', { brightness: 0.8 })], { startArtworkId: 'a', signal: stop.signal, send, wait });
+  assert.deepEqual(calls, [['a', 0.8 * 0.35], ['a', 0.8]]);
+});
+
+test('sendGlow reads each piece again and puts back what it has now, and leaves a piece that does not answer', async () => {
+  const c = clock();
+  const { log, send } = sender(c);
+  const refresh = async p => (p.artworkId === 'b' ? { ...p, reachable: false } : { ...p, brightness: 0.3 });
+  const { results } = await sendGlow([piece('a', { brightness: 0.8 }), piece('b')], { refresh, send, wait: c.wait, now: c.now });
+  assert.deepEqual(log.map(entry => [entry.id, entry.action.value]), [['a', 0.3 * 0.35], ['a', 0.3]]);
+  assert.deepEqual(results.map(r => r.status), ['changed', 'failed']);
+});

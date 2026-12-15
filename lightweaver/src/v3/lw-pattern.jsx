@@ -92,10 +92,11 @@ import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
-import { connectedCardConfigLimitBytes, connectedCardEvidence, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { runtimePackageForCardOperation } from '../lib/testStrip.js';
+import { captureCardOwnLook, releasePatternPreview } from '../lib/patternPreviewRelease.js';
 import { decideLiveControlProjectAuthority, cardZoneRangesMatch, pushLivePreviewToCard, readBackLivePreview, flashSectionOnCard } from '../lib/cardLiveControl.js';
 import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
@@ -157,6 +158,7 @@ import {
 import { groupSectionRows, sectionRegisterScale } from '../lib/sectionHierarchy.js';
 import { LookArtwork } from '../components/patterns/LookArtwork.jsx';
 import { useGroupings } from '../components/layout/hooks/useGroupings.js';
+import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { CompSections, CompShelf, CompTunePane, compPlayers, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
@@ -955,6 +957,36 @@ function writeSectionDisplayOrder(projectId, ids) {
     // not keep a preview in flight: Lab owns the card preview while it shows.
     useEffect(() => { if (!active) invalidatePendingPreview(); }, [active, invalidatePendingPreview]);
 
+    // A try-out on the lights is not kept. While this screen is in front and
+    // nothing has been tried, the card's own look is read; the first try marks
+    // the screen dirty; leaving (or unmounting) puts the card's look back.
+    const previewRestoreRef = useRef({ captured: null, dirty: false, host: '', transport: '' });
+    previewRestoreRef.current.host = cardHost;
+    previewRestoreRef.current.transport = cardLink?.transport || '';
+    const previewRestoreReady = patternCardAccess === 'ready';
+    const previewRestoreLook = cardLink?.readiness?.currentPatternId || '';
+    useEffect(() => {
+      if (!active || !previewRestoreReady || !cardHost) return undefined;
+      const state = previewRestoreRef.current;
+      if (state.dirty) return undefined;
+      let current = true;
+      void captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined }).then(captured => {
+        if (current && !state.dirty && captured) state.captured = captured;
+      });
+      return () => { current = false; };
+    }, [active, previewRestoreReady, cardHost, cardLink?.transport, previewRestoreLook]);
+    const releaseTriedLook = useCallback(() => {
+      const state = previewRestoreRef.current;
+      if (!state.dirty) return;
+      const { captured, host, transport } = state;
+      state.dirty = false;
+      state.captured = null;
+      latestPreviewDelivery.current = null;
+      void releasePatternPreview(captured, { host, transport: transport === 'bridge' ? 'bridge' : undefined, preferBridge: transport === 'bridge' });
+    }, []);
+    useEffect(() => { if (!active) releaseTriedLook(); }, [active, releaseTriedLook]);
+    useEffect(() => releaseTriedLook, [releaseTriedLook]);
+
     // True only when the current refusal was raised while the card was NOT
     // ready. A refusal raised while access reads 'ready' (stale authority,
     // bridge not fresh) is about something else and must stay visible.
@@ -1274,6 +1306,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       () => (compId ? compPreviewSegments(patternPreviewSegments, arrangements, compId, compPreviewOptions) : null),
       [compId, patternPreviewSegments, arrangements, compPreviewOptions],
     );
+    // The open comp has a swatch that reacts: Listen shows, and the preview hears it.
+    const compReacts = Boolean(compId) && groupingReactsToSound(arrangements, compId);
     const visiblePatternPreviewSegments = comp
       ? comp
       : previewMode === 'piece'
@@ -1663,6 +1697,7 @@ function writeSectionDisplayOrder(projectId, ids) {
             revision: sequence,
             ...(expectedControlPatch ? { expectedControlPatch } : {}),
           };
+          previewRestoreRef.current.dirty = true;
           await retryWhileTransient(
             () => pushLivePreviewToCard(previewLook, previewOptions),
             {
@@ -2759,7 +2794,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         let nextController = savedController;
         let additionError = '';
         if (addToPlaylist) {
-          try { nextController = addProjectStacksToPlaylist(savedController, [savedId]); }
+          try { nextController = addProjectStacksToPlaylist(savedController, [savedId], { playlistEntryLimit: connectedCardTableLimits().playlistEntries }); }
           catch (error) { additionError = error.message || 'Could not add the stack to the playlist.'; }
         }
         setPatchBoard(nextBoard);
@@ -3648,7 +3683,7 @@ function writeSectionDisplayOrder(projectId, ids) {
               </RoomSlot>
               <RoomSlot name="primary" active={active}>
               <div className="pm-actions">
-                <ListenToggle pattern={sel} connected={connected} cardLink={cardLink} cardHost={cardHost} />
+                <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
                 <button
                   className={`btn${cardBlackedOut ? '' : ' primary'}`}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
@@ -3860,6 +3895,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                           dotSize={3}
                           motionSmoothing="soft"
                           targetFps={30}
+                          reactToSound={Boolean(comp)}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         />
                       ) : (

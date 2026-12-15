@@ -11,6 +11,8 @@ import {
 } from '../../../lib/overlayPresets.js';
 import { OverlayTargetsMenu } from './OverlaySettings.jsx';
 import { overlayHistoryStep } from './overlayStore.js';
+import { mediaDurationSeconds, overlayPictureKey } from '../../../lib/overlayMedia.js';
+import { readOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
 
 // Overlay options: everything about one overlay in one box, the same kind of
 // box as Layer options (a plain dialog over the side panel, the artwork stays
@@ -72,7 +74,7 @@ function OverlayPreview({ overlay }) {
   const canvasRef = useRef(null);
   const latest = useRef(overlay);
   latest.current = overlay;
-  const key = JSON.stringify([overlay.picture, overlay.effects || null]);
+  const key = `${overlayPictureKey(overlay.picture)}|${JSON.stringify(overlay.effects || null)}`;
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext?.('2d');
@@ -171,6 +173,8 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
   const [panelBox, setPanelBox] = useState(null);
+  const [clipState, setClipState] = useState({ busy: false, error: '' });
+  const clipInput = useRef(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -214,6 +218,19 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const tint = look.tint || DEFAULT_TINT;
   const L = OVERLAY_EFFECT_LIMITS;
   const speed = overlaySpeed(overlay);
+  const isClip = picture.mode === 'media';
+  const chooseClip = async file => {
+    if (!file) return;
+    setClipState({ busy: true, error: '' });
+    try {
+      const media = await readOverlayMediaFile(file);
+      const generated = /^(.* )?(rings|sweep)$/i.test(overlay.name) || overlay.name === 'Clip';
+      set({ picture: normalizePlacedLook({ ...picture, mode: 'media', media }), ...(generated ? { name: media.name.replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip' } : {}) });
+      setClipState({ busy: false, error: '' });
+    } catch (error) {
+      setClipState({ busy: false, error: error?.message || 'This browser could not read that file.' });
+    }
+  };
   const sameColours = colours => JSON.stringify(picture.colours) === JSON.stringify(colours);
 
   return (
@@ -239,6 +256,23 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
             <Row label="Name" htmlFor="oopt-name">
               <NameInput value={name} inputRef={nameRef} onCommit={next => set({ name: next })}/>
             </Row>
+            <Row label="Clip">
+              <span className="oopt-colours">
+                <input ref={clipInput} type="file" hidden accept="image/gif,video/mp4,video/webm,video/quicktime,.gif,.mp4,.m4v,.webm,.mov" data-testid="overlay-opt-clip-file"
+                       aria-label={`GIF or video for ${name}`} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; chooseClip(file); }}/>
+                <button type="button" className="oopt-chip" data-testid="overlay-opt-clip-choose" disabled={clipState.busy}
+                        title="A GIF or a short video, up to 20 seconds" onClick={() => clipInput.current?.click()}>
+                  {clipState.busy ? 'Reading...' : isClip ? 'Change clip...' : 'GIF or video...'}
+                </button>
+                {isClip && <span className="oopt-value" data-testid="overlay-opt-clip-info">{`${picture.media.name || 'Clip'}, ${Number(mediaDurationSeconds(picture.media).toFixed(1))} s`}</span>}
+                {isClip && (
+                  <button type="button" className="oopt-chip is-quiet" data-testid="overlay-opt-clip-remove"
+                          onClick={() => set({ picture: normalizePlacedLook({ ...picture, mode: 'rings', media: null }) })}>Use a pattern</button>
+                )}
+              </span>
+            </Row>
+            {clipState.error && <p className="oopt-label" role="alert" data-testid="overlay-opt-clip-error">{clipState.error}</p>}
+            {!isClip && (<>
             <Row label="Kind">
               <span className="ptn-seg oopt-seg" role="group" aria-label={`Kind of ${name}`}>
                 {[['sweep', 'Sweep'], ['rings', 'Rings']].map(([mode, label]) => (
@@ -269,18 +303,22 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
                     onChange={value => setPicture({ softness: value / 100 }, true)}/>
             <Slider id="repeat" label="Repeats" name={name} min={1} max={6} value={picture.repeat} text={String(picture.repeat)}
                     onChange={value => setPicture({ repeat: value }, true)}/>
+
+            </>)}
           </div>
         </section>
 
         <section className="oopt-section" aria-labelledby="oopt-motion">
           <h3 id="oopt-motion" className="oopt-head">Motion</h3>
           <div className="oopt-grid">
+            {!isClip && <>
             <Slider id="speed" label="Speed" name={name} min={0} max={100} value={Math.round(speed * 100)} text={percent(speed)}
                     onChange={value => set(overlaySpeedPatch(overlay, value / 100), true)}/>
             <Row label="Reverse" htmlFor="oopt-reverse">
               <input id="oopt-reverse" type="checkbox" role="switch" className="oopt-switch" checked={picture.reverse} data-testid="overlay-opt-reverse"
                      onChange={event => setPicture({ reverse: event.target.checked })}/>
             </Row>
+            </>}
             <Slider id="trails" label="Trails" name={name} min={0} max={L.trails[1] * 100} step={5} value={Math.round(look.trails * 100)} text={seconds(look.trails)}
                     onChange={value => setEffects({ trails: value / 100 }, true)}/>
           </div>

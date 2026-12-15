@@ -1,5 +1,5 @@
 import { getProjectStackReview, getProjectStackCompatibility } from './projectStacks.js';
-import { DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, makeCardRuntimePackage, patchBoardToZones } from './cardRuntimeContract.js';
+import { CARD_HARDWARE_CAPABILITIES, DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, makeCardRuntimePackage, patchBoardToZones } from './cardRuntimeContract.js';
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
@@ -49,6 +49,9 @@ export function buildCardRuntimePackageFromProject({
   symSettings = null,
   groupings = null,
   cardCapabilities = null,
+  // The connected card's table sizes (readCardTableLimits); absent means no
+  // card evidence, so today's legacy sizes apply and nothing is refused early.
+  cardTableLimits = null,
   // Shape patterns (pack 1): the LED position table the save path built
   // (cardShapeMap.js, async) as { sha256, count, bytes }, and the colours the
   // preview uses. Without a table the config still builds; the card client
@@ -141,7 +144,7 @@ export function buildCardRuntimePackageFromProject({
   const native = compiled?.ok && arrangementRecord && typeof arrangementRecord === 'object'
     ? cardNativeContext({ capabilities: cardCapabilities, strips, built: normalizeGroupings(arrangementRecord).built, compiled })
     : null;
-  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native }) : null;
+  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native, ...(cardTableLimits ? { capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) }) : null;
   let runtimeZones = arrangement ? arrangement.zones : sectionZones;
   const playlist = normalizeCardPlaylist(rawPlaylist, {
     savedLooks,
@@ -156,7 +159,7 @@ export function buildCardRuntimePackageFromProject({
   // card"). Only for a card that reports `lookZoneSets`; any other card, and
   // any playlist over one arrangement, takes the path above unchanged.
   const zoneSetPlan = compiled && Number(cardCapabilities?.lookZoneSets) >= 1 && !compiled.kaleidoscopeMappings?.length
-    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, native })
+    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, native, ...(cardTableLimits ? { maxSets: cardTableLimits.zoneSets, tableLimits: cardTableLimits, capabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}) })
     : null;
   if (zoneSetPlan) {
     arrangement = zoneSetPlan.base;
@@ -199,7 +202,7 @@ export function buildCardRuntimePackageFromProject({
   const compGroupingOf = new Map(playlist.filter(item => item.type === 'comp').map(item => [item.id, item.groupingId]));
   const compArranged = new Map();
   const playlistTiming = normalizePlaylistTiming(standaloneController?.controls?.playlist);
-  const playlistConfig = buildCardPlaylistConfig(playlist, savedLooks, playlistTiming, sequenceAssets);
+  const playlistConfig = buildCardPlaylistConfig(playlist, savedLooks, playlistTiming, sequenceAssets, cardTableLimits);
   const looks = buildRuntimeLooksFromPlaylist({
     playlist,
     savedLooks,
@@ -265,7 +268,7 @@ export function buildCardRuntimePackageFromProject({
   // replace them all at boot.
   if ((hasIndependentLooks || ((hasAuthoredSectionLook || arrangement) && plainStartupWouldChangeSections))
     && !playlistTiming.enabled && looks[0]?.mode !== 'combo') {
-    if (looks.length >= CARD_PLAYLIST_LIMIT) {
+    if (looks.length >= (cardTableLimits?.looks ?? CARD_PLAYLIST_LIMIT)) {
       throw new RangeError('The card has no room for a combined startup look. Remove one playlist look and try again.');
     }
     if (sectionLooks.some(zone => isShapePatternId(zone.patternId))) throw shapeSectionError();
@@ -340,6 +343,7 @@ export function buildCardRuntimePackageFromProject({
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
+    tableLimits: cardTableLimits,
   });
   const mediaAssets = playlist.filter(item => item.type === 'sequence' && item.enabled !== false)
     .map(item => sequenceAssets.find(asset => asset.id === item.sequenceAssetId));
