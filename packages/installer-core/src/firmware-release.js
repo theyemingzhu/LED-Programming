@@ -34,6 +34,7 @@ LAB3xjDNBGPyFvbvZKhZl+cFxuR1VB2cRrIo2XaaeuqefTz1oMRb6zwQLw==
 const encoder = new TextEncoder();
 const MANIFEST_KEYS = [
   'buildId',
+  'buildNumber',
   'configSchema',
   'firmwareVersion',
   'image',
@@ -44,10 +45,10 @@ const MANIFEST_KEYS = [
 ];
 // The human-comparable release identity: the commit count of buildId — the same
 // number GitHub prints as "N Commits" — compiled into the binary as
-// LW_BUILD_NUMBER so a card, this manifest, and GitHub all agree. Optional only so the one already-signed
-// release that predates it still verifies; the builder always emits it, and
-// `assertFirmwareManifestBuildNumber` enforces that for anything it produces.
-const OPTIONAL_MANIFEST_KEYS = ['buildNumber', 'cardStudio', 'update'];
+// LW_BUILD_NUMBER so a card, this manifest, and GitHub all agree. Required:
+// the committed signed release (build 3324) already carries it, so nothing
+// numberless remains to keep verifying.
+const OPTIONAL_MANIFEST_KEYS = ['cardStudio', 'update'];
 
 function sortForCanonicalJson(value) {
   if (Array.isArray(value)) return value.map(sortForCanonicalJson);
@@ -188,7 +189,7 @@ export function validateFirmwareManifest(
   if (!/^[a-f0-9]{40}$/.test(manifest.buildId)) {
     throw new Error('buildId must be the immutable source revision');
   }
-  if ((manifest.schemaVersion === 2 || manifest.buildNumber !== undefined) && !isPositiveSafeInteger(manifest.buildNumber)) {
+  if (!isPositiveSafeInteger(manifest.buildNumber)) {
     throw new Error('buildNumber must be a positive integer');
   }
   parseSemver(manifest.minimumInstallerVersion, 'minimumInstallerVersion');

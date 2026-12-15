@@ -4,7 +4,7 @@
 // Usage:
 //   node tests/wled-compat-smoke.mjs [host-or-ip]
 //
-// Default host: lightweaver.local
+// No host: only the source contract runs. The live part needs a host.
 // Requires Node 18+ (uses built-in fetch). No external deps.
 //
 // Exit code 0 = all tests passed. Non-zero = at least one failure.
@@ -57,12 +57,17 @@ for (const getter of [
     `runtime API should expose ${getter}`);
 }
 
-if (process.argv[2] === '--contract') {
-  console.log('wled-compat source contract tests passed');
+// The live part writes brightness and looks to a real card, so it runs only
+// when a host is named. A run of the whole tests folder (bench, 2026-12-15)
+// must never reach a card by default.
+if (process.argv[2] === '--contract' || !process.argv[2]) {
+  console.log(process.argv[2]
+    ? 'wled-compat source contract tests passed'
+    : 'wled-compat source contract tests passed; name a card host to run the live smoke test');
   process.exit(0);
 }
 
-const HOST = process.argv[2] || 'lightweaver.local';
+const HOST = process.argv[2];
 const BASE = HOST.startsWith('http') ? HOST.replace(/\/$/, '') : `http://${HOST}`;
 
 const RESULTS = [];

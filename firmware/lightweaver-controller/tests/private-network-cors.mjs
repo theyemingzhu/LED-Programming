@@ -81,6 +81,7 @@ assert.deepEqual(
 
 const trustedOrigins = [
   'https://led.mandalacodes.com',
+  'https://light.mandalacodes.com',
   'https://lightweaver-edw.pages.dev',
   'http://localhost',
   'http://localhost:5173',
@@ -98,6 +99,11 @@ const untrustedOrigins = [
   'https://studio.lightweaver-edw.pages.dev',
   'https://127.0.0.1',
   'https://evil.example',
+  'https://light.mandalacodes.com.evil.example',
+  'https://sub.light.mandalacodes.com',
+  'https://sub.led.mandalacodes.com',
+  'http://led.mandalacodes.com',
+  'http://lightweaver-edw.pages.dev',
 ];
 for (const origin of untrustedOrigins) {
   assert.equal(bridgeContext.allowed(origin), false, 'bridge should reject ' + origin);

@@ -3,6 +3,7 @@
   "target": "esp32-s3-n16r8",
   "firmwareVersion": "1.2.3",
   "buildId": "0123456789abcdef0123456789abcdef01234567",
+  "buildNumber": 1216,
   "image": {
     "url": "/firmware/releases/1.2.3/0123456789abcdef0123456789abcdef01234567/lightweaver-controller-esp32s3-factory.bin",
     "size": 36,

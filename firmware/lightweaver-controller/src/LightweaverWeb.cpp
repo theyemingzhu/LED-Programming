@@ -689,7 +689,7 @@ String studioBridgeScript() {
                   "else if(m.type==='zones'){response=await get('/api/zones')}"
                   // The wall check reads what the lights hold (GET /api/frame, binary).
                   // postMessage carries text, so the slice travels as base64.
-                  "else if(m.type==='frame'){const p=m.payload||{};const st=Math.max(0,p.start|0),ct=Math.max(0,p.count|0);const r=await fetch('/api/frame?start='+st+'&count='+ct,{cache:'no-store'});if(!r.ok)throw lwBridgeError('frame-unavailable','the card answered '+r.status+' for its frame');const b=new Uint8Array(await r.arrayBuffer());let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);response={frame:btoa(s)}}"
+                  "else if(m.type==='frame'&&!Array.isArray((m.payload||{}).pixels)){const p=m.payload||{};const st=Math.max(0,p.start|0),ct=Math.max(0,p.count|0);const r=await fetch('/api/frame?start='+st+'&count='+ct,{cache:'no-store'});if(!r.ok)throw lwBridgeError('frame-unavailable','the card answered '+r.status+' for its frame');const b=new Uint8Array(await r.arrayBuffer());let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);response={frame:btoa(s)}}"
                   "else if(m.type==='patterns'){response=await get('/api/patterns')}"
                   // Blank-card port probe. GET lists the ports this card can light;
                   // POST pins one so the owner can ask a named port directly instead
