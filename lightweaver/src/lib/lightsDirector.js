@@ -1,7 +1,9 @@
 import { createLeanLightsSession } from './lightsDirectorSession.js';
 import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
-import { getActiveCardTransportAuthority } from './cardTransport.js';
+import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
+import { getCardLinkState } from './cardLink.js';
+import { readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard } from './cardConnection.js';
 
 // One owner for the lights in this window. Arrange, the wiring marker and a
@@ -29,9 +31,28 @@ const letGoError = reason => new Error(LET_GO_MESSAGES[reason] || 'Studio let go
 // does not have, and nothing reaches the strip. Ask before starting and again
 // while the stream runs. A page served over plain http streams over the card's
 // own socket and needs none. Returns false when this connection needs none.
-export async function ensureLiveStreamPermission(host, { getAuthority = getActiveCardTransportAuthority, socketOpen = canPushDirectlyToCard() } = {}) {
+export async function ensureLiveStreamPermission(host, {
+  getAuthority = getActiveCardTransportAuthority,
+  socketOpen = canPushDirectlyToCard(),
+  reacquire = reacquireCardTransportAuthority,
+  getCardLink = getCardLinkState,
+  readCardId = () => readPersistedCardIdentity()?.id || '',
+} = {}) {
   if (socketOpen) return false;
-  const authority = getAuthority(host);
+  let authority = getAuthority(host);
+  if (!authority) {
+    // A card that restarted retired the authority tied to its old boot, so none
+    // is left to ask with. Take a fresh one for this exact card (never another
+    // card: with no known id nothing is attempted).
+    let link = null;
+    try { link = getCardLink(); } catch { link = null; }
+    const expectedCardId = link?.card?.id || readCardId() || '';
+    if (!expectedCardId) return false;
+    const fresh = await Promise.resolve()
+      .then(() => reacquire({ host: link?.host || host, expectedCardId, transport: link?.transport }))
+      .catch(() => null);
+    authority = fresh?.connected ? (getAuthority(host) || fresh) : null;
+  }
   if (!authority?.issueOwnerCapability || !['direct-lna', 'local-origin'].includes(authority.transport)) return false;
   await authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
@@ -48,6 +69,7 @@ const STATUS_STATE = {
 // restarted, Wi-Fi dropped), the director tries again by itself at these gaps,
 // the last one repeating, until a frame is delivered or nobody wants the lights.
 export const RECONNECT_DELAYS_MS = Object.freeze([1000, 2000, 4000]);
+export const PERMISSION_RETRY_MS = 50;
 const SNAPSHOT_FIELDS = ['state', 'driver', 'delivered', 'error', 'restored', 'stalledMs', 'otherWindow'];
 
 const keyOf = claim => `${claim.host || ''}|${claim.cardId || ''}|${claim.projectId || ''}`;
@@ -178,9 +200,13 @@ export function createLightsDirector({
     prewarmAt.clear();
   }
   const wantsLights = () => pickWinner() !== null && !parked && snapshot.state !== 'stood-down';
-  function scheduleRetry() {
+  function scheduleRetry(permissionRefused = false) {
     if (retryTimer !== null || retryDue) return;
-    const delay = RECONNECT_DELAYS_MS[Math.min(retryCount, RECONNECT_DELAYS_MS.length - 1)];
+    // The first refusal of a permission is answered at once (ask again); a
+    // second one backs off like any other failure.
+    const delay = permissionRefused && retryCount === 0
+      ? PERMISSION_RETRY_MS
+      : RECONNECT_DELAYS_MS[Math.min(retryCount, RECONNECT_DELAYS_MS.length - 1)];
     retryCount += 1;
     retryTimer = setTimeoutImpl(() => {
       retryTimer = null;
@@ -191,11 +217,11 @@ export function createLightsDirector({
   }
   // A session ended in error. While something wants the lights this is not the
   // end: say so and try again. Otherwise it is an error the owner is told about.
-  function fail(error, restored = null) {
+  function fail(error, restored = null, permissionRefused = false) {
     forgetPermissions();
     if (wantsLights()) {
       commit({ state: 'reconnecting', delivered: false, restored, error });
-      scheduleRetry();
+      scheduleRetry(permissionRefused);
       return;
     }
     forgetRetry();
@@ -224,7 +250,7 @@ export function createLightsDirector({
         break;
       case 'error':
         dropSession();
-        fail(next.error || new Error('The card did not take the live frames'), next.restored ?? null);
+        fail(next.error || new Error('The card did not take the live frames'), next.restored ?? null, next.permissionRefused === true);
         break;
       case 'restored':
       case 'stopped':
