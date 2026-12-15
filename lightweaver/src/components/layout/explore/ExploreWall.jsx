@@ -23,6 +23,7 @@ const Icon = {
   back: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>,
   star: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2 1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.200 6.300l4-.6z"/></svg>,
   similar: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.500" cy="8" r="3"/><circle cx="10.500" cy="8" r="3"/></svg>,
+  check: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500L13 4.500"/></svg>,
   fresh: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.500-3.500M13 2.500v3h-3"/></svg>,
   lock: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/></svg>,
   unlock: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 4.900-.7"/></svg>,
@@ -208,6 +209,15 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, closeRe
   }, []);
 
   const close = () => { finish(); onClose(); };
+  // Use this: keep the tried tile as a swatch (as the star does) and leave it
+  // playing on the scope. finish() applies a kept tried tile as one undo step.
+  const useTried = () => {
+    const s = session.current;
+    if (!s.tried || !s.tiles.get(s.tried)) return;
+    s.kept.add(s.tried);
+    setKeptIds(new Set(s.kept));
+    close();
+  };
   // Another panel needs the stage (the Pattern Builder, Swatch options): leave
   // exactly as Back does, so starred keeps stay and tried patterns go back.
   const closeLatest = useRef(close);
@@ -239,6 +249,10 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, closeRe
              style={{ '--xp-cols': cols, '--xp-rows': rows }}>
       <div className="xp-bar" data-testid="explore-bar">
         <button type="button" className="xp-icon" data-testid="explore-back" aria-label="Back to the canvas" title="Back to the canvas (Escape)" onClick={close}>{Icon.back}</button>
+        {triedId && session.current.tiles.get(triedId) && (
+          <button type="button" className="xp-icon" data-testid="explore-use" aria-label={`Use ${session.current.tiles.get(triedId).name}`}
+                  title="Use this pattern and close" onClick={useTried}>{Icon.check}</button>
+        )}
         <h2 className="xp-title">Explore</h2>
         <span className="xp-scope" data-testid="explore-scope" title={scopeLabel}>{scopeLabel}</span>
         <div className="xp-locks" role="group" aria-label="Keep from the pattern">
