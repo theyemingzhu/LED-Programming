@@ -32,6 +32,7 @@
 // persists at most ~FRAME_KEEPALIVE_MS, with the card's 2s watchdog as the
 // last resort behind that.
 
+import { cardNamesOtherWindow, hasStudioStreamPriority, leaseIdentityFields } from './studioStreamIdentity.js';
 import { sendCardBridgeRequest, getCardBridgeVersion } from './cardBridge.js';
 import { FRAME_CHUNK_MAX_PIXELS, chunkFramePixels, frameChunkPayload } from './frameChunking.js';
 import { activeCardRequiresExactWrites, guardDirectCardMutation, readPersistedCardIdentity } from './cardIdentity.js';
@@ -382,6 +383,9 @@ export function createHttpFrameTransport(host = '', {
   let revoked = false;
   let nextSequence = 0;
   let physicalSupportVerified = false;
+  // Learned from the status the physical-order check already reads, so a lease
+  // never costs an extra request. Unknown reads as an older card: nothing new is sent.
+  let studioPriority = false;
 
   const assertAuthority = () => {
     if (revoked || authority.revoked === true || !sameAuthoritySnapshot(initial, authoritySnapshot(authority))) {
@@ -440,6 +444,7 @@ export function createHttpFrameTransport(host = '', {
       status = response?.ok ? await response.json().catch(() => null) : null;
     }
     assertAuthority();
+    if (hasStudioStreamPriority(status?.capabilities)) studioPriority = true;
     // Same as the WebSocket path: /api/status never carries this capability,
     // /api/firmware-info does. It must answer for the same card and boot.
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
@@ -465,7 +470,7 @@ export function createHttpFrameTransport(host = '', {
     physicalSupportVerified = true;
   };
   const acquireLease = async sequence => {
-    const result = await post('/api/stream/lease', bindings());
+    const result = await post('/api/stream/lease', { ...bindings(), ...leaseIdentityFields(studioPriority) });
     if (!result?.leaseId) throw new Error('The card did not grant an HTTP frame lease.');
     lease = {
       leaseId: String(result.leaseId),
@@ -518,8 +523,29 @@ export function createHttpFrameTransport(host = '', {
       return last;
   };
 
+  // What the card says about who holds the lights, or null for a card without
+  // studioStreamPriority (or one that did not answer). Read only, one request.
+  const studioOwner = async () => {
+    if (!studioPriority || revoked) return null;
+    try {
+      assertAuthority();
+      let status;
+      if (typeof authority.request === 'function') status = await authority.request('/api/status');
+      else {
+        const response = await fetchImpl(`${baseUrl}/api/status`, {
+          method: 'GET', cache: 'no-store', credentials: 'omit',
+          ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
+        });
+        status = response?.ok ? await response.json().catch(() => null) : null;
+      }
+      if (!hasStudioStreamPriority(status?.capabilities)) return null;
+      return { otherWindow: cardNamesOtherWindow(status), streamWindow: String(status.streamWindow || ''), streamScreen: String(status.streamScreen || '') };
+    } catch { return null; }
+  };
+
   return Object.freeze({
     kind: 'http',
+    studioOwner,
     async sendFrame(pixels, seg, options = {}) {
       // One lost reply leaves this side and the card disagreeing about the next
       // sequence, and a busy card can let its 1.5 second lease lapse before the
@@ -535,6 +561,13 @@ export function createHttpFrameTransport(host = '', {
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
             || error.status === 401 || error.status === 403
             || Number.isSafeInteger(Number(options.sequence)) || revoked) throw error;
+          // A card with studioStreamPriority hands the lights to whoever leased last.
+          // If it names another window, asking again would take them straight back
+          // and the two windows would trade the stream. Report it instead.
+          if (error.status === 409 && (await studioOwner())?.otherWindow === true) {
+            error.cardNamesOtherWindow = true;
+            throw error;
+          }
           lease = null;
         }
       }
@@ -969,6 +1002,8 @@ export function createCardFrameStream({
       }
     },
     isActive() { return active; },
+    // The card's own answer about who holds the lights; null when it cannot say.
+    studioOwner: () => (typeof wire.studioOwner === 'function' ? wire.studioOwner() : Promise.resolve(null)),
     getStats() {
       return {
         active,

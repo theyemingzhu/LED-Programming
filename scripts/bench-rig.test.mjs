@@ -257,3 +257,11 @@ test('comparison ignores revision hashes the card mints on every write, not numb
   b.endpoints['/api/status'].body.projectRevision = 6;
   assert.deepEqual(compareBackups(a, b), ['/api/status projectRevision']);
 });
+
+test('compareBackups ignores live memory, frame rate and stream readings', () => {
+  const read = (extra) => ({ endpoints: { '/api/status': { ok: true, body: { projectId: 'p', brightness: 115, ...extra } } } });
+  const a = read({ memory: { internalFree: 150388, loopStackMinFree: 6632 }, fps: 30, frameSource: 'studio', studioStream: true });
+  const b = read({ memory: { internalFree: 149196, loopStackMinFree: 6600 }, fps: 28, frameSource: 'pattern', studioStream: false });
+  assert.deepEqual(compareBackups(a, b), []);
+  assert.deepEqual(compareBackups(a, read({ memory: {}, brightness: 200 })), ['/api/status brightness']);
+});

@@ -216,6 +216,11 @@ export function cardConfigRefusalMessage(status, text = '') {
 // A server error is ambiguous: the save may or may not have been kept. The
 // raw reply ("card returned 503: {\"ok\":false}") used to reach the owner.
 export function cardConfigServerErrorMessage(status) {
+  // 423 is the card refusing before it touched anything: it is starting up,
+  // restarting or changing Wi-Fi. Nothing was saved, and a moment fixes it.
+  if (Number(status) === 423) {
+    return 'The card is busy (starting up, restarting or changing Wi-Fi), so nothing was saved. Wait a few seconds, then save again.';
+  }
   return `The card could not confirm the save (code ${status}). Check what the card shows, then try saving again.`;
 }
 
@@ -302,7 +307,29 @@ export const CARD_STORAGE_FULL_MESSAGE = 'The card has no room to store this cha
 
 export const CARD_DID_NOT_ANSWER_MESSAGE = 'The card did not answer. Check it has power and is on this Wi-Fi, then try again.';
 
+// A 423 is the card refusing before it touched anything: it is still
+// restarting after the previous save, starting up or changing Wi-Fi. The bench
+// card answers 423 to a second save until the first save's restart is done
+// (about 7 s), so the save waits and asks again instead of failing at once.
+export const CARD_BUSY_WAIT_MS = 15000;
+export const CARD_BUSY_RETRY_MS = 1500;
+
 async function postConfigToHost(host, runtimePackage, options = {}) {
+  const busyWaitMs = Number.isFinite(options.busyWaitMs) ? options.busyWaitMs : CARD_BUSY_WAIT_MS;
+  const busyRetryMs = Number.isFinite(options.busyRetryMs) ? options.busyRetryMs : CARD_BUSY_RETRY_MS;
+  const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const deadline = Date.now() + busyWaitMs;
+  for (;;) {
+    try {
+      return await postConfigToHostOnce(host, runtimePackage, options);
+    } catch (error) {
+      if (error?.status !== 423 || Date.now() + busyRetryMs > deadline) throw error;
+      await sleep(busyRetryMs);
+    }
+  }
+}
+
+async function postConfigToHostOnce(host, runtimePackage, options = {}) {
   const url = `${cardHostToUrl(host)}/api/config`;
   const body = options.preparedPayload?.json || cardStorageJson(runtimePackage);
   const ctrl = new AbortController();

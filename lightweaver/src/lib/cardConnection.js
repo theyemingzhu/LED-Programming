@@ -447,13 +447,21 @@ export function reduceCardConnectionState(previous = {}, result = {}, {
   };
 }
 
-export function canPushDirectlyToCard(protocol = '') {
-  const currentProtocol = protocol || (typeof window !== 'undefined' ? window.location.protocol : '');
-  return currentProtocol === 'http:' || currentProtocol === 'file:';
+// Direct (page -> card) pushes work only when the page itself is served over
+// plain http from the card or from a local development host: the card's CORS
+// allowlist names exact origins, so any other http page (or a file: page, whose
+// origin is "null") would pick a direct transport that then fails CORS instead
+// of the bridge that would have worked. `hostname` defaults to the page's own.
+export function canPushDirectlyToCard(protocol = '', hostname = '') {
+  const hasWindow = typeof window !== 'undefined';
+  const currentProtocol = protocol || (hasWindow ? window.location.protocol : '');
+  if (currentProtocol !== 'http:') return false;
+  const currentHost = hostname || (hasWindow ? window.location.hostname : '');
+  return isLocalCardHost(currentHost);
 }
 
-export function cardLoadMethodForProtocol(protocol = '') {
-  if (canPushDirectlyToCard(protocol)) {
+export function cardLoadMethodForProtocol(protocol = '', hostname = '') {
+  if (canPushDirectlyToCard(protocol, hostname)) {
     return {
       mode: 'local-direct',
       directPush: true,
