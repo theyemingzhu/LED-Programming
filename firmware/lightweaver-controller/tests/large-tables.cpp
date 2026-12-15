@@ -143,10 +143,29 @@ static bool playlistClearResetsEveryEntryInPlace() {
   return true;
 }
 
+static bool perSectionLooksMustBeCombo() {
+  JsonDocument doc;
+  deserializeJson(doc, R"([
+    {"id":"a","mode":"combo","zones":[{"id":"z"}]},
+    {"id":"b","mode":"pattern","zones":[{"id":"z"}]},
+    {"id":"c","zones":[{"id":"z"}]},
+    {"id":"d","mode":"pattern"},
+    {"id":"e","mode":"pattern","zones":[]}
+  ])");
+  JsonArrayConst looks = doc.as<JsonArrayConst>();
+  CHECK(!lwLookSetsZonesWithoutCombo(looks[0]));
+  CHECK(lwLookSetsZonesWithoutCombo(looks[1]));
+  CHECK(lwLookSetsZonesWithoutCombo(looks[2]));
+  CHECK(!lwLookSetsZonesWithoutCombo(looks[3]));
+  CHECK(!lwLookSetsZonesWithoutCombo(looks[4]));
+  return true;
+}
+
 int main() {
   const bool ok = limitsAreTheDocumentedOnes() && theThirtyThirdPlaylistEntryIsDropped() &&
                   fullClientPlaylistFitsTheNvsString() && lookTuningRecordForSixtyFourLooksFits() &&
-                  scratchTablesComeFromTheHeapAndFailCleanly() && playlistClearResetsEveryEntryInPlace();
+                  scratchTablesComeFromTheHeapAndFailCleanly() && playlistClearResetsEveryEntryInPlace() &&
+                  perSectionLooksMustBeCombo();
   if (!ok) return 1;
   std::printf("large-tables: %d checks passed\n", checks);
   return 0;

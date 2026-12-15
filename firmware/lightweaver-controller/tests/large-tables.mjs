@@ -93,5 +93,12 @@ assert.match(read('../../docs/card-storage.md'), /A live\s+change made on zone 1
 
 // A look with its own zone patterns must be marked combo, refused at save with a sentence.
 assert.match(storage, /sets patterns per section but is not a combined look\./);
-assert.match(storage, /lookMode == nullptr \|\| String\(lookMode\) != "combo"/);
+// Behaviour is proven in large-tables.cpp (perSectionLooksMustBeCombo). Here:
+// refused on save and stage only, never at boot, so a card updated from 1.4.x
+// that already stores such a look still comes up lit and on Wi-Fi.
+assert.match(storage, /if \(refuseUnplayableLooks && lwLookSetsZonesWithoutCombo\(value\)\)/);
+assert.match(storage, /bool refuseUnplayableLooks = false\)/);
+assert.equal((storage.match(/validateRuntimeConfigJsonStrict\(json, \*parsed, message, SOURCE_NVS, true\)/g) || []).length, 2,
+  'saveRuntimeConfigJson and stageRuntimeConfigJson refuse; boot and the wiring check do not');
+assert.doesNotMatch(storage, /lookMode = value\["mode"\] \| nullptr/, 'ArduinoJson answers `| nullptr` with the fallback; use `| ""`');
 console.log('large-tables: source pins ok');

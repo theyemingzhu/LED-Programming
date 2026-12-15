@@ -1835,7 +1835,8 @@ static bool validateShapeMapStrict(JsonDocument& doc, uint32_t totalPixels, Stri
 bool validateRuntimeConfigJsonStrict(const String& json,
                                      RuntimeConfig& parsed,
                                      String& message,
-                                     RuntimeSource source = SOURCE_NVS) {
+                                     RuntimeSource source = SOURCE_NVS,
+                                     bool refuseUnplayableLooks = false) {
   if (!lwEnsureConfigTables(parsed)) {
     message = LW_MESSAGE_NO_PROJECT_TABLE;
     return false;
@@ -2177,13 +2178,10 @@ bool validateRuntimeConfigJsonStrict(const String& json,
     JsonArray lookZones = value["zones"].as<JsonArray>();
     // A look that sets patterns per section is played by combo mode only; any
     // other mode would save and then answer "pattern unavailable" when picked.
-    if (!lookZones.isNull() && lookZones.size() > 0) {
-      const char* lookMode = value["mode"] | nullptr;
-      if (lookMode == nullptr || String(lookMode) != "combo") {
-        message = String("Look ") + String(value["id"] | "") +
-                  " sets patterns per section but is not a combined look.";
-        return false;
-      }
+    if (refuseUnplayableLooks && lwLookSetsZonesWithoutCombo(value)) {
+      message = String("Look ") + String(value["id"] | "") +
+                " sets patterns per section but is not a combined look.";
+      return false;
     }
     for (JsonVariant zoneValue : lookZones) {
       JsonObject lookZone = zoneValue.as<JsonObject>();
@@ -3490,7 +3488,7 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
     message = "runtime config allocation failed";
     return false;
   }
-  if (!validateRuntimeConfigJsonStrict(json, *parsed, message)) {
+  if (!validateRuntimeConfigJsonStrict(json, *parsed, message, SOURCE_NVS, true)) {
     lwDeleteLarge(parsed);
     return false;
   }
@@ -3786,7 +3784,7 @@ bool stageRuntimeConfigJson(const String& json, String& activationId, String& me
     message = "runtime config allocation failed";
     return false;
   }
-  bool valid = validateRuntimeConfigJsonStrict(json, *parsed, message);
+  bool valid = validateRuntimeConfigJsonStrict(json, *parsed, message, SOURCE_NVS, true);
   const bool lowMemory = valid && lwInternalHeapLow();
   lwDeleteLarge(parsed);
   if (!valid) return false;

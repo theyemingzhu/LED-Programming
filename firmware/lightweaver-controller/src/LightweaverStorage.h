@@ -401,6 +401,19 @@ inline void encodePlaylistRecord(const PlaylistRecord& record, JsonObject out) {
   }
 }
 
+// A look that sets patterns per section is played by combo mode only; any other
+// mode saves and then answers "pattern unavailable" when picked. Refused on
+// save only: a card updated from 1.4.x may already store such a look, and
+// refusing it at boot would bring the card up dark and off Wi-Fi.
+// `look["mode"] | ""` (never `| nullptr`, which ArduinoJson always answers
+// with the fallback) is what reads the string.
+inline bool lwLookSetsZonesWithoutCombo(JsonVariantConst look) {
+  JsonArrayConst zones = look["zones"].as<JsonArrayConst>();
+  if (zones.isNull() || zones.size() == 0) return false;
+  const char* mode = look["mode"] | "";
+  return std::strcmp(mode, "combo") != 0;
+}
+
 // ---------------------------------------------------------------------------
 // Everything below needs the full Arduino/ESP32 runtime and is not part of
 // the host-testable live-look model above. LW_STORAGE_NATIVE_TEST is defined
