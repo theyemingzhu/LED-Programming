@@ -30,6 +30,16 @@
         "kind": "branch",
         "branch": "claude/firmware-small-round-1215"
       }
+    },
+    {
+      "id": "firmware-connection-gates-1215",
+      "what": "The card refuses config, wiring and Wi-Fi changes with a clear busy answer while it is not ready (except the setup cases a fresh card needs), only changes colour order when ready, and reports whether its Wi-Fi was ever proven and what to do next.",
+      "why": "Connection reliability gates from the August audit, agreed to ride the one 1.5.0 card release.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/firmware-connection-gates-1215"
+      }
     }
   ]
 }
