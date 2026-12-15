@@ -176,3 +176,72 @@ code, routes and this document keep the name scene for the record.
   Adrian asks for control with nobody on site and accepts that trade.
 - **A hub device on site** that relays presses. Not taken for now; it would
   keep the card offline, so it does not break the rule and can be revisited.
+
+## 4. Ripple
+
+The All together panel has one small "Ripple" button beside play and pause. Off
+(the default), changes arrive all at once. On, a second line shows the piece the
+ripple starts from and "Send a glow". With a ripple, a look change, play or
+pause, and a mood all reach the start piece first, then the pieces next to it,
+then the next ring out, in the order of the place. The start piece is the middle
+one unless the person picks another. The wait is 600 ms a step (200 to 2000
+allowed). It shows only when two or more pieces are reachable. The choice lives
+in the open panel and is not saved.
+
+- **Ordinary writes, spaced by the app.** Each piece gets the same write it
+  gets "all at once" (`/api/control`, bound to its card, brightness under its
+  own ceiling). Only the time they leave this page differs. No card change, no
+  new capability, works on today's cards. Code: `lightweaver/src/lib/placeRipple.js`.
+- **Nothing on a timer.** The waits belong to one press. When the last ring is
+  sent, nothing is left scheduled. A piece that was not found gets no request;
+  a card that fails does not stop the rest; the usual sentence reports it.
+- **Brightness stays all at once**, because the slider is dragged.
+- **Send a glow** (ripple mode only). Each piece, in ripple order, dips to 35
+  percent of its own current brightness and returns to exactly the value it had
+  about half a second later, always trying to put it back, also if the dip did
+  not get through. A piece that is too dim to dip, or whose brightness is
+  unknown, is left alone. This is safe on today's cards because a brightness
+  sent to `/api/control` changes the running state only and is not written to
+  flash (`firmware/lightweaver-controller/src/main.cpp` `runtimeSetBrightnessZ`,
+  and `LightweaverWeb.cpp` `handleControlPost`; `persistLiveLookRecord` has no
+  caller). A card that restarts mid-glow comes back at its saved brightness.
+
+## 5. Finding pieces again
+
+A home router can give a card a new address, and on many phones the card's
+`.local` name does not resolve. The place panel then reads "not found on this
+network" and the person is stuck, with nothing they could type. So the panel
+has one small button, **Search this Wi-Fi**.
+
+- **On a press only.** It shows when the panel has finished looking and at
+  least one piece was not found. It is hidden while looking, sending or
+  searching, when every piece is found, and on a browser that cannot reach the
+  local network directly (Safari and every browser on an iPhone or iPad, where
+  Studio's card search cannot work either). Nothing starts it, and nothing
+  repeats.
+- **What it does.** One run of Studio's card search with the sweep on
+  (`searchPickerCards`, `src/lib/cardPicker.js`). It reads `GET /api/status`
+  from the known hosts (the account's, the library's last-seen addresses, this
+  browser's, `lightweaver.local`) and then from the other addresses of the same
+  home network, up to 254, 16 at a time, 900 ms each, only when the browser has
+  allowed local network access. It reads only. It does not pair, connect or
+  activate a card link, and it writes nothing to any card.
+- **Matched by exact card id.** A card that answers is kept only when its id is
+  the id of a piece of this place that was not found. Every other card on the
+  Wi-Fi is dropped at once: not shown, not written to. Each kept card is then
+  read through the same path as always (`findPiece`: status, looks and zones),
+  and a card that reports another id there is refused. Then the sentence:
+  "All 3 pieces were found.", or "Found Rings. Lotus was still not found. Check
+  that it is switched on and on this Wi-Fi.", or, when nothing at all was found,
+  the same sentences as the first look.
+- **What is remembered, and where.** In the open panel, the host each piece was
+  found at is tried first for Look again, sends, ripple, glow and moods; it goes
+  when the panel closes. In the library, the person's browser reports where a
+  newly found piece was seen (`POST /api/library/artworks/:id/report`, `hostname`
+  or `address`, the same report Studio already makes). Any signed-in person who
+  can see the artwork may make it, owner, worker or customer (a customer with
+  access, or a keeper). Only a `.local` name or a private home address is sent,
+  never `lightweaver.local` or `192.168.4.1`, and a failure is silent. The next
+  person on that Wi-Fi then finds the piece at once, with no search.
+- **Nothing on the card side.** The card makes no traffic of its own, as in the
+  rule at the top. A search is the browser asking, on a press.

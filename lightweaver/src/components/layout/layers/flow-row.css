@@ -1,0 +1,21 @@
+/* The Flow row of the Pattern panel: one control-height row. */
+.ptn-flow { padding: var(--space-1) var(--space-2) 0; }
+.ptn-flow-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); }
+.ptn-flow-label { flex: none; color: var(--text-lo); font-size: var(--text-caption); }
+.ptn-flow-choices { display: inline-flex; flex: none; border: 1px solid var(--border-soft); border-radius: var(--r-md); overflow: hidden; }
+.ptn-flow-choice { display: inline-grid; place-items: center; width: var(--space-8); height: var(--control-h-sm); padding: 0; border: 0; background: transparent; color: var(--text-mid); }
+.ptn-flow-choices .ptn-flow-choice + .ptn-flow-choice { border-left: 1px solid var(--border-soft); }
+.ptn-flow-choice svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ptn-flow-choice:hover { color: var(--text-hi); background: var(--bg-elev-2); }
+.ptn-flow-choice[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-hi); }
+.ptn-flow-choice:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.ptn-flow-reverse { width: var(--space-6); border: 1px solid transparent; border-radius: var(--r-md); }
+.ptn-flow-reverse[aria-pressed="true"] { border-color: var(--accent-hi); }
+.ptn-flow-repeats { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; color: var(--text-lo); font-size: var(--text-caption); }
+.ptn-flow-repeats input { width: var(--space-12); height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font-size: var(--text-small); text-align: center; }
+.ptn-flow-repeats input:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+@media (pointer: coarse) {
+  .ptn-flow-choice { width: var(--space-12); height: var(--control-h); }
+  .ptn-flow-repeats input { height: var(--control-h); }
+}
+.ptn-feel-bare { padding-top: var(--space-1); }

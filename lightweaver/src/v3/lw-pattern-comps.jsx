@@ -34,7 +34,8 @@ export const compTitle = grouping => {
 export function compPreviewSegments(segments, groupings, groupingId, options) {
   const grouping = groupings?.groupings?.find(item => item.id === groupingId);
   if (!grouping) return segments;
-  return applyGroupingToPreviewSegments(segments, resolveGrouping(groupings, grouping), options);
+  // This preview does not follow echoes, so a Flow is shown along the wire here.
+  return applyGroupingToPreviewSegments(segments, resolveGrouping(groupings, grouping), { ...options, flows: false });
 }
 
 // The layers and strips that play a look of their own, as rows.

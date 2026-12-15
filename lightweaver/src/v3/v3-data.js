@@ -8,6 +8,7 @@ import {
   getCardPatternById,
   getCardPatternFingerprint,
 } from '../lib/cardPatternBank.js';
+import { builtPatternEntry } from '../lib/builtPatternRegistry.js';
 
 const TEMPO_TO_SP = { Slow: 'SLOW', Medium: 'MED', Fast: 'FAST' };
 
@@ -55,7 +56,14 @@ export function adaptPattern(patternOrId) {
 
 // the full real pattern bank in the exact-component shape
 export const REAL_PATTERNS = CARD_PATTERN_BANK.map(adaptPattern);
-export const REAL_PATTERN_BY_ID = new Map(REAL_PATTERNS.map(p => [p.id, p]));
+// Built patterns (Explore) are not in the bank. They are found by id through the
+// built registry, so every Layout lookup (swatch gradients, labels) reads them
+// the same way as a bank pattern without each call site knowing the difference.
+class PatternMap extends Map {
+  get(id) { return super.get(id) ?? builtPatternEntry(id) ?? undefined; }
+  has(id) { return super.has(id) || Boolean(builtPatternEntry(id)); }
+}
+export const REAL_PATTERN_BY_ID = new PatternMap(REAL_PATTERNS.map(p => [p.id, p]));
 
 export function adaptSavedLook(look) {
   if (!look) return null;

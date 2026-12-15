@@ -1878,9 +1878,12 @@ export function createD1R2LibraryStore(env, options = {}) {
     const attemptId = crypto.randomUUID();
     await artworkBatch([
       db.prepare(`
-        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, registry_code, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, artwork.registryCode ?? null, createdAt, createdAt),
+        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, registry_code, card_hostname, card_address, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, artwork.registryCode ?? null,
+        artwork.cardId ? artwork.cardHostname ?? null : null, artwork.cardId ? artwork.cardAddress ?? null : null, createdAt, createdAt,
+      ),
       mutationStatement(db, {
         actor,
         attemptId,
@@ -1921,8 +1924,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare(`
         UPDATE artworks SET
           name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?,
-          card_hostname = CASE WHEN ? THEN NULL ELSE card_hostname END,
-          card_address = CASE WHEN ? THEN NULL ELSE card_address END,
+          card_hostname = COALESCE(?, CASE WHEN ? THEN NULL ELSE card_hostname END),
+          card_address = COALESCE(?, CASE WHEN ? THEN NULL ELSE card_address END),
           published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
           published_at = CASE WHEN ? THEN NULL ELSE published_at END,
           published_by = CASE WHEN ? THEN NULL ELSE published_by END,
@@ -1932,7 +1935,8 @@ export function createD1R2LibraryStore(env, options = {}) {
         WHERE id = ?
       `).bind(
         next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode,
-        next.cardId !== current.card_id ? 1 : 0, next.cardId !== current.card_id ? 1 : 0,
+        next.cardId ? changes.cardHostname ?? null : null, next.cardId !== current.card_id ? 1 : 0,
+        next.cardId ? changes.cardAddress ?? null : null, next.cardId !== current.card_id ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         updatedAt, id,
