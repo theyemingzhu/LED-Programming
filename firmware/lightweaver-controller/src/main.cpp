@@ -1734,6 +1734,17 @@ static void swapRuntimeZoneSet(const LookConfig& look) {
         lwApplyZoneSet(runtimeConfig.zones, LW_MAX_ZONES, set.zones, set.zoneCount);
   }
   activeZoneSet = wanted;
+  // A kaleidoscope mapping names its zone by id, but the lookup holds the zone's
+  // INDEX; a swapped arrangement orders its zones differently, so resolve again.
+  for (uint8_t m = 0; m < runtimeConfig.kaleidoscopeMappingCount; m++) {
+    kaleidoscopeMappingZoneIndex[m] = -1;
+    for (uint8_t z = 0; z < runtimeConfig.zoneCount; z++) {
+      if (runtimeConfig.zones[z].id == runtimeConfig.kaleidoscopeMappings[m].zoneId) {
+        kaleidoscopeMappingZoneIndex[m] = static_cast<int8_t>(z);
+        break;
+      }
+    }
+  }
   if (leds && totalPixels > 0) fill_solid(leds, totalPixels, CRGB::Black);
   resetZoneAnimationClocks();
 }
@@ -1939,24 +1950,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
 
   // Continuous zone (a symmetry side): the ranges are ONE pattern run in range
   // order, so each range renders its own slice of an index space as long as
-  // the whole zone. Kaleidoscope reflection is never applied here — strict
-  // validation refuses a mapping on a continuous zone, since its lookup is
-  // defined on the range's own coordinates, not the side's.
-  if (zone.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) {
-    const uint32_t runLength = lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels);
-    bool rendered = false;
-    uint32_t logicalStart = 0;
-    for (uint8_t r = 0; r < zone.rangeCount; r++) {
-      const PixelRange& range = zone.ranges[r];
-      if (!lwZoneRangeUsable(range, totalPixels)) continue;
-      PatternCoordinateContext context;
-      context.logicalStart = static_cast<uint16_t>(logicalStart);
-      context.logicalCount = static_cast<uint16_t>(runLength);
-      if (renderZoneSlice(zone, look, mods, range.start, range.count, now, &context)) rendered = true;
-      logicalStart += range.count;
-    }
-    return rendered;
-  }
+  // the whole zone. A strip with reflection points (a Kaleidoscope mapping) may
+  // sit inside it: its fold is computed in the strip's own coordinates and then
+  // placed inside the side's run (see patternSpatialIndex), so the pattern
+  // still flows along the side and folds at the strip's reflection points.
+  const bool continuous = (zone.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) != 0;
+  const uint32_t runLength = continuous
+      ? lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels) : 0;
+  uint32_t logicalStart = 0;
 
   // Traverse each range once. The bounded lookup was built when the runtime
   // config was applied, so frame rendering performs no mapping scans or zone
@@ -1964,8 +1965,12 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   bool any = false;
   for (uint8_t r = 0; r < zone.rangeCount; r++) {
     const PixelRange& range = zone.ranges[r];
-    if (range.count == 0) continue;
-    if (range.start + range.count > totalPixels) continue;
+    if (continuous) {
+      if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    } else {
+      if (range.count == 0) continue;
+      if (range.start + range.count > totalPixels) continue;
+    }
     const uint16_t end = static_cast<uint16_t>(range.start + range.count);
     uint16_t cursor = range.start;
     while (cursor < end) {
@@ -1981,8 +1986,16 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
           if (next.mappingIndex >= 0 &&
               kaleidoscopeMappingZoneIndex[next.mappingIndex] == zoneIndex) break;
         } while (true);
-        if (renderZoneSlice(zone, look, mods, runStart,
-                            static_cast<uint16_t>(cursor - runStart), now)) any = true;
+        if (continuous) {
+          PatternCoordinateContext context;
+          context.logicalStart = static_cast<uint16_t>(logicalStart + (runStart - range.start));
+          context.logicalCount = static_cast<uint16_t>(runLength);
+          if (renderZoneSlice(zone, look, mods, runStart,
+                              static_cast<uint16_t>(cursor - runStart), now, &context)) any = true;
+        } else if (renderZoneSlice(zone, look, mods, runStart,
+                                   static_cast<uint16_t>(cursor - runStart), now)) {
+          any = true;
+        }
         continue;
       }
 
@@ -2006,9 +2019,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
       context.sourceStart = first.sourceLed;
       context.sourceStep = sourceStep;
       context.kaleidoscope = &mapping;
+      if (continuous) {
+        context.logicalStart = static_cast<uint16_t>(logicalStart + (runStart - range.start));
+        context.logicalCount = static_cast<uint16_t>(runLength);
+      }
       if (renderZoneSlice(zone, look, mods, runStart,
                           static_cast<uint16_t>(cursor - runStart), now, &context)) any = true;
     }
+    if (continuous) logicalStart += range.count;
   }
   return any;
 }
@@ -3114,6 +3132,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
+  doc["capabilities"]["sideReflections"] = LW_SIDE_REFLECTIONS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
