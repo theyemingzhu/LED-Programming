@@ -128,3 +128,55 @@ test('a breathing feel changes brightness over time and still does not', () => {
   assert.equal(level(0, feelFields('still')), 200);
   assert.equal(level(3000, feelFields('still')), 200);
 });
+
+// ---- sound reactions
+
+import { reactBytes } from './soundReaction.js';
+import { mapLayoutPatternFrame } from '../components/layout/hooks/layoutFrameMapping.js';
+
+const warm = () => [{ r: 200, g: 100, b: 40 }, { r: 0, g: 0, b: 0 }, { r: 20, g: 180, b: 90 }];
+const hot = { quick: [1, 1, 1], slow: [1, 1, 1], presence: 1 };
+
+test('a reaction without a sound state, or at rest, changes nothing', () => {
+  const look = { react: reactBytes('full') };
+  const plain = applyLookColorModifiers(warm(), 500, {});
+  assert.deepEqual(applyLookColorModifiers(warm(), 500, look), plain);
+  assert.deepEqual(applyLookColorModifiers(warm(), 500, look, null), plain);
+  assert.deepEqual(applyLookColorModifiers(warm(), 500, look, { quick: [1, 1, 1], slow: [1, 1, 1], presence: 0 }), plain);
+  assert.deepEqual(applyLookColorModifiers(warm(), 500, {}, hot), plain);
+});
+
+test('a pulse rests dim and reaches full brightness on a bass hit', () => {
+  const look = { react: reactBytes('pulse') };
+  const rest = applyLookColorModifiers(warm(), 0, look, { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 });
+  assert.equal(rest[0].r, (200 * (1 + 140)) >> 8);
+  assert.deepEqual(rest[1], { r: 0, g: 0, b: 0 });
+  assert.deepEqual(applyLookColorModifiers(warm(), 0, look, hot), warm());
+});
+
+test('bloom turns the colours and sparkle pales them, both without changing brightness', () => {
+  const bloom = applyLookColorModifiers([{ r: 255, g: 0, b: 0 }], 0, { react: reactBytes('bloom') }, hot)[0];
+  assert.ok(bloom.g > 100 || bloom.b > 100, 'red turned toward another colour');
+  const sparkle = applyLookColorModifiers([{ r: 255, g: 0, b: 0 }], 0, { react: reactBytes('sparkle') }, hot)[0];
+  assert.equal(sparkle.r, 255);
+  assert.ok(sparkle.g > 80 && sparkle.b > 80, 'pale toward white');
+});
+
+test('the reaction scales brightness after breathe', () => {
+  const look = { ...feelFields('breathe'), react: reactBytes('pulse') };
+  const base = applyLookColorModifiers([{ r: 200, g: 200, b: 200 }], 4000, feelFields('breathe'))[0];
+  const both = applyLookColorModifiers([{ r: 200, g: 200, b: 200 }], 4000, look, { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 })[0];
+  assert.equal(both.r, (base.r * (1 + 140)) >> 8);
+});
+
+test('the Layout mapping applies a reaction only when it is given sound', () => {
+  const frameOf = () => ({ stripFrames: [{ id: 'seg', leds: [{ r: 200, g: 100, b: 40 }] }] });
+  const options = sound => ({
+    strips: [{ id: 's1', pixelCount: 1 }],
+    renderSegments: [{ id: 'seg', visualLook: { react: reactBytes('pulse') }, pixels: [{ stripId: 's1', sourceLed: 0 }] }],
+    previewTime: 1, mirrorSides: false, symmetry: null, hidden: {}, ...(sound ? { sound } : {}),
+  });
+  const quiet = { quick: [0, 0, 0], slow: [0, 0, 0], presence: 1 };
+  assert.deepEqual(mapLayoutPatternFrame(frameOf(), options(null)).get('s1').leds[0], { r: 200, g: 100, b: 40 });
+  assert.equal(mapLayoutPatternFrame(frameOf(), options(quiet)).get('s1').leds[0].r, (200 * 141) >> 8);
+});

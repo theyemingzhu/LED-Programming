@@ -7,6 +7,8 @@ import { createPieceApi } from './pieceApi.js';
 import { pieceHostFields } from './pieceHost.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import { lookSwatch } from './lookSwatch.js';
+import { ClientListen } from './ClientListen.jsx';
+import { cardTakesPlayerSound } from './clientSound.js';
 import './client.css';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
@@ -337,6 +339,7 @@ export default function ClientApp() {
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">
           <h1 id="installation-title">{data.status.piece?.name || 'Your Lightweaver'}</h1>
+          {connected && cardTakesPlayerSound(data.status.capabilities) && <ClientListen session={session} disabled={busy}/>}
         </section>
         <nav className="cl-tabs" aria-label="Player views">
           <button aria-current={tab === 'looks' ? 'page' : undefined} onClick={() => setTab('looks')}>Looks</button>
