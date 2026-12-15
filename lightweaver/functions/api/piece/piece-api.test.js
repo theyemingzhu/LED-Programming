@@ -72,8 +72,10 @@ test('version: the name, the sent version and its date, and what was last heard;
   assert.equal(answer.status, 200);
   const body = await answer.json();
   assert.deepEqual(Object.keys(body), ['artwork']);
-  assert.deepEqual(Object.keys(body.artwork).sort(), ['installedRevision', 'name', 'publishedAt', 'publishedRevision']);
+  assert.deepEqual(Object.keys(body.artwork).sort(), ['artworkId', 'installedRevision', 'name', 'publishedAt', 'publishedRevision', 'registryCode']);
   assert.equal(body.artwork.name, 'Hall');
+  assert.equal(body.artwork.artworkId, ctx.hall.id);
+  assert.equal(body.artwork.registryCode, null);
   assert.equal(body.artwork.publishedRevision, 1);
   assert.match(body.artwork.publishedAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(body.artwork.installedRevision, null);
@@ -81,6 +83,17 @@ test('version: the name, the sent version and its date, and what was last heard;
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   assert.equal(answer.headers.get('access-control-allow-origin'), PLAYER);
   assert.equal(answer.headers.get('access-control-allow-credentials'), null);
+});
+
+test('version: a plated piece also answers its plate code, and only its own', async () => {
+  const ctx = await setup();
+  await ctx.store.updateArtwork({ id: ctx.hall.id, changes: { registryCode: 'AR-ABCD2345' }, actor: owner, idempotencyKey: key() });
+  const token = await ctx.link(ctx.hall);
+  await ctx.store.publishArtwork({ id: ctx.hall.id, revision: 1, actor: owner, idempotencyKey: key() });
+  const body = await (await ctx.call('GET', '/version', { token })).json();
+  assert.equal(body.artwork.artworkId, ctx.hall.id);
+  assert.equal(body.artwork.registryCode, 'AR-ABCD2345');
+  assert.equal(JSON.stringify(body).includes(ctx.tree.id), false);
 });
 
 test('project: exactly what the signed-in published read gives, with no author', async () => {
@@ -217,7 +230,7 @@ test('report: the player may send where the piece was reached; version never ret
   assert.equal(hall.cardHostname, 'lw-b0fe81f61b44.local');
   assert.equal(hall.cardAddress, '192.168.18.70');
   const version = await (await ctx.call('GET', '/version', { token })).json();
-  assert.deepEqual(Object.keys(version.artwork).sort(), ['installedRevision', 'name', 'publishedAt', 'publishedRevision']);
+  assert.deepEqual(Object.keys(version.artwork).sort(), ['artworkId', 'installedRevision', 'name', 'publishedAt', 'publishedRevision', 'registryCode']);
   assert.equal(JSON.stringify(version).includes('192.168'), false);
   assert.equal(JSON.stringify(version).includes('.local'), false);
   // An omitted host leaves the stored one alone.

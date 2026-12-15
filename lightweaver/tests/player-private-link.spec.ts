@@ -113,3 +113,42 @@ test('a link that was turned off says so in one sentence', async ({ page }) => {
   await expect(page.getByText('This private link no longer works. Ask the maker for a new one.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update my piece' })).toHaveCount(0);
 });
+
+test('a plated piece links to its record, and a player away from the piece points to Your pieces', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { artwork, token } = seedPiece(fixture);
+  fixture.artworks.get(artwork.id)!.registryCode = 'AR-ABCD2345';
+  await fixture.installPiece(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // No card is installed: the piece cannot be reached from here.
+  await page.goto(`/client.html#link=${token}`);
+  const away = page.getByRole('link', { name: 'Not near the piece? Open Your pieces' });
+  await expect(away).toBeVisible({ timeout: 30000 });
+  // Nothing is asked of the website until a person presses.
+  expect(fixture.pieceLog).toHaveLength(0);
+  await expect(away).toHaveAttribute('href', 'https://led.mandalacodes.com/#screen=pieces');
+  await expect(page.getByRole('link', { name: "This piece's record" })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Check for a new version' }).click();
+  await expect(page.getByText('Version 2 is ready.')).toBeVisible();
+  await expect(away).toHaveAttribute('href', `https://led.mandalacodes.com/#screen=pieces&piece=${artwork.id}`);
+  const record = page.getByRole('link', { name: "This piece's record" });
+  await expect(record).toHaveAttribute('href', 'https://adrianrasmussen.com/qr/AR-ABCD2345');
+  await expect(record).toHaveAttribute('rel', /noopener/);
+  // No token in any address that leaves the page (the brand link only reloads the player itself).
+  for (const href of await page.locator('a[href^="https://"]').evaluateAll(links => links.map(link => (link as HTMLAnchorElement).href))) expect(href).not.toContain(token);
+});
+
+test('a piece with no plate shows no record link', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const { first, token } = seedPiece(fixture);
+  const card = practiceCardFor(first, { clientProjectLoad: true });
+  await fixture.installPiece(page);
+  await card.install(page);
+  await page.goto(`/client.html#link=${token}`);
+  await expect(page.getByText('Lights connected', { exact: true })).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Check for a new version' }).click();
+  await expect(page.getByText('Version 2 is ready.')).toBeVisible();
+  await expect(page.getByRole('link', { name: "This piece's record" })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Open Your pieces/ })).toHaveCount(0);
+});

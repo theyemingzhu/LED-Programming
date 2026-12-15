@@ -2149,6 +2149,8 @@ export function createD1R2LibraryStore(env, options = {}) {
     }
     return {
       artwork: {
+        artworkId: row.id,
+        registryCode: row.registry_code ?? null,
         name: row.name,
         publishedRevision: row.published_revision ?? null,
         publishedAt: row.published_at ?? null,

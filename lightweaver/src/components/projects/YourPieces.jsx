@@ -1,9 +1,11 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.js';
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { IconTogether } from '../card/CardIcons.jsx';
+import { createStudioRouteStore } from '../../lib/studioRoute.js';
+import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PlacePanel } from './PlacePanel.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
@@ -22,6 +24,17 @@ export default function YourPieces() {
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
   const { session, places, artworks } = library;
+  // The URL hash is the only record of which row is named.
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, () => '');
+  const named = readPiecesHash(hash);
+  const isNamed = artwork => Boolean((named.artworkId && artwork.id === named.artworkId)
+    || (!named.artworkId && named.plate && artwork.registryCode === named.plate));
+  const namedId = artworks.find(isNamed)?.id || '';
+  useEffect(() => {
+    if (!namedId) return;
+    document.querySelector(`[data-piece-id="${CSS.escape(namedId)}"]`)?.scrollIntoView?.({ block: 'center' });
+  }, [namedId, library.artworksLoaded]);
   const groups = groupPieces(places, artworks);
   const who = session.email || session.displayName || session.username || '';
 
@@ -67,16 +80,31 @@ export default function YourPieces() {
                 )}
               </div>
             )}
-            {inPlace.map(artwork => (
-              <div className="your-pieces-row" key={artwork.id} data-testid="your-pieces-row">
-                <div className="your-pieces-name">
-                  <strong>{artwork.name}</strong>
-                  <span>{pieceVersionLine(artwork)}</span>
+            {inPlace.map(artwork => {
+              const playerUrl = pieceOpenPlayerUrl(artwork);
+              const recordUrl = pieceRecordUrl(artwork.registryCode);
+              const current = isNamed(artwork);
+              return (
+                <div className={`your-pieces-row${current ? ' is-named' : ''}`} key={artwork.id} data-testid="your-pieces-row"
+                  data-piece-id={artwork.id} aria-current={current ? 'true' : undefined}
+                  data-named={current ? 'true' : undefined}>
+                  <div className="your-pieces-name">
+                    <strong>{artwork.name}</strong>
+                    <span>{pieceVersionLine(artwork)}</span>
+                    {recordUrl && (
+                      <a className="your-pieces-record" data-testid="your-pieces-record" href={recordUrl}
+                        target="_blank" rel="noopener noreferrer">Public record</a>
+                    )}
+                  </div>
+                  {playerUrl && (
+                    <a className="btn ghost-sm your-pieces-player" data-testid="your-pieces-player" href={playerUrl}
+                      aria-label={`Open player for ${artwork.name}`}>Open player</a>
+                  )}
+                  <button type="button" className="btn primary ghost-sm" aria-label={`Open ${artwork.name}`}
+                    disabled={busy === artwork.id} onClick={() => void open(artwork)}>Open</button>
                 </div>
-                <button type="button" className="btn primary ghost-sm" aria-label={`Open ${artwork.name}`}
-                  disabled={busy === artwork.id} onClick={() => void open(artwork)}>Open</button>
-              </div>
-            ))}
+              );
+            })}
           </section>
         ))}
         {together && (() => {
