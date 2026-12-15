@@ -160,3 +160,39 @@ deploy, and that is where `REGISTRY_DB` is bound. Setting
 
 For tests, `handleLibraryRequest` takes a `registryKeepers` function that stands in
 for the binding.
+
+## Checked against the art site's real tables
+
+The SQL in `registryKeepers.js`, `registryPlates.js`, `registryStaff.js` and
+`registryLight.js` is run, unmodified, against the art site's table shapes by
+`functions/api/library/registry-contract.test.js` (Miniflare's D1). It covers who keeps
+a plate now (a released, transferred, void or superseded plate gives the old person no
+access), finding a person by Google subject, the plate list and its search (case, `%`
+and `_` taken literally), the staff list, and the light writer (a second write
+replaces the first, `hidden_at` is left alone, colours are stored as a JSON array of
+lowercase `#rrggbb`).
+
+- The tables come from `functions/api/library/_shared/registry-schema.snapshot.sql`.
+  It holds only `user`, `account`, `keeper_pieces`, `registry_artworks`, `piece_lights`
+  and `staff_members`, with no triggers, and `keeper_pieces.last_transfer_id` has no
+  foreign key (its parent table is not in the snapshot). Its header names the art
+  site migrations it came from and the date.
+- The Better Auth tables (`user`, `session`, `account`, `verification`) are created by
+  art site migrations `002_better_auth.sql` and `006_better_auth.sql`, not only by
+  Better Auth itself.
+- `plate_status` is one of `legacy`, `generated`, `active`, `void`, `superseded`
+  (migration 018 widened it). A release sets `released_at`; a transfer replaces
+  `keeper_user_id` with the new person and clears `released_at`.
+- To refresh after the art site changes its schema: check out the art site's `main`, then
+  from `lightweaver/` run
+  `node scripts/snapshot-registry-schema.mjs /path/to/adrian-website/migrations YYYY-MM-DD`,
+  and run `node --test functions/api/library/registry-contract.test.js`. A failing test
+  there means a registry change broke Lightweaver's SQL.
+- The test builds its own rows and needs neither the art site checkout nor a network.
+
+## Accounts from the staff list in Studio
+
+Manage accounts (owners) shows "From the staff list" under an account made by the staff
+list rule, and a note beside Disable that removing the person is done on the staff list.
+`GET /api/library/accounts` adds `fromStaffList: true` for those accounts, and only when
+the viewer is an owner or a worker. The email behind the mark is never sent.

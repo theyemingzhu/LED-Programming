@@ -217,7 +217,7 @@ function OwnerAccounts({ library, passwordless = false }) {
             const available = library.activeProjects.filter(project => !assignedIds.has(project.id));
             return (
               <tr key={account.id} data-testid="account-row">
-                <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span></td>
+                <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span>{account.fromStaffList && <span className="cloud-account-staff-note">From the staff list</span>}</td>
                 <td>
                   <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || busy === `role-${account.id}`} value={account.role} onChange={event => run(`role-${account.id}`, () => library.setAccountRole(account.id, event.target.value), `Updated @${account.username}’s role.`)}>
                     <option value="owner">Owner</option><option value="worker">Worker</option><option value="customer">Customer</option>
@@ -231,6 +231,7 @@ function OwnerAccounts({ library, passwordless = false }) {
                       <button type="button" className="btn ghost-sm" disabled={(resetPasswords[account.id] || '').length < 12 || busy === `reset-${account.id}`} onClick={() => reset(account)}>Reset password</button>
                     </>)}
                     <button type="button" className="btn ghost-sm" disabled={isSelf || busy === `status-${account.id}`} onClick={() => run(`status-${account.id}`, () => library.setAccountStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), `${account.status === 'active' ? 'Disabled' : 'Enabled'} @${account.username}.`)}>{account.status === 'active' ? 'Disable' : 'Enable'}</button>
+                    {account.fromStaffList && <p className="cloud-account-staff-note" data-testid="staff-list-removal-note">To remove this person, take them off the staff list. Disabling here only pauses this sign-in.</p>}
                     {(account.role === 'customer' || accountAssignments.length > 0) && (
                       <div className="cloud-assignments">
                         {accountAssignments.map(assignment => <span key={assignment.projectId}>{assignment.project.officialTitle}<button type="button" className="btn ghost-sm" aria-label={`Unassign ${assignment.project.officialTitle} from ${account.username}`} onClick={() => run(`unassign-${account.id}-${assignment.projectId}`, () => library.unassignProject(account.id, assignment.projectId), `Unassigned ${assignment.project.officialTitle}.`)}>Unassign</button></span>)}

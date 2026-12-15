@@ -7,10 +7,17 @@ function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, json: body });
 }
 
-async function installSignInFixture(page: Page, options: { cancelGoogle?: boolean; owner?: boolean; wrongAccount?: boolean } = {}) {
+async function installSignInFixture(page: Page, options: { cancelGoogle?: boolean; owner?: boolean; wrongAccount?: boolean; staffAccount?: boolean } = {}) {
   let signedIn = options.owner === true;
   const activeSession = options.owner ? { ...session, role: 'owner' } : session;
-  const accounts: unknown[] = [];
+  const accounts: unknown[] = options.staffAccount ? [{
+    id: 'account-crew', username: 'crew-member', displayName: 'Crew member', email: 'crew@example.test', role: 'worker',
+    status: 'active', mustChangePassword: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    fromStaffList: true,
+  }, {
+    id: 'account-hand', username: 'hand-made', displayName: 'Hand made', email: 'hand@example.test', role: 'worker',
+    status: 'active', mustChangePassword: false, createdAt: '2026-12-02T00:00:00Z', updatedAt: '2026-12-02T00:00:00Z',
+  }] : [];
   const requests: Array<{ path: string; body?: unknown }> = [];
   await page.route('**/api/**', route => {
     const request = route.request();
@@ -175,4 +182,21 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   await expect(library.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
   expect(requests.find(entry => entry.path === '/api/library/accounts' && entry.body)?.body)
     .toEqual({ email: 'buyer@example.test', displayName: 'Artwork buyer', role: 'customer' });
+});
+
+test('an account that came from the staff list says so and points removal to the list', async ({ page }) => {
+  await installSignInFixture(page, { owner: true, staffAccount: true });
+  await page.goto('/#screen=layout');
+  await page.getByTestId('topbar-projects').click();
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
+  const library = page.getByTestId('project-library-panel');
+  await library.getByText('Manage accounts').click();
+  const rows = library.getByTestId('account-row');
+  await expect(rows).toHaveCount(2);
+  const crew = rows.filter({ hasText: 'crew@example.test' });
+  await expect(crew).toContainText('From the staff list');
+  await expect(crew.getByTestId('staff-list-removal-note')).toContainText('take them off the staff list');
+  const byHand = rows.filter({ hasText: 'hand@example.test' });
+  await expect(byHand).not.toContainText('From the staff list');
+  await expect(byHand.getByTestId('staff-list-removal-note')).toHaveCount(0);
 });
