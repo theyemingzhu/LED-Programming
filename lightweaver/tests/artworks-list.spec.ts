@@ -5,6 +5,7 @@ import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
 import { openCardHome } from './harness/cardHomeSetup';
 import { cardState } from './harness/cardStates';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 // Screenshots are taken at twice the pixel density when a shot path is given.
 if (process.env.LW_SHOT_FIND || process.env.LW_SHOT_HOME) test.use({ deviceScaleFactor: 2 });
@@ -15,6 +16,8 @@ async function openProjects(page: Page) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 test('an owner makes a place and an artwork, sees it as not sent yet, and opens its project by picking it', async ({ page }) => {
   const fixture = new LibraryFixture('owner');

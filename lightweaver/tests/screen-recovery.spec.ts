@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { openStudioPlace } from './harness/rooms';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 const PATTERN_MODULE = '**/src/v3/lw-pattern.jsx*';
 const PLAYLIST_MODULE = '**/src/v3/lw-playlist.jsx*';
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 test('a transient screen load failure recovers automatically', async ({ page }) => {
   let attempts = 0;

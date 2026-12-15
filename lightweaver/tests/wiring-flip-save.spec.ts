@@ -2,10 +2,13 @@ import { test, expect, type Page } from '@playwright/test';
 import { cardState } from './harness/cardStates';
 import { createPracticeCard } from './harness/practiceTiming';
 import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 // A flip in Wiring, saved to the card. A card on firmware 1.3.3 or later
 // (capability directionSavesDirectly) saves it straight away and plays it
 // reversed; an older card still stages it for a light test.
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 test.setTimeout(120_000);
 

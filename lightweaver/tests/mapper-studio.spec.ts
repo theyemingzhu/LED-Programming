@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
 const mapperProject = { format:'lightweaver.mapper-project',schemaVersion:3,version:3,svgSource:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 50 L90 50"/></svg>',strips:[{id:'synthetic-path',name:'Synthetic path',pathData:'M10 50 L90 50',pixelCount:4,color:'#06d6a0'}],patterns:[{id:'green',name:'Green',code:'return {r:0,g:255,b:0};'}],activePatternId:'green' };
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
+
 test('Mapper opens from Layout, preserves a saved project and adds reviewed paths without card writes',async({page},testInfo)=>{
   const writes:string[]=[];
   await page.route('http://lightweaver.local/**',async route=>{if(route.request().method()!=='GET')writes.push(route.request().url());await route.abort();});

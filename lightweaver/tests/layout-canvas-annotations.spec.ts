@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
 
 // The canvas carries two kinds of mark, and they behave in opposite ways.
 //
@@ -11,6 +12,7 @@ import { test, expect } from '@playwright/test';
 // the camera's.
 
 async function freshLayout(page: any) {
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
