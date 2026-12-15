@@ -3677,7 +3677,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                     routed back to the setup ladder just because this chip's
                     taskId happens to match the ladder's own attribute. */}
                 {!patternCardGate && (
-                  <SetupJourneyChip cardLink={cardLink} cardLifecycle={cardLifecycle} project={currentProject} />
+                  <span className="pm-journey-chip"><SetupJourneyChip cardLink={cardLink} cardLifecycle={cardLifecycle} project={currentProject} /></span>
                 )}
               </div>
               </RoomSlot>
@@ -3710,9 +3710,10 @@ function writeSectionDisplayOrder(projectId, ids) {
                         ? 'Studio is busy sending another command to the card.'
                         : 'Bring the lights back with a warm-white recovery'}
                     data-testid="recover-lights"
+                    aria-label="Recover lights"
                     onClick={repairLed}
                     disabled={recoverLightsCardAccess !== 'ready' || cardSave.conflictsDisabled}
-                  >{I.wrench}Recover lights</button>
+                  >{I.wrench}<span className="pm-btn-label">Recover lights</span></button>
                 }
                 <div className="pm-color-order">
                   <button
@@ -3743,7 +3744,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <button className="btn" onClick={openCardPage}>{I.open}Open card page</button>
                 </div>
                 <div className="pm-menu">
-                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue)}>{I.dots}Card tools{I.chevronD}</button>
+                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue)} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
                   {menuOpen &&
                   <>
                       <div className="pm-menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
@@ -4197,6 +4198,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                         type="button"
                         className={"pmcard" + (p.id === selId ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
                         data-pattern-id={p.id}
+                        data-testid={`pattern-tile-${p.id}`}
                         aria-pressed={p.id === selId}
                         draggable={!p.mix && !editingColorJourney}
                         onDragStart={event => {

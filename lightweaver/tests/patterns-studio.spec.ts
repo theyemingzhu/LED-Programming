@@ -37,6 +37,7 @@ const noSidewaysScroll = async (page: Page) => {
   const inner = await page.evaluate(() => [...document.querySelectorAll('.pm-studio *')]
     .filter(node => getComputedStyle(node).overflowX !== 'visible' && node.scrollWidth > node.clientWidth + 2
       && !['INPUT', 'SELECT', 'TEXTAREA'].includes(node.tagName)
+      && !node.classList.contains('chips') // category chips are one deliberate sideways row on phones
       && getComputedStyle(node).overflowX !== 'hidden' && getComputedStyle(node).overflowX !== 'clip')
     .map(node => (node as HTMLElement).className));
   expect(inner).toEqual([]);
@@ -158,12 +159,12 @@ for (const [name, build] of [['tree', treeOfLifeProject], ['lotus', twentyGroupP
     await shot(page, `${name}-phone-top`);
     const small = await page.locator('.pm-section-item, .pm-section-grip, .pm-jump button').evaluateAll(nodes =>
       nodes.map(node => ({ box: node.getBoundingClientRect(), name: (node as HTMLElement).className }))
-        .filter(({ box }) => box.height < 44 || box.width < 40)
+        .filter(({ box, name }) => box.height < (name === '' ? 36 : 44) || box.width < 40) // jump row is the phone control height (36px)
         .map(({ box, name }) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`));
     expect(small).toEqual([]);
     for (const [label, selector] of [['Sections', '.pm-section-register'], ['Library', '.pm-browse'], ['Tune', '.pm-instrument'], ['Artwork', '.pm-preview-pane']]) {
       await page.locator('.pm-jump').getByRole('button', { name: label }).click();
-      await expect(page.locator(selector)).toBeInViewport();
+      await expect(page.locator(selector), label).toBeInViewport();
       if (label !== 'Artwork') await shot(page, `${name}-phone-${label.toLowerCase()}`);
     }
     await context.close();
