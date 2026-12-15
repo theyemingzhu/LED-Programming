@@ -90,6 +90,8 @@ export type CardStateSpec = {
   layerRecipes?: boolean;
   /** Firmware that lets the phone player's origin write a project (capabilities.clientProjectLoad). Off by default. */
   clientProjectLoad?: boolean;
+  /** Firmware that takes POST /api/control { clockMs } to put every zone on one animation clock (capabilities.sharedClock). Off by default. */
+  sharedClock?: boolean;
   /** Firmware 1.2.18+: GET /api/frame reads the logical pixels (capabilities.frameReadback). */
   frameReadback?: boolean;
   /** Firmware 1.3.0+: shape patterns play natively from a recipe and an LED position table (capabilities.shapePatterns). */

@@ -4,6 +4,10 @@ import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
+import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../lib/artworkSetup.js';
+import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
+import { AddCardForm, FindCards } from './FindCards.jsx';
+import { createPiecesInOrder } from './createPieces.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
 import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
@@ -27,14 +31,45 @@ function cardLabel(cardId, cards) {
   return known?.name || cardId;
 }
 
-function CardSelect({ id, label, value, cards, onChange }) {
+const TYPE_CARD = '__type-a-card-id';
+
+// Pick a card this account has met, or type the id of one it has not.
+// onChange gets the card id (or null); onProblem says whether the typed text does not fit.
+function CardSelect({ id, label, value, cards, onChange, onProblem }) {
   const known = cards.some(card => card.cardId === value);
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState('');
+  const check = next => {
+    setText(next);
+    const result = normalizeCardId(next);
+    onProblem?.(!result.ok);
+    if (result.ok) onChange(result.value);
+  };
+  const problem = typing ? normalizeCardId(text) : { ok: true };
   return (
-    <select id={id} className="pm-input" aria-label={label} value={value || ''} onChange={event => onChange(event.target.value || null)}>
-      <option value="">No card</option>
-      {value && !known && <option value={value}>{value}</option>}
-      {cards.map(card => <option key={card.cardId} value={card.cardId}>{card.name || card.cardId}</option>)}
-    </select>
+    <>
+      <select id={id} className="pm-input" aria-label={label} value={typing ? TYPE_CARD : value || ''} onChange={event => {
+        const next = event.target.value;
+        if (next === TYPE_CARD) { setTyping(true); check(text); return; }
+        setTyping(false);
+        onProblem?.(false);
+        onChange(next || null);
+      }}>
+        <option value="">No card</option>
+        {value && !known && !typing && <option value={value}>{value}</option>}
+        {cards.map(card => <option key={card.cardId} value={card.cardId}>{card.name || card.cardId}</option>)}
+        <option value={TYPE_CARD}>Type a card id</option>
+      </select>
+      {typing && (
+        <>
+          <input className="pm-input" aria-label="Card id" autoComplete="off" spellCheck={false} placeholder="lw-b0fe81f61b44"
+            value={text} onChange={event => check(event.target.value)} />
+          <p className="artworks-hint">
+            {problem.ok ? 'It is printed in Studio when the card is connected, for example lw-b0fe81f61b44.' : problem.sentence}
+          </p>
+        </>
+      )}
+    </>
   );
 }
 
@@ -145,6 +180,7 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
   const [cardId, setCardId] = useState(artwork.cardId);
   const [projectId, setProjectId] = useState(artwork.projectId);
   const [plate, setPlate] = useState(artwork.registryCode || '');
+  const [cardBad, setCardBad] = useState(false);
   const samePlace = placeId === artwork.placeId;
   const count = samePlace ? siblings.length : 0;
   return (
@@ -165,12 +201,12 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
         {!projects.some(project => project.id === projectId) && <option value={projectId}>{artwork.projectTitle || projectId}</option>}
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
-      <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
+      <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
       <PrivateLinkRow artwork={artwork} cards={cards} />
       <div className="artworks-edit-actions">
-        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
+        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || cardBad}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
         <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={onRemove}>Remove</button>
       </div>
@@ -183,6 +219,7 @@ function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClos
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
   const [plate, setPlate] = useState('');
+  const [cardBad, setCardBad] = useState(false);
   return (
     <form className="artworks-edit" aria-label={`Add artwork to ${place.name}`} onSubmit={event => {
       event.preventDefault();
@@ -196,11 +233,11 @@ function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClos
         <option value="">Choose a project</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
-      <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} />
+      <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
       <div className="artworks-edit-actions">
-        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId}>Add artwork</button>
+        <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId || cardBad}>Add artwork</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
       </div>
     </form>
@@ -221,6 +258,35 @@ function PlaceNameForm({ label, initial = '', busy, onSubmit, onClose }) {
   );
 }
 
+// A new place, with its pieces if the owner lists them. All pieces start on one project.
+function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const [projectId, setProjectId] = useState(defaultProjectId);
+  const { names, problem } = parsePieceNames(text);
+  const chosen = projects.some(project => project.id === projectId) ? projectId : '';
+  const needsProject = names.length > 0 && !chosen;
+  return (
+    <form className="artworks-edit artworks-edit-inline" aria-label="New place" onSubmit={event => {
+      event.preventDefault();
+      onSubmit(name.trim(), names, chosen);
+    }}>
+      <input autoFocus className="pm-input" aria-label="Place name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
+      <textarea className="pm-input artworks-pieces" aria-label="Pieces, one name per line" placeholder={'Pieces, one name per line'}
+        rows={3} value={text} onChange={event => setText(event.target.value)} />
+      {names.length > 0 && (
+        <select className="pm-input" aria-label="Project for the pieces" value={chosen} onChange={event => setProjectId(event.target.value)}>
+          <option value="">Choose a project</option>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+        </select>
+      )}
+      {problem && <p className="artworks-hint" role="status">{problem}</p>}
+      <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || Boolean(problem) || needsProject}>Save</button>
+      <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
+    </form>
+  );
+}
+
 export function ArtworksList({ onProjectOpened }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
@@ -232,6 +298,8 @@ export function ArtworksList({ onProjectOpened }) {
   // The place whose "All together" panel is open, if any.
   const [together, setTogether] = useState(null);
   const [notice, setNotice] = useState('');
+  const [attachId, setAttachId] = useState('');
+  const addRequest = useSyncExternalStore(subscribeAddCardRequest, getAddCardRequest, getAddCardRequest);
   const [now] = useState(() => Date.now());
 
   const signedIn = library.session.status === 'authenticated' && !library.session.mustChangePassword;
@@ -250,6 +318,10 @@ export function ArtworksList({ onProjectOpened }) {
   })), [artworks, places]);
 
   if (!signedIn) return null;
+  const offer = attachOffer({ role, connectedCardId, artworks, places });
+  const connectedSeen = seenWhere({ host: cardLink?.host, hostname: cardLink?.card?.hostname, address: cardLink?.card?.address });
+  const connectedUnattached = isOwner && Boolean(connectedCardId) && !artworks.some(artwork => artwork.cardId === connectedCardId.toLowerCase());
+  const connectedName = String(cardLink?.readiness?.cardNameSupported === true ? cardLink.readiness.cardName || '' : '').trim();
   const hasAny = places.length > 0 || artworks.length > 0;
   if (!hasAny && !isOwner) return null;
 
@@ -350,6 +422,63 @@ export function ArtworksList({ onProjectOpened }) {
     }
   };
 
+  // Make a place, then its pieces in order. If a piece is refused, keep what was
+  // made, say which piece, and read the list again.
+  const makePlace = async (name, pieces, projectId) => {
+    if (!pieces.length) return act('new-place', () => library.createPlace(name));
+    setBusy('new-place');
+    setNotice('');
+    const made = await library.createPlace(name);
+    if (!made.ok) {
+      setBusy('');
+      if (made.reason !== 'stale-session') setNotice(errorSentence(made.error, 'That could not be done. Try again.'));
+      return;
+    }
+    const placeId = made.value?.id;
+    await finishPieces(placeId, projectId, pieces.map((piece, index) => ({ name: piece, position: index })));
+  };
+
+  // Make pieces in order. If one is refused, keep what was made, say which piece,
+  // and read the list again.
+  const finishPieces = async (placeId, projectId, pieces) => {
+    const made = await createPiecesInOrder(library, { placeId, projectId, pieces });
+    setBusy('');
+    setForm(null);
+    if (made.ok) return true;
+    await library.refreshArtworks();
+    if (made.result.reason !== 'stale-session') {
+      setNotice(`${made.failed} was not made. ${errorSentence(made.result.error, 'Try again.')}`);
+    }
+    return false;
+  };
+
+  // Pieces from cards found on the Wi-Fi, or the one connected card: into an
+  // existing place, or into a new one made first.
+  const makeFromCards = async ({ placeId, placeName, projectId, pieces }) => {
+    setBusy('found');
+    setNotice('');
+    let into = placeId;
+    if (!into) {
+      const made = await library.createPlace(placeName);
+      if (!made.ok) {
+        setBusy('');
+        if (made.reason !== 'stale-session') setNotice(errorSentence(made.error, 'That could not be done. Try again.'));
+        return;
+      }
+      into = made.value?.id;
+    }
+    const ok = await finishPieces(into, projectId, pieces);
+    if (ok) clearAddCardRequest();
+  };
+
+  const attachCard = async () => {
+    const offer = attachOffer({ role, connectedCardId, artworks, places });
+    if (!offer || !attachId) return;
+    // Where the card is reached right now goes with it, so All together can find the piece from any browser.
+    const result = await act('attach', () => library.updateArtwork(attachId, { cardId: offer.cardId, ...connectedSeen }), { closeForm: false });
+    if (result?.ok) setAttachId('');
+  };
+
   // A person pressed refresh: read the list from the website once.
   const checkForVersions = async () => {
     setBusy('check');
@@ -381,10 +510,46 @@ export function ArtworksList({ onProjectOpened }) {
         {isOwner && (!hasAny || editing) && form?.kind !== 'place' && (
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'place' })}>New place</button>
         )}
+        {isOwner && (!hasAny || editing) && form?.kind !== 'find' && (
+          <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'find' })}>Find cards on this Wi-Fi</button>
+        )}
       </div>
+      {form?.kind === 'find' && (
+        <FindCards places={places} artworks={artworks} projects={projects} accountCards={cards}
+          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
+          busy={busy === 'found'} onClose={() => setForm(null)} onMake={makeFromCards} />
+      )}
+      {isOwner && addRequest && connectedUnattached && addRequest.cardId === connectedCardId.toLowerCase() && (
+        <AddCardForm request={addRequest} places={places} artworks={artworks} projects={projects}
+          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
+          busy={busy === 'found'} onClose={clearAddCardRequest}
+          onAdd={({ placeId, placeName, projectId, piece }) => makeFromCards({ placeId, placeName, projectId, pieces: [piece] })} />
+      )}
+      {connectedUnattached && !offer && !addRequest && (
+        <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
+          <span className="artworks-hint">The connected card is not one of your pieces yet.</span>
+          <button type="button" className="btn primary ghost-sm" onClick={() => requestAddCard({ cardId: connectedCardId.toLowerCase(), name: connectedName, ...connectedSeen })}>
+            New piece for this card
+          </button>
+        </div>
+      )}
+      {offer && (
+        <div className="artworks-edit artworks-edit-inline" data-testid="attach-card">
+          <span className="artworks-hint">The connected card is not one of your pieces yet.</span>
+          <select className="pm-input" aria-label="Artwork for the connected card" value={attachId} onChange={event => setAttachId(event.target.value)}>
+            <option value="">Choose an artwork</option>
+            {offer.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+          <button type="button" className="btn primary ghost-sm" disabled={!attachId || busy === 'attach'} onClick={() => void attachCard()}>Attach</button>
+          {!addRequest && (
+            <button type="button" className="btn ghost-sm" onClick={() => requestAddCard({ cardId: offer.cardId, name: connectedName, ...connectedSeen })}>New piece for this card</button>
+          )}
+        </div>
+      )}
       {form?.kind === 'place' && (
-        <PlaceNameForm label="New place" busy={busy === 'new-place'} onClose={() => setForm(null)}
-          onSubmit={name => act('new-place', () => library.createPlace(name))} />
+        <NewPlaceForm projects={projects} busy={busy === 'new-place'} onClose={() => setForm(null)}
+          defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
+          onSubmit={makePlace} />
       )}
       {grouped.map(({ place, artworks: inPlace }) => (
         <div className="artworks-place" key={place.id} data-testid="artworks-place">
@@ -468,6 +633,7 @@ export function ArtworksList({ onProjectOpened }) {
               list: library.listPlaceScenes, create: library.createPlaceScene, update: library.updatePlaceScene, remove: library.deletePlaceScene,
             } : null}
             canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
+            onRemember={signedIn ? library.reportArtwork : null}
             onClose={() => setTogether(null)} />
         ) : null;
       })()}

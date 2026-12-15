@@ -61,6 +61,7 @@ import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.j
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
+import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -69,13 +70,15 @@ const text = value => (typeof value === 'string' ? value.trim() : '');
 const DEFAULT_SETTINGS = { speed: 1, brightness: 1, hueShift: 0 };
 const SETTING_KEYS = ['speed', 'brightness', 'hueShift'];
 const feelIdOf = source => (isFeelId(source?.feel) ? source.feel : DEFAULT_FEEL);
-const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b);
-// The feel is stored only when it is not Still, so a swatch without one keeps its old shape.
+const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b) && sameReact(a?.react, b?.react);
+// The feel is stored only when it is not Still, and the sound reaction only when
+// it is not Off, so a swatch without them keeps its old shape.
 const settingsOf = source => ({
   speed: Number.isFinite(source?.speed) ? source.speed : DEFAULT_SETTINGS.speed,
   brightness: Number.isFinite(source?.brightness) ? source.brightness : DEFAULT_SETTINGS.brightness,
   hueShift: Number.isFinite(source?.hueShift) ? source.hueShift : DEFAULT_SETTINGS.hueShift,
   ...(feelIdOf(source) === DEFAULT_FEEL ? {} : { feel: source.feel }),
+  ...(normalizeReact(source?.react) ? { react: normalizeReact(source.react) } : {}),
 });
 // Custom swatch ids look like s1, s2. A built-in id is any pattern id.
 const looksLikeCustomId = id => /^s\d+$/.test(id);
@@ -882,6 +885,11 @@ export function updateSwatch(state, swatchId, patch = {}) {
     if (patch.feel === DEFAULT_FEEL) delete next.feel;
     else next.feel = patch.feel;
   }
+  if (patch && Object.hasOwn(patch, 'react')) {
+    const react = normalizeReact(patch.react);
+    if (react) next.react = react;
+    else delete next.react;
+  }
   const swatches = { ...(state.swatches || {}) };
   if (current.custom) {
     const name = text(patch?.name) || current.name;
@@ -967,6 +975,7 @@ export function resolveLook(state, look) {
   return {
     swatchId: swatch.id, patternId: swatch.patternId, speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift,
     ...(feelIdOf(swatch) === DEFAULT_FEEL ? {} : feelFields(swatch.feel)),
+    ...(swatch.react ? { react: reactBytes(swatch.react) } : {}),
   };
 }
 
