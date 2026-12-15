@@ -1921,6 +1921,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare(`
         UPDATE artworks SET
           name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?,
+          card_hostname = CASE WHEN ? THEN NULL ELSE card_hostname END,
+          card_address = CASE WHEN ? THEN NULL ELSE card_address END,
           published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
           published_at = CASE WHEN ? THEN NULL ELSE published_at END,
           published_by = CASE WHEN ? THEN NULL ELSE published_by END,
@@ -1930,6 +1932,7 @@ export function createD1R2LibraryStore(env, options = {}) {
         WHERE id = ?
       `).bind(
         next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode,
+        next.cardId !== current.card_id ? 1 : 0, next.cardId !== current.card_id ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         updatedAt, id,
@@ -2044,7 +2047,9 @@ export function createD1R2LibraryStore(env, options = {}) {
         installed_revision = COALESCE(?, installed_revision),
         installed_at = CASE WHEN ? THEN ? ELSE installed_at END,
         firmware_version = COALESCE(?, firmware_version),
-        build_number = COALESCE(?, build_number)
+        build_number = COALESCE(?, build_number),
+        card_hostname = COALESCE(?, card_hostname),
+        card_address = COALESCE(?, card_address)
       WHERE id = ?
     `).bind(
       seenAt,
@@ -2052,6 +2057,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       hasInstalled ? 1 : 0, seenAt,
       report.firmwareVersion ?? null,
       report.buildNumber ?? null,
+      report.hostname ?? null,
+      report.address ?? null,
       id,
     ).run();
     return artworkAnswer(id, identity);

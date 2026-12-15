@@ -205,3 +205,26 @@ test('no store at all is a plain unavailable answer, not a crash', async () => {
   });
   assert.equal(response.status, 503);
 });
+
+test('report: the player may send where the piece was reached; version never returns it', async () => {
+  const ctx = await setup();
+  const token = await ctx.link(ctx.hall);
+  await ctx.store.publishArtwork({ id: ctx.hall.id, revision: 1, actor: owner, idempotencyKey: key() });
+  const done = await ctx.call('POST', '/report', { token, body: { revision: 1, hostname: 'lw-b0fe81f61b44.local', address: '192.168.18.70' } });
+  assert.equal(done.status, 200);
+  const list = await ctx.store.listArtworks({ identity: owner });
+  const hall = list.artworks.find(item => item.id === ctx.hall.id);
+  assert.equal(hall.cardHostname, 'lw-b0fe81f61b44.local');
+  assert.equal(hall.cardAddress, '192.168.18.70');
+  const version = await (await ctx.call('GET', '/version', { token })).json();
+  assert.deepEqual(Object.keys(version.artwork).sort(), ['installedRevision', 'name', 'publishedAt', 'publishedRevision']);
+  assert.equal(JSON.stringify(version).includes('192.168'), false);
+  assert.equal(JSON.stringify(version).includes('.local'), false);
+  // An omitted host leaves the stored one alone.
+  await ctx.call('POST', '/report', { token, body: { revision: 1 } });
+  assert.equal((await ctx.store.listArtworks({ identity: owner })).artworks.find(item => item.id === ctx.hall.id).cardAddress, '192.168.18.70');
+  for (const bad of [{ hostname: 'example.com' }, { address: '8.8.8.8' }, { hostname: 'http://x.local' }, { address: 'a\u0001b' }]) {
+    const refused = await ctx.call('POST', '/report', { token, body: { revision: 1, ...bad } });
+    assert.equal(refused.status, 400, JSON.stringify(bad));
+  }
+});

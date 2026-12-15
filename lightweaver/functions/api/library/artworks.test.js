@@ -165,6 +165,8 @@ test('artworks: create returns the full shape and refuses a card another artwork
     installedAt: null,
     firmwareVersion: null,
     buildNumber: null,
+    cardHostname: null,
+    cardAddress: null,
     seenAt: null,
     latestRevision: 1,
   });
@@ -354,6 +356,73 @@ test('report: sets seenAt always, keeps omitted fields, and installedRevision st
   for (const body of [{ installedRevision: 0 }, { installedRevision: '1' }, { buildNumber: -1 }, { firmwareVersion: '' }, { firmwareVersion: 'a b' }, { seenAt: 'now' }]) {
     assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, body)).status, 400, JSON.stringify(body));
   }
+});
+
+test('report: remembers where the card was seen on its own network, only for a valid .local name or private address', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  assert.equal(artwork.cardHostname, null);
+  assert.equal(artwork.cardAddress, null);
+  const path = `/artworks/${artwork.id}/report`;
+  const first = await ctx.call(ctx.who.worker, 'POST', path, { hostname: 'LW-ABC.local', address: '192.168.1.20' });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.artwork.cardHostname, 'lw-abc.local');
+  assert.equal(first.body.artwork.cardAddress, '192.168.1.20');
+  // Omitted fields leave what is stored alone.
+  const quiet = await ctx.call(ctx.who.owner, 'POST', path, { buildNumber: 5 });
+  assert.equal(quiet.body.artwork.cardHostname, 'lw-abc.local');
+  assert.equal(quiet.body.artwork.cardAddress, '192.168.1.20');
+  for (const address of ['10.0.0.9', '172.16.0.5', '172.31.255.1', '169.254.3.4']) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { address })).body.artwork.cardAddress, address);
+  }
+  for (const body of [
+    { hostname: 'example.com' }, { hostname: 'lw-abc' }, { hostname: 'http://lw-abc.local' }, { hostname: 'lw-abc.local/x' },
+    { hostname: 'lw abc.local' }, { hostname: 'lw\u0007abc.local' }, { hostname: '.local' }, { hostname: 5 },
+    { address: '8.8.8.8' }, { address: 'http://192.168.1.20' }, { address: '192.168.1.20\n' }, { address: '172.32.0.1' },
+    { address: '192.168.1.0' }, { address: '192.168.1.255' }, { address: '192.168.01.20' }, { address: 'lw-abc.local' }, { address: 7 },
+  ]) {
+    const refused = await ctx.call(ctx.who.owner, 'POST', path, body);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.match(refused.body.error.message, /^The card (hostname|address) /);
+  }
+  // A refused report stores nothing, not even a valid half.
+  const mixed = await ctx.call(ctx.who.owner, 'POST', path, { hostname: 'lw-new.local', address: '8.8.8.8' });
+  assert.equal(mixed.status, 400);
+  const listed = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks[0];
+  assert.equal(listed.cardHostname, 'lw-abc.local');
+  assert.equal(listed.cardAddress, '169.254.3.4');
+});
+
+test('the remembered place is cleared when the artwork card changes or is cleared, and kept otherwise', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const report = () => ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { hostname: 'lw-abc.local', address: '192.168.1.20' });
+  await report();
+  const renamed = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { name: 'Renamed', cardId: CARD_A });
+  assert.equal(renamed.body.artwork.cardHostname, 'lw-abc.local');
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: CARD_B });
+  assert.equal(moved.body.artwork.cardHostname, null);
+  assert.equal(moved.body.artwork.cardAddress, null);
+  await report();
+  const cleared = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: null });
+  assert.equal(cleared.body.artwork.cardHostname, null);
+  assert.equal(cleared.body.artwork.cardAddress, null);
+});
+
+test('the remembered place reaches everyone who may see the artwork: owner, customer with a grant, and a registry keeper', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { hostname: 'lw-abc.local', address: '192.168.1.20' });
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id });
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.keeper]) {
+    const seen = (await ctx.call(identity, 'GET', '/artworks')).body.artworks[0];
+    assert.equal(seen.cardHostname, 'lw-abc.local');
+    assert.equal(seen.cardAddress, '192.168.1.20');
+  }
+  assert.deepEqual((await ctx.call(ctx.who.visitor, 'GET', '/artworks')).body.artworks, []);
+  // The same row through a customer's own report answer.
+  const own = await ctx.call(ctx.who.keeper, 'POST', `/artworks/${artwork.id}/report`, { address: '192.168.1.21' });
+  assert.equal(own.body.artwork.cardAddress, '192.168.1.21');
 });
 
 test('visibility: owner and worker see all, a customer sees only granted artworks, never 403', async () => {

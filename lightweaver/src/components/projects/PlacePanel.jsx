@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import {
-  findPlace, findingSentence, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
@@ -78,7 +78,7 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
   );
 }
 
-export function PlacePanel({ place, artworks, cards = [], connected = null, onClose, fetchImpl, scenes = null, canEditScenes = false, secure = window.location.protocol === 'https:' }) {
+export function PlacePanel({ place, artworks, cards = [], connected = null, onClose, fetchImpl, scenes = null, canEditScenes = false, secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions }) {
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
   const sliderRef = useRef(null);
@@ -106,12 +106,20 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     const mine = ++generation.current;
     setFinding(true);
     setSentence('');
-    const found = await findPlace(artworks, optionsRef.current);
+    // The browser's own question about the local network can sit on screen for
+    // a while, so the wait is longer until the person has answered it.
+    const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
+    if (!live.current || mine !== generation.current) return;
+    if (asked === 'prompt') setSentence(BROWSER_ASK_SENTENCE);
+    const found = await findPlace(artworks, asked === 'prompt'
+      ? { timeoutMs: PLACE_ASK_TIMEOUT_MS, ...optionsRef.current }
+      : optionsRef.current);
     if (!live.current || mine !== generation.current) return;
     setPieces(found);
     setSlider(averageBrightness(found));
     setFinding(false);
-    if (!found.some(piece => piece.reachable)) setSentence(nothingFoundSentence({ secure }));
+    if (found.some(piece => piece.reachable)) setSentence('');
+    else setSentence(nothingFoundSentence({ secure, answer: asked === 'prompt' ? await localNetworkAnswer(permissions) : asked }));
   };
 
   // The saved scenes: once when the panel opens, and again after a save or remove.

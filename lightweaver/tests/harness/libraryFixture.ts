@@ -103,6 +103,9 @@ export type StoredArtwork = {
   projectId: string;
   cardId: string | null;
   registryCode?: string | null;
+  // Where the card was last seen on its own network, as the library remembers it.
+  cardHostname: string | null;
+  cardAddress: string | null;
   publishedRevision: number | null;
   installedRevision: number | null;
   seenAt: string | null;
@@ -288,7 +291,7 @@ export class LibraryFixture {
 
   seedArtwork(options: { name: string; placeId: string; projectId: string } & Partial<StoredArtwork>) {
     const artwork: StoredArtwork = {
-      position: 0, cardId: null, publishedRevision: null, installedRevision: null, seenAt: null,
+      position: 0, cardId: null, cardHostname: null, cardAddress: null, publishedRevision: null, installedRevision: null, seenAt: null,
       id: `artwork-${this.nextId++}`, ...options,
     };
     this.artworks.set(artwork.id, artwork);
@@ -482,6 +485,8 @@ export class LibraryFixture {
       if (url.pathname === '/api/piece/report') {
         const body = request.postDataJSON();
         target.installedRevision = body.revision;
+        if (body.hostname) target.cardHostname = body.hostname;
+        if (body.address) target.cardAddress = body.address;
         target.seenAt = '2026-12-15T11:00:00.000Z';
         this.reports.push({ artworkId: target.id, via: 'piece', ...body });
         await fulfill(200, { artwork: this.artworkAnswer(target) });
@@ -1277,6 +1282,8 @@ export class LibraryFixture {
           if (segments[2] === 'report' && method === 'POST') {
             const body = request.postDataJSON();
             if (body.installedRevision !== undefined) target.installedRevision = body.installedRevision;
+            if (body.hostname) target.cardHostname = body.hostname;
+            if (body.address) target.cardAddress = body.address;
             target.seenAt = '2026-12-11T00:00:00.000Z';
             this.reports.push({ artworkId: target.id, ...body });
             await json(route, { artwork: this.artworkAnswer(target) });
@@ -1338,6 +1345,10 @@ export class LibraryFixture {
           if (body.cardId !== undefined && cardTaken(body.cardId, artwork.id)) {
             await json(route, { error: { code: 'card_in_use', message: 'That card already belongs to another artwork.' } }, 409);
             return;
+          }
+          if (body.cardId !== undefined && body.cardId !== artwork.cardId) {
+            artwork.cardHostname = null;
+            artwork.cardAddress = null;
           }
           Object.assign(artwork, body);
           await json(route, { artwork: this.artworkAnswer(artwork) });
