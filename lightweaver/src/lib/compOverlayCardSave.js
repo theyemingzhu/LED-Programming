@@ -17,8 +17,9 @@
 // recordings gets the comp as zones without its overlays, with a sentence.
 
 import { prepareCardDeployment } from './cardDeployment.js';
-import { cardNativeContext, nativeCompNeeds, nativeLimitProblem } from './cardArrangement.js';
-import { normalizeGroupings, resolveGrouping } from './groupings.js';
+import { BUILT_PATTERN_CARD_STAND_IN, cardArrangementOf, cardNativeContext, nativeCompNeeds, nativeLimitProblem } from './cardArrangement.js';
+import { groupingLines, normalizeGroupings, resolveGrouping, swatchOf } from './groupings.js';
+import { isBuiltPatternId } from './builtPattern.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 import { applyRecordedSequenceAsset, createRecordedSequenceAsset } from './recordedSequenceAsset.js';
 import { lwseqTopologyVersion } from './standaloneController.js';
@@ -93,6 +94,51 @@ export function compsNeedingRecording(controller = {}, groupings = null, strips 
     if (reason) out.push({ entry, grouping, reason });
   }
   return out;
+}
+
+const joinNames = names => (names.length <= 1 ? names[0] || '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * What the owner should hear when the LIVE arrangement (the zones every card
+ * plays, not a playlist comp entry) uses an Explore or Builder pattern, or a
+ * flow, that this card cannot play natively. The card plays such a pattern as
+ * the Aurora stand-in and the flow along the wire. Empty when nothing is lost,
+ * when a recording of the same arrangement already plays it as a comp entry,
+ * or when the card plays all of it (layerFlow / layerRecipes).
+ */
+export function liveArrangementSentences({ controller = {}, groupings = null, strips = [], compiledWiring = null, capabilities = null } = {}) {
+  if (!groupings || typeof groupings !== 'object') return [];
+  const state = normalizeGroupings(groupings, strips);
+  const live = cardArrangementOf(state, controller?.playlist);
+  if (!live) return [];
+  const recorded = compsNeedingRecording(controller, groupings, strips, { capabilities, compiledWiring });
+  if (recorded.some(item => item.grouping.id === live.id)) return [];
+  const native = cardNativeContext({ capabilities, strips, built: state.built, compiled: compiledWiring });
+  const { players, strips: ownStrips, kaleidoscopes } = groupingLines(live);
+  const builtNames = [];
+  const note = (look, fallback) => {
+    if (!look || !isBuiltPatternId(look.patternId)) return;
+    if (native?.recipes) return;
+    const name = (look.swatchId && swatchOf(state, look.swatchId)?.name) || fallback;
+    if (name && !builtNames.includes(name)) builtNames.push(name);
+  };
+  for (const { layer } of players) if (layer.lookOn !== false) note(layer.look, layer.name);
+  for (const { look, stripId } of ownStrips) note(look, stripId);
+  for (const { look, groupName } of kaleidoscopes) note(look, groupName);
+  // A flow plays along the wire when the card cannot play flows, and always
+  // inside a Kaleidoscope (the card refuses that pair on one zone).
+  const flowNames = [];
+  for (const { layer } of players) if (layer.flow && !native?.flow) flowNames.push(layer.name);
+  for (const { layer } of kaleidoscopes) if (layer.flow && !flowNames.includes(layer.name)) flowNames.push(layer.name);
+  if (!builtNames.length && !flowNames.length) return [];
+  const name = compName(live);
+  const parts = [];
+  if (builtNames.length) parts.push(`${joinNames(builtNames)} ${builtNames.length === 1 ? 'plays' : 'play'} as ${BUILT_PATTERN_CARD_STAND_IN[0].toUpperCase()}${BUILT_PATTERN_CARD_STAND_IN.slice(1)} on this card`);
+  if (flowNames.length) parts.push(`the flow of ${joinNames(flowNames)} plays along the wire`);
+  const room = cardRecordingRoom(capabilities, compiledWiring?.outputs?.length || 1);
+  const fix = room ? ` Add ${name === 'This comp' ? 'this comp' : name} to the playlist to play it exactly as a recording.` : '';
+  const lead = parts.join(', and ');
+  return [`${lead[0].toUpperCase()}${lead.slice(1)}, until the card update.${fix}`];
 }
 
 /** The recording a comp already has in the project, if any. */

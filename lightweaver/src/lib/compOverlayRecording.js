@@ -32,7 +32,7 @@ import { LWSEQ_HEADER_BYTES, assertLwseqPixelCount, toLwseqBytes } from './stand
 import { PLACED_LOOK_MAX_BYTES, PLACED_LOOK_MAX_FPS } from './placedLook.js';
 import { canonicalProjectJson } from './projectRepository.js';
 import { createOverlayTrails, mixOverlays, preRollOverlayTrails, visibleOverlays } from './overlays.js';
-import { groupingHasBuiltPatterns, groupingHasFlows } from './groupings.js';
+import { groupingHasBuiltPatterns, groupingHasFlows, groupingHasKaleidoscopeFlow } from './groupings.js';
 
 export const COMP_OVERLAY_SIDECAR_FORMAT = 'lightweaver-comp-overlay-lwseq-sidecar';
 export const COMP_OVERLAY_RECORD_SECONDS = 20;
@@ -63,6 +63,7 @@ async function sha256(input) {
 // more than the card can. Without `native` the answer is the older one.
 export function compRecordingReason(grouping, native = null) {
   if (visibleOverlays(grouping).length > 0) return 'an overlay';
+  if (groupingHasKaleidoscopeFlow(grouping)) return 'a flow inside a Kaleidoscope';
   if (groupingHasFlows(grouping) && !native?.flow) return 'a flow';
   if (groupingHasBuiltPatterns(null, grouping) && !native?.recipes) return 'a pattern from Explore';
   if (native?.limit) return native.limit;

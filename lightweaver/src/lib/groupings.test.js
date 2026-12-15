@@ -1264,7 +1264,7 @@ test('flow: defaults are not stored, repeats clamp, angle wraps, junk is dropped
   assert.equal(flow({ kind: 'spiral' }), undefined);
 });
 
-test('flow: normalize keeps a valid flow, cleans it, and drops it on a mirror or a Kaleidoscope', () => {
+test('flow: normalize keeps a valid flow, cleans it, and drops it on a mirror', () => {
   const { state, one, two } = flowLayers();
   const withFlow = setLayerFlow(state, 'g1', one, { kind: 'centre', repeats: 3 });
   assert.deepEqual(normalizeGroupings(JSON.parse(JSON.stringify(withFlow)), strips), withFlow);
@@ -1282,10 +1282,11 @@ test('flow: normalize keeps a valid flow, cleans it, and drops it on a mirror or
   const kaleido = JSON.parse(JSON.stringify(state));
   kaleido.groupings[0].layers[0].effect = 'kaleidoscope';
   kaleido.groupings[0].layers[0].flow = { kind: 'centre' };
-  assert.equal('flow' in findLayer(grouping(normalizeGroupings(kaleido, strips)), one), false);
+  // A Kaleidoscope keeps its flow: it runs through the source part, then the fold copies it.
+  assert.deepEqual(findLayer(grouping(normalizeGroupings(kaleido, strips)), one).flow, { kind: 'centre' });
 });
 
-test('flow: only a player can have one (not a mirror, a Kaleidoscope, inside one, or a nested layer with no look of its own)', () => {
+test('flow: only a player or a Kaleidoscope can have one (not a mirror, inside a Kaleidoscope, or a nested layer with no look of its own)', () => {
   const { state, one, two } = flowLayers();
   const flowOne = setLayerFlow(state, 'g1', one, { kind: 'centre' });
   // A mirror cannot take a flow, and becoming a mirror drops it.
@@ -1294,11 +1295,14 @@ test('flow: only a player can have one (not a mirror, a Kaleidoscope, inside one
   assert.equal(setLayerFlow(mirror, 'g1', two, { kind: 'centre' }), mirror);
   const flowTwo = setLayerFlow(state, 'g1', two, { kind: 'centre' });
   assert.equal('flow' in findLayer(grouping(setLayerMirror(flowTwo, 'g1', two, one)), two), false);
-  // A Kaleidoscope, likewise.
+  // A Kaleidoscope keeps the flow it had and can take one.
   const kaleido = setKaleidoscope(flowOne, 'g1', one, { sides: 2 });
-  assert.equal('flow' in findLayer(grouping(kaleido), one), false);
-  assert.equal(layerCanFlow(grouping(kaleido), one), false);
+  assert.deepEqual(findLayer(grouping(kaleido), one).flow, { kind: 'centre' });
+  assert.equal(layerCanFlow(grouping(kaleido), one), true);
+  assert.equal(effectiveFlow(grouping(kaleido), one)?.kind, 'centre');
   assert.equal(setLayerFlow(kaleido, 'g1', one, { kind: 'centre' }), kaleido);
+  assert.equal('flow' in findLayer(grouping(removeKaleidoscope(kaleido, 'g1', one)), one), true);
+  assert.equal(layerCanFlow(grouping(setKaleidoscope(state, 'g1', one, { sides: 2 })), one), true);
   // A nested layer plays only when it has its own look.
   const n = nested();
   assert.equal(layerCanFlow(grouping(n.state), n.mid), false);

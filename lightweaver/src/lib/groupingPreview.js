@@ -134,6 +134,12 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
     const parts = kaleidoscopeParts(line.length, sides);
     if (!line.length || !template || !parts.length) return [];
     const head = line.slice(parts[0].start, parts[0].start + parts[0].count);
+    // Flow first, then the fold: a flow runs through the source part and the
+    // other parts copy what it shows.
+    if (flows && layer.flow) {
+      const flowed = flowSegment({ layer, line: head, template, look, shows, rendered, echoes, key: groupId, giveLookTo: flowSeg => look && giveLook(flowSeg, template, look, { paletteForPattern, resolvePatternId }) });
+      if (flowed) { queueEchoes(groupId, parts, line, head, reflect, shows, kaleidoscopeEchoes); return [flowed]; }
+    }
     const segment = {
       ...template,
       id: `kaleido:${groupId}`,
@@ -146,15 +152,7 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
     };
     if (look) giveLook(segment, template, look, { paletteForPattern, resolvePatternId });
     head.forEach((pixel, ledIndex) => rendered.set(pixelKey(pixel), { segment, ledIndex }));
-    parts.slice(1).forEach((part, at) => {
-      const copy = line.slice(part.start, part.start + part.count);
-      const flip = reflect && (at + 1) % 2 === 1;
-      const position = new Map(copy.map((pixel, index) => [pixelKey(pixel), index]));
-      copy.forEach(pixel => {
-        const p = position.get(shows.get(pixelKey(pixel))) ?? position.get(pixelKey(pixel));
-        kaleidoscopeEchoes.push({ pixel, from: head[mirrorSource(flip ? copy.length - 1 - p : p, copy.length, head.length)] });
-      });
-    });
+    queueEchoes(groupId, parts, line, head, reflect, shows, kaleidoscopeEchoes);
     return [segment];
   });
   for (const { pixel, from } of kaleidoscopeEchoes) {
@@ -186,18 +184,32 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
   return [...kept, ...playerSegments, ...kaleidoscopeSegments, ...stripSegments];
 }
 
+// The other parts of a Kaleidoscope group copy the source part, flipped on
+// every odd part when it reflects.
+function queueEchoes(_groupId, parts, line, head, reflect, shows, into) {
+  parts.slice(1).forEach((part, at) => {
+    const copy = line.slice(part.start, part.start + part.count);
+    const flip = reflect && (at + 1) % 2 === 1;
+    const position = new Map(copy.map((pixel, index) => [pixelKey(pixel), index]));
+    copy.forEach(pixel => {
+      const p = position.get(shows.get(pixelKey(pixel))) ?? position.get(pixelKey(pixel));
+      into.push({ pixel, from: head[mirrorSource(flip ? copy.length - 1 - p : p, copy.length, head.length)] });
+    });
+  });
+}
+
 // A layer with a flow plays on a short VIRTUAL line (a stripId that matches no
 // real strip, so the frame mapper skips it) and every real light of the layer
 // is an echo of the virtual sample at its place along the flow. No playback
 // order: flipping a strip must not change a spatial flow.
-function flowSegment({ layer, line, template, shows, rendered, echoes, giveLookTo }) {
+function flowSegment({ layer, line, template, shows, rendered, echoes, giveLookTo, key = layer.id }) {
   const where = line.map(pixel => ({ x: Number(pixel.x) || 0, y: Number(pixel.y) || 0 }));
   const samples = flowSampleCount(line.length);
-  const stripId = `flow:${layer.id}`;
+  const stripId = `flow:${key}`;
   const positions = flowSamplePositions(layer.flow, where, samples);
   const segment = {
     ...template,
-    id: `layer:${layer.id}`,
+    id: `layer:${key}`,
     label: layer.name,
     layerId: layer.id,
     run: { before: 0, length: samples },
