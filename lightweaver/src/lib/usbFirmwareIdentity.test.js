@@ -11,6 +11,7 @@ import {
   parseLightweaverFirmwareIdentity,
   readLightweaverFirmwareIdentity,
 } from './usbFirmwareIdentity.js';
+import { STAMP_WINDOW_BYTES, encodeFirmwareVersionStamp } from '../../../packages/installer-core/src/firmware-stamp.js';
 
 const releases = [
   {
@@ -256,7 +257,8 @@ test('signed build 2070 is not accepted when the final flash read exceeds its de
     },
   }, { timeoutMs: 35_500, now: () => clock });
   assert.equal(identity, null);
-  assert.equal(clock, 36_000);
+  // One more second than before: the fixed-place stamp read comes first.
+  assert.equal(clock, 37_000);
 });
 
 test('a flash read failure invalidates the held inspection loader and restores its packet timeout', async () => {
@@ -347,8 +349,9 @@ test('chunked reader stays inside the app partition and finds an envelope across
   assert.deepEqual(await readLightweaverFirmwareIdentity(loader), {
     firmwareVersion: '1.1.3', buildId: 'c'.repeat(40), source: 'usb-flash',
   });
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0], {
+  assert.equal(calls.length, 3, 'one stamp read, then the two scan chunks');
+  assert.deepEqual(calls[0], { address: LIGHTWEAVER_APP_PARTITION_OFFSET, size: STAMP_WINDOW_BYTES });
+  assert.deepEqual(calls[1], {
     address: LIGHTWEAVER_APP_PARTITION_OFFSET,
     size: USB_FIRMWARE_READ_CHUNK_SIZE,
   });
@@ -366,7 +369,7 @@ test('read failure and erased app flash return null without leaving the app part
   }), null);
   assert.deepEqual(failedCalls, [{
     address: LIGHTWEAVER_APP_PARTITION_OFFSET,
-    size: USB_FIRMWARE_READ_CHUNK_SIZE,
+    size: STAMP_WINDOW_BYTES,
   }]);
 
   let erasedCalls = 0;
@@ -376,7 +379,7 @@ test('read failure and erased app flash return null without leaving the app part
       return new Uint8Array(USB_FIRMWARE_READ_CHUNK_SIZE).fill(0xff);
     },
   }), null);
-  assert.equal(erasedCalls, 1, 'an erased app stops without reading the full partition');
+  assert.equal(erasedCalls, 2, 'an erased app stops after the stamp read and one chunk, not the full partition');
 });
 
 // The scan walks megabytes of card flash. Both of these bounds exist so a card
@@ -428,4 +431,39 @@ test('only the 16 MB ESP32-S3 card is put through the scan', () => {
   assert.equal(espCanReportFirmwareIdentity({ chipName: 'ESP32-S3', flashSize: '4MB' }), false);
   assert.equal(espCanReportFirmwareIdentity({ chipName: 'ESP32-C3', flashSize: '16MB' }), false);
   assert.equal(espCanReportFirmwareIdentity(null), false);
+});
+
+function stampedFlash(fields = { firmwareVersion: '1.4.3', buildId: 'a'.repeat(40), buildNumber: 2200 }) {
+  const flash = new Uint8Array(LIGHTWEAVER_APP_PARTITION_OFFSET + 0x4000).fill(0x5a);
+  flash.set(encodeFirmwareVersionStamp(fields), LIGHTWEAVER_APP_PARTITION_OFFSET + 288);
+  return flash;
+}
+
+test('a stamped image is identified from one small read at the start of the app', async () => {
+  const calls = [];
+  const identity = await readLightweaverFirmwareIdentity(flashReader(stampedFlash(), {
+    onRead: (address, size) => calls.push({ address, size }),
+  }));
+  assert.deepEqual(identity, {
+    firmwareVersion: '1.4.3', buildId: 'a'.repeat(40), buildNumber: 2200, source: 'usb-flash',
+  });
+  assert.deepEqual(calls, [{ address: LIGHTWEAVER_APP_PARTITION_OFFSET, size: STAMP_WINDOW_BYTES }]);
+});
+
+test('a stamped bench build reports dev and build number 0', async () => {
+  const identity = await readLightweaverFirmwareIdentity(flashReader(
+    stampedFlash({ firmwareVersion: '1.4.3', buildId: 'dev', buildNumber: 0 }),
+  ));
+  assert.equal(identity.buildId, 'dev');
+  assert.equal(identity.buildNumber, 0);
+});
+
+test('an image with no stamp still falls back to the scan (stamp read costs one extra small read)', async () => {
+  const flash = await signed2070Flash();
+  const calls = [];
+  const identity = await readLightweaverFirmwareIdentity(flashReader(flash, {
+    onRead: (address, size) => calls.push({ address, size }),
+  }));
+  assert.equal(identity?.buildNumber, signed2070.buildNumber);
+  assert.deepEqual(calls[0], { address: LIGHTWEAVER_APP_PARTITION_OFFSET, size: STAMP_WINDOW_BYTES });
 });

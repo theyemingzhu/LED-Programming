@@ -1,4 +1,5 @@
 import { inspectUsbOtaSelection } from './preservingUsbBootstrap.js';
+import { STAMP_WINDOW_BYTES, parseFirmwareVersionStamp } from '../../../packages/installer-core/src/firmware-stamp.js';
 
 export const LIGHTWEAVER_APP_PARTITION_OFFSET = 0x10000;
 export const LIGHTWEAVER_APP_PARTITION_SIZE = 0x640000;
@@ -164,6 +165,26 @@ export async function readLightweaverFirmwareIdentity(
     catch { /* A UI observer cannot turn a failed read into a usable loader. */ }
   };
   try {
+    // Newer images carry a fixed-format stamp at the start of the app, so one
+    // small read answers the question. Older images (and a failed or short read
+    // here) fall through to the background scan below, exactly as before.
+    if (shouldStop?.() === true) return null;
+    const stampWindow = bytesOf(await loader.readFlash(LIGHTWEAVER_APP_PARTITION_OFFSET, STAMP_WINDOW_BYTES));
+    if (shouldStop?.() === true) {
+      invalidateRead('cancelled-during-read');
+      return null;
+    }
+    const stamp = stampWindow && stampWindow.length >= STAMP_WINDOW_BYTES
+      ? parseFirmwareVersionStamp(stampWindow) : null;
+    if (stamp) {
+      onProgress?.({ bytesRead: STAMP_WINDOW_BYTES, totalBytes: STAMP_WINDOW_BYTES });
+      return Object.freeze({
+        firmwareVersion: stamp.firmwareVersion,
+        buildId: stamp.buildId,
+        buildNumber: stamp.buildNumber,
+        source: 'usb-flash',
+      });
+    }
     for (let address = LIGHTWEAVER_APP_PARTITION_OFFSET; address < partitionEnd; address += USB_FIRMWARE_READ_CHUNK_SIZE) {
       if (shouldStop?.() === true) return null;
       if (now() >= deadline) return null;
