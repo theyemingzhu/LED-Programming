@@ -31,9 +31,8 @@ async function remote(page: Page, { online = true } = {}) {
   if (!online) await card.goOffline();
   // Open the piece the way the list does, then land on its remote.
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('your-pieces-row').first().getByRole('button', { name: 'Open Lotus' }).click();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card/);
-  await page.evaluate(() => { window.location.hash = '#screen=piece'; });
+  await page.getByRole('button', { name: 'Open Lotus' }).click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=piece(&|$)/);
   await expect(page.getByTestId('piece-remote')).toBeVisible();
   return { fixture, card };
 }
