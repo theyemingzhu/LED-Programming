@@ -148,7 +148,7 @@ async function mockCard(page: any, options: any = {}) {
       limits: { maxLooks: 64 }, maxPixels: 4096,
       capabilities: { physicalFrameOrder: { version: 1 } },
       streaming: state.streaming,
-      ...(!options.missingPlaylistSnapshot ? { playlist: { ...state.playlist } } : {}),
+      playlist: { ...state.playlist },
     };
   };
   await page.route('http://lightweaver.local/**', async (route: any) => {
@@ -496,7 +496,7 @@ test('a later project edit and disconnected target both invalidate current On ca
   await expect(page.getByRole('button', { name: 'Put scene on card', exact: true })).toBeEnabled();
 });
 
-test('scene rehearsal sends an exact three-GPIO physical frame only after explicit start and restores paused playback', async ({ page }) => {
+test('scene rehearsal sends an exact three-GPIO physical frame only after explicit start and writes no look or playlist on stop', async ({ page }) => {
   const card = await mockCard(page, { threeSections: true, multiOutputs: true, trackPreviewOnly: true, advancePlaylistOnStop: true });
   await openSceneEditorForPreview(page);
   const preview = page.getByTestId('scene-physical-preview');
@@ -519,9 +519,8 @@ test('scene rehearsal sends an exact three-GPIO physical frame only after explic
   await preview.click();
   await expect(preview).toHaveText('Try on lights');
   expect(card.controls[0].stopStream || card.controls[0].cancelStream).toBe(true);
-  expect(card.controls[1]).toMatchObject({ patternId: 'ocean' });
-  expect(card.controls[2]).toMatchObject({ playlist: 'pause' });
-  expect(card.playlist).toMatchObject({ configured: true, playing: false, entryIndex: 1, patternId: 'ocean' });
+  // A rehearsal only streams frames: ending it writes no look or playlist.
+  expect(card.controls.filter((body: any) => body.patternId || body.playlist)).toEqual([]);
   expect(card.forbiddenMutations).toEqual([]);
 });
 
@@ -575,7 +574,7 @@ test('legacy card without hash-bound installed source refuses rehearsal', async 
   expect(card.forbiddenMutations).toEqual([]);
 });
 
-test('navigation cancels rehearsal and restores a playing playlist without project mutations', async ({ page }) => {
+test('navigation cancels rehearsal and leaves a playing playlist alone, with no project mutations', async ({ page }) => {
   const card = await mockCard(page, { threeSections: true, trackPreviewOnly: true, advancePlaylistOnStop: true });
   card.playlist.playing = true;
   await openSceneEditorForPreview(page);
@@ -585,7 +584,8 @@ test('navigation cancels rehearsal and restores a playing playlist without proje
   await openStudioPlace(page, 'Patterns');
   await expect(page.getByTestId('scene-expression-editor')).toHaveCount(0);
   await expect.poll(() => card.controls.some((body: any) => (body.stopStream || body.cancelStream))).toBe(true);
-  await expect.poll(() => card.controls.some((body: any) => body.playlist === 'play')).toBe(true);
+  expect(card.controls.filter((body: any) => body.patternId || body.playlist)).toEqual([]);
+  expect(card.playlist.playing).toBe(true);
   expect(card.forbiddenMutations).toEqual([]);
 });
 
@@ -623,18 +623,6 @@ test('identity disconnect fences the stream and sends no restore into a missing 
   expect(await physicalFramePixels(page, card)).toHaveLength(settledFrames);
   expect(card.controls.filter((body: any) => body.patternId || body.playlist)).toEqual([]);
   expect(card.forbiddenMutations).toEqual([]);
-});
-
-test('missing playback snapshot refuses rehearsal without changing saved or installed state', async ({ page }) => {
-  const card = await mockCard(page, { threeSections: true, trackPreviewOnly: true, missingPlaylistSnapshot: true });
-  await openSceneEditorForPreview(page);
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').expressionScenes);
-  await page.getByTestId('scene-physical-preview').click();
-  await expect(page.getByTestId('scene-physical-preview')).toHaveAttribute('data-state', 'error');
-  expect(await physicalFramePixels(page, card)).toEqual([]);
-  expect(card.configWrites).toBe(0);
-  expect(card.forbiddenMutations).toEqual([]);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').expressionScenes)).toEqual(before);
 });
 
 test('install waits for active rehearsal restoration before any source or runtime write', async ({ page }) => {

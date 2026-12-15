@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RECONNECTING_LINE } from '../lib/lightsStateLine.js';
 import { getCardPatternById, CORE_CARD_PATTERN_BANK } from '../lib/cardPatternBank.js';
 import { buildPatternPreviewSegments, fitPreviewViewBox } from '../lib/patternPiecePreview.js';
 import { getPatternById } from '../lib/patternRegistry.js';
@@ -260,6 +261,8 @@ export default function SceneExpressionEditor({
         sceneId: scene.id,
         frame: mappedFrameRef.current.slice(),
         onStateChange: next => {
+          if (next?.state === 'reconnecting') setPhysicalPreviewState({ status: 'live', message: RECONNECTING_LINE });
+          if (next?.state === 'live') setPhysicalPreviewState({ status: 'live', message: 'The card is showing this exact rendered frame.' });
           if (next?.state === 'error') setPhysicalPreviewState({ status: 'error', message: next.error?.message || 'Physical preview stopped before the previous playback was verified.' });
           if (next?.state === 'superseded') {
             physicalPreviewRef.current = null;

@@ -978,6 +978,7 @@ export function createCardSimulator(
   const PROJECT_MAX_BYTES = 768 * 1024;
   const PROJECT_QUOTA_BYTES = 3 * 1024 * 1024;
   let projectQuery = new URLSearchParams();
+  let httpLease: { id: string; next: number } | null = null;
   let projectStaging: { projectId: string; totalBytes: number; contentHash: string; chunks: Buffer[]; received: number; expectedHead: string } | null = null;
   if (spec.storedLayoutBackup) {
     const backup = createDefaultProject();
@@ -1421,6 +1422,25 @@ export function createCardSimulator(
       case '/api/media/read':
       case '/api/media/abort':
         return mediaRespond(path.slice('/api/media/'.length), payload);
+      // The HTTP frame lease (cardFrameStream.js), which a page holding the
+      // owner permission uses instead of the socket. A frame is recorded the
+      // same way a socket frame is; a lease holds for 1.5 s like the card's.
+      case '/api/stream/lease':
+        if (previewPlayback) previewPlayback.streaming = true;
+        httpLease = { id: `practice-lease-${state.stateRevision}`, next: 0 };
+        return ok({ ok: true, leaseId: httpLease.id, expiresInMs: 1500, nextSequence: 0 });
+      case '/api/stream/frame':
+        if (!httpLease || payload.leaseId !== httpLease.id) return { body: { ok: false, error: 'frame lease is not current' }, status: 409 };
+        if (Array.isArray(payload.pixels)) {
+          frames.push(payload.pixels as string[]);
+          if (previewPlayback) previewPlayback.streaming = true;
+        }
+        httpLease.next = Number(payload.sequence) + 1;
+        return ok({ ok: true, nextSequence: httpLease.next, expiresInMs: 1500 });
+      case '/api/stream/stop':
+        httpLease = null;
+        if (previewPlayback) previewPlayback.streaming = false;
+        return ok({ ok: true });
       case '/api/projects/list':
         return ok({
           ok: true, quotaBytes: PROJECT_QUOTA_BYTES, usedBytes: state.projectStore ? state.projectStore.text.length : 0,

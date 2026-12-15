@@ -1,0 +1,130 @@
+// Scene expression rehearsal ("Try on lights") drives the lights through the
+// one lights director. On the Real-timing practice card (a restart is silent
+// for ~14 s): frames arrive within 3 s, a restart shows the reconnecting line
+// and the frames come back by themselves, leaving the editor sends one stop and
+// leaves the card's look and playlist alone, and a project change drops the
+// claim without writing anything.
+import { test, expect, type Page } from '@playwright/test';
+import { cardState } from './harness/cardStates';
+import { createPracticeCard } from './harness/practiceTiming';
+import { seedKnownCard, waitForCardProject } from './harness/falseFailureWatch';
+import { openStudioPlace } from './harness/rooms';
+
+test.describe.configure({ timeout: 120_000 });
+
+const REAL = { timing: 'real' as const, overrides: { spontaneousSilence: null, replyJitter: 0 } };
+
+async function openRehearsal(page: Page) {
+  const base = cardState('playing');
+  const { card, timing } = createPracticeCard({ ...base, ownerNoTouch: true }, {
+    previewPlayback: { syncZones: false, zones: [{ id: 'outer', patternId: base.currentId }] },
+    ...REAL,
+  });
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.goto('/#screen=pattern-lab', { waitUntil: 'domcontentloaded' });
+  await waitForCardProject(page);
+  const status = async () => (await card.handleBridge('status', {})).response as Record<string, unknown>;
+  await openSceneEditor(page);
+  // Naming the scene commits it to the project, which rehearsal requires.
+  await page.getByLabel('Scene title').fill('Rehearsal scene');
+  // Rehearsal needs this exact card connected as its owner.
+  await page.evaluate(async () => {
+    // The app's own module instance (Vite versions its static imports).
+    const transportUrl = performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .find(url => new URL(url).pathname === '/src/lib/cardTransport.js');
+    if (!transportUrl) throw new Error('The app card transport module was not loaded.');
+    const { connectCardTransport, getActiveCardTransportAuthority } = await import(transportUrl);
+    const authority = getActiveCardTransportAuthority('lightweaver.local')
+      || await connectCardTransport({ host: 'lightweaver.local' });
+    if (typeof authority?.issueOwnerCapability !== 'function') throw new Error(`Connection failed: ${authority?.reason}`);
+    await authority.issueOwnerCapability({
+      commissioningProof: 'owner-confirmed-physical-control',
+      expectedProjectHead: String(authority.readiness?.projectHead || ''),
+    });
+  });
+  // Rehearsal only starts for a project the card holds exactly: put the open
+  // project on the card's store and let the card report its hash.
+  const hash = await page.evaluate(async () => {
+    const transportUrl = performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .find(url => new URL(url).pathname === '/src/lib/cardTransport.js');
+    const { getActiveCardTransportAuthority } = await import(transportUrl!);
+    const { createProjectEnvelope } = await import('/src/lib/projectRepository.js');
+    const { createCardProjectRepository } = await import('/src/lib/cardProjectRepository.js');
+    const authority = getActiveCardTransportAuthority('lightweaver.local');
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    const envelope = createProjectEnvelope(project, { modifiedAt: 1, source: { kind: 'card', cardId: authority.cardId || '' } });
+    await createCardProjectRepository({ authority }).save(envelope, String(authority.readiness?.projectHead || '') || null);
+    await authority.issueOwnerCapability({ commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: envelope.contentHash });
+    return envelope.contentHash as string;
+  });
+  card.state.projectFingerprint = hash;
+  await page.getByTestId('scene-physical-preview').click();
+  return { card, timing, status };
+}
+
+async function openSceneEditor(page: Page) {
+  await page.getByTestId('pattern-lab-build-scene').click();
+  await expect(page.getByTestId('scene-expression-editor')).toBeVisible();
+  await expect(page.getByTestId('scene-physical-preview')).toBeEnabled({ timeout: 20_000 });
+}
+
+const isStop = (r: { path: string; body?: unknown }) =>
+  (r.path === '/api/control' && /cancelStream/.test(JSON.stringify(r.body ?? ''))) || r.path === '/api/stream/stop';
+const isLookWrite = (r: { path: string; body?: unknown }) =>
+  r.path === '/api/config' || r.path === '/api/playlist' || (r.path === '/api/control' && !isStop(r));
+
+test('scene rehearsal frames reach the card within 3 s', async ({ page }) => {
+  const { card, status } = await openRehearsal(page);
+  const started = Date.now();
+  await expect.poll(() => card.frames.length, { timeout: 3000 }).toBeGreaterThan(0);
+  expect(Date.now() - started).toBeLessThan(3500);
+  await expect(page.getByTestId('scene-physical-preview')).toHaveText('Stop preview');
+  expect(await status()).toMatchObject({ streaming: true });
+});
+
+test('a card restart says reconnecting, then the frames return without a click', async ({ page }) => {
+  const { card, timing, status } = await openRehearsal(page);
+  await expect.poll(() => card.frames.length, { timeout: 10_000 }).toBeGreaterThan(3);
+  const before = card.frames.length;
+  timing.restart();
+  await expect(page.locator('.sexp-preview-bar')).toContainText('Reconnecting to the card', { timeout: 20_000 });
+  await expect(page.getByTestId('scene-physical-preview')).toHaveText('Stop preview');
+  await expect.poll(() => card.frames.length, { timeout: 70_000 }).toBeGreaterThan(before + 3);
+  await expect(page.locator('.sexp-preview-bar')).not.toContainText('Reconnecting to the card', { timeout: 20_000 });
+  expect(await status()).toMatchObject({ streaming: true });
+});
+
+test('leaving the scene editor sends one stop and the card keeps its look and playlist', async ({ page }) => {
+  const { card, status } = await openRehearsal(page);
+  await expect.poll(() => card.frames.length, { timeout: 5000 }).toBeGreaterThan(0);
+  const lookBefore = (await status()).currentLookId;
+  const stopsBefore = card.requests.filter(isStop).length;
+  const writesBefore = card.requests.filter(isLookWrite).length;
+  await openStudioPlace(page, 'Patterns');
+  await expect.poll(async () => (await status()).streaming, { timeout: 8000 }).toBe(false);
+  expect(card.requests.filter(isStop).length - stopsBefore).toBe(1);
+  expect(card.requests.filter(isLookWrite).length - writesBefore, 'nothing written to look, zones or playlist').toBe(0);
+  expect((await status()).currentLookId).toBe(lookBefore);
+});
+
+test('changing the project under a rehearsal drops the claim and writes nothing to the card', async ({ page }) => {
+  const { card, status } = await openRehearsal(page);
+  await expect.poll(() => card.frames.length, { timeout: 5000 }).toBeGreaterThan(0);
+  const writesBefore = card.requests.filter(isLookWrite).length;
+  // New project is blocked while a rehearsal holds the card, so change the
+  // project source itself: the rehearsal's context key no longer matches.
+  await page.getByLabel('Scene title').fill('Changed while rehearsing');
+  await expect.poll(async () => (await status()).streaming, { timeout: 10_000 }).toBe(false);
+  const after = card.frames.length;
+  await page.waitForTimeout(1500);
+  expect(card.frames.length, 'no frame after the project changed').toBe(after);
+  expect(card.requests.filter(isLookWrite).length - writesBefore, 'no look, zone, playlist or config write').toBe(0);
+  const driver = await page.evaluate(async () => {
+    const { lightsDirector } = await import('/src/lib/lightsDirector.js');
+    return lightsDirector.getState().driver;
+  });
+  expect(driver).toBe(null);
+});
