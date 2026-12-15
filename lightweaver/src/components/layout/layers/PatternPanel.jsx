@@ -95,6 +95,7 @@ export function useRecentPatterns() {
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
+  explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>,
 };
 
 // A labelled range input with its value in mono text on the right. `prefix`
@@ -149,7 +150,7 @@ export function LookSliders({ prefix, look, disabled, testIds = true, onChange }
 // show only there. Without `placed` there are no tabs.
 //
 // flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null }) {
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
@@ -367,6 +368,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
           </div>
         ) : <span className="pnl-title">Pattern</span>}
         <span className="pnl-sub" title={targetName}>{targetName}</span>
+        {onExplore && (
+          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-explore" aria-label="Explore patterns"
+                  title="Explore: a wall of generated variations to try" onClick={onExplore} onDoubleClick={event => event.stopPropagation()}>{Icon.explore}</button>
+        )}
         <DockBarTools/>
       </div>
 

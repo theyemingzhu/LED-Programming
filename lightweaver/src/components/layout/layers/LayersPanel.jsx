@@ -12,6 +12,9 @@ import { playlistContainsComp, withCompInController } from '../../../lib/cardPla
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
 import { mirrorNeedsFlip } from '../../../lib/mirrorDirection.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
+import { createPortal } from 'react-dom';
+import { ExploreWall } from '../explore/ExploreWall.jsx';
+import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
 import { isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
@@ -130,7 +133,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
     strips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -183,6 +186,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     setAdvancedReveal(count => count + 1);
   };
   const [editingSwatch, setEditingSwatch] = useState(null); // a swatch id while Swatch options is open
+  const [explore, setExplore] = useState(null); // while Explore covers the canvas: { groupingId, grouping, targets, scopeLabel }
   const [editingPlaced, setEditingPlaced] = useState(false); // while Placed look options is open
   const [editingSymmetry, setEditingSymmetry] = useState(false); // while Symmetry options is open
   const focusSymmetryAfter = useRef(false); // hand focus back to the Symmetry button once the box closes
@@ -1726,6 +1730,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     showFlowFor(flowShownId ? grouping.id : null, flowShownId);
     return () => showFlowFor(null, null);
   }, [flowShownId, grouping.id]);
+  // Explore tries patterns on the selected layers, the one selected strip, or the whole piece.
+  const openExplore = () => {
+    if (explore) return;
+    const targets = exploreTargets(grouping, { layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
+    if (!targets.length) return;
+    const scopeLabel = liveLayerSel.length === 1 ? findLayer(grouping, liveLayerSel[0])?.name || 'Layer'
+      : liveLayerSel.length > 1 ? `${liveLayerSel.length} layers`
+        : loneStripIds.length === 1 ? stripById.get(loneStripIds[0])?.name || 'Strip' : 'whole piece';
+    setExplore({ groupingId: grouping.id, grouping, targets, scopeLabel });
+  };
   const selectNewLayer = layerId => { setLayerSel(new Set([layerId])); selectStrips?.([]); };
   const duplicateSelected = () => {
     if (liveLayerSel.length !== 1) return;
@@ -2009,6 +2023,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <DockPanel id="patterns" title="Pattern">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu}
+                    onExplore={strips.length ? openExplore : null}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay,
                               settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
@@ -2127,6 +2142,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                     : 'Live: play what the artwork shows on the real strip')}
                   onToggle={() => chooseLive(!liveWanted)}/>
 
+      {explore && exploreSlot && createPortal(
+        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)}/>,
+        exploreSlot,
+      )}
       {optionsTarget && (
         <LayerOptions groupings={groupings} resolved={resolved} onEditSwatch={editSwatchFromOptions}
                         target={optionsTarget} onClose={closeOptions} grouping={grouping} groupingId={grouping.id} update={update}

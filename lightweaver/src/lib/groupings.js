@@ -21,6 +21,11 @@
 // `swatches[patternId]` exists only when its settings were changed. Custom
 // swatches (ids s1, s2, ...) are named variants of a pattern.
 //
+// BUILT PATTERNS (Explore). `built: { [hash]: recipe }` holds the layered recipes
+// Explore makes (lib/builtPattern.js); a swatch of one has `patternId: 'built:<hash>'`.
+// The key is only there when a swatch uses a recipe, so older projects save
+// unchanged. A recipe nothing points at is dropped when the record is read.
+//
 // Rules:
 // - A layer holds strips and other layers, to any depth. The order listed is
 //   the order it plays: one line through everything inside it.
@@ -53,6 +58,8 @@
 
 import { copyOverlays, normalizeOverlays, overlaysField } from './overlays.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
+import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
+import { registerBuiltPatterns } from './builtPatternRegistry.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -302,13 +309,15 @@ function readLook(look) {
 // The swatch table as stored. An entry whose patternId equals its own id is a
 // built-in override; any other entry is a custom swatch. Overrides equal to the
 // defaults carry no information and are dropped.
-function normalizeSwatches(raw) {
+function normalizeSwatches(raw, built = {}) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [key, entry] of Object.entries(raw)) {
     const id = text(key);
     const patternId = text(entry?.patternId);
     if (!id || !patternId || !entry || typeof entry !== 'object') continue;
+    // A swatch of a built pattern needs the recipe; without it the swatch is a dead link.
+    if (isBuiltPatternId(patternId) && (patternId === id || !built[patternId.slice(6)])) continue;
     const settings = settingsOf(entry);
     if (patternId === id) {
       if (!sameSettings(settings, DEFAULT_SETTINGS)) out[id] = { patternId, ...settings };
@@ -318,6 +327,28 @@ function normalizeSwatches(raw) {
   }
   return out;
 }
+
+// The recipes as stored: kept when the key is the hash of the recipe's content.
+function normalizeBuilt(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    const recipe = sealBuiltPattern(normalizeBuiltPattern(value));
+    if (recipe && builtPatternHash(recipe) === key) out[key] = recipe;
+  }
+  return out;
+}
+
+// Only the recipes some swatch points at.
+function referencedBuilt(swatches, built) {
+  const out = {};
+  for (const entry of Object.values(swatches)) {
+    const hash = isBuiltPatternId(entry.patternId) ? entry.patternId.slice(6) : '';
+    if (hash && built[hash]) out[hash] = built[hash];
+  }
+  return out;
+}
+const builtField = built => (Object.keys(built).length ? { built } : {});
 
 // Rebuilds every layer look with `change(look)` (null drops it, and a dropped
 // look takes its on/off flag with it).
@@ -476,11 +507,15 @@ export function normalizeGroupings(value, strips = null) {
   }
   if (!groupings.length) groupings.push({ id: 'g1', name: 'By GPIO', seeded: false, layers: [], stripLooks: {} });
   const activeId = groupings.some(grouping => grouping.id === value?.activeId) ? value.activeId : groupings[0].id;
-  const finished = finishLooks(groupings, normalizeSwatches(value?.swatches));
+  const storedBuilt = normalizeBuilt(value?.built);
+  const finished = finishLooks(groupings, normalizeSwatches(value?.swatches, storedBuilt));
+  const built = referencedBuilt(finished.swatches, storedBuilt);
+  registerBuiltPatterns(built);
   // Saved overlay presets (lib/overlayPresets.js), next to the pattern swatches.
   // The key is only there when there is one.
   return {
     version: GROUPINGS_VERSION, activeId, swatches: finished.swatches, groupings: finished.groupings,
+    ...builtField(built),
     ...overlayPresetsField(normalizeOverlayPresets(value?.overlayPresets)),
   };
 }
@@ -821,7 +856,7 @@ export function swatchOf(state, swatchId) {
     const settings = settingsOf(entry);
     return { id, patternId: entry.patternId, name: text(entry.name) || entry.patternId, ...settings, custom: true, changed: !sameSettings(settings, DEFAULT_SETTINGS) };
   }
-  if (!entry && looksLikeCustomId(id)) return null;
+  if (!entry && (looksLikeCustomId(id) || isBuiltPatternId(id))) return null;
   return { id, patternId: id, name: '', ...settingsOf(entry), custom: false, changed: Boolean(entry) };
 }
 
@@ -889,7 +924,8 @@ export function removeSwatch(state, swatchId) {
   if (!current) return state;
   const { [current.id]: _gone, ...swatches } = state.swatches || {};
   if (!current.custom) return state.swatches?.[current.id] ? { ...state, swatches } : state;
-  const repoint = look => (look?.swatchId === current.id ? { swatchId: current.patternId } : look);
+  // A built pattern has no built-in swatch to fall back on, so its users go back to no pattern of their own.
+  const repoint = look => (look?.swatchId === current.id ? (isBuiltPatternId(current.patternId) ? null : { swatchId: current.patternId }) : look);
   return { ...state, swatches, groupings: state.groupings.map(grouping => mapGroupingLooks(grouping, repoint)) };
 }
 
@@ -1270,6 +1306,7 @@ export function compileGroupingMap(grouping, strips) {
 // saves exactly as it did before.
 export function groupingsAreEmpty(state) {
   if (Object.keys(state?.swatches || {}).length) return false;
+  if (Object.keys(state?.built || {}).length) return false;
   if (state?.overlayPresets?.length) return false;
   const list = state?.groupings;
   if (!Array.isArray(list) || list.length !== 1) return !Array.isArray(list) || list.length === 0;
@@ -1318,4 +1355,48 @@ export function remapGroupingsStripIds(value, oldToNew) {
       return next;
     }),
   };
+}
+
+// ---- built patterns (Explore)
+
+/** The recipe a swatch plays, when it is a built pattern. */
+export function builtRecipeOfSwatch(state, swatchId) {
+  const swatch = swatchOf(state, swatchId);
+  return swatch && isBuiltPatternId(swatch.patternId) ? state.built?.[swatch.patternId.slice(6)] || null : null;
+}
+
+/**
+ * Keep a recipe as a custom swatch: the recipe goes into `built`, the swatch gets
+ * `name` (made unique among custom swatches) and the default look. The same recipe
+ * is never kept twice: its existing swatch comes back. Returns { state, swatchId }.
+ */
+export function addBuiltSwatch(state, recipe, name = '') {
+  const sealed = sealBuiltPattern(recipe);
+  if (!sealed) return { state, swatchId: null };
+  const hash = builtPatternHash(sealed);
+  const patternId = builtPatternId(sealed);
+  const built = { ...(state.built || {}), [hash]: sealed };
+  const existing = customSwatches(state).find(swatch => swatch.patternId === patternId);
+  if (existing) return { state: state.built?.[hash] ? state : { ...state, built }, swatchId: existing.id };
+  const swatches = { ...(state.swatches || {}) };
+  const taken = new Set(customSwatches(state).map(swatch => swatch.name.toLowerCase()));
+  const base = text(name) || 'Explored pattern';
+  let label = base;
+  for (let n = 2; taken.has(label.toLowerCase()); n += 1) label = `${base} ${n}`;
+  const id = freshSwatchId(swatches);
+  swatches[id] = { patternId, name: label, ...DEFAULT_SETTINGS };
+  registerBuiltPatterns({ [hash]: sealed });
+  return { state: { ...state, built, swatches }, swatchId: id };
+}
+
+/** True when any layer or strip look of the grouping plays a built pattern (the card save path must bake it). */
+export function groupingHasBuiltPatterns(state, grouping) {
+  if (!grouping) return false;
+  const isBuilt = look => {
+    const swatch = look?.swatchId ? swatchOf(state, look.swatchId) : null;
+    if (swatch) return isBuiltPatternId(swatch.patternId);
+    return isBuiltPatternId(look?.patternId);
+  };
+  return allLayers(grouping.layers || []).some(layer => isBuilt(layer.look))
+    || Object.values(grouping.stripLooks || {}).some(isBuilt);
 }
