@@ -582,6 +582,9 @@
     text-align: left;
   }
   .pl-pool.pl-pool { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Tune is the first action on a phone row, so a popover that hangs to the
+     left of it opened mostly off screen. Hang it to the right instead. */
+  .pm .pl-tune-pop { right: auto; left: 0; }
 }
 
 @media (pointer: coarse) {

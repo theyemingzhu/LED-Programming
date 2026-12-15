@@ -998,3 +998,20 @@ Colour journeys, the Breathe overlay, recordings and streamed frames do not read
 this clock. Earlier the same day the plan was to wait for real-card proof of
 "All together" first; Adrian asked for the whole thing built tonight, so it is
 built and unproven.
+
+## 2026-12-15 - Why the phone player's first file grew when it learned to load a version
+
+**Traced (closes the open point in the private link entry above):** the player's
+first file went from about 390 kB to about 478 kB although the load step is a
+separate file fetched only on a press. Every large module in the first file
+(`patterns-library`, `cardRuntimeContract`, `wiringCompiler`, `cardStoragePayload`,
+`patchBoard`) was already reached from `clientTransport.js` before the change.
+The bundler keeps one copy of a module, in the file that needs it first, so the
+parts of those modules that only the load step uses now ride in the first file.
+This reading is from the import graph; the old build was not opened module by
+module.
+
+**Left as it is.** It is not dead code. Cutting it means splitting those shared
+modules so the player's everyday path imports only what it uses, which touches
+files every Studio screen depends on. Worth doing only together with a wider
+trim of what `cardRuntimeContract.js` pulls in.

@@ -667,7 +667,9 @@
     grid-template-areas: "tool" "body";
     padding-bottom: var(--mobile-sheet-height);
   }
-  .la.mode-wire { --mobile-sheet-height: clamp(300px, 44dvh, 480px); }
+  /* Wiring and Layers lists are rows to scan and drag; at 28dvh a phone
+     showed one and a half layer rows under the panel chrome. */
+  .la.mode-wire, .la.mode-draw { --mobile-sheet-height: clamp(300px, 44dvh, 480px); }
   .la.inspector-collapsed { --mobile-sheet-height: 36px; }
   .la .side {
     position: absolute;

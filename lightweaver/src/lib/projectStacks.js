@@ -54,7 +54,7 @@ export function getProjectStackCompatibility(look) {
   }
   return { ok: true, reason: '' };
 }
-export function addProjectStacksToPlaylist(controller = {}, lookIds = []) {
+export function addProjectStacksToPlaylist(controller = {}, lookIds = [], { playlistEntryLimit = CARD_PLAYLIST_ENTRY_LIMIT } = {}) {
   const looks = normalizeSavedLooks(controller.looks);
   const playlist = clone(controller.playlist || []);
   const additions = [];
@@ -64,7 +64,7 @@ export function addProjectStacksToPlaylist(controller = {}, lookIds = []) {
     if (!compatibility.ok) throw new Error(compatibility.reason);
     if (!playlist.some(item => item.lookId === id || item.comboId === id)) additions.push(makeComboPlaylistItem(look));
   }
-  if (playlist.length + additions.length > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The playlist supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Nothing was added; remove entries and try again.`);
+  if (playlist.length + additions.length > playlistEntryLimit) throw new RangeError(`The playlist supports ${playlistEntryLimit} entries. Nothing was added; remove entries and try again.`);
   return { ...controller, playlist: [...playlist, ...additions] };
 }
 export function renameProjectStack(controller, id, label) {
