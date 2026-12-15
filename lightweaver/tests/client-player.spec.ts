@@ -476,10 +476,10 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
     await page.getByRole('button', { name: 'Tuning', exact: true }).click();
     await expect(page.getByTestId('player-brightness').getByRole('slider', { name: 'Brightness' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp4-tuning-${width}x${height}.png` });
+    await page.screenshot({ path: test.info().outputPath(`wp4-tuning-${width}x${height}.png`) });
     await page.getByRole('button', { name: 'Looks', exact: true }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp4-${width}x${height}.png` });
-    if (width === 393) { await page.setViewportSize({ width: 1280, height: 800 }); await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp4-desktop-1280x800.png' }); }
+    await page.screenshot({ path: test.info().outputPath(`wp4-${width}x${height}.png`) });
+    if (width === 393) { await page.setViewportSize({ width: 1280, height: 800 }); await page.screenshot({ path: test.info().outputPath('wp4-desktop-1280x800.png') }); }
   });
 }

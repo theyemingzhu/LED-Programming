@@ -56,7 +56,7 @@ for (const [name, size, limit] of [['393x852', { width: 393, height: 852 }, 420]
     const room = await page.getByTestId('piece-remote').evaluate(el => ({ s: el.scrollWidth, c: el.clientWidth }));
     expect(room.s).toBeLessThanOrEqual(room.c);
 
-    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp1-${name}-top.png` });
+    await page.screenshot({ path: test.info().outputPath(`wp1-${name}-top.png`) });
     expect(await page.getByTestId('piece-remote').evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
 
     // The stage stays while the looks scroll.
@@ -65,7 +65,7 @@ for (const [name, size, limit] of [['393x852', { width: 393, height: 852 }, 420]
     const stage = (await page.getByTestId('piece-stage').boundingBox())!;
     expect(stage.y).toBeGreaterThanOrEqual(0);
     expect(stage.y + stage.height).toBeLessThanOrEqual(size.height);
-    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp1-${name}-scrolled.png` });
+    await page.screenshot({ path: test.info().outputPath(`wp1-${name}-scrolled.png`) });
     await page.getByTestId('piece-remote').evaluate(el => { el.scrollTop = 0; });
 
     // One tap: exactly one write, the tile is pressed, the card changed.
@@ -115,9 +115,9 @@ test('a piece that is not on this Wi-Fi shows a calm empty state, no placeholder
   await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
   await expect(page.getByTestId('piece-playpause')).toHaveCount(0);
   await expect(page.getByTestId('piece-remote')).not.toContainText(/keeper|grant|publish|GPIO|firmware/i);
-  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-notfound-393x852.png' });
+  await page.screenshot({ path: test.info().outputPath('loop2-notfound-393x852.png') });
   await page.setViewportSize({ width: 375, height: 667 });
-  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-notfound-375x667.png' });
+  await page.screenshot({ path: test.info().outputPath('loop2-notfound-375x667.png') });
 });
 
 test('an iPhone browser is sent to the piece\'s own page and never probes the card', async ({ browser }) => {
@@ -136,9 +136,9 @@ test('an iPhone browser is sent to the piece\'s own page and never probes the ca
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
   expect(card.requests.filter((request: any) => request.path === '/api/status')).toHaveLength(0);
-  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-blocked-393x852.png' });
+  await page.screenshot({ path: test.info().outputPath('loop2-blocked-393x852.png') });
   await page.setViewportSize({ width: 375, height: 667 });
-  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/loop2-blocked-375x667.png' });
+  await page.screenshot({ path: test.info().outputPath('loop2-blocked-375x667.png') });
   await context.close();
 });
 
@@ -153,5 +153,5 @@ test('desktop: the remote sits beside the same shell', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await remote(page);
   await expect(page.getByTestId(`piece-look-${LOOKS[0]}`)).toHaveAttribute('aria-pressed', 'true', { timeout: 30000 });
-  await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp1-1280x800.png' });
+  await page.screenshot({ path: test.info().outputPath('wp1-1280x800.png') });
 });

@@ -365,13 +365,13 @@ test.describe('[U1f] phone Card Home leaves room', () => {
     const h = await heading.boundingBox();
     expect(playing!.y).toBeGreaterThan(h!.y + h!.height - 1);
     expect(Math.abs((playing!.y + playing!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(20);
-    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-393.png' });
+    await page.screenshot({ path: test.info().outputPath('wp5-card-home-393.png') });
   });
 
   test('375x667 screenshot', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await openPhoneHome(page);
-    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-375.png' });
+    await page.screenshot({ path: test.info().outputPath('wp5-card-home-375.png') });
   });
 });
 
@@ -382,6 +382,6 @@ test.describe('[U1f] desktop Card Home keeps its heading beside the tools', () =
     const h = await page.getByTestId('card-workspace-heading').boundingBox();
     const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
     expect(Math.abs((h!.y + h!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(30);
-    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-1280.png' });
+    await page.screenshot({ path: test.info().outputPath('wp5-card-home-1280.png') });
   });
 });
