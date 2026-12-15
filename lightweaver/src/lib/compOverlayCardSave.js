@@ -17,12 +17,13 @@
 // recordings gets the comp as zones without its overlays, with a sentence.
 
 import { prepareCardDeployment } from './cardDeployment.js';
+import { cardNativeContext, nativeCompNeeds, nativeLimitProblem } from './cardArrangement.js';
 import { normalizeGroupings, resolveGrouping } from './groupings.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 import { applyRecordedSequenceAsset, createRecordedSequenceAsset } from './recordedSequenceAsset.js';
 import { lwseqTopologyVersion } from './standaloneController.js';
 import {
-  COMP_OVERLAY_MAX_BYTES, COMP_OVERLAY_RECORD_SECONDS, compNeedsRecording, compRecordingReason, compRecordingSentence,
+  COMP_OVERLAY_MAX_BYTES, COMP_OVERLAY_RECORD_SECONDS, compRecordingReason, compRecordingSentence,
   compRecordingTooBigSentence, estimateCompOverlayBake, hashCompOverlaySource, recordCompOverlay,
   verifyCompOverlayRecording,
 } from './compOverlayRecording.js';
@@ -38,7 +39,7 @@ const compName = grouping => String(grouping?.name || '').trim() || 'This comp';
 
 /** The sentence for a card that cannot play recordings. */
 export function compNoRecordingsSentence(name, reason = 'an overlay') {
-  const lost = reason === 'a flow' ? 'its flow' : reason === 'a pattern from Explore' ? 'its Explore pattern' : 'its overlay';
+  const lost = /flow/.test(reason) ? 'its flow' : /Explore/.test(reason) ? 'its Explore pattern' : 'its overlay';
   return `${name || 'This comp'} is saved without ${lost}, because this card cannot play recordings. Update the card to play it.`;
 }
 
@@ -54,14 +55,44 @@ export async function compOverlayRecordingCurrent({ bytes = null, sidecar } = {}
   });
 }
 
-/** The enabled comp entries whose arrangement has an overlay showing. */
-export function compsNeedingRecording(controller = {}, groupings = null, strips = []) {
+/**
+ * The enabled comp entries that must be recorded for the card, each with the
+ * `reason` it is (the words after "because it has"). Without `native` a comp
+ * with an overlay, a flow or an Explore pattern is recorded. With it
+ * ({ capabilities, compiledWiring }), a card that plays Flow and Explore
+ * itself records only what it cannot: an overlay, or a project over the
+ * card's limits (16 flows and 4096 lights of flow, 16 recipes), counted
+ * across the comps in playlist order.
+ */
+export function compsNeedingRecording(controller = {}, groupings = null, strips = [], native = null) {
   const state = normalizeGroupings(groupings, strips);
   const byId = new Map(state.groupings.map(grouping => [grouping.id, grouping]));
-  return (Array.isArray(controller?.playlist) ? controller.playlist : [])
-    .filter(entry => entry?.type === 'comp' && entry.enabled !== false && byId.has(entry.groupingId))
-    .map(entry => ({ entry, grouping: resolveGrouping(state, byId.get(entry.groupingId)) }))
-    .filter(({ grouping }) => compNeedsRecording(grouping));
+  const context = native?.compiledWiring
+    ? cardNativeContext({ capabilities: native.capabilities, strips, built: state.built, compiled: native.compiledWiring })
+    : null;
+  const flows = new Map();
+  const recipes = new Set();
+  const out = [];
+  for (const entry of Array.isArray(controller?.playlist) ? controller.playlist : []) {
+    if (entry?.type !== 'comp' || entry.enabled === false || !byId.has(entry.groupingId)) continue;
+    const grouping = resolveGrouping(state, byId.get(entry.groupingId));
+    let reason = compRecordingReason(grouping, context);
+    if (!reason && context) {
+      const needs = nativeCompNeeds({ grouping, compiled: native.compiledWiring, native: context });
+      if (needs) {
+        const nextFlows = new Map([...flows, ...needs.flows]);
+        const nextRecipes = new Set([...recipes, ...needs.recipes]);
+        const limit = nativeLimitProblem({
+          flows: [...nextFlows.values()].map(count => ({ count })),
+          recipes: [...nextRecipes].map(id => ({ id })),
+        });
+        if (limit) reason = compRecordingReason(grouping, { ...context, limit });
+        else { needs.flows.forEach((count, key) => flows.set(key, count)); needs.recipes.forEach(id => recipes.add(id)); }
+      }
+    }
+    if (reason) out.push({ entry, grouping, reason });
+  }
+  return out;
 }
 
 /** The recording a comp already has in the project, if any. */
@@ -104,24 +135,24 @@ export async function prepareCompOverlaysForCard({
   capabilities = null, renderBaseFor = null, signal = null,
   seconds = COMP_OVERLAY_RECORD_SECONDS, record = recordCompOverlay,
 } = {}) {
-  const comps = compsNeedingRecording(controller, groupings, strips);
+  const comps = compsNeedingRecording(controller, groupings, strips, { capabilities, compiledWiring });
   if (!comps.length) return { storedController: controller, cardController: controller, sentences: [], recorded: [], swapped: false };
   const room = cardRecordingRoom(capabilities, compiledWiring?.outputs?.length || 1);
   if (!room) {
     return { storedController: controller, cardController: controller, recorded: [], swapped: false,
-      sentences: comps.map(({ grouping }) => compNoRecordingsSentence(compName(grouping), compRecordingReason(grouping))) };
+      sentences: comps.map(({ grouping, reason }) => compNoRecordingsSentence(compName(grouping), reason)) };
   }
 
   // Size first: nothing is recorded when any of them will not fit.
   const plans = [];
-  for (const { entry, grouping } of comps) {
+  for (const { entry, grouping, reason } of comps) {
     const estimate = estimateCompOverlayBake(compiledWiring, { seconds, maxBytes: room.perFile });
-    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, compRecordingReason(grouping)));
+    if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, reason));
     const existing = compRecordingAsset(controller, grouping.id);
     const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry });
     const reuse = Boolean(existing?.mediaRef && existing.mediaRef.sha256 === existing.manifest?.lwseqSha256
       && existing.manifest?.layoutPhysicalOrderSha256 === hash && existing.byteLength === estimate.totalBytes);
-    plans.push({ entry, grouping, estimate, existing, reuse });
+    plans.push({ entry, grouping, reason, estimate, existing, reuse });
   }
   const others = normalizePatternLabSequenceAssets(controller?.sequenceAssets);
   const otherMedia = (Array.isArray(controller?.playlist) ? controller.playlist : [])
@@ -172,7 +203,7 @@ export async function prepareCompOverlaysForCard({
   };
   return {
     storedController: stored, cardController, recorded, swapped: true,
-    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds, compRecordingReason(plan.grouping))),
+    sentences: plans.map(plan => compRecordingSentence(compName(plan.grouping), plan.estimate.seconds, plan.reason)),
   };
 }
 
