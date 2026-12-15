@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 // The owner picks the chipset when starting a piece, and can still change it
 // afterwards. It is one value for the whole card, so it lives on the project,

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
 import { PATTERNS_FIXTURES } from './harness/patternsFixtures.mjs';
 
 // Selecting strips on the artwork, the way a drawing tool does it: a modified
@@ -7,6 +8,7 @@ import { PATTERNS_FIXTURES } from './harness/patternsFixtures.mjs';
 
 async function openTree(page: Page) {
   const project = (PATTERNS_FIXTURES as Record<string, () => unknown>).tree();
+  await useOwnerLayout(page);
   await page.addInitScript(saved => {
     if (sessionStorage.getItem('lw_seeded')) return;
     sessionStorage.setItem('lw_seeded', '1');
