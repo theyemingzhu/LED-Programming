@@ -1,17 +1,16 @@
 diff --git a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
-index 3dc5c528..e1384b57 100644
+index 3dc5c528..cf6bd433 100644
 --- a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
 +++ b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
-@@ -2,7 +2,8 @@
+@@ -1,6 +1,8 @@
+ #pragma once
  #include <cstring>
  inline bool clientHttpRouteAllowed(const char* method, const char* uri) {
++  // The phone player may write a project: POST /api/config and its preflight, never a read.
++  if (!strcmp(uri, "/api/config")) return !strcmp(method, "POST") || !strcmp(method, "OPTIONS");
    if (!strcmp(method, "OPTIONS")) return clientHttpRouteAllowed("GET", uri) || clientHttpRouteAllowed("POST", uri);
--  if (!strcmp(method, "POST")) return !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern");
-+  if (!strcmp(method, "POST")) return !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern") ||
-+      !strcmp(uri, "/api/config");
+   if (!strcmp(method, "POST")) return !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern");
    return !strcmp(method, "GET") && (!strcmp(uri, "/api/status") || !strcmp(uri, "/api/patterns") ||
-       !strcmp(uri, "/api/zones") || !strcmp(uri, "/api/firmware-info") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern"));
- }
 diff --git a/firmware/lightweaver-controller/src/LightweaverStorage.cpp b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
 index 056ec2b7..ef356bdd 100644
 --- a/firmware/lightweaver-controller/src/LightweaverStorage.cpp
@@ -25,29 +24,30 @@ index 056ec2b7..ef356bdd 100644
    doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
    doc["capabilities"]["firmwareUpdate"]["network"] = true;
 diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-index 14d28fe1..6d91ef32 100644
+index 14d28fe1..75a03f56 100644
 --- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
 +++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
-@@ -375,7 +375,8 @@ void sendCors() {
+@@ -373,7 +373,7 @@ String sanitizeHostname(const String& raw) {
+ void sendCors() {
+   lightweaverCrashNoteActivity(server.uri().c_str());
    String origin = server.header("Origin");
-   const bool clientRoute = server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
+-  const bool clientRoute = server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
++  const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
        server.uri() == "/api/zones" || server.uri() == "/api/control" ||
--      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info";
-+      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
-+      server.uri() == "/api/config";
+       server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info";
    if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
-     server.sendHeader("Access-Control-Allow-Origin", origin);
-     server.sendHeader("Vary", "Origin");
-@@ -677,7 +678,7 @@ String studioBridgeScript() {
-                 "try{let response=null;"
-                   "if(ev.origin==='https://light.mandalacodes.com'){"
+@@ -674,8 +674,8 @@ String studioBridgeScript() {
+                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:{released:true}});"
+                   "setTimeout(()=>lwCloseBridgeUtility('disconnected'),0);return"
+                 "}"
+-                "try{let response=null;"
+-                  "if(ev.origin==='https://light.mandalacodes.com'){"
++                "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
++                  "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                      "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
--                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
-+                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','config'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                     "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                      "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
-                   "}"
-                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
-@@ -732,7 +733,7 @@ String studioBridgeScript() {
+@@ -732,7 +732,7 @@ String studioBridgeScript() {
                      "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload||{})});"
                      "response=await r.json().catch(()=>({ok:r.ok}));"
                      "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
@@ -197,16 +197,3 @@ index 00000000..4ba19024
 +  assert.match(read(file), /doc\["capabilities"\]\["clientProjectLoad"\] = 1;/, `${file} reports clientProjectLoad`);
 +}
 +console.log('client project load contract passed');
-diff --git a/firmware/lightweaver-controller/tests/sound-levels.mjs b/firmware/lightweaver-controller/tests/sound-levels.mjs
-index a932389b..92d24202 100644
---- a/firmware/lightweaver-controller/tests/sound-levels.mjs
-+++ b/firmware/lightweaver-controller/tests/sound-levels.mjs
-@@ -80,7 +80,7 @@ assert.equal(context.levels({ levels: [1, 2, 3] }).reason, 'relay-send-failed');
- assert.equal(sent.length, count);
- assert.match(emittedAll, /else if\(m\.type==='levels'\)\{const sent=lwLevelsSend\(m\.payload\|\|\{\}\)/, 'the bridge answers a levels message');
- // The light.mandalacodes.com client opener still has its short allowlist.
--assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'\]\.includes\(m\.type\)/);
-+assert.match(emittedAll, /\['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','config'\]\.includes\(m\.type\)/);
- 
- // --- HTTP fallback -----------------------------------------------------------
- assert.match(web, /constexpr size_t LW_MAX_SOUND_LEVELS_BODY_BYTES = lightweaver::kSoundLevelsHttpMaxBodyBytes;/);
