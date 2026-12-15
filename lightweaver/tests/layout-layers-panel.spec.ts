@@ -1103,11 +1103,13 @@ test('a GPIO row is selectable: its settings (LEDs per meter, lock total) show i
   await expect(head).toHaveAttribute('aria-selected', 'false');
   // The head row carries no plug button, density text, bolt, dots or padlock.
   await expect(head.locator('button')).toHaveCount(2); // the eye and the chip
+  // The row says which output it is on the card, then its pin.
+  await expect(head.locator('.lyr-wire-pinname')).toHaveText(`Output 1 · GPIO ${pin}`);
   await head.locator('.lyr-wire-pinname').click();
   await expect(head).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('strip-advanced')).toHaveCount(0);
   const advanced = page.getByTestId('pin-advanced');
-  await expect(advanced).toContainText(`GPIO ${pin}`);
+  await expect(advanced.locator('.pnl-sub')).toHaveText(`Output 1 · GPIO ${pin}`);
   await expect(advanced.getByTestId('pin-density')).toBeVisible();
   const lock = advanced.getByTestId(`wire-pin-lock-${pin}`);
   await lock.click();
