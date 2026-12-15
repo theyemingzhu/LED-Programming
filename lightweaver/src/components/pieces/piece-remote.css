@@ -3,8 +3,8 @@
 .piece-remote {
   --stage-lo: 140px;
   --stage-hi: 210px;
-  --tile-lo: 64px;
-  --tile-art: 40px;
+  --tile-lo: 80px;
+  --tile-art: 56px;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg-app);
@@ -191,7 +191,19 @@
 }
 .piece-cta[data-primary='yes'] { border-color: var(--layer-1); box-shadow: inset 0 0 0 1px var(--layer-1); }
 
-/* A thumb-sized handle: the slider is the one control a hand reaches for most. */
-.piece-remote input[type=range].lw.piece-brightness { height: var(--space-1); }
-.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-thumb { width: var(--space-6); height: var(--space-6); }
+/* A thumb-sized handle on a thin track: the whole row is the touch target, the
+   line shows how bright the piece is. */
+.piece-remote input[type=range].lw.piece-brightness { height: var(--lw-tap); background: transparent; }
+.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-runnable-track {
+  height: var(--space-1);
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--bg-elev-2) var(--fill, 0%));
+}
+.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-thumb {
+  width: var(--space-6);
+  height: var(--space-6);
+  margin-top: calc((var(--space-1) - var(--space-6)) / 2);
+}
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-track { height: var(--space-1); border-radius: 99px; background: var(--bg-elev-2); }
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-progress { height: var(--space-1); border-radius: 99px; background: var(--accent); }
 .piece-remote input[type=range].lw.piece-brightness::-moz-range-thumb { width: var(--space-6); height: var(--space-6); }

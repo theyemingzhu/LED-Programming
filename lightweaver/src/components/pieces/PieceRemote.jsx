@@ -227,7 +227,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
       <div className="piece-remote-dock" role="group" aria-label="Brightness and playing">
         <input ref={sliderRef} type="range" className="lw piece-brightness" min="0" max="100" step="1"
           data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
-          value={percentNow} onChange={event => setSlider(Number(event.target.value))} />
+          value={percentNow} style={{ '--fill': `${percentNow}%` }} onChange={event => setSlider(Number(event.target.value))} />
         <output className="piece-brightness-value" aria-hidden="true">{slider === null ? '' : `${percentNow}%`}</output>
         <button type="button" className="piece-icon piece-playpause" data-testid="piece-playpause"
           aria-label={piece?.playing ? 'Pause the show' : 'Play the show'} title={piece?.playing ? 'Pause' : 'Play'}
