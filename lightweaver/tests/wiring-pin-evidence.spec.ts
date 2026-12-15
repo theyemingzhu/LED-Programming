@@ -75,12 +75,33 @@ async function boot(page: Page, planned: number[], counted: number[], configured
   const status = await (await statusResponse).json();
   expect(status.cardId).toBe(identity.id);
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected|Lights off/i);
+  // On the Card screens the footer's card summary opens itself when something
+  // waits (a different project, an update) and floats over Card Home. It is
+  // not what these specs are about; dismiss it the way an owner would.
+  const summary = page.getByTestId('card-summary');
+  if (await summary.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) {
+    await page.keyboard.press('Escape');
+    await expect(summary).toBeHidden();
+  }
   return card;
 }
 
 // Card Home reads the planned pins; Layout's Specs edits them in the same row,
 // so there the planned pins are the values of the pin pickers, in output order.
+// Card Home folds the Outputs evidence in a <details> that opens by itself only
+// when a pin differs (CardFacts.jsx, `open={pinEvidence.hasMismatch}`); a card
+// with nothing to flag shows the one-line summary until the owner opens it.
+async function openOutputs(scope: ReturnType<Page['getByTestId']>) {
+  // Layout's Specs shows the same evidence with no fold around it.
+  await expect(scope.getByTestId('wiring-pin-evidence').first()).toBeAttached();
+  const details = scope.locator('details.lw-outputs');
+  if (await details.count() === 0) return;
+  if (!(await details.evaluate(node => (node as HTMLDetailsElement).open))) await details.locator('summary').click();
+  await expect(details).toHaveJSProperty('open', true);
+}
+
 async function expectPlannedPins(scope: ReturnType<Page['getByTestId']>, planned: string) {
+  await openOutputs(scope);
   await expect(scope.getByTestId('wiring-pin-evidence').first()).toBeVisible();
   const editor = scope.getByTestId('planned-pins-editor');
   if (await editor.count() === 0) {
@@ -127,7 +148,10 @@ test('four moved outputs retain separate evidence and open the installer from Ca
   await expect(wire.getByTestId('wire-capacity')).toHaveText('Design: 167 LEDs · Last counted: 160 LEDs');
   await expect(wire.getByTestId('pin-mismatch-out1')).toContainText('Design: 38 LEDs · Last counted: 31 LEDs');
   await expect(wire.getByTestId('wire-full-white')).toContainText('10.02 A');
-  await expect(wire.getByRole('alert').filter({ hasText: /supply/i })).toBeVisible();
+  // Power is advice, not a rule (#617, 4152190f): Wire recommends a supply range
+  // for the LED count and never raises an alert about the supply typed in.
+  await expect(wire.getByRole('alert').filter({ hasText: /supply|amps|power/i })).toHaveCount(0);
+  await expect(wire.getByTestId('wire-power-recommendation')).toHaveText(/^Recommended: .*A/);
   await expect(wire.getByRole('button', { name: 'Use GPIO 38' })).toHaveCount(0);
   await expect(wire.getByRole('combobox', { name: 'Pin for Output 1' })).toBeEnabled();
   await expect(wire.getByRole('link', { name: 'Replace GPIO 38' })).toHaveAttribute('href', '#screen=discovery&replace=38');
@@ -175,7 +199,6 @@ test('a different installed project has a separate live pin list without per-out
   await expectPins(facts, 'GPIO 15, 16, 17, 18', 'GPIO 15, 16, 17, 18', 'GPIO 15, 16, 38, 41');
   await expect(facts.getByRole('list', { name: 'Outputs to re-test' })).toHaveCount(0);
   await expect(facts.getByRole('link', { name: /Replace GPIO/ })).toHaveCount(0);
-  await facts.locator('summary').click();
   await facts.getByRole('link', { name: 'Open Layout' }).click();
   const wire = page.getByTestId('layout-wire-tools');
   await expect(wire.getByTestId('card-configured-pins')).toHaveText('GPIO 15, 16, 38, 41');
@@ -191,7 +214,6 @@ test('a card reconstruction keeps count and physical-check history unknown', asy
   await expectPins(facts, 'GPIO 15, 16, 17, 18', 'Unknown', 'GPIO 15, 16, 17, 18');
   await expect(facts).not.toContainText('Verified in design');
   await expect(page.getByTestId('fact-lights')).toContainText('Last counted: unknown');
-  await facts.locator('summary').click();
   await facts.getByRole('link', { name: 'Open Layout' }).click();
   const wire = page.getByTestId('layout-wire-tools');
   await expect(wire.getByTestId('last-counted-pins')).toHaveText('Unknown');
