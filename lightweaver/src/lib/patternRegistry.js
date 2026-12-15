@@ -1,6 +1,7 @@
 import { PATTERNS as LIBRARY_PATTERNS } from './patterns-library.js';
 import { PATTERN_PACK } from './patternPack.js';
 import { loadCustomPatterns } from './customPatterns.js';
+import { builtPatternEntry } from './builtPatternRegistry.js';
 
 // The library first, then the shape pack. Ids never collide (patternPack.test.js).
 const BUILT_IN_PATTERNS = [...LIBRARY_PATTERNS, ...PATTERN_PACK];
@@ -14,6 +15,9 @@ export function listPatterns(options = {}) {
 }
 
 export function getPatternById(id, options = {}) {
+  // A built id (Explore) is remembered by the built registry, not stored as a custom pattern.
+  const built = builtPatternEntry(id);
+  if (built) return built;
   return listPatterns(options).find(pattern => pattern.id === id) || null;
 }
 

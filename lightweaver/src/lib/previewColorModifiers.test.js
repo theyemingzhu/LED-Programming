@@ -7,6 +7,7 @@ import {
   LW_DEFAULT_CUSTOM_HUE,
   LW_DEFAULT_CUSTOM_SATURATION,
 } from './previewColorModifiers.js';
+import { feelFields } from './swatchFeel.js';
 import { compilePattern, normalizePalette, renderPixelFrame } from './frameEngine.js';
 
 const PIXEL_COUNT = 41;
@@ -114,4 +115,16 @@ test('tintPaletteForLook recolours swatches with the look hue and is a no-op at 
   assert.equal(shifted.length, 2);
   assert.match(shifted[0], /^#[0-9a-f]{6}$/);
   assert.deepEqual(tintPaletteForLook(['not-a-colour'], { customHue: 100 }), ['not-a-colour']);
+});
+
+test('a breathing feel changes brightness over time and still does not', () => {
+  const fields = feelFields('breathe');
+  const level = (t, look) => applyLookColorModifiers([{ r: 200, g: 100, b: 50 }], t, look)[0].r;
+  const low = level(0, fields);
+  const high = level(4500, fields);
+  assert.ok(low < high, `trough ${low} is dimmer than peak ${high}`);
+  assert.ok(Math.abs(low / 200 - 0.7) < 0.02, 'the trough is 70 percent');
+  assert.equal(level(4500, fields), 200, 'the peak is full');
+  assert.equal(level(0, feelFields('still')), 200);
+  assert.equal(level(3000, feelFields('still')), 200);
 });
