@@ -12,6 +12,7 @@ import { createPiecesInOrder } from './createPieces.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
 import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
+import { pieceOpenPlayerUrl } from '../../lib/pieceLinks.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
@@ -124,8 +125,11 @@ function PrivateLinkRow({ artwork, cards, placeName }) {
 
   // The code on the card carries the private link, which is only known when it
   // is made. An existing link is replaced, after the same confirmation.
+  // With no fresh link on screen, a card can still be reprinted when the
+  // player's token-free link is known: it opens the player but cannot load.
+  const reprintLink = fresh ? '' : pieceOpenPlayerUrl(artwork);
   const openCard = async () => {
-    if (fresh) { setCard(true); return; }
+    if (fresh || reprintLink) { setCard(true); return; }
     const made = await make();
     if (made) setCard(true);
   };
@@ -184,7 +188,7 @@ function PrivateLinkRow({ artwork, cards, placeName }) {
         <button type="button" className="btn ghost-sm" disabled={busy || link === undefined} onClick={openCard}>Handoff card</button>
       </div>
       {message && <p className="artworks-hint" role="status">{message}</p>}
-      {card && fresh && <HandoffCard artwork={artwork} placeName={placeName} link={fresh} onClose={() => setCard(false)} />}
+      {card && (fresh || reprintLink) && <HandoffCard artwork={artwork} placeName={placeName} link={fresh || reprintLink} reprint={!fresh} onClose={() => setCard(false)} />}
     </div>
   );
 }

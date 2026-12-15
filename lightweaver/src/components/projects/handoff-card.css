@@ -3,15 +3,18 @@
 .handoff-overlay { position: fixed; inset: 0; z-index: 2000; overflow: auto; background: var(--bg-app); }
 .handoff-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); }
 .handoff-bar-hint { color: var(--text-lo); font-size: var(--text-caption); }
-.handoff-page { box-sizing: border-box; display: flex; flex-direction: column; width: 105mm; min-block-size: 148mm; margin: 0 auto var(--space-6); padding: 7mm; color: black; background: white; font-family: var(--font-ui); font-size: 3.4mm; line-height: normal; }
+.handoff-page { box-sizing: border-box; display: flex; flex-direction: column; width: 105mm; min-block-size: 148mm; margin: 0 auto var(--space-6); padding: 6mm; color: black; background: white; font-family: var(--font-ui); font-size: 3.1mm; line-height: normal; }
 .handoff-brand { margin: 0; font-size: 3mm; letter-spacing: .3em; text-transform: uppercase; }
 .handoff-name { margin: 1mm 0 0; font-size: 7mm; font-weight: 600; line-height: normal; overflow-wrap: anywhere; }
 .handoff-place { margin: 0; font-size: 3.6mm; }
-.handoff-qr { display: block; align-self: center; width: 38mm; aspect-ratio: 1; margin: 3mm 0; }
-.handoff-page h2 { margin: 2mm 0 1mm; font-size: 3.4mm; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.handoff-qr { display: block; align-self: center; width: 32mm; aspect-ratio: 1; margin: 2mm 0; }
+.handoff-page h2 { margin: 1.5mm 0 .8mm; font-size: 3.1mm; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .handoff-page ol { margin: 0; padding-left: 5mm; }
-.handoff-page li { margin-bottom: .8mm; }
-.handoff-support { margin: auto 0 0; padding-top: 2mm; font-weight: 600; }
+.handoff-page li { margin-bottom: .5mm; }
+.handoff-plate { margin: 0; font-size: 3.2mm; letter-spacing: .06em; }
+.handoff-note { margin: 0 0 1mm; font-size: 2.9mm; }
+.handoff-signed-in { margin: 0; font-size: 3mm; }
+.handoff-support { margin: auto 0 0; padding-top: 1.5mm; font-weight: 600; }
 
 @page { size: 105mm 148mm; margin: 0; }
 @media print {
