@@ -99,7 +99,7 @@ test('a customer opens a piece and comes back to Your pieces', async ({ page }) 
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
 
   await page.getByTestId('your-pieces-row').first().getByRole('button', { name: 'Open Lotus' }).click();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)/);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)(&|$)/);
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
   const rail = page.locator('aside.rail');
   await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
@@ -159,7 +159,7 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
     const box = (await lotus.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(width - 64);
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)/);
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)(&|$)/);
     expect(await page.evaluate(() => window.location.hash)).not.toMatch(/screen=pieces/);
     await expect(page.getByTestId('your-pieces')).toHaveCount(0);
     expect(id.length).toBeGreaterThan(0);
