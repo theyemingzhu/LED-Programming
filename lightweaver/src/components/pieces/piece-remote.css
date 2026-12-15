@@ -190,3 +190,8 @@
   cursor: pointer;
 }
 .piece-cta[data-primary='yes'] { border-color: var(--layer-1); box-shadow: inset 0 0 0 1px var(--layer-1); }
+
+/* A thumb-sized handle: the slider is the one control a hand reaches for most. */
+.piece-remote input[type=range].lw.piece-brightness { height: var(--space-1); }
+.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-thumb { width: var(--space-6); height: var(--space-6); }
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-thumb { width: var(--space-6); height: var(--space-6); }

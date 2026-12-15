@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
+import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCHING_SENTENCE, SEARCH_BUTTON_LABEL, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
 import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
@@ -88,6 +89,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   search = searchPickerCards, blocked = directProbingBlocked(),
   // Remembers where a piece was found: (artworkId, { hostname?, address? }) => Promise. Best effort.
   onRemember = null }) {
+  const ownPage = id => pieceOwnPageHref(artworks.find(artwork => artwork.id === id));
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
   const sliderRef = useRef(null);
@@ -375,7 +377,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 <option value="">Look on all</option>
                 {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
               </select>
-              <input ref={sliderRef} type="range" className="place-slider" min="0" max="100" step="1"
+              <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
                 aria-label="Brightness on all" disabled={sending}
                 value={slider === null ? 0 : percent(slider)}
                 onChange={event => setSlider(Number(event.target.value) / 100)} />
@@ -419,7 +421,10 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                       {!piece.looks.some(look => look.id === piece.currentLookId) && <option value={piece.currentLookId}>{piece.currentLookId || 'No look'}</option>}
                       {piece.looks.map(look => <option key={look.id} value={look.id}>{look.name}</option>)}
                     </select>
-                  ) : <span className="place-missing">not found on this network</span>}
+                  ) : <span className="place-missing">
+                    {blocked ? 'open it from its own page' : 'not found on this network'}
+                    {ownPage(piece.artworkId) && <a className="wordlink place-own-page" data-testid="place-own-page" href={ownPage(piece.artworkId)} target="_blank" rel="noopener noreferrer">Open {piece.name}</a>}
+                  </span>}
                 </li>
               ))}
             </ul>

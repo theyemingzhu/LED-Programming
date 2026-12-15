@@ -211,6 +211,21 @@ test('at 1280 wide the panel is still a centred dialog', async ({ page }) => {
   if (process.env.LW_SHOT) await page.screenshot({ path: `${process.env.LW_SHOT}-1280.png` });
 });
 
+test('a piece that is not found offers a link to its own page, built from where it was last seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { cards } = await placeFixture(page, 'customer', { remembered: true });
+  await cards[0].goOffline();
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  const missing = panel.locator('[data-testid="place-row"][data-found="no"]');
+  await expect(missing).toContainText('Lotus', { timeout: 30000 });
+  const link = missing.getByTestId('place-own-page');
+  await expect(link).toHaveText('Open Lotus');
+  await expect(link).toHaveAttribute('href', `http://${PIECES[0].host}/`);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"] [data-testid="place-own-page"]')).toHaveCount(0);
+});
+
 test('a customer whose account knows no cards finds every piece through where the artworks were last seen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const { fixture, cards } = await placeFixture(page, 'customer', { remembered: true });
