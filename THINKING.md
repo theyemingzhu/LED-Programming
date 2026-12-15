@@ -823,3 +823,26 @@ the existing keeper-account rule run. The mandala flow is untouched.
 goes out with one neutral warm white; real colours for those need a sampled frame.
 The art site's table and readers are built by another team; until the binding and
 table exist nothing is written.
+
+## 2026-12-15 - Customers get a list, not a hidden Studio
+
+**Topic:** A signed-in customer saw the whole maker's Studio. Adrian wanted a
+simple home for them.
+
+**Decision:** A customer sees one screen, "Your pieces", and the opened piece's
+Card Home. The gate is a strict route (`isCustomerHome`, `viewOptions` in
+`v3/app.jsx`): the URL hash may name only the screens listed for a customer, so
+there is still one store of the current screen and no second "customer mode"
+flag to drift.
+
+**Rejected, with reasons:**
+- **Hiding maker buttons one by one.** Twenty-odd screens navigate by assigning
+  the hash directly, so every one would need its own check. Narrowing what the
+  hash may name covers them all at once.
+- **Gating every customer.** Customers with projects assigned to edit (the older
+  draft flow) and people opening a shared link have no artworks and need the
+  Studio. They keep it. Revisit when the draft flow is retired.
+
+**Open:** the footer chip (card status, Studio build) still shows on the list
+screen. The older customer specs that used Projects now go through the list.
+

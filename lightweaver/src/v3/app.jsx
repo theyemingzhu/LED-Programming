@@ -12,6 +12,9 @@ import { CloudLibraryProvider, useCloudLibrary } from '../state/CloudLibraryCont
 import { useArtworkSeenReport } from '../state/useArtworkSend.js';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { reachableScreenKeys } from '../lib/artworkSend.js';
+import YourPieces from '../components/projects/YourPieces.jsx';
+import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
+import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
@@ -22,7 +25,6 @@ import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.js';
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
-import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { OPEN_PROJECTS_PANEL_EVENT, ProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
 import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
@@ -218,6 +220,7 @@ const SCREEN_BY_ID = {
   'pattern-lab': PatternLabScreen,
   'look-design': LookDesignScreen,
   mapper: MapperScreen,
+  [CUSTOMER_HOME_VIEW]: YourPieces,
 };
 const PROTECTED_COMMISSIONING_STAGES = new Set(['install-safely', 'set-up-card', 'check-lights']);
 const SCREEN_RECOVERY_KEY = 'lw_screen_recovery_v1';
@@ -373,7 +376,12 @@ function defaultView() {
 // reaches the Card screen only. The restriction narrows the screens the hash
 // may name; an unreachable one resolves to the card, so the URL stays the one
 // place the current screen is recorded.
-function viewOptions(artworkReadOnly = false) {
+function viewOptions(artworkReadOnly = false, customerHome = false) {
+  // Someone who lives with a piece reaches their list and the opened piece,
+  // and nothing else. The one gate for every maker screen is here.
+  if (customerHome) {
+    return { screenKeys: customerScreenKeys(artworkReadOnly), fallbackView: artworkReadOnly ? 'card' : CUSTOMER_HOME_VIEW, strict: true };
+  }
   return { screenKeys: reachableScreenKeys(SCREEN_KEYS, artworkReadOnly), fallbackView: defaultView() };
 }
 
@@ -435,7 +443,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onPreferences, showProject = true }) {
+function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onPreferences, showProject = true, customerHome = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -476,7 +484,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
       <div className="brand" role="img" aria-label="Lightweaver"><span className="glyph" /><span className="name">Lightweaver</span></div>
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
-      <nav className="crumb">{showProject && <>
+      <nav className="crumb">{showProject && !customerHome && <>
         <span>Projects</span><span className="sep">/</span>
         {nameDraft !== null ? (
           <input
@@ -512,18 +520,35 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
-      <div className="top-right">
+      {customerHome ? <div className="top-right" /> : <div className="top-right">
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'New, open, save and export projects', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, tooltipAlign: 'end', onClick: onPreferences })}
-      </div>
+      </div>}
     </header>
   );
 }
 
 /* ---------- Left rail: four rooms ---------- */
 const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern, play: I.playlist };
-function Rail({ view, navigate, openCard, readOnly = false }) {
+function Rail({ view, navigate, openCard, readOnly = false, customerHome = false }) {
+  if (customerHome) {
+    // Their list, and the piece they opened. No maker rooms, no Workshop.
+    return (
+      <aside className="rail">
+        <button aria-label="Your pieces" aria-current={view === CUSTOMER_HOME_VIEW ? 'page' : undefined}
+          className={"rail-item" + (view === CUSTOMER_HOME_VIEW ? " active" : "")} onClick={() => navigate(CUSTOMER_HOME_VIEW)}>
+          <span className="ico">{I.layout}</span><span className="lbl">Pieces</span>
+        </button>
+        {readOnly && (
+          <button aria-label="Card" aria-current={view === 'card' ? 'page' : undefined}
+            className={"rail-item" + (view === 'card' ? " active" : "")} onClick={() => openCard(DEFAULT_CARD_SECTION)}>
+            <span className="ico">{I.card}</span><span className="lbl">Card</span>
+          </button>
+        )}
+      </aside>
+    );
+  }
   const currentRoom = roomForView(view)?.id;
   const item = ({ id, label, home }) => {
     const active = currentRoom === id;
@@ -932,7 +957,15 @@ function Shell({ offlineUpdateController = null }) {
   const artworkReadOnly = Boolean(useReadOnlyArtwork());
   const artworkReadOnlyRef = useRef(artworkReadOnly);
   artworkReadOnlyRef.current = artworkReadOnly;
-  const viewOpts = () => viewOptions(artworkReadOnlyRef.current);
+  const cloudLibrary = useCloudLibrary();
+  const customerHome = isCustomerHome(cloudLibrary.session, {
+    assignedProjectCount: cloudLibrary.activeProjects?.length || 0,
+    settled: cloudLibrary.librarySettled,
+    pendingShare: Boolean(readPendingShareToken()),
+  });
+  const customerHomeRef = useRef(customerHome);
+  customerHomeRef.current = customerHome;
+  const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current);
   useArtworkSeenReport();
   const [bridgeBooting, setBridgeBooting] = useState(() => isBridgeCallbackLocation());
   const [bridgeResult, setBridgeResult] = useState(readStoredBridgeResult);
@@ -946,7 +979,7 @@ function Shell({ offlineUpdateController = null }) {
   const resumeUserNavigated = useRef(false);
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
-  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly]);
+  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome]);
   const cardRoute = useMemo(() => cardRouteFromHash(routeHash), [routeHash]);
   const cardSetupReturnHashRef = useRef('#screen=layout');
   const cardSetupHashRef = useRef('#screen=discovery');
@@ -1047,7 +1080,6 @@ function Shell({ offlineUpdateController = null }) {
   serializeProjectRef.current = serializeProject;
   const lastProjectSnapshotRef = useRef('');
   const lastProjectEditAtRef = useRef(0);
-  const cloudLibrary = useCloudLibrary();
   const browserAssociationRef = useRef(null);
   const latestProjectSaveStateRef = useRef(null);
   latestProjectSaveStateRef.current = {
@@ -1420,6 +1452,10 @@ function Shell({ offlineUpdateController = null }) {
   // Old `#screen=layout&mode=wire` is a Card install entrance, not a Layout mode.
   useEffect(() => {
     if (bridgeBooting) return;
+    // A customer whose lists are still loading shows the plain home but keeps
+    // the address they came with: if they turn out to hold assigned drafts
+    // they get that address back, and the URL was never rewritten.
+    if (customerHomeRef.current && !cloudLibrary.librarySettled) return;
     // An install owns the route until it finishes: a route change mid-write
     // would swap the screen out from under the card being flashed.
     if (installActiveRef.current) {
@@ -1428,7 +1464,7 @@ function Shell({ offlineUpdateController = null }) {
     }
     const current = routeStore.read();
     routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOpts())));
-  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly]);
+  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, cloudLibrary.librarySettled]);
 
   useEffect(() => {
     if (!workspaceEvent || workspaceEvent.persistent) return undefined;
@@ -3065,8 +3101,9 @@ function Shell({ offlineUpdateController = null }) {
         onRenameProject={setProjectName}
         onLoad={onLoad}
         onPreferences={() => openCardSection('preferences')}
+        customerHome={customerHome}
       />
-      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} />
+      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
       <CardPickup cardLink={cardLink} active={underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 
       {wrapRoom(
