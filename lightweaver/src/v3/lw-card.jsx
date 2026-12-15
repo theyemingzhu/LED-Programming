@@ -807,7 +807,17 @@ function CardHomePanels({
             : !ready && !wiringTestActive
             ? 'This card is answering but is not reporting a ready runtime. Recover lights is the check to run first — the card accepts it in this state.'
             : '',
-          setup: factoryCardAwaitingSetup && !wiringTestActive && !blackedOut ? () => onOpenSection?.('setup') : null,
+          // Card Home already shows the setup ladder, so opening the setup
+          // section changed nothing on screen: the button looked dead. It now
+          // takes the owner to the step that is waiting.
+          setup: factoryCardAwaitingSetup && !wiringTestActive && !blackedOut ? () => {
+            onOpenSection?.('setup');
+            requestAnimationFrame(() => {
+              const next = document.querySelector('[data-testid="setup-active-task"] .btn.primary:not(:disabled), [data-testid="setup-lights-action"]:not(:disabled), [data-testid="setup-active-task"] button:not(:disabled)');
+              next?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+              next?.focus?.({ preventScroll: true });
+            });
+          } : null,
           verify: () => void verifyHardware(),
           // One Recover lights per page: while the lights-off notice at the
           // top of Home is offering it as the primary, this row does not.

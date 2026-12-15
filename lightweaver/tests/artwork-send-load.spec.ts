@@ -11,6 +11,9 @@ import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { readFile } from 'node:fs/promises';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
+import { useOwnerLayout } from './harness/ownerLayout';
+
+test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
 test.describe.configure({ timeout: 150000 });
 

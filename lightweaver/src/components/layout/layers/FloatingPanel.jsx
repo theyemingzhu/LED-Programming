@@ -101,14 +101,17 @@ export function FloatingPanel({ slot = null, storageId, testId, title, titleId, 
   const onPointerMove = event => {
     const drag = dragRef.current;
     if (!drag || drag.id !== event.pointerId) return;
-    setPos(clamp(drag.x + event.clientX - drag.sx, drag.y + event.clientY - drag.sy));
+    drag.last = clamp(drag.x + event.clientX - drag.sx, drag.y + event.clientY - drag.sy);
+    setPos(drag.last);
   };
   const endDrag = event => {
     const drag = dragRef.current;
     if (!drag || drag.id !== event.pointerId) return;
     dragRef.current = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
-    setPos(current => { remember(current, folded); return current; });
+    // Remember where it was put down; a state updater must not write storage
+    // (React may run it twice).
+    if (drag.last) remember(drag.last, folded);
   };
 
   const panel = (

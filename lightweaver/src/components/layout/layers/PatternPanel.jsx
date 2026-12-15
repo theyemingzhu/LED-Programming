@@ -267,6 +267,18 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     onPicked?.(swatchId);
   };
 
+  // The Builder opens on the id worked out from what this render saw. If the
+  // state moved on before the update ran, the same new swatch could get a
+  // different fresh id there; keep the one the Builder was told about.
+  const keepSwatchId = (kept, wanted) => {
+    const got = kept.swatchId;
+    const swatches = kept.state.swatches || {};
+    if (!got || !wanted || got === wanted || swatches[wanted] || !swatches[got]) return kept;
+    if (swatchOf(groupings, got)) return kept; // an existing swatch already played this recipe
+    const { [got]: moved, ...rest } = swatches;
+    return { state: { ...kept.state, swatches: { ...rest, [wanted]: moved } }, swatchId: wanted };
+  };
+
   // New pattern: a built pattern from a starter, put on the selected layer or
   // strip and opened in the Pattern Builder. A fresh seed each time, so two new
   // patterns are two swatches.
@@ -276,7 +288,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     const made = addBuiltSwatch(groupings, recipe, 'My pattern');
     if (!made.swatchId) return;
     update(current => {
-      const kept = addBuiltSwatch(current, recipe, 'My pattern');
+      const kept = keepSwatchId(addBuiltSwatch(current, recipe, 'My pattern'), made.swatchId);
       if (!canPick) return kept.state;
       if (layer) return setLayerLook(kept.state, groupingId, layer.id, kept.swatchId);
       if (stripId) return setStripLook(kept.state, groupingId, stripId, kept.swatchId);
