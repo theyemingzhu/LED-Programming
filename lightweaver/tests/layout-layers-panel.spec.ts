@@ -267,8 +267,7 @@ async function arrangeFourLayers(page: any) {
 
 test.describe('a finger picks rows up by holding', () => {
   // Tall enough that the rows being dragged sit clear of the bottom edge, where a held drag scrolls the list.
-  // Layers keeps a fixed height in the dock (a long list scrolls inside it), so four opened layers need a tall window.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 1200 } });
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 900 } });
 
   test('holding a layer row and dragging above the first reorders; a quick swipe does not', async ({ page }) => {
     const rows = await arrangeFourLayers(page);

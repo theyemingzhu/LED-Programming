@@ -6,12 +6,12 @@
 /* Layers takes what the others leave and scrolls inside itself. The others hold
    one height each (the owner's, or the default), so a click that fills a panel
    moves nothing. Only on a very short side does the dock itself scroll. */
-/* min-height: auto resolved to the whole tree's height, so an 18-strip import
-   grew Layers to ~680 px and pushed Pattern and Advanced below the fold. The
-   floor is the bar, overlays, six tree rows and the foot. */
-.dock-panel[data-dock-panel="layers"]:not([data-floating]) { flex: 1 1 0; min-height: calc(var(--space-1) * 62); }
+/* Layers grows to what it holds (the Selection section included), but the tree
+   alone may not push the panels below off screen: past about eleven rows it
+   scrolls inside. Before this an 18-strip import grew Layers to ~680 px. */
+.dock-panel[data-dock-panel="layers"]:not([data-floating]) { flex: 1 1 0; min-height: auto; }
 /* The tree keeps room for six rows; what Layers holds besides (the Selection list) adds to that. */
-.dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); }
+.dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); max-height: calc(var(--space-1) * 70); }
 /* A folded panel is only its bar. */
 .dock-panel:has(.pnl-fold[aria-expanded="false"]):not([data-floating]) { flex: none !important; min-height: 0; height: auto !important; }
 .dock-panel:has(.pnl-fold[aria-expanded="false"]) > .dock-resize { display: none; }
