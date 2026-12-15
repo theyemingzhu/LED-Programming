@@ -1,0 +1,93 @@
+// The handoff card: a print-ready page for one artwork, with a QR that carries
+// the artwork's private player link. Made in the browser; no web service.
+import { expect, test } from '@playwright/test';
+import jsQR from 'jsqr';
+
+import { LibraryFixture } from './harness/libraryFixture';
+
+test.describe.configure({ timeout: 120000 });
+test.use({ deviceScaleFactor: 2 });
+
+async function openEditor(page: any, name: string) {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: /Projects/ }).first().click().catch(() => {});
+  const dialog = page.getByRole('dialog').first();
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: `Edit ${name}` }).click();
+  return list;
+}
+
+test('an owner prints a handoff card whose QR decodes to the private link', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' });
+  fixture.seedAccountCard({ cardId: 'lw-b0fe81f61b44', name: 'Lotus card', address: '192.168.18.70' });
+  await fixture.install(page);
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  const list = await openEditor(page, 'Lotus');
+
+  await list.getByRole('button', { name: 'Handoff card' }).click();
+  const card = page.getByTestId('handoff-card');
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Lotus' })).toBeVisible();
+  await expect(card).toContainText('Austin');
+  await expect(card).toContainText('Join the piece’s Wi-Fi, or the home Wi-Fi it is on.');
+  await expect(card).toContainText('Scan the code with your phone camera.');
+  await expect(card).toContainText('Choose a look.');
+  await expect(card).toContainText('If the Wi-Fi changes');
+  await expect(card).toContainText('led.mandalacodes.com');
+  expect(await card.innerText()).not.toContain('—');
+
+  const token = fixture.links.get(lotus.id)!.token;
+  const qr = card.getByTestId('handoff-qr');
+  await expect(qr).toBeVisible();
+  // Draw the SVG to a canvas and decode it, as a phone camera would.
+  const decoded = await page.evaluate(async () => {
+    const svg = document.querySelector('[data-testid="handoff-qr"]') as SVGSVGElement;
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+    const side = 600;
+    const canvas = document.createElement('canvas');
+    canvas.width = side; canvas.height = side;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'white'; context.fillRect(0, 0, side, side);
+    context.drawImage(image, 0, 0, side, side);
+    return { data: Array.from(context.getImageData(0, 0, side, side).data), side };
+  });
+  const result = jsQR(new Uint8ClampedArray(decoded.data), decoded.side, decoded.side);
+  expect(result?.data).toBeTruthy();
+  const link = new URL(result!.data);
+  expect(link.origin).toBe('https://light.mandalacodes.com');
+  const fragment = new URLSearchParams(link.hash.slice(1));
+  expect(fragment.get('link')).toBe(token);
+  expect(fragment.get('host')).toBe('192.168.18.70');
+  expect(fragment.get('cardId')).toBe('lw-b0fe81f61b44');
+
+  // The code was made here: nothing carrying the link went to any address.
+  expect(requests.filter(url => url.includes(token) || /qr|chart\.googleapis/i.test(new URL(url).hostname))).toEqual([]);
+
+  // Print layout: one A6 card, nothing else on the page.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('handoff-card').locator('.handoff-bar')).toBeHidden();
+  const box = await page.locator('.handoff-page').boundingBox();
+  expect(Math.round(box!.width)).toBeGreaterThan(390); // 105 mm at 96 dpi is about 397 px
+  expect(Math.round(box!.width)).toBeLessThan(400);
+  if (process.env.LW_HANDOFF_SHOT) {
+    await page.emulateMedia({ media: 'screen' });
+    await page.locator('.handoff-page').screenshot({ path: process.env.LW_HANDOFF_SHOT });
+  }
+});
+
+test('a customer never gets the handoff card action', async ({ page }) => {
+  const fixture = new LibraryFixture('customer');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('button', { name: 'Handoff card' })).toHaveCount(0);
+});

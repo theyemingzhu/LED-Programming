@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
+import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
@@ -41,12 +42,13 @@ function CardSelect({ id, label, value, cards, onChange }) {
 // The private link for the phone player: the owner of a piece loads a new
 // version from the phone with it, with no account. It is shown once, when made.
 // Read when the editor opens and after a press, never on a timer.
-function PrivateLinkRow({ artwork, cards }) {
+function PrivateLinkRow({ artwork, cards, placeName }) {
   const library = useCloudLibrary();
   const [link, setLink] = useState(undefined);
   const [fresh, setFresh] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [card, setCard] = useState(false);
   const field = useRef(null);
   const role = library.session.role;
   const allowed = role === 'owner' || role === 'worker';
@@ -70,17 +72,27 @@ function PrivateLinkRow({ artwork, cards }) {
   if (!allowed) return null;
 
   const make = async () => {
-    if (link && !window.confirm('The old link will stop working. Make a new one?')) return;
+    if (link && !window.confirm('The old link will stop working. Make a new one?')) return null;
     setBusy(true);
     setMessage('');
     const result = await library.makeArtworkLink(artwork.id);
     setBusy(false);
     if (!result.ok) {
       if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be made. Try again.'));
-      return;
+      return null;
     }
     setLink(result.value.link);
-    setFresh(artworkPlayerLink({ artwork, cards, token: result.value.token }));
+    const made = artworkPlayerLink({ artwork, cards, token: result.value.token });
+    setFresh(made);
+    return made;
+  };
+
+  // The code on the card carries the private link, which is only known when it
+  // is made. An existing link is replaced, after the same confirmation.
+  const openCard = async () => {
+    if (fresh) { setCard(true); return; }
+    const made = await make();
+    if (made) setCard(true);
   };
 
   const turnOff = async () => {
@@ -133,7 +145,11 @@ function PrivateLinkRow({ artwork, cards }) {
           <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={turnOff}>Turn off</button>
         </div>
       )}
+      <div className="artworks-edit-actions">
+        <button type="button" className="btn ghost-sm" disabled={busy || link === undefined} onClick={openCard}>Handoff card</button>
+      </div>
       {message && <p className="artworks-hint" role="status">{message}</p>}
+      {card && fresh && <HandoffCard artwork={artwork} placeName={placeName} link={fresh} onClose={() => setCard(false)} />}
     </div>
   );
 }
@@ -168,7 +184,7 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
       <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
-      <PrivateLinkRow artwork={artwork} cards={cards} />
+      <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
