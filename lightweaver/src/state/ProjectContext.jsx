@@ -63,7 +63,8 @@ import {
   replaceProjectLifecycle,
   replaceProjectSafely,
 } from '../lib/projectLifecycle.js';
-import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabilities, cardWiringLimits } from '../lib/cardCapabilityEvidence.js';
+import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
@@ -607,7 +608,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   const cardLinkForCompile = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const sideReflections = (cardLinkForCompile?.state === 'connected-direct' || cardLinkForCompile?.state === 'connected-bridge')
     && Number(cardLinkForCompile?.readiness?.capabilities?.sideReflections) >= 1;
-  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, sideReflections }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, sideReflections]);
+  const { limits: cardTableLimits, connected: cardTablesConnected } = useCardTableLimits();
+  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, sideReflections, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, sideReflections, cardTableLimits, cardTablesConnected]);
 
   // Selection dispatchers (LayoutScreen's single selection model rides on these).
   const selectStrip       = useCallback(id => dispatchLayout(layoutActions.selectStrip(id)), []);

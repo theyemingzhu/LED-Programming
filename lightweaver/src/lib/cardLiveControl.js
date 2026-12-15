@@ -65,9 +65,9 @@ const MAX_CONTROL_RESPONSE_BYTES = 8192;
 // refused it and "Open installed project" adopted no looks at all (L1). The
 // card stores at most 32 looks (LW_MAX_LOOKS); 32 × 4 KiB, over twice the
 // largest look seen, is 128 KiB.
-export const MAX_CARD_PATTERNS_RESPONSE_BYTES = 128 * 1024;
-const MAX_CARD_PATTERNS = 48;
-const MAX_CARD_PATTERN_ZONES = 16;
+export const MAX_CARD_PATTERNS_RESPONSE_BYTES = 256 * 1024;
+const MAX_CARD_PATTERNS = 64;
+const MAX_CARD_PATTERN_ZONES = 32;
 const CARD_PATTERN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const latestPreviewQueues = new Map();
 

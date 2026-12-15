@@ -48,8 +48,9 @@ test('canonical hardware manifest stays identical in Studio and firmware', async
     maxOutputs: hardwareManifest.limits.maxOutputs,
     defaultOutputLimit: hardwareManifest.limits.defaultOutputLimit,
     maxPixels: hardwareManifest.limits.maxPixels,
-    maxZones: hardwareManifest.limits.maxZones,
-    maxRangesPerZone: hardwareManifest.limits.maxRangesPerZone,
+    // Without card evidence a card holds the legacy numbers, never the ceiling.
+    maxZones: (hardwareManifest.legacyLimits || hardwareManifest.limits).maxZones,
+    maxRangesPerZone: (hardwareManifest.legacyLimits || hardwareManifest.limits).maxRangesPerZone,
     configCapacityBytes: hardwareManifest.limits.configCapacityBytes,
   };
 

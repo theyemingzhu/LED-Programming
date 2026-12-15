@@ -1,14 +1,15 @@
 import { DEFAULT_CARD_PATTERN_BANK } from './cardRuntimeContract.js';
 import { CARD_PATTERN_BANK } from './cardPatternBank.js';
+import { CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity } from './cardHardwareContract.js';
 
-export const CARD_PLAYLIST_LIMIT = 32;
+export const CARD_PLAYLIST_LIMIT = CARD_LEGACY_TABLE_LIMITS.looks;
 
 // The card firmware's timed-playlist entry cap — distinct from CARD_PLAYLIST_LIMIT
 // above, which bounds the dial's pattern-cycle list. F2 (the firmware lane
 // building this same contract) adds `maxPlaylistEntries` to
 // packages/lightweaver-contract/card-hardware.json; until that key exists on
 // this base, 16 is hardcoded here and must be kept in step with it by hand.
-export const CARD_PLAYLIST_ENTRY_LIMIT = 16;
+export const CARD_PLAYLIST_ENTRY_LIMIT = CARD_LEGACY_TABLE_LIMITS.playlistEntries;
 
 export const DEFAULT_PLAYLIST_DWELL_SECONDS = 30;
 export const MIN_PLAYLIST_DWELL_SECONDS = 1;
@@ -213,12 +214,14 @@ export function derivePlaylistLookIds(playlist = []) {
 // pattern entry names. Only enabled entries reach the card, in playlist
 // order. Active timed playback refuses more than 16 entries; a disabled timed
 // playlist may retain the manual bank of up to 32 installed looks.
-export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing = {}, sequenceAssets = []) {
+export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing = {}, sequenceAssets = [], tableLimits = null) {
   const { enabled, fadeMs } = normalizePlaylistTiming(timing);
   const normalized = normalizeCardPlaylist(playlist, { savedLooks, sequenceAssets, allowEmpty: true });
   const activeCount = normalized.filter(item => item.enabled !== false).length;
-  if (activeCount > CARD_PLAYLIST_LIMIT) throw new RangeError(`The card supports ${CARD_PLAYLIST_LIMIT} installed looks. Remove entries before installation.`);
-  if (enabled && activeCount > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The timed playlist supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Remove entries before installation.`);
+  if (tableLimits) {
+    assertCardTableCapacity({ looks: activeCount, playlistEntries: enabled ? activeCount : 0 }, tableLimits);
+  } else if (activeCount > CARD_PLAYLIST_LIMIT) throw new RangeError(`The card supports ${CARD_PLAYLIST_LIMIT} installed looks. Remove entries before installation.`);
+  else if (enabled && activeCount > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The timed playlist supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Remove entries before installation.`);
   const entries = normalized
     .filter(item => item.enabled !== false)
     .map(item => ({
