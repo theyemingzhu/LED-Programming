@@ -25,7 +25,7 @@ export async function readSceneDeliveryCardEvidence({ host, transport, cardLink,
     wiringStatus,
     previousConfig: cardStatusAsConfig(status),
     maxPixels: status.maxPixels ?? firmware.maxPixels,
-    maxLooks: status.limits?.maxLooks ?? firmware.limits?.maxLooks,
+    maxLooks: status.limits?.looks ?? firmware.limits?.looks ?? status.limits?.maxLooks ?? firmware.limits?.maxLooks,
   };
 }
 

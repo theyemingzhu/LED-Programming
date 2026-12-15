@@ -1,7 +1,7 @@
 import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 import { normalizeShapeNativeRecipe } from './shapePatternNative.js';
 import { CARD_PATTERN_BANK, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
-import { CARD_HARDWARE_CONTRACT, normalizeCardLedType } from './cardHardwareContract.js';
+import { CARD_HARDWARE_CONTRACT, CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity, normalizeCardLedType } from './cardHardwareContract.js';
 import { chainPixelOffsets, chainRowIds } from './patchBoard.js';
 import { normalizeBreatheSettings } from './breatheEnvelope.js';
 import {
@@ -13,10 +13,12 @@ import { validateKaleidoscope } from './kaleidoscope.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 
 export const CARD_RUNTIME_MODES = ['factory-flash', 'website-flash', 'sd-sequence', 'live-host'];
-export const CARD_RUNTIME_MAX_ZONES = CARD_HARDWARE_CONTRACT.maxZones;
-// Extra zone sets a look may name (capabilities.lookZoneSets). Pinned to the
-// firmware's LW_MAX_ZONE_SETS; the hardware manifest does not carry it.
-export const CARD_RUNTIME_MAX_ZONE_SETS = 3;
+// Today's defaults: the table sizes of a card that does not say largeTables.
+// A build for a connected card passes its own `tableLimits`
+// (readCardTableLimits) and is refused, never trimmed, past them.
+export const CARD_RUNTIME_MAX_ZONES = CARD_LEGACY_TABLE_LIMITS.zones;
+// Extra zone sets a look may name (capabilities.lookZoneSets).
+export const CARD_RUNTIME_MAX_ZONE_SETS = CARD_LEGACY_TABLE_LIMITS.zoneSets;
 export const CARD_PROJECT_FINGERPRINT_MAX_LENGTH = 64;
 export const CARD_PRODUCTION_JOB_ID_MAX_LENGTH = 96;
 export const CARD_PRODUCTION_JOB_DIGEST_LENGTH = 64;
@@ -30,7 +32,7 @@ export const CARD_KALEIDOSCOPE_REFLECTION_POINTS_VERSION = 1;
 // circular. Must stay in step with cardPlaylist.js's CARD_PLAYLIST_ENTRY_LIMIT
 // and, once it exists, packages/lightweaver-contract/card-hardware.json's
 // `maxPlaylistEntries`.
-export const CARD_PLAYLIST_CONFIG_ENTRY_LIMIT = 16;
+export const CARD_PLAYLIST_CONFIG_ENTRY_LIMIT = CARD_LEGACY_TABLE_LIMITS.playlistEntries;
 const CARD_KALEIDOSCOPE_MAPPING_KEYS = ['id', 'zoneId', 'pixelCount', 'pointCount', 'startLed', 'offsets', 'spans'];
 const CARD_KALEIDOSCOPE_SPAN_KEYS = ['start', 'count', 'sourceStart', 'sourceStep'];
 
@@ -38,9 +40,11 @@ export const CARD_HARDWARE_CAPABILITIES = Object.freeze({
   maxPixels: CARD_HARDWARE_CONTRACT.maxPixels,
   maxOutputs: CARD_HARDWARE_CONTRACT.maxOutputs,
   supportedOutputPins: CARD_HARDWARE_CONTRACT.outputPins,
-  maxZones: CARD_HARDWARE_CONTRACT.maxZones,
-  maxRangesPerZone: CARD_HARDWARE_CONTRACT.maxRangesPerZone,
-  assertSupported(config = {}) {
+  maxZones: CARD_LEGACY_TABLE_LIMITS.zones,
+  maxRangesPerZone: CARD_LEGACY_TABLE_LIMITS.rangesPerZone,
+  assertSupported(config = {}, tableLimits = null) {
+    const maxZones = tableLimits?.zones ?? this.maxZones;
+    const maxRangesPerZone = tableLimits?.rangesPerZone ?? this.maxRangesPerZone;
     const led = config.led || config;
     const outputs = Array.isArray(led.outputs) ? led.outputs.filter(output => Number(output?.pixels ?? output?.pixelCount ?? 0) > 0) : [];
     const zones = Array.isArray(config.zones) ? config.zones : [];
@@ -79,10 +83,10 @@ export const CARD_HARDWARE_CAPABILITIES = Object.freeze({
       if (pins.has(pin)) throw new RangeError(`${label} control GPIO ${pin} is already owned by an LED output or another control.`);
       pins.add(pin);
     }
-    if (zones.length > this.maxZones) throw new RangeError(`Hardware supports at most ${this.maxZones} zones.`);
+    if (zones.length > maxZones) throw new RangeError(`Hardware supports at most ${maxZones} zones.`);
     for (const zone of zones) {
-      if ((zone.ranges || []).length > this.maxRangesPerZone) {
-        throw new RangeError(`Hardware supports at most ${this.maxRangesPerZone} ranges per zone.`);
+      if ((zone.ranges || []).length > maxRangesPerZone) {
+        throw new RangeError(`Hardware supports at most ${maxRangesPerZone} ranges per zone.`);
       }
       for (const range of zone.ranges || []) {
         const start = Number(range?.start);
@@ -160,13 +164,13 @@ export function normalizeCardOutputSettings(led = {}) {
 // this already shaped by cardPlaylist.js's buildCardPlaylistConfig, but it is
 // re-validated here the same way every other config field is, rather than
 // trusted as pre-clean.
-function normalizeCardPlaylistBlock(value) {
+function normalizeCardPlaylistBlock(value, entryLimit = CARD_PLAYLIST_CONFIG_ENTRY_LIMIT) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (value.enabled !== true) return null;
   const fadeMs = clampInt(value.fadeMs, 1500, 0, 10000);
   const rawEntries = Array.isArray(value.entries) ? value.entries : [];
   const entries = rawEntries
-    .slice(0, CARD_PLAYLIST_CONFIG_ENTRY_LIMIT)
+    .slice(0, entryLimit)
     .map(entry => ({
       patternId: sanitizeId(entry?.patternId),
       dwellSeconds: clampInt(entry?.dwellSeconds, 30, 1, 3600),
@@ -176,23 +180,47 @@ function normalizeCardPlaylistBlock(value) {
   return { enabled: true, fadeMs, entries };
 }
 
-export function normalizeCardRuntimeConfig(config = {}) {
+// What a built project asks of the card's tables, counted from the raw input.
+function requestedTableCounts(config) {
+  const zoneSets = Array.isArray(config.zoneSets) ? config.zoneSets.filter(Array.isArray) : [];
+  // Only looks the project supplied count; the built-in bank fills in when none are given.
+  const looks = Array.isArray(config.looks) ? config.looks : [];
+  const rangeCounts = zones => zones.map(zone => (Array.isArray(zone?.ranges) ? zone.ranges.length : 0));
+  const zoneLists = [
+    Array.isArray(config.zones) ? config.zones : [],
+    ...zoneSets,
+    ...looks.map(look => (Array.isArray(look?.zones) ? look.zones : [])),
+  ];
+  const entries = config.playlist?.enabled === true && Array.isArray(config.playlist.entries) ? config.playlist.entries.length : 0;
+  return {
+    zones: Math.max(0, ...zoneLists.map(list => list.length)),
+    rangesPerZone: Math.max(0, ...zoneLists.flatMap(rangeCounts)),
+    looks: looks.length,
+    zoneSets: Array.isArray(config.zoneSets) ? config.zoneSets.length : 0,
+    playlistEntries: entries,
+  };
+}
+
+export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } = {}) {
+  // A build for a connected card refuses before anything is sent; it never trims.
+  if (tableLimits) assertCardTableCapacity(requestedTableCounts(config), tableLimits);
+  const limits = tableLimits || CARD_LEGACY_TABLE_LIMITS;
   const mode = CARD_RUNTIME_MODES.includes(config.mode) ? config.mode : 'factory-flash';
   const controls = normalizeControls(config.controls);
   const requestedCycleIds = normalizePatternIds(controls.encoder.patternCycleIds);
   const led = normalizeLed(config.led);
-  CARD_HARDWARE_CAPABILITIES.assertSupported({ ...config, led, controls });
+  CARD_HARDWARE_CAPABILITIES.assertSupported({ ...config, led, controls }, tableLimits);
   const totalPixels = led.pixels;
-  const zones = normalizeZones(config.zones, totalPixels);
+  const zones = normalizeZones(config.zones, totalPixels, limits);
   assertMirrorTargets(zones, 'Live');
-  const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels);
+  const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels, limits);
   const kaleidoscopeMappings = normalizeCardKaleidoscopeMappings(
     config.kaleidoscopeMappings,
     totalPixels,
     zones,
   );
   const patterns = normalizePatterns(config.patterns);
-  const looks = normalizeLooks(config.looks, patterns, totalPixels);
+  const looks = normalizeLooks(config.looks, patterns, totalPixels, limits);
   if (zoneSets.length) {
     if (config.provisional === true || (Array.isArray(config.kaleidoscopeMappings) && config.kaleidoscopeMappings.length)) {
       throw new RangeError('Zone sets cannot be combined with Kaleidoscope reflection points or a provisional project.');
@@ -242,7 +270,7 @@ export function normalizeCardRuntimeConfig(config = {}) {
       : {}),
     syncZones: config.syncZones === undefined ? true : Boolean(config.syncZones),
     ...(() => {
-      const playlist = normalizeCardPlaylistBlock(config.playlist);
+      const playlist = normalizeCardPlaylistBlock(config.playlist, limits.playlistEntries);
       return playlist ? { playlist } : {};
     })(),
   };
@@ -420,10 +448,10 @@ export function patchBoardToZones(patchBoard, strips = []) {
   return zones;
 }
 
-function normalizeZones(zones, totalPixels) {
+function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS) {
   if (!Array.isArray(zones) || zones.length === 0) return [];
   return zones
-    .slice(0, CARD_RUNTIME_MAX_ZONES)
+    .slice(0, limits.zones)
     .map((z, i) => ({
       id: sanitizeId(z.id || `zone-${i + 1}`),
       label: String(z.label || z.id || `Zone ${i + 1}`),
@@ -446,7 +474,7 @@ function normalizeZones(zones, totalPixels) {
       ...(z.sourceOnly === true ? { sourceOnly: true } : {}),
       ...mirrorFields(z),
       ranges: Array.isArray(z.ranges) && z.ranges.length
-        ? z.ranges.slice(0, CARD_HARDWARE_CONTRACT.maxRangesPerZone).map(r => ({
+        ? z.ranges.slice(0, limits.rangesPerZone).map(r => ({
             start: clampInt(r.start, 0, 0, Math.max(0, totalPixels - 1)),
             count: clampInt(r.count, 0, 0, totalPixels),
           })).filter(r => r.count > 0)
@@ -456,24 +484,24 @@ function normalizeZones(zones, totalPixels) {
 }
 
 // A set zone is geometry and mirrors only: a look supplies the appearance.
-function normalizeZoneSets(zoneSets, totalPixels) {
+function normalizeZoneSets(zoneSets, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS) {
   if (zoneSets === undefined || zoneSets === null) return [];
   if (!Array.isArray(zoneSets)) throw new RangeError('Zone sets must be an array.');
-  if (zoneSets.length > CARD_RUNTIME_MAX_ZONE_SETS) {
-    throw new RangeError(`Hardware supports at most ${CARD_RUNTIME_MAX_ZONE_SETS} zone sets.`);
+  if (zoneSets.length > limits.zoneSets) {
+    throw new RangeError(`Hardware supports at most ${limits.zoneSets} zone sets.`);
   }
   return zoneSets.map((set, index) => {
     const where = `Zone set ${index + 1}`;
     if (!Array.isArray(set) || set.length === 0) throw new RangeError(`${where} must list at least one zone.`);
-    if (set.length > CARD_RUNTIME_MAX_ZONES) throw new RangeError(`${where} holds at most ${CARD_RUNTIME_MAX_ZONES} zones.`);
+    if (set.length > limits.zones) throw new RangeError(`${where} holds at most ${limits.zones} zones.`);
     const ids = new Set();
     const normalized = set.map((zone, zoneIndex) => {
       const id = sanitizeId(zone?.id || `zone-${zoneIndex + 1}`);
       if (ids.has(id)) throw new RangeError(`${where} zone ids must be unique.`);
       ids.add(id);
       const rawRanges = Array.isArray(zone?.ranges) ? zone.ranges : [];
-      if (rawRanges.length < 1 || rawRanges.length > CARD_HARDWARE_CONTRACT.maxRangesPerZone) {
-        throw new RangeError(`${where} zone ${id} needs 1 to ${CARD_HARDWARE_CONTRACT.maxRangesPerZone} ranges.`);
+      if (rawRanges.length < 1 || rawRanges.length > limits.rangesPerZone) {
+        throw new RangeError(`${where} zone ${id} needs 1 to ${limits.rangesPerZone} ranges.`);
       }
       const ranges = rawRanges.map(range => {
         const start = Number(range?.start);
@@ -540,6 +568,7 @@ export function buildCardRuntimeConfig({
   kaleidoscopeMappings,
   syncZones,
   playlist,
+  tableLimits = null,
 } = {}) {
   return normalizeCardRuntimeConfig({
     projectId,
@@ -561,7 +590,7 @@ export function buildCardRuntimeConfig({
     kaleidoscopeMappings,
     syncZones,
     playlist,
-  });
+  }, { tableLimits });
 }
 
 export function normalizeCardProjectIdentity(config = {}) {
@@ -702,12 +731,12 @@ function normalizePatternIds(ids = []) {
     .filter(Boolean))];
 }
 
-function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels) {
+function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, limits = CARD_LEGACY_TABLE_LIMITS) {
   const input = Array.isArray(looks) && looks.length ? looks : patterns;
-  return input.slice(0, 32).map((look, index) => {
+  return input.slice(0, limits.looks).map((look, index) => {
     const preset = sanitizeId(look.preset || look.patternId || look.id || `look-${index + 1}`);
     const id = sanitizeId(look.id || preset || `look-${index + 1}`);
-    const zones = normalizeLookZones(look.zones);
+    const zones = normalizeLookZones(look.zones, limits);
     const pattern = DEFAULT_CARD_PATTERN_BANK.find(item => item.id === preset);
     const requestedMode = String(look.mode || '').trim().toLowerCase();
     const mode = zones.length
@@ -786,9 +815,9 @@ function normalizeNativeColorJourney(value, totalPixels) {
   } };
 }
 
-function normalizeLookZones(zones = []) {
+function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS) {
   if (!Array.isArray(zones) || !zones.length) return [];
-  return zones.slice(0, CARD_RUNTIME_MAX_ZONES).map((zone, index) => ({
+  return zones.slice(0, limits.zones).map((zone, index) => ({
     id: sanitizeId(zone.id || `zone-${index + 1}`),
     label: String(zone.label || zone.id || `Zone ${index + 1}`),
     patternId: sanitizeId(zone.patternId || 'aurora'),

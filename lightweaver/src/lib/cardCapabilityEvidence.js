@@ -45,7 +45,9 @@ export function connectedCardConfigLimitBytes(link = getCardLinkState()) {
 // The evidence argument of prepareCardDeployment for the connected card.
 export function connectedCardEvidence(link = getCardLinkState()) {
   const capabilities = connectedCardCapabilities(link);
-  return capabilities ? { capabilities } : {};
+  if (!capabilities) return {};
+  const limits = link?.readiness?.limits;
+  return limits && typeof limits === 'object' && !Array.isArray(limits) ? { capabilities, limits } : { capabilities };
 }
 
 // The Studio structural fingerprint(s) of a project, built the way the

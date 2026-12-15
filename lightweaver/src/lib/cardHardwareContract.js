@@ -12,6 +12,94 @@ export const CARD_HARDWARE_CONTRACT = Object.freeze({
   configCapacityBytes: manifest.limits.configCapacityBytes,
 });
 
+// Table sizes. Cards before firmware 1.5.0 hold the legacy numbers; a card that
+// reports capabilities.largeTables >= 1 holds up to the large-table ceiling.
+// The manifest carries them (legacyLimits, maxLooks, maxZoneSets) once the
+// hardware contract is regenerated; until then these literals stand in.
+const LEGACY_LITERALS = { zones: 12, rangesPerZone: 6, looks: 32, zoneSets: 3, playlistEntries: 16 };
+const LARGE_LITERALS = { zones: 32, rangesPerZone: 12, looks: 64, zoneSets: 8, playlistEntries: 32 };
+const manifestLegacy = manifest.legacyLimits || {};
+const manifestLimits = manifest.limits || {};
+const hasLargeManifest = manifestLimits.maxLooks !== undefined && manifestLimits.maxZoneSets !== undefined
+  && manifest.legacyLimits !== undefined;
+
+export const CARD_LEGACY_TABLE_LIMITS = Object.freeze({
+  zones: manifestLegacy.maxZones ?? LEGACY_LITERALS.zones,
+  rangesPerZone: manifestLegacy.maxRangesPerZone ?? LEGACY_LITERALS.rangesPerZone,
+  looks: manifestLegacy.maxLooks ?? LEGACY_LITERALS.looks,
+  zoneSets: manifestLegacy.maxZoneSets ?? LEGACY_LITERALS.zoneSets,
+  playlistEntries: manifestLegacy.maxPlaylistEntries ?? LEGACY_LITERALS.playlistEntries,
+});
+
+export const CARD_LARGE_TABLE_LIMITS = Object.freeze(hasLargeManifest
+  ? {
+      zones: manifestLimits.maxZones,
+      rangesPerZone: manifestLimits.maxRangesPerZone,
+      looks: manifestLimits.maxLooks,
+      zoneSets: manifestLimits.maxZoneSets,
+      playlistEntries: manifestLimits.maxPlaylistEntries ?? LARGE_LITERALS.playlistEntries,
+    }
+  : { ...LARGE_LITERALS });
+
+const TABLE_LIMIT_KEYS = Object.keys(LEGACY_LITERALS);
+const TABLE_LIMIT_WORDS = {
+  zones: ['section', 'sections'],
+  rangesPerZone: ['wiring run in one section', 'wiring runs in one section'],
+  looks: ['look', 'looks'],
+  zoneSets: ['arrangement set', 'arrangement sets'],
+  playlistEntries: ['playlist entry', 'playlist entries'],
+};
+
+function positiveInt(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+// What the card can hold. A connected card that reports largeTables >= 1 gets
+// the smaller of what it reports (limits.x) and the ceiling; every other card,
+// whatever its limits say, gets the legacy numbers. With no evidence at all the
+// caller keeps today's authoring defaults (the legacy numbers) and does not
+// refuse; use hasCardTableEvidence() to tell the two apart.
+export function readCardTableLimits(evidence = {}) {
+  const large = Number(evidence?.capabilities?.largeTables) >= 1;
+  if (!large) return Object.freeze({ ...CARD_LEGACY_TABLE_LIMITS, large: false });
+  const reported = evidence?.limits || {};
+  const limits = { large: true };
+  for (const key of TABLE_LIMIT_KEYS) {
+    const value = positiveInt(reported[key]);
+    limits[key] = value === null ? CARD_LARGE_TABLE_LIMITS[key] : Math.min(value, CARD_LARGE_TABLE_LIMITS[key]);
+  }
+  return Object.freeze(limits);
+}
+
+export function hasCardTableEvidence(evidence = {}) {
+  const caps = evidence?.capabilities;
+  return Boolean(caps && typeof caps === 'object' && !Array.isArray(caps));
+}
+
+function tableRefusal(count, key, limits) {
+  const [one, many] = TABLE_LIMIT_WORDS[key];
+  const noun = count === 1 ? one : many;
+  const holds = limits[key];
+  const tail = limits.large
+    ? `This card holds ${holds} right now.`
+    : `This card holds ${holds} until it is updated to firmware 1.5.0.`;
+  const error = new RangeError(`This project uses ${count} ${noun}. ${tail}`);
+  error.reason = 'card-table-capacity';
+  error.delivery = 'not-sent';
+  error.capability = key;
+  error.maximum = holds;
+  return error;
+}
+
+// Refuses before anything is sent; never trims. `counts` names what the built
+// project holds: { zones, rangesPerZone (largest), looks, zoneSets, playlistEntries }.
+export function assertCardTableCapacity(counts = {}, limits = CARD_LEGACY_TABLE_LIMITS) {
+  for (const key of ['zones', 'rangesPerZone', 'looks', 'zoneSets', 'playlistEntries']) {
+    const count = counts[key];
+    if (Number.isFinite(count) && count > limits[key]) throw tableRefusal(count, key, limits);
+  }
+}
+
 // Authoring uses the Studio schema ceiling. A deploy or discovery operation
 // uses the connected firmware's ceiling, with the original four-output limit
 // for a card that predates capacity reporting.

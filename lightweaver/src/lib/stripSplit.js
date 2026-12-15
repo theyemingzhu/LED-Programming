@@ -1,4 +1,4 @@
-import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
+import { CARD_HARDWARE_CONTRACT, CARD_LEGACY_TABLE_LIMITS } from './cardHardwareContract.js';
 
 // Splitting one drawn strip into two, or dividing it into several.
 //
@@ -9,7 +9,7 @@ import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
 
 // The card renders each strip as its own zone, so an owner can never divide a
 // strip into more sections than the card can address as zones.
-export const MAX_SPLIT_SECTIONS = CARD_HARDWARE_CONTRACT.maxZones;
+export const MAX_SPLIT_SECTIONS = CARD_LEGACY_TABLE_LIMITS.zones;
 
 // Plan a logical split on existing physical-run boundaries. Runs may be in a
 // different physical order, or on different outputs; source ranges still have

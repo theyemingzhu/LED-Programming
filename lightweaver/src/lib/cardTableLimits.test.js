@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  CARD_LARGE_TABLE_LIMITS,
+  CARD_LEGACY_TABLE_LIMITS,
+  assertCardTableCapacity,
+  readCardTableLimits,
+} from './cardHardwareContract.js';
+import { buildCardRuntimeConfig } from './cardRuntimeContract.js';
+import { prepareCardDeployment } from './cardDeployment.js';
+
+const zone = (index, ranges = 1) => ({
+  id: `z${index}`,
+  label: `Z${index}`,
+  patternId: 'aurora',
+  ranges: Array.from({ length: ranges }, (_, r) => ({ start: index * 10 + r, count: 1 })),
+});
+const zones = count => Array.from({ length: count }, (_, i) => zone(i));
+const led = { pixels: 400 };
+
+test('a card without largeTables gets the legacy numbers whatever its limits say', () => {
+  const limits = readCardTableLimits({ capabilities: {}, limits: { zones: 32, looks: 64 } });
+  assert.equal(limits.zones, CARD_LEGACY_TABLE_LIMITS.zones);
+  assert.equal(limits.looks, 32);
+  assert.equal(limits.large, false);
+});
+
+test('a largeTables card gets min(reported, ceiling); missing reports use the ceiling', () => {
+  const limits = readCardTableLimits({ capabilities: { largeTables: 1 }, limits: { zones: 20, looks: 500, zoneSets: 'x' } });
+  assert.equal(limits.zones, 20);
+  assert.equal(limits.looks, CARD_LARGE_TABLE_LIMITS.looks);
+  assert.equal(limits.zoneSets, CARD_LARGE_TABLE_LIMITS.zoneSets);
+  assert.equal(limits.large, true);
+});
+
+test('refusal is a plain sentence naming the firmware', () => {
+  assert.throws(
+    () => assertCardTableCapacity({ zones: 20 }, readCardTableLimits({ capabilities: {} })),
+    error => error.message === 'This project uses 20 sections. This card holds 12 until it is updated to firmware 1.5.0.'
+      && error.reason === 'card-table-capacity' && error.delivery === 'not-sent',
+  );
+});
+
+test('no card evidence keeps today: 12 sections build, 13 still stop as before', () => {
+  assert.equal(buildCardRuntimeConfig({ led, zones: zones(12) }).zones.length, 12);
+  assert.throws(() => buildCardRuntimeConfig({ led, zones: zones(13) }), /Hardware supports at most 12 zones/);
+});
+
+test('a connected legacy card refuses 14 sections instead of trimming', () => {
+  assert.throws(
+    () => buildCardRuntimeConfig({ led, zones: zones(14), tableLimits: readCardTableLimits({ capabilities: {} }) }),
+    /This project uses 14 sections\. This card holds 12 until it is updated to firmware 1\.5\.0\./,
+  );
+});
+
+test('a large-table card takes 20 sections and 9 ranges; 33 sections are refused', () => {
+  const limits = readCardTableLimits({ capabilities: { largeTables: 1 }, limits: { zones: 32, rangesPerZone: 12 } });
+  const config = buildCardRuntimeConfig({ led, zones: [...zones(19), zone(19, 9)], tableLimits: limits });
+  assert.equal(config.zones.length, 20);
+  assert.equal(config.zones[19].ranges.length, 9);
+  assert.throws(() => buildCardRuntimeConfig({ led, zones: zones(33), tableLimits: limits }), /33 sections\. This card holds 32 right now\./);
+});
+
+test('too many looks and zone sets are refused for the connected card', () => {
+  const legacy = readCardTableLimits({ capabilities: {} });
+  const looks = Array.from({ length: 33 }, (_, i) => ({ id: `l${i}`, preset: 'aurora' }));
+  assert.throws(() => buildCardRuntimeConfig({ led, looks, tableLimits: legacy }), /33 looks\. This card holds 32 until/);
+  const large = readCardTableLimits({ capabilities: { largeTables: 1 }, limits: { looks: 64 } });
+  assert.equal(buildCardRuntimeConfig({ led, looks, tableLimits: large }).looks.length, 33);
+});
+
+test('prepareCardDeployment holds a build to the connected card only when it reports capabilities', () => {
+  const project = { projectId: 'p', projectName: 'P', strips: [], standaloneController: {} };
+  assert.doesNotThrow(() => prepareCardDeployment(project, {}));
+  assert.doesNotThrow(() => prepareCardDeployment(project, { capabilities: {} }));
+});

@@ -28,6 +28,7 @@ import { isBuiltPatternId } from './builtPattern.js';
 import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
 import { entryArrangementId } from './playlistArrangements.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
+import { CARD_LEGACY_TABLE_LIMITS } from './cardHardwareContract.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 
 // The same id rule the card contract applies, so ids pass through unchanged.
@@ -445,7 +446,7 @@ export function arrangementCardFit({ groupings, groupingId = null, compiled, cap
 // today. Entries sharing an arrangement share a set, and so do arrangements
 // whose zones come out identical (two arrangements with no layers).
 // ---------------------------------------------------------------------------
-export const CARD_MAX_ZONE_SETS = 3;
+export const CARD_MAX_ZONE_SETS = CARD_LEGACY_TABLE_LIMITS.zoneSets;
 
 const isSequenceEntry = entry => entry?.type === 'sequence' || Boolean(entry?.sequenceAssetId);
 
@@ -476,7 +477,7 @@ const geometryKey = zonesGeometryKey;
  * Throws CardArrangementError('arrangement-set-limit') past three sets.
  */
 export function arrangementCardZoneSets({
-  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS,
+  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS, tableLimits = null,
 } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
@@ -505,8 +506,9 @@ export function arrangementCardZoneSets({
     setOfArrangement.set(id, layouts.length - 1);
   }
   if (layouts.length - 1 > maxSets) {
+    const until = tableLimits && !tableLimits.large ? ' until it is updated to firmware 1.5.0' : '';
     throw new CardArrangementError(
-      `This playlist plays on ${layouts.length} different arrangements, and a card holds ${maxSets + 1}. Use fewer arrangements across the playlist entries.`,
+      `This playlist plays on ${layouts.length} different arrangements, and this card holds ${maxSets + 1}${until}. Use fewer arrangements across the playlist entries.`,
       'arrangement-set-limit',
     );
   }

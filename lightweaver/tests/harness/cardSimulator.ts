@@ -548,6 +548,8 @@ function statusBody(state: CardSimulator['state']) {
       // Opt-in (state.exactWrites): firmware that checks the card and boot ids a write names.
       ...((state as { exactWrites?: boolean }).exactWrites ? { exactWrites: { version: 1 } } : {}),
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
+      // Opt-in (state.largeTables): firmware 1.5.0 tables (zones 32, looks 64, ...).
+      ...(state.largeTables ? { largeTables: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
@@ -608,7 +610,9 @@ function statusBody(state: CardSimulator['state']) {
       active: state.wiringTestActive === true,
       remainingMs: state.wiringTestActive ? state.wiringProbationRemainingMs : 0,
     },
-    limits: { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 32, zones: 12, rangesPerZone: 6, configStorageBytes: 3968, ...(state.lookZoneSets ? { zoneSets: 3 } : {}) },
+    limits: state.largeTables
+      ? { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 64, zones: 32, rangesPerZone: 12, playlistEntries: 32, recipeSlots: 80, configStorageBytes: 3968, zoneSets: 8 }
+      : { pixels: 65535, outputs: state.outputTopology?.maxOutputs ?? 4, looks: 32, zones: 12, rangesPerZone: 6, configStorageBytes: 3968, ...(state.lookZoneSets ? { zoneSets: 3 } : {}) },
     kaleidoscopeMappings: [],
     recipeCapabilities: {
       version: 1,

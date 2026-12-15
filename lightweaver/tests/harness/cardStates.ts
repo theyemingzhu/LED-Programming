@@ -84,6 +84,8 @@ export type CardStateSpec = {
   ownerNoTouch?: boolean;
   /** Firmware 1.2.18+: a look can play on its own set of zones (capabilities.lookZoneSets). */
   lookZoneSets?: boolean;
+  /** Firmware 1.5.0+: large tables (capabilities.largeTables >= 1; zones 32, looks 64, zone sets 8). Default off, today's card. */
+  largeTables?: boolean;
   /** Firmware that lets the phone player's origin write a project (capabilities.clientProjectLoad). Off by default. */
   clientProjectLoad?: boolean;
   /** Firmware 1.2.18+: GET /api/frame reads the logical pixels (capabilities.frameReadback). */
