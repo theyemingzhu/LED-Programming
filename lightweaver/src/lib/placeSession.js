@@ -33,6 +33,26 @@ export const PLAYLIST_VERBS = Object.freeze(['play', 'pause']);
 const NOT_REACHED_SENTENCE = 'This browser could not reach the pieces directly. Open this on the same Wi-Fi as the pieces, in Chrome or Edge.';
 export { NOT_REACHED_SENTENCE };
 
+// Chrome asks a person once whether a site may reach things on their own
+// network. Until they answer, a request to a piece simply waits, so the usual
+// short wait would give up while the question is still on screen.
+export const PLACE_ASK_TIMEOUT_MS = 20000;
+export const BROWSER_ASK_SENTENCE = 'Your browser may ask whether this site can reach devices on your network. Choose Allow so your pieces can be found.';
+export const BROWSER_REFUSED_SENTENCE = 'This browser is set to keep this site from reaching devices on your network. Allow it in the site settings next to the address, then look again.';
+
+// 'granted', 'prompt', 'denied', or 'unknown' when the browser cannot say.
+// Reads a setting only; it never makes the browser ask.
+export async function localNetworkAnswer(permissions = globalThis.navigator?.permissions) {
+  if (!permissions?.query) return 'unknown';
+  for (const name of ['local-network-access', 'local-network']) {
+    try {
+      const state = (await permissions.query({ name }))?.state;
+      if (state === 'granted' || state === 'prompt' || state === 'denied') return state;
+    } catch { /* this browser does not know the name */ }
+  }
+  return 'unknown';
+}
+
 const text = value => String(value ?? '').trim();
 const nameKey = value => text(value).toLowerCase();
 const unit = value => {
@@ -339,7 +359,8 @@ export function sendSentence(results) {
 // What to say when nothing was found at all. On an https page the browser may
 // have refused the local requests, which this module cannot tell apart from
 // pieces that are simply not there, so the sentence names what to try.
-export function nothingFoundSentence({ secure = false } = {}) {
+export function nothingFoundSentence({ secure = false, answer = 'unknown' } = {}) {
+  if (secure && answer === 'denied') return BROWSER_REFUSED_SENTENCE;
   return secure ? NOT_REACHED_SENTENCE : 'No pieces were found on this network.';
 }
 

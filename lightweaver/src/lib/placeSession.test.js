@@ -404,3 +404,17 @@ test('scene sentences: one piece, two names, and a scene with nothing here', () 
   );
   assert.equal(sceneSentence([], 'Night'), 'Night has no pieces here.');
 });
+
+test('the browser\'s answer about the local network is read, never asked for', async () => {
+  const { localNetworkAnswer, BROWSER_REFUSED_SENTENCE, NOT_REACHED_SENTENCE } = await import('./placeSession.js');
+  const asked = [];
+  const permissions = state => ({ query: async ({ name }) => { asked.push(name); if (name !== 'local-network') throw new TypeError('unknown'); return { state }; } });
+  assert.equal(await localNetworkAnswer(permissions('prompt')), 'prompt');
+  assert.deepEqual(asked, ['local-network-access', 'local-network']);
+  assert.equal(await localNetworkAnswer(permissions('denied')), 'denied');
+  assert.equal(await localNetworkAnswer({ query: async () => { throw new TypeError('no'); } }), 'unknown');
+  assert.equal(await localNetworkAnswer(null), 'unknown');
+  assert.equal(nothingFoundSentence({ secure: true, answer: 'denied' }), BROWSER_REFUSED_SENTENCE);
+  assert.equal(nothingFoundSentence({ secure: true, answer: 'granted' }), NOT_REACHED_SENTENCE);
+  assert.equal(nothingFoundSentence({ secure: false, answer: 'denied' }), 'No pieces were found on this network.');
+});
