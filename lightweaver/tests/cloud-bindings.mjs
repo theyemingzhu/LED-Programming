@@ -446,6 +446,7 @@ async function localBindings() {
     '0012_account_staff_list.sql',
     '0013_place_scenes.sql',
     '0014_artwork_links.sql',
+    '0015_artwork_card_place.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1695,6 +1696,29 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   assert.equal(partial.installedRevision, 1);
   assert.equal(partial.firmwareVersion, '1.2.21');
   assert.equal(partial.buildNumber, 1907);
+
+  // Where the card was seen on its own network: kept when omitted, shown to a
+  // customer with a grant, cleared when the card changes, and shape-checked in SQL.
+  const hosted = await store.reportArtwork({
+    id: artwork.id, report: { hostname: 'lw-b0fe81f61b44.local', address: '192.168.1.20' }, identity: worker,
+  });
+  assert.equal(hosted.cardHostname, 'lw-b0fe81f61b44.local');
+  assert.equal(hosted.cardAddress, '192.168.1.20');
+  const kept = await store.reportArtwork({ id: artwork.id, report: { buildNumber: 1908 }, identity: worker });
+  assert.equal(kept.cardHostname, 'lw-b0fe81f61b44.local');
+  assert.equal(kept.cardAddress, '192.168.1.20');
+  const customerView = (await store.listArtworks({ identity: keeper })).artworks.find(item => item.id === artwork.id);
+  assert.equal(customerView.cardHostname, 'lw-b0fe81f61b44.local');
+  assert.equal(customerView.cardAddress, '192.168.1.20');
+  await assert.rejects(db.prepare("UPDATE artworks SET card_address = '1.1' WHERE id = ?").bind(artwork.id).run());
+  await assert.rejects(db.prepare("UPDATE artworks SET card_hostname = '' WHERE id = ?").bind(artwork.id).run());
+  await store.reportArtwork({ id: blank.id, report: { address: '10.0.0.7' }, identity: worker });
+  const movedCard = await store.updateArtwork({ id: blank.id, changes: { cardId: 'lw-bbbbbbbbbbbb' }, actor: owner, idempotencyKey: key() });
+  assert.equal(movedCard.cardAddress, null);
+  assert.equal(movedCard.cardHostname, null);
+  await store.reportArtwork({ id: blank.id, report: { address: '10.0.0.8' }, identity: worker });
+  const unlinked = await store.updateArtwork({ id: blank.id, changes: { cardId: null }, actor: owner, idempotencyKey: key() });
+  assert.equal(unlinked.cardAddress, null);
 
   // A different project clears published and installed fields. The card report stays.
   const otherProject = await store.createProject({

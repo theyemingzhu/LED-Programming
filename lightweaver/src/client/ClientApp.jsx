@@ -4,14 +4,15 @@ import { connectClient } from './clientTransport.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
 import { readClientTarget, saveClientPairing } from './clientPairing.js';
 import { createPieceApi } from './pieceApi.js';
+import { pieceHostFields } from './pieceHost.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import './client.css';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 
 // What the website is told after a version is on the piece. Only fields it accepts.
-function reportFor(revision, status) {
-  const report = { revision };
+function reportFor(revision, status, host) {
+  const report = { revision, ...pieceHostFields(host) };
   const firmware = String(status?.firmwareVersion ?? '').trim();
   if (FIRMWARE_VERSION.test(firmware)) report.firmwareVersion = firmware;
   const build = Number(status?.buildNumber);
@@ -285,7 +286,7 @@ export default function ClientApp() {
         } catch (cause) { if (token === generation.current) setPlaylistError(cause.message); }
       }
       let recorded = true;
-      try { await api.report(reportFor(revision, next.status)); } catch { recorded = false; }
+      try { await api.report(reportFor(revision, next.status, targetRef.current.host)); } catch { recorded = false; }
       setPiece({ phase: 'done', revision, recorded });
     } catch (cause) {
       if (token === generation.current) setPiece({ phase: 'problem', message: loadFailure(cause).message || 'Your piece could not be updated. Try again.' });
