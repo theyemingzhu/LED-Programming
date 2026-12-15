@@ -14,6 +14,7 @@
 // with its test, not behind an import).
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { bootSetUp } from './ux/journeySeed';
 import { mkdirSync, copyFileSync } from 'node:fs';
 import { createCardSimulator, seedWiringDivergedProject, type CardSimulator } from './harness/cardSimulator';
 import {
@@ -325,4 +326,62 @@ test('[U1e] the phase 4 summary drops Card and Project once setup is complete', 
   }
   // Card and project are the status row's, stated once.
   await expect(facts.getByText('Matrix piece', { exact: true })).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------
+// (f) Phone: more room for the card. Name on its own row, the first action and
+// the facts module higher up the screen. Desktop is unchanged.
+// ---------------------------------------------------------------------------
+const PHONE_VIEW = { viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+
+async function openPhoneHome(page: Page) {
+  const card = await bootSetUp(page);
+  card.state.cardNameSupported = true;
+  card.state.cardName = 'Gallery Corner'; // 14 characters
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('card-facts')).toBeVisible({ timeout: 20_000 });
+  return card;
+}
+
+test.describe('[U1f] phone Card Home leaves room', () => {
+  test.use(PHONE_VIEW);
+
+  test('the card name is not truncated and the first action sits high', async ({ page }) => {
+    await openPhoneHome(page);
+    const heading = page.getByTestId('card-workspace-heading');
+    await expect(heading).toHaveText('Gallery Corner');
+    const fit = await heading.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(fit.sw).toBeLessThanOrEqual(fit.cw);
+
+    const action = await page.getByRole('button', { name: 'Control installed project' }).first().boundingBox();
+    expect(action!.y + action!.height, 'first action bottom').toBeLessThan(400);
+
+    const head = await page.locator('.lw-mod-head', { hasText: /this card/i }).first().boundingBox();
+    expect(head!.y, 'This card module head top').toBeLessThan(520);
+
+    // Playing and the tools share row two, under the name.
+    const playing = await page.getByTestId('card-workspace-playing').boundingBox();
+    const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
+    const h = await heading.boundingBox();
+    expect(playing!.y).toBeGreaterThan(h!.y + h!.height - 1);
+    expect(Math.abs((playing!.y + playing!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(20);
+    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-393.png' });
+  });
+
+  test('375x667 screenshot', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await openPhoneHome(page);
+    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-375.png' });
+  });
+});
+
+test.describe('[U1f] desktop Card Home keeps its heading beside the tools', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('desktop screenshot and one-row header', async ({ page }) => {
+    await openPhoneHome(page);
+    const h = await page.getByTestId('card-workspace-heading').boundingBox();
+    const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
+    expect(Math.abs((h!.y + h!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(30);
+    await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp5-card-home-1280.png' });
+  });
 });
