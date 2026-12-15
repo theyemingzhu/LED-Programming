@@ -33,6 +33,9 @@ function readyEnvelope(cardId, overrides = {}) {
     cardId, firmwareVersion: '1.0.0', buildId: 'a'.repeat(40),
     bootId: 'boot-1', runtimePhase: 'ready', knownGoodProject: true,
     commandReady: true, outputReady: true,
+    // A real card holding a project reports its id on /api/status. Only the
+    // blank (knownGoodProject: false) shape omits it.
+    ...(overrides.knownGoodProject === false ? {} : { projectId: 'lwproj-fixture' }),
     ...overrides,
   };
   if (envelope.runtimePhase === 'factory' && envelope.knownGoodProject === false) {

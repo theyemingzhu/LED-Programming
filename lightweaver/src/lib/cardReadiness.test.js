@@ -22,6 +22,9 @@ function readyEnvelope(overrides = {}) {
     knownGoodProject: true,
     commandReady: true,
     outputReady: true,
+    // A real card holding a project reports its id on /api/status. Only the
+    // blank (knownGoodProject: false) shape omits it.
+    ...(overrides.knownGoodProject === false ? {} : { projectId: 'lwproj-fixture' }),
     ...overrides,
   };
 }
