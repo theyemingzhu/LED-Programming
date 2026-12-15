@@ -54,9 +54,13 @@ constexpr const char* LW_MESSAGE_NO_PROJECT_TABLE =
 
 // Test hook: true makes the next large allocations behave as if PSRAM were
 // absent. Never set on the card.
-inline bool lwTableSimulatePsramFailure = false;
+// One flag shared by every translation unit without C++17 inline variables.
+inline bool& lwTableSimulatePsramFailureFlag() { static bool flag = false; return flag; }
+#define lwTableSimulatePsramFailure (lwTableSimulatePsramFailureFlag())
 // Test hook: true makes lwInternalHeapLow() report low memory on the host.
-inline bool lwTableSimulateLowInternalHeap = false;
+// One flag shared by every translation unit without C++17 inline variables.
+inline bool& lwTableSimulateLowInternalHeapFlag() { static bool flag = false; return flag; }
+#define lwTableSimulateLowInternalHeap (lwTableSimulateLowInternalHeapFlag())
 
 inline void* lwLargeAlloc(size_t bytes, bool& inPsram) {
   inPsram = false;
@@ -123,7 +127,9 @@ inline void lwResetInPlace(T& object) {
 
 // Test hook: true makes every LwScratch come back empty, as if neither PSRAM
 // nor the internal heap had room. Never set on the card.
-inline bool lwTableSimulateScratchFailure = false;
+// One flag shared by every translation unit without C++17 inline variables.
+inline bool& lwTableSimulateScratchFailureFlag() { static bool flag = false; return flag; }
+#define lwTableSimulateScratchFailure (lwTableSimulateScratchFailureFlag())
 
 // Scratch storage for one T that is too big for the loop task's 8 KB stack.
 //

@@ -3297,6 +3297,9 @@ void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config) {
   memory["internalMinFree"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
   memory["psramFree"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   memory["psramLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  // Bytes of the calling task's stack never used so far (the loop task for
+  // /api/status and /api/firmware-info). uxTaskGetStackHighWaterMark counts bytes on ESP32.
+  memory["loopStackMinFree"] = uxTaskGetStackHighWaterMark(nullptr);
   memory["tables"] = config.looks.inPsram() && config.zoneSets.inPsram() &&
                              lightweaver::nativeRecipesInPsram()
                          ? "psram"

@@ -131,3 +131,11 @@ assert.equal(/ARDUINO_LOOP_STACK_SIZE/.test(read('platformio.ini')), false,
   'ARDUINO_LOOP_STACK_SIZE is not the fix; keep the frames small instead (see this test)');
 
 console.log(`stack-frame-guard: ${files.length} files scanned, no limit-sized stack locals`);
+
+// The loop task also gets a 16 KB stack (proven on the bench card 2026-12-15:
+// loading needed 9,352 of the default 8,192 bytes before the tables moved),
+// and status reports how much of it was never used.
+assert.match(read('src/main.cpp'), /SET_LOOP_TASK_STACK_SIZE\(16 \* 1024\);/,
+  'the loop task keeps its 16 KB stack');
+assert.match(read('src/LightweaverStorage.cpp'), /memory\["loopStackMinFree"\] = uxTaskGetStackHighWaterMark\(nullptr\);/,
+  'status reports the loop stack high-water mark');

@@ -343,7 +343,7 @@ void test_client_playlist_strict_validation() {
   TEST_ASSERT_FALSE(decodeClientPlaylist(doc.as<JsonVariantConst>(), record, installed));
   doc["enabled"] = false;
   TEST_ASSERT_TRUE(decodeClientPlaylist(doc.as<JsonVariantConst>(), record, installed));
-  for (int i = 0; i < 17; ++i) {
+  for (int i = 0; i <= LW_PLAYLIST_RECORD_MAX_ENTRIES; ++i) {
     JsonObject e = doc["entries"].as<JsonArray>().add<JsonObject>();
     e["patternId"] = "installed"; e["dwellSeconds"] = 30;
   }

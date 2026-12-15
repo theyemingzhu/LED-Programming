@@ -467,6 +467,11 @@ static void initActiveZoneMirrors() {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneMirrorSource[i] = LW_ZONE_NO_MIRROR;
 }
 
+// Belt and braces with the heap-held tables (tests/stack-frame-guard.mjs): the
+// bench card needed 9,352 bytes of loop stack to load a project at the old
+// frame sizes. 16 KB leaves room; status reports memory.loopStackMinFree.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
   // Tables first, before anything reads a look or a recipe. Nothing here is
   // allocated at static-init time. If no look table could be made the card
