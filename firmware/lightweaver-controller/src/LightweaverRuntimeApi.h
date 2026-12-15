@@ -71,6 +71,9 @@ String runtimeAffectedOutputId(const String& targetId, bool syncZones,
                                ProvisioningOutputScope scope, uint8_t affectedIndex);
 uint32_t runtimeAdvanceStateRevision();
 uint32_t runtimeStateRevision();
+// capability sharedClock: set every zone's animation clock (milliseconds) as of
+// now. Applied at the next frame. Writes nothing to storage.
+void runtimeSetSharedClock(uint32_t clockMs);
 void runtimeSetSyncZones(bool on);
 bool runtimeGetSyncZones();
 String runtimeZonesJson();

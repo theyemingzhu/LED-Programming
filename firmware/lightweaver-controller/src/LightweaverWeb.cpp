@@ -375,7 +375,7 @@ String sanitizeHostname(const String& raw) {
 void sendCors() {
   lightweaverCrashNoteActivity(server.uri().c_str());
   String origin = server.header("Origin");
-  const bool clientRoute = server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
+  const bool clientRoute = server.uri() == "/api/config" || server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
       server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
       server.uri() == "/api/sound/levels";  // three bytes kept for 300 ms, never stored
@@ -677,8 +677,8 @@ String studioBridgeScript() {
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response:{released:true}});"
                   "setTimeout(()=>lwCloseBridgeUtility('disconnected'),0);return"
                 "}"
-                "try{let response=null;"
-                  "if(ev.origin==='https://light.mandalacodes.com'){"
+                "try{let response=null;const lwClientLoad=ev.origin==='https://light.mandalacodes.com'&&m.type==='config';if(lwClientLoad&&(ev.source!==window.opener||ev.origin!==lwReadyOrigin))throw lwBridgeError('forbidden','client opener mismatch');"
+                  "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
                     "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
@@ -735,7 +735,7 @@ String studioBridgeScript() {
                     "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload||{})});"
                     "response=await r.json().catch(()=>({ok:r.ok}));"
                     "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
-                    "const shouldReboot=response.state!=='staged'&&(m.reboot===true||response.requiresReboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false));"
+                    "const shouldReboot=response.state!=='staged'&&(response.requiresReboot===true||(ev.origin!=='https://light.mandalacodes.com'&&(m.reboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false))));"
                     "if(shouldReboot){response.rebooting=true;setTimeout(()=>post('/api/reboot',{}),250)}"
                   "}else{throw lwBridgeError('invalid-payload','unknown bridge request')}"
                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response})"
@@ -2732,6 +2732,40 @@ void handleLookTuningControl(JsonObjectConst request) {
   server.send(200, "application/json", body);
 }
 
+// capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
+// zone's animation clock at that value as of now. The body is the number on its
+// own (the exact-write ids may ride along as expectedCardId). It sets no look,
+// restarts nothing, blanks nothing and writes no storage; it does not advance
+// the state revision, because no saved or reported setting changed.
+void handleSharedClockControl(JsonDocument& doc) {
+  bool valid = doc["clockMs"].is<uint32_t>() && server.args() == 0;
+  for (JsonPair field : doc.as<JsonObject>()) {
+    const String key = field.key().c_str();
+    if (key != "clockMs" && key != "expectedCardId") valid = false;
+  }
+  if (valid && !doc["expectedCardId"].isNull() &&
+      (!doc["expectedCardId"].is<const char*>() ||
+       doc["expectedCardId"].as<String>() != runtimeCardId())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
+    return;
+  }
+  if (!valid) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"clockMs must be a whole number from 0 to 4294967295, sent on its own\"}");
+    return;
+  }
+  const uint32_t clockMs = doc["clockMs"].as<uint32_t>();
+  runtimeSetSharedClock(clockMs);
+  JsonDocument out;
+  out["ok"] = true;
+  out["cardId"] = runtimeCardId();
+  out["bootId"] = runtimeBootId();
+  out["stateRevision"] = runtimeStateRevision();
+  out["clockMs"] = clockMs;
+  String body;
+  serializeJson(out, body);
+  server.send(200, "application/json", body);
+}
+
 void handleControlPost() {
   sendCors();
   if (!provisioningControlAdmitted(runtimePlaybackReady())) {
@@ -2775,6 +2809,10 @@ void handleControlPost() {
           key != "lookTuning") valid = false;
     }
     if (!valid) { server.send(403, "application/json", "{\"ok\":false,\"error\":\"client control unavailable\"}"); return; }
+  }
+  if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
+    handleSharedClockControl(doc);
+    return;
   }
   if (!doc["lookTuning"].isNull()) {
     if (doc.size() != 1 || server.args() != 0) {

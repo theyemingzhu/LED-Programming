@@ -19,7 +19,8 @@ vm.runInNewContext(script, {
   post: async (uri, body) => { calls.push(['POST', uri, body]); return { ok: true }; },
 });
 const send = async (type, payload, source = opener) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload } });
-for (const type of ['config', 'clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
+// 'config' is opened for the client origin by client-project-load.mjs, which proves the rest stay refused too.
+for (const type of ['clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
   const count = calls.length;
   await send(type, {});
   assert.equal(calls.length, count, `${type} must never reach card fetch`);

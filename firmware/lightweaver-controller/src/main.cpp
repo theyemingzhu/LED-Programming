@@ -11,6 +11,7 @@
 #include "LightweaverStorage.h"
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
+#include "LightweaverSharedClock.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -1872,39 +1873,23 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
 // and made what was left uneven: at Speed 0.05 a 33 ms frame is worth 1.65 ms
 // of pattern time, and truncation paid out 1 ms every frame, so the pattern
 // ran at 61% of its speed. At a 16 ms frame it would have paid out nothing.
-struct ZoneAnimationClock {
-  uint32_t virtualMs = 0;
-  uint32_t lastNow = 0;
-  uint32_t remainderQ10 = 0;
-  bool started = false;
-};
 static ZoneAnimationClock zoneAnimationClocks[LW_MAX_ZONES];
 
 static void resetZoneAnimationClocks() {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) zoneAnimationClocks[i] = ZoneAnimationClock{};
 }
 
-// millis() wraps every ~49.7 days; unsigned subtraction gives the true elapsed
-// time across the wrap, which is why the delta is taken rather than the total.
+// The arithmetic lives in LightweaverSharedClock.h so a host test can run it.
 static uint32_t advanceZoneAnimationClock(uint8_t zoneIndex, uint32_t now, float speed) {
   if (zoneIndex >= LW_MAX_ZONES) return now;
-  ZoneAnimationClock& clock = zoneAnimationClocks[zoneIndex];
-  if (!clock.started) {
-    clock.started = true;
-    clock.lastNow = now;
-    clock.virtualMs = now;
-    return clock.virtualMs;
-  }
-  const uint32_t elapsed = now - clock.lastNow;
-  clock.lastNow = now;
-  if (speed > 0.0f && elapsed) {
-    uint32_t speedQ10 = static_cast<uint32_t>(speed * 1024.0f + 0.5f);
-    if (speedQ10 == 0) speedQ10 = 1;
-    const uint64_t advanceQ10 = static_cast<uint64_t>(elapsed) * speedQ10 + clock.remainderQ10;
-    clock.virtualMs += static_cast<uint32_t>(advanceQ10 >> 10);
-    clock.remainderQ10 = static_cast<uint32_t>(advanceQ10 & 1023U);
-  }
-  return clock.virtualMs;
+  return lwZoneClockAdvance(zoneAnimationClocks[zoneIndex], now, speed);
+}
+
+// capability sharedClock: POST /api/control { clockMs }. Called from the web
+// handler; the draw loop applies it at the next frame. Touches no storage, no
+// look, no zone setting.
+void runtimeSetSharedClock(uint32_t clockMs) {
+  lwZoneClocksRequestSet(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis());
 }
 
 // A zone with a flow draws its pattern ONCE onto a virtual line of `samples`
@@ -3202,12 +3187,14 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
   doc["capabilities"]["warmFade"] = 1;
+  doc["capabilities"]["clientProjectLoad"] = 1;
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;

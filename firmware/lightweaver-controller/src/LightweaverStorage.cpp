@@ -1,3 +1,4 @@
+#include "LightweaverSharedClock.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
 #include "LightweaverMic.h"
@@ -4579,12 +4580,14 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
   doc["capabilities"]["warmFade"] = 1;
+  doc["capabilities"]["clientProjectLoad"] = 1;
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
