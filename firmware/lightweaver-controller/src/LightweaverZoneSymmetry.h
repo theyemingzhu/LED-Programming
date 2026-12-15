@@ -43,6 +43,14 @@ constexpr uint8_t LW_SYMMETRY_SIDES_VERSION = 1;
 // older firmware would draw the zone's own pattern over the layers.
 constexpr uint8_t LW_LAYER_ARRANGEMENTS_VERSION = 1;
 
+// Side reflections: a strip with reflection points (a Kaleidoscope mapping) may
+// belong to a symmetry side. The card takes the fold in the strip's own
+// coordinates and places it inside the side's continuous run, so a pattern
+// flowing along the side folds at the strip's reflection points. Reported as
+// capabilities.sideReflections; Studio refuses the combination on a card that
+// does not report it (older firmware refuses the config).
+constexpr uint8_t LW_SIDE_REFLECTIONS_VERSION = 1;
+
 // Zone sets (todo/plans/card-zone-sets.md): a playlist that mixes layout
 // arrangements needs a different zone geometry per look. The project carries
 //

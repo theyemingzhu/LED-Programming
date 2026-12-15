@@ -62,7 +62,17 @@ const strictSymmetry = slice(storage, 'static bool validateZoneSymmetryStrict(',
 assert.match(strictSymmetry, /lwValidateZoneMirrors\(|zoneMirrorErrorMessage\(parsed, liveSources/,
   'live zones use the shared mirror rules');
 assert.match(strictSymmetry, /zoneMirrorErrorMessage\(parsed, lookSources/, 'every saved look is validated as it will play');
-assert.match(strictSymmetry, /cannot target continuous zone/, 'kaleidoscope on a continuous zone is refused');
+// Side reflections: a mapping on a continuous zone is accepted only when that
+// zone draws its own pattern (not source-only, not a live mirror copy).
+assert.match(strictSymmetry, /cannot target continuous zone[\s\S]*does not draw its own pattern/,
+  'kaleidoscope on a continuous zone that draws nothing is still refused');
+assert.match(strictSymmetry, /LW_ZONE_FLAG_SOURCE_ONLY[\s\S]*liveSources\[zoneIndex\] != LW_ZONE_NO_MIRROR/,
+  'only a source-only or mirroring continuous zone refuses a mapping');
+const strictSetsRule = slice(storage, 'static bool validateZoneSetsStrict(', '\nvoid applyJsonToConfig(');
+assert.match(strictSetsRule, /baseZone\["continuous"\][\s\S]*baseZone\["sourceOnly"\][\s\S]*zoneSets cannot be combined with kaleidoscopeMappings/,
+  'zoneSets accept a mapping only on a continuous, drawing zone of set 0');
+assert.match(main, /kaleidoscopeMappingZoneIndex\[m\] = -1;[\s\S]*activeZoneSet = wanted;|activeZoneSet = wanted;[\s\S]*kaleidoscopeMappingZoneIndex\[m\] = -1;/,
+  'a zone-set swap re-resolves each mapping zone by id');
 assert.match(strictSymmetry, /mirrors unknown zone/);
 assert.match(storage, /zone\.mirrorSource = LW_ZONE_NO_MIRROR;\n  zone\.symmetryFlags = 0;/, 'reset clears symmetry state');
 
@@ -107,6 +117,11 @@ for (const [source, name] of [[firmwareInfo, '/api/firmware-info'], [runtimeStat
     `${name} must report capabilities.symmetrySides`);
 }
 assert.match(read('src/LightweaverZoneSymmetry.h'), /constexpr uint8_t LW_SYMMETRY_SIDES_VERSION = 1;/);
+assert.match(read('src/LightweaverZoneSymmetry.h'), /constexpr uint8_t LW_SIDE_REFLECTIONS_VERSION = 1;/);
+for (const [source, name] of [[firmwareInfo, '/api/firmware-info'], [runtimeStatus, '/api/status']]) {
+  assert.match(source, /doc\["capabilities"\]\["sideReflections"\] = LW_SIDE_REFLECTIONS_VERSION;/,
+    `${name} must report capabilities.sideReflections`);
+}
 for (const [source, name] of [[firmwareInfo, '/api/firmware-info'], [runtimeStatus, '/api/status']]) {
   assert.match(source, /doc\["capabilities"\]\["layerArrangements"\] = LW_LAYER_ARRANGEMENTS_VERSION;/,
     `${name} must report capabilities.layerArrangements`);

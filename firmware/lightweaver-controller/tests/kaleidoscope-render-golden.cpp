@@ -61,10 +61,66 @@ static void expectMappedGolden(const char* pattern, uint64_t expectedHash) {
   assert(mapped[2] == mapped[6]);
 }
 
+// A strip with reflection points inside a continuous zone (a symmetry side):
+// the fold is taken in the strip's own coordinates and placed inside the side's
+// run. Side = A (5 px, plain) + B (8 px, folded) + C (4 px, plain) = 17 px.
+static void expectFoldInsideContinuousRun(const char* pattern, int8_t step) {
+  int16_t offsets[4] = {0, 0, 0, 0};
+  assert(deriveKaleidoscopePoints(8, 4, 0, offsets, hostOrderedPoints));
+  KaleidoscopeMappingConfig mapping;
+  mapping.pixelCount = 8;
+  mapping.pointCount = 4;
+  mapping.pointPoolStart = 0;
+  mapping.spanCount = 1;
+  mapping.spans[0] = {0, 8, static_cast<uint16_t>(step > 0 ? 0 : 7), step};
+  PatternModifiers modifiers;
+  const uint32_t now = 424242U;
+
+  CRGB whole[17] = {};
+  PatternCoordinateContext wholeContext;
+  assert(renderProceduralPattern(String(pattern), whole, 17, now, modifiers, &wholeContext));
+
+  CRGB a[5] = {}, b[8] = {}, c[4] = {};
+  PatternCoordinateContext aContext, bContext, cContext;
+  aContext.logicalStart = 0;  aContext.logicalCount = 17;
+  cContext.logicalStart = 13; cContext.logicalCount = 17;
+  bContext.logicalStart = 5;  bContext.logicalCount = 17;
+  bContext.sourcePixelCount = 8;
+  bContext.sourceStart = step > 0 ? 0 : 7;
+  bContext.sourceStep = step;
+  bContext.kaleidoscope = &mapping;
+  assert(renderProceduralPattern(String(pattern), a, 5, now, modifiers, &aContext));
+  assert(renderProceduralPattern(String(pattern), b, 8, now, modifiers, &bContext));
+  assert(renderProceduralPattern(String(pattern), c, 4, now, modifiers, &cContext));
+
+  // Plain strips of the side are untouched by the neighbour's fold.
+  for (unsigned i = 0; i < 5; i++) assert(a[i] == whole[i]);
+  for (unsigned i = 0; i < 4; i++) assert(c[i] == whole[13 + i]);
+  // The folded strip plays exactly the run's colour at its folded position.
+  bool differsFromUnfolded = false;
+  for (unsigned p = 0; p < 8; p++) {
+    const int source = step > 0 ? static_cast<int>(p) : 7 - static_cast<int>(p);
+    const KaleidoscopeSample sample = sampleKaleidoscope(&mapping, static_cast<uint16_t>(source));
+    const int folded = static_cast<int>(sample.kaleidoscopeProgress * 7 + 0.5f);
+    const int logical = 5 + static_cast<int>(p) + step * (folded - source);
+    assert(logical >= 5 && logical < 13);
+    assert(b[p] == whole[logical]);
+    if (!(b[p] == whole[5 + p])) differsFromUnfolded = true;
+  }
+  assert(differsFromUnfolded);
+  // Reflection points repeat: the same fold gives the same colour.
+  if (step > 0) assert(b[1] == b[3] && b[3] == b[5] && b[5] == b[7]);
+  else assert(b[0] == b[2] && b[2] == b[4] && b[4] == b[6]);
+}
+
 int main() {
   expectMappedGolden("aurora", 14590350668864282915ULL);
   expectMappedGolden("rainbow", 16444250340573890355ULL);
   expectMappedGolden("wave", 15468222897152753459ULL);
+  for (const char* pattern : {"aurora", "rainbow", "wave"}) {
+    expectFoldInsideContinuousRun(pattern, 1);
+    expectFoldInsideContinuousRun(pattern, -1);
+  }
 
   int16_t offsets[4] = {0, 0, 0, 0};
   assert(deriveKaleidoscopePoints(8, 4, 0, offsets, hostOrderedPoints));

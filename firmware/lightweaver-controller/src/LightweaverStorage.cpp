@@ -894,9 +894,10 @@ static bool zoneMirrorErrorMessage(const RuntimeConfig& parsed, const uint8_t* s
 //   - continuous and mirrorFlip are booleans; mirrorOf is a non-empty zone id.
 //   - mirrorOf names an existing zone, never the zone itself, never a zone that
 //     itself mirrors (no chains), and never a zone sharing pixels with it.
-//   - a kaleidoscope mapping may not target a continuous zone: its per-pixel
-//     reflection lookup is defined on one range's own coordinates, and a
-//     continuous run replaces those coordinates with the side's.
+//   - a kaleidoscope mapping may target a continuous zone (capability
+//     sideReflections): the fold is taken in the strip's own coordinates and
+//     placed inside the side's run. Only a zone that draws nothing of its own
+//     (a source-only zone, or a live mirror copy) is refused.
 //   - each saved look is checked as it will actually play: its listed zones take
 //     the entry's mirrorOf (none when absent), unlisted zones keep the live one.
 static bool validateZoneSymmetryStrict(JsonDocument& doc, const RuntimeConfig& parsed,
@@ -941,10 +942,17 @@ static bool validateZoneSymmetryStrict(JsonDocument& doc, const RuntimeConfig& p
   for (uint8_t mappingIndex = 0; mappingIndex < parsed.kaleidoscopeMappingCount; mappingIndex++) {
     const KaleidoscopeMappingConfig& mapping = parsed.kaleidoscopeMappings[mappingIndex];
     const uint8_t zoneIndex = findParsedZoneIndex(parsed, mapping.zoneId.c_str());
+    // A strip with reflection points may sit inside a continuous zone (its
+    // sample is taken in the strip's own coordinates and placed in the side's
+    // run). The zone must draw: a mirror copy or a source-only zone never
+    // reads the mapping, so a mapping there is refused as before.
     if (zoneIndex != LW_ZONE_UNKNOWN_MIRROR &&
-        (parsed.zones[zoneIndex].symmetryFlags & LW_ZONE_FLAG_CONTINUOUS)) {
+        (parsed.zones[zoneIndex].symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) &&
+        ((parsed.zones[zoneIndex].symmetryFlags & LW_ZONE_FLAG_SOURCE_ONLY) ||
+         liveSources[zoneIndex] != LW_ZONE_NO_MIRROR)) {
       message = String("kaleidoscope mapping ") + mapping.id +
-                " cannot target continuous zone " + mapping.zoneId;
+                " cannot target continuous zone " + mapping.zoneId +
+                " because that zone does not draw its own pattern";
       return false;
     }
   }
@@ -994,8 +1002,9 @@ static bool validateZoneSymmetryStrict(JsonDocument& doc, const RuntimeConfig& p
 //   - zoneSets is an array of 1..LW_MAX_ZONE_SETS non-empty arrays of at most
 //     LW_MAX_ZONES zones, each with a unique id and a valid flat "r".
 //   - mirrors are validated inside their own set by the shared rules.
-//   - zones[] (set 0) must exist, and no kaleidoscope mapping or provisional
-//     project may ride along (both are bound to one geometry).
+//   - zones[] (set 0) must exist, and no provisional project may ride along
+//     (bound to one geometry). A kaleidoscope mapping may ride along only on a
+//     continuous, drawing zone of set 0 (sideReflections).
 //   - looks[].zoneSet is a whole number 0..zoneSets.length; a look of set k
 //     names only zones of that set and carries no mirrorOf.
 static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, String& message) {
@@ -1019,11 +1028,31 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, Stri
       message = "zoneSets cannot be combined with provisional";
       return false;
     }
+    // A mapping is bound to one geometry, so it may ride along only when it
+    // names a continuous, drawing zone of the base arrangement (a strip with
+    // reflection points inside a symmetry side). The swap re-resolves it by id.
     JsonVariantConst kaleidoscope = doc["kaleidoscopeMappings"];
-    if (!kaleidoscope.isNull() && !(kaleidoscope.is<JsonArrayConst>() &&
-                                    kaleidoscope.as<JsonArrayConst>().size() == 0)) {
-      message = "zoneSets cannot be combined with kaleidoscopeMappings";
-      return false;
+    if (!kaleidoscope.isNull()) {
+      if (!kaleidoscope.is<JsonArrayConst>()) {
+        message = "zoneSets cannot be combined with kaleidoscopeMappings";
+        return false;
+      }
+      for (JsonVariantConst mapping : kaleidoscope.as<JsonArrayConst>()) {
+        const char* mappingZone =
+            mapping["zoneId"].is<const char*>() ? mapping["zoneId"].as<const char*>() : "";
+        bool onSide = false;
+        for (JsonVariantConst baseZone : doc["zones"].as<JsonArrayConst>()) {
+          const char* baseId =
+              baseZone["id"].is<const char*>() ? baseZone["id"].as<const char*>() : "";
+          const bool continuous = baseZone["continuous"].is<bool>() && baseZone["continuous"].as<bool>();
+          const bool sourceOnly = baseZone["sourceOnly"].is<bool>() && baseZone["sourceOnly"].as<bool>();
+          if (strcmp(mappingZone, baseId) == 0 && continuous && !sourceOnly) onSide = true;
+        }
+        if (!onSide) {
+          message = "zoneSets cannot be combined with kaleidoscopeMappings";
+          return false;
+        }
+      }
     }
     for (JsonVariantConst setValue : sets) {
       const String setLabel = String("zoneSets[") + (setCount + 1) + "] ";
@@ -4424,6 +4453,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
+  doc["capabilities"]["sideReflections"] = LW_SIDE_REFLECTIONS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
