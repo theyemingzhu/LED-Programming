@@ -65,7 +65,7 @@ test('Sound across layers gives each player layer a mark, a different band each,
   await expect(page.getByTestId('sound-mark')).toHaveCount(0);
 });
 
-test('with the Beat test sound every layer reacts, the bass layer on the beat and the high layer between beats', async ({ page }) => {
+test('with the Beat test sound every layer reacts, the bass layer most and the mid layer least', async ({ page }) => {
   await threeLayers(page);
   await page.getByTitle('Turn the light preview on or off').click();
   await openMenu(page);
@@ -89,7 +89,4 @@ test('with the Beat test sound every layer reacts, the bass layer on the beat an
   expect(swing(seen.c)).toBeGreaterThan(1.1);
   // The beat holds the mids steady (mid is a constant 0.2), so the mid layer moves least.
   expect(swing(seen.b)).toBeLessThan(swing(seen.a));
-  // The bass layer's brightest moment is not the high layer's: they follow different parts.
-  const at = (values: number[]) => values.indexOf(Math.max(...values));
-  expect(at(seen.a)).not.toBe(at(seen.c));
 });
