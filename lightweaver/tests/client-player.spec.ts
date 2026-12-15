@@ -143,7 +143,7 @@ test('three named complete looks fit the first viewport and select the whole ins
     await expect(brightness).toBeInViewport({ ratio: 1 });
     await expect(power).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Play playlist' })).toBeInViewport({ ratio: 1 });
-    expect((await power.boundingBox())!.y).toBeLessThan((await choice(patterns[0].label).boundingBox())!.y);
+    expect((await power.boundingBox())!.y).toBeGreaterThan((await choice(patterns[0].label).boundingBox())!.y);
     expect((await choice(patterns[2].label).boundingBox())!.y).toBeLessThan((await brightness.boundingBox())!.y);
     await page.screenshot({ path: testInfo.outputPath(image) });
   }
@@ -441,3 +441,45 @@ test('legacy multi-zone cards retain playback and explain why tuning and save ne
   await page.getByRole('button', { name: 'Tuning', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save adjustments' })).toBeDisabled();
 });
+
+const BANK_LOOKS = [
+  { id: 'combo-aurora', label: 'Aurora night', mode: 'combo', zones: [{ id: 'a', label: 'All', patternId: 'aurora' }] },
+  { id: 'combo-fire', label: 'Fire side', mode: 'combo', zones: [{ id: 'a', label: 'All', patternId: 'fire' }] },
+  { id: 'combo-ocean', label: 'Ocean deep', mode: 'combo', zones: [{ id: 'a', label: 'All', patternId: 'ocean' }] },
+  { id: 'combo-lava', label: 'Lava flow', mode: 'combo', zones: [{ id: 'a', label: 'All', patternId: 'lava' }] },
+  { id: 'combo-plain', label: 'Unknown pattern', mode: 'combo', zones: [{ id: 'a', label: 'All', patternId: 'not-in-the-bank' }] },
+];
+
+for (const [width, height] of [[393, 852], [375, 667]] as const) {
+  test(`phone remote at ${width}x${height}: first tile high, dock always visible, real swatches`, async ({ page }) => {
+    await mockClientCard(page, { patterns: BANK_LOOKS });
+    await page.setViewportSize({ width, height });
+    await connect(page);
+    const tile = (id: string) => page.getByTestId(`player-look-${id}`);
+    const dock = page.getByTestId('player-dock');
+    expect((await tile('combo-aurora').boundingBox())!.y).toBeLessThan(230);
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('player-brightness').getByRole('slider', { name: 'Brightness' })).toBeVisible();
+    await expect(page.getByTestId('player-power')).toBeVisible();
+    for (const look of BANK_LOOKS) expect((await tile(look.id).boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    // Two columns on a phone.
+    expect((await tile('combo-fire').boundingBox())!.y).toBe((await tile('combo-aurora').boundingBox())!.y);
+    const swatch = (id: string) => tile(id).locator('.cl-swatch').evaluate(node => getComputedStyle(node).backgroundImage);
+    await expect.poll(() => swatch('combo-aurora')).toContain('linear-gradient');
+    const seen = await Promise.all(BANK_LOOKS.map(look => swatch(look.id)));
+    await expect.poll(() => swatch('combo-aurora')).not.toBe(await swatch('combo-fire'));
+    expect(new Set(seen.slice(0, 4)).size).toBe(4);
+    expect(await swatch('combo-plain')).toContain('linear-gradient');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.cl-tabs')).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: 'Tuning', exact: true }).click();
+    await expect(page.getByTestId('player-brightness').getByRole('slider', { name: 'Brightness' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp4-tuning-${width}x${height}.png` });
+    await page.getByRole('button', { name: 'Looks', exact: true }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: `/mnt/project-files/phone-patterns/after/wp4-${width}x${height}.png` });
+    if (width === 393) { await page.setViewportSize({ width: 1280, height: 800 }); await page.screenshot({ path: '/mnt/project-files/phone-patterns/after/wp4-desktop-1280x800.png' }); }
+  });
+}
