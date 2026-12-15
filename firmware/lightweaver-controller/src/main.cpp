@@ -3017,6 +3017,13 @@ bool runtimeCommandReady() {
   return readinessFor(runtimeTransitionPending());
 }
 
+bool runtimeMutationAdmitted(bool credentialOnly) {
+  const bool busy = restartTransitionPending || lightweaverFirmwareUpdateActive();
+  return provisioningMutationAdmitted(
+      runtimeConfig.runtimePhase, runtimeCommandReady(), busy,
+      runtimeLocalTransitionPending(), credentialOnly);
+}
+
 // Governs pattern, brightness, and scene control. Playback is entirely on-card,
 // so it stays safe while the radio reassociates or a streaming listener rebinds.
 // Gating it on the WiFi transition is what made a lit, healthy card refuse its
