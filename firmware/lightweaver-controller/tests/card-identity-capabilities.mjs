@@ -52,9 +52,12 @@ for (const [source, payload] of [[firmwareInfo, '/api/firmware-info'], [runtimeS
   assert.match(source, /writeBoardHardwareHints\(doc\)/, `${payload} must expose detected hardware hints`);
   assert.match(source, /output\["(?:gpio|pin)"\]/, `${payload} outputs must expose GPIO`);
   assert.match(source, /output\["(?:count|pixels)"\]/, `${payload} outputs must expose pixel count`);
-  for (const limit of ['pixels', 'outputs', 'looks', 'zones', 'rangesPerZone', 'configStorageBytes']) {
+  for (const limit of ['pixels', 'outputs', 'configStorageBytes']) {
     assert.match(source, new RegExp(`\\["limits"\\]\\["${limit}"\\]`), `${payload} limits must expose ${limit}`);
   }
+  // looks, zones, zoneSets and rangesPerZone come from one shared writer so the two payloads cannot disagree.
+  assert.match(source, /runtimeWriteTableLimits\(doc\["limits"\]\.as<JsonObject>\(\)/, `${payload} limits must expose the table limits`);
+  assert.match(source, /runtimeWriteMemory\(doc\["memory"\]\.to<JsonObject>\(\)/, `${payload} must expose memory`);
 }
 
 assert.match(hardware, /doc\["chipName"\] = ESP\.getChipModel\(\)/);
@@ -65,9 +68,8 @@ assert.doesNotMatch(hardware, /doc\["(?:boardProfile|pcbRevision)"\]/);
 for (const source of [firmwareInfo, runtimeStatus]) {
   assert.match(source, /LW_MAX_PIXELS/);
   assert.match(source, /LW_MAX_OUTPUTS/);
-  assert.match(source, /LW_MAX_LOOKS/);
-  assert.match(source, /LW_MAX_ZONES/);
-  assert.match(source, /LW_MAX_RANGES_PER_ZONE/);
+  // looks, zones and rangesPerZone are written by runtimeWriteTableLimits (checked above).
+  assert.match(source, /runtimeWriteTableLimits/);
   assert.doesNotMatch(source, /doc\["(?:password|credentials|rawNvs)"\]/i, 'identity payloads must not expose secrets or raw NVS');
 }
 

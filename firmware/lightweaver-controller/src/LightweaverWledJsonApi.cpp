@@ -21,7 +21,7 @@ extern RuntimeConfig runtimeConfig;
 extern float manualBrightness;
 extern uint8_t currentLookIndex;
 extern uint8_t lookCount;
-extern LookConfig looks[];
+extern LookConfig* looks;
 
 namespace lw_wled {
 

@@ -14,6 +14,7 @@
 #include "LightweaverFlow.h"
 #include "LightweaverZoneSymmetry.h"
 #include "LightweaverSoundReaction.h"
+#include "LightweaverTable.h"
 
 // Pure VALIDATION bound, not an allocation size. Every pixel-scaled buffer is
 // heap-allocated once at boot from the saved config's own totalPixels (see
@@ -32,14 +33,17 @@ constexpr uint8_t LW_MAX_OUTPUTS = LW_EXPERIMENTAL_MULTI_OUTPUT
     ? LW_CARD_HARDWARE_MAX_OUTPUTS
     : LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT;
 constexpr uint8_t LW_MAX_OUTPUT_SEGMENTS = 32;
-constexpr uint8_t LW_MAX_LOOKS = 32;
+// Looks live in a PSRAM table (LightweaverTable.h); LW_MAX_LOOKS is its size
+// there, and what a card whose PSRAM failed holds is smaller (the table's
+// fallback). Mirrors LW_CARD_HARDWARE_MAX_LOOKS.
+constexpr uint8_t LW_MAX_LOOKS = 64;
 constexpr uint8_t LW_MAX_PATTERN_IDS = 32;
-constexpr uint8_t LW_MAX_ZONES = 12;
-constexpr uint8_t LW_MAX_RANGES_PER_ZONE = 6;
+constexpr uint8_t LW_MAX_ZONES = 32;
+constexpr uint8_t LW_MAX_RANGES_PER_ZONE = 12;
 // Timed playlist (dwell + cross-fade auto-advance — see PlaylistConfig
 // below). Mirrors LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES; the static_assert
 // below this file's other contract asserts keeps the two from drifting.
-constexpr uint8_t LW_MAX_PLAYLIST_ENTRIES = 16;
+constexpr uint8_t LW_MAX_PLAYLIST_ENTRIES = 32;
 constexpr uint16_t LW_PLAYLIST_MIN_DWELL_SECONDS = 1;
 constexpr uint16_t LW_PLAYLIST_MAX_DWELL_SECONDS = 3600;
 constexpr uint16_t LW_PLAYLIST_DEFAULT_DWELL_SECONDS = 30;
@@ -67,8 +71,18 @@ static_assert(LW_MAX_ZONES == LW_CARD_HARDWARE_MAX_ZONES,
               "zone capacity must match the generated hardware contract");
 static_assert(LW_MAX_RANGES_PER_ZONE == LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE,
               "zone range capacity must match the generated hardware contract");
+static_assert(LW_ZONE_SET_MAX_RANGE_PAIRS == LW_MAX_RANGES_PER_ZONE,
+              "a zone inside a zone set must hold as many ranges as a zone in zones[]");
 static_assert(LW_MAX_PLAYLIST_ENTRIES == LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES,
               "playlist entry capacity must match the generated hardware contract");
+static_assert(LW_MAX_LOOKS == LW_CARD_HARDWARE_MAX_LOOKS,
+              "look capacity must match the generated hardware contract");
+static_assert(LW_MAX_ZONE_SETS == LW_CARD_HARDWARE_MAX_ZONE_SETS,
+              "zone set capacity must match the generated hardware contract");
+// Zone indexes travel as uint8_t with 0xFF meaning "none" (mirror source,
+// flow), and the kaleidoscope zone lookup is an int8_t, so a zone index must
+// stay under 128.
+static_assert(LW_MAX_ZONES < 128, "zone indexes are uint8_t / int8_t on the card");
 constexpr uint8_t LW_MAX_ARTNET_UNIVERSES = 8;
 constexpr size_t LW_PROJECT_FINGERPRINT_MAX_LENGTH = 64;
 constexpr size_t LW_PRODUCTION_JOB_ID_MAX_LENGTH = 96;
@@ -404,7 +418,9 @@ struct RuntimeConfig {
   bool maxMilliampsExplicit = false;
   OutputConfig outputs[LW_MAX_OUTPUTS];
   uint8_t outputCount = 0;
-  LookConfig looks[LW_MAX_LOOKS];
+  // The look table lives in PSRAM (LightweaverTable.h), 16 looks internal when
+  // PSRAM is missing. Loops bound by looks.capacity(), not LW_MAX_LOOKS.
+  LwTable<LookConfig, LW_MAX_LOOKS, 16> looks;
   uint8_t lookCount = 0;
   PlaylistConfig playlist;
   ControlsConfig controls;
@@ -422,7 +438,7 @@ struct RuntimeConfig {
   uint8_t reactionCount = 0;
   uint8_t zoneReact[LW_MAX_ZONES] = {};
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
-  ZoneSetConfig zoneSets[LW_MAX_ZONE_SETS];
+  LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;
   uint8_t zoneSetCount = 0;
   int16_t kaleidoscopeOffsets[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
   uint16_t kaleidoscopeOrderedPoints[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
@@ -451,3 +467,12 @@ struct RuntimeConfig {
   // a specific zone, exposing the multi-zone capability.
   bool syncZones = true;
 };
+
+// Makes the look and zone-set tables of a config (PSRAM first, smaller internal
+// fallback). False when no look table could be made at all; the caller refuses
+// the project with LW_MESSAGE_NO_PROJECT_TABLE.
+inline bool lwEnsureConfigTables(RuntimeConfig& config) {
+  const bool looksOk = config.looks.ensure();
+  const bool setsOk = config.zoneSets.ensure();
+  return looksOk && setsOk;
+}

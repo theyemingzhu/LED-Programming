@@ -9,6 +9,7 @@
 #include "LightweaverConnectivityPolicy.h"
 #include "LightweaverControlTransaction.h"
 #include "LightweaverRecipe.h"
+#include "LightweaverTable.h"
 #include "LightweaverColorJourney.h"
 #include "LightweaverShapeMap.h"
 #include "LightweaverSoundLevels.h"
@@ -3679,7 +3680,12 @@ void handlePatterns() {
     p["sequenceBytes"] = cfg.looks[i].sequenceBytes;
     p["sequenceSha256"] = cfg.looks[i].sequenceSha256;
     if (cfg.looks[i].hasNativeRecipe) {
-      lightweaver::NativeRecipe readback = cfg.looks[i].nativeRecipe;
+      // A copy of the recipe (about 800 bytes) is held off the loop stack. If
+      // none can be had the recipe is simply left out of this readback.
+      LwScratch<lightweaver::NativeRecipe> readbackHolder;
+      if (readbackHolder) {
+      lightweaver::NativeRecipe& readback = *readbackHolder;
+      readback = cfg.looks[i].nativeRecipe;
       // v1 phases were mapped into logical framebuffer order at config load.
       // Undo that reversible mapping for card readback. Affine v2/v3 recipes
       // remain in physical order, so reverseColorJourneyPhaseSpan is a no-op.
@@ -3688,6 +3694,7 @@ void handlePatterns() {
       });
       if (!lightweaver::writeNativeRecipeJson(p["nativeRecipe"].to<JsonObject>(), readback)) {
         p.remove("nativeRecipe");
+      }
       }
     }
     const bool supportsCustomTuning = cfg.looks[i].preset == "custom-color";

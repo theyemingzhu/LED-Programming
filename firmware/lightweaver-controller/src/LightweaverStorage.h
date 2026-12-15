@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include "LightweaverClientPattern.h"
 #include "LightweaverLookTuning.h"
+#include "LightweaverTable.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -22,10 +23,15 @@
 // (a separate project-conf file rather than an edit to the real
 // platformio.ini — see that file for why.)
 
-// Mirrors LW_MAX_ZONES (LightweaverTypes.h) — kept as an independent literal
-// here so this model never needs to include LightweaverTypes.h (which pulls
-// in Arduino.h/FastLED.h/SD.h and is not host-testable). main.cpp static_asserts
-// the two stay equal.
+// Deliberately NOT tied to LW_MAX_ZONES (LightweaverTypes.h, 32). This record is
+// one NVS string and its worst case (12 zones, every id 15 characters) is
+// already 3,867 of the 3,968 bytes, so it cannot grow with the zone limit. A
+// live tweak on zone 13 or later is not resumed after a restart: that zone
+// comes back to its saved look. Kept as an independent literal so this model
+// never needs to include LightweaverTypes.h (which pulls in Arduino.h/FastLED.h/
+// SD.h and is not host-testable).
+// Decision (2026-12): keep it at 12. Documented in docs/card-storage.md,
+// "More room on the card"; tests/large-tables.mjs pins the value.
 constexpr uint8_t LW_LIVE_LOOK_MAX_ZONES = 12;
 
 // Holds slug-style zone/pattern/project ids (15 usable chars + NUL). Every
@@ -265,7 +271,7 @@ inline bool liveLookMayPersist(bool candidateProbation) { return !candidateProba
 // Independent literal for the same Arduino-free reason as
 // LW_LIVE_LOOK_MAX_ZONES: this header must never include LightweaverTypes.h.
 // main.cpp static_asserts the two stay equal.
-constexpr uint8_t LW_PLAYLIST_RECORD_MAX_ENTRIES = 16;
+constexpr uint8_t LW_PLAYLIST_RECORD_MAX_ENTRIES = 32;
 // Installed look ids and compiled/preset pattern ids are short slugs (the
 // longest today is "custom-color", 12 chars); 40 comfortably covers any
 // realistic id with room to spare. A longer id is truncated on capture, same
@@ -287,6 +293,18 @@ struct PlaylistRecord {
   uint16_t fadeMs = LW_PLAYLIST_RECORD_DEFAULT_FADE_MS;
   uint8_t entryCount = 0;
   PlaylistEntryRecord entries[LW_PLAYLIST_RECORD_MAX_ENTRIES];
+
+  // Back to the default state in place. `record = PlaylistRecord()` would build
+  // a whole record (about 1.3 KB at 32 entries) on the stack first.
+  void clear() {
+    enabled = false;
+    fadeMs = LW_PLAYLIST_RECORD_DEFAULT_FADE_MS;
+    entryCount = 0;
+    for (uint8_t i = 0; i < LW_PLAYLIST_RECORD_MAX_ENTRIES; i++) {
+      entries[i].patternId[0] = '\0';
+      entries[i].dwellSeconds = LW_PLAYLIST_RECORD_DEFAULT_DWELL_SECONDS;
+    }
+  }
 };
 
 // Decodes the "playlist" object of a project config from `playlistJson`
@@ -301,7 +319,7 @@ struct PlaylistRecord {
 // uses this to log a line; the native test passes nullptr).
 inline bool decodePlaylistRecord(JsonVariant playlistJson, PlaylistRecord& outRecord,
                                   void (*logDroppedEntries)(uint16_t dropped) = nullptr) {
-  outRecord = PlaylistRecord();
+  outRecord.clear();
   if (playlistJson.isNull()) return true;
   JsonObject obj = playlistJson.as<JsonObject>();
   if (obj.isNull()) return false;
@@ -349,7 +367,10 @@ inline bool decodeClientPlaylist(JsonVariantConst value, PlaylistRecord& out,
   JsonArrayConst entries = obj["entries"].as<JsonArrayConst>();
   if (entries.size() > LW_PLAYLIST_RECORD_MAX_ENTRIES ||
       (obj["enabled"].as<bool>() && entries.size() == 0)) return false;
-  PlaylistRecord candidate;
+  // The candidate is a whole PlaylistRecord (about 1.3 KB); keep it off the stack.
+  LwScratch<PlaylistRecord> holder;
+  if (!holder) return false;
+  PlaylistRecord& candidate = *holder;
   candidate.enabled = obj["enabled"].as<bool>();
   candidate.fadeMs = obj["fadeMs"].as<unsigned>();
   for (JsonObjectConst e : entries) {
@@ -378,6 +399,19 @@ inline void encodePlaylistRecord(const PlaylistRecord& record, JsonObject out) {
     entry["patternId"] = record.entries[i].patternId;
     entry["dwellSeconds"] = record.entries[i].dwellSeconds;
   }
+}
+
+// A look that sets patterns per section is played by combo mode only; any other
+// mode saves and then answers "pattern unavailable" when picked. Refused on
+// save only: a card updated from 1.4.x may already store such a look, and
+// refusing it at boot would bring the card up dark and off Wi-Fi.
+// `look["mode"] | ""` (never `| nullptr`, which ArduinoJson always answers
+// with the fallback) is what reads the string.
+inline bool lwLookSetsZonesWithoutCombo(JsonVariantConst look) {
+  JsonArrayConst zones = look["zones"].as<JsonArrayConst>();
+  if (zones.isNull() || zones.size() == 0) return false;
+  const char* mode = look["mode"] | "";
+  return std::strcmp(mode, "combo") != 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,6 +476,12 @@ bool loadClientPlaylist(RuntimeConfig& config);
 bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& message);
 // The largest project a save can take right now (limits.configStorageBytes).
 size_t runtimeConfigStorageLimitBytes();
+// Writes the table limits this boot really has (looks, zones, ranges, zone
+// sets, playlist entries, recipe slots) into a "limits" object, and the heap
+// numbers into a "memory" object. Shared by /api/firmware-info and /api/status
+// so the two can never disagree about what the card can hold.
+void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config);
+void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config);
 // Which backing a project save would use right now (limits.configStore):
 // "file" (the /lw-config slot files, up to 65,536 bytes), "nvs" (the NVS blob,
 // up to 3,968 bytes, when the filesystem is not mounted on a card that never

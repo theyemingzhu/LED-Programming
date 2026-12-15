@@ -457,7 +457,7 @@ void resetLook(LookConfig& look) {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) look.zoneReact[i] = 0;
   look.hasZoneLooks = false;
   look.hasNativeRecipe = false;
-  look.nativeRecipe = lightweaver::NativeRecipe{};
+  lwResetInPlace(look.nativeRecipe);
 }
 
 static uint16_t configPixelTotal(const RuntimeConfig& config) {
@@ -493,7 +493,7 @@ void synchronizeNativeRecipes(const RuntimeConfig& config) {
     const char* id = entry["id"] | "";
     JsonVariantConst recipeValue = entry["recipe"];
     lightweaver::RecipeParseError error;
-    *recipe = lightweaver::NativeRecipe{};
+    lwResetInPlace(*recipe);
     if (!id[0] || !lightweaver::parseNativeRecipeV1(recipeValue, measureJson(recipeValue),
                                                     *recipe, error, totalPixels)) continue;
     if (recipe->kind != lightweaver::NativeRecipeKind::Layered) continue;
@@ -593,9 +593,20 @@ void resetConfig(RuntimeConfig& config) {
   config.maxMilliampsExplicit = false;
   for (uint8_t i = 0; i < LW_MAX_OUTPUTS; i++) resetOutput(config.outputs[i]);
   config.outputCount = 0;
-  for (uint8_t i = 0; i < LW_MAX_LOOKS; i++) resetLook(config.looks[i]);
+  // The look and zone-set tables live in PSRAM (LightweaverTable.h). A config
+  // that could not get them keeps capacity 0 and the loops below do nothing;
+  // validation then refuses the project with a sentence instead of crashing.
+  lwEnsureConfigTables(config);
+  for (uint8_t i = 0; i < config.looks.capacity(); i++) resetLook(config.looks[i]);
   config.lookCount = 0;
-  config.playlist = PlaylistConfig();
+  // Reset field by field: assigning a fresh playlist builds a 32-entry temporary on the stack.
+  config.playlist.enabled = false;
+  config.playlist.fadeMs = LW_PLAYLIST_DEFAULT_FADE_MS;
+  config.playlist.entryCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_PLAYLIST_ENTRIES; i++) {
+    config.playlist.entries[i].patternId = "";
+    config.playlist.entries[i].dwellSeconds = LW_PLAYLIST_DEFAULT_DWELL_SECONDS;
+  }
   resetControls(config.controls);
   resetWifi(config.wifi);
   config.wifiRuntime = WifiRuntimeState{};
@@ -609,7 +620,7 @@ void resetConfig(RuntimeConfig& config) {
   for (uint8_t r = 0; r < lightweaver::LW_MAX_REACTIONS; r++) {
     for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) config.reactions[r][b] = 0;
   }
-  for (uint8_t set = 0; set < LW_MAX_ZONE_SETS; set++) {
+  for (uint8_t set = 0; set < config.zoneSets.capacity(); set++) {
     for (uint8_t i = 0; i < LW_MAX_ZONES; i++) {
       ZoneSetZone& zone = config.zoneSets[set].zones[i];
       zone.id = "";
@@ -773,7 +784,7 @@ static LwFlatRangesError decodeSetZoneRanges(JsonVariantConst value, uint32_t to
   JsonArrayConst array = value.as<JsonArrayConst>();
   const size_t size = array.size();
   if (size > 2U * LW_ZONE_SET_MAX_RANGE_PAIRS) return LwFlatRangesError::TooMany;
-  int64_t values[2 * LW_ZONE_SET_MAX_RANGE_PAIRS] = {};
+  int64_t values[2 * LW_ZONE_SET_MAX_RANGE_PAIRS] = {};  // stack-ok: 192 bytes
   size_t index = 0;
   for (JsonVariantConst element : array) {
     if (!element.is<int32_t>()) return LwFlatRangesError::NotInteger;
@@ -795,7 +806,7 @@ static void parseZoneSets(JsonDocument& doc, RuntimeConfig& config, uint32_t tot
   JsonArray sets = doc["zoneSets"].as<JsonArray>();
   if (sets.isNull()) return;
   for (JsonVariant setValue : sets) {
-    if (config.zoneSetCount >= LW_MAX_ZONE_SETS) break;
+    if (config.zoneSetCount >= config.zoneSets.capacity()) break;
     JsonArray zones = setValue.as<JsonArray>();
     if (zones.isNull()) continue;
     ZoneSetConfig& set = config.zoneSets[config.zoneSetCount];
@@ -1007,7 +1018,8 @@ static bool validateZoneSymmetryStrict(JsonDocument& doc, const RuntimeConfig& p
 //     continuous, drawing zone of set 0 (sideReflections).
 //   - looks[].zoneSet is a whole number 0..zoneSets.length; a look of set k
 //     names only zones of that set and carries no mirrorOf.
-static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, String& message) {
+static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, uint8_t setCapacity,
+                                   String& message) {
   JsonVariantConst setsValue = doc["zoneSets"];
   uint8_t setCount = 0;
   if (!setsValue.isNull()) {
@@ -1018,6 +1030,11 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, Stri
     JsonArrayConst sets = setsValue.as<JsonArrayConst>();
     if (sets.size() == 0 || sets.size() > LW_MAX_ZONE_SETS) {
       message = String("zoneSets must hold 1 to ") + LW_MAX_ZONE_SETS + " arrangements";
+      return false;
+    }
+    if (sets.size() > setCapacity) {
+      message = String("This card has room for ") + setCapacity + " zone arrangements right now and this project has " +
+                sets.size() + ". Restart the card. If it says this again, the card's extra memory is not working.";
       return false;
     }
     if (!doc["zones"].is<JsonArray>() || doc["zones"].as<JsonArray>().size() == 0) {
@@ -1065,7 +1082,13 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, Stri
         message = setLabel + "must hold 1 to " + LW_MAX_ZONES + " zones";
         return false;
       }
-      ZoneSetConfig set;
+      // 32 zones of geometry is more than the loop task's stack should carry.
+      std::unique_ptr<ZoneSetConfig> setHolder(new (std::nothrow) ZoneSetConfig());
+      if (!setHolder) {
+        message = "zoneSets could not be checked: out of memory";
+        return false;
+      }
+      ZoneSetConfig& set = *setHolder;
       for (JsonVariantConst zoneValue : zones) {
         ZoneSetZone& zone = set.zones[set.zoneCount];
         if (!zoneValue["id"].is<const char*>() || !zoneValue["id"].as<const char*>()[0]) {
@@ -1159,7 +1182,11 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, Stri
   return true;
 }
 
-void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource source) {
+// `playlistRecord` is the caller's off-stack PlaylistRecord (about 1.3 KB at 32
+// entries). loadJsonString() makes it before anything is changed, so a card
+// that cannot get it refuses the project instead of crashing in here.
+void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource source,
+                       PlaylistRecord& playlistRecord) {
   resetConfig(config);
   config.source = source;
   config.mode = String(doc["mode"] | (source == SOURCE_SD ? "sd-sequence" : "website-flash"));
@@ -1267,7 +1294,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
   JsonArray looks = doc["looks"].as<JsonArray>();
   if (looks.isNull()) looks = doc["patterns"].as<JsonArray>();
   for (JsonVariant lookValue : looks) {
-    if (config.lookCount >= LW_MAX_LOOKS) break;
+    if (config.lookCount >= config.looks.capacity()) break;
     JsonObject lookJson = lookValue.as<JsonObject>();
     LookConfig& look = config.looks[config.lookCount];
     look.id = String(lookJson["id"] | "look");
@@ -1387,7 +1414,6 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
   // same Arduino-free function test/test_playlist exercises natively, so the
   // cap-at-LW_MAX_PLAYLIST_ENTRIES / drop-the-rest behavior here is the real
   // parse path, not a reimplementation of it.
-  PlaylistRecord playlistRecord;
   decodePlaylistRecord(doc["playlist"], playlistRecord, [](uint16_t dropped) {
     if (Serial) {
       Serial.print("Playlist config: dropped ");
@@ -1411,6 +1437,11 @@ bool loadJsonString(const String& json, RuntimeConfig& config, RuntimeSource sou
     message = String("json parse failed: ") + error.c_str();
     return false;
   }
+  LwScratch<PlaylistRecord> playlistScratch;
+  if (!playlistScratch) {
+    message = LW_MESSAGE_NO_PROJECT_TABLE;
+    return false;
+  }
   OutputColorConfig parsedOutputColor;
   const char* outputColorErrorPath = nullptr;
   const char* outputColorErrorReason = nullptr;
@@ -1422,7 +1453,7 @@ bool loadJsonString(const String& json, RuntimeConfig& config, RuntimeSource sou
     message = String(outputColorErrorPath) + " " + outputColorErrorReason;
     return false;
   }
-  applyJsonToConfig(doc, config, source);
+  applyJsonToConfig(doc, config, source, *playlistScratch);
   config.outputColor = parsedOutputColor;
   if (config.outputCount == 0 || config.lookCount == 0) {
     message = "config missing outputs or looks";
@@ -1787,11 +1818,12 @@ static bool validateProjectRecipesStrict(JsonDocument& doc, const RuntimeConfig&
       return false;
     }
     std::unique_ptr<lightweaver::NativeRecipe> recipe(new (std::nothrow) lightweaver::NativeRecipe);
-    if (!recipe) {
+    LwScratch<LwArrayBlock<String, LW_MAX_PROJECT_RECIPES>> seenHolder;
+    if (!recipe || !seenHolder) {
       message = "recipes could not be checked: out of memory";
       return false;
     }
-    String seen[LW_MAX_PROJECT_RECIPES];
+    auto& seen = *seenHolder;
     for (JsonVariantConst entry : recipes) {
       const String label = String("recipes[") + recipeCount + "] ";
       if (!entry["id"].is<const char*>() || !entry["id"].as<const char*>()[0] ||
@@ -1817,7 +1849,7 @@ static bool validateProjectRecipesStrict(JsonDocument& doc, const RuntimeConfig&
       }
       JsonVariantConst recipeValue = entry["recipe"];
       lightweaver::RecipeParseError error;
-      *recipe = lightweaver::NativeRecipe{};
+      lwResetInPlace(*recipe);
       if (!recipeValue.is<JsonObjectConst>() ||
           !lightweaver::parseNativeRecipeV1(recipeValue, measureJson(recipeValue), *recipe, error,
                                             static_cast<uint16_t>(totalPixels))) {
@@ -1837,9 +1869,9 @@ static bool validateProjectRecipesStrict(JsonDocument& doc, const RuntimeConfig&
     lookSlots++;
     if (parsed.looks[i].preset.length() && parsed.looks[i].preset != parsed.looks[i].id) lookSlots++;
   }
-  if (!lwRecipeRegistryFits(lookSlots, recipeCount)) {
+  if (!lwRecipeRegistryFits(lookSlots, recipeCount, lightweaver::nativeRecipeCapacity())) {
     message = String("recipes and recipe looks need ") + (lookSlots + recipeCount) +
-              " slots, the card holds " + lightweaver::LW_RECIPE_REGISTRY_SIZE;
+              " slots, the card holds " + lightweaver::nativeRecipeCapacity();
     return false;
   }
   return true;
@@ -1874,7 +1906,12 @@ static bool validateShapeMapStrict(JsonDocument& doc, uint32_t totalPixels, Stri
 bool validateRuntimeConfigJsonStrict(const String& json,
                                      RuntimeConfig& parsed,
                                      String& message,
-                                     RuntimeSource source = SOURCE_NVS) {
+                                     RuntimeSource source = SOURCE_NVS,
+                                     bool refuseUnplayableLooks = false) {
+  if (!lwEnsureConfigTables(parsed)) {
+    message = LW_MESSAGE_NO_PROJECT_TABLE;
+    return false;
+  }
   JsonDocument doc(lwPsramJsonAllocator());
   DeserializationError error = deserializeJson(doc, json);
   if (error) {
@@ -2084,7 +2121,25 @@ bool validateRuntimeConfigJsonStrict(const String& json,
     message = "config missing looks or exceeds look limit";
     return false;
   }
-  String lookIds[LW_MAX_LOOKS];
+  if (looks.size() > parsed.looks.capacity()) {
+    // PSRAM was not there on this boot, so the card holds a smaller table.
+    message = String("This card has room for ") + parsed.looks.capacity() +
+              " looks right now and this project has " + looks.size() +
+              ". Restart the card. If it says this again, the card's extra memory is not working.";
+    return false;
+  }
+  // The id tables (64 + 32 Strings) and the recipe parse temporary would add
+  // about 2 KB to this frame, which nests under the 8 KB loop task stack. They
+  // are held off it; a failure to get them refuses the project cleanly.
+  LwScratch<LwArrayBlock<String, LW_MAX_LOOKS>> lookIdsHolder;
+  LwScratch<LwArrayBlock<String, LW_MAX_ZONES>> zoneIdsHolder;
+  LwScratch<lightweaver::NativeRecipe> recipeScratch;
+  if (!lookIdsHolder || !zoneIdsHolder || !recipeScratch) {
+    message = LW_MESSAGE_NO_PROJECT_TABLE;
+    return false;
+  }
+  auto& lookIds = *lookIdsHolder;
+  auto& zoneIds = *zoneIdsHolder;
   uint8_t lookCount = 0;
   for (JsonVariant value : looks) {
     JsonObject look = value.as<JsonObject>();
@@ -2110,10 +2165,10 @@ bool validateRuntimeConfigJsonStrict(const String& json,
         message = "native recipe route id exceeds supported limit";
         return false;
       }
-      lightweaver::NativeRecipe nativeRecipe;
+      lwResetInPlace(*recipeScratch);
       lightweaver::RecipeParseError recipeError;
       if (!lightweaver::parseNativeRecipeV1(
-              recipeValue, measureJson(recipeValue), nativeRecipe, recipeError,
+              recipeValue, measureJson(recipeValue), *recipeScratch, recipeError,
               static_cast<uint16_t>(totalPixels))) {
         message = String(recipeError.path ? recipeError.path : "recipe") + " " +
                   (recipeError.message ? recipeError.message : "is invalid");
@@ -2149,7 +2204,6 @@ bool validateRuntimeConfigJsonStrict(const String& json,
     return false;
   }
 
-  String zoneIds[LW_MAX_ZONES];
   uint8_t zoneCount = 0;
   JsonArray zones = doc["zones"].as<JsonArray>();
   if (!zones.isNull()) {
@@ -2199,11 +2253,18 @@ bool validateRuntimeConfigJsonStrict(const String& json,
     }
   }
 
-  if (!validateZoneSetsStrict(doc, totalPixels, message)) return false;
+  if (!validateZoneSetsStrict(doc, totalPixels, parsed.zoneSets.capacity(), message)) return false;
   if (!validateShapeMapStrict(doc, totalPixels, message)) return false;
 
   for (JsonVariant value : looks) {
     JsonArray lookZones = value["zones"].as<JsonArray>();
+    // A look that sets patterns per section is played by combo mode only; any
+    // other mode would save and then answer "pattern unavailable" when picked.
+    if (refuseUnplayableLooks && lwLookSetsZonesWithoutCombo(value)) {
+      message = String("Look ") + String(value["id"] | "") +
+                " sets patterns per section but is not a combined look.";
+      return false;
+    }
     for (JsonVariant zoneValue : lookZones) {
       JsonObject lookZone = zoneValue.as<JsonObject>();
       int breatheLower = lookZone["breatheLowerPct"] | 85;
@@ -3097,23 +3158,24 @@ bool loadClientPlaylist(RuntimeConfig& config) {
   JsonDocument doc(lwPsramJsonAllocator());
   if (deserializeJson(doc, json) || doc["configDigest"].as<String>() != config.configDigest ||
       doc["installId"].as<String>() != currentConfirmedInstallationId()) return false;
-  PlaylistRecord record;
-  if (!parseClientPlaylist(doc["playlist"], config, record)) return false;
+  LwScratch<PlaylistRecord> record;  // 1.3 KB: off the loop task's stack
+  if (!record || !parseClientPlaylist(doc["playlist"], config, *record)) return false;
   clientPlaylistGeneration = doc["generation"] | 0U;
-  applyClientPlaylist(record, config);
+  applyClientPlaylist(*record, config);
   return true;
 }
 bool saveClientPlaylist(JsonVariantConst playlist, RuntimeConfig& config, String& message) {
-  PlaylistRecord record;
+  LwScratch<PlaylistRecord> record;  // 1.3 KB: off the loop task's stack
+  if (!record) { message = LW_MESSAGE_NO_PROJECT_TABLE; return false; }
   if (!config.knownGoodProject || config.configDigest.length() != 64 ||
-      !parseClientPlaylist(playlist, config, record)) {
+      !parseClientPlaylist(playlist, config, *record)) {
     message = "invalid installed playlist"; return false;
   }
   JsonDocument doc(lwPsramJsonAllocator());
   doc["configDigest"] = config.configDigest;
   doc["installId"] = currentConfirmedInstallationId();
   doc["generation"] = clientPlaylistGeneration + 1U;
-  encodePlaylistRecord(record, doc["playlist"].to<JsonObject>());
+  encodePlaylistRecord(*record, doc["playlist"].to<JsonObject>());
   String json; serializeJson(doc, json);
   if (json.length() > NVS_STRING_LIMIT) { message = "playlist exceeds storage limit"; return false; }
   Preferences prefs;
@@ -3133,7 +3195,7 @@ bool saveClientPlaylist(JsonVariantConst playlist, RuntimeConfig& config, String
   prefs.end();
   if (!verified) { message = "playlist readback failed; runtime unchanged"; return false; }
   ++clientPlaylistGeneration;
-  applyClientPlaylist(record, config);
+  applyClientPlaylist(*record, config);
   return true;
 }
 
@@ -3191,7 +3253,10 @@ bool loadClientPatterns(const RuntimeConfig& config) {
   if (deserializeJson(doc, json) || doc["configDigest"].as<String>() != config.configDigest ||
       doc["installId"].as<String>() != currentConfirmedInstallationId() ||
       !doc["generation"].is<uint32_t>() || !doc["entries"].is<JsonArrayConst>()) return false;
-  ClientPatternOverride candidate[LW_MAX_LOOKS];
+  // 64 rows of 12 bytes: off the loop task's stack.
+  LwScratch<LwArrayBlock<ClientPatternOverride, LW_MAX_LOOKS>> candidateHolder;
+  if (!candidateHolder) return false;
+  auto& candidate = *candidateHolder;
   for (JsonArrayConst row : doc["entries"].as<JsonArrayConst>()) {
     if (row.isNull() || row.size() != 2 || !row[0].is<const char*>()) return false;
     const int index = installedClientPatternIndex(config, row[0].as<String>());
@@ -3307,6 +3372,30 @@ const char* runtimeConfigStoreName() {
 // Measuring the filesystem walks it, so a status poll re-measures at most once
 // every ten seconds (as recordedMediaFreeBytes does); a save always measures
 // fresh, so a stale report can only make a save fail with the real number.
+void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config) {
+  limits["looks"] = config.looks.capacity();
+  limits["zones"] = LW_MAX_ZONES;
+  limits["zoneSets"] = config.zoneSets.capacity();
+  limits["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
+  limits["playlistEntries"] = LW_MAX_PLAYLIST_ENTRIES;
+  limits["recipeSlots"] = lightweaver::nativeRecipeCapacity();
+}
+
+void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config) {
+  memory["internalFree"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  memory["internalLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  memory["internalMinFree"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  memory["psramFree"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  memory["psramLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  // Bytes of the calling task's stack never used so far (the loop task for
+  // /api/status and /api/firmware-info). uxTaskGetStackHighWaterMark counts bytes on ESP32.
+  memory["loopStackMinFree"] = uxTaskGetStackHighWaterMark(nullptr);
+  memory["tables"] = config.looks.inPsram() && config.zoneSets.inPsram() &&
+                             lightweaver::nativeRecipesInPsram()
+                         ? "psram"
+                         : "internal";
+}
+
 size_t runtimeConfigStorageLimitBytes() {
   const lightweaver::ConfigStoreMode mode = runtimeConfigStoreModeNow();
   if (mode == lightweaver::ConfigStoreMode::Nvs) {
@@ -3382,11 +3471,16 @@ void loadSavedLookTuning(const RuntimeConfig& config) {
   if (deserializeJson(doc, json) || doc["configDigest"].as<String>() != config.configDigest ||
       doc["installId"].as<String>() != currentConfirmedInstallationId() ||
       !doc["entries"].is<JsonArrayConst>()) return;
-  LookTuning candidate[LW_MAX_LOOKS];
-  uint32_t revisions[LW_MAX_LOOKS] = {};
+  // 64 tunings and 64 revisions (about 1 KB together): off the loop task's stack.
+  LwScratch<LwArrayBlock<LookTuning, LW_MAX_LOOKS>> candidateHolder;
+  LwScratch<LwArrayBlock<uint32_t, LW_MAX_LOOKS>> revisionsHolder;
+  if (!candidateHolder || !revisionsHolder) return;
+  auto& candidate = *candidateHolder;
+  auto& revisions = *revisionsHolder;
+  for (uint8_t i = 0; i < LW_MAX_LOOKS; ++i) revisions[i] = 0;
   for (JsonArrayConst row : doc["entries"].as<JsonArrayConst>()) {
     // Indices are stable for this exact config digest and confirmed installation.
-    // A compact row keeps a fully tuned 32-look bank within the NVS budget.
+    // A compact row keeps a fully tuned 64-look bank (about 2.7 KB) within the NVS budget.
     if (row.size() != 5 || !row[0].is<uint8_t>() || !row[1].is<uint32_t>()) return;
     const auto i = row[0].as<uint8_t>();
     const auto revision = row[1].as<uint32_t>();
@@ -3471,30 +3565,37 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
   if (!runtimeConfigFitsStorage(json, message, " — remove some looks or zones")) {
     return false;
   }
-  RuntimeConfig* parsed = new (std::nothrow) RuntimeConfig();
+  RuntimeConfig* parsed = lwNewLarge<RuntimeConfig>();
   if (!parsed) {
     message = "runtime config allocation failed";
     return false;
   }
-  if (!validateRuntimeConfigJsonStrict(json, *parsed, message)) {
-    delete parsed;
+  if (!validateRuntimeConfigJsonStrict(json, *parsed, message, SOURCE_NVS, true)) {
+    lwDeleteLarge(parsed);
+    return false;
+  }
+  // Strings in the parsed project live in internal RAM. If that is nearly gone
+  // now, stop before writing anything and leave the running project alone.
+  if (lwInternalHeapLow()) {
+    lwDeleteLarge(parsed);
+    message = LW_MESSAGE_LOW_MEMORY;
     return false;
   }
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "nvs write open failed";
     return false;
   }
   if (readCandidateState(prefs) != WIRING_CANDIDATE_NONE) {
     prefs.end();
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "wiring transaction is active; confirm or roll back before saving";
     return false;
   }
   if (!finalizeCommittedPromotion(prefs)) {
     prefs.end();
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "prior promotion cleanup failed";
     return false;
   }
@@ -3505,7 +3606,7 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
                              prefs.remove(NVS_CONFIRMED_ID_KEY);
   if (!confirmationCleared) {
     prefs.end();
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "prior confirmation fence failed";
     return false;
   }
@@ -3524,12 +3625,12 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
                                !prefs.isKey(NVS_LEGACY_CONFIG_KEY));
   prefs.end();
   if (!legacySpaceReclaimed) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "nvs duplicate cleanup failed before install";
     return false;
   }
   if (!prefs.begin(NVS_NAMESPACE, false)) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "nvs canonical write reopen failed";
     return false;
   }
@@ -3538,7 +3639,7 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
   }
   prefs.end();
   if (!prefs.begin(NVS_NAMESPACE, false)) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "nvs canonical readback reopen failed; runtime unchanged";
     return false;
   }
@@ -3555,7 +3656,7 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
   }
   prefs.end();
   if (!committed) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = canonicalReadback == previousCanonical
         ? String("nvs write failed; previous project remains intact and runtime unchanged (project is ") +
               json.length() + " bytes, card storage has room for " +
@@ -3568,8 +3669,8 @@ bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& me
   WifiTransport preservedTransport = config.activeTransport;
   String preservedIp = config.activeIp;
   String preservedHostname = config.activeHostname;
-  config = *parsed;
-  delete parsed;
+  config = std::move(*parsed);
+  lwDeleteLarge(parsed);
   config.wifi = preservedWifi;
   config.wifiRuntime = preservedWifiRuntime;
   config.activeTransport = preservedTransport;
@@ -3760,14 +3861,19 @@ bool stageRuntimeConfigJson(const String& json, String& activationId, String& me
   if (!runtimeConfigFitsStorage(json, message, "")) {
     return false;
   }
-  RuntimeConfig* parsed = new (std::nothrow) RuntimeConfig();
+  RuntimeConfig* parsed = lwNewLarge<RuntimeConfig>();
   if (!parsed) {
     message = "runtime config allocation failed";
     return false;
   }
-  bool valid = validateRuntimeConfigJsonStrict(json, *parsed, message);
-  delete parsed;
+  bool valid = validateRuntimeConfigJsonStrict(json, *parsed, message, SOURCE_NVS, true);
+  const bool lowMemory = valid && lwInternalHeapLow();
+  lwDeleteLarge(parsed);
   if (!valid) return false;
+  if (lowMemory) {
+    message = LW_MESSAGE_LOW_MEMORY;
+    return false;
+  }
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) {
@@ -4007,14 +4113,19 @@ String runtimeWiringSafetyStatusJson() {
 bool runtimeConfigJsonChangesWiring(const String& json, const RuntimeConfig& current,
                                     bool& changes, String& message) {
   changes = false;
-  RuntimeConfig* parsed = new (std::nothrow) RuntimeConfig();
+  RuntimeConfig* parsed = lwNewLarge<RuntimeConfig>();
   if (!parsed) {
     message = "runtime config allocation failed";
     return false;
   }
   bool valid = validateRuntimeConfigJsonStrict(json, *parsed, message);
   if (!valid) {
-    delete parsed;
+    lwDeleteLarge(parsed);
+    return false;
+  }
+  if (lwInternalHeapLow()) {
+    lwDeleteLarge(parsed);
+    message = LW_MESSAGE_LOW_MEMORY;
     return false;
   }
   // A card with no outputs is exempt: report no wiring change so the caller
@@ -4025,7 +4136,7 @@ bool runtimeConfigJsonChangesWiring(const String& json, const RuntimeConfig& cur
   // and a zero-output card never reaches it (the factory beacon owns the
   // render loop), so the owner could not light a strip to escape.
   if (current.outputCount == 0) {
-    delete parsed;
+    lwDeleteLarge(parsed);
     message = "first wiring applied directly";
     return true;
   }
@@ -4052,7 +4163,7 @@ bool runtimeConfigJsonChangesWiring(const String& json, const RuntimeConfig& cur
   for (uint8_t i = 0; !changes && i < parsed->outputCount; i++) {
     changes = parsed->outputs[i].pin != current.outputs[i].pin;
   }
-  delete parsed;
+  lwDeleteLarge(parsed);
   message = changes ? "physical wiring changed" : "physical wiring unchanged";
   return true;
 }
@@ -4455,6 +4566,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["sideReflections"] = LW_SIDE_REFLECTIONS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  // Table limits are read from limits.* (32 zones, 64 looks, ...) when this is 1 or more.
+  doc["capabilities"]["largeTables"] = LW_LARGE_TABLES_VERSION;
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
@@ -4506,12 +4619,10 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["wiringProbation"]["remainingMs"] = remainingProbationMs;
   doc["limits"]["pixels"] = LW_MAX_PIXELS;
   doc["limits"]["outputs"] = LW_MAX_OUTPUTS;
-  doc["limits"]["looks"] = LW_MAX_LOOKS;
-  doc["limits"]["zones"] = LW_MAX_ZONES;
-  doc["limits"]["zoneSets"] = LW_MAX_ZONE_SETS;
+  runtimeWriteTableLimits(doc["limits"].as<JsonObject>(), config);
+  runtimeWriteMemory(doc["memory"].to<JsonObject>(), config);
   // Which arrangement is playing: 0 = zones[], k = zoneSets[k-1].
   doc["zoneSet"] = runtimeActiveZoneSet();
-  doc["limits"]["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
   doc["limits"]["configStorageBytes"] = runtimeConfigStorageLimitBytes();
   doc["limits"]["configStore"] = runtimeConfigStoreName();
   serializeKaleidoscopeMappings(

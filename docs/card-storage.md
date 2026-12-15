@@ -64,6 +64,24 @@ get their own reserve inside it:
 Static asserts in `LightweaverMediaStorePolicy.h` and `LightweaverStorage.cpp`
 fail the build if any of these drift.
 
+## More room on the card
+
+A card on firmware 1.5.0 or later reports its own table sizes under `limits`
+(`zones`, `rangesPerZone`, `looks`, `zoneSets`, `playlistEntries`). Every limit
+applies the same way wherever it appears: a zone inside a zone set holds up to
+`rangesPerZone` ranges (12), exactly like a zone in `zones[]`
+(`LW_ZONE_SET_MAX_RANGE_PAIRS` equals `LW_MAX_RANGES_PER_ZONE`, pinned by a
+`static_assert`). One limit is deliberately smaller: the resume record for live
+changes keeps only the first 12 zones (`LW_LIVE_LOOK_MAX_ZONES`), because it is
+one 3,968-byte NVS string that is already 3,867 bytes full at 12 zones. A live
+change made on zone 13 or later plays until the card restarts, and then that
+zone comes back to its saved look. Saved looks are never affected.
+
+A look whose own zones carry their own patterns must be a combined look
+(`mode: "combo"`); the card refuses the save with "Look <id> sets patterns per
+section but is not a combined look." instead of saving a look it would later
+answer "pattern unavailable" for.
+
 ## How a save is written
 
 1. The JSON is written to `/lw-config/slotN.tmp`, closed, re-opened and compared

@@ -22,7 +22,7 @@ namespace lightweaver {
 const NativeRecipe* findNativeRecipe(const char*) { return nullptr; }
 }
 
-constexpr uint8_t LW_MAX_RANGES_PER_ZONE_TEST = 6;
+constexpr uint8_t LW_MAX_RANGES_PER_ZONE_TEST = 12;
 constexpr uint8_t LW_MAX_ZONES_TEST = 12;
 
 struct TestRange {
@@ -267,6 +267,16 @@ static bool flatRangesDecodeStrictly() {
   CHECK(lwDecodeFlatRanges(six, 12, 100, out, 6, count) == LwFlatRangesError::None);
   CHECK(count == 6 && out[0].start == 0 && out[3].start == 30 && out[3].count == 4 &&
         out[5].start == 50 && out[5].count == 6);
+  // A zone inside a zone set holds up to the card's 12 ranges; 13 is refused.
+  CHECK(LW_ZONE_SET_MAX_RANGE_PAIRS == 12);
+  int64_t twelve[2 * 13] = {};
+  for (int i = 0; i < 13; i++) { twelve[2 * i] = i * 2; twelve[2 * i + 1] = 1; }
+  CHECK(lwDecodeFlatRanges(twelve, 24, 100, out, LW_ZONE_SET_MAX_RANGE_PAIRS, count) ==
+        LwFlatRangesError::None);
+  CHECK(count == 12 && out[11].start == 22);
+  CHECK(lwDecodeFlatRanges(twelve, 26, 100, out, LW_ZONE_SET_MAX_RANGE_PAIRS, count) ==
+        LwFlatRangesError::TooMany);
+  CHECK(count == 0);
   // Every rejection leaves rangeCount at 0.
   const int64_t seven[] = {0, 1, 2, 1, 4, 1, 6, 1, 8, 1, 10, 1, 12, 1};
   CHECK(lwDecodeFlatRanges(seven, 14, 100, out, 6, count) == LwFlatRangesError::TooMany);
