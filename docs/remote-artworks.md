@@ -150,6 +150,18 @@ shows one screen, `#screen=pieces`, headed "Your pieces":
   flow) and a visitor opening a shared link keep the Studio they had. Until the
   project lists have loaded a customer sees the plain home and the URL is not
   rewritten.
+- **All together** sits beside a place's name when two or more of its pieces have
+  a card, the same condition and the same panel (`PlacePanel`) the Projects
+  dialog uses for owners and workers. It finds the pieces once when it opens and
+  talks to the cards on the local network; nothing polls. A place with fewer than
+  two pieces that have a card shows no such button, and a heading is then shown
+  only when there is more than one place.
+- On an opened piece a customer can reach Card Home and, from "Check for a new
+  version", the card update it can lead to (`#screen=card&section=install&intent=update-card`).
+  The screens the address may name stay `pieces` and `card` only. While a piece is
+  open read-only, the card's own project is never swapped in over it (Card pickup
+  refuses with `read-only-artwork`), so a card that finishes connecting late
+  cannot drop the person back to the list.
 - No card contact, polling or background check is added by this screen. Nothing
   reads a card until a person opens a piece and presses something in it.
 

@@ -1,8 +1,15 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.js';
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { IconTogether } from '../card/CardIcons.jsx';
+import { PlacePanel } from './PlacePanel.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+
+// The same condition the Projects dialog uses: two or more pieces of a place
+// that have a card.
+const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length >= 2;
 
 // The home of someone who lives with a piece: the pieces they can open, and
 // nothing else. Opening one is the existing read-only artwork flow.
@@ -10,6 +17,10 @@ export default function YourPieces() {
   const library = useCloudLibrary();
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
+  // The place whose "All together" panel is open, if any.
+  const [together, setTogether] = useState(null);
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
   const { session, places, artworks } = library;
   const groups = groupPieces(places, artworks);
   const who = session.email || session.displayName || session.username || '';
@@ -45,7 +56,17 @@ export default function YourPieces() {
           </p>
         ) : groups.map(({ place, artworks: inPlace }) => (
           <section className="your-pieces-place" key={place.id} data-testid="your-pieces-place">
-            {groups.length > 1 && <h2>{place.name}</h2>}
+            {(groups.length > 1 || canTogether(inPlace)) && (
+              <div className="your-pieces-place-head">
+                <h2>{place.name}</h2>
+                {canTogether(inPlace) && (
+                  <button type="button" className="btn ghost-sm your-pieces-together"
+                    onClick={() => setTogether(place.id)}>
+                    <IconTogether size={14} /> All together
+                  </button>
+                )}
+              </div>
+            )}
             {inPlace.map(artwork => (
               <div className="your-pieces-row" key={artwork.id} data-testid="your-pieces-row">
                 <div className="your-pieces-name">
@@ -58,6 +79,15 @@ export default function YourPieces() {
             ))}
           </section>
         ))}
+        {together && (() => {
+          const place = places.find(item => item.id === together);
+          const inPlace = groups.find(group => group.place.id === together)?.artworks.filter(artwork => artwork.cardId) || [];
+          return place ? (
+            <PlacePanel place={place} artworks={inPlace} cards={library.cards || []}
+              connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
+              onClose={() => setTogether(null)} />
+          ) : null;
+        })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
       </div>
     </main>

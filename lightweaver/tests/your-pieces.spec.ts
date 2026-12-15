@@ -51,6 +51,34 @@ test('a customer sees Your pieces grouped by place, and none of the maker naviga
   if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
 });
 
+test('All together sits beside a place with two or more pieces that have a card, and opens the place panel', async ({ page }) => {
+  const email = 'client@example.test';
+  const fixture = new LibraryFixture('customer', email);
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  const berlin = fixture.seedPlace('Berlin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, cardId: 'lw-0123456789ab', publishedRevision: 1 });
+  fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1, cardId: 'lw-0123456789ac', publishedRevision: 1 });
+  fixture.seedArtwork({ name: 'Moss', placeId: berlin.id, projectId: project.id, position: 0, cardId: 'lw-0123456789ad', publishedRevision: 1 });
+  fixture.grantArtworks('client', { placeId: austin.id });
+  fixture.grantArtworks('client', { placeId: berlin.id });
+  await fixture.install(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const home = page.getByTestId('your-pieces');
+  await expect(home.getByTestId('your-pieces-place')).toHaveCount(2);
+  // Only the place with two pieces that have a card offers it.
+  await expect(home.getByRole('button', { name: 'All together' })).toHaveCount(1);
+  await expect(home.getByTestId('your-pieces-place').first().getByRole('button', { name: 'All together' })).toBeVisible();
+  await expect(home.getByTestId('your-pieces-place').nth(1).getByRole('button', { name: 'All together' })).toHaveCount(0);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+  await home.getByRole('button', { name: 'All together' }).click();
+  await expect(page.getByTestId('place-panel')).toBeVisible();
+  await expect(page.getByTestId('place-panel')).toContainText('Austin');
+  // The list stays the only screen: no maker navigation appeared.
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=pieces/);
+  await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
+});
+
 test('one piece still shows the list, and a place heading is left out when there is only one place', async ({ page }) => {
   const fixture = new LibraryFixture('customer', 'solo@example.test');
   const project = fixture.seed('Shared piece');
