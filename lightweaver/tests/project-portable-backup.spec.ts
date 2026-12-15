@@ -10,7 +10,7 @@ const artwork = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
 
 test('downloads an editable project backup and opens it in a fresh browser', async ({ page, browser }, testInfo) => {
   await page.goto('/#screen=layout');
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'bench-art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(artwork),
   });
   await page.getByTestId('layout-tab-details').click();

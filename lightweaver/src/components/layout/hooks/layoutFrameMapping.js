@@ -3,7 +3,9 @@ import { applyLookColorModifiers } from '../../../lib/previewColorModifiers.js';
 import { sideFlipped } from '../../../lib/pieceSymmetry.js';
 
 // Geometry and physical order are applied to completed, isolated RGB data only.
-export function mapLayoutPatternFrame(frame, { strips, renderSegments, previewTime, mirrorSides, symmetry, hidden }) {
+// `sound` (a sound state) is passed only by the live Layout preview; without it
+// no reaction is applied, which is what every recording render relies on.
+export function mapLayoutPatternFrame(frame, { strips, renderSegments, previewTime, mirrorSides, symmetry, hidden, sound = null }) {
   const segmentById = new Map(renderSegments.map(segment => [segment.id, segment]));
   if (!renderSegments.length) return new Map(frame.stripFrames.map(stripFrame => [stripFrame.id, stripFrame]));
   const byStrip = new Map(strips.map(strip => [strip.id, {
@@ -17,7 +19,7 @@ export function mapLayoutPatternFrame(frame, { strips, renderSegments, previewTi
   frame.stripFrames.forEach(stripFrame => {
     const segment = segmentById.get(stripFrame.id);
     if (!segment) return;
-    applyLookColorModifiers(stripFrame.leds, previewTime * 1000, segment.visualLook || {});
+    applyLookColorModifiers(stripFrame.leds, previewTime * 1000, segment.visualLook || {}, sound);
     // Mirrors copy the rendered (logical) colours, before this segment's flips move them.
     const rendered = segment.echo?.length ? stripFrame.leds.map(led => (led ? { ...led } : led)) : null;
     applySectionPlaybackOrder(stripFrame.leds, segment.playbackOrder);

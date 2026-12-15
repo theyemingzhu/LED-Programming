@@ -212,8 +212,17 @@ function normalizeEvidenceCapabilities(value) {
     ...(Object.hasOwn(value, 'layerArrangements')
       ? { layerArrangements: Number.isFinite(Number(value.layerArrangements)) && Number(value.layerArrangements) >= 1 ? 1 : 0 }
       : {}),
+    ...(Object.hasOwn(value, 'sideReflections')
+      ? { sideReflections: Number.isFinite(Number(value.sideReflections)) && Number(value.sideReflections) >= 1 ? 1 : 0 }
+      : {}),
     ...(Object.hasOwn(value, 'lookZoneSets')
       ? { lookZoneSets: Number.isFinite(Number(value.lookZoneSets)) && Number(value.lookZoneSets) >= 1 ? 1 : 0 }
+      : {}),
+    ...(Object.hasOwn(value, 'layerFlow')
+      ? { layerFlow: Number.isFinite(Number(value.layerFlow)) && Number(value.layerFlow) >= 1 ? 1 : 0 }
+      : {}),
+    ...(Object.hasOwn(value, 'layerRecipes')
+      ? { layerRecipes: Number.isFinite(Number(value.layerRecipes)) && Number(value.layerRecipes) >= 1 ? 1 : 0 }
       : {}),
     ...(Object.hasOwn(value, 'frameReadback')
       ? { frameReadback: Number.isFinite(Number(value.frameReadback)) && Number(value.frameReadback) >= 1 ? 1 : 0 }
@@ -223,6 +232,9 @@ function normalizeEvidenceCapabilities(value) {
       : {}),
     ...(Object.hasOwn(value, 'soundLevels')
       ? { soundLevels: Number.isFinite(Number(value.soundLevels)) && Number(value.soundLevels) >= 1 ? 1 : 0 }
+      : {}),
+    ...(Object.hasOwn(value, 'soundReactions')
+      ? { soundReactions: Number.isFinite(Number(value.soundReactions)) && Number(value.soundReactions) >= 1 ? 1 : 0 }
       : {}),
     ...(Object.hasOwn(value, 'cardMic')
       ? { cardMic: Number.isFinite(Number(value.cardMic)) && Number(value.cardMic) >= 1 ? 1 : 0 }

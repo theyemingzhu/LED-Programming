@@ -17,6 +17,13 @@ export const CARD_RUNTIME_MAX_ZONES = CARD_HARDWARE_CONTRACT.maxZones;
 // Extra zone sets a look may name (capabilities.lookZoneSets). Pinned to the
 // firmware's LW_MAX_ZONE_SETS; the hardware manifest does not carry it.
 export const CARD_RUNTIME_MAX_ZONE_SETS = 3;
+// Flows and recipes a project may carry (capabilities.layerFlow, layerRecipes).
+// Pinned to the firmware's LW_MAX_FLOWS, LW_MAX_FLOW_POINTS and
+// LW_MAX_PROJECT_RECIPES (docs/native-flow-and-recipes.md).
+export const CARD_RUNTIME_MAX_FLOWS = 16;
+export const CARD_RUNTIME_MAX_FLOW_BYTES = 4096;
+export const CARD_RUNTIME_MAX_RECIPES = 16;
+export const CARD_RUNTIME_MAX_RECIPE_ID_BYTES = 64;
 export const CARD_PROJECT_FINGERPRINT_MAX_LENGTH = 64;
 export const CARD_PRODUCTION_JOB_ID_MAX_LENGTH = 96;
 export const CARD_PRODUCTION_JOB_DIGEST_LENGTH = 64;
@@ -183,7 +190,8 @@ export function normalizeCardRuntimeConfig(config = {}) {
   const led = normalizeLed(config.led);
   CARD_HARDWARE_CAPABILITIES.assertSupported({ ...config, led, controls });
   const totalPixels = led.pixels;
-  const zones = normalizeZones(config.zones, totalPixels);
+  const reactions = normalizeReactions(config.reactions);
+  const zones = normalizeZones(config.zones, totalPixels, reactions.length);
   assertMirrorTargets(zones, 'Live');
   const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels);
   const kaleidoscopeMappings = normalizeCardKaleidoscopeMappings(
@@ -192,13 +200,16 @@ export function normalizeCardRuntimeConfig(config = {}) {
     zones,
   );
   const patterns = normalizePatterns(config.patterns);
-  const looks = normalizeLooks(config.looks, patterns, totalPixels);
+  const looks = normalizeLooks(config.looks, patterns, totalPixels, reactions.length);
   if (zoneSets.length) {
     if (config.provisional === true || (Array.isArray(config.kaleidoscopeMappings) && config.kaleidoscopeMappings.length)) {
       throw new RangeError('Zone sets cannot be combined with Kaleidoscope reflection points or a provisional project.');
     }
   }
   assertLookZoneSets(looks, zoneSets);
+  const recipes = normalizeRecipes(config.recipes);
+  const flows = normalizeFlows(config.flows, zones, zoneSets);
+  assertRecipeIds([...zones, ...looks.flatMap(look => look.zones || [])], recipes);
   const shapeMap = normalizeShapeMapRef(config.shapeMap, totalPixels);
   const lookIds = looks.map(look => look.id);
   const patternIds = requestedCycleIds.length ? requestedCycleIds : lookIds;
@@ -233,6 +244,14 @@ export function normalizeCardRuntimeConfig(config = {}) {
     // card reports capabilities.lookZoneSets, so every other config is
     // byte-identical to before.
     ...(zoneSets.length ? { zoneSets } : {}),
+    // Flows and recipes: emitted only when present, so every other config is
+    // byte-identical to before.
+    ...(flows.length ? { flows } : {}),
+    ...(recipes.length ? { recipes } : {}),
+    // Sound reactions: up to 8 recipes of 11 bytes, zones name one by 1-based
+    // `react`. Emitted only for a card that plays them (the project compile
+    // decides), so every other config is byte-identical to before.
+    ...(reactions.length ? { reactions } : {}),
     // Which LED position table shape looks read (uploaded to
     // /positions/<sha>.lwpos first). Emitted only beside a shape look, so every
     // other config is byte-identical to before.
@@ -420,14 +439,14 @@ export function patchBoardToZones(patchBoard, strips = []) {
   return zones;
 }
 
-function normalizeZones(zones, totalPixels) {
+function normalizeZones(zones, totalPixels, reactionCount = 0) {
   if (!Array.isArray(zones) || zones.length === 0) return [];
   return zones
     .slice(0, CARD_RUNTIME_MAX_ZONES)
     .map((z, i) => ({
       id: sanitizeId(z.id || `zone-${i + 1}`),
       label: String(z.label || z.id || `Zone ${i + 1}`),
-      patternId: sanitizeId(z.patternId || 'aurora'),
+      patternId: zonePatternId(z.patternId),
       brightness: clampUnit(z.brightness ?? 1.0),
       speed: clampSpeed(z.speed),
       hueShift: clampInt(z.hueShift, 0, -128, 128),
@@ -436,6 +455,7 @@ function normalizeZones(zones, totalPixels) {
       customBreathe: Boolean(z.customBreathe),
       ...normalizeBreatheSettings(z),
       customDrift: Boolean(z.customDrift),
+      ...reactField(z, reactionCount),
       // `continuous`: the zone's ranges are ONE pattern run in range order.
       // `mirrorOf`/`mirrorFlip`: after rendering, copy the source zone's
       // logical pixels, stretched, reversed when flipped. Both are emitted
@@ -444,6 +464,7 @@ function normalizeZones(zones, totalPixels) {
       // `sourceOnly`: a layer arrangement's mirror source line. The card draws
       // nothing for it; a mirror reads its pixels (other zones draw them).
       ...(z.sourceOnly === true ? { sourceOnly: true } : {}),
+      ...(Number.isInteger(z.flow) && z.flow >= 0 ? { flow: z.flow } : {}),
       ...mirrorFields(z),
       ranges: Array.isArray(z.ranges) && z.ranges.length
         ? z.ranges.slice(0, CARD_HARDWARE_CONTRACT.maxRangesPerZone).map(r => ({
@@ -488,6 +509,7 @@ function normalizeZoneSets(zoneSets, totalPixels) {
         label: String(zone?.label || id),
         ...(zone?.continuous === true ? { continuous: true } : {}),
         ...(zone?.sourceOnly === true ? { sourceOnly: true } : {}),
+        ...(Number.isInteger(zone?.flow) && zone.flow >= 0 ? { flow: zone.flow } : {}),
         ...mirrorFields(zone),
         ranges,
       };
@@ -514,6 +536,94 @@ function assertLookZoneSets(looks, zoneSets) {
   }
 }
 
+// A zone's pattern: a recipe id (`built:<hash>`, see recipes[]) keeps its colon,
+// every other id is sanitized as before.
+const RECIPE_ID_PATTERN = /^built:[a-z0-9]{1,58}$/;
+function zonePatternId(value) {
+  const text = String(value || '').trim().toLowerCase();
+  return RECIPE_ID_PATTERN.test(text) ? text : sanitizeId(value || 'aurora');
+}
+
+function pixelCountOf(zone) {
+  return (zone.ranges || []).reduce((sum, range) => sum + range.count, 0);
+}
+
+function decodedBase64Length(text) {
+  if (typeof text !== 'string' || text.length === 0 || text.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return -1;
+  return (text.length / 4) * 3 - (text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0);
+}
+
+function decodedBytes(text) {
+  const raw = atob(text);
+  return Uint8Array.from(raw, ch => ch.charCodeAt(0));
+}
+
+// flows[]: { samples, map }. map is base64, one byte per light of every zone
+// that names it. Checked against the zones the way the card checks them.
+function normalizeFlows(value, zones, zoneSets) {
+  const zoneRefs = [...zones.map(zone => ({ zone, where: 'Live' })), ...zoneSets.flatMap((set, index) => set.map(zone => ({ zone, where: `Zone set ${index + 1}` })))];
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) {
+    for (const { zone, where } of zoneRefs) {
+      if (zone.flow !== undefined) throw new RangeError(`${where} zone ${zone.id} names a flow, but the project has none.`);
+    }
+    return [];
+  }
+  if (!Array.isArray(value)) throw new RangeError('Flows must be an array.');
+  if (value.length > CARD_RUNTIME_MAX_FLOWS) throw new RangeError(`A project holds at most ${CARD_RUNTIME_MAX_FLOWS} flows.`);
+  let total = 0;
+  const flows = value.map((flow, index) => {
+    const samples = Number(flow?.samples);
+    if (!Number.isInteger(samples) || samples < 2 || samples > 256) throw new RangeError(`Flow ${index + 1} needs 2 to 256 samples.`);
+    const length = decodedBase64Length(flow?.map);
+    if (length < 1) throw new RangeError(`Flow ${index + 1} needs a base64 map.`);
+    if (decodedBytes(flow.map).some(byte => byte >= samples)) throw new RangeError(`Flow ${index + 1} has a map entry past its ${samples} samples.`);
+    total += length;
+    return { samples, map: flow.map, length };
+  });
+  if (total > CARD_RUNTIME_MAX_FLOW_BYTES) throw new RangeError(`Flows hold at most ${CARD_RUNTIME_MAX_FLOW_BYTES} lights in all.`);
+  for (const { zone, where } of zoneRefs) {
+    if (zone.flow === undefined) continue;
+    const flow = flows[zone.flow];
+    if (!flow) throw new RangeError(`${where} zone ${zone.id} names flow ${zone.flow}, which this project does not have.`);
+    if (zone.sourceOnly === true) throw new RangeError(`${where} zone ${zone.id} is a source-only line and cannot have a flow.`);
+    if (flow.length !== pixelCountOf(zone)) throw new RangeError(`${where} zone ${zone.id} has ${pixelCountOf(zone)} lights, but its flow maps ${flow.length}.`);
+  }
+  return flows.map(({ samples, map }) => ({ samples, map }));
+}
+
+// recipes[]: { id: 'built:<hash>', recipe }. The recipe is the layered recipe
+// Studio's Explore writes (lib/builtPattern.js), already normalized by the
+// caller; here it is only checked to be one and copied.
+function normalizeRecipes(value) {
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return [];
+  if (!Array.isArray(value)) throw new RangeError('Recipes must be an array.');
+  if (value.length > CARD_RUNTIME_MAX_RECIPES) throw new RangeError(`A project holds at most ${CARD_RUNTIME_MAX_RECIPES} recipes.`);
+  const seen = new Set();
+  return value.map((entry, index) => {
+    const id = String(entry?.id || '');
+    if (!RECIPE_ID_PATTERN.test(id) || new TextEncoder().encode(id).length > CARD_RUNTIME_MAX_RECIPE_ID_BYTES) {
+      throw new RangeError(`Recipe ${index + 1} needs an id like built:<hash>.`);
+    }
+    if (seen.has(id)) throw new RangeError(`Recipe id ${id} is listed twice.`);
+    seen.add(id);
+    const recipe = entry?.recipe;
+    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe) || recipe.version !== 1) {
+      throw new RangeError(`Recipe ${id} must be a version 1 recipe.`);
+    }
+    return { id, recipe: JSON.parse(JSON.stringify(recipe)) };
+  });
+}
+
+// A zone or look zone that plays a `built:` pattern needs the recipe for it.
+function assertRecipeIds(zones, recipes) {
+  const known = new Set(recipes.map(recipe => recipe.id));
+  for (const zone of zones) {
+    if (RECIPE_ID_PATTERN.test(zone.patternId) && !known.has(zone.patternId)) {
+      throw new RangeError(`Zone ${zone.id} plays ${zone.patternId}, which the project does not carry a recipe for.`);
+    }
+  }
+}
+
 function clampSpeed(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 1.0;
@@ -536,6 +646,9 @@ export function buildCardRuntimeConfig({
   startupPatternId = '',
   zones,
   zoneSets,
+  flows,
+  recipes,
+  reactions,
   shapeMap,
   kaleidoscopeMappings,
   syncZones,
@@ -557,6 +670,9 @@ export function buildCardRuntimeConfig({
     startupPatternId,
     zones,
     zoneSets,
+    flows,
+    recipes,
+    reactions,
     shapeMap,
     kaleidoscopeMappings,
     syncZones,
@@ -702,12 +818,12 @@ function normalizePatternIds(ids = []) {
     .filter(Boolean))];
 }
 
-function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels) {
+function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, reactionCount = 0) {
   const input = Array.isArray(looks) && looks.length ? looks : patterns;
   return input.slice(0, 32).map((look, index) => {
     const preset = sanitizeId(look.preset || look.patternId || look.id || `look-${index + 1}`);
     const id = sanitizeId(look.id || preset || `look-${index + 1}`);
-    const zones = normalizeLookZones(look.zones);
+    const zones = normalizeLookZones(look.zones, reactionCount);
     const pattern = DEFAULT_CARD_PATTERN_BANK.find(item => item.id === preset);
     const requestedMode = String(look.mode || '').trim().toLowerCase();
     const mode = zones.length
@@ -786,12 +902,12 @@ function normalizeNativeColorJourney(value, totalPixels) {
   } };
 }
 
-function normalizeLookZones(zones = []) {
+function normalizeLookZones(zones = [], reactionCount = 0) {
   if (!Array.isArray(zones) || !zones.length) return [];
   return zones.slice(0, CARD_RUNTIME_MAX_ZONES).map((zone, index) => ({
     id: sanitizeId(zone.id || `zone-${index + 1}`),
     label: String(zone.label || zone.id || `Zone ${index + 1}`),
-    patternId: sanitizeId(zone.patternId || 'aurora'),
+    patternId: zonePatternId(zone.patternId),
     brightness: clampUnit(zone.brightness ?? 1.0),
     speed: clampSpeed(zone.speed),
     hueShift: clampInt(zone.hueShift, 0, -128, 128),
@@ -800,8 +916,24 @@ function normalizeLookZones(zones = []) {
     customBreathe: Boolean(zone.customBreathe),
     ...normalizeBreatheSettings(zone),
     customDrift: Boolean(zone.customDrift),
+    ...reactField(zone, reactionCount),
     ...mirrorFields(zone),
   })).filter(zone => zone.id && zone.patternId);
+}
+
+// The root `reactions` table: at most 8 recipes, each exactly 11 whole bytes.
+function normalizeReactions(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(recipe => Array.isArray(recipe) && recipe.length === 11)
+    .slice(0, 8)
+    .map(recipe => recipe.map((byte, at) => clampInt(byte, 0, 0, at === 1 ? 1 : 255)));
+}
+
+// A zone's 1-based reaction index, only when it names a recipe in the table.
+function reactField(zone, reactionCount) {
+  const index = Number(zone?.react);
+  return Number.isInteger(index) && index >= 1 && index <= reactionCount ? { react: index } : {};
 }
 
 function mirrorFields(zone) {
@@ -845,6 +977,19 @@ export function runtimeConfigUsesArrangementLines(configOrPackage = {}) {
   return Array.isArray(config?.zones) && config.zones.some(zone => zone?.sourceOnly === true);
 }
 
+// True when a card config puts a strip with reflection points inside a
+// symmetry side: a Kaleidoscope mapping whose zone plays as one continuous run.
+// Older firmware refuses that config, so Studio asks for `sideReflections`.
+export function runtimeConfigUsesSideReflections(configOrPackage = {}) {
+  const config = configOrPackage?.config && typeof configOrPackage.config === 'object'
+    ? configOrPackage.config
+    : configOrPackage;
+  const continuous = new Set((Array.isArray(config?.zones) ? config.zones : [])
+    .filter(zone => zone?.continuous === true).map(zone => zone.id));
+  return (Array.isArray(config?.kaleidoscopeMappings) ? config.kaleidoscopeMappings : [])
+    .some(mapping => continuous.has(mapping?.zoneId));
+}
+
 // True when a card config needs firmware that lets a look name its own set of
 // zones: a `zoneSets` block, or any look with `zoneSet` >= 1.
 export function runtimeConfigUsesZoneSets(configOrPackage = {}) {
@@ -853,6 +998,25 @@ export function runtimeConfigUsesZoneSets(configOrPackage = {}) {
     : configOrPackage;
   return (Array.isArray(config?.zoneSets) && config.zoneSets.length > 0)
     || (Array.isArray(config?.looks) && config.looks.some(look => Number(look?.zoneSet) >= 1));
+}
+
+// True when a card config needs firmware that plays Flow natively
+// (capabilities.layerFlow): a `flows` block or a zone that names a flow.
+export function runtimeConfigUsesFlows(configOrPackage = {}) {
+  const config = configOrPackage?.config && typeof configOrPackage.config === 'object'
+    ? configOrPackage.config
+    : configOrPackage;
+  return (Array.isArray(config?.flows) && config.flows.length > 0)
+    || (Array.isArray(config?.zones) && config.zones.some(zone => Number.isInteger(zone?.flow)))
+    || (Array.isArray(config?.zoneSets) && config.zoneSets.some(set => Array.isArray(set) && set.some(zone => Number.isInteger(zone?.flow))));
+}
+
+// True when a card config carries Explore recipes (capabilities.layerRecipes).
+export function runtimeConfigUsesRecipes(configOrPackage = {}) {
+  const config = configOrPackage?.config && typeof configOrPackage.config === 'object'
+    ? configOrPackage.config
+    : configOrPackage;
+  return Array.isArray(config?.recipes) && config.recipes.length > 0;
 }
 
 export function runtimeConfigUsesWarmFade(configOrPackage = {}) {

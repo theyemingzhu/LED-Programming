@@ -21,7 +21,7 @@ async function importLine(page: any) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.setInputFiles('input[accept=".svg"]', writeFixture(tmp));
+  await page.setInputFiles('input[accept^=".svg"]', writeFixture(tmp));
   await page.getByTestId('layout-tab-details').click();
   return tmp;
 }

@@ -100,7 +100,7 @@ test('Finish path is touch-visible and the completed pending path survives mode 
 
 test('artwork vector paths support named keyboard selection, additive selection, and Delete', async ({ page }) => {
   await gotoLayout(page);
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'keyboard-vectors.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from(`
@@ -140,7 +140,7 @@ test('selected path measurement is cached across unrelated rerenders', async ({ 
     };
   });
   await gotoLayout(page);
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'measured-vector.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path id="route" d="M 20 100 H 280" fill="none" stroke="#fff"/></svg>'),
@@ -159,7 +159,7 @@ test('selected path measurement is cached across unrelated rerenders', async ({ 
 test('reduced motion disables the selected path marching animation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await gotoLayout(page);
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'reduced-motion-vector.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path id="route" d="M 20 100 H 280" fill="none" stroke="#fff"/></svg>'),

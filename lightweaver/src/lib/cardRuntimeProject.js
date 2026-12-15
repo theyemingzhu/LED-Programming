@@ -3,7 +3,8 @@ import { DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, mak
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
-import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, compLookZones, zonesGeometryKey } from './cardArrangement.js';
+import { cardPlaysReactions, indexReactions } from './soundReaction.js';
+import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
@@ -60,7 +61,7 @@ export function buildCardRuntimePackageFromProject({
   if (usesKaleidoscope && !compiledWiring && !wiring) {
     throw new Error('Kaleidoscope card setup requires current project wiring so its standalone mapping can be compiled safely.');
   }
-  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry, groupings }) : null);
+  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry, groupings, sideReflections: Number(cardCapabilities?.sideReflections) >= 1 }) : null);
   if (compiled && !compiled.ok) throw new Error(compiled.errors.map(error => error.message).join(' '));
   const totalPixels = compiled?.totalPixels ?? totalPhysicalAddresses(patchBoard, strips);
   const configuredOutputs = standaloneController?.outputs || [];
@@ -133,9 +134,15 @@ export function buildCardRuntimePackageFromProject({
   // Layout's active arrangement (lib/cardArrangement.js): layers play as one
   // line each, mirrors copy their source layer, so the wall matches the Layout
   // preview. Without one the card plays the sections exactly as before.
-  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [] }) : null;
-  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
+  // A card that reports layerFlow or layerRecipes plays a layer's Flow and an
+  // Explore pattern itself (docs/native-flow-and-recipes.md). `native` is null
+  // for any other card, and then nothing below changes.
   const arrangementRecord = groupings ?? compiled?.groupings ?? null;
+  const native = compiled?.ok && arrangementRecord && typeof arrangementRecord === 'object'
+    ? cardNativeContext({ capabilities: cardCapabilities, strips, built: normalizeGroupings(arrangementRecord).built, compiled })
+    : null;
+  let arrangement = compiled ? arrangementCardZones({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist: rawPlaylist || [], native }) : null;
+  let runtimeZones = arrangement ? arrangement.zones : sectionZones;
   const playlist = normalizeCardPlaylist(rawPlaylist, {
     savedLooks,
     sequenceAssets,
@@ -149,7 +156,7 @@ export function buildCardRuntimePackageFromProject({
   // card"). Only for a card that reports `lookZoneSets`; any other card, and
   // any playlist over one arrangement, takes the path above unchanged.
   const zoneSetPlan = compiled && Number(cardCapabilities?.lookZoneSets) >= 1 && !compiled.kaleidoscopeMappings?.length
-    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist })
+    ? arrangementCardZoneSets({ groupings: groupings ?? compiled.groupings ?? null, zones: sectionZones, compiled, playlist, native })
     : null;
   if (zoneSetPlan) {
     arrangement = zoneSetPlan.base;
@@ -209,7 +216,7 @@ export function buildCardRuntimePackageFromProject({
     symmetry: appliedSymmetry,
     palette,
     compZonesFor: groupingId => {
-      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled });
+      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled, native });
       if (arranged) compArranged.set(groupingId, arranged);
       return arranged;
     },
@@ -282,6 +289,16 @@ export function buildCardRuntimePackageFromProject({
   ];
   const patterns = resolvePackagePatterns(standaloneController, requestedPatternIds);
 
+  // Flows and recipes ride at the root; each zone names its flow by index.
+  const finished = native
+    ? finishNativeZones({ zones: runtimeZones, zoneSets: zoneSetPlan ? zoneSetPlan.zoneSets : null, looks, native })
+    : null;
+  const cardZones = finished ? finished.zones : runtimeZones;
+
+  // Sound reactions: the card gets a table of the recipes in use and zones name
+  // one by index, only if it reports `soundReactions`. Any other card has the
+  // bytes removed, so its config is exactly what it was before reactions.
+  const reactionPlan = planCardReactions({ runtimeZones: cardZones, looks, capabilities: cardCapabilities });
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -312,11 +329,14 @@ export function buildCardRuntimePackageFromProject({
     },
     controls: cardSafeControls(standaloneController?.controls, playlist),
     patterns,
-    looks,
+    looks: reactionPlan.looks,
     startupPatternId,
-    zones: runtimeZones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
-    ...(zoneSetPlan ? { zoneSets: zoneSetPlan.zoneSets } : {}),
-    kaleidoscopeMappings: compiled?.kaleidoscopeMappings,
+    zones: reactionPlan.zones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
+    ...(zoneSetPlan ? { zoneSets: finished ? finished.zoneSets : zoneSetPlan.zoneSets } : {}),
+    ...(finished?.flows.length ? { flows: finished.flows } : {}),
+    ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
+    ...(reactionPlan.reactions.length ? { reactions: reactionPlan.reactions } : {}),
+    kaleidoscopeMappings: arrangement ? retargetKaleidoscopeMappings(compiled?.kaleidoscopeMappings, runtimeZones) : compiled?.kaleidoscopeMappings,
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
@@ -328,6 +348,27 @@ export function buildCardRuntimePackageFromProject({
   const positions = runtimeConfigUsesShape({ looks }) ? shapeMapMediaAsset(shapeMap) : null;
   if (positions) mediaAssets.push(positions);
   return mediaAssets.length ? { ...runtimePackage, mediaAssets } : runtimePackage;
+}
+
+// zones and looks with `react` as indexes into one `reactions` table, or with
+// `react` removed when the card does not play them.
+export function planCardReactions({ runtimeZones, looks, capabilities }) {
+  const withoutReact = zones => (Array.isArray(zones) ? zones.map(({ react, ...rest }) => rest) : zones);
+  const touched = runtimeZones.some(zone => 'react' in zone) || looks.some(look => Array.isArray(look.zones) && look.zones.some(zone => 'react' in zone));
+  if (!touched) return { zones: runtimeZones, looks, reactions: [] };
+  if (!cardPlaysReactions(capabilities)) {
+    return {
+      zones: withoutReact(runtimeZones),
+      looks: looks.map(look => (Array.isArray(look.zones) ? { ...look, zones: withoutReact(look.zones) } : look)),
+      reactions: [],
+    };
+  }
+  const { lists, reactions } = indexReactions([runtimeZones, ...looks.map(look => look.zones)]);
+  return {
+    zones: lists[0],
+    looks: looks.map((look, at) => (Array.isArray(look.zones) ? { ...look, zones: lists[at + 1] } : look)),
+    reactions,
+  };
 }
 
 function shapeRefFor(shapeMap, looks) {
@@ -656,6 +697,7 @@ function zoneLooksFromZones(zones = []) {
     breatheUpperPct: zone.breatheUpperPct,
     breatheCycleSeconds: zone.breatheCycleSeconds,
     customDrift: zone.customDrift,
+    ...(zone.react ? { react: zone.react } : {}),
   }));
 }
 

@@ -139,7 +139,12 @@ function tallyCompiledRanges(wiring, strips) {
 // Structural rules decidable from the symmetry and strips alone (no wiring).
 // Used by compileWiring and validateSymmetry. Works on RAW input: it does not
 // normalize first, so a bad fold or side count is reported, not repaired.
-export function findSymmetryStructureErrors(sym, strips = []) {
+//
+// A strip with reflection points (a Kaleidoscope mapping) may belong to a side
+// only for a card that reports `sideReflections`; that card folds the strip in
+// its own coordinates inside the side's run. `options.sideReflections` carries
+// that fact; without it the old refusal stands.
+export function findSymmetryStructureErrors(sym, strips = [], { sideReflections = false } = {}) {
   const errors = [];
   if (!sym || typeof sym !== 'object') return errors;
   const stripById = new Map((strips || []).map(strip => [String(strip?.id ?? ''), strip]));
@@ -170,7 +175,7 @@ export function findSymmetryStructureErrors(sym, strips = []) {
       } else {
         owner.set(stripId, sideId);
       }
-      if (strip.kaleidoscope?.enabled === true || Number.isInteger(strip.reflectionPointDraft)) {
+      if (!sideReflections && (strip.kaleidoscope?.enabled === true || Number.isInteger(strip.reflectionPointDraft))) {
         errors.push({ code: 'symmetry-strip-kaleidoscope', sideId, stripId, message: `Turn off Kaleidoscope on ${name} first.` });
       }
     }
@@ -178,9 +183,9 @@ export function findSymmetryStructureErrors(sym, strips = []) {
   return errors;
 }
 
-export function validateSymmetry(sym, strips = [], wiring = null) {
+export function validateSymmetry(sym, strips = [], wiring = null, options = {}) {
   if (!sym) return { ok: true, errors: [] };
-  const errors = findSymmetryStructureErrors(sym, strips);
+  const errors = findSymmetryStructureErrors(sym, strips, options);
   if (wiring) {
     const tally = tallyCompiledRanges(wiring, strips);
     if (tally) {

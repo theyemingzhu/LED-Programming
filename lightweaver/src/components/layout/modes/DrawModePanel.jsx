@@ -300,7 +300,7 @@ export function DrawModePanel({
     wiring, updateWiring, compiledWiring, standaloneController, setStandaloneController,
     patchBoard, setPatchBoard, portRoles, sectionTargets, layoutHistoryError,
     projectId, projectLifecycle, layoutSymmetry, setLayoutSymmetry,
-    setLayoutSymmetryOfferDismissed,
+    setLayoutSymmetryOfferDismissed, sideReflections,
   } = useProject();
 
   // The card runs one chipset for every output, so this is a project-level
@@ -655,10 +655,10 @@ export function DrawModePanel({
   const symmetryProblems = useMemo(() => {
     if (!symmetry) return [];
     const seen = new Set();
-    return validateSymmetry(symmetry, strips, wiring).errors
+    return validateSymmetry(symmetry, strips, wiring, { sideReflections: sideReflections === true }).errors
       .filter(problem => !seen.has(problem.message) && seen.add(problem.message))
       .slice(0, 3);
-  }, [symmetry, strips, wiring]);
+  }, [symmetry, strips, wiring, sideReflections]);
   const commitSymmetry = next => {
     if (JSON.stringify(next ?? null) === JSON.stringify(symmetry)) return;
     pushLayoutHistory();
@@ -666,7 +666,7 @@ export function DrawModePanel({
   };
   // Why a strip cannot join a side, in the owner's words. Empty means it can.
   const sideBlockReason = strip => {
-    if (reflectionEditorPoints(strip).length) return 'Remove reflection points first';
+    if (reflectionEditorPoints(strip).length && sideReflections !== true) return 'Remove reflection points first';
     if (splitStripIds.has(strip?.id)) return 'Join its wiring into one run first';
     return '';
   };
@@ -1003,6 +1003,13 @@ export function DrawModePanel({
     // LEDs per metre, with the same handlers the strip's own density buttons use.
     // A part of a divided strip shares one density with the whole divided strip.
     densityChoices: DENSITY_OPTIONS,
+    // Which way the strip's light points: { emit: 'dir' | 'omni' } and/or { angle }.
+    // A preview and build-sheet fact only, so it stays editable with wiring locked.
+    setFacing: (stripId, patch) => {
+      if (!stripById.get(stripId)) return 'This strip is not in the project';
+      state.updateStripWithHistory?.(stripId, patch);
+      return '';
+    },
     densityOf: stripId => stripDensity(stripId),
     densityScope: stripId => connectedFamilyForStrip(sectionFamilies, stripId)?.parentName || '',
     setDensity: (stripId, value) => {

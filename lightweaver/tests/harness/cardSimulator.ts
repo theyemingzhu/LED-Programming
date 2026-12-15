@@ -548,6 +548,8 @@ function statusBody(state: CardSimulator['state']) {
       // Opt-in (state.exactWrites): firmware that checks the card and boot ids a write names.
       ...((state as { exactWrites?: boolean }).exactWrites ? { exactWrites: { version: 1 } } : {}),
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
+      ...(state.layerFlow ? { layerFlow: 1 } : {}),
+      ...(state.layerRecipes ? { layerRecipes: 1 } : {}),
       // Opt-in (state.clientProjectLoad): firmware that lets the phone player's origin write a project.
       ...(state.clientProjectLoad ? { clientProjectLoad: 1 } : {}),
       // Opt-in (state.sharedClock): firmware that takes a clock value on /api/control.
@@ -1901,6 +1903,11 @@ export function createCardSimulator(
           return ok({ ok: true, pinned: false });
         }
         const gpio = Number(payload.gpio);
+        // Like the card: once a real project is installed the beacon is gone
+        // and a pin request is refused (the GET above already says so).
+        if (hasProject(state) && state.provisionalSetup !== true) {
+          return { body: { ok: false, error: 'the beacon is not available while a project is installed' }, status: 409 };
+        }
         if (!ports.includes(gpio)) {
           return { body: { ok: false, error: 'this card cannot light that port right now' }, status: 409 };
         }
