@@ -312,11 +312,14 @@ void test_client_origin_routes() {
   TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/client-pattern"));
   TEST_ASSERT_TRUE(clientHttpRouteAllowed("GET", "/api/client-pattern"));
   TEST_ASSERT_TRUE(clientHttpRouteAllowed("GET", "/api/status"));
-  TEST_ASSERT_FALSE(clientHttpRouteAllowed("POST", "/api/config"));
+  // 1.5.0: the phone player may write a project (POST and its preflight), never read one.
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/config"));
+  TEST_ASSERT_FALSE(clientHttpRouteAllowed("GET", "/api/config"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("GET", "/api/reboot"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("POST", "/api/wiring/activate"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("POST", "/api/owner/capability"));
-  TEST_ASSERT_FALSE(clientHttpRouteAllowed("OPTIONS", "/api/config"));
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("OPTIONS", "/api/config"));
+  TEST_ASSERT_FALSE(clientHttpRouteAllowed("OPTIONS", "/api/reboot"));
 }
 void test_client_playlist_strict_validation() {
   JsonDocument doc;
