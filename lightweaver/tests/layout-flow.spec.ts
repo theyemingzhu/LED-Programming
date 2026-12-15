@@ -54,14 +54,12 @@ test('Flow: a layer plays along the wire until a flow is chosen, and the choice 
   await expect(row).toBeVisible();
   await expect(page.getByTestId('flow-wire')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('flow-repeats')).toHaveCount(0);
-  await expect(page.getByTestId('flow-note')).toHaveCount(0);
   // One control height, not a block.
   expect((await row.locator('.ptn-flow-row').boundingBox())!.height).toBeLessThanOrEqual(32);
 
   await page.getByTestId('flow-centre').click();
   await expect(page.getByTestId('flow-centre')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('flow-wire')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('flow-note')).toHaveText('Shown in Studio and on live lights.');
   await expect.poll(() => layerFlow(page, 'l1')).toEqual({ kind: 'centre' });
   await expect(page.getByTestId('layer-flow-mark-l1')).toBeVisible();
   await expect(page.getByTestId('flow-centre-dot')).toBeVisible();

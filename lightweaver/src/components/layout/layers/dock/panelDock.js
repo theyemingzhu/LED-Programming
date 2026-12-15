@@ -8,7 +8,7 @@ export const DOCK_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 export const DOCK_KEY = 'lw_layout_panel_dock_v2';
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
 // These are the heights before the owner drags one. Comps is only its tab row.
-export const DOCKED_DEFAULT_H = { patterns: 198, advanced: 196 };
+export const DOCKED_DEFAULT_H = { patterns: 180, advanced: 196 };
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;

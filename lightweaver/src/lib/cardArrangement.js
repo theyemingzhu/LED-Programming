@@ -24,6 +24,7 @@
 //
 // Contract: docs/layout-layers-design.md, "How it plays on the card".
 import { getCardPatternRuntimeId } from './cardPatternBank.js';
+import { isBuiltPatternId } from './builtPattern.js';
 import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
 import { entryArrangementId } from './playlistArrangements.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
@@ -107,12 +108,17 @@ const LOOK_KEYS = ['patternId', 'brightness', 'speed', 'hueShift', 'customHue', 
   'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
 const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[key] !== undefined).map(key => [key, zone[key]]));
 
+// A pattern kept from Explore has no zone form on the card yet: a comp using
+// one plays from a recording (compOverlayRecording.js). Where no recording is
+// made, the zone gets this calm stand-in so the card never sees an unknown id.
+export const BUILT_PATTERN_CARD_STAND_IN = 'aurora';
+
 function withLook(base, look) {
   if (!look) return base;
   const full = lookWithPattern(look);
   return {
     ...base,
-    patternId: getCardPatternRuntimeId(full.patternId) || full.patternId,
+    patternId: isBuiltPatternId(full.patternId) ? BUILT_PATTERN_CARD_STAND_IN : getCardPatternRuntimeId(full.patternId) || full.patternId,
     brightness: Number.isFinite(full.brightness) ? Math.max(0, Math.min(1, full.brightness)) : 1,
     speed: Number.isFinite(full.speed) ? full.speed : 1,
     hueShift: cardHueShift(full.hueShift),

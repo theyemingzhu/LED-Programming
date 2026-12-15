@@ -14,7 +14,6 @@
 .ptn-flow-repeats { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; color: var(--text-lo); font-size: var(--text-caption); }
 .ptn-flow-repeats input { width: var(--space-12); height: var(--control-h-sm); padding: 0 var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font-size: var(--text-small); text-align: center; }
 .ptn-flow-repeats input:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-.ptn-flow-note { margin: var(--space-1) 0 0; color: var(--text-lo); font-size: var(--text-caption); }
 @media (pointer: coarse) {
   .ptn-flow-choice { width: var(--space-12); height: var(--control-h); }
   .ptn-flow-repeats input { height: var(--control-h); }

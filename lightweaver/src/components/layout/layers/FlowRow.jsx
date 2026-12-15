@@ -92,7 +92,6 @@ export function FlowRow({ layer, groupingId, update }) {
           </>
         )}
       </div>
-      {flow && <p className="ptn-flow-note" data-testid="flow-note">Shown in Studio and on live lights.</p>}
     </div>
   );
 }

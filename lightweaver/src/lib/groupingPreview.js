@@ -55,7 +55,9 @@ function giveLook(segment, template, look, { paletteForPattern, resolvePatternId
   if (palette) segment.palette = palette;
 }
 
-export function applyGroupingToPreviewSegments(segments, grouping, { paletteForPattern = null, resolvePatternId = null } = {}) {
+// `flows: false` plays every layer along the wire, for a preview that cannot
+// follow echoes (the Patterns screen's comp tile).
+export function applyGroupingToPreviewSegments(segments, grouping, { paletteForPattern = null, resolvePatternId = null, flows = true } = {}) {
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping || { layers: [] });
   const placed = new Set();
   for (const layer of grouping?.layers || []) collectStrips(layer, placed);
@@ -88,7 +90,7 @@ export function applyGroupingToPreviewSegments(segments, grouping, { paletteForP
     const template = stripIds.map(stripId => segmentByStrip.get(stripId)).find(Boolean);
     if (!line.length || !template) return [];
     const look = playsOwnLook(layer) ? lookWithPattern(layer.look) : null;
-    if (layer.flow) {
+    if (flows && layer.flow) {
       const flowed = flowSegment({ layer, line, template, look, shows, rendered, echoes, giveLookTo: segment => look && giveLook(segment, template, look, { paletteForPattern, resolvePatternId }) });
       if (flowed) return [flowed];
     }
