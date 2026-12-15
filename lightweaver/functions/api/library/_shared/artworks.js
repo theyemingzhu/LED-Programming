@@ -120,6 +120,19 @@ export function validateArtworkReport(body) {
   return report;
 }
 
+// The body of POST /api/piece/report, from the phone player. The player says
+// which version the piece now holds as `revision`.
+export function validatePieceReport(body) {
+  requireObject(body, 'A report');
+  refuseUnknown(body, ['revision', 'firmwareVersion', 'buildNumber'], 'report');
+  if (body.revision === undefined || body.revision === null) fail('The version number is required.');
+  return validateArtworkReport({
+    installedRevision: body.revision,
+    firmwareVersion: body.firmwareVersion,
+    buildNumber: body.buildNumber,
+  });
+}
+
 // Exactly one of placeId or artworkId.
 export function validateArtworkGrantBody(body) {
   requireObject(body, 'A grant');

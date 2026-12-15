@@ -870,3 +870,70 @@ test('scene routes need a signed-in identity, same origin for writes, and refuse
   assert.equal((await ctx.call(ctx.who.owner, 'GET', `${path}/${made.id}`)).status, 405);
   assert.equal((await ctx.call(ctx.who.owner, 'POST', `${path}/${made.id}`, body)).status, 405);
 });
+
+test('private link: owner and worker make, read and turn off; the token is shown once and only its hash is kept', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { link: null });
+  const made = await ctx.call(ctx.who.worker, 'POST', path, {});
+  assert.equal(made.status, 201);
+  assert.match(made.body.token, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(Object.keys(made.body).sort(), ['link', 'token']);
+  assert.deepEqual(Object.keys(made.body.link), ['createdAt']);
+  const read = await ctx.call(ctx.who.owner, 'GET', path);
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body, { link: made.body.link });
+  assert.equal(JSON.stringify(read.body).includes(made.body.token), false, 'a read never returns the token');
+  // The artwork list never carries a link or a token.
+  assert.equal(JSON.stringify((await ctx.call(ctx.who.owner, 'GET', '/artworks')).body).includes(made.body.token), false);
+  const off = await ctx.call(ctx.who.accessOwner, 'DELETE', path);
+  assert.deepEqual(off, { status: 200, body: { link: null } });
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { link: null });
+  // Turning off twice is fine.
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', path)).status, 200);
+});
+
+test('private link: making a new one turns the old one off, and there is only one live link', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  const first = (await ctx.call(ctx.who.owner, 'POST', path, {})).body;
+  const second = (await ctx.call(ctx.who.owner, 'POST', path, {})).body;
+  assert.notEqual(first.token, second.token);
+  const { hashLinkToken } = await import('./_shared/artworkLinks.js');
+  await ctx.store.publishArtwork({ id: artwork.id, revision: 1, actor: ctx.who.accessOwner, idempotencyKey: crypto.randomUUID() });
+  await assert.rejects(ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(first.token) }), error => error.code === 'not_found');
+  assert.equal((await ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(second.token) })).artwork.name, 'Hall');
+});
+
+test('private link: customers are refused, strangers see nothing, and the routes need the usual care', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  // A customer with no access: the artwork is invisible, so 404.
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal((await ctx.call(ctx.who.visitor, method, path, method === 'GET' ? undefined : {})).status, 404, method);
+  }
+  // A customer who can see the artwork gets the usual refusal.
+  await ctx.store.grantArtworkAccess({
+    targetAccount: ctx.accounts.keeper, artworkId: artwork.id, actor: { ...ctx.who.owner, email: 'boss' }, idempotencyKey: crypto.randomUUID(),
+  });
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal((await ctx.call(ctx.who.keeper, method, path, method === 'GET' ? undefined : {})).status, 403, method);
+  }
+  assert.equal((await ctx.call(null, 'GET', path)).status, 401);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, {}, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', path, {})).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/artworks/missing/link')).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks/missing/link', {})).status, 404);
+});
+
+test('private link: removing the artwork removes its links', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const made = (await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/link`, {})).body;
+  const { hashLinkToken } = await import('./_shared/artworkLinks.js');
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
+  await assert.rejects(ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(made.token) }), error => error.code === 'not_found');
+});

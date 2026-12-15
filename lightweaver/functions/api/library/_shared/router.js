@@ -20,6 +20,7 @@ import {
   validatePublishBody,
   validateRecordId,
 } from './artworks.js';
+import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import { keptPlateCodes } from './registryKeepers.js';
@@ -538,6 +539,22 @@ export async function handleLibraryRequest({
         if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
         const report = validateArtworkReport(await readJson(request, 4096));
         return jsonResponse({ artwork: await store.reportArtwork({ id, report, identity }) });
+      }
+      // The private link for the phone player. The token is made here, shown
+      // once in the answer to POST, and only its hash is stored.
+      if (segments.length === 3 && segments[2] === 'link') {
+        if (method === 'GET') return jsonResponse(await store.readArtworkLink({ id, identity }));
+        if (method === 'POST') {
+          const token = makeLinkToken();
+          const made = await store.createArtworkLink({
+            id, tokenHash: await hashLinkToken(token), ...mutationContext(identity, requestId),
+          });
+          return jsonResponse({ ...made, token }, 201);
+        }
+        if (method === 'DELETE') {
+          return jsonResponse(await store.revokeArtworkLink({ id, ...mutationContext(identity, requestId) }));
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
     }
 

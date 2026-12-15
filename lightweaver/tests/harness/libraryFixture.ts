@@ -136,7 +136,12 @@ export class LibraryFixture {
   // Every /api/library request this page made, in order: `${method} ${path}`.
   requestLog: string[] = [];
   reports: Array<Record<string, any>> = [];
+  // Private links for the phone player: the live token of each artwork, as the library keeps it (by hash).
+  links = new Map<string, { token: string; createdAt: string }>();
+  // Every request the player made to /api/piece, in order: `${method} ${path}`, with what it sent.
+  pieceLog: Array<{ method: string; path: string; search: string; authorization: string | null; body: any }> = [];
   nextId = 1;
+  nextLinkNumber = 1;
   delayNextUpdate = false;
   delayedUpdateStarted: Promise<void> | null = null;
   private signalDelayedUpdateStarted: (() => void) | null = null;
@@ -431,6 +436,56 @@ export class LibraryFixture {
   requireAccessSignIn() {
     this.accessRequired = true;
     this.accessGranted = false;
+  }
+
+  // A fake 43-character token for tests: never a real one.
+  nextLinkToken() {
+    return `fixture-link-${String(this.nextLinkNumber++).padStart(4, '0')}`.padEnd(43, 'x');
+  }
+
+  // What the phone player asks the website, answered from the same records. The
+  // token in an Authorization header picks one artwork and nothing else.
+  async installPiece(page: Page) {
+    await page.route('https://led.mandalacodes.com/api/piece/**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type' };
+      const fulfill = (status: number, body: unknown) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
+      if (request.method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+      const authorization = request.headers().authorization ?? null;
+      this.pieceLog.push({ method: request.method(), path: url.pathname, search: url.search, authorization, body: request.postData() ? request.postDataJSON() : null });
+      const token = /^Bearer (.+)$/.exec(authorization || '')?.[1];
+      const entry = [...this.links.entries()].find(([, link]) => link.token === token);
+      const target = entry ? this.artworks.get(entry[0]) : undefined;
+      if (!target) {
+        await fulfill(404, { error: { code: 'not_found', message: 'This private link no longer works. Ask the maker for a new one.' } });
+        return;
+      }
+      if (target.publishedRevision === null) {
+        await fulfill(409, { error: { code: 'nothing_published', message: 'No version has been sent for this piece yet.' } });
+        return;
+      }
+      const project = this.projects.get(target.projectId);
+      if (url.pathname === '/api/piece/version') {
+        const answer = this.artworkAnswer(target);
+        await fulfill(200, { artwork: { name: answer.name, publishedRevision: answer.publishedRevision, publishedAt: answer.publishedAt, installedRevision: answer.installedRevision } });
+        return;
+      }
+      if (url.pathname === '/api/piece/project') {
+        const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
+        await fulfill(200, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+        return;
+      }
+      if (url.pathname === '/api/piece/report') {
+        const body = request.postDataJSON();
+        target.installedRevision = body.revision;
+        target.seenAt = '2026-12-15T11:00:00.000Z';
+        this.reports.push({ artworkId: target.id, via: 'piece', ...body });
+        await fulfill(200, { artwork: this.artworkAnswer(target) });
+        return;
+      }
+      await fulfill(404, { error: { code: 'not_found', message: 'The requested route was not found.' } });
+    });
   }
 
   async install(page: Page) {
@@ -1190,6 +1245,21 @@ export class LibraryFixture {
             }
             const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
             await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+            return;
+          }
+          if (segments[2] === 'link') {
+            if (!maker) {
+              await json(route, { error: { code: 'forbidden', message: 'This library operation is not allowed.' } }, 403);
+              return;
+            }
+            if (method === 'POST') {
+              const token = this.nextLinkToken();
+              this.links.set(target.id, { token, createdAt: '2026-12-15T10:00:00.000Z' });
+              await json(route, { link: { createdAt: '2026-12-15T10:00:00.000Z' }, token }, 201);
+              return;
+            }
+            if (method === 'DELETE') this.links.delete(target.id);
+            await json(route, { link: this.links.has(target.id) ? { createdAt: this.links.get(target.id)!.createdAt } : null });
             return;
           }
           if (segments[2] === 'report' && method === 'POST') {

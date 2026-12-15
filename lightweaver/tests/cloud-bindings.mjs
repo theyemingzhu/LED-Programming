@@ -444,6 +444,7 @@ async function localBindings() {
     '0010_artworks.sql',
     '0011_artwork_registry_code.sql',
     '0012_place_scenes.sql',
+    '0013_artwork_links.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1346,7 +1347,7 @@ test('binding config, migration, route manifest, and package scripts are local-s
   ]);
   assert.deepEqual(JSON.parse(routesText), {
     version: 1,
-    include: ['/api/account', '/api/account/*', '/api/library', '/api/library/*', '/api/handoff', '/api/handoff/*', '/api/firmware/update-grant', '/api/owner/studio'],
+    include: ['/api/account', '/api/account/*', '/api/library', '/api/library/*', '/api/handoff', '/api/handoff/*', '/api/piece', '/api/piece/*', '/api/firmware/update-grant', '/api/owner/studio'],
     exclude: [],
   });
 
@@ -1819,4 +1820,86 @@ test('D1 scenes: save, list, rename, limits, customer filtering and cleanup run 
   await store.deletePlace({ id: other.id, actor: owner, idempotencyKey: key() });
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(other.id).first()).n, 0);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(place.id).first()).n, 23);
+});
+
+test('D1 private links: one live link per artwork, lookup by hash, public reads and report, and cleanup run on real SQL', async t => {
+  const { mf, db, bucket } = await localBindings();
+  t.after(() => mf.dispose());
+  const { hashLinkToken, makeLinkToken } = await import('../functions/api/library/_shared/artworkLinks.js');
+  const { handlePiecePagesRequest } = await import('../functions/api/piece/[[path]].js');
+  const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: bucket });
+  const accountStore = createD1AccountStore({ PROJECTS_DB: db }, { passwordIterations: 1 });
+  const keeperAccount = await accountStore.createAccount({
+    username: 'link-keeper', displayName: 'Link Keeper', role: 'customer', temporaryPassword: 'temporary-passphrase',
+  });
+  const owner = { role: 'owner', email: 'owner@example.test', subject: 'owner' };
+  const keeper = { accountId: keeperAccount.id, role: 'customer', email: 'Link Keeper', subject: 'keeper' };
+  const key = () => crypto.randomUUID();
+  const projectA = await store.createProject({ title: 'Hall piece', project: portableProject({ id: 'lwproj-link-a' }), actor: owner, idempotencyKey: key() });
+  const projectB = await store.createProject({ title: 'Tree piece', project: portableProject({ id: 'lwproj-link-b' }), actor: owner, idempotencyKey: key() });
+  const place = await store.createPlace({ place: { name: 'Austin' }, actor: owner, idempotencyKey: key() });
+  const hall = await store.createArtwork({ artwork: { name: 'Hall', placeId: place.id, projectId: projectA.id, cardId: 'lw-b0fe81f61b44' }, actor: owner, idempotencyKey: key() });
+  const tree = await store.createArtwork({ artwork: { name: 'Tree', placeId: place.id, projectId: projectB.id, cardId: null }, actor: owner, idempotencyKey: key() });
+  const make = async artwork => {
+    const token = makeLinkToken();
+    await store.createArtworkLink({ id: artwork.id, tokenHash: await hashLinkToken(token), actor: owner, idempotencyKey: key() });
+    return token;
+  };
+  const piece = async (method, path, token, body) => handlePiecePagesRequest({
+    request: new Request(`https://led.mandalacodes.com/api/piece${path}`, {
+      method,
+      headers: { origin: 'https://light.mandalacodes.com', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    }),
+    env: { PROJECTS_DB: db, PROJECT_BLOBS: bucket },
+  });
+
+  assert.deepEqual(await store.readArtworkLink({ id: hall.id, identity: owner }), { link: null });
+  const first = await make(hall);
+  const second = await make(hall);
+  const treeToken = await make(tree);
+  // Only the hash is stored, and only one link per artwork is live.
+  const rows = (await db.prepare('SELECT * FROM artwork_links WHERE artwork_id = ? ORDER BY created_at, id').bind(hall.id).all()).results;
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter(row => row.revoked_at === null).length, 1);
+  for (const row of rows) assert.match(row.token_hash, /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(rows).includes(first), false);
+  assert.equal(JSON.stringify(rows).includes(second), false);
+  await assert.rejects(db.prepare(
+    "INSERT INTO artwork_links (id, artwork_id, token_hash, created_by, created_at) VALUES ('x', ?, ?, 'a', 'b')",
+  ).bind(hall.id, 'f'.repeat(64)).run(), 'a second live link is refused by the index');
+  await assert.rejects(db.prepare(
+    "INSERT INTO artwork_links (id, artwork_id, token_hash, created_by, created_at, revoked_at) VALUES ('y', ?, ?, 'a', 'b', 'c')",
+  ).bind(hall.id, rows[0].token_hash).run(), 'a hash is unique');
+  await assert.rejects(db.prepare(
+    "INSERT INTO artwork_links (id, artwork_id, token_hash, created_by, created_at, revoked_at) VALUES ('z', ?, 'NOT-HEX', 'a', 'b', 'c')",
+  ).bind(hall.id).run(), 'a token_hash must be 64 hex characters');
+  assert.deepEqual(Object.keys((await store.readArtworkLink({ id: hall.id, identity: owner })).link), ['createdAt']);
+  // A customer with no access sees nothing. The refusal for one who can see the artwork is covered by the router tests.
+  await assert.rejects(store.readArtworkLink({ id: hall.id, identity: keeper }), e => e.code === 'not_found');
+  // Public reads: unpublished, then published.
+  assert.equal((await piece('GET', '/version', second)).status, 409);
+  await store.publishArtwork({ id: hall.id, revision: 1, actor: owner, idempotencyKey: key() });
+  await store.publishArtwork({ id: tree.id, revision: 1, actor: owner, idempotencyKey: key() });
+  assert.equal((await (await piece('GET', '/version', second)).json()).artwork.name, 'Hall');
+  assert.equal((await (await piece('GET', '/project', second)).json()).project.id, 'lwproj-link-a');
+  assert.equal((await (await piece('GET', '/project', treeToken)).json()).project.id, 'lwproj-link-b');
+  // The turned-off earlier token and a made-up one are the same 404.
+  assert.equal((await piece('GET', '/version', first)).status, 404);
+  assert.equal((await piece('GET', '/version', makeLinkToken())).status, 404);
+  // A report touches its own artwork only.
+  const reported = await piece('POST', '/report', second, { revision: 1, firmwareVersion: '1.2.21', buildNumber: 1906 });
+  assert.equal(reported.status, 200);
+  assert.equal((await reported.json()).artwork.installedRevision, 1);
+  const listed = (await store.listArtworks({ identity: owner })).artworks;
+  assert.equal(listed.find(item => item.id === hall.id).installedRevision, 1);
+  assert.equal(listed.find(item => item.id === tree.id).installedRevision, null);
+  // Turn it off.
+  assert.deepEqual(await store.revokeArtworkLink({ id: hall.id, actor: owner, idempotencyKey: key() }), { link: null });
+  assert.equal((await piece('GET', '/version', second)).status, 404);
+  assert.equal((await piece('POST', '/report', second, { revision: 1 })).status, 404);
+  // Removing an artwork removes its links, live or not.
+  await store.deleteArtwork({ id: hall.id, actor: owner, idempotencyKey: key() });
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_links WHERE artwork_id = ?').bind(hall.id).first()).n, 0);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_links WHERE artwork_id = ?').bind(tree.id).first()).n, 1);
 });

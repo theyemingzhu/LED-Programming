@@ -583,3 +583,31 @@ test('scenes of a place use the place routes with request ids on writes and refu
   answer = { ...SCENE, payload: { ...payload, pieces: [{ artworkId: 'art-1', lookId: null, lookName: null, brightness: 4 }] } };
   await assert.rejects(() => client.listPlaceScenes('place-1'));
 });
+
+test('the private link routes read, make once, and turn off, and a token is only taken from the make answer', async () => {
+  const calls = [];
+  const token = 'A'.repeat(43);
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push({ url, method: init.method, request: init.headers['x-lightweaver-request'] });
+      if (init.method === 'POST') return Response.json({ link: { createdAt: '2026-12-15T00:00:00.000Z' }, token }, { status: 201 });
+      if (init.method === 'DELETE') return Response.json({ link: null });
+      return Response.json({ link: null });
+    },
+  });
+  assert.equal(await client.readArtworkLink('art-1'), null);
+  assert.deepEqual(await client.makeArtworkLink('art-1'), { link: { createdAt: '2026-12-15T00:00:00.000Z' }, token });
+  assert.equal(await client.turnOffArtworkLink('art-1'), null);
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [
+    ['GET', '/api/library/artworks/art-1/link'],
+    ['POST', '/api/library/artworks/art-1/link'],
+    ['DELETE', '/api/library/artworks/art-1/link'],
+  ]);
+  assert.equal(calls[0].request, undefined);
+  assert.ok(calls[1].request && calls[2].request, 'writes always carry a request id');
+  await assert.rejects(() => client.makeArtworkLink('../x'), TypeError);
+  const odd = createCloudLibraryClient({ fetchImpl: async () => Response.json({ link: { createdAt: 'x' }, token: 'short' }, { status: 201 }) });
+  await assert.rejects(() => odd.makeArtworkLink('art-1'));
+  const bare = createCloudLibraryClient({ fetchImpl: async () => Response.json({ link: null, token }, { status: 201 }) });
+  await assert.rejects(() => bare.makeArtworkLink('art-1'));
+});

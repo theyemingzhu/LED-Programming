@@ -23,6 +23,7 @@ import {
   sceneNameKey,
   REGISTRY_CODE,
 } from './artworks.js';
+import { publicLinkFromRow } from './artworkLinks.js';
 import {
   ACCOUNT_CARD_LIMIT,
   accountKeyOf,
@@ -124,6 +125,7 @@ export function createMemoryLibraryStore(seed = {}) {
   const places = new Map();
   const artworks = new Map();
   const artworkGrants = new Map();
+  const artworkLinks = new Map();
   const placeScenes = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
@@ -1101,6 +1103,9 @@ export function createMemoryLibraryStore(seed = {}) {
     for (const [grantId, grant] of [...artworkGrants]) {
       if (grant.artworkId === id) artworkGrants.delete(grantId);
     }
+    for (const [linkId, link] of [...artworkLinks]) {
+      if (link.artworkId === id) artworkLinks.delete(linkId);
+    }
     artworks.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1123,7 +1128,10 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function readPublishedArtwork({ id, identity }) {
-    const record = visibleArtwork(id, identity);
+    return readPublishedArtworkRecord(visibleArtwork(id, identity), identity);
+  }
+
+  function readPublishedArtworkRecord(record, identity) {
     if (record.publishedRevision === null) {
       throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
     }
@@ -1133,7 +1141,10 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function reportArtwork({ id, report, identity }) {
-    const record = visibleArtwork(id, identity);
+    return applyReport(visibleArtwork(id, identity), report, identity);
+  }
+
+  function applyReport(record, report, identity) {
     const seenAt = timestamp();
     record.seenAt = seenAt;
     if (report.installedRevision !== undefined) {
@@ -1204,6 +1215,90 @@ export function createMemoryLibraryStore(seed = {}) {
     artworkGrants.delete(grantId);
     acceptKey(idempotencyKey);
     return { deleted: true };
+  }
+
+  // ---- Private links for the phone player ---------------------------------
+
+  function liveLinkOf(artworkId) {
+    return [...artworkLinks.values()].find(link => link.artworkId === artworkId && link.revokedAt === null) || null;
+  }
+
+  function linkAnswer(artworkId) {
+    const live = liveLinkOf(artworkId);
+    return { link: publicLinkFromRow(live ? { created_at: live.createdAt } : null) };
+  }
+
+  async function readArtworkLink({ id, identity }) {
+    visibleArtwork(id, identity);
+    requireSharedRole(identity);
+    return linkAnswer(id);
+  }
+
+  // A new link turns the old one off. The caller makes the token and passes its hash.
+  async function createArtworkLink({ id, tokenHash, actor, idempotencyKey }) {
+    visibleArtwork(id, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const madeAt = timestamp();
+    for (const link of artworkLinks.values()) {
+      if (link.artworkId === id && link.revokedAt === null) link.revokedAt = madeAt;
+    }
+    const record = {
+      id: crypto.randomUUID(), artworkId: id, tokenHash, createdBy: editor(actor), createdAt: madeAt, revokedAt: null,
+    };
+    artworkLinks.set(record.id, record);
+    acceptKey(idempotencyKey);
+    return linkAnswer(id);
+  }
+
+  async function revokeArtworkLink({ id, actor, idempotencyKey }) {
+    visibleArtwork(id, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const revokedAt = timestamp();
+    for (const link of artworkLinks.values()) {
+      if (link.artworkId === id && link.revokedAt === null) link.revokedAt = revokedAt;
+    }
+    acceptKey(idempotencyKey);
+    return linkAnswer(id);
+  }
+
+  // The artwork a live link opens. Unknown, malformed and turned-off links
+  // are the same answer. Hashes are compared, never tokens.
+  function pieceFromLink(tokenHash) {
+    const link = typeof tokenHash === 'string'
+      ? [...artworkLinks.values()].find(item => item.revokedAt === null && item.tokenHash === tokenHash)
+      : null;
+    const record = link ? artworks.get(link.artworkId) : null;
+    if (!record) throw notFound();
+    return record;
+  }
+
+  const PIECE_VIEWER = { role: 'customer' };
+
+  async function readPieceVersion({ tokenHash }) {
+    const record = pieceFromLink(tokenHash);
+    if (record.publishedRevision === null) {
+      throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    return {
+      artwork: {
+        name: record.name,
+        publishedRevision: record.publishedRevision,
+        publishedAt: record.publishedAt,
+        installedRevision: record.installedRevision,
+      },
+    };
+  }
+
+  async function readPiecePublished({ tokenHash }) {
+    const record = pieceFromLink(tokenHash);
+    return readPublishedArtworkRecord(record, PIECE_VIEWER);
+  }
+
+  async function reportPiece({ tokenHash, report }) {
+    const record = pieceFromLink(tokenHash);
+    return applyReport(record, report, PIECE_VIEWER);
   }
 
   // ---- Scenes of a place --------------------------------------------------
@@ -1323,6 +1418,12 @@ export function createMemoryLibraryStore(seed = {}) {
     publishArtwork: args => serializeMutation(() => publishArtwork(args)),
     readPublishedArtwork,
     reportArtwork: args => serializeMutation(() => reportArtwork(args)),
+    readArtworkLink,
+    createArtworkLink: args => serializeMutation(() => createArtworkLink(args)),
+    revokeArtworkLink: args => serializeMutation(() => revokeArtworkLink(args)),
+    readPieceVersion,
+    readPiecePublished,
+    reportPiece: args => serializeMutation(() => reportPiece(args)),
     listArtworkGrants,
     grantArtworkAccess: args => serializeMutation(() => grantArtworkAccess(args)),
     revokeArtworkAccess: args => serializeMutation(() => revokeArtworkAccess(args)),

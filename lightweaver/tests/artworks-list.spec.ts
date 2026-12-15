@@ -153,3 +153,53 @@ test('a customer with access to a place sees only that place, and one without ac
   await expect(otherDialog.getByText('Artworks', { exact: true })).toHaveCount(0);
   await context.close();
 });
+
+test('an owner makes a private link for the phone, copies it once, and turns it off', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' });
+  fixture.seedAccountCard({ cardId: 'lw-b0fe81f61b44', name: 'Lotus card', address: '192.168.18.70' });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const row = list.getByTestId('private-link');
+  await expect(row).toContainText('Private link for the phone');
+  await expect(row).toContainText('No private link yet.');
+  expect(fixture.requestLog.filter(line => line.includes('/link'))).toEqual(['GET /artworks/' + lotus.id + '/link']);
+
+  await row.getByRole('button', { name: 'Make link' }).click();
+  const field = row.getByLabel('Private link');
+  const url = await field.inputValue();
+  const made = new URL(url);
+  expect(made.origin).toBe('https://light.mandalacodes.com');
+  expect(made.search).toBe('');
+  const fragment = new URLSearchParams(made.hash.slice(1));
+  expect(fragment.get('host')).toBe('192.168.18.70');
+  expect(fragment.get('cardId')).toBe('lw-b0fe81f61b44');
+  expect(fragment.get('link')).toBe(fixture.links.get(lotus.id)!.token);
+  await expect(row).toContainText('Anyone with this link can load new versions onto this piece. It is shown once.');
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+
+  await row.getByRole('button', { name: 'Copy' }).click();
+  await expect(row).toContainText('Copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+
+  // The full link is not shown again: close and reopen the editor.
+  await list.getByRole('button', { name: 'Cancel' }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const reopened = list.getByTestId('private-link');
+  await expect(reopened).toContainText('Made on');
+  await expect(reopened.getByLabel('Private link')).toHaveCount(0);
+  await expect(reopened.getByRole('button', { name: 'Make a new one' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+
+  await reopened.getByRole('button', { name: 'Turn off' }).click();
+  await expect(reopened).toContainText('No private link yet.');
+  expect(fixture.links.has(lotus.id)).toBe(false);
+});

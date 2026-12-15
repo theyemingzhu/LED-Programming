@@ -1990,6 +1990,9 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-edit .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
 .projects-panel .artworks-edit .artworks-hint { flex: 1 1 100%; margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
+.projects-panel .artworks-link { display: flex; flex: 1 1 100%; flex-direction: column; gap: var(--space-1); }
+.projects-panel .artworks-link .artworks-edit-actions { gap: var(--space-1); align-items: center; }
+.projects-panel .artworks-link .artworks-hint { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
 .place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }

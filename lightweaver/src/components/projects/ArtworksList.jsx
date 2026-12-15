@@ -1,10 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
+import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
@@ -47,6 +48,106 @@ function CardSelect({ id, label, value, cards, onChange }) {
   );
 }
 
+// The private link for the phone player: the owner of a piece loads a new
+// version from the phone with it, with no account. It is shown once, when made.
+// Read when the editor opens and after a press, never on a timer.
+function PrivateLinkRow({ artwork, cards }) {
+  const library = useCloudLibrary();
+  const [link, setLink] = useState(undefined);
+  const [fresh, setFresh] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const field = useRef(null);
+  const role = library.session.role;
+  const allowed = role === 'owner' || role === 'worker';
+
+  useEffect(() => {
+    let current = true;
+    setLink(undefined);
+    setFresh(null);
+    setMessage('');
+    if (!allowed) return undefined;
+    library.readArtworkLink(artwork.id).then(result => {
+      if (!current) return;
+      if (result.ok) setLink(result.value);
+      else if (result.reason !== 'stale-session') { setLink(null); setMessage('The private link could not be read. Try again.'); }
+    });
+    return () => { current = false; };
+    // The artwork decides a read. The library object changes with every refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artwork.id, allowed]);
+
+  if (!allowed) return null;
+
+  const make = async () => {
+    if (link && !window.confirm('The old link will stop working. Make a new one?')) return;
+    setBusy(true);
+    setMessage('');
+    const result = await library.makeArtworkLink(artwork.id);
+    setBusy(false);
+    if (!result.ok) {
+      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be made. Try again.'));
+      return;
+    }
+    setLink(result.value.link);
+    setFresh(artworkPlayerLink({ artwork, cards, token: result.value.token }));
+  };
+
+  const turnOff = async () => {
+    setBusy(true);
+    setMessage('');
+    const result = await library.turnOffArtworkLink(artwork.id);
+    setBusy(false);
+    if (!result.ok) {
+      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be turned off. Try again.'));
+      return;
+    }
+    setLink(result.value);
+    setFresh(null);
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(fresh);
+      setMessage('Copied.');
+    } catch {
+      field.current?.select();
+      setMessage('Select the link and copy it.');
+    }
+  };
+
+  const made = link?.createdAt ? new Date(link.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  return (
+    <div className="artworks-link" data-testid="private-link" role="group" aria-label="Private link for the phone">
+      <strong>Private link for the phone</strong>
+      {link === undefined && !message && <p className="artworks-hint">Reading…</p>}
+      {link === null && !fresh && (
+        <div className="artworks-edit-actions">
+          <span className="artworks-hint">No private link yet.</span>
+          <button type="button" className="btn ghost-sm" disabled={busy} onClick={make}>Make link</button>
+        </div>
+      )}
+      {fresh && (
+        <>
+          <div className="artworks-edit-actions">
+            <input ref={field} className="pm-input" aria-label="Private link" readOnly value={fresh} onFocus={event => event.target.select()} />
+            <button type="button" className="btn ghost-sm" onClick={copy}>Copy</button>
+          </div>
+          <p className="artworks-hint">{PRIVATE_LINK_WARNING}</p>
+        </>
+      )}
+      {link && !fresh && <p className="artworks-hint">Made on {made}</p>}
+      {link && (
+        <div className="artworks-edit-actions">
+          {!fresh && <button type="button" className="btn ghost-sm" disabled={busy} onClick={make}>Make a new one</button>}
+          <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={turnOff}>Turn off</button>
+        </div>
+      )}
+      {message && <p className="artworks-hint" role="status">{message}</p>}
+    </div>
+  );
+}
+
 function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
@@ -77,6 +178,7 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
       <PlateInput label="Plate code" value={plate} onChange={setPlate} />
       <p className="artworks-hint">{PLATE_HELP}</p>
+      <PrivateLinkRow artwork={artwork} cards={cards} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>

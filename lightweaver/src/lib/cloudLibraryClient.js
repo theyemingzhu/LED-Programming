@@ -266,6 +266,10 @@ function isArtworkGrant(value) {
     && typeof value.createdAt === 'string';
 }
 
+function isArtworkLink(value) {
+  return value === null || (isRecord(value) && typeof value.createdAt === 'string' && Boolean(value.createdAt));
+}
+
 function artworkPath(id, suffix = '') {
   if (typeof id !== 'string' || !ARTWORK_RECORD_ID.test(id)) throw new TypeError('An id is required.');
   return `artworks/${encodeURIComponent(id)}${suffix}`;
@@ -568,6 +572,26 @@ export function createCloudLibraryClient({
     async reportArtwork(id, report = {}, { requestId: mutationRequestId } = {}) {
       const result = await send(artworkPath(id, '/report'), { method: 'POST', body: report, mutationRequestId });
       return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    // The private link for the phone player. The answer is { createdAt } or null.
+    // Only making one returns the token, and only once: { link, token }.
+    async readArtworkLink(id) {
+      const result = await send(artworkPath(id, '/link'));
+      return resultField(result.payload, 'link', isArtworkLink, result.status);
+    },
+
+    async makeArtworkLink(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/link'), { method: 'POST', body: {}, mutationRequestId });
+      const link = resultField(result.payload, 'link', isArtworkLink, result.status);
+      const token = resultField(result.payload, 'token', value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value), result.status);
+      if (link === null) throw invalidResponse(result.status);
+      return { link, token };
+    },
+
+    async turnOffArtworkLink(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/link'), { method: 'DELETE', body: {}, mutationRequestId });
+      return resultField(result.payload, 'link', isArtworkLink, result.status);
     },
 
     async listArtworkAccess(accountId) {

@@ -1,4 +1,5 @@
 import { createLibraryBackup } from './backup.js';
+import { publicLinkFromRow } from './artworkLinks.js';
 import {
   ACCOUNT_CARD_LIMIT,
   accountKeyOf,
@@ -1966,6 +1967,7 @@ export function createD1R2LibraryStore(env, options = {}) {
         timestamp: removedAt,
       }),
       db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
     return { deleted: true };
@@ -2005,7 +2007,10 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function readPublishedArtwork({ id, identity }) {
-    const current = await visibleArtworkRow(id, identity);
+    return readPublishedRow(await visibleArtworkRow(id, identity), identity);
+  }
+
+  async function readPublishedRow(current, identity) {
     if (current.published_revision === null || current.published_revision === undefined) {
       fail('nothing_published', 'No version has been sent for this artwork yet.', 409);
     }
@@ -2027,6 +2032,10 @@ export function createD1R2LibraryStore(env, options = {}) {
   // that are left out keep what they had. Not audited, like account cards.
   async function reportArtwork({ id, report, identity }) {
     await visibleArtworkRow(id, identity);
+    return applyReport(id, report, identity);
+  }
+
+  async function applyReport(id, report, identity) {
     const seenAt = timestamp();
     const hasInstalled = report.installedRevision !== undefined;
     await db.prepare(`
@@ -2046,6 +2055,108 @@ export function createD1R2LibraryStore(env, options = {}) {
       id,
     ).run();
     return artworkAnswer(id, identity);
+  }
+
+  // ---- Private links for the phone player ---------------------------------
+
+  async function linkAnswer(artworkId) {
+    const row = await db.prepare(
+      'SELECT created_at FROM artwork_links WHERE artwork_id = ? AND revoked_at IS NULL',
+    ).bind(artworkId).first();
+    return { link: publicLinkFromRow(row) };
+  }
+
+  async function readArtworkLink({ id, identity }) {
+    await visibleArtworkRow(id, identity);
+    requireSharedRole(identity);
+    return linkAnswer(id);
+  }
+
+  // A new link turns the old one off. The caller makes the token and passes its hash.
+  async function createArtworkLink({ id, tokenHash, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const madeAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE artwork_links SET revoked_at = ? WHERE artwork_id = ? AND revoked_at IS NULL').bind(madeAt, id),
+      db.prepare(`
+        INSERT INTO artwork_links (id, artwork_id, token_hash, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).bind(crypto.randomUUID(), id, tokenHash, actorEmail(actor), madeAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-artwork-link',
+        timestamp: madeAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return linkAnswer(id);
+  }
+
+  async function revokeArtworkLink({ id, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const revokedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE artwork_links SET revoked_at = ? WHERE artwork_id = ? AND revoked_at IS NULL').bind(revokedAt, id),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'revoke-artwork-link',
+        timestamp: revokedAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return linkAnswer(id);
+  }
+
+  // The artwork a live link opens. Unknown, malformed and turned-off links are
+  // the same answer. The lookup is by hash, so no token is ever compared.
+  async function pieceRow(tokenHash) {
+    const row = typeof tokenHash === 'string' && /^[0-9a-f]{64}$/.test(tokenHash)
+      ? await db.prepare(`
+        ${ARTWORK_SELECT}
+        JOIN artwork_links l ON l.artwork_id = a.id
+        WHERE l.token_hash = ? AND l.revoked_at IS NULL
+      `).bind(tokenHash).first()
+      : null;
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  const PIECE_VIEWER = { role: 'customer' };
+
+  async function readPieceVersion({ tokenHash }) {
+    const row = await pieceRow(tokenHash);
+    if (row.published_revision === null || row.published_revision === undefined) {
+      fail('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    return {
+      artwork: {
+        name: row.name,
+        publishedRevision: row.published_revision ?? null,
+        publishedAt: row.published_at ?? null,
+        installedRevision: row.installed_revision ?? null,
+      },
+    };
+  }
+
+  async function readPiecePublished({ tokenHash }) {
+    return readPublishedRow(await pieceRow(tokenHash), PIECE_VIEWER);
+  }
+
+  async function reportPiece({ tokenHash, report }) {
+    const row = await pieceRow(tokenHash);
+    return applyReport(row.id, report, PIECE_VIEWER);
   }
 
   // ---- Scenes of a place --------------------------------------------------
@@ -2291,6 +2402,12 @@ export function createD1R2LibraryStore(env, options = {}) {
     publishArtwork,
     readPublishedArtwork,
     reportArtwork,
+    readArtworkLink,
+    createArtworkLink,
+    revokeArtworkLink,
+    readPieceVersion,
+    readPiecePublished,
+    reportPiece,
     listArtworkGrants,
     grantArtworkAccess,
     revokeArtworkAccess,
