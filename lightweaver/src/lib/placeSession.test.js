@@ -77,6 +77,34 @@ test('hosts: the connected card first, then the known name, then the last addres
   assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.21' }, { cardId: 'lw-000000000001', hostname: 'x.local' }] }).length, 2);
 });
 
+test('hosts: what a search found comes first, only local hosts, no duplicates', () => {
+  const art = ART('a1', 'Lotus', 'lw-000000000001');
+  const hosts = candidateHosts(art, {
+    found: { 'lw-000000000001': ['192.168.1.60', '8.8.8.8', '192.168.1.21'], 'lw-000000000002': '192.168.1.61' },
+    cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.21' }],
+  });
+  assert.deepEqual(hosts, ['192.168.1.60', '192.168.1.21', 'lw-000000000001.local']);
+  assert.deepEqual(candidateHosts(art, { found: 'nonsense' }), []);
+});
+
+test('a piece is found at the host a search remembered when the old names no longer answer', async () => {
+  const card = cardAt({ id: 'lw-000000000001' });
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push(String(url));
+    if (!String(url).startsWith('http://192.168.1.60')) throw new TypeError('Failed to fetch');
+    return card.handle(url, init);
+  };
+  const piece = await findPiece(ART('a1', 'Lotus', 'lw-000000000001'), { cards: CARDS, found: { 'lw-000000000001': '192.168.1.60' }, fetchImpl });
+  assert.equal(piece.reachable, true);
+  assert.equal(piece.host, '192.168.1.60');
+  // A card that reports another id at the remembered host is still refused.
+  const other = cardAt({ id: 'lw-0000000000b9' });
+  const refused = await findPiece(ART('a1', 'Lotus', 'lw-000000000001'), { found: { 'lw-000000000001': '192.168.1.60' }, fetchImpl: (url, init) => other.handle(url, init) });
+  assert.equal(refused.reachable, false);
+  assert.equal(refused.reason, 'wrong-card');
+});
+
 test('hosts: the artwork\'s remembered name and address come after the account\'s own, local only, no duplicates', () => {
   const art = { ...ART('a1', 'Lotus', 'lw-000000000001'), cardHostname: 'lw-000000000001.local', cardAddress: '192.168.1.21' };
   // The account knows nothing: the remembered host is enough.
