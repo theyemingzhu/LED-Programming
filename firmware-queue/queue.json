@@ -50,6 +50,26 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/place-shared-clock.patch"
       }
+    },
+    {
+      "id": "firmware-version-stamp-1215",
+      "what": "Each card image carries a fixed version stamp near its start, so Studio reads a USB card's version in one small read instead of a long scan, and a release build without a readable stamp fails before signing.",
+      "why": "Rides the one 1.5.0 card release; the Studio reader is on the same branch because it shares the installer's stamp parser.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/firmware-version-stamp-1215"
+      }
+    },
+    {
+      "id": "firmware-side-reflections-1215",
+      "what": "A strip with reflection points can be part of a mirrored side; the card folds the pattern at the reflection points inside the side's run and reports sideReflections.",
+      "why": "Card half of reflection points in symmetry sides; Studio already allows it only on cards that report the capability.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/firmware-side-reflections-1215"
+      }
     }
   ]
 }
