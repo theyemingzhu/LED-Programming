@@ -22,6 +22,13 @@ async function openedPiece(page) {
   await fixture.install(page);
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('your-pieces-row').first().getByRole('button', { name: 'Open Lotus' }).click();
+  // On a phone the list opens the piece's Looks remote; its gear leads to the piece's Card Home.
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|card)(&|$)/);
+  // The gear is a plain link to Card Home; follow it the way it navigates.
+  if (/screen=piece(&|$)/.test(await page.evaluate(() => window.location.hash))) {
+    const href = await page.getByTestId('piece-settings').getAttribute('href');
+    await page.evaluate(next => { window.location.hash = next; }, href);
+  }
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card/);
 }
 

@@ -10,6 +10,7 @@ import { withStudioHardwareOperation } from '../../lib/studioHardwareOperation.j
 import { acquireCardWriteLease } from '../../lib/cardWriteLease.js';
 import { readPersistedCardIdentity } from '../../lib/cardIdentity.js';
 import { getCardLinkState, noteCardRestartPlanned, noteCardRestartSettled } from '../../lib/cardLink.js';
+import { normalizeReact } from '../../lib/soundReaction.js';
 
 // First install on a blank card: one whole-project save.
 //
@@ -56,7 +57,10 @@ export function BlankCardFirstInstall({ host, transport, board, controller, clas
         // which depend on what this card reports. Only then is it asked, and a
         // card that does not answer is built for as an older one.
         let capabilities = connectedCardCapabilities();
-        if (!capabilities && compiledWiring?.groupings?.groupings?.length > 1) {
+        // A swatch that reacts to sound also needs it: the reaction table is
+        // written only for a card that says it plays one.
+        const reacts = Object.values(compiledWiring?.groupings?.swatches || {}).some(swatch => normalizeReact(swatch?.react) !== null);
+        if (!capabilities && (compiledWiring?.groupings?.groupings?.length > 1 || reacts)) {
           try {
             capabilities = (await readCardProjectEvidence({ host: cleanHost, transport: transport || getCardLinkState().transport }))?.capabilities;
           } catch { capabilities = undefined; }

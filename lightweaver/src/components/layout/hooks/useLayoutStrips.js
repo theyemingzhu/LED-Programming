@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
 import { nextStripNames, isGeneratedStripName, stripColorKey } from '../../../lib/stripLabels.js';
 import {
   nextStripId,
@@ -56,6 +57,8 @@ function sliceStripPixels(pixels, offset, count, reversed) {
 // Strip entity CRUD + batch ops (group / merge / duplicate / reorder).
 // Reads the shared layout bundle assembled by useLayoutState.
 export function useLayoutStrips(ctx) {
+  // The connected card's section room; today's number with no card or an old one.
+  const maxSections = useCardTableLimits().limits.zones;
   const {
     strips, setStrips,
     editCounts, setEditCounts,
@@ -412,7 +415,7 @@ export function useLayoutStrips(ctx) {
     scrollToStrip(tailId);
     return tailId;
   }, [strips, wiring, updateWiring, nextColor, densityFor, stripCountOverrides, keepPiecesInSide,
-      setStripCountOverrides, setStripDensities, setSectionFamilies, pushLayoutHistory, setStrips, selectStrip, scrollToStrip]);
+      setStripCountOverrides, setStripDensities, setSectionFamilies, pushLayoutHistory, setStrips, selectStrip, scrollToStrip, maxSections]);
 
   // Divide one strip into 2..MAX_SPLIT_SECTIONS named strips that stay
   // adjacent on the same output — the general form of splitStripInTwo above,
@@ -433,8 +436,8 @@ export function useLayoutStrips(ctx) {
     const source = strips.find(st => st.id === id);
     if (!source) return null;
     const counts = Array.isArray(sections)
-      ? planStripSplitFromCounts(source.pixelCount, sections)
-      : planStripSplitCounts(source.pixelCount, sections);
+      ? planStripSplitFromCounts(source.pixelCount, sections, maxSections)
+      : planStripSplitCounts(source.pixelCount, sections, maxSections);
     if (!counts || counts.counts.length < 2) return null;
     // A strip already cut into several runs in Advanced wiring has no single
     // run to divide; those boundaries are edited there instead.
@@ -571,15 +574,15 @@ export function useLayoutStrips(ctx) {
     scrollToStrip(id);
     return newIds;
   }, [strips, wiring, updateWiring, projectName, nextColor, densityFor, stripCountOverrides, keepPiecesInSide,
-      setStripCountOverrides, setStripDensities, setSectionFamilies, pushLayoutHistory, setStrips, selectStrip, scrollToStrip]);
+      setStripCountOverrides, setStripDensities, setSectionFamilies, pushLayoutHistory, setStrips, selectStrip, scrollToStrip, maxSections]);
 
   const separateExistingRuns = useCallback(id => {
     const source = strips.find(strip => strip.id === id);
     const mappingIssue = runSeparationMappingIssue(source, layoutSymmetry);
     if (mappingIssue) return { ok: false, error: mappingIssue };
-    const plan = planSectionsAtRunBoundaries(source, wiring);
+    const plan = planSectionsAtRunBoundaries(source, wiring, maxSections);
     if (!plan.ok) return plan;
-    const splitPlan = planStripSplitFromCounts(source.pixelCount, plan.counts);
+    const splitPlan = planStripSplitFromCounts(source.pixelCount, plan.counts, maxSections);
     const paths = splitPlan ? splitStripPathsN(source.pathData, splitPlan, source.reversed) : null;
     const conversion = convertExistingRunsToSections({
       strips, wiring, patchBoard, stripId: id, paths,
@@ -592,7 +595,7 @@ export function useLayoutStrips(ctx) {
       scrollToStrip(id);
     }
     return applied;
-  }, [strips, wiring, patchBoard, layerGroups, sectionFamilies, layoutSymmetry, applyRunSectionConversion, selectStrip, scrollToStrip]);
+  }, [strips, wiring, patchBoard, layerGroups, sectionFamilies, layoutSymmetry, applyRunSectionConversion, selectStrip, scrollToStrip, maxSections]);
 
   const familyMutationContext = useCallback((familyId) => {
     if (wiring.locked) return { ok: false, error: 'Wiring is locked — unlock it in Test & Install.' };
@@ -613,7 +616,7 @@ export function useLayoutStrips(ctx) {
       return { ok: false, error: `Each section must contain 1–${LED_COUNT_MAX.toLocaleString('en-US')} LEDs.` };
     }
     const total = counts.reduce((sum, count) => sum + count, 0);
-    const plan = planStripSplitFromCounts(total, counts);
+    const plan = planStripSplitFromCounts(total, counts, maxSections);
     const splitReversed = family.splitReversed ?? family.source.reversed;
     const paths = plan ? splitStripPathsN(family.source.pathData, plan, splitReversed) : null;
     if (!paths) return { ok: false, error: 'The original path could not be divided at those LED boundaries.' };
@@ -643,7 +646,7 @@ export function useLayoutStrips(ctx) {
         member.y || 0,
       ),
     });
-  }, [strips]);
+  }, [strips, maxSections]);
 
   const commitConnectedGeometry = useCallback((family, nextStrips, { removedIds = [], newMember = null } = {}) => {
     const result = updateWiring(draft => {

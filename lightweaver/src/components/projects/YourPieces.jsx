@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.js';
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
-import { IconTogether } from '../card/CardIcons.jsx';
+import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PlacePanel } from './PlacePanel.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import './pieces-phone.css';
 
 // The same condition the Projects dialog uses: two or more pieces of a place
 // that have a card.
@@ -45,7 +46,7 @@ export default function YourPieces() {
     const opened = await library.openArtworkReadOnly(artwork);
     setBusy('');
     if (opened?.ok) {
-      window.location.hash = '#screen=card&section=overview';
+      window.location.hash = '#screen=piece';
     } else if (nothingSentError(opened?.error)) {
       setNotice(NOTHING_SENT_SENTENCE);
     } else if (!['cancelled', 'superseded', 'stale-session'].includes(opened?.reason)) {
@@ -88,20 +89,27 @@ export default function YourPieces() {
                 <div className={`your-pieces-row${current ? ' is-named' : ''}`} key={artwork.id} data-testid="your-pieces-row"
                   data-piece-id={artwork.id} aria-current={current ? 'true' : undefined}
                   data-named={current ? 'true' : undefined}>
-                  <div className="your-pieces-name">
-                    <strong>{artwork.name}</strong>
-                    <span>{pieceVersionLine(artwork)}</span>
-                    {recordUrl && (
-                      <a className="your-pieces-record" data-testid="your-pieces-record" href={recordUrl}
-                        target="_blank" rel="noopener noreferrer">Public record</a>
-                    )}
-                  </div>
-                  {playerUrl && (
-                    <a className="btn ghost-sm your-pieces-player" data-testid="your-pieces-player" href={playerUrl}
-                      aria-label={`Open player for ${artwork.name}`}>Open player</a>
+                  <button type="button" className="your-pieces-open" aria-label={`Open ${artwork.name}`}
+                    data-testid={`your-pieces-open-${artwork.id}`}
+                    disabled={busy === artwork.id} onClick={() => void open(artwork)}>
+                    <span className="your-pieces-name">
+                      <strong>{artwork.name}</strong>
+                      <span>{pieceVersionLine(artwork)}</span>
+                    </span>
+                    <IconChevron size={16} />
+                  </button>
+                  {(playerUrl || recordUrl) && (
+                    <div className="your-pieces-links">
+                      {playerUrl && (
+                        <a className="btn ghost-sm your-pieces-player" data-testid="your-pieces-player" href={playerUrl}
+                          aria-label={`Open player for ${artwork.name}`}>Open player</a>
+                      )}
+                      {recordUrl && (
+                        <a className="your-pieces-record" data-testid="your-pieces-record" href={recordUrl}
+                          target="_blank" rel="noopener noreferrer">Public record</a>
+                      )}
+                    </div>
                   )}
-                  <button type="button" className="btn primary ghost-sm" aria-label={`Open ${artwork.name}`}
-                    disabled={busy === artwork.id} onClick={() => void open(artwork)}>Open</button>
                 </div>
               );
             })}

@@ -2,8 +2,8 @@ import { savedPatternMetadata } from './cardSavedControls.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 
-const MAX_PATTERNS = 48;
-const MAX_ZONES = 16;
+const MAX_PATTERNS = 64;
+const MAX_ZONES = 32;
 const MAX_TEXT_LENGTH = 96;
 const PATTERN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 let nextControlRevision = (Date.now() >>> 0) || 1;

@@ -184,7 +184,10 @@ async function customerAtCard(page: Page, { publishedRevision = 2, installedRevi
   await card.install(page);
   await openCardHome(page, card);
   // A customer lands on Your pieces and opens the piece to reach its card.
-  await page.getByTestId('your-pieces-row').getByRole('button', { name: 'Open Lotus' }).click();
+  // The piece opens on its Looks; the card (versions, updates) is one tab over.
+  await page.getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page).toHaveURL(/screen=piece(&|$)/);
+  await page.locator('aside.rail').getByRole('button', { name: 'Card' }).click();
   await expect(page).toHaveURL(/screen=card/);
   return { fixture, card, ...seeded };
 }
@@ -217,19 +220,19 @@ test('a customer holding a version cannot reach Layout or Patterns, and nothing 
   await expect.poll(() => fixture.artworks.get(artwork.id)!.installedRevision, { timeout: 90000 }).toBe(2);
   await expect(page.getByTestId('card-project-link-primary')).toHaveCount(0, { timeout: 30000 });
 
-  // No rail entry for Layout, Looks or Play.
+  // No rail entry for Layout or Play. Looks is the piece's own remote, not the maker's Patterns.
   const rail = page.locator('aside.rail');
   await expect(rail.getByRole('button', { name: 'Card' })).toBeVisible();
   await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
-  await expect(rail.getByRole('button', { name: 'Looks' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Play' })).toHaveCount(0);
 
   for (const target of ['#screen=layout&mode=draw', '#screen=pattern', '#screen=playlist', '#screen=pattern-lab']) {
     await page.evaluate(hash => { window.location.hash = hash; }, target);
-    await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=card/);
+    await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=(piece|card)(&|$)/);
   }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { window.location.hash = '#screen=layout'; });
-  await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=card/);
+  await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=(piece|card)(&|$)/);
 
   // Give any autosave time to try. No write reached the library, and no prompt appeared.
   await page.waitForTimeout(3000);

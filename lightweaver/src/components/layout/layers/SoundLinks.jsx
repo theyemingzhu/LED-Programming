@@ -60,9 +60,9 @@ export function SoundLinks({ swatch, update }) {
         <span className="lopt-slider-value">{recipe.quiet}%</span>
       </div>
       <div className="lopt-sound-row">
-        <span className="lopt-sound-label">Reply</span>
+        <span className="lopt-sound-label">Follows</span>
         <div className="ptn-flow-choices lopt-sound-response" role="group" aria-label="Response">
-          {[{ id: 'quick', name: 'Quick', slow: false }, { id: 'slow', name: 'Slow', slow: true }].map(choice => (
+          {[{ id: 'quick', name: 'Quickly', slow: false }, { id: 'slow', name: 'Slowly', slow: true }].map(choice => (
             <button key={choice.id} type="button" className="ptn-flow-choice lopt-sound-word" aria-pressed={recipe.slow === choice.slow}
                     data-testid={`sound-response-${choice.id}`} onClick={() => { if (recipe.slow !== choice.slow) edit({ slow: choice.slow }); }}>
               {choice.name}

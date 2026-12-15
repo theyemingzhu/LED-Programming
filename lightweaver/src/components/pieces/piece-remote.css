@@ -1,0 +1,209 @@
+/* The remote of a piece. The screen is one scroll surface: the stage sticks to
+   the top, the dock to the bottom, the looks scroll between them. Tokens only. */
+.piece-remote {
+  --stage-lo: 140px;
+  --stage-hi: 210px;
+  --tile-lo: 80px;
+  --tile-art: 56px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg-app);
+}
+.piece-remote-head {
+  flex: 0 0 var(--studio-header-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--studio-header-height);
+  padding: 0 var(--space-2);
+}
+.piece-remote-head h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-hi);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.piece-icon {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--lw-tap);
+  height: var(--lw-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-mid);
+  text-decoration: none;
+  cursor: pointer;
+}
+.piece-icon:hover:not(:disabled) { color: var(--text-hi); background: var(--bg-elev); }
+.piece-icon:disabled { color: var(--control-disabled-ink); cursor: default; }
+
+.piece-remote-stage {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  height: clamp(var(--stage-lo), 24dvh, var(--stage-hi));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-3) var(--space-6);
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hair);
+}
+.piece-remote-stage > svg { inline-size: 100%; block-size: 100%; }
+.piece-remote-status {
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-6);
+  margin: 0;
+  color: var(--text-lo);
+  font-size: var(--text-caption);
+}
+.piece-remote-status > span { flex: 1 1 auto; min-width: 0; }
+.piece-retry {
+  flex: 0 0 auto;
+  min-height: var(--lw-tap);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--r-sm);
+  background: var(--control-fill);
+  color: var(--text-hi);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.piece-remote-empty { margin: var(--space-4); color: var(--text-lo); font-size: var(--text-small); }
+
+.piece-look-grid {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+}
+.piece-look-grid > li { min-width: 0; display: flex; }
+.piece-look {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tile-lo);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  color: var(--text-mid);
+  text-align: left;
+  cursor: pointer;
+}
+.piece-look > svg { width: 100%; height: var(--tile-art); flex: 0 0 auto; }
+.piece-look-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-small);
+}
+.piece-look[aria-pressed='true'] {
+  border-color: var(--layer-1);
+  box-shadow: inset 0 0 0 1px var(--layer-1);
+  color: var(--text-hi);
+}
+.piece-look:disabled { cursor: default; opacity: 0.55; }
+
+.piece-remote-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-hair);
+}
+.piece-brightness { flex: 1 1 auto; min-width: 0; height: var(--lw-tap); margin: 0; }
+.piece-brightness-value {
+  flex: 0 0 3ch;
+  color: var(--text-lo);
+  font-size: var(--text-caption);
+  text-align: right;
+}
+.piece-playpause { background: var(--control-fill); border: 1px solid var(--control-edge); color: var(--text-hi); }
+
+/* The screen carries its own status line, so the shell's is not repeated. */
+@media (max-width: 640px) {
+  .app[data-customer-home] .status-bar { display: none; }
+}
+@media (min-width: 641px) {
+  .piece-look-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-width: 720px; width: 100%; margin-inline: auto; }
+  .piece-remote-dock { justify-content: center; }
+  .piece-brightness { max-width: 360px; }
+}
+
+/* Not found: the shape stays, dimmed, and a calm card says what to do. */
+.piece-stage-shape { display: contents; }
+.piece-stage-shape[data-dim='yes'] > svg { opacity: 0.4; filter: grayscale(1); }
+.piece-remote-missing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+}
+.piece-remote-missing h2 { margin: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
+.piece-remote-missing p { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
+.piece-remote-missing .piece-missing-hint { color: var(--text-lo); font-size: var(--text-caption); }
+.piece-missing-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
+.piece-cta {
+  display: inline-grid;
+  place-items: center;
+  min-height: var(--lw-tap);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--r-sm);
+  background: var(--control-fill);
+  color: var(--text-hi);
+  font-size: var(--text-small);
+  text-decoration: none;
+  cursor: pointer;
+}
+.piece-cta[data-primary='yes'] { border-color: var(--layer-1); box-shadow: inset 0 0 0 1px var(--layer-1); }
+
+/* A thumb-sized handle on a thin track: the whole row is the touch target, the
+   line shows how bright the piece is. */
+.piece-remote input[type=range].lw.piece-brightness { height: var(--lw-tap); background: transparent; }
+.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-runnable-track {
+  height: var(--space-1);
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--bg-elev-2) var(--fill, 0%));
+}
+.piece-remote input[type=range].lw.piece-brightness::-webkit-slider-thumb {
+  width: var(--space-6);
+  height: var(--space-6);
+  margin-top: calc((var(--space-1) - var(--space-6)) / 2);
+}
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-track { height: var(--space-1); border-radius: 99px; background: var(--bg-elev-2); }
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-progress { height: var(--space-1); border-radius: 99px; background: var(--accent); }
+.piece-remote input[type=range].lw.piece-brightness::-moz-range-thumb { width: var(--space-6); height: var(--space-6); }
