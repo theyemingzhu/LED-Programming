@@ -506,7 +506,7 @@ export function arrangementCardZoneSets({
     setOfArrangement.set(id, layouts.length - 1);
   }
   if (layouts.length - 1 > maxSets) {
-    const until = tableLimits && !tableLimits.large ? ' until it is updated to firmware 1.5.0' : '';
+    const until = tableLimits && !tableLimits.large ? ' until it gets its next card update' : '';
     throw new CardArrangementError(
       `This playlist plays on ${layouts.length} different arrangements, and this card holds ${maxSets + 1}${until}. Use fewer arrangements across the playlist entries.`,
       'arrangement-set-limit',

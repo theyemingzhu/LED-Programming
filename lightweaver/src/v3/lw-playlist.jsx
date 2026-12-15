@@ -1038,7 +1038,7 @@ function realPatternShape(patternId) {
         if (stackNeedsSectionReview(savedLook, stackSummaries.get(savedLook.id))) {
           throw new Error('Update this look’s sections before adding it.');
         }
-        const next = addProjectStacksToPlaylist(standaloneController, [savedLook.id]);
+        const next = addProjectStacksToPlaylist(standaloneController, [savedLook.id], { playlistEntryLimit });
         if (!writePlaylist(stampAdded(next.playlist))) throw new Error('Playlist change was refused. Check this project’s wiring before trying again.');
         setSelectedStackIds(current => current.filter(id => id !== savedLook.id));
         setStackFeedback(`${savedLook.label} added to playlist.`);
@@ -1056,7 +1056,7 @@ function realPatternShape(patternId) {
         if (orderedIds.some(id => stackNeedsSectionReview(savedLookById.get(id), stackSummaries.get(id)))) {
           throw new Error('Update the selected looks’ sections before adding them.');
         }
-        const next = addProjectStacksToPlaylist(standaloneController, orderedIds);
+        const next = addProjectStacksToPlaylist(standaloneController, orderedIds, { playlistEntryLimit });
         const added = next.playlist.length - (standaloneController?.playlist?.length || 0);
         if (!writePlaylist(stampAdded(next.playlist))) throw new Error('Playlist change was refused. Check this project’s wiring before trying again.');
         setSelectedStackIds([]);

@@ -92,7 +92,7 @@ import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
-import { connectedCardConfigLimitBytes, connectedCardEvidence, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
+import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { runtimePackageForCardOperation } from '../lib/testStrip.js';
@@ -2759,7 +2759,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         let nextController = savedController;
         let additionError = '';
         if (addToPlaylist) {
-          try { nextController = addProjectStacksToPlaylist(savedController, [savedId]); }
+          try { nextController = addProjectStacksToPlaylist(savedController, [savedId], { playlistEntryLimit: connectedCardTableLimits().playlistEntries }); }
           catch (error) { additionError = error.message || 'Could not add the stack to the playlist.'; }
         }
         setPatchBoard(nextBoard);

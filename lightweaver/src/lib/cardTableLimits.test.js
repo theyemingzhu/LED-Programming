@@ -36,7 +36,7 @@ test('a largeTables card gets min(reported, ceiling); missing reports use the ce
 test('refusal is a plain sentence naming the firmware', () => {
   assert.throws(
     () => assertCardTableCapacity({ zones: 20 }, readCardTableLimits({ capabilities: {} })),
-    error => error.message === 'This project uses 20 sections. This card holds 12 until it is updated to firmware 1.5.0.'
+    error => error.message === 'This project uses 20 sections. This card holds 12 until it gets its next card update.'
       && error.reason === 'card-table-capacity' && error.delivery === 'not-sent',
   );
 });
@@ -49,7 +49,7 @@ test('no card evidence keeps today: 12 sections build, 13 still stop as before',
 test('a connected legacy card refuses 14 sections instead of trimming', () => {
   assert.throws(
     () => buildCardRuntimeConfig({ led, zones: zones(14), tableLimits: readCardTableLimits({ capabilities: {} }) }),
-    /This project uses 14 sections\. This card holds 12 until it is updated to firmware 1\.5\.0\./,
+    /This project uses 14 sections\. This card holds 12 until it gets its next card update\./,
   );
 });
 
@@ -132,9 +132,37 @@ test('the room sentence appears only for a connected old card over its room', ()
   const old = readCardTableLimits({});
   const large = readCardTableLimits({ capabilities: { largeTables: 1 } });
   const sentence = cardRoomNotice({ kind: 'zones', count: 20, noun: 'sections', limits: old, connected: true });
-  assert.equal(sentence, `This card holds ${old.zones} sections until it is updated to firmware 1.5.0.`);
+  assert.equal(sentence, `This project uses 20 sections. This card holds ${old.zones} until it gets its next card update.`);
   assert.equal(/—/.test(sentence), false);
   assert.equal(cardRoomNotice({ kind: 'zones', count: 20, noun: 'sections', limits: old, connected: false }), '');
   assert.equal(cardRoomNotice({ kind: 'zones', count: 3, noun: 'sections', limits: old, connected: true }), '');
   assert.equal(cardRoomNotice({ kind: 'zones', count: 99, noun: 'sections', limits: large, connected: true }), '');
+});
+
+test('the last room a connected card reported is remembered and used offline', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const mod = await import('./cardCapabilityEvidence.js');
+  mod.forgetRememberedCardTableRoom();
+  const link = (caps, id = 'lw-aabbccddeeff') => ({
+    state: 'connected-direct',
+    card: { id },
+    readiness: { app: 'Lightweaver', provisioningContractVersion: 1, cardId: id, firmwareVersion: '1.0.0', buildId: 'a'.repeat(40), bootId: 'boot-1', runtimePhase: 'ready', knownGoodProject: true, commandReady: true, outputReady: true, capabilities: caps },
+  });
+  const { isCardLinkConnected } = await import('./cardLink.js');
+  assert.equal(isCardLinkConnected(link({})), true);
+  // nothing remembered: legacy
+  assert.equal(mod.connectedCardTableLimits(null).zones, CARD_LEGACY_TABLE_LIMITS.zones);
+  assert.equal(mod.connectedCardTableLimits(link({ largeTables: 1 })).zones, CARD_LARGE_TABLE_LIMITS.zones);
+  assert.ok(store.get(mod.CARD_TABLE_ROOM_STORAGE_KEY).includes('lw-aabbccddeeff'));
+  // disconnected: remembered, even after the in-memory copy is dropped
+  assert.equal(mod.connectedCardTableLimits(null).zones, CARD_LARGE_TABLE_LIMITS.zones);
+  // a connected old card still gets legacy numbers
+  assert.equal(mod.connectedCardTableLimits(link({})).zones, CARD_LEGACY_TABLE_LIMITS.zones);
+  // wiring offline never shrinks below legacy; a live old card does not widen
+  assert.equal(mod.cardWiringLimits({ limits: readCardTableLimits({}), connected: false }).zones, CARD_LEGACY_TABLE_LIMITS.zones);
+  assert.equal(mod.cardWiringLimits({ limits: readCardTableLimits({ capabilities: { largeTables: 1 } }), connected: false }).zones, CARD_LARGE_TABLE_LIMITS.zones);
+  assert.equal(mod.cardWiringLimits({ limits: readCardTableLimits({}), connected: true }).zones, CARD_LEGACY_TABLE_LIMITS.zones);
+  mod.forgetRememberedCardTableRoom();
+  delete globalThis.localStorage;
 });

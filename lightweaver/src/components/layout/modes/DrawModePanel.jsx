@@ -758,6 +758,8 @@ export function DrawModePanel({
   // means the even plan; a stored set that no longer adds up to the strip
   // (the LED count changed, or N changed) falls back to the plan.
   const cardTables = useCardTableLimits();
+  // One sentence for the whole project, shown in the selected strip's panel only.
+  const divideRoomNotice = cardRoomNotice({ kind: 'zones', count: compiledWiring?.zones?.length ?? 0, noun: 'sections', limits: cardTables.limits, connected: cardTables.connected });
   const [divideCounts, setDivideCounts] = useState({});
   const divideCountsFor = (strip, sections) => {
     const stored = divideCounts[strip?.id];
@@ -2545,7 +2547,7 @@ export function DrawModePanel({
                             </p>}
                             {divideBlockedReason(s, isSplit) && <p role="status">{divideBlockedReason(s, isSplit)}</p>}
                             {divideError && <p role="alert">{divideError}</p>}
-                            {cardRoomNotice({ kind: 'zones', count: compiledWiring?.zones?.length ?? 0, noun: 'sections', limits: cardTables.limits, connected: cardTables.connected }) && <p role="status" data-testid="divide-card-room">{cardRoomNotice({ kind: 'zones', count: compiledWiring?.zones?.length ?? 0, noun: 'sections', limits: cardTables.limits, connected: cardTables.connected })}</p>}
+                            {s.id === selStripId && divideRoomNotice && <p role="status" data-testid="divide-card-room">{divideRoomNotice}</p>}
                             <div className="la-divide-pair">
                               <span id={`divide-sections-error-${s.id}`}
                                     data-testid={`divide-error-${s.id}`}

@@ -63,7 +63,7 @@ import {
   replaceProjectLifecycle,
   replaceProjectSafely,
 } from '../lib/projectLifecycle.js';
-import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabilities } from '../lib/cardCapabilityEvidence.js';
+import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabilities, cardWiringLimits } from '../lib/cardCapabilityEvidence.js';
 import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
@@ -599,8 +599,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   }, []);
   // Layout's arrangements ride on the compiled wiring so every save-to-card
   // path plays the active one (lib/cardArrangement.js).
-  const { limits: cardTableLimits } = useCardTableLimits();
-  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, capabilities: cardWiringCapabilities(cardTableLimits) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, cardTableLimits]);
+  const { limits: cardTableLimits, connected: cardTablesConnected } = useCardTableLimits();
+  const compiledWiring = useMemo(() => compileWiring({ wiring, strips, groups: layoutLayerGroups, symmetry: layoutSymmetry, groupings: layoutGroupings || null, capabilities: cardWiringCapabilities(cardWiringLimits({ limits: cardTableLimits, connected: cardTablesConnected })) }), [wiring, strips, layoutLayerGroups, layoutSymmetry, layoutGroupings, cardTableLimits, cardTablesConnected]);
 
   // Selection dispatchers (LayoutScreen's single selection model rides on these).
   const selectStrip       = useCallback(id => dispatchLayout(layoutActions.selectStrip(id)), []);

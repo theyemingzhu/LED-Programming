@@ -87,7 +87,7 @@ function tableRefusal(count, key, limits) {
   const holds = limits[key];
   const tail = limits.large
     ? `This card holds ${holds} right now.`
-    : `This card holds ${holds} until it is updated to firmware 1.5.0.`;
+    : `This card holds ${holds} until it gets its next card update.`;
   const error = new RangeError(`This project uses ${count} ${noun}. ${tail}`);
   error.reason = 'card-table-capacity';
   error.delivery = 'not-sent';

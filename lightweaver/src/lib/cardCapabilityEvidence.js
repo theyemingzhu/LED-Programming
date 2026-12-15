@@ -13,7 +13,7 @@
 import { getCardLinkState, isCardLinkConnected } from './cardLink.js';
 import { cardConfigLimitBytes, prepareCardStoragePayload } from './cardStoragePayload.js';
 import { prepareCardDeployment } from './cardDeployment.js';
-import { CARD_LEGACY_TABLE_LIMITS, readCardTableLimits } from './cardHardwareContract.js';
+import { CARD_LEGACY_TABLE_LIMITS, hasCardTableEvidence, readCardTableLimits } from './cardHardwareContract.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
 import { cardProjectFingerprintVariants, reconcileCardProjectFingerprint } from './cardProjectResolver.js';
 
@@ -67,11 +67,68 @@ export function studioFingerprintForCard(project, link = getCardLinkState(), ...
   return reconcileCardProjectFingerprint(studioFingerprintsForCard(project, link), ...references);
 }
 
-// Table sizes for authoring against the connected card: a card that reports
-// capabilities.largeTables unlocks more; no card, or an old one, keeps today's
-// numbers (readCardTableLimits).
+// Table sizes for authoring against the card. A connected card that reports
+// capabilities.largeTables unlocks more; an old card keeps today's numbers
+// (readCardTableLimits). With no card connected, the room the last connected
+// card reported is used, so a project built for a big card is not shrunk by the
+// link dropping; with nothing remembered, the legacy numbers.
+export const CARD_TABLE_ROOM_STORAGE_KEY = 'lw_card_table_room_v1';
+let rememberedRoom;
+
+function roomStorage() {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+}
+
+function sanitizeRoom(value) {
+  if (!value || typeof value !== 'object' || !value.limits || typeof value.limits !== 'object') return null;
+  const limits = { large: value.limits.large === true };
+  for (const key of TABLE_KEYS) {
+    const n = Number(value.limits[key]);
+    if (!Number.isSafeInteger(n) || n < 1) return null;
+    limits[key] = n;
+  }
+  return { cardId: String(value.cardId || ''), limits: Object.freeze(limits) };
+}
+
+export function readRememberedCardTableRoom() {
+  if (rememberedRoom !== undefined) return rememberedRoom;
+  let room = null;
+  try { room = sanitizeRoom(JSON.parse(roomStorage()?.getItem(CARD_TABLE_ROOM_STORAGE_KEY) || 'null')); } catch { room = null; }
+  rememberedRoom = room;
+  return room;
+}
+
+export function rememberCardTableRoom(cardId, limits) {
+  const room = sanitizeRoom({ cardId, limits });
+  if (!room) return;
+  const before = readRememberedCardTableRoom();
+  if (before && before.cardId === room.cardId && TABLE_KEYS.every(key => before.limits[key] === room.limits[key]) && before.limits.large === room.limits.large) return;
+  rememberedRoom = room;
+  try { roomStorage()?.setItem(CARD_TABLE_ROOM_STORAGE_KEY, JSON.stringify({ cardId: room.cardId, limits: room.limits })); } catch { /* storage may be unavailable */ }
+}
+
+export function forgetRememberedCardTableRoom() {
+  rememberedRoom = null;
+  try { roomStorage()?.removeItem(CARD_TABLE_ROOM_STORAGE_KEY); } catch { /* ignore */ }
+}
+
 export function connectedCardTableLimits(link = getCardLinkState()) {
-  return readCardTableLimits(connectedCardEvidence(link));
+  if (link && isCardLinkConnected(link)) {
+    const evidence = connectedCardEvidence(link);
+    const limits = readCardTableLimits(evidence);
+    if (hasCardTableEvidence(evidence)) rememberCardTableRoom(link.card?.id || link.readiness?.cardId || '', limits);
+    return limits;
+  }
+  return readRememberedCardTableRoom()?.limits || readCardTableLimits({});
+}
+
+// What the wiring compile may use. A live card sets its own room (an old card
+// gets the legacy numbers); with no card connected the compile never fails on
+// section counts, using the larger of the remembered room and the legacy room,
+// and the save and send path refuses.
+export function cardWiringLimits({ limits = CARD_LEGACY_TABLE_LIMITS, connected = false } = {}) {
+  if (connected) return limits;
+  return { ...limits, zones: Math.max(limits.zones, CARD_LEGACY_TABLE_LIMITS.zones), rangesPerZone: Math.max(limits.rangesPerZone, CARD_LEGACY_TABLE_LIMITS.rangesPerZone) };
 }
 
 // A primitive that changes only when the limits do, so a store subscription
@@ -105,5 +162,5 @@ export function cardWiringCapabilities(limits = CARD_LEGACY_TABLE_LIMITS) {
 // `kind` is a key of the table limits; `noun` is the plural the owner reads.
 export function cardRoomNotice({ kind = 'zones', count = 0, noun = 'sections', limits = CARD_LEGACY_TABLE_LIMITS, connected = false } = {}) {
   if (!connected || limits.large || !(count > limits[kind])) return '';
-  return `This card holds ${limits[kind]} ${noun} until it is updated to firmware 1.5.0.`;
+  return `This project uses ${count} ${noun}. This card holds ${limits[kind]} until it gets its next card update.`;
 }
