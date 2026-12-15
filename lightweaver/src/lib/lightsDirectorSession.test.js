@@ -263,3 +263,26 @@ test('a stream taken by another window says so, and one taken by a screen of thi
   assert.equal(fromThisWindow.state, 'superseded');
   assert.equal(fromThisWindow.otherWindow, false);
 });
+
+test('a refused owner permission ends the session on the first refusal and says why', async () => {
+  const { session, states, streams } = setup();
+  await session.start(['#111111']);
+  const refusal = Object.assign(new Error('The card refused the live frame: owner capability rejected for stream lease.'), { reason: 'http-frame-failed', status: 403, cardSaid: 'owner capability rejected for stream lease' });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 0, lastError: refusal };
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 0, lastError: refusal, reason: 'http-frame-failed' });
+  await session.stop('user').catch(() => {});
+  const last = states.at(-1);
+  assert.equal(last.state, 'error');
+  assert.equal(last.permissionRefused, true);
+  assert.equal(last.error, refusal);
+});
+
+test('an ordinary failed frame is still given the grace and is not a permission refusal', async () => {
+  const { session, states, streams } = setup();
+  await session.start(['#111111']);
+  const lost = Object.assign(new Error('timeout'), { reason: 'http-frame-failed', status: 500 });
+  streams[0].stats = { consecutiveFailures: 1, failingForMs: 100, lastError: lost };
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 100, lastError: lost });
+  assert.equal(session.status().state, 'live');
+  assert.equal(states.some(entry => entry.permissionRefused === true), false);
+});
