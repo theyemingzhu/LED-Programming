@@ -34,7 +34,18 @@ const Icon = {
   merge: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.500 8 8l-5 3.500M13 4.500 8 8l5 3.500"/></svg>,
   minus: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>,
   plus: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8"/></svg>,
+  omni: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M3.400 12.600l1.400-1.400M11.200 4.800l1.400-1.400"/></svg>,
+  facing: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M4.500 6.500 8 3l3.500 3.500"/></svg>,
 };
+
+// Which way a strip's light points, in degrees clockwise from up (0 = up,
+// 90 = right), or all around. The light preview draws a cone that way when
+// Facing is on in Preview, and the Build summary lists the angle for mounting.
+export function normalizeFacingAngle(value) {
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number)) return null;
+  return ((number % 360) + 540) % 360 - 180;
+}
 
 // Half the strip, rounded down, and never below 1.
 export const defaultCutAfter = count => (count >= 2 ? Math.max(1, Math.floor(count / 2)) : 1);
@@ -211,6 +222,30 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
           </span>
         </div>
         {(divideInfo.reason || divideAtReason) && <p className="sadv-note" data-testid="sadv-divide-reason">{divideInfo.reason || divideAtReason}</p>}
+
+        {actions.setFacing && (() => {
+          const omni = strip.emit === 'omni';
+          const angle = Number.isFinite(Number(strip.angle)) ? Number(strip.angle) : 0;
+          return (
+            <div className="sadv-row" data-testid="sadv-facing">
+              <span className="sadv-label">Faces</span>
+              <span className="sadv-controls">
+                <button type="button" className="lyr-icon sadv-icon" data-testid="sadv-facing-omni" aria-pressed={omni}
+                        aria-label={omni ? 'Light shines all around. Click to point it one way.' : 'Light points one way. Click to make it shine all around.'}
+                        title={omni ? 'Shines all around' : 'Points one way'}
+                        onClick={() => run(actions.setFacing(strip.id, { emit: omni ? 'dir' : 'omni' }))}>
+                  {omni ? Icon.omni : <span className="sadv-facing-arrow" style={{ transform: `rotate(${angle}deg)` }}>{Icon.facing}</span>}
+                </button>
+                <NumberField value={angle} step="1" min="-180" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
+                             disabled={omni} onCommit={degrees => {
+                               const next = normalizeFacingAngle(degrees);
+                               if (next !== null) run(actions.setFacing(strip.id, { angle: next }));
+                             }}/>
+                <span className="sadv-unit">°</span>
+              </span>
+            </div>
+          );
+        })()}
 
         <div className="sadv-tools" role="group" aria-label="Strip tools">
           <IconButton icon={Icon.first} label="Set first light: then click the LED that should be number 1" testId="sadv-first-light"
