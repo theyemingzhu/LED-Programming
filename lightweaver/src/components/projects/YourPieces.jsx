@@ -114,6 +114,7 @@ export default function YourPieces() {
             <PlacePanel place={place} artworks={inPlace} cards={library.cards || []}
               connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
               scenes={library.listPlaceScenes ? { list: library.listPlaceScenes } : null}
+              onRemember={library.reportArtwork || null}
               onClose={() => setTogether(null)} />
           ) : null;
         })()}

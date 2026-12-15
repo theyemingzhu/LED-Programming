@@ -7,6 +7,8 @@ import { createPieceApi } from './pieceApi.js';
 import { pieceHostFields } from './pieceHost.js';
 import { pieceRecordUrl, yourPiecesHash } from '../lib/pieceLinks.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
+import { ClientListen } from './ClientListen.jsx';
+import { cardTakesPlayerSound } from './clientSound.js';
 import './client.css';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
@@ -359,6 +361,7 @@ export default function ClientApp() {
               {tab !== 'looks' && brightnessControl}
               <button className="cl-button" disabled={disabled} onClick={() => control('blackout', !blackout)}>{blackout ? 'Turn lights on' : 'Turn lights off'}</button>
             </div>
+            {connected && cardTakesPlayerSound(data.status.capabilities) && <ClientListen session={session} disabled={busy}/>}
             {(playing || data.status.playlist?.configured) && <div className="cl-playback">
               <button className="cl-button" disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? 'Pause playlist' : 'Play playlist'}</button>
               {playing && <span className="cl-playing-detail">Look {Number(data.status.playlist.entryIndex || 0) + 1} of {data.status.playlist.entryCount}{Number.isFinite(data.status.playlist.remainingSeconds) ? ` · ${data.status.playlist.remainingSeconds}s left` : ''}</span>}

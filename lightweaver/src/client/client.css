@@ -246,3 +246,12 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
 .cl-version p { margin: 0; }
 .cl-away { display: inline-flex; align-items: center; margin-top: 8px; text-decoration: underline; }
 .cl-record { color: #aab0a4; font-size: 12px; text-decoration: underline; }
+
+.cl-listen { display: grid; gap: 0.25em; }
+.cl-listen-button { display: inline-flex; align-items: center; gap: 0.5em; }
+.cl-listen-button[aria-pressed="true"] { border-color: currentColor; }
+.cl-meter { --b: 0; --m: 0; --h: 0; display: inline-flex; align-items: flex-end; gap: 0.125em; width: 1.25em; height: 1.25em; }
+.cl-meter i { flex: 1; min-height: 0.125em; background: currentColor; border-radius: 0.0625em; }
+.cl-meter i:nth-child(1) { height: calc(100% * var(--b)); }
+.cl-meter i:nth-child(2) { height: calc(100% * var(--m)); }
+.cl-meter i:nth-child(3) { height: calc(100% * var(--h)); }

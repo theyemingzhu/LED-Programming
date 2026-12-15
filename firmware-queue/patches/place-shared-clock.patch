@@ -1,0 +1,413 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverRuntimeApi.h b/firmware/lightweaver-controller/src/LightweaverRuntimeApi.h
+index 055e5fc0..5573e24f 100644
+--- a/firmware/lightweaver-controller/src/LightweaverRuntimeApi.h
++++ b/firmware/lightweaver-controller/src/LightweaverRuntimeApi.h
+@@ -71,6 +71,9 @@ String runtimeAffectedOutputId(const String& targetId, bool syncZones,
+                                ProvisioningOutputScope scope, uint8_t affectedIndex);
+ uint32_t runtimeAdvanceStateRevision();
+ uint32_t runtimeStateRevision();
++// capability sharedClock: set every zone's animation clock (milliseconds) as of
++// now. Applied at the next frame. Writes nothing to storage.
++void runtimeSetSharedClock(uint32_t clockMs);
+ void runtimeSetSyncZones(bool on);
+ bool runtimeGetSyncZones();
+ String runtimeZonesJson();
+diff --git a/firmware/lightweaver-controller/src/LightweaverStorage.cpp b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+index 056ec2b7..ea004174 100644
+--- a/firmware/lightweaver-controller/src/LightweaverStorage.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+@@ -1,3 +1,4 @@
++#include "LightweaverSharedClock.h"
+ #include "LightweaverPsramJson.h"
+ #include "LightweaverStorage.h"
+ #include "LightweaverMic.h"
+@@ -4101,6 +4102,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
+   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
+   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
+   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
++  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
+   doc["capabilities"]["powerSavesDirectly"] = 1;
+   doc["capabilities"]["directionSavesDirectly"] = 1;
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index 14d28fe1..d6470b8a 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -2677,6 +2677,40 @@ void handleLookTuningControl(JsonObjectConst request) {
+   server.send(200, "application/json", body);
+ }
+ 
++// capability sharedClock. { clockMs: whole number 0..4294967295 } puts every
++// zone's animation clock at that value as of now. The body is the number on its
++// own (the exact-write ids may ride along as expectedCardId). It sets no look,
++// restarts nothing, blanks nothing and writes no storage; it does not advance
++// the state revision, because no saved or reported setting changed.
++void handleSharedClockControl(JsonDocument& doc) {
++  bool valid = doc["clockMs"].is<uint32_t>() && server.args() == 0;
++  for (JsonPair field : doc.as<JsonObject>()) {
++    const String key = field.key().c_str();
++    if (key != "clockMs" && key != "expectedCardId") valid = false;
++  }
++  if (valid && !doc["expectedCardId"].isNull() &&
++      (!doc["expectedCardId"].is<const char*>() ||
++       doc["expectedCardId"].as<String>() != runtimeCardId())) {
++    server.send(409, "application/json", "{\"ok\":false,\"error\":\"this is not the card the request was made for\"}");
++    return;
++  }
++  if (!valid) {
++    server.send(400, "application/json", "{\"ok\":false,\"error\":\"clockMs must be a whole number from 0 to 4294967295, sent on its own\"}");
++    return;
++  }
++  const uint32_t clockMs = doc["clockMs"].as<uint32_t>();
++  runtimeSetSharedClock(clockMs);
++  JsonDocument out;
++  out["ok"] = true;
++  out["cardId"] = runtimeCardId();
++  out["bootId"] = runtimeBootId();
++  out["stateRevision"] = runtimeStateRevision();
++  out["clockMs"] = clockMs;
++  String body;
++  serializeJson(out, body);
++  server.send(200, "application/json", body);
++}
++
+ void handleControlPost() {
+   sendCors();
+   if (!provisioningControlAdmitted(runtimePlaybackReady())) {
+@@ -2721,6 +2755,10 @@ void handleControlPost() {
+     }
+     if (!valid) { server.send(403, "application/json", "{\"ok\":false,\"error\":\"client control unavailable\"}"); return; }
+   }
++  if (!doc["clockMs"].isNull() || server.hasArg("clockMs")) {
++    handleSharedClockControl(doc);
++    return;
++  }
+   if (!doc["lookTuning"].isNull()) {
+     if (doc.size() != 1 || server.args() != 0) {
+       server.send(400, "application/json", "{\"ok\":false,\"error\":\"send the tuning patch on its own\"}");
+diff --git a/firmware/lightweaver-controller/src/main.cpp b/firmware/lightweaver-controller/src/main.cpp
+index 1413dcb5..59a3eb2e 100644
+--- a/firmware/lightweaver-controller/src/main.cpp
++++ b/firmware/lightweaver-controller/src/main.cpp
+@@ -11,6 +11,7 @@
+ #include "LightweaverStorage.h"
+ #include "LightweaverConfigFileStore.h"
+ #include "LightweaverPatterns.h"
++#include "LightweaverSharedClock.h"
+ #include "LightweaverControls.h"
+ #include "LightweaverWeb.h"
+ #include "LightweaverRuntimeApi.h"
+@@ -1872,39 +1873,23 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
+ // and made what was left uneven: at Speed 0.05 a 33 ms frame is worth 1.65 ms
+ // of pattern time, and truncation paid out 1 ms every frame, so the pattern
+ // ran at 61% of its speed. At a 16 ms frame it would have paid out nothing.
+-struct ZoneAnimationClock {
+-  uint32_t virtualMs = 0;
+-  uint32_t lastNow = 0;
+-  uint32_t remainderQ10 = 0;
+-  bool started = false;
+-};
+ static ZoneAnimationClock zoneAnimationClocks[LW_MAX_ZONES];
+ 
+ static void resetZoneAnimationClocks() {
+   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) zoneAnimationClocks[i] = ZoneAnimationClock{};
+ }
+ 
+-// millis() wraps every ~49.7 days; unsigned subtraction gives the true elapsed
+-// time across the wrap, which is why the delta is taken rather than the total.
++// The arithmetic lives in LightweaverSharedClock.h so a host test can run it.
+ static uint32_t advanceZoneAnimationClock(uint8_t zoneIndex, uint32_t now, float speed) {
+   if (zoneIndex >= LW_MAX_ZONES) return now;
+-  ZoneAnimationClock& clock = zoneAnimationClocks[zoneIndex];
+-  if (!clock.started) {
+-    clock.started = true;
+-    clock.lastNow = now;
+-    clock.virtualMs = now;
+-    return clock.virtualMs;
+-  }
+-  const uint32_t elapsed = now - clock.lastNow;
+-  clock.lastNow = now;
+-  if (speed > 0.0f && elapsed) {
+-    uint32_t speedQ10 = static_cast<uint32_t>(speed * 1024.0f + 0.5f);
+-    if (speedQ10 == 0) speedQ10 = 1;
+-    const uint64_t advanceQ10 = static_cast<uint64_t>(elapsed) * speedQ10 + clock.remainderQ10;
+-    clock.virtualMs += static_cast<uint32_t>(advanceQ10 >> 10);
+-    clock.remainderQ10 = static_cast<uint32_t>(advanceQ10 & 1023U);
+-  }
+-  return clock.virtualMs;
++  return lwZoneClockAdvance(zoneAnimationClocks[zoneIndex], now, speed);
++}
++
++// capability sharedClock: POST /api/control { clockMs }. Called from the web
++// handler; the draw loop applies it at the next frame. Touches no storage, no
++// look, no zone setting.
++void runtimeSetSharedClock(uint32_t clockMs) {
++  lwZoneClocksRequestSet(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis());
+ }
+ 
+ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float speedScale) {
+@@ -3121,6 +3106,7 @@ String runtimeFirmwareInfo() {
+   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
+   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
+   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
++  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
+   doc["capabilities"]["powerSavesDirectly"] = 1;
+   doc["capabilities"]["directionSavesDirectly"] = 1;
+diff --git a/firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs b/firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs
+index 821add5e..f9e802d5 100644
+--- a/firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs
++++ b/firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs
+@@ -47,7 +47,7 @@ assert.match(renderZone, /mods\.speed = zone\.speed \* speedScale;/,
+   'each zone must preserve its authored speed as the base for whole-look tuning');
+ assert.match(renderZone, /mods\.patternClockMs = advanceZoneAnimationClock\(zoneIndex, now, mods\.speed\);/,
+   'each zone must integrate animation time at its effective tuned speed');
+-assert.match(runtime, /const uint32_t elapsed = now - clock\.lastNow;/,
++assert.match(readFileSync(resolve(here, '../src/LightweaverSharedClock.h'), 'utf8'), /const uint32_t elapsed = now - clock\.lastNow;/,
+   'the zone clock must integrate elapsed time so a speed change never teleports the pattern');
+ assert.match(source, /int32_t\(mods\.customHue\) - int32_t\(LW_DEFAULT_CUSTOM_HUE\)/);
+ assert.match(source, /hsv\.saturation = uint8_t\(sat > 255 \? 255 : sat\)/);
+diff --git a/firmware/lightweaver-controller/tests/slow-motion.mjs b/firmware/lightweaver-controller/tests/slow-motion.mjs
+index 0c5f6af1..9f33e15b 100644
+--- a/firmware/lightweaver-controller/tests/slow-motion.mjs
++++ b/firmware/lightweaver-controller/tests/slow-motion.mjs
+@@ -26,8 +26,9 @@ try {
+ // The per-zone clock keeps the sub-millisecond remainder of every step, so a
+ // slow Speed runs at its full rate instead of losing most of it to truncation.
+ const main = readFileSync(resolve(root, 'src/main.cpp'), 'utf8');
+-assert.match(main, /uint32_t remainderQ10 = 0;/);
+-assert.match(main, /const uint64_t advanceQ10 = static_cast<uint64_t>\(elapsed\) \* speedQ10 \+ clock\.remainderQ10;/);
+-assert.match(main, /clock\.remainderQ10 = static_cast<uint32_t>\(advanceQ10 & 1023U\);/);
++const clockHeader = readFileSync(resolve(root, 'src/LightweaverSharedClock.h'), 'utf8');
++assert.match(clockHeader, /uint32_t remainderQ10 = 0;/);
++assert.match(clockHeader, /const uint64_t advanceQ10 = static_cast<uint64_t>\(elapsed\) \* speedQ10 \+ clock\.remainderQ10;/);
++assert.match(clockHeader, /clock\.remainderQ10 = static_cast<uint32_t>\(advanceQ10 & 1023U\);/);
+ 
+ console.log('slow-motion tests passed');
+diff --git a/firmware/lightweaver-controller/src/LightweaverSharedClock.h b/firmware/lightweaver-controller/src/LightweaverSharedClock.h
+new file mode 100644
+index 00000000..c672c71f
+--- /dev/null
++++ b/firmware/lightweaver-controller/src/LightweaverSharedClock.h
+@@ -0,0 +1,70 @@
++#pragma once
++
++#include <stdint.h>
++
++// The animation clock of one zone, and the one way an outside request moves it.
++//
++// Each zone integrates speed into its own clock (see advanceZoneAnimationClock
++// in main.cpp, which calls this) so a change of speed never teleports a look.
++// Capability `sharedClock`: POST /api/control { "clockMs": N } puts every zone's
++// clock at N, so cards given the same N at the same moment show the same phase
++// of the same look at the same speed. Nothing else changes: no restart, no
++// blanking, no storage write. The card never asks for this; Studio sends it
++// when a person presses something in "All together".
++//
++// Pure data and arithmetic, no Arduino dependency: tests/shared-clock.cpp runs
++// this header on a host.
++
++static constexpr uint8_t LW_SHARED_CLOCK_VERSION = 1;
++
++struct ZoneAnimationClock {
++  uint32_t virtualMs = 0;
++  uint32_t lastNow = 0;
++  uint32_t remainderQ10 = 0;
++  bool started = false;
++  // A requested value waits here until the zone is next drawn, so the clock is
++  // never touched from outside the draw loop. pendingAt is the card's own
++  // uptime when the request arrived: the draw applies the time that passed
++  // since then, so the value lands as of the request and not as of the frame.
++  bool pendingSet = false;
++  uint32_t pendingMs = 0;
++  uint32_t pendingAt = 0;
++};
++
++// millis() wraps every ~49.7 days; unsigned subtraction gives the true elapsed
++// time across the wrap, which is why the delta is taken rather than the total.
++inline uint32_t lwZoneClockAdvance(ZoneAnimationClock& clock, uint32_t now, float speed) {
++  if (clock.pendingSet) {
++    clock.pendingSet = false;
++    clock.started = true;
++    clock.virtualMs = clock.pendingMs;
++    clock.remainderQ10 = 0;
++    // A draw that began before the request arrived counts no time at all.
++    clock.lastNow = static_cast<int32_t>(now - clock.pendingAt) >= 0 ? clock.pendingAt : now;
++  }
++  if (!clock.started) {
++    clock.started = true;
++    clock.lastNow = now;
++    clock.virtualMs = now;
++    return clock.virtualMs;
++  }
++  const uint32_t elapsed = now - clock.lastNow;
++  clock.lastNow = now;
++  if (speed > 0.0f && elapsed) {
++    uint32_t speedQ10 = static_cast<uint32_t>(speed * 1024.0f + 0.5f);
++    if (speedQ10 == 0) speedQ10 = 1;
++    const uint64_t advanceQ10 = static_cast<uint64_t>(elapsed) * speedQ10 + clock.remainderQ10;
++    clock.virtualMs += static_cast<uint32_t>(advanceQ10 >> 10);
++    clock.remainderQ10 = static_cast<uint32_t>(advanceQ10 & 1023U);
++  }
++  return clock.virtualMs;
++}
++
++// Ask every clock to take `clockMs`, as of the card's uptime `at`.
++inline void lwZoneClocksRequestSet(ZoneAnimationClock* clocks, uint8_t count, uint32_t clockMs, uint32_t at) {
++  for (uint8_t i = 0; i < count; i++) {
++    clocks[i].pendingSet = true;
++    clocks[i].pendingMs = clockMs;
++    clocks[i].pendingAt = at;
++  }
++}
+diff --git a/firmware/lightweaver-controller/tests/shared-clock.cpp b/firmware/lightweaver-controller/tests/shared-clock.cpp
+new file mode 100644
+index 00000000..5ea983a7
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/shared-clock.cpp
+@@ -0,0 +1,76 @@
++// Runs the shipped LightweaverSharedClock.h on a host: a requested clock value
++// lands as of the request, keeps running at the zone's own speed, and two cards
++// given the same value at the same moment agree.
++
++#include <cassert>
++#include <cstdint>
++#include <cstdio>
++
++#include "LightweaverSharedClock.h"
++
++namespace {
++
++void sameValueSamePhase() {
++  // Two cards with different uptimes, same look speed, same request instant.
++  ZoneAnimationClock a[3], b[3];
++  lwZoneClockAdvance(a[0], 1000, 1.0f);       // card A has been running for 1 s
++  lwZoneClockAdvance(b[0], 900000, 1.0f);     // card B for 15 minutes
++  lwZoneClocksRequestSet(a, 3, 5000, 1040);
++  lwZoneClocksRequestSet(b, 3, 5000, 900040);
++  // Drawn 16 ms after the request on both.
++  assert(lwZoneClockAdvance(a[0], 1056, 1.0f) == 5016);
++  assert(lwZoneClockAdvance(b[0], 900056, 1.0f) == 5016);
++  // Later frames stay equal.
++  assert(lwZoneClockAdvance(a[0], 2040, 1.0f) == lwZoneClockAdvance(b[0], 901040, 1.0f));
++  // A zone never drawn before the request still takes the value.
++  assert(lwZoneClockAdvance(a[2], 1056, 1.0f) == 5016);
++}
++
++void speedAppliesAfterTheSet() {
++  ZoneAnimationClock z;
++  lwZoneClockAdvance(z, 100, 0.5f);
++  lwZoneClocksRequestSet(&z, 1, 10000, 200);
++  // 1000 ms later at half speed the clock has moved 500 ms.
++  assert(lwZoneClockAdvance(z, 1200, 0.5f) == 10500);
++  // Speed 0 holds the clock where it is.
++  assert(lwZoneClockAdvance(z, 2200, 0.0f) == 10500);
++}
++
++void drawBeforeTheRequestCountsNoTime() {
++  ZoneAnimationClock z;
++  lwZoneClockAdvance(z, 100, 1.0f);
++  lwZoneClocksRequestSet(&z, 1, 777, 5000);
++  // The frame in flight was timed at 4990, before the request arrived.
++  assert(lwZoneClockAdvance(z, 4990, 1.0f) == 777);
++  assert(lwZoneClockAdvance(z, 5010, 1.0f) == 797);
++}
++
++void extremesAndWrap() {
++  ZoneAnimationClock z;
++  lwZoneClockAdvance(z, 10, 1.0f);
++  lwZoneClocksRequestSet(&z, 1, 0xFFFFFFFFu, 20);
++  assert(lwZoneClockAdvance(z, 20, 1.0f) == 0xFFFFFFFFu);
++  assert(lwZoneClockAdvance(z, 25, 1.0f) == 4);  // wraps like every look's clock
++  ZoneAnimationClock w;
++  lwZoneClocksRequestSet(&w, 1, 0, 0xFFFFFFF0u);  // uptime wraps right after
++  assert(lwZoneClockAdvance(w, 0x10u, 1.0f) == 0x20u);
++}
++
++void setIsNotARestartAndOrdinaryClocksUnchanged() {
++  ZoneAnimationClock z;
++  assert(lwZoneClockAdvance(z, 300, 1.0f) == 300);  // first draw starts at uptime, as before
++  assert(lwZoneClockAdvance(z, 316, 1.0f) == 316);
++  assert(!z.pendingSet);
++}
++
++}  // namespace
++
++int main() {
++  sameValueSamePhase();
++  speedAppliesAfterTheSet();
++  drawBeforeTheRequestCountsNoTime();
++  extremesAndWrap();
++  setIsNotARestartAndOrdinaryClocksUnchanged();
++  printf("shared-clock host ok\n");
++  return 0;
++}
+diff --git a/firmware/lightweaver-controller/tests/shared-clock.mjs b/firmware/lightweaver-controller/tests/shared-clock.mjs
+new file mode 100644
+index 00000000..173306f7
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/shared-clock.mjs
+@@ -0,0 +1,63 @@
++// A person can put every piece of a place on one clock.
++//
++// shared-clock.cpp runs the shipped LightweaverSharedClock.h on a host. The
++// assertions below pin the card source to it: one field on the existing
++// /api/control route, validated before anything moves, no storage write, the
++// capability advertised in both status documents, and the player origin's
++// allowlist left alone.
++
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import os from 'node:os';
++import { join, resolve } from 'node:path';
++
++const root = resolve(import.meta.dirname, '..');
++const read = (name) => readFileSync(resolve(root, 'src', name), 'utf8');
++const main = read('main.cpp');
++const web = read('LightweaverWeb.cpp');
++const storage = read('LightweaverStorage.cpp');
++const api = read('LightweaverRuntimeApi.h');
++
++const tempDir = mkdtempSync(join(os.tmpdir(), 'lightweaver-shared-clock-'));
++try {
++  const binary = join(tempDir, 'shared-clock');
++  execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', resolve(root, 'src'),
++    resolve(root, 'tests/shared-clock.cpp'), '-o', binary], { stdio: 'inherit' });
++  process.stdout.write(execFileSync(binary, [], { encoding: 'utf8' }));
++} finally {
++  rmSync(tempDir, { recursive: true, force: true });
++}
++
++// The card draws through the shipped header, not a copy of it.
++assert.match(main, /return lwZoneClockAdvance\(zoneAnimationClocks\[zoneIndex\], now, speed\);/);
++assert.doesNotMatch(main, /struct ZoneAnimationClock \{/, 'the clock struct lives in the header only');
++assert.match(main, /void runtimeSetSharedClock\(uint32_t clockMs\) \{\s*lwZoneClocksRequestSet\(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis\(\)\);\s*\}/);
++assert.match(api, /void runtimeSetSharedClock\(uint32_t clockMs\);/);
++
++// Advertised in status and in firmware-info.
++for (const [name, source] of [['main.cpp', main], ['LightweaverStorage.cpp', storage]]) {
++  assert.match(source, /doc\["capabilities"\]\["sharedClock"\] = LW_SHARED_CLOCK_VERSION;/,
++    `${name} must report capabilities.sharedClock`);
++}
++
++// One handler, reached from the existing control route, before any other field.
++const start = web.indexOf('void handleSharedClockControl(JsonDocument& doc) {');
++assert.ok(start > 0, 'handleSharedClockControl exists');
++const end = web.indexOf('\nvoid handleControlPost() {', start);
++const handler = web.slice(start, end);
++assert.match(handler, /doc\["clockMs"\]\.is<uint32_t>\(\)/, 'the value must be a whole number in range');
++assert.match(handler, /server\.send\(400,/, 'a bad value is a 400');
++assert.match(handler, /key != "clockMs" && key != "expectedCardId"/, 'sent on its own');
++assert.doesNotMatch(handler, /runtimeAdvanceStateRevision|runtimeSave|persist|Preferences|LittleFS|nvs/i,
++  'a clock set writes nothing and changes no saved state');
++const control = web.slice(web.indexOf('void handleControlPost() {'));
++assert.ok(control.indexOf('handleSharedClockControl(doc)') > control.indexOf('server.header("Origin") == "https://light.mandalacodes.com"'),
++  'the origin allowlist runs first');
++assert.ok(control.indexOf('handleSharedClockControl(doc)') < control.indexOf('hasControlField(doc, "playlist")'));
++assert.equal((web.match(/"\/api\/[a-z-]*clock/g) || []).length, 0, 'no new route');
++
++// The player origin may not send it: its field allowlist is unchanged.
++const allow = web.slice(web.indexOf('if (server.header("Origin") == "https://light.mandalacodes.com") {'));
++assert.doesNotMatch(allow.slice(0, allow.indexOf('client control unavailable')), /clockMs/);
++console.log('shared-clock contract ok');

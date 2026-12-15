@@ -21,6 +21,7 @@
  */
 
 import { resolveBreatheScale } from './breatheEnvelope.js';
+import { reactionEffect } from './soundReaction.js';
 
 export const LW_DEFAULT_CUSTOM_HUE = 32;
 export const LW_DEFAULT_CUSTOM_SATURATION = 230;
@@ -128,8 +129,12 @@ function clampInt(value, fallback, min, max) {
  * Recolor `pixels` in place to match how the card applies a look's color
  * controls. Brightness/speed are handled by the frame engine (masterBrightness/
  * masterSpeed) and are intentionally NOT re-applied here.
+ *
+ * `sound` (optional, a sound state from soundReaction.js) lets a look's `react`
+ * bytes add a hue turn, a saturation cut and a brightness scale after Breathe.
+ * Without it, or with no presence, the result is exactly what it was.
  */
-export function applyLookColorModifiers(pixels, tMs, look = {}) {
+export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
   const customHue = clampInt(look.customHue, LW_DEFAULT_CUSTOM_HUE, 0, 255);
   const customSaturation = clampInt(look.customSaturation, LW_DEFAULT_CUSTOM_SATURATION, 0, 255);
   const advHueShift = clampInt(look.hueShift, 0, -128, 128);
@@ -141,9 +146,13 @@ export function applyLookColorModifiers(pixels, tMs, look = {}) {
     hueShift += resolveDriftHue(tMs * speed) - customHue;
   }
 
+  const reaction = look.react && sound ? reactionEffect(look.react, sound) : null;
+  if (reaction) hueShift += reaction.hueShift;
+
   const shiftsHue = hueShift !== 0;
-  const changesSaturation = customSaturation !== LW_DEFAULT_CUSTOM_SATURATION;
-  const breatheScale = resolveBreatheScale(tMs, look);
+  const changesSaturation = customSaturation !== LW_DEFAULT_CUSTOM_SATURATION || (reaction && reaction.satScale < 1);
+  let breatheScale = resolveBreatheScale(tMs, look);
+  if (reaction && reaction.brightScale < 255) breatheScale = breatheScale >= 255 ? reaction.brightScale : scale8(breatheScale, reaction.brightScale);
 
   if (!shiftsHue && !changesSaturation && breatheScale >= 255) return pixels;
 
@@ -153,10 +162,12 @@ export function applyLookColorModifiers(pixels, tMs, look = {}) {
       const hsv = rgbToHsv255(px.r, px.g, px.b);
       if (shiftsHue) hsv.h = wrapHue(hsv.h + hueShift);
       if (changesSaturation) {
-        const sat = Math.floor(
+        let sat = Math.floor(
           (hsv.s * customSaturation + LW_DEFAULT_CUSTOM_SATURATION / 2) / LW_DEFAULT_CUSTOM_SATURATION,
         );
-        hsv.s = sat > 255 ? 255 : sat;
+        if (sat > 255) sat = 255;
+        // The reaction's cut comes after the customSaturation multiply.
+        hsv.s = reaction ? Math.round(sat * reaction.satScale) : sat;
       }
       const rgb = hsv2rgbSpectrum(hsv.h, hsv.s, hsv.v);
       px.r = rgb.r; px.g = rgb.g; px.b = rgb.b;

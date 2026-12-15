@@ -1332,6 +1332,8 @@ export class LibraryFixture {
             name: String(body.name), placeId: body.placeId, projectId: body.projectId,
             cardId: body.cardId ?? null, position: body.position ?? 0,
             registryCode: body.registryCode ?? null,
+            cardHostname: body.cardId ? body.cardHostname ?? null : null,
+            cardAddress: body.cardId ? body.cardAddress ?? null : null,
           });
           await json(route, { artwork: this.artworkAnswer(artwork) }, 201);
           return;

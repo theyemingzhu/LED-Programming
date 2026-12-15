@@ -9,6 +9,7 @@ import {
 import { DockBarTools } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { SoundMark, SoundRow, reactsToSound } from './SoundRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -309,6 +310,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const marks = entry => <>
     {entry.custom && <i className="ptn-mark" aria-hidden="true"/>}
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
+    {reactsToSound(entry) && <SoundMark/>}
   </>;
   const swatch = pattern => {
     const entry = entryOf(pattern.id);
@@ -412,6 +414,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
             {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
             {canPick && own && <FeelRow swatch={own} update={update}/>}
+            {/* Sound: how the selected swatch answers the room; Listen and Test sound feed the preview. */}
+            {canPick && own && <SoundRow swatch={own} update={update} onOpenOptions={onEditSwatch}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

@@ -1061,8 +1061,8 @@ export function createMemoryLibraryStore(seed = {}) {
       installedAt: null,
       firmwareVersion: null,
       buildNumber: null,
-      cardHostname: null,
-      cardAddress: null,
+      cardHostname: artwork.cardId ? artwork.cardHostname ?? null : null,
+      cardAddress: artwork.cardId ? artwork.cardAddress ?? null : null,
       seenAt: null,
       createdAt: at,
       updatedAt: at,
@@ -1099,6 +1099,9 @@ export function createMemoryLibraryStore(seed = {}) {
       record.cardHostname = null;
       record.cardAddress = null;
     }
+    // Where the card was seen, sent with the change, is kept after the clear above.
+    if (next.cardId && changes.cardHostname !== undefined) record.cardHostname = changes.cardHostname;
+    if (next.cardId && changes.cardAddress !== undefined) record.cardAddress = changes.cardAddress;
     Object.assign(record, next, { updatedAt: timestamp() });
     acceptKey(idempotencyKey);
     return artworkAnswer(record, actor);

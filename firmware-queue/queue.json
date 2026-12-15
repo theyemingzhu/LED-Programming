@@ -20,6 +20,26 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/client-project-load.patch"
       }
+    },
+    {
+      "id": "sound-reactions-fw",
+      "what": "The card plays sound reactions on any pattern: brightness, colour and white follow the bass, mids and highs, and the phone page may send the room's sound levels.",
+      "why": "It needs a card update, and the microphone has never run on a real card, so it waits for the one 1.5.0 release and its bench run.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/sound-reactions-fw"
+      }
+    },
+    {
+      "id": "place-shared-clock",
+      "what": "Pieces in a place can be put on one clock: the card takes a clock value from the app on a person's press and every look that runs on the animation clock shows the same phase on every piece, and the card reports that it can.",
+      "why": "Nothing about a card on a wall changes until an owner asks for linked playback, so it waits for the next card update. Studio checks the card says sharedClock and never sends the value without it.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/place-shared-clock.patch"
+      }
     }
   ]
 }

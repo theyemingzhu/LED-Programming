@@ -8,6 +8,7 @@ import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
+import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
 import { activeGrouping } from '../lib/groupings.js';
 import { arrangeTints, wiringTints } from './layout/layers/layerTints.js';
@@ -131,6 +132,7 @@ function SelectedStripSpecs({ strip, sectionFamilies, wiring, ledType }) {
 // as a single `state` prop (that panel references nearly the entire bundle).
 
 export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnectionCenter }) {
+  useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
   const phone = usePhoneWidth();
   // The URL is the only store of the installer guide: read it live and end the
