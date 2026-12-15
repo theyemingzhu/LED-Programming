@@ -35,8 +35,8 @@ function makeEntry(id, recipe) {
   let code = null;
   return {
     id,
-    label: 'Explored pattern',
-    name: 'Explored pattern',
+    label: 'Built pattern',
+    name: 'Built pattern',
     cat: 'built',
     sp: 'SLOW',
     grad: `linear-gradient(110deg, ${recipe.palette.join(',')})`,

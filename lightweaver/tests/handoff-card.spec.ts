@@ -18,6 +18,36 @@ async function openEditor(page: any, name: string) {
   return list;
 }
 
+
+async function decodeQr(page: any) {
+  // Draw the SVG to a canvas and decode it, as a phone camera would.
+  return page.evaluate(async () => {
+    const svg = document.querySelector('[data-testid="handoff-qr"]') as SVGSVGElement;
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+    const side = 600;
+    const canvas = document.createElement('canvas');
+    canvas.width = side; canvas.height = side;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'white'; context.fillRect(0, 0, side, side);
+    context.drawImage(image, 0, 0, side, side);
+    return { data: Array.from(context.getImageData(0, 0, side, side).data), side };
+  });
+}
+
+async function fitsA6(page: any) {
+  await page.emulateMedia({ media: 'print' });
+  const box = await page.locator('.handoff-page').boundingBox();
+  expect(Math.round(box!.height)).toBeLessThanOrEqual(560); // 148 mm at 96 dpi is about 559 px
+  await page.emulateMedia({ media: 'screen' });
+}
+
+async function shot(page: any, name: string) {
+  const dir = process.env.LW_HANDOFF_SHOT_DIR;
+  if (dir) await page.locator('.handoff-page').screenshot({ path: `${dir}/${name}` });
+}
+
 test('an owner prints a handoff card whose QR decodes to the private link', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Lotus piece');
@@ -44,20 +74,7 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   const token = fixture.links.get(lotus.id)!.token;
   const qr = card.getByTestId('handoff-qr');
   await expect(qr).toBeVisible();
-  // Draw the SVG to a canvas and decode it, as a phone camera would.
-  const decoded = await page.evaluate(async () => {
-    const svg = document.querySelector('[data-testid="handoff-qr"]') as SVGSVGElement;
-    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
-    const image = new Image();
-    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
-    const side = 600;
-    const canvas = document.createElement('canvas');
-    canvas.width = side; canvas.height = side;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = 'white'; context.fillRect(0, 0, side, side);
-    context.drawImage(image, 0, 0, side, side);
-    return { data: Array.from(context.getImageData(0, 0, side, side).data), side };
-  });
+  const decoded = await decodeQr(page);
   const result = jsQR(new Uint8ClampedArray(decoded.data), decoded.side, decoded.side);
   expect(result?.data).toBeTruthy();
   const link = new URL(result!.data);
@@ -76,10 +93,59 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   const box = await page.locator('.handoff-page').boundingBox();
   expect(Math.round(box!.width)).toBeGreaterThan(390); // 105 mm at 96 dpi is about 397 px
   expect(Math.round(box!.width)).toBeLessThan(400);
+  await fitsA6(page);
+  await expect(card.getByTestId('handoff-plate')).toHaveCount(0);
+  await expect(card.getByTestId('handoff-reprint-note')).toHaveCount(0);
+  await expect(card).toContainText('Signed in? led.mandalacodes.com, Your pieces');
   if (process.env.LW_HANDOFF_SHOT) {
     await page.emulateMedia({ media: 'screen' });
     await page.locator('.handoff-page').screenshot({ path: process.env.LW_HANDOFF_SHOT });
   }
+});
+
+test('a plate is printed when the artwork has one, and a reprint needs no new link', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({
+    name: 'Lotus', placeId: austin.id, projectId: project.id, cardId: 'lw-b0fe81f61b44',
+    cardAddress: '192.168.18.70', registryCode: 'AR-ABCDEFGH',
+  });
+  fixture.seedAccountCard({ cardId: 'lw-b0fe81f61b44', name: 'Lotus card', address: '192.168.18.70' });
+  await fixture.install(page);
+  const list = await openEditor(page, 'Lotus');
+
+  await list.getByRole('button', { name: 'Handoff card' }).click();
+  const card = page.getByTestId('handoff-card');
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('handoff-plate')).toHaveText('Plate AR-ABCDEFGH');
+  await expect(card).toContainText('This card opens the player. To load new versions, make a new private link.');
+  await expect(card).toContainText('Signed in? led.mandalacodes.com, Your pieces');
+  expect(await card.innerText()).not.toContain('—');
+  // No link was made for the reprint.
+  expect(fixture.links.has(lotus.id)).toBe(false);
+
+  const result = jsQR(new Uint8ClampedArray((await decodeQr(page)).data), 600, 600);
+  const link = new URL(result!.data);
+  expect(link.origin).toBe('https://light.mandalacodes.com');
+  const fragment = new URLSearchParams(link.hash.slice(1));
+  expect(fragment.get('link')).toBeNull();
+  expect(fragment.get('host')).toBe('192.168.18.70');
+  expect(fragment.get('cardId')).toBe('lw-b0fe81f61b44');
+  await fitsA6(page);
+  await shot(page, 'handoff-card-reprint.png');
+
+  // The new-link path still makes a token card with the plate.
+  await card.getByRole('button', { name: 'Close' }).click();
+  await list.getByRole('button', { name: 'Make link' }).click();
+  await list.getByRole('button', { name: 'Handoff card' }).click();
+  await expect(card.getByTestId('handoff-reprint-note')).toHaveCount(0);
+  await expect(card.getByTestId('handoff-plate')).toHaveText('Plate AR-ABCDEFGH');
+  const token = fixture.links.get(lotus.id)!.token;
+  const made = jsQR(new Uint8ClampedArray((await decodeQr(page)).data), 600, 600);
+  expect(new URLSearchParams(new URL(made!.data).hash.slice(1)).get('link')).toBe(token);
+  await fitsA6(page);
+  await shot(page, 'handoff-card-plate.png');
 });
 
 test('a customer never gets the handoff card action', async ({ page }) => {

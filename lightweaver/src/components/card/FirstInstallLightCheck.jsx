@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createCardFrameStream } from '../../lib/cardFrameStream.js';
+import { suspendLights } from '../../lib/lightsHold.js';
 import { correctFrameForChannelMap } from '../../lib/stripDiscovery.js';
 import { buildFirstCheckColourFrame, buildFirstCheckEndsFrame, colourRowVerdict } from '../../lib/firstInstallCheck.js';
 import { useProject } from '../../state/ProjectContext.jsx';
@@ -59,7 +60,10 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
   useEffect(() => {
     const stream = createCardFrameStream({ host, transport });
     streamRef.current = stream;
-    stream.start();
+    // Any other Studio screen lets go of the lights first; this check keeps its
+    // own fenced stream (bound to this boot).
+    let ended = false;
+    void suspendLights('install-check').then(() => { if (!ended) stream.start(); });
     const timer = setInterval(() => {
       const stats = stream.getStats?.() || {};
       setLit(current => {
@@ -69,6 +73,7 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
       });
     }, HEALTH_POLL_MS);
     return () => {
+      ended = true;
       clearInterval(timer);
       streamRef.current = null;
       void stream.stop();

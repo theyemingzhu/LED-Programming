@@ -13,6 +13,7 @@
 .your-pieces-open .your-pieces-name strong { color: var(--text-hi); font-size: var(--text-small); font-weight: 500; }
 .your-pieces-open .your-pieces-name span { color: var(--text-lo); font-size: var(--text-caption); }
 .your-pieces-open > svg { flex: none; }
+.your-pieces-links { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1) var(--space-2); }
 .place-transport { display: contents; }
 
 @media (max-width: 640px) {

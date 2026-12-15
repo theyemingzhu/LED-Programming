@@ -799,3 +799,66 @@ test('a window that was superseded stays stood down even if a refusal follows', 
   assert.equal(director.getState().state, 'stood-down');
   assert.equal(sessions.length, 1);
 });
+
+test('a claim whose validate says false is dropped on the next pump tick with preview-context-changed and sends no more frames', async () => {
+  const { director, clock, sessions } = setup();
+  let valid = true;
+  claimOf(director, 'cal', '#aa0000', { validate: () => valid });
+  await director.whenSettled();
+  await clock.advance(200);
+  const sent = sessions[0].pushed.length;
+  assert.ok(sent > 0);
+  valid = false;
+  await clock.advance(200);
+  const status = director.statusFor('cal');
+  assert.equal(status.state, 'error');
+  assert.equal(status.error.message, 'preview-context-changed');
+  assert.equal(status.error.reason, 'preview-context-changed');
+  assert.equal(director.getState().driver, null);
+  const after = sessions[0].pushed.length;
+  await clock.advance(100);
+  assert.ok(sessions[0].pushed.slice(after - 1).every(frame => frame[0] !== '#aa0000') || sessions[0].pushed.length === after);
+  assert.equal(sessions[0].pushed.length, after);
+  // A new claim with the same id starts clean.
+  claimOf(director, 'cal', '#aa0000');
+  assert.notEqual(director.statusFor('cal').state, 'error');
+});
+
+test('a dropped claim hands the lights back to the claim under it', async () => {
+  const { director, clock, sessions } = setup();
+  let valid = true;
+  claimOf(director, 'screen', '#111111');
+  claimOf(director, 'test', '#222222', { level: 'test', validate: () => valid });
+  await director.whenSettled();
+  valid = false;
+  await clock.advance(100);
+  assert.equal(director.getState().driver, 'screen');
+  assert.deepEqual(sessions[0].pushed.at(-1), ['#111111']);
+  assert.equal(director.statusFor('cal'), null);
+});
+
+test('statusFor reports delivered and deliveredAt per claim, and only for the driver', async () => {
+  const { director, clock } = setup();
+  await clock.advance(1000);
+  claimOf(director, 'a', '#111111');
+  await director.whenSettled();
+  const a = director.statusFor('a');
+  assert.equal(a.delivered, true);
+  assert.equal(a.deliveredAt, 1000);
+  await clock.advance(500);
+  claimOf(director, 'b', '#222222', { level: 'test' });
+  await director.whenSettled();
+  assert.equal(director.statusFor('a').delivered ?? false, false);
+  assert.equal(director.statusFor('a').deliveredAt ?? null, null);
+  assert.equal(director.statusFor('b').delivered, true);
+  assert.ok(director.statusFor('b').deliveredAt >= 1000);
+});
+
+test('deliveredAt is empty while the card is not taking frames', async () => {
+  const { director } = setup({ undelivered: true });
+  claimOf(director, 'a', '#111111');
+  await director.whenSettled();
+  const status = director.statusFor('a');
+  assert.equal(status.delivered, false);
+  assert.equal(status.deliveredAt ?? null, null);
+});

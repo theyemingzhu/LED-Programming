@@ -23,6 +23,7 @@ const Icon = {
   back: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>,
   star: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2 1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.200 6.300l4-.6z"/></svg>,
   similar: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.500" cy="8" r="3"/><circle cx="10.500" cy="8" r="3"/></svg>,
+  edit: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13h2.500L13 5.500 10.500 3 3 10.500zM9 4.500l2.500 2.500"/></svg>,
   check: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500L13 4.500"/></svg>,
   fresh: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.500-3.500M13 2.500v3h-3"/></svg>,
   lock: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/></svg>,
@@ -88,13 +89,13 @@ function TileCanvas({ recipe, geometry, subscribe }) {
   return <canvas ref={canvasRef} className="xp-canvas" aria-hidden="true"/>;
 }
 
-export function ExploreWall({ groupings, update, strips, scope, onClose, closeRef = null, yieldTo = false }) {
+export function ExploreWall({ groupings, update, strips, scope, onClose, onEditTile = null, closeRef = null, yieldTo = false }) {
   // What the visit plays on was fixed when it opened; the arrangement may change under it as tiles are tried.
   const { groupingId, grouping, targets, scopeLabel } = scope;
   const geometry = useMemo(() => buildExploreGeometry({ strips, grouping, targets }), [strips, grouping, targets]);
   const [wildness, setWildness] = useState(0.4);
   const [locks, setLocks] = useState({ colour: false, motion: false, shape: false });
-  const [parent, setParent] = useState(null); // { recipe, name } the wall is relatives of, or null
+  const [parent, setParent] = useState(scope.parent?.recipe ? scope.parent : null); // { recipe, name } the wall is relatives of, or null (the Builder or a coded swatch can start it)
   const [seed, setSeed] = useState(() => (Date.now() % 100000) + 1);
   const [triedId, setTriedId] = useState(null);
   const [keptIds, setKeptIds] = useState(() => new Set());
@@ -218,6 +219,16 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, closeRe
     setKeptIds(new Set(s.kept));
     close();
   };
+  // Edit in Builder: keep the tile as a swatch (as the star does), leave the wall
+  // as Back does (one undo step for the visit), then hand the tile over so the
+  // Builder opens on it. Explore and the Builder are never open together.
+  const editTile = tile => {
+    const s = session.current;
+    remember(tile);
+    s.kept.add(tile.id);
+    close();
+    onEditTile?.(tile.recipe, tile.name);
+  };
   // Another panel needs the stage (the Pattern Builder, Swatch options): leave
   // exactly as Back does, so starred keeps stay and tried patterns go back.
   const closeLatest = useRef(close);
@@ -245,7 +256,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, closeRe
 
   const rows = Math.ceil(wall.length / cols);
   return (
-    <section ref={rootRef} className="xp" tabIndex={-1} data-testid="explore" aria-label="Explore patterns"
+    <section ref={rootRef} className="xp" tabIndex={-1} data-testid="explore" data-parent={parent?.name || undefined} aria-label="Explore patterns"
              style={{ '--xp-cols': cols, '--xp-rows': rows }}>
       <div className="xp-bar" data-testid="explore-bar">
         <button type="button" className="xp-icon" data-testid="explore-back" aria-label="Back to the canvas" title="Back to the canvas (Escape)" onClick={close}>{Icon.back}</button>
@@ -284,6 +295,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, closeRe
                 <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile.recipe) }}/>
                 <span className="xp-name" data-testid="explore-name">{tile.name}</span>
                 <button type="button" className="xp-icon xp-small" data-testid="explore-similar" aria-label={`More like ${tile.name}`} title="More like this" onClick={() => moreLike(tile)}>{Icon.similar}</button>
+                {onEditTile && <button type="button" className="xp-icon xp-small" data-testid="explore-open-builder" aria-label={`Edit ${tile.name} in the Builder`} title="Edit in Builder" onClick={() => editTile(tile)}>{Icon.edit}</button>}
                 <button type="button" className="xp-icon xp-small xp-star" data-testid="explore-star" aria-label={kept ? `Remove ${tile.name} from swatches` : `Keep ${tile.name} as a swatch`}
                         aria-pressed={kept} title={kept ? 'Kept as a swatch. Press to remove it' : 'Keep as a swatch'} onClick={() => toggleStar(tile)}>{Icon.star}</button>
               </div>

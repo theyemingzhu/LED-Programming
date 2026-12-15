@@ -1493,17 +1493,19 @@ export function createCardSimulator(
         const priority = Boolean((state as { studioStreamPriority?: boolean }).studioStreamPriority);
         const lease = { id: `lease-${++httpLeaseCount}`, windowId: priority ? String(payload.windowId || '') : '', screen: priority ? String(payload.screen || '') : '' };
         httpLease = lease;
+        if (previewPlayback) previewPlayback.streaming = true;
         httpLeaseLog.push({ ...payload, capability: undefined });
         return ok({ ok: true, leaseId: lease.id, expiresInMs: 6000, nextSequence: 1 });
       }
       case '/api/stream/frame': {
         if (!httpLease || String(payload.leaseId || '') !== httpLease.id) return { body: { ok: false, error: 'stream lease binding changed' }, status: 409 };
-        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; }
+        if (Array.isArray(payload.pixels)) { frames.push(payload.pixels); lastFrameHost = CARD_HOSTS[0]; if (previewPlayback) previewPlayback.streaming = true; }
         httpStreaming = true;
         return ok({ ok: true, expiresInMs: 6000, nextSequence: Number(payload.sequence || 0) + 1 });
       }
       case '/api/stream/stop':
         if (httpLease && String(payload.leaseId || '') === httpLease.id) { httpLease = null; httpStreaming = false; }
+        if (previewPlayback) previewPlayback.streaming = false;
         return ok({ ok: true });
       case '/api/status':
         return ok({

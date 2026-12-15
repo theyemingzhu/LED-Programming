@@ -1296,6 +1296,8 @@ export function createMemoryLibraryStore(seed = {}) {
     }
     return {
       artwork: {
+        artworkId: record.id,
+        registryCode: record.registryCode ?? null,
         name: record.name,
         publishedRevision: record.publishedRevision,
         publishedAt: record.publishedAt,

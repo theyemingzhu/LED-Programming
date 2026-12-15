@@ -152,6 +152,8 @@ async function mockShowRehearsalCard(page: Page) {
       return route.fulfill({ json: { ok: true, nextSequence: Number(body.sequence) + 1 } });
     }
     if (pathname === '/api/stream/stop') {
+      state.controls.push({ stopStream: true });
+      if (state.failRestore) return route.fulfill({ status: 500, json: { ok: false, message: 'The card could not release the stream.' } });
       state.streaming = false;
       state.playlist = { ...state.playlist, playing: true, entryIndex: 2, patternId: 'fire' };
       return route.fulfill({ json: { ok: true } });
@@ -294,7 +296,7 @@ test('Show selects, edits, and reopens the exact shared scene source', async ({ 
   await expect(page.getByRole('region', { name: 'Saved scenes' })).toContainText('Tide room latest');
 });
 
-test('Show closes only after active rehearsal restoration and retains the editor when restoration fails', async ({ page }) => {
+test('Show closes only after the rehearsal has handed the lights back and retains the editor when the card refuses the release', async ({ page }) => {
   const card = await mockShowRehearsalCard(page);
   await page.goto('/#screen=show&tab=scenes', { waitUntil: 'domcontentloaded' });
   const library = page.getByRole('region', { name: 'Saved scenes' });
@@ -326,10 +328,9 @@ test('Show closes only after active rehearsal restoration and retains the editor
 
   await page.getByRole('button', { name: 'Back to Show' }).click();
   await expect(library).toBeVisible();
-  expect(card.controls.some(body => body.cancelStream === true)).toBe(true);
-  expect(card.controls.some(body => body.patternId === 'ocean')).toBe(true);
-  expect(card.controls.some(body => body.playlist === 'pause')).toBe(true);
-  expect(card.playlist).toMatchObject({ playing: false, entryIndex: 1, patternId: 'ocean' });
+  expect(card.controls.some(body => body.stopStream === true || body.cancelStream === true)).toBe(true);
+  // A rehearsal only streams frames, so ending it writes no look or playlist.
+  expect(card.controls.filter(body => body.patternId || body.playlist)).toEqual([]);
 
   const firstFrameCount = await showRehearsalFrameCount(page, card);
   await openEditor();
@@ -339,7 +340,7 @@ test('Show closes only after active rehearsal restoration and retains the editor
   await page.getByRole('button', { name: 'Back to Show' }).click();
 
   await expect(page.getByTestId('scene-expression-editor')).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText(/could not be restored|not restored exactly/i);
+  await expect(page.getByRole('alert')).toContainText(/HTTP 500|could not be released|not restored exactly/i);
   await expect(library).toHaveCount(0);
   expect(card.forbiddenMutations).toEqual([]);
 });

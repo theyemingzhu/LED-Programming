@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
+import { isPlateCode } from '../../lib/pieceLinks.js';
 import { encodeQr } from '../../lib/qrCode.js';
 import './handoff-card.css';
 
@@ -46,7 +47,7 @@ export function QrSvg({ text, label }) {
 // A print-ready card for one artwork: its name, place, a code that opens the
 // phone player with the private link, and plain steps for the buyer. The QR is
 // made here in the browser; nothing about the link leaves the page.
-export function HandoffCard({ artwork, placeName, link, onClose }) {
+export function HandoffCard({ artwork, placeName, link, reprint = false, onClose }) {
   return createPortal(
     <div className="handoff-overlay" role="dialog" aria-modal="true" aria-label={`Handoff card for ${artwork.name}`} data-testid="handoff-card">
       <div className="handoff-bar">
@@ -58,12 +59,15 @@ export function HandoffCard({ artwork, placeName, link, onClose }) {
         <p className="handoff-brand">Lightweaver</p>
         <h1 className="handoff-name">{artwork.name}</h1>
         {placeName && <p className="handoff-place">{placeName}</p>}
+        {isPlateCode(artwork.registryCode) && <p className="handoff-plate" data-testid="handoff-plate">Plate {artwork.registryCode}</p>}
         <QrSvg text={link} label={`Code that opens the player for ${artwork.name}`} />
+        {reprint && <p className="handoff-note" data-testid="handoff-reprint-note">This card opens the player. To load new versions, make a new private link.</p>}
         <h2>To start</h2>
         <ol>{FIRST_STEPS.map(step => <li key={step}>{step}</li>)}</ol>
         <h2>If the Wi-Fi changes</h2>
         <ol>{WIFI_STEPS.map(step => <li key={step}>{step}</li>)}</ol>
         <p className="handoff-support">Questions: {HANDOFF_SUPPORT}</p>
+        <p className="handoff-signed-in">Signed in? {HANDOFF_SUPPORT}, Your pieces</p>
       </article>
     </div>,
     document.body,

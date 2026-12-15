@@ -5,6 +5,7 @@ import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClient
 import { readClientTarget, saveClientPairing } from './clientPairing.js';
 import { createPieceApi } from './pieceApi.js';
 import { pieceHostFields } from './pieceHost.js';
+import { pieceRecordUrl, yourPiecesHash } from '../lib/pieceLinks.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import { lookSwatch } from './lookSwatch.js';
 import { ClientListen } from './ClientListen.jsx';
@@ -81,6 +82,8 @@ export default function ClientApp() {
   useEffect(() => { let live = true; import('../lib/cardPatternBank.js').then(module => { if (live) setBank(module); }, () => {}); return () => { live = false; }; }, []);
   // The private link's check: { phase: 'idle' | 'checking' | 'current' | 'ready' | 'updating' | 'done' | 'problem', ... }
   const [piece, setPiece] = useState({ phase: 'idle' });
+  // Who the website said this private link is for; set only by a press on Check.
+  const [pieceWho, setPieceWho] = useState({ artworkId: '', registryCode: '' });
 
   const connect = async bridge => {
     if (connecting) return;
@@ -256,6 +259,7 @@ export default function ClientApp() {
     setPiece({ phase: 'checking' });
     try {
       const version = await createPieceApi({ token: link }).version();
+      setPieceWho({ artworkId: version.artworkId || '', registryCode: version.registryCode || '' });
       const held = version.installedRevision;
       setPiece(held !== null && held >= version.publishedRevision
         ? { phase: 'current', version }
@@ -331,10 +335,14 @@ export default function ClientApp() {
       ? <RangeControl label="Brightness" value={Math.round((data.controls.look.brightness || 0) * 100)} min={2} max={100} suffix="%" disabled={disabled} onCommit={value => control('brightness', value / 100)} />
       : null;
 
+  // The private link carries no artwork id or plate, only the website's answer to a press of Check does,
+  // so until then the record link stays hidden and Your pieces opens the plain list.
+  const recordUrl = targetRef.current.link ? pieceRecordUrl(pieceWho.registryCode) : '';
+
   return <div className="cl-shell">
     <header className="cl-header"><a className="cl-brand" href={window.location.pathname + window.location.hash} aria-label="Lightweaver player"><span className="cl-brand-mark">✳</span> lightweaver<span className="cl-brand-sub">PLAYER</span></a><span className={`cl-connection ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Lights connected' : connecting ? 'Connecting…' : 'Lights unavailable'}</span></header>
     <main className="cl-main">
-      {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}</section>}
+      {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}{!connecting && <a className="cl-text-button cl-away" href={`https://led.mandalacodes.com/${yourPiecesHash({ artworkId: pieceWho.artworkId })}`}>Not near the piece? Open Your pieces</a>}</section>}
       {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">
@@ -458,6 +466,6 @@ export default function ClientApp() {
         </div>
         {playing && <span className="cl-playing-detail">Look {Number(data.status.playlist.entryIndex || 0) + 1} of {data.status.playlist.entryCount}{Number.isFinite(data.status.playlist.remainingSeconds) ? ` · ${data.status.playlist.remainingSeconds}s left` : ''}</span>}
     </div>}
-    <footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a><span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
+    <footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
   </div>;
 }

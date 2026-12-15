@@ -197,7 +197,8 @@ export function renderPatternLabRecipeFrame(recipe, context = {}) {
     if (!support.supported) throw new TypeError(support.message);
   }
   const isColorJourney = normalized.base.kind === 'color-journey';
-  if (!isColorJourney) requireBuiltInPattern(normalized.base.patternId);
+  // A built base was registered when the recipe normalised; its patternId is built:<hash>.
+  if (!isColorJourney && normalized.base.kind !== 'built') requireBuiltInPattern(normalized.base.patternId);
 
   const finalOptions = {
     masterBrightness: context.masterBrightness ?? 1,

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCal
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
-  activeGrouping, addBlankGrouping, addEmptyGrouping, addGrouping, addKaleidoscope, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
+  activeGrouping, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
   kaleidoscopeReflects, kaleidoscopeSidesOf, layerCanFlow, layerRef, removeKaleidoscope, setKaleidoscope,
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, unsortedStripIds,
@@ -1740,7 +1740,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return () => showFlowFor(null, null);
   }, [flowShownId, grouping.id]);
   // Explore tries patterns on the selected layers, the one selected strip, or the whole piece.
-  const openExplore = () => {
+  const openExplore = parent => {
     if (explore) return;
     if (editingSwatch) closeSwatchOptions(); // Explore and the pattern panels never share the stage
     const targets = exploreTargets(grouping, { layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
@@ -1748,8 +1748,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const scopeLabel = liveLayerSel.length === 1 ? findLayer(grouping, liveLayerSel[0])?.name || 'Layer'
       : liveLayerSel.length > 1 ? `${liveLayerSel.length} layers`
         : loneStripIds.length === 1 ? stripById.get(loneStripIds[0])?.name || 'Strip' : 'whole piece';
-    setExplore({ groupingId: grouping.id, grouping, targets, scopeLabel });
+    setExplore({ groupingId: grouping.id, grouping, targets, scopeLabel, parent: parent?.recipe ? parent : null });
   };
+  // Explore the relatives of one recipe (from the Builder or a coded swatch's options). Swatch options close first.
+  const exploreFrom = (recipe, name) => openExplore({ recipe, name });
+  // Edit in Builder from an Explore tile: the tile is a swatch now, and the Builder opens on it.
+  const editExploredTile = (recipe, name) => update(current => {
+    const made = addBuiltSwatch(current, recipe, name);
+    if (made.swatchId) setEditingSwatch(made.swatchId);
+    return made.state;
+  });
   const selectNewLayer = layerId => { setLayerSel(new Set([layerId])); selectStrips?.([]); };
   const duplicateSelected = () => {
     if (liveLayerSel.length !== 1) return;
@@ -2033,7 +2041,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                         actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
         )}
         {editingSwatch && (
-          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot}/>
+          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
         )}
       </section>
     );
@@ -2167,7 +2175,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   onToggle={() => chooseLive(!liveWanted)}/>
 
       {explore && exploreSlot && createPortal(
-        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)}
+        <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
                      closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}/>,
         exploreSlot,
       )}
@@ -2178,7 +2186,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
       )}
       {editingSwatch && (
-        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot}/>
+        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
       )}
 
       {editingPlaced && selectedOverlay && (

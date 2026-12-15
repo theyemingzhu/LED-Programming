@@ -8,6 +8,9 @@ import {
   removeLayerAt, setLayerKind, sizeWords, speedFromSlider, speedWords, starterRecipe, surpriseFrom,
   updateLayer, withPalette,
 } from '../../../lib/patternBuilder.js';
+import { useProject } from '../../../state/ProjectContext.jsx';
+import { labRecipeFromBuilt } from '../../../lib/patternConvert.js';
+import { writePatternLabEditHandoff } from '../../../lib/patternEditSession.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FloatingPanel } from './FloatingPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
@@ -93,7 +96,9 @@ function useReorder(onMove) {
   return props;
 }
 
-export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, slot = null }) {
+export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null }) {
+  const { projectId } = useProject();
+  const [labError, setLabError] = useState('');
   const swatch = swatchOf(groupings, swatchId);
   const recipe = builtRecipeOfSwatch(groupings, swatchId);
   const gone = !swatch || !recipe;
@@ -181,6 +186,17 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   const remove = () => {
     if (users > 0 && !window.confirm(`Delete "${swatch.name}"? ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')} using it lose their pattern.`)) return;
     update(current => removeSwatch(current, swatch.id));
+  };
+
+  // Explore from this: the wall of relatives of this recipe. The Builder closes first (the panel owner does it).
+  const exploreFromThis = () => onExploreFrom?.(recipe, swatch.name);
+  // Open in Pattern Lab: hand the recipe over as the Lab's base, then go there by the hash.
+  const openInLab = () => {
+    let lab;
+    try { lab = labRecipeFromBuilt(recipe, { name: swatch.name }); } catch { setLabError('This pattern could not be opened in Pattern Lab.'); return; }
+    const result = writePatternLabEditHandoff(projectId, { id: '', label: swatch.name, patternLabRecipe: lab });
+    if (!result.ok) { setLabError(result.error); return; }
+    window.location.hash = '#screen=pattern-lab';
   };
 
   const rows = recipe.layers.map((entry, index) => ({ entry, index })).reverse();
@@ -365,10 +381,15 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
           </div>
         </details>
 
+        {labError && <p className="pb-note" role="alert" data-testid="builder-lab-error">{labError}</p>}
         <footer className="pb-foot">
           <span className="pb-note" data-testid="swatch-usage">
             {users === 0 ? 'Not used yet. Drag it onto a layer.' : `Used by ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')}.`}
           </span>
+          {onExploreFrom && <button type="button" className="btn" data-testid="builder-explore" onClick={exploreFromThis}
+                  title="See patterns like this one on a wall of tries">Explore from this</button>}
+          <button type="button" className="btn" data-testid="builder-open-lab" onClick={openInLab}
+                  title="Keep working on this pattern in Pattern Lab">Open in Pattern Lab</button>
           <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
           <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>
           <button type="button" className="btn primary" data-testid="swatch-done" autoFocus onClick={onClose}>Done</button>

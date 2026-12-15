@@ -3,6 +3,7 @@ import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
 import { FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
 import { CardFacts } from '../components/card/CardFacts.jsx';
+import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
 import { IconHardware, IconRecovery, IconSupport } from '../components/card/CardIcons.jsx';
 import { deriveStudioArrivalReadiness } from '../lib/studioArrivalReadiness.js';
@@ -949,7 +950,17 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
   }
 }
 
-export function CardScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+// Someone who lives with a piece gets their own small home, not the maker's
+// setup workspace (its doors lead to screens a customer's address may not name).
+// The card update (section 'install') and the install task that "Load version N"
+// starts (it runs the light check) are the maker screens they keep, while they run.
+export function CardScreen(props) {
+  const task = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.hash.slice(1)).get('task');
+  if (props.customerHome && props.route?.section !== 'install' && task !== 'install-project') return <CustomerPieceHome onOpenCardControl={props.onOpenCardControl} />;
+  return <MakerCardScreen {...props} />;
+}
+
+function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const homeName = useCardHomeName(cardLink);
   // Where the header's connection chip mounts: SetupScreen owns the connection

@@ -94,8 +94,8 @@
 .pb-fold summary::before { content: '▸ '; }
 .pb-fold[open] summary::before { content: '▾ '; }
 
-.pb-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
-.pb-note { flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
+.pb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
+.pb-note { flex: 1 1 100%; color: var(--text-lo); font-size: var(--text-caption); }
 .pb-foot .btn { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--text-small); }
 
 @media (max-width: 600px) {

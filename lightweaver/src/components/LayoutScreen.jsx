@@ -25,6 +25,7 @@ import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { useSymmetryRevealRequest } from './layout/canvas/mirrorEcho.js';
 import { useLayoutState } from './layout/hooks/useLayoutState.js';
 import { useProject } from '../state/ProjectContext.jsx';
+import { useCardStatus } from '../hooks/useCardStatus.js';
 import { classifyCardChanges, cardStatusAsConfig } from '../lib/cardDeployment.js';
 import { cardPixelAllocationNeedsTest } from '../lib/cardPushClient.js';
 import { getCardLinkState } from '../lib/cardLink.js';
@@ -530,12 +531,16 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const selected = pointIndex ?? kaleidoscopeEditor.selectedPointIndex;
     return moveKaleidoscopePoint(stripId, selected, ledIndex, options);
   };
+  // Its own poller, so it runs only while the reflection editor is open: Layout alone never polls the card for this.
+  const kaleidoscopeCard = useCardStatus({ enabled: Boolean(kaleidoscopeEditor) });
   const kaleidoscopeCalibration = useKaleidoscopeCalibration({
     editor: kaleidoscopeEditor,
     strips,
     compiledWiring,
     connected,
     host: cardHost,
+    cardId: kaleidoscopeEditor ? kaleidoscopeCard.status?.cardId : undefined,
+    projectId,
     selectedStripId: selStripId,
     layoutMode: mode,
   });

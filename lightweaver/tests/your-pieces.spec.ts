@@ -140,6 +140,67 @@ test('an owner still sees the normal Studio, with no Your pieces', async ({ page
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=layout/);
 });
 
+const PLATE = 'AR-ABCD2345';
+
+async function piecesWithLoopLinks() {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, cardId: 'lw-0123456789ab', cardHostname: 'lw-0123.local', registryCode: PLATE, publishedRevision: 1 });
+  const tree = fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1, publishedRevision: 1 });
+  fixture.grantArtworks('client', { placeId: austin.id });
+  return { fixture, tree };
+}
+
+test('a row with a known card address offers the player, a plated row offers its public record, and neither carries a token', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const rows = page.getByTestId('your-pieces-row');
+  await expect(rows).toHaveCount(2);
+  const lotus = rows.first();
+  const player = lotus.getByTestId('your-pieces-player');
+  await expect(player).toHaveText('Open player');
+  const href = (await player.getAttribute('href')) || '';
+  expect(href).toMatch(/^https:\/\/light\.mandalacodes\.com\/#/);
+  const fragment = new URLSearchParams(new URL(href).hash.slice(1));
+  expect(fragment.get('host')).toBe('lw-0123.local');
+  expect(fragment.get('cardId')).toBe('lw-0123456789ab');
+  expect(fragment.has('link')).toBe(false);
+  const record = lotus.getByTestId('your-pieces-record');
+  await expect(record).toHaveAttribute('href', `https://adrianrasmussen.com/qr/${PLATE}`);
+  await expect(record).toHaveAttribute('target', '_blank');
+  await expect(record).toHaveAttribute('rel', /noopener/);
+  // The row with neither a card address nor a plate has neither link.
+  await expect(rows.nth(1).getByTestId('your-pieces-player')).toHaveCount(0);
+  await expect(rows.nth(1).getByTestId('your-pieces-record')).toHaveCount(0);
+});
+
+test('the hash names a piece or a plate and that row is marked; an unknown one leaves a plain list', async ({ page }) => {
+  const { fixture, tree } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
+  const rows = page.getByTestId('your-pieces-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('aria-current', 'true');
+  await expect(rows.first()).toHaveAttribute('data-named', 'true');
+  await expect(rows.nth(1)).not.toHaveAttribute('aria-current', 'true');
+
+  // The same screen, the same list, now naming the other row by id.
+  await page.evaluate(id => { window.location.hash = `#screen=pieces&piece=${id}`; }, tree.id);
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(rows.first()).not.toHaveAttribute('aria-current', 'true');
+
+  // Unknown plate, unknown piece, malformed plate: a plain list, no error, no hint.
+  for (const hash of ['#screen=pieces&plate=AR-ZZZZ2222', '#screen=pieces&piece=nope', '#screen=pieces&plate=junk']) {
+    await page.evaluate(next => { window.location.hash = next; }, hash);
+    await expect(rows).toHaveCount(2);
+    await expect(page.locator('[data-named="true"]')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/plate|AR-ZZZZ2222/i);
+  }
+});
+
 for (const [width, height] of [[393, 852], [375, 667]] as const) {
   test(`phone ${width}x${height}: a whole row is the button, at least 56px tall, and opens that piece`, async ({ page }) => {
     await page.setViewportSize({ width, height });

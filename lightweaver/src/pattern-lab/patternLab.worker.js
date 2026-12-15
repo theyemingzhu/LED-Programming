@@ -1,4 +1,5 @@
 import { applyPatternLabLookColor, applyPatternLabSectionMixColor, patternLabBasePalette, patternLabHasSourceLook, patternLabSectionMixFunctions, patternLabSectionMixStrips } from '../lib/patternLabLookColor.js';
+import { registerPatternLabBuiltBase } from '../lib/patternLabRecipe.js';
 import { patternLabLayerBaseSupport } from '../lib/patternLabLayers.js';
 import { createColorJourneyPattern, patternLabSamplingBounds } from '../lib/patternLabPatternAdapter.js';
 import {
@@ -231,6 +232,8 @@ async function renderRequest(requestId, payload) {
 
   const indices = sampledIndices(geometry.visiblePixelCount, validated.sampleCount);
   const recipe = payload.recipe || {};
+  // A built base is a recipe, not a registered pattern: make `built:<hash>` resolvable in this worker.
+  registerPatternLabBuiltBase(recipe);
   if (recipe.layers?.length) {
     const support = patternLabLayerBaseSupport(recipe);
     if (!support.supported) throw new TypeError(support.message);

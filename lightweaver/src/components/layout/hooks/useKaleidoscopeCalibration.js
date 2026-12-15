@@ -1,24 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { deriveReflectionPointIndices } from '../../../lib/kaleidoscope.js';
-import {
-  buildKaleidoscopeCalibrationFrame,
-  createKaleidoscopeCalibrationSession,
-} from '../../../lib/kaleidoscopeCalibration.js';
+import { buildKaleidoscopeCalibrationFrame } from '../../../lib/kaleidoscopeCalibration.js';
+import { getLightsDirector } from '../../../lib/lightsDirector.js';
+import { lightsStateOf, RECONNECTING_LINE } from '../../../lib/lightsStateLine.js';
 
+let hookCount = 0;
+const subscribeToLights = listener => getLightsDirector().subscribe(listener);
+
+// Kaleidoscope calibration holds a `test` claim on the lights director while a
+// strip's reflection points are being picked. The director owns the stream, the
+// reconnects and the hand-back; this hook only says what to show.
 export function useKaleidoscopeCalibration({
   editor,
   strips,
   compiledWiring,
   connected,
   host,
+  cardId = '',
+  projectId = '',
   selectedStripId,
   layoutMode,
 } = {}) {
-  const sessionRef = useRef(null);
-  const ownerRef = useRef(null);
-  const transitionRef = useRef(Promise.resolve());
-  const frameRef = useRef([]);
-  const [delivery, setDelivery] = useState({ sessionActive: false, physicalDelivered: false, error: null });
+  const id = useRef(null);
+  if (id.current === null) id.current = `kaleidoscope-calibration-${hookCount += 1}`;
   const strip = strips.find(item => item.id === editor?.stripId);
   const active = Boolean(
     strip?.kaleidoscope
@@ -26,105 +30,70 @@ export function useKaleidoscopeCalibration({
     && layoutMode === 'draw'
     && (editor?.mode === 'pick' || editor?.mode === 'fine'),
   );
-  const physicalGeometryKey = useMemo(() => JSON.stringify(
-    (compiledWiring?.pixels || []).map(pixel => [
-      pixel?.outputId ?? null,
-      pixel?.stripId ?? null,
-      pixel?.sourceLed ?? null,
-      Boolean(pixel?.inactive),
-    ]),
-  ), [compiledWiring]);
+  const hasPixels = Boolean(compiledWiring?.pixels?.length);
+  const running = active && Boolean(connected) && Boolean(host) && hasPixels;
   const pointIndices = useMemo(
     () => strip?.kaleidoscope ? deriveReflectionPointIndices(strip.kaleidoscope, strip.pixelCount) : [],
     [strip?.kaleidoscope, strip?.pixelCount],
   );
+  const physicalGeometryKey = useMemo(() => JSON.stringify(
+    (compiledWiring?.pixels || []).map(pixel => [
+      pixel?.outputId ?? null, pixel?.stripId ?? null, pixel?.sourceLed ?? null, Boolean(pixel?.inactive),
+    ]),
+  ), [compiledWiring]);
+
+  // Read fresh every tick by the director.
+  const latest = useRef(null);
+  latest.current = { compiledWiring, stripId: strip?.id, pointIndices, selectedPointIndex: editor?.selectedPointIndex, running, physicalGeometryKey };
 
   useEffect(() => {
-    frameRef.current = buildKaleidoscopeCalibrationFrame({
-      compiledWiring,
-      stripId: strip?.id,
-      pointIndices,
-      selectedPointIndex: editor?.selectedPointIndex,
-      pulse: 0,
+    if (running || !active || !host) return;
+    void getLightsDirector().prewarm({ host });
+  }, [running, active, host]);
+
+  useEffect(() => {
+    if (!running) return undefined;
+    const started = { stripId: latest.current.stripId, geometry: latest.current.physicalGeometryKey };
+    const claim = getLightsDirector().claim({
+      id: id.current,
+      level: 'test',
+      screen: 'layout',
+      getFrame: seconds => buildKaleidoscopeCalibrationFrame({
+        ...latest.current,
+        pulse: (Math.sin(seconds * 1000 / 260) + 1) / 2,
+      }),
+      // The strip or its place in the wiring changed under this claim: drop it.
+      validate: () => latest.current.running
+        && latest.current.stripId === started.stripId
+        && latest.current.physicalGeometryKey === started.geometry,
+      host,
+      cardId,
+      projectId,
     });
-    if (sessionRef.current && !sessionRef.current.push(frameRef.current)) {
-      setDelivery(current => ({
-        ...current,
-        physicalDelivered: false,
-        error: new Error('Physical calibration frame push was not accepted.'),
-      }));
-    }
-  }, [compiledWiring, strip?.id, pointIndices, editor?.selectedPointIndex]);
+    return () => claim.release();
+  }, [running, host, cardId, projectId, strip?.id, physicalGeometryKey]);
+  useEffect(() => () => getLightsDirector().forget(id.current), []);
 
-  useEffect(() => {
-    if (!active || !connected || !host || !compiledWiring?.pixels?.length) {
-      setDelivery({
-        sessionActive: false,
-        physicalDelivered: false,
-        error: active ? new Error('Physical preview unavailable') : null,
-      });
-      return undefined;
-    }
-    let disposed = false;
-    let ownedSession = null;
-    transitionRef.current = transitionRef.current.then(async () => {
-      if (disposed) return;
-      const session = createKaleidoscopeCalibrationSession({
-        host,
-        fps: 18,
-        onStateChange: status => {
-          if (!disposed) setDelivery({
-            sessionActive: status.active,
-            physicalDelivered: status.physicalDelivered === true,
-            error: status.error || null,
-          });
-        },
-      });
-      ownedSession = session;
-      ownerRef.current = session;
-      sessionRef.current = session;
-      try {
-        await session.start(frameRef.current);
-      } catch (error) {
-        if (!disposed) setDelivery({ sessionActive: false, physicalDelivered: false, error });
-      }
-    });
-    return () => {
-      disposed = true;
-      transitionRef.current = transitionRef.current.then(async () => {
-        if (!ownedSession || ownerRef.current !== ownedSession) return;
-        ownerRef.current = null;
-        if (sessionRef.current === ownedSession) sessionRef.current = null;
-        await ownedSession.stop('layout-exit').catch(() => {});
-      });
-    };
-  }, [active, connected, host, physicalGeometryKey, strip?.id]);
-
-  useEffect(() => {
-    if (!active || !delivery.sessionActive) return undefined;
-    const startedAt = performance.now();
-    const timer = window.setInterval(() => {
-      const pulse = (Math.sin((performance.now() - startedAt) / 260) + 1) / 2;
-      sessionRef.current?.push(buildKaleidoscopeCalibrationFrame({
-        compiledWiring,
-        stripId: strip?.id,
-        pointIndices,
-        selectedPointIndex: editor?.selectedPointIndex,
-        pulse,
-      }));
-    }, 1000 / 18);
-    return () => window.clearInterval(timer);
-  }, [active, delivery.sessionActive, editor?.mode, editor?.selectedPointIndex, compiledWiring, strip?.id, pointIndices]);
-
+  const status = useSyncExternalStore(
+    subscribeToLights,
+    () => {
+      const next = getLightsDirector().statusFor(id.current);
+      return running && next?.released ? null : next;
+    },
+    () => null,
+  );
+  const physicalDelivered = Boolean(running && status?.state === 'live' && status.delivered === true);
+  const line = running ? lightsStateOf({ wanted: true, live: status }) : null;
+  const reconnecting = line?.tone === 'reconnecting';
+  const error = !active ? null
+    : !running ? new Error('Physical preview unavailable')
+      : status?.state === 'error' ? status.error : null;
   return {
     active,
     canvasUpdated: Boolean(strip?.kaleidoscope),
-    physicalDelivered: delivery.physicalDelivered,
-    error: delivery.error,
-    message: active
-      ? delivery.physicalDelivered
-        ? 'Preview live'
-        : 'Preview off'
-      : '',
+    physicalDelivered,
+    reconnecting,
+    error,
+    message: !active ? '' : reconnecting ? RECONNECTING_LINE : physicalDelivered ? 'Preview live' : 'Preview off',
   };
 }

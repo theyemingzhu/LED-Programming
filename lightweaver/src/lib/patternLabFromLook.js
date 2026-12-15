@@ -1,6 +1,8 @@
 import { CORE_CARD_PATTERN_BANK } from './cardPatternBank.js';
 import { recipeFromPattern } from './patternLabPatternAdapter.js';
 import { isBuiltInPattern } from './patternRegistry.js';
+import { builtRecipeFor } from './builtPatternRegistry.js';
+import { labRecipeFromBuilt } from './patternConvert.js';
 import { normalizePatternLabRecipe } from './patternLabRecipe.js';
 import { canonicalPatternLabBakeJson } from './lwseqBake.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
@@ -45,7 +47,7 @@ export function recipeFromLook(look = {}, context = {}) {
             ...(selectedTargetId ? { selectedTargetId } : {}) },
         });
       }
-      if (saved.projectOnly === true || linked.base.kind === 'color-journey' || !visual || visual.patternId === linked.base.patternId) {
+      if (saved.projectOnly === true || linked.base.kind === 'color-journey' || linked.base.kind === 'built' || !visual || visual.patternId === linked.base.patternId) {
         const colorChanged = previous && visual && (previous.customHue !== visual.customHue || previous.customSaturation !== visual.customSaturation);
         const palette = colorChanged ? linked.palette.map(() => cardColorToHex(visual.customHue, visual.customSaturation)) : linked.palette;
         return normalizePatternLabRecipe({
@@ -66,8 +68,12 @@ export function recipeFromLook(look = {}, context = {}) {
   }
   look = saved.sectionLooks?.[saved.selectedTargetId] || saved.defaultLook || saved;
   const patternId = String(look.patternId || '').trim();
-  if (!patternId || !isBuiltInPattern(patternId)) return null;
-  const recipe = recipeFromPattern(patternId, context);
+  const builtRecipe = builtRecipeFor(patternId);
+  if (!patternId || (!builtRecipe && !isBuiltInPattern(patternId))) return null;
+  // A built pattern opens as itself: its recipe is the Lab base, colours and all.
+  const recipe = builtRecipe
+    ? labRecipeFromBuilt(builtRecipe, { name: saved.label || 'Built pattern' })
+    : recipeFromPattern(patternId, context);
   const hasLookColor = Number.isFinite(look.customHue) || Number.isFinite(look.customSaturation);
   const result = {
     ...recipe,

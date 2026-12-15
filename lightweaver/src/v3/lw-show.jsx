@@ -35,7 +35,9 @@ import {
   createConnectedSpatialTemplate,
   createMandalaSpatialTemplate,
 } from '../lib/showSpatialTemplate.js';
-import { createCardFrameStream, DEFAULT_FRAME_FPS } from '../lib/cardFrameStream.js';
+import { DEFAULT_FRAME_FPS } from '../lib/cardFrameStream.js';
+import { onLightsLetGo } from '../lib/lightsHold.js';
+import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
 import { applyBenchStripView, templateStripIds, templateStripLength } from '../lib/benchStripView.js';
 import { cardBridgeFeatureGap, hasCardBridge, pingCardBridge } from '../lib/cardBridge.js';
 import { canPushDirectlyToCard, readStoredCardHost } from '../lib/cardConnection.js';
@@ -46,7 +48,6 @@ import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx
 import { verifySceneExpressionFlowBake } from '../lib/sceneExpressionRecording.js';
 import { createRecordedSequenceAsset, applyRecordedSequenceAsset } from '../lib/recordedSequenceAsset.js';
 import ShowSceneLibrary from './ShowSceneLibrary.jsx';
-import { claimCardOutput, releaseCardOutput } from '../lib/cardOutputOwner.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 
 const SLOW_MODES = MODE_LIBRARY.filter((m) => m.tier === 'slow');
@@ -207,6 +208,13 @@ const chipStyle = (on) => ({
   color: on ? 'var(--lw-live-ink, var(--accent))' : 'var(--text-mid)',
 });
 
+// Why the lights were let go (the reason strings suspendLights is called with), in plain words.
+const LIGHTS_LET_GO_TEXT = {
+  playlist: 'Live sound stopped: the playlist took over the lights.',
+  stop: 'Live sound stopped: the lights were stopped.',
+  recover: 'Live sound stopped: the card was recovering its lights.',
+};
+
 function Chip({ on, onClick, children, title }) {
   return (
     <button type="button" title={title} style={chipStyle(on)} onClick={onClick}>{children}</button>
@@ -339,7 +347,8 @@ function ShowScreen({
   const featureRef = useRef(null);
   const playerRef = useRef(null);
   const fileInputRef = useRef(null);
-  const streamRef = useRef(null);
+  const streamRef = useRef(null); // this screen's claim on the lights, or null
+  const latestFrameRef = useRef(null); // the newest frame for the card, read by the lights director
   const authorityGateRef = useRef(null);
   const rgbBufRef = useRef(null);
   const colorBufRef = useRef(null);
@@ -376,7 +385,8 @@ function ShowScreen({
   const [demoId, setDemoId] = useState('');
   const [fileName, setFileName] = useState('');
   const [songPaused, setSongPaused] = useState(false);
-  const [onLights, setOnLights] = useState(false);
+  const [onLights, setOnLights] = useState(false); // frames are reaching the card
+  const [lightsClaimed, setLightsClaimed] = useState(false); // this screen holds the lights, delivered or not
   const [lightsBusy, setLightsBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { kind: 'err'|'info', text, action? }
   const [levels, setLevels] = useState({ bass: 0, mid: 0, high: 0, energy: 0 });
@@ -648,11 +658,11 @@ function ShowScreen({
       // the whole design, which is the point: the piece on screen, one strip of
       // it in real light. Same length either way, so the card is never sent a
       // different number of lights than it is configured for.
-      stream.push(applyBenchStripView(
+      latestFrameRef.current = applyBenchStripView(
         hexBufRef.current,
         templateRef.current,
         benchStripRef.current ? { mode: 'compact', stripId: benchStripRef.current } : null,
-      ));
+      );
     };
     const renderFrame = ({ push = false } = {}) => {
       const engine = engineRef.current;
@@ -722,7 +732,8 @@ function ShowScreen({
     sourceRequestGenerationRef.current += 1;
     const stream = streamRef.current;
     streamRef.current = null;
-    if (stream) void stream.stop();
+    latestFrameRef.current = null;
+    if (stream) stream.release();
     const audio = audioRef.current;
     audio.micStream?.getTracks?.().forEach((track) => track.stop());
     audio.micStream = null;
@@ -746,13 +757,6 @@ function ShowScreen({
       const audio = audioRef.current;
       if (!pausedRef.current && audio.ctx && (audio.ctx.state === 'suspended' || audio.ctx.state === 'interrupted')) {
         audio.ctx.resume().catch(() => { /* resumes on the next user gesture */ });
-      }
-      const stream = streamRef.current;
-      if (stream) {
-        const stats = stream.getStats();
-        if (stats.lastSentAt && Date.now() - stats.lastSentAt > 2500) {
-          setNotice({ kind: 'info', text: 'The stream may have paused in the background. Keep this Studio tab visible during playback.' });
-        }
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -990,14 +994,18 @@ function ShowScreen({
 
   // ── the lights: start/stop the card frame stream ─────────────────────────
   const stopLights = useCallback(async (stopNotice) => {
-    const stream = streamRef.current;
-    if (!stream) return;
+    const claim = streamRef.current;
+    if (!claim) return;
     streamRef.current = null;
-    releaseCardOutput('show-live-sound');
+    latestFrameRef.current = null;
     healthNoticeShownRef.current = false;
     setOnLights(false);
+    setLightsClaimed(false);
     if (stopNotice) setNotice(stopNotice);
-    try { await stream.stop(); } catch { /* the card reverts on its own after 2s */ }
+    claim.release();
+    // The director puts the card's own look back; wait for it so a restart
+    // never races the old session.
+    try { await lightsDirector.whenSettled(); } catch { /* the card reverts on its own after 2s */ }
   }, []);
 
   useEffect(() => {
@@ -1005,12 +1013,15 @@ function ShowScreen({
     void stopLights(showTransition.ok ? undefined : { kind: 'err', text: showTransition.message });
   }, [showTransition.message, showTransition.ok, showTransition.requiresStop, stopLights]);
 
-  // Delivery health from the streamer: warn when frames stop reaching the
-  // lights, and auto-stop (button back to its off state) when the path is
-  // clearly gone — the card page popup closed, or ~15s of sustained failure.
-  const handleStreamHealth = useCallback((health) => {
-    if (!streamRef.current) return;
-    if (health.delivered) {
+  // What the lights director says about this screen's claim. It reconnects by
+  // itself after a card restart or a Wi-Fi gap; this only words it, and lets
+  // go when something else took the lights.
+  const handleLightsStatus = useCallback(() => {
+    const claim = streamRef.current;
+    if (!claim) return;
+    const status = lightsDirector.statusFor(SHOW_LIGHTS_CLAIM_ID);
+    if (!status) return;
+    if (status.state === 'live' && status.delivered) {
       setOnLights(true);
       if (healthNoticeShownRef.current) {
         healthNoticeShownRef.current = false;
@@ -1018,37 +1029,36 @@ function ShowScreen({
       }
       return;
     }
-    // Something newer took the card's stream (a test or preview on another
-    // screen, or another Studio window). This stream is already over, so say so
-    // and let go, instead of waiting out the failure timer and claiming the lights.
-    if (health.reason === 'stream-superseded' || health.reason === 'stream-reclaimed') {
+    if (status.state === 'superseded' || status.state === 'error') {
+      const hidden = /hidden/.test(status.error?.message || '');
       void stopLights({
-        kind: 'info',
-        text: health.otherWindow === true
-          ? 'Live sound stopped: another Studio window took the lights.'
-          : 'Live sound stopped: another screen took over the lights.',
+        kind: status.state === 'error' ? 'err' : 'info',
+        text: status.state === 'error'
+          ? "The lights stopped receiving the show, so it's been paused. Check that your card is on and its page is open, then try again."
+          : status.otherWindow === true
+            ? 'Live sound stopped: another Studio window took the lights.'
+            : (hidden
+              ? 'Live sound stopped: Studio let go of the lights while this window was hidden.'
+              : 'Live sound stopped: another screen took over the lights.'),
       });
       return;
     }
-    const bridgeGone = health.reason === 'bridge-missing';
-    // A healthy card can go quiet for 4–12 s while its Wi-Fi re-associates
-    // (todo/plans/false-failures.md, follow-up F-B4). Before 3 s say nothing;
-    // then say Studio is waiting, not that something broke; stop only after
-    // 20 s of sustained failure, or at once when the card page itself closed.
-    if ((bridgeGone && health.failingForMs >= 1200 && health.consecutiveFailures >= 3) || health.failingForMs >= SHOW_STREAM_GIVE_UP_MS) {
-      void stopLights({
-        kind: 'err',
-        text: bridgeGone
-          ? 'The card page closed, so the show stopped reaching the lights. Open the card page again, then press "Play on the lights".'
-          : "The lights stopped receiving the show, so it's been paused. Check that your card is on and its page is open, then try again.",
-      });
-      return;
-    }
-    if (health.failingForMs >= 3000 && !healthNoticeShownRef.current) {
+    if (status.state === 'reconnecting' && !healthNoticeShownRef.current) {
       healthNoticeShownRef.current = true;
       setNotice({ kind: 'pending', text: 'Waiting for the lights to answer… the show keeps playing here and resumes on the lights by itself.' });
     }
   }, [stopLights]);
+  useEffect(() => lightsDirector.subscribe(handleLightsStatus), [handleLightsStatus]);
+  // Another part of the app let the lights go on purpose (a Playlist preview
+  // on the Play room's other tab). This claim is parked without a word, so
+  // let it go here and say why.
+  useEffect(() => onLightsLetGo(reason => {
+    if (!streamRef.current) return;
+    void stopLights({
+      kind: 'info',
+      text: LIGHTS_LET_GO_TEXT[reason] || 'Live sound stopped.',
+    });
+  }), [stopLights]);
 
   const toggleLights = useCallback(async () => {
     if (lightsBusy) return;
@@ -1103,21 +1113,28 @@ function ShowScreen({
         }
       }
       healthNoticeShownRef.current = false;
-      // The Play room keeps Playlist loaded beside Live sound. Whoever drives the
-      // lights next makes this stream let go first, and the owner is told.
-      await claimCardOutput('show-live-sound', () => stopLights({ kind: 'info', text: 'Live sound stopped: the playlist took over the lights.' }));
-      const stream = createCardFrameStream({
+      // The lights director holds one stream for the whole window. The Play
+      // room keeps Playlist loaded beside Live sound; a Playlist preview lets
+      // this claim go (see handleLightsStatus) and the owner is told.
+      latestFrameRef.current = null;
+      streamRef.current = lightsDirector.claim({
+        id: SHOW_LIGHTS_CLAIM_ID,
+        level: LIGHTS_LEVEL.screen,
+        screen: 'show',
+        // Nothing to send while the live-control authority says no.
+        getFrame: () => (authorityGateRef.current.canSend() ? latestFrameRef.current : null),
         host: readStoredCardHost(),
-        onHealth: handleStreamHealth,
-        canSendFrame: () => authorityGateRef.current.canSend(),
+        cardId: cardLink?.readiness?.cardId || '',
+        projectId: currentProject?.id || '',
       });
-      stream.start();
-      streamRef.current = stream;
+      // The claim is held from here on, delivered or not: the director keeps
+      // trying by itself, so the owner needs Stop, not a second Play.
+      setLightsClaimed(true);
       setNotice(null);
     } finally {
       setLightsBusy(false);
     }
-  }, [handleStreamHealth, lightsBusy, showAuthorityInput, showRenderingContract, stopLights]);
+  }, [cardLink?.readiness?.cardId, currentProject?.id, lightsBusy, showAuthorityInput, showRenderingContract, stopLights]);
 
   const listening = source !== 'quiet';
   const demoTrack = useMemo(() => DEMO_TRACKS.find((track) => track.id === demoId) || null, [demoId]);
@@ -1222,12 +1239,12 @@ function ShowScreen({
           </span>
           <button
             type="button"
-            className={'btn' + (onLights ? ' primary' : '')}
+            className={'btn' + (lightsClaimed ? ' primary' : '')}
             onClick={toggleLights}
             disabled={lightsBusy}
-            aria-pressed={onLights}
+            aria-pressed={lightsClaimed}
           >
-            {onLights ? 'Stop playing on the lights' : 'Play on the lights'}
+            {lightsClaimed ? 'Stop playing on the lights' : 'Play on the lights'}
           </button>
           </RoomSlot>
         </div>
@@ -1612,6 +1629,6 @@ function ShowScreen({
 }
 
 // How long the show keeps trying before it pauses itself (was 15 s).
-const SHOW_STREAM_GIVE_UP_MS = 20000;
+const SHOW_LIGHTS_CLAIM_ID = 'show-live-sound';
 
 export { ShowScreen };

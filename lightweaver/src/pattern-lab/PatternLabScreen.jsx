@@ -56,6 +56,7 @@ import {
 } from '../lib/patternLabDraftActions.js';
 import { PATTERN_LAB_WORKER_BUDGETS } from '../lib/patternLabWorkerProtocol.js';
 import { isBuiltInPattern, listPatterns } from '../lib/patternRegistry.js';
+import { normalizeBuiltPattern } from '../lib/builtPattern.js';
 import { applySavedLookToPatchBoard } from '../lib/sectionLookModel.js';
 import { flattenToStripView } from '../lib/patternLabStripView.js';
 import {
@@ -254,6 +255,9 @@ function allVisibleStripBrightnessZero(geometry, masterBrightness) {
 
 function hasKnownStatelessRuntime(recipe) {
   if (recipe?.base?.kind === 'color-journey') return (recipe.layers || []).length === 0;
+  if (recipe?.base?.kind === 'built') return (recipe.layers || []).every(layer => (
+    layer?.generator?.kind === 'lightweaver-pattern' && isBuiltInPattern(layer.generator.patternId)
+  ));
   if (recipe?.base?.kind !== 'lightweaver-pattern' || !isBuiltInPattern(recipe.base.patternId)) return false;
   return (recipe.layers || []).every(layer => (
     layer?.generator?.kind === 'lightweaver-pattern'
@@ -422,7 +426,9 @@ function validateImportDocument(value) {
     add('$.version', `must be 1 or ${PATTERN_LAB_RECIPE_VERSION}`);
   }
   if (typeof value.id !== 'string' || !value.id.trim()) add('$.id', 'must be a non-empty string');
-  if (!isBuiltInPattern(value.base?.patternId)) add('$.base.patternId', 'must name a built-in Lightweaver pattern');
+  if (value.base?.kind === 'built') {
+    if (normalizeBuiltPattern(value.base.recipe) === null) add('$.base.recipe', 'must be a valid built pattern recipe');
+  } else if (!isBuiltInPattern(value.base?.patternId)) add('$.base.patternId', 'must name a built-in Lightweaver pattern');
   if (!PATTERN_LAB_EVOLUTION_CHARACTERS.includes(value.evolution?.character)) {
     add('$.evolution.character', 'must be one of the six supported characters');
   }

@@ -137,3 +137,19 @@ test('opening a saved Color Journey restores the authored journey instead of its
   assert.equal(reopened.sourceLook.id, saved.id);
   assert.equal(recipeUsesNativeCardLook(reopened), false);
 });
+
+test('a built pattern id opens as a built Lab recipe, losslessly convertible back', async () => {
+  const { recipeFromColours } = await import('./patternConvert.js');
+  const { builtPatternHash, builtPatternId } = await import('./builtPattern.js');
+  const { registerBuiltPatterns } = await import('./builtPatternRegistry.js');
+  const { builtFromLabRecipe } = await import('./patternConvert.js');
+  const built = recipeFromColours(['#102030', '#405060', '#8090a0']);
+  registerBuiltPatterns({ [builtPatternHash(built)]: built });
+  const recipe = recipeFromLook({ patternId: builtPatternId(built), label: 'Dusk' });
+  assert.ok(recipe);
+  assert.equal(recipe.base.kind, 'built');
+  assert.equal(recipe.base.patternId, builtPatternId(built));
+  assert.equal(recipe.name, 'Dusk');
+  assert.equal(builtFromLabRecipe(recipe).lossless, true);
+  assert.equal(recipeFromLook({ patternId: 'built:neverregistered' }), null);
+});

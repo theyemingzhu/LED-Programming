@@ -1,4 +1,6 @@
 import { normalizeColorJourney } from './colorJourney.js';
+import { builtPatternId, builtPatternHash, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
+import { registerBuiltPatterns } from './builtPatternRegistry.js';
 
 export const PATTERN_LAB_RECIPE_VERSION = 2;
 export const PATTERN_LAB_MAX_LAYERS = 3;
@@ -108,6 +110,31 @@ function cryptoSafeId() {
   return `pattern-lab-${Date.now().toString(36)}-${fallbackId.toString(36)}`;
 }
 
+/**
+ * The built recipe a `built` base actually plays: the base's own recipe, with
+ * the Lab palette laid over its colours when both have the same number of
+ * stops (so editing colours in Lab still changes what plays). Null for any
+ * other base. Pure; the worker calls it too.
+ */
+export function patternLabEffectiveBuiltRecipe(recipe) {
+  const base = recipe?.base;
+  if (base?.kind !== 'built') return null;
+  const authored = normalizeBuiltPattern(base.recipe);
+  if (!authored) return null;
+  const palette = Array.isArray(recipe.palette) ? recipe.palette.map(color => String(color).trim().toLowerCase()) : [];
+  const recoloured = palette.length === authored.palette.length && palette.every(color => /^#[0-9a-f]{6}$/.test(color))
+    ? { ...authored, palette }
+    : authored;
+  return sealBuiltPattern(recoloured);
+}
+
+/** Remember a built base's effective recipe so `built:<hash>` resolves (main thread and worker). */
+export function registerPatternLabBuiltBase(recipe) {
+  const effective = patternLabEffectiveBuiltRecipe(recipe);
+  if (effective) registerBuiltPatterns({ [builtPatternHash(effective)]: effective });
+  return effective;
+}
+
 export function normalizePatternLabRecipe(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Pattern Lab recipe must be an object');
   const major = majorVersion(input.version);
@@ -120,6 +147,10 @@ export function normalizePatternLabRecipe(input = {}) {
   if (!id) throw new TypeError('Pattern Lab recipe ID is required');
   const base = { kind: 'lightweaver-pattern', patternId: 'aurora', params: {}, ...objectOr(source.base) };
   base.params = objectOr(base.params);
+  if (base.kind === 'built') {
+    if (normalizeBuiltPattern(base.recipe) === null) throw new TypeError('Pattern Lab built base needs a valid built pattern recipe');
+    delete base.sectionMix;
+  }
   if (base.sectionMix !== undefined) {
     const mix = base.sectionMix;
     if (base.kind !== 'lightweaver-pattern' || !mix || typeof mix !== 'object' || Array.isArray(mix)
@@ -203,6 +234,14 @@ export function normalizePatternLabRecipe(input = {}) {
   });
 
   const journey = source.journey === undefined ? undefined : normalizeColorJourney(source.journey);
+
+  if (base.kind === 'built') {
+    // The authored recipe stays as written (canonical); patternId names what
+    // actually plays so every downstream reader that keys on it keeps working.
+    base.recipe = normalizeBuiltPattern(base.recipe);
+    const effective = registerPatternLabBuiltBase({ base, palette });
+    base.patternId = builtPatternId(effective);
+  }
 
   return {
     ...source,

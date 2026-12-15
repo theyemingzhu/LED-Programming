@@ -3,7 +3,7 @@
    keeps the mockup markup; data/handlers are threaded in from project state. */
 import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { cardNeedsTouch } from '../lib/cardNeedsTouch.js';
-import { lightsDirector } from '../lib/lightsDirector.js';
+import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
 import { confirmedBoardProfile } from '../lib/boardLedPins.js';
 import React, { Component, lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { FirstInstallCheckSheet } from '../components/card/FirstInstallCheckSheet.jsx';
@@ -175,7 +175,7 @@ import {
   readSceneDeliveryCardEvidence,
   sceneDeliveryFailureMessage,
 } from '../scene-expression/sceneExpressionInstall.js';
-import { createSceneExpressionPreviewSession } from '../scene-expression/sceneExpressionPreviewSession.js';
+import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
 import {
   compareSceneExpressionPreviewSourceMapping,
   compareSceneExpressionPreviewTopology,
@@ -2443,53 +2443,90 @@ function Shell({ offlineUpdateController = null }) {
     if (expressionPreviewContextRef.current !== contextKey || getActiveCardTransportAuthority(host) !== authority) {
       return { ok: false, reason: 'preview-context-changed', message: 'The project or card changed while physical preview was preparing.' };
     }
-    let zones;
-    try {
-      zones = await authority.request('/api/zones');
-    } catch (error) {
-      return { ok: false, reason: error?.reason || 'card-snapshot-unavailable', message: 'The card playback snapshot could not be captured exactly. Physical preview was not started.', error };
-    }
-    if (expressionPreviewContextRef.current !== contextKey || getActiveCardTransportAuthority(host) !== authority) {
-      return { ok: false, reason: 'preview-context-changed', message: 'The project or card changed while physical preview was preparing.' };
-    }
+    // A rehearsal only sends frames: the lights director never changes the
+    // card's look, zones or playlist, and the card resumes its own playback
+    // when the claim is released. So nothing is snapshotted or put back.
     const releaseOperation = beginStudioHardwareOperation('scene-rehearsal');
+    const claimId = 'scene-expression-rehearsal';
+    const identityStillExact = () => expressionPreviewContextRef.current === contextKey
+      && !authority.revoked
+      && getActiveCardTransportAuthority(host) === authority
+      && (!readPersistedCardIdentity()?.id
+        || String(readPersistedCardIdentity().id).trim().toLowerCase() === exactCardId.toLowerCase());
+    let latestFrame = frame.slice();
     let active = null;
-    const session = createSceneExpressionPreviewSession({
-      expectedCardId: exactCardId,
+    let dropped = null; // the error of a claim the director dropped because the context changed
+    let unsubscribe = () => {};
+    const finish = ({ forget = true } = {}) => {
+      unsubscribe();
+      if (active && expressionPreviewRef.current === active) expressionPreviewRef.current = null;
+      active?.releaseOperation();
+      if (forget) lightsDirector.forget(claimId);
+    };
+    const claim = lightsDirector.claim({
+      id: claimId,
+      level: LIGHTS_LEVEL.screen,
+      screen: ['pattern-lab', 'show'],
+      getFrame: () => latestFrame,
       host,
-      transport: cardLink.transport,
-      authority,
-      readSnapshot: async () => ({ status, zones: Array.isArray(zones) ? zones : zones?.zones }),
-      validateCurrent: () => expressionPreviewContextRef.current === contextKey
-        && !authority.revoked
-        && getActiveCardTransportAuthority(host) === authority,
-      onStateChange: next => {
-        onStateChange?.(next);
-        if (active && ['error', 'superseded'].includes(next?.state)) {
-          if (expressionPreviewRef.current === active) expressionPreviewRef.current = null;
-          active.releaseOperation();
-        }
-      },
+      cardId: exactCardId,
+      projectId: snapshot.id,
+      validate: identityStillExact,
     });
-    try {
-      await session.start(frame);
-    } catch (error) {
-      releaseOperation();
-      return { ok: false, reason: error?.reason || 'preview-start-failed', message: error?.message || 'Physical preview could not start.', error };
-    }
-    active = { session, releaseOperation, contextKey };
+    let reported = '';
+    const report = () => {
+      const status = lightsDirector.statusFor(claimId);
+      if (!status || !active) return;
+      const key = `${status.state}:${status.delivered === true}`;
+      if (key === reported) return;
+      reported = key;
+      if (status.state === 'superseded' || status.state === 'error') {
+        dropped = status.error?.reason === 'preview-context-changed' ? status.error : null;
+        claim.release();
+        onStateChange?.({ state: status.state, active: false, error: status.error, restored: false, delivered: false });
+        // The ending stays on the director until stop() has read it.
+        finish({ forget: false });
+      } else if (status.state === 'reconnecting' || (status.state === 'live' && status.delivered !== true && status.stalledMs > 0)) {
+        onStateChange?.({ state: 'reconnecting', active: true, error: null, restored: null, delivered: false });
+      } else if (status.state === 'live' && status.delivered === true) {
+        onStateChange?.({ state: 'live', active: true, error: null, restored: null, delivered: true });
+      }
+    };
+    active = {
+      releaseOperation,
+      contextKey,
+      session: {
+        async stop(reason = 'user') {
+          unsubscribe();
+          claim.release();
+          // The card, its connection or the project changed under the
+          // rehearsal: say so, and do not wait on a card that may be gone.
+          if (!dropped && !identityStillExact()) {
+            dropped = Object.assign(new Error('The project, card, or physical mapping changed during preview.'), { reason: 'preview-context-changed' });
+          }
+          const ended = await whenClaimEnded(claimId, { timeoutMs: dropped ? 2500 : 10_000 });
+          if (dropped) { finish(); return { reason, restored: false, ownershipTransferred: false, error: dropped }; }
+          finish();
+          if (ended?.state === 'error') return { reason, restored: false, ownershipTransferred: false, error: ended.error };
+          return { reason, restored: true, ownershipTransferred: ended?.state === 'superseded' };
+        },
+      },
+    };
+    unsubscribe = lightsDirector.subscribe(report);
     expressionPreviewRef.current = active;
     return {
       ok: true,
       controller: {
-        push: pixels => expressionPreviewRef.current === active && session.push(pixels),
+        push: pixels => {
+          if (expressionPreviewRef.current !== active || !Array.isArray(pixels) || !pixels.length) return false;
+          latestFrame = pixels.slice();
+          return true;
+        },
         stop: async reason => {
           if (expressionPreviewRef.current === active) return stopExpressionScenePreview(reason);
-          const result = await session.stop(reason);
-          active.releaseOperation();
-          return result;
+          return active.session.stop(reason);
         },
-        status: () => session.status(),
+        status: () => ({ state: lightsDirector.statusFor(claimId)?.state || 'idle' }),
       },
     };
   }, [cardLink, cardStatus.host, connected, projectLifecycle.editedRevision, serializeProject, stopExpressionScenePreview]);
@@ -2962,6 +2999,8 @@ function Shell({ offlineUpdateController = null }) {
     onExpressionSceneEditorOpenChange: setShowSceneEditorOpen,
     expressionPreviewContextKey: expressionPreviewContextKey,
     route: underlyingCardRoute,
+    customerHome,
+    onOpenCardControl: openCardControl,
   };
   let persistentNotice = null;
   if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {

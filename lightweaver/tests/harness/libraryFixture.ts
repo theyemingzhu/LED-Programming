@@ -474,7 +474,7 @@ export class LibraryFixture {
       const project = this.projects.get(target.projectId);
       if (url.pathname === '/api/piece/version') {
         const answer = this.artworkAnswer(target);
-        await fulfill(200, { artwork: { name: answer.name, publishedRevision: answer.publishedRevision, publishedAt: answer.publishedAt, installedRevision: answer.installedRevision } });
+        await fulfill(200, { artwork: { artworkId: answer.id, registryCode: answer.registryCode ?? null, name: answer.name, publishedRevision: answer.publishedRevision, publishedAt: answer.publishedAt, installedRevision: answer.installedRevision } });
         return;
       }
       if (url.pathname === '/api/piece/project') {
