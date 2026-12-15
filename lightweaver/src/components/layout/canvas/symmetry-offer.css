@@ -36,3 +36,8 @@
   .la .la-symmetry-offer-actions .btn { flex: 1 1 0; min-width: 0; min-height: var(--lw-tap, 44px); padding: 0 var(--space-2); font-size: var(--text-small); justify-content: center; }
   .la .la-symmetry-offer-actions .la-symmetry-offer-keep { flex: 1 0 100%; margin-left: 0; }
 }
+/* With Pattern options or Swatch options open at the right of the stage, the
+   offer moves to the left so the two never overlap. */
+@media (min-width: 601px) {
+  .la:has(.xp-slot .fp:not([data-folded="true"])) .la-symmetry-offer { left: var(--space-4); transform: none; width: min(520px, calc(100% - 340px - 3 * var(--space-4))); }
+}
