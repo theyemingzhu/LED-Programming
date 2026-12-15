@@ -1,5 +1,6 @@
 import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 import { normalizeShapeNativeRecipe } from './shapePatternNative.js';
+import { isLayeredNativeRecipe, normalizeLayeredNativeRecipe } from './builtCardNative.js';
 import { CARD_PATTERN_BANK, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
 import { CARD_HARDWARE_CONTRACT, normalizeCardLedType } from './cardHardwareContract.js';
 import { chainPixelOffsets, chainRowIds } from './patchBoard.js';
@@ -731,7 +732,9 @@ function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PA
     if (Object.hasOwn(look, 'nativeRecipe')) {
       normalized.nativeRecipe = look.nativeRecipe?.kind === 'shape'
         ? normalizeShapeNativeRecipe(look.nativeRecipe)
-        : normalizeNativeColorJourney(look.nativeRecipe, totalPixels);
+        : isLayeredNativeRecipe(look.nativeRecipe)
+          ? normalizeLayeredNativeRecipe(look.nativeRecipe)
+          : normalizeNativeColorJourney(look.nativeRecipe, totalPixels);
     }
     if (mode === 'sequence') {
       normalized.file = String(look.file || `/sequences/${String(index + 1).padStart(3, '0')}-${id}.lwseq`);
