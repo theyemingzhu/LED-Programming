@@ -76,7 +76,7 @@ assert.match(
 );
 assert.match(
   source,
-  /if\s*\(!parseOutputColorConfig[\s\S]*return false;[\s\S]*applyJsonToConfig\(doc,\s*config,\s*source\);[\s\S]*config\.outputColor\s*=\s*parsedOutputColor;/,
+  /if\s*\(!parseOutputColorConfig[\s\S]*return false;[\s\S]*applyJsonToConfig\(doc,\s*config,\s*source,\s*\*playlistScratch\);[\s\S]*config\.outputColor\s*=\s*parsedOutputColor;/,
   'output color parsing should reject invalid input before applying and commit only after config parsing',
 );
 assert.match(

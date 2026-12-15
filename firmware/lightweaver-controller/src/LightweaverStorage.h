@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include "LightweaverClientPattern.h"
 #include "LightweaverLookTuning.h"
+#include "LightweaverTable.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -290,6 +291,18 @@ struct PlaylistRecord {
   uint16_t fadeMs = LW_PLAYLIST_RECORD_DEFAULT_FADE_MS;
   uint8_t entryCount = 0;
   PlaylistEntryRecord entries[LW_PLAYLIST_RECORD_MAX_ENTRIES];
+
+  // Back to the default state in place. `record = PlaylistRecord()` would build
+  // a whole record (about 1.3 KB at 32 entries) on the stack first.
+  void clear() {
+    enabled = false;
+    fadeMs = LW_PLAYLIST_RECORD_DEFAULT_FADE_MS;
+    entryCount = 0;
+    for (uint8_t i = 0; i < LW_PLAYLIST_RECORD_MAX_ENTRIES; i++) {
+      entries[i].patternId[0] = '\0';
+      entries[i].dwellSeconds = LW_PLAYLIST_RECORD_DEFAULT_DWELL_SECONDS;
+    }
+  }
 };
 
 // Decodes the "playlist" object of a project config from `playlistJson`
@@ -304,7 +317,7 @@ struct PlaylistRecord {
 // uses this to log a line; the native test passes nullptr).
 inline bool decodePlaylistRecord(JsonVariant playlistJson, PlaylistRecord& outRecord,
                                   void (*logDroppedEntries)(uint16_t dropped) = nullptr) {
-  outRecord = PlaylistRecord();
+  outRecord.clear();
   if (playlistJson.isNull()) return true;
   JsonObject obj = playlistJson.as<JsonObject>();
   if (obj.isNull()) return false;
@@ -352,7 +365,10 @@ inline bool decodeClientPlaylist(JsonVariantConst value, PlaylistRecord& out,
   JsonArrayConst entries = obj["entries"].as<JsonArrayConst>();
   if (entries.size() > LW_PLAYLIST_RECORD_MAX_ENTRIES ||
       (obj["enabled"].as<bool>() && entries.size() == 0)) return false;
-  PlaylistRecord candidate;
+  // The candidate is a whole PlaylistRecord (about 1.3 KB); keep it off the stack.
+  LwScratch<PlaylistRecord> holder;
+  if (!holder) return false;
+  PlaylistRecord& candidate = *holder;
   candidate.enabled = obj["enabled"].as<bool>();
   candidate.fadeMs = obj["fadeMs"].as<unsigned>();
   for (JsonObjectConst e : entries) {

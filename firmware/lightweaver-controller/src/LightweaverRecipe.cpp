@@ -14,7 +14,7 @@ namespace {
 struct RegisteredRecipe {
   bool occupied = false;
   char routeId[LW_RECIPE_MAX_ID_BYTES + 1] = {};
-  NativeRecipe recipe;
+  NativeRecipe recipe;  // stack-ok: struct member of the PSRAM registry table
 };
 
 // The registry is one table, in PSRAM when the card has it (about 830 bytes a
@@ -619,7 +619,14 @@ bool parseNativeRecipeV1(JsonVariantConst value, size_t serializedBytes,
                      "recipe.kind", "unsupported recipe kind");
   }
 
-  NativeRecipe parsed;
+  // The working copy (about 800 bytes) is held off the loop stack: this runs
+  // under the strict validator's frame. No room refuses the recipe cleanly.
+  LwScratch<NativeRecipe> parsedHolder;
+  if (!parsedHolder) {
+    return fail(error, RecipeParseErrorCode::LimitExceeded, "recipe",
+                "the card could not make room to check this recipe");
+  }
+  NativeRecipe& parsed = *parsedHolder;
   parsed.version = LW_RECIPE_SCHEMA_VERSION;
   if (!object["id"].is<const char*>()) {
     return fail(error, RecipeParseErrorCode::InvalidType,

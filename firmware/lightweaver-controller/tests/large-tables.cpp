@@ -98,9 +98,54 @@ static bool lookTuningRecordForSixtyFourLooksFits() {
   return true;
 }
 
+static bool scratchTablesComeFromTheHeapAndFailCleanly() {
+  {
+    LwScratch<LwArrayBlock<std::string, 4>> ok;
+    CHECK(static_cast<bool>(ok));
+    (*ok)[0] = "a";
+    CHECK((*ok)[0] == "a");
+    CHECK((*ok)[99] == (*ok)[3]);  // past the end answers the last element
+  }
+  lwTableSimulateScratchFailure = true;
+  LwScratch<PlaylistRecord> none;
+  CHECK(!none);
+  // A strict client playlist refuses (false) and never touches a null record.
+  JsonDocument doc;
+  doc["enabled"] = false;
+  doc["fadeMs"] = 100;
+  doc["entries"].to<JsonArray>();
+  PlaylistRecord out;
+  out.enabled = true;
+  out.fadeMs = 777;
+  const bool accepted = decodeClientPlaylist(doc.as<JsonVariantConst>(), out,
+                                             [](const char*) { return true; });
+  lwTableSimulateScratchFailure = false;
+  CHECK(!accepted);
+  CHECK(out.enabled && out.fadeMs == 777);  // untouched on refusal
+  CHECK(decodeClientPlaylist(doc.as<JsonVariantConst>(), out, [](const char*) { return true; }));
+  CHECK(!out.enabled && out.fadeMs == 100);
+  return true;
+}
+
+static bool playlistClearResetsEveryEntryInPlace() {
+  PlaylistRecord record;
+  record.enabled = true;
+  record.fadeMs = 5;
+  record.entryCount = 3;
+  std::strcpy(record.entries[31].patternId, "stale");
+  record.entries[31].dwellSeconds = 99;
+  record.clear();
+  CHECK(!record.enabled && record.fadeMs == LW_PLAYLIST_RECORD_DEFAULT_FADE_MS);
+  CHECK(record.entryCount == 0);
+  CHECK(record.entries[31].patternId[0] == '\0');
+  CHECK(record.entries[31].dwellSeconds == LW_PLAYLIST_RECORD_DEFAULT_DWELL_SECONDS);
+  return true;
+}
+
 int main() {
   const bool ok = limitsAreTheDocumentedOnes() && theThirtyThirdPlaylistEntryIsDropped() &&
-                  fullClientPlaylistFitsTheNvsString() && lookTuningRecordForSixtyFourLooksFits();
+                  fullClientPlaylistFitsTheNvsString() && lookTuningRecordForSixtyFourLooksFits() &&
+                  scratchTablesComeFromTheHeapAndFailCleanly() && playlistClearResetsEveryEntryInPlace();
   if (!ok) return 1;
   std::printf("large-tables: %d checks passed\n", checks);
   return 0;

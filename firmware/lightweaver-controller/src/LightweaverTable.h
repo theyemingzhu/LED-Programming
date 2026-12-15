@@ -113,6 +113,57 @@ void lwDeleteLarge(T* object) {
   lwLargeFree(object);
 }
 
+// Puts an object back to its default state without building a temporary of
+// the same size on the stack (`x = T{}` does). For big T only.
+template <class T>
+inline void lwResetInPlace(T& object) {
+  object.~T();
+  new (&object) T();
+}
+
+// Test hook: true makes every LwScratch come back empty, as if neither PSRAM
+// nor the internal heap had room. Never set on the card.
+inline bool lwTableSimulateScratchFailure = false;
+
+// Scratch storage for one T that is too big for the loop task's 8 KB stack.
+//
+// Rule (pinned by tests/stack-frame-guard.mjs): a function reachable at boot,
+// config load or save must not declare a local array or struct sized by a
+// card limit (LW_MAX_LOOKS, LW_MAX_ZONES, LW_MAX_RANGES_PER_ZONE,
+// LW_MAX_ZONE_SETS, LW_MAX_PLAYLIST_ENTRIES, ...). Those functions nest (a
+// save runs validate, which runs the parse, which runs the playlist decoder),
+// so their frames add up on one stack. Hold the table in an LwScratch instead:
+// PSRAM first, internal heap as the fallback, nothing (operator bool false)
+// when neither has room. The caller then refuses with an existing sentence
+// (LW_MESSAGE_NO_PROJECT_TABLE) and never touches a null pointer.
+template <class T>
+class LwScratch {
+ public:
+  LwScratch() : object_(lwTableSimulateScratchFailure ? nullptr : lwNewLarge<T>()) {}
+  ~LwScratch() { lwDeleteLarge(object_); }
+  LwScratch(const LwScratch&) = delete;
+  LwScratch& operator=(const LwScratch&) = delete;
+
+  explicit operator bool() const { return object_ != nullptr; }
+  T* get() const { return object_; }
+  T& operator*() const { return *object_; }
+  T* operator->() const { return object_; }
+
+ private:
+  T* object_;
+};
+
+// A plain array as an object, so LwScratch<LwArrayBlock<String, LW_MAX_LOOKS>>
+// holds N elements off the stack. Bounds-checked: an index past N answers the
+// last element rather than reading past the block.
+template <class T, size_t N>
+struct LwArrayBlock {
+  T items[N];
+  T& operator[](size_t index) { return items[index < N ? index : N - 1]; }
+  const T& operator[](size_t index) const { return items[index < N ? index : N - 1]; }
+  static constexpr size_t size() { return N; }
+};
+
 // True when the internal heap is too low to start taking a project.
 inline bool lwInternalHeapLow() {
 #if defined(ESP_PLATFORM)
