@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { useOwnerLayout } from './harness/ownerLayout';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,7 @@ async function svgPointAtClient(svg: any, clientX: number, clientY: number) {
 
 test('wheel zoom keeps the artwork point beneath an off-center cursor fixed', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const svg = page.locator('.lw-viewport svg');
@@ -48,6 +50,7 @@ test('wheel zoom keeps the artwork point beneath an off-center cursor fixed', as
 
 test('toolbar zoom travels below the former 15% limit', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const zoomOut = page.getByTitle('Zoom out (-)');
@@ -59,6 +62,7 @@ test('toolbar zoom travels below the former 15% limit', async ({ page }) => {
 
 test('toolbar shows an accessible non-live zoom percentage', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const percentage = page.getByTestId('layout-zoom-percentage');
@@ -74,6 +78,7 @@ test('toolbar shows an accessible non-live zoom percentage', async ({ page }) =>
 
 test('a subtle canvas control fits the complete board', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const svg = page.locator('.lw-viewport svg');
@@ -93,6 +98,7 @@ test('a subtle canvas control fits the complete board', async ({ page }) => {
 
 test('the canvas Fit board control remains keyboard-operable', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const svg = page.locator('.lw-viewport svg');
@@ -118,6 +124,7 @@ test('Fit all frames artwork geometry outside the imported viewBox', async ({ pa
 </svg>`);
 
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const preImportViewBox = await page.locator('.lw-viewport svg').getAttribute('viewBox');
   await page.setInputFiles('input[accept^=".svg"]', fixture);
@@ -158,6 +165,7 @@ test('Cmd/Ctrl+0 prevents browser zoom and fits all content', async ({ page }) =
 </svg>`);
 
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const preImportViewBox = await page.locator('.lw-viewport svg').getAttribute('viewBox');
   await page.setInputFiles('input[accept^=".svg"]', fixture);
@@ -205,6 +213,7 @@ test('Cmd/Ctrl+0 prevents browser zoom and fits all content', async ({ page }) =
 
 test('F remains a Fit all shortcut', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
+  await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   const svg = page.locator('.lw-viewport svg');

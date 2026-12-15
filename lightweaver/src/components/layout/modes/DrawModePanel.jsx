@@ -300,7 +300,7 @@ export function DrawModePanel({
     wiring, updateWiring, compiledWiring, standaloneController, setStandaloneController,
     patchBoard, setPatchBoard, portRoles, sectionTargets, layoutHistoryError,
     projectId, projectLifecycle, layoutSymmetry, setLayoutSymmetry,
-    setLayoutSymmetryOfferDismissed,
+    setLayoutSymmetryOfferDismissed, sideReflections,
   } = useProject();
 
   // The card runs one chipset for every output, so this is a project-level
@@ -655,10 +655,10 @@ export function DrawModePanel({
   const symmetryProblems = useMemo(() => {
     if (!symmetry) return [];
     const seen = new Set();
-    return validateSymmetry(symmetry, strips, wiring).errors
+    return validateSymmetry(symmetry, strips, wiring, { sideReflections: sideReflections === true }).errors
       .filter(problem => !seen.has(problem.message) && seen.add(problem.message))
       .slice(0, 3);
-  }, [symmetry, strips, wiring]);
+  }, [symmetry, strips, wiring, sideReflections]);
   const commitSymmetry = next => {
     if (JSON.stringify(next ?? null) === JSON.stringify(symmetry)) return;
     pushLayoutHistory();
@@ -666,7 +666,7 @@ export function DrawModePanel({
   };
   // Why a strip cannot join a side, in the owner's words. Empty means it can.
   const sideBlockReason = strip => {
-    if (reflectionEditorPoints(strip).length) return 'Remove reflection points first';
+    if (reflectionEditorPoints(strip).length && sideReflections !== true) return 'Remove reflection points first';
     if (splitStripIds.has(strip?.id)) return 'Join its wiring into one run first';
     return '';
   };

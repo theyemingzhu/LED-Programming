@@ -631,3 +631,57 @@ test('removing a strip removes it from its side; duplicating never copies member
   assert.deepEqual(duplicated.symmetry, start.symmetry);
   assert.equal(duplicated.strips.length, 4);
 });
+
+// ── side reflections: a strip with reflection points inside a side ───────
+
+const reflectionStrip = (id, pixelCount = 8) => strip(id, pixelCount, {
+  kaleidoscope: { enabled: true, pointCount: 4, startLed: 0, offsets: [0, 0, 0, 0] },
+});
+
+test('sideReflections: the old refusal stands unless the card reports the capability', () => {
+  const strips = [strip('a', 8), reflectionStrip('b')];
+  const wiring = makeDefaultWiring(strips);
+  assert.ok(codes(validateSymmetry(twoSides(), strips, wiring)).includes('symmetry-strip-kaleidoscope'));
+  assert.ok(codes(validateSymmetry(twoSides(), strips, wiring, { sideReflections: false })).includes('symmetry-strip-kaleidoscope'));
+  assert.deepEqual(validateSymmetry(twoSides(), strips, wiring, { sideReflections: true }), { ok: true, errors: [] });
+});
+
+test('sideReflections: the side compiles to one continuous zone and the mapping targets it', () => {
+  const strips = [strip('a', 8), reflectionStrip('b'), strip('c', 8)];
+  const wiring = makeDefaultWiring(strips);
+  const sym = twoSides(['a', 'b'], ['c']);
+  const refused = compileWiring({ wiring, strips, symmetry: sym });
+  assert.equal(refused.symmetry, null, 'without the capability the sides are dropped as before');
+  const played = compileWiring({ wiring, strips, symmetry: sym, sideReflections: true });
+  assert.equal(played.ok, true);
+  assert.ok(played.symmetry);
+  const sideZone = played.zones.find(zone => zone.id === 'side-1');
+  assert.equal(sideZone.continuous, true);
+  assert.equal(played.kaleidoscopeMappings.length, 1);
+  assert.equal(played.kaleidoscopeMappings[0].zoneId, 'side-1');
+  assert.equal(played.kaleidoscopeMappings[0].id, 'b');
+  assert.deepEqual(played.kaleidoscopeMappings[0].spans, [{ start: 8, count: 8, sourceStart: 0, sourceStep: 1 }]);
+});
+
+test('sideReflections: the card config carries the mapping and an older card is refused with a sentence', () => {
+  const fixture = project(['a', 'b', 'c'], { a: 8, b: 8, c: 8 }, { b: { kaleidoscope: { enabled: true, pointCount: 4, startLed: 0, offsets: [0, 0, 0, 0] } } });
+  const sym = twoSides(['a', 'b'], ['c']);
+  const capable = buildCardRuntimePackageFromProject({
+    projectName: 'X', ...fixture, symmetry: sym, standaloneController: {}, cardCapabilities: { sideReflections: 1 },
+  });
+  const config = capable.config;
+  assert.equal(config.zones.find(zone => zone.id === 'side-1').continuous, true);
+  assert.equal(config.kaleidoscopeMappings[0].zoneId, 'side-1');
+  for (const evidence of [{ capabilities: { symmetrySides: 1 } }, { capabilities: { symmetrySides: 1, sideReflections: 0 } }]) {
+    assert.throws(
+      () => assertCardSymmetrySupport(capable, evidence),
+      error => error?.reason === 'symmetry-unsupported' && /reflection points inside a mirrored side/.test(error.message),
+    );
+  }
+  assert.equal(assertCardSymmetrySupport(capable, { capabilities: { symmetrySides: 1, sideReflections: 1 } }), true);
+});
+
+test('sideReflections: the capability survives card evidence normalisation', () => {
+  const evidence = normalizeCardProjectEvidence({ app: 'Lightweaver', cardId: 'lw-b0fe81f61b44', firmwareVersion: '1.2.21', buildId: 'abc123', capabilities: { symmetrySides: 1, sideReflections: 1 } });
+  assert.equal(evidence.capabilities?.sideReflections, 1);
+});
