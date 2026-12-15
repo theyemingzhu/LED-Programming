@@ -20,7 +20,7 @@ function describe(format) {
 }
 
 function fileStem(projectName) {
-  const stem = String(name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const stem = String(projectName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return stem ? `${stem}-` : '';
 }
 

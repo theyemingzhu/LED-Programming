@@ -66,6 +66,35 @@ test('a tile that is tried and not starred leaves nothing behind', async ({ page
   expect(saved).not.toContain('built:');
 });
 
+test('Use this keeps the tried tile playing, in one Undo step, and Back still puts it back', async ({ page }) => {
+  await openExplore(page);
+  const before = await undoTitle(page);
+  await page.getByTestId('pattern-explore').click();
+  await expect(page.getByTestId('explore-use'), 'nothing to use until a tile is tried').toHaveCount(0);
+  const tile = page.getByTestId('explore-tile').nth(2);
+  const name = (await tile.getByTestId('explore-name').innerText()).trim();
+  await tile.getByTestId('explore-try').click();
+  const use = page.getByTestId('explore-use');
+  await expect(use).toHaveAttribute('aria-label', `Use ${name}`);
+  await use.click();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(1);
+  await expect(page.getByTestId('pattern-name')).toHaveText(name);
+  expect(await undoTitle(page)).not.toBe(before);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-swatch-none')).toHaveAttribute('aria-pressed', 'true');
+
+  // Back after a try still puts everything back.
+  await page.getByTestId('pattern-explore').click();
+  await page.getByTestId('explore-tile').nth(4).getByTestId('explore-try').click();
+  await expect(page.getByTestId('explore-use')).toBeVisible();
+  await page.getByTestId('explore-back').click();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-swatch-none')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('more like this makes a new wall, and the locks and slider are there', async ({ page }) => {
   await openExplore(page);
   await page.getByTestId('pattern-explore').click();

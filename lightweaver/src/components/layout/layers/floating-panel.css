@@ -15,6 +15,7 @@
 .fp[data-folded="true"] .fp-chevron svg { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { .fp-chevron svg { transition: none; } }
 @media (max-width: 600px) {
-  .fp { position: fixed; inset: auto 0 0 0 !important; width: auto; max-height: 70dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .xp-slot:has(.fp) { z-index: 60; }
+  .fp { position: fixed; inset: auto 0 0 0 !important; width: auto; max-height: 40dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
 }
 @media (pointer: coarse) { .fp-icon { min-width: var(--control-h); height: var(--control-h); } .fp-bar { height: var(--control-h); } }
