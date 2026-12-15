@@ -111,3 +111,50 @@ test('New pattern while Explore is open leaves only the Builder, and its title b
   await expect(page.getByTestId('explore')).toBeVisible();
   await expect(builder).toHaveCount(0);
 });
+
+test('Builder: Explore from this opens the wall on its relatives, and Edit in Builder comes back on the same swatch', async ({ page }) => {
+  await openLayout(page);
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await expect(builder).toBeVisible();
+  await builder.getByTestId('builder-explore').click();
+  const explore = page.getByTestId('explore');
+  await expect(explore).toBeVisible();
+  await expect(builder).toHaveCount(0);
+  await expect(explore).toHaveAttribute('data-parent', 'My pattern');
+  await expect(page.getByTestId('explore-tile')).toHaveCount(15);
+  const hash = await page.evaluate(() => window.location.hash);
+
+  const tile = page.getByTestId('explore-tile').nth(2);
+  const name = (await tile.getByTestId('explore-name').innerText()).trim();
+  await tile.getByTestId('explore-open-builder').click();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-builder')).toBeVisible();
+  await expect(page.getByTestId('pattern-builder').getByTestId('swatch-name')).toHaveValue(name);
+  expect(await page.evaluate(() => window.location.hash), 'no new screen: still the Layout hash').toBe(hash);
+  // Never stacked: exactly one of the two is on screen.
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+});
+
+test('a coded swatch can explore from itself, and says what the conversion leaves behind', async ({ page }) => {
+  await openLayout(page);
+  await page.getByTestId('pattern-swatch-aurora').click();
+  await page.getByTestId('pattern-swatch-aurora').dblclick();
+  await expect(page.getByTestId('swatch-options-dialog')).toBeVisible();
+  await expect(page.getByTestId('swatch-loss-note')).toContainText('The movement is new');
+  await page.getByTestId('swatch-explore').click();
+  await expect(page.getByTestId('explore')).toBeVisible();
+  await expect(page.getByTestId('swatch-options-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('explore')).toHaveAttribute('data-parent', /Aurora/i);
+  await expect(page.getByTestId('explore-tile')).toHaveCount(15);
+});
+
+test('Builder: Open in Pattern Lab lands on Pattern Lab with the built pattern', async ({ page }) => {
+  await openLayout(page);
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await expect(builder).toBeVisible();
+  await builder.getByTestId('builder-open-lab').click();
+  await expect(page).toHaveURL(/screen=pattern-lab/);
+  await expect(page.getByTestId('pattern-lab-draft-name')).toHaveValue('My pattern');
+});

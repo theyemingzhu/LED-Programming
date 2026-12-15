@@ -110,3 +110,20 @@ test('more like this makes a new wall, and the locks and slider are there', asyn
   await page.getByTestId('explore-new').click();
   await expect(page.getByTestId('explore-tile')).toHaveCount(15);
 });
+
+test('Edit in Builder keeps the tile as a swatch, closes the wall, and one Undo puts the visit back', async ({ page }) => {
+  await openExplore(page);
+  const before = await undoTitle(page);
+  await page.getByTestId('pattern-explore').click();
+  const tile = page.getByTestId('explore-tile').nth(4);
+  const name = (await tile.getByTestId('explore-name').innerText()).trim();
+  await tile.getByTestId('explore-open-builder').click();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-builder')).toBeVisible();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveAttribute('aria-label', name);
+  expect(await undoTitle(page)).not.toBe(before);
+  await page.getByTestId('swatch-done').click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(0);
+});

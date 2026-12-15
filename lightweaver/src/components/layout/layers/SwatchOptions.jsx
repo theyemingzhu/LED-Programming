@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FloatingPanel } from './FloatingPanel.jsx';
 import { buildFromSwatch, builtRecipeOfSwatch, duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
-import { recipeFromColours } from '../../../lib/patternBuilder.js';
+import { lossSentence, toBuiltRecipe } from '../../../lib/patternConvert.js';
 import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
@@ -33,7 +33,7 @@ export function SwatchOptions(props) {
     : <CodedSwatchOptions key="coded" {...props}/>;
 }
 
-function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, slot = null }) {
+function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null }) {
   const nameRef = useRef(null);
   const focusName = useRef(false);
   const swatch = swatchOf(groupings, swatchId);
@@ -65,6 +65,11 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, sl
   const duration = Math.min(40, Math.max(0.6, 8 / Math.max(0.05, swatch.speed)));
   const degrees = (swatch.hueShift / 255) * 360;
 
+  // One pattern format: a coded pattern converts through its colours, and the
+  // note says what that leaves behind.
+  const converted = toBuiltRecipe({ kind: 'coded', patternId: swatch.patternId, palette: pattern.pal });
+  const lossNote = lossSentence(converted.lost);
+
   const rename = value => {
     setDraft(value);
     if (swatch.custom && value.trim()) update(current => updateSwatch(current, swatch.id, { name: value.trim() }));
@@ -81,11 +86,13 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, sl
   // wall shows each change as it is made.
   const build = () => {
     update(current => {
-      const made = buildFromSwatch(current, swatch.id, recipeFromColours(pattern.pal), `${label} built`);
+      const made = buildFromSwatch(current, swatch.id, converted.recipe, `${label} built`);
       if (made.swatchId) onSwitch(made.swatchId);
       return made.state;
     });
   };
+  // Explore the relatives of this pattern's colours. Swatch options close first.
+  const exploreFromThis = () => onExploreFrom?.(converted.recipe, label);
   const reset = () => update(current => removeSwatch(current, swatch.id));
   const remove = () => {
     if (usage.layers + usage.strips > 0
@@ -130,10 +137,13 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, sl
           <div className="lopt-buttons">
             <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
                     title="Make a pattern of layers you can change, from these colours">Build from this</button>
+            {onExploreFrom && <button type="button" className="btn" data-testid="swatch-explore" onClick={exploreFromThis}
+                    title="See patterns like this one on a wall of tries">Explore from this</button>}
             <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
             {!swatch.custom && swatch.changed && <button type="button" className="btn" data-testid="swatch-reset" onClick={reset}>Reset</button>}
             {swatch.custom && <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>}
           </div>
+          {lossNote && <p className="lopt-help" data-testid="swatch-loss-note">{lossNote}</p>}
         </div>
 
         <div className="lopt-foot">
