@@ -139,8 +139,9 @@ for (const [source, name] of [[firmwareInfo, '/api/firmware-info'], [runtimeStat
     `${name} must report capabilities.lookZoneSets`);
   assert.match(source, /doc\["capabilities"\]\["frameReadback"\] = LW_FRAME_READBACK_VERSION;/,
     `${name} must report capabilities.frameReadback`);
-  assert.match(source, /doc\["limits"\]\["zoneSets"\] = LW_MAX_ZONE_SETS;/,
+  assert.match(source, /runtimeWriteTableLimits\(doc\["limits"\]\.as<JsonObject>\(\)/,
     `${name} must report limits.zoneSets`);
+  assert.match(storage, /limits\["zoneSets"\] = config\.zoneSets\.capacity\(\);/);
 }
 assert.match(runtimeStatus, /doc\["zoneSet"\] = runtimeActiveZoneSet\(\);/, '/api/status reports the playing arrangement');
 assert.match(zonesJson, /doc\["zoneSet"\] = activeZoneSet;/, '/api/zones reports the playing arrangement');
@@ -152,7 +153,7 @@ assert.match(slice(types, 'struct ZoneSetZone {', '};'), /uint8_t mirrorSource =
   'a set zone stores its mirror as an index within the set');
 assert.doesNotMatch(slice(types, 'struct ZoneSetZone {', '};'), /String\s+(label|mirrorOf)/,
   'a set zone carries no label or mirrorOf string');
-assert.match(types, /ZoneSetConfig zoneSets\[LW_MAX_ZONE_SETS\];/);
+assert.match(types, /LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;/);
 assert.match(slice(types, 'struct LookConfig {', '};'), /uint8_t zoneSet = 0;/);
 
 // The swap happens in applyLookToRuntimeZones, after the client overrides are
@@ -186,7 +187,7 @@ for (const text of [/zoneSets cannot be combined with kaleidoscopeMappings/, /zo
   assert.match(strictSets, text);
 }
 const strictFull = slice(storage, 'bool validateRuntimeConfigJsonStrict(', '\nbool mountRuntimeSd(');
-assert.match(strictFull, /validateZoneSetsStrict\(doc, totalPixels, message\)/);
+assert.match(strictFull, /validateZoneSetsStrict\(doc, totalPixels, parsed\.zoneSets\.capacity\(\), message\)/);
 assert.match(strictFull, /if \(\(value\["zoneSet"\] \| 0\) != 0\) found = true;/, 'set looks are not checked against zones[]');
 
 // Frame readback: GET only, OPTIONS preflight, capped at 2048, binary, read-only.

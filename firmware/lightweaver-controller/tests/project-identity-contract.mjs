@@ -52,7 +52,7 @@ const saveStart = storage.indexOf('bool saveRuntimeConfigJson(');
 const stageStart = storage.indexOf('bool stageRuntimeConfigJson(', saveStart);
 const saveBody = storage.slice(saveStart, stageStart);
 assert.match(saveBody, /validateRuntimeConfigJsonStrict\(json, \*parsed, message\)[\s\S]*writeKnownGood\(prefs, json\)/);
-assert.match(saveBody, /if \(!committed\)[\s\S]*return false;[\s\S]*config = \*parsed;/,
+assert.match(saveBody, /if \(!committed\)[\s\S]*return false;[\s\S]*config = std::move\(\*parsed\);/,
   'active identity must change only after the canonical config is committed');
 
 const stageEnd = storage.indexOf('bool activateStagedRuntimeConfig(', stageStart);

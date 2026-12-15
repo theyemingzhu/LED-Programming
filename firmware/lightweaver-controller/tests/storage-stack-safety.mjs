@@ -19,3 +19,11 @@ assert.equal(
   false,
   'resetConfig must reset fields in place instead of assigning a temporary RuntimeConfig',
 );
+
+// The parse temporary is the biggest short-lived object the card makes. It
+// comes from PSRAM (lwNewLarge), never the stack and never a plain internal new,
+// and it is handed to the live config by move so its tables are not copied.
+assert.equal(/new \(std::nothrow\) RuntimeConfig/.test(source), false,
+  'project parse temporaries must come from lwNewLarge (PSRAM), not internal new');
+assert.equal(/config = \*parsed;/.test(source), false,
+  'the parse temporary must be moved into the live config, not deep-copied');

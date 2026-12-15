@@ -79,7 +79,7 @@ for (const text of ['index', 'samples', 'sample past', 'map length', 'kaleidosco
 }
 const recipeStrict = slice(storage, 'static bool validateProjectRecipesStrict(', 'static bool validateShapeMapStrict(');
 assert.match(recipeStrict, /must be a layered recipe/);
-assert.match(recipeStrict, /lwRecipeRegistryFits\(lookSlots, recipeCount\)/);
+assert.match(recipeStrict, /lwRecipeRegistryFits\(lookSlots, recipeCount, lightweaver::nativeRecipeCapacity\(\)\)/);
 assert.match(recipeStrict, /isBuiltInPatternId\(id\)/);
 
 // Registration: project recipes go into the same registry as look recipes.

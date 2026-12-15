@@ -184,8 +184,11 @@ inline uint32_t lwFlowSample(const Range* ranges, uint8_t rangeCount, uint32_t t
   return light;
 }
 
-// Recipes and recipe looks share one 32-slot registry. A look with a recipe
-// takes one slot (two when its preset alias differs from its id).
-inline bool lwRecipeRegistryFits(uint32_t lookSlots, uint32_t projectRecipes) {
-  return lookSlots + projectRecipes <= LW_FLOW_RECIPE_REGISTRY_SLOTS;
+// Recipes and recipe looks share one registry. A look with a recipe takes one
+// slot (two when its preset alias differs from its id). `capacity` is what the
+// registry really holds on this boot (smaller than the contract when PSRAM was
+// not available).
+inline bool lwRecipeRegistryFits(uint32_t lookSlots, uint32_t projectRecipes,
+                                 uint32_t capacity = LW_FLOW_RECIPE_REGISTRY_SLOTS) {
+  return lookSlots + projectRecipes <= capacity;
 }

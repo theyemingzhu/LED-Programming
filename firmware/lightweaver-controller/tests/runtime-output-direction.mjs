@@ -27,7 +27,8 @@ for (const source of [storage, runtime]) {
 assert.match(storage, /segment\["direction"\] = source\.reversed \? "reverse" : "forward";/);
 assert.match(runtime, /copyCanvasToPhysicalOutputs\(physicalLeds, leds, limit, outputs, outputCount,/);
 assert.match(playback, /physicalIndex = segment\.reversed[\s\S]*segmentStart \+ segment\.count - 1U - offset/);
-assert.match(runtime, /config\.segmentCount = 1;[\s\S]*config\.segments\[0\]\.count = config\.pixels;/, 'SD profiles must receive a full forward segment');
+// The SD profile loader in main.cpp (loadProfile) was dead code and is gone; the live path is the config parser.
+assert.match(storage, /next\.segmentCount = 1;[\s\S]*next\.segments\[0\]\.count = pixels;/, 'projects without segments must receive a full forward segment');
 
 function copyCompiled(logical, output) {
   const physical = Array(logical.length).fill('dark');

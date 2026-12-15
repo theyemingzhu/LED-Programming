@@ -13,6 +13,7 @@
 #include "LightweaverKaleidoscope.h"
 #include "LightweaverFlow.h"
 #include "LightweaverZoneSymmetry.h"
+#include "LightweaverTable.h"
 
 // Pure VALIDATION bound, not an allocation size. Every pixel-scaled buffer is
 // heap-allocated once at boot from the saved config's own totalPixels (see
@@ -399,7 +400,9 @@ struct RuntimeConfig {
   bool maxMilliampsExplicit = false;
   OutputConfig outputs[LW_MAX_OUTPUTS];
   uint8_t outputCount = 0;
-  LookConfig looks[LW_MAX_LOOKS];
+  // The look table lives in PSRAM (LightweaverTable.h), 16 looks internal when
+  // PSRAM is missing. Loops bound by looks.capacity(), not LW_MAX_LOOKS.
+  LwTable<LookConfig, LW_MAX_LOOKS, 16> looks;
   uint8_t lookCount = 0;
   PlaylistConfig playlist;
   ControlsConfig controls;
@@ -411,7 +414,7 @@ struct RuntimeConfig {
   ZoneConfig zones[LW_MAX_ZONES];
   uint8_t zoneCount = 0;
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
-  ZoneSetConfig zoneSets[LW_MAX_ZONE_SETS];
+  LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;
   uint8_t zoneSetCount = 0;
   int16_t kaleidoscopeOffsets[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
   uint16_t kaleidoscopeOrderedPoints[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
@@ -440,3 +443,12 @@ struct RuntimeConfig {
   // a specific zone, exposing the multi-zone capability.
   bool syncZones = true;
 };
+
+// Makes the look and zone-set tables of a config (PSRAM first, smaller internal
+// fallback). False when no look table could be made at all; the caller refuses
+// the project with LW_MESSAGE_NO_PROJECT_TABLE.
+inline bool lwEnsureConfigTables(RuntimeConfig& config) {
+  const bool looksOk = config.looks.ensure();
+  const bool setsOk = config.zoneSets.ensure();
+  return looksOk && setsOk;
+}

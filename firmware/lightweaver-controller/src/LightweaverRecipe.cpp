@@ -2,6 +2,7 @@
 
 #include "LightweaverRecipe.h"
 #include "LightweaverShapePatterns.h"
+#include "LightweaverTable.h"
 
 #include <cmath>
 #include <cstring>
@@ -16,7 +17,11 @@ struct RegisteredRecipe {
   NativeRecipe recipe;
 };
 
-RegisteredRecipe registry[LW_RECIPE_REGISTRY_SIZE];
+// The registry is one table, in PSRAM when the card has it (about 830 bytes a
+// slot), else a smaller internal one. It is made by beginNativeRecipes() at the
+// top of setup() and, for host and native tests that never call that, on first
+// use.
+LwTable<RegisteredRecipe, LW_RECIPE_REGISTRY_SIZE, LW_RECIPE_REGISTRY_FALLBACK_SIZE> registry;
 
 bool fail(RecipeParseError& error, RecipeParseErrorCode code,
           const char* path, const char* message) {
@@ -722,7 +727,14 @@ bool parseNativeRecipeV1(JsonVariantConst value, size_t serializedBytes,
   return true;
 }
 
+bool beginNativeRecipes() { return registry.ensure(); }
+
+uint8_t nativeRecipeCapacity() { return registry.capacity(); }
+
+bool nativeRecipesInPsram() { return registry.inPsram(); }
+
 void clearNativeRecipes() {
+  registry.ensure();
   for (RegisteredRecipe& entry : registry) entry = RegisteredRecipe{};
 }
 
@@ -730,6 +742,7 @@ bool registerNativeRecipe(const char* routeId, const NativeRecipe& recipe) {
   if (!routeId) return false;
   const size_t length = std::strlen(routeId);
   if (length == 0 || length > LW_RECIPE_MAX_ID_BYTES) return false;
+  if (!registry.ensure()) return false;
   RegisteredRecipe* available = nullptr;
   for (RegisteredRecipe& entry : registry) {
     if (entry.occupied && std::strcmp(entry.routeId, routeId) == 0) {

@@ -442,6 +442,12 @@ bool loadClientPlaylist(RuntimeConfig& config);
 bool saveRuntimeConfigJson(const String& json, RuntimeConfig& config, String& message);
 // The largest project a save can take right now (limits.configStorageBytes).
 size_t runtimeConfigStorageLimitBytes();
+// Writes the table limits this boot really has (looks, zones, ranges, zone
+// sets, playlist entries, recipe slots) into a "limits" object, and the heap
+// numbers into a "memory" object. Shared by /api/firmware-info and /api/status
+// so the two can never disagree about what the card can hold.
+void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config);
+void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config);
 // Which backing a project save would use right now (limits.configStore):
 // "file" (the /lw-config slot files, up to 65,536 bytes), "nvs" (the NVS blob,
 // up to 3,968 bytes, when the filesystem is not mounted on a card that never

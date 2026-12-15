@@ -142,7 +142,14 @@ constexpr size_t LW_INTERNAL_PIXEL_BUDGET_BYTES = 64u * 1024u;
 
 OutputConfig outputs[LW_MAX_OUTPUTS];
 ControlsConfig controls;
-LookConfig looks[LW_MAX_LOOKS];
+// The look table is runtimeConfig.looks (PSRAM, LightweaverTable.h); this alias
+// is set by applyRuntimeConfig(). It used to be a second full copy of every
+// look, which doubled the table in internal RAM.
+LookConfig* looks = nullptr;
+// The one per-look value the renderer changes at run time (the dial and
+// Recover lights write it). Kept apart from the config so a look's saved
+// brightness is not overwritten; refilled from the config on every apply.
+float runtimeLookBrightness[LW_MAX_LOOKS] = {};
 
 RuntimeConfig runtimeConfig;
 LightweaverColorPipeline outputColorPipeline;
@@ -151,11 +158,17 @@ int8_t kaleidoscopeMappingZoneIndex[LW_MAX_KALEIDOSCOPE_MAPPINGS] = {};
 // flip bit. The project's configured value lives on ZoneConfig; a combo look
 // can override it per zone, so the renderer reads this resolved copy instead.
 // Runtime-only globals, never inside RuntimeConfig: 24 bytes total, not per copy.
-static_assert(LW_MAX_ZONES == 12, "activeZoneMirrorSource's initializer lists one entry per zone");
 // Symmetry sides stores its per-zone state in padding that already existed.
 // These pin that: growing either struct multiplies across every RuntimeConfig
 // copy (12 zones, and 32 looks x 12 look zones), so it must be a decision.
 static_assert(sizeof(ZoneConfig) == 96, "ZoneConfig grew; it is copied per RuntimeConfig");
+// Room pins. The look table, zone-set table and recipe registry sit in PSRAM,
+// so what stays inline in RuntimeConfig is small. These are upper bounds, not
+// exact sizes, so a layout difference between toolchains does not break the
+// build, but growing any of these structs by a real amount does.
+static_assert(sizeof(LookConfig) <= 1792, "LookConfig grew; 64 of them live in PSRAM and 16 internal as the fallback");
+static_assert(sizeof(lightweaver::NativeRecipe) <= 800, "NativeRecipe grew; it is one registry slot and one look field");
+static_assert(sizeof(RuntimeConfig) <= 20480, "RuntimeConfig grew; the look and zone-set tables must stay out of it");
 static_assert(lightweaver::LW_RECIPE_REGISTRY_SIZE == LW_FLOW_RECIPE_REGISTRY_SLOTS, "flow header pins the registry size");
 static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 384 of them live in every RuntimeConfig");
 // Zone sets (LightweaverZoneSymmetry.h): a set zone is geometry only, and its
@@ -172,10 +185,9 @@ uint8_t activeZoneSet = 0;
 bool savedBaseZonesValid = false;
 uint8_t savedBaseZoneCount = 0;
 ZoneConfig savedBaseZones[LW_MAX_ZONES];
-uint8_t activeZoneMirrorSource[LW_MAX_ZONES] = {
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR,
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR,
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR};
+// Filled with LW_ZONE_NO_MIRROR by initActiveZoneMirrors() at the top of
+// setup(), so the zone limit can change without editing an initializer list.
+uint8_t activeZoneMirrorSource[LW_MAX_ZONES];
 bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
 
 String pieceName = "Lightweaver";
@@ -376,7 +388,6 @@ bool allocatePixelBuffers(uint16_t requestedPixels);
 void releasePixelBuffers();
 bool pixelBuffersReady();
 void logPsramAvailability();
-bool loadProfile();
 bool setupLedOutputs();
 bool setupFactoryBeaconOutputs();
 bool setupSafeDiscoveryOutputs(uint8_t stepIndex);
@@ -451,7 +462,17 @@ bool addLedsForOrder(CRGB* start, uint16_t count) {
   return true;
 }
 
+static void initActiveZoneMirrors() {
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneMirrorSource[i] = LW_ZONE_NO_MIRROR;
+}
+
 void setup() {
+  // Tables first, before anything reads a look or a recipe. Nothing here is
+  // allocated at static-init time. If no look table could be made the card
+  // still starts (safe mode, factory beacon) and says why.
+  initActiveZoneMirrors();
+  const bool tablesReady = lwEnsureConfigTables(runtimeConfig);
+  lightweaver::beginNativeRecipes();
   initializeBootIdentity();
   const bool firmwareBootProbation = beginLightweaverFirmwareBootHealth();
   // Store what the previous start-up left behind before anything else can
@@ -481,6 +502,13 @@ void setup() {
     loadSavedLookTuning(runtimeConfig);
   }
   runtimeSafeMode = loadResult.safeMode;
+  if (!tablesReady) {
+    // No look table at all, not even the internal fallback. Say so and stop
+    // here, the same way a failed config load does.
+    runtimeSafeMode = true;
+    fail(ERROR_CONFIG, LW_MESSAGE_NO_PROJECT_TABLE);
+    return;
+  }
   if (Serial) {
     Serial.print("Runtime source: ");
     Serial.print(loadResult.source == SOURCE_SD ? "sd" : loadResult.source == SOURCE_NVS ? "internal-flash" : "defaults");
@@ -862,9 +890,13 @@ void applyRuntimeConfig(const RuntimeConfig& config) {
     Serial.println(" px — outputs and segments trimmed until the pending restart re-allocates");
   }
   controls = config.controls;
-  lookCount = config.lookCount;
+  // applyRuntimeConfig is only ever given runtimeConfig, so the alias stays
+  // valid until the next save swaps the table, which re-applies straight away.
+  looks = const_cast<LookConfig*>(config.looks.data());
+  lookCount = config.lookCount < config.looks.capacity() ? config.lookCount
+                                                          : config.looks.capacity();
   for (uint8_t i = 0; i < lookCount; i++) {
-    looks[i] = config.looks[i];
+    runtimeLookBrightness[i] = config.looks[i].brightness;
   }
   rebuildKaleidoscopePixelLookup(config);
   // The config's own zones[] are what runtimeConfig holds now, whichever
@@ -895,109 +927,6 @@ void rebuildKaleidoscopePixelLookup(const RuntimeConfig& config) {
       }
     }
   }
-}
-
-bool loadProfile() {
-  File profileFile = SD.open("/lightweaver.json", FILE_READ);
-  if (!profileFile) {
-    fail(ERROR_PROFILE, "missing /lightweaver.json");
-    return false;
-  }
-
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, profileFile);
-  profileFile.close();
-  if (error) {
-    fail(ERROR_PROFILE, error.c_str());
-    return false;
-  }
-
-  pieceName = String(doc["piece"]["name"] | "Lightweaver");
-  runtimeMode = String(doc["runtimeMode"] | "sequence");
-  startupLookId = String(doc["startupLook"] | "");
-
-  JsonObject led = doc["led"].as<JsonObject>();
-  if (!led.isNull()) {
-    ledType = String(led["type"] | "WS2812B");
-    ledColorOrder = String(led["colorOrder"] | "GRB");
-    brightnessLimit = clampUnit(led["brightnessLimit"] | 0.45f);
-  }
-
-  JsonObject controlsJson = doc["controls"].as<JsonObject>();
-  if (!controlsJson.isNull()) {
-    JsonObject encoder = controlsJson["encoder"].as<JsonObject>();
-    if (!encoder.isNull()) {
-      controls.encoderA = encoder["a"] | controls.encoderA;
-      controls.encoderB = encoder["b"] | controls.encoderB;
-      controls.encoderPress = encoder["press"] | controls.encoderPress;
-    }
-    controls.previous = controlsJson["previous"] | controls.previous;
-    controls.next = controlsJson["next"] | controls.next;
-    controls.blackout = controlsJson["blackout"] | controls.blackout;
-    controls.brightness = controlsJson["brightness"] | controls.brightness;
-    controls.statusLed = controlsJson["statusLed"] | controls.statusLed;
-  }
-
-  JsonArray outputArray = doc["outputs"].as<JsonArray>();
-  // Accumulate in 32 bits. Each output alone may legally reach LW_MAX_PIXELS
-  // (65535) now, so four of them summed into the uint16_t total would wrap and
-  // sail past the "too large" check below rather than trip it.
-  uint32_t profilePixels = 0;
-  for (JsonVariant outputValue : outputArray) {
-    if (outputCount >= LW_MAX_OUTPUTS) break;
-    JsonObject output = outputValue.as<JsonObject>();
-    int pixels = output["pixels"] | 0;
-    if (pixels <= 0) continue;
-
-    OutputConfig& config = outputs[outputCount];
-    config.id = String(output["id"] | "");
-    config.name = String(output["name"] | config.id.c_str());
-    config.pin = output["pin"] | 0;
-    config.pixels = clampPixels(pixels);
-    config.start = static_cast<uint16_t>(profilePixels > UINT16_MAX ? UINT16_MAX : profilePixels);
-    config.segmentCount = 1;
-    config.segments[0].id = config.id + "-full";
-    config.segments[0].count = config.pixels;
-    config.segments[0].reversed = false;
-    config.enabled = true;
-    profilePixels += config.pixels;
-    outputCount++;
-  }
-
-  if (outputCount == 0 || profilePixels == 0 || profilePixels > LW_MAX_PIXELS) {
-    fail(ERROR_PIXELS, "profile pixel count is empty or too large");
-    return false;
-  }
-  totalPixels = static_cast<uint16_t>(profilePixels);
-
-  JsonArray lookArray = doc["looks"].as<JsonArray>();
-  for (JsonVariant lookValue : lookArray) {
-    if (lookCount >= LW_MAX_LOOKS) break;
-    JsonObject lookJson = lookValue.as<JsonObject>();
-    LookConfig& look = looks[lookCount];
-    look.id = String(lookJson["id"] | "look");
-    look.label = String(lookJson["label"] | look.id.c_str());
-    look.mode = String(lookJson["mode"] | runtimeMode.c_str());
-    look.file = String(lookJson["file"] | "");
-    look.preset = String(lookJson["preset"] | look.id.c_str());
-    look.fps = lookJson["fps"] | 24;
-    look.loop = lookJson["loop"] | true;
-    look.fadeOutMs = lookJson["fadeOutMs"] | 800;
-    look.fadeInMs = lookJson["fadeInMs"] | 1200;
-    look.brightness = clampUnit(lookJson["brightness"] | 0.35f);
-    lookCount++;
-  }
-
-  if (lookCount == 0) {
-    LookConfig& look = looks[0];
-    look.id = runtimeMode == "preset" ? "warm-white" : "aurora";
-    look.label = look.id;
-    look.mode = runtimeMode == "sequence" ? "preset" : runtimeMode;
-    look.preset = look.id;
-    lookCount = 1;
-  }
-
-  return true;
 }
 
 // The pixel total a config implies, read WITHOUT touching runtime state so the
@@ -2388,7 +2317,7 @@ bool isValidLedColorOrder(const String& order) {
 uint8_t computeBrightnessByte() {
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
-  input.lookBrightness = (lookCount ? looks[currentLookIndex].brightness : 0.35f) *
+  input.lookBrightness = (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) *
       liveLookTuning.brightnessScale;
   input.fadeScale = fadeScale;
   input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
@@ -3219,10 +3148,8 @@ String runtimeFirmwareInfo() {
   doc["wiringProbation"]["remainingMs"] = runtimeWiringProbationRemainingMs();
   doc["limits"]["pixels"] = LW_MAX_PIXELS;
   doc["limits"]["outputs"] = LW_MAX_OUTPUTS;
-  doc["limits"]["looks"] = LW_MAX_LOOKS;
-  doc["limits"]["zones"] = LW_MAX_ZONES;
-  doc["limits"]["zoneSets"] = LW_MAX_ZONE_SETS;
-  doc["limits"]["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
+  runtimeWriteTableLimits(doc["limits"].as<JsonObject>(), runtimeConfig);
+  runtimeWriteMemory(doc["memory"].to<JsonObject>(), runtimeConfig);
   doc["limits"]["configStorageBytes"] = runtimeConfigStorageLimitBytes();
   doc["limits"]["configStore"] = runtimeConfigStoreName();
   doc["freeHeap"] = ESP.getFreeHeap();
@@ -3881,7 +3808,7 @@ bool runtimeCanArmNativeZone(const String& zoneId, bool armed) {
     if (!armed) return true;
     return lookCount > 0 && nativeArmSafeToEnable(
         true, runtimeOutputReady(), runtimeConfig.maxMilliampsExplicit,
-        ledMaxMilliamps, looks[currentLookIndex].brightness,
+        ledMaxMilliamps, runtimeLookBrightness[currentLookIndex],
         runtimeConfig.zones[i].brightness);
   }
   return false;
@@ -4128,7 +4055,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   runtimeConfig.syncZones = syncZones;
 
   if (lookCount) {
-    looks[currentLookIndex].brightness = visibleBrightness;
+    runtimeLookBrightness[currentLookIndex] = visibleBrightness;
   }
 
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
@@ -4164,7 +4091,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   if (!isWhiteTestRecovery && brightnessByte < 140) {
     brightnessLimit = 0.65f;
     manualBrightness = 1.0f;
-    if (lookCount) looks[currentLookIndex].brightness = 1.0f;
+    if (lookCount) runtimeLookBrightness[currentLookIndex] = 1.0f;
     brightnessByte = computeBrightnessByte();
   }
   if (ledOutputsReady) showLeds(brightnessByte);
@@ -4189,7 +4116,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   diagnostics["nonBlackPixels"] = nonBlackPixels;
   diagnostics["brightnessByte"] = brightnessByte;
   diagnostics["brightnessLimit"] = brightnessLimit;
-  diagnostics["lookBrightness"] = lookCount ? looks[currentLookIndex].brightness : 0.0f;
+  diagnostics["lookBrightness"] = lookCount ? runtimeLookBrightness[currentLookIndex] : 0.0f;
   diagnostics["manualBrightness"] = manualBrightness;
   diagnostics["fadeScale"] = fadeScale;
   diagnostics["blackout"] = blackedOut;

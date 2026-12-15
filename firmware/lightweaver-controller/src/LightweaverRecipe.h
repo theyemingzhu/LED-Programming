@@ -20,6 +20,8 @@ static_assert(LW_RECIPE_MAX_CONFIG_BYTES == LW_CARD_HARDWARE_CONFIG_CAPACITY_BYT
 constexpr uint32_t LW_RECIPE_MAX_OPERATIONS_PER_FRAME = 250000;
 constexpr uint16_t LW_RECIPE_MAX_STATE_BYTES = 2048;
 constexpr uint8_t LW_RECIPE_REGISTRY_SIZE = 32;
+// Slots when PSRAM is missing and the registry sits in internal RAM.
+constexpr uint8_t LW_RECIPE_REGISTRY_FALLBACK_SIZE = 32;
 constexpr uint8_t LW_COLOR_JOURNEY_VERSION = 1;
 constexpr uint8_t LW_COLOR_JOURNEY_MIN_STOPS = 2;
 constexpr uint8_t LW_COLOR_JOURNEY_MAX_STOPS = 8;
@@ -193,6 +195,12 @@ struct NativeRecipe {
 };
 
 void clearNativeRecipes();
+// Makes the registry (PSRAM first). Called at the top of setup(); safe to call
+// again. False means no registry could be made and no recipe can be registered.
+bool beginNativeRecipes();
+// Slots the registry really has on this boot, and whether they are in PSRAM.
+uint8_t nativeRecipeCapacity();
+bool nativeRecipesInPsram();
 bool registerNativeRecipe(const char* routeId, const NativeRecipe& recipe);
 const NativeRecipe* findNativeRecipe(const char* routeId);
 bool restartNativeRecipe(const char* routeId, uint32_t nowMs);
