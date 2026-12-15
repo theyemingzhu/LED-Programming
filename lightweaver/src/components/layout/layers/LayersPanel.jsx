@@ -39,7 +39,7 @@ import { OverlayOptions } from './OverlayOptions.jsx';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockPanel, PanelDock } from './dock/PanelDock.jsx';
 import { useCompsCollapsed } from './dock/useCompsCollapsed.js';
-import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
+import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
 import { layoutPhysicalFrame } from '../../../lib/layoutLiveFrame.js';
@@ -155,6 +155,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     for (const group of gpioColors?.groups || []) for (const strip of group.strips) if (strip) pins.set(strip.id, group.output.pin);
     return pins;
   }, [gpioColors]);
+  const outputNumberOf = useMemo(() => outputNumbers(gpioColors), [gpioColors]);
   const unsorted = unsortedStripIds(grouping, wireOrder).map(id => stripById.get(id)).filter(Boolean);
   const selectedIds = useMemo(() => new Set([...(selectedStripIds || []), selStripId].filter(Boolean)), [selectedStripIds, selStripId]);
 
@@ -1588,7 +1589,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           : <button type="button" className="lyr-tab lyr-pin" data-no-drag tabIndex={-1} data-testid={`layer-pin-${strip.id}`}
                     style={{ background: schematicStripColor(strip, gpioColors) }} aria-label={`${pinName(pin)}. Show ${strip.name} in Wiring`}
                     title={`${pinName(pin)}. Click to see it in Wiring.`}
-                    onClick={event => { event.stopPropagation(); showInWiring(strip.id); }}>{pin}</button>}
+                    onClick={event => { event.stopPropagation(); showInWiring(strip.id); }}>{outputNumberOf.get(pin) ?? pin}</button>}
         <span className="lyr-indent" aria-hidden="true"/>
         <span className="lyr-arrow-gap" aria-hidden="true"/>
         {offArtwork && <span className="lyr-unplaced-dot" data-testid={`layer-unplaced-${strip.id}`} title="Not on the artwork yet" role="img" aria-label="Not on the artwork yet"/>}
@@ -1638,7 +1639,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           {!ids.length
             ? <span className="lyr-tab is-empty" title="No strips yet" aria-hidden="true"/>
             : onePin
-              ? <span className="lyr-tab" style={{ background: schematicStripColor(firstStrip, gpioColors) }} title={`GPIO ${pinOf.get(ids[0])}`} aria-hidden="true">{pinOf.get(ids[0])}</span>
+              ? <span className="lyr-tab" style={{ background: schematicStripColor(firstStrip, gpioColors) }} title={`GPIO ${pinOf.get(ids[0])}`} aria-hidden="true">{outputNumberOf.get(pinOf.get(ids[0])) ?? pinOf.get(ids[0])}</span>
               : <span className="lyr-tab is-mix" title="Strips on several GPIOs" aria-hidden="true">mix</span>}
           <span className="lyr-indent" aria-hidden="true"/>
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
