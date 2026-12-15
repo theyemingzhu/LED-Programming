@@ -1,6 +1,7 @@
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
 #include "LightweaverMic.h"
+#include "LightweaverFrameSourcePolicy.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverHardwareCapabilities.h"
 #include "LightweaverColorJourney.h"
@@ -4096,6 +4097,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
