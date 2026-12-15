@@ -359,7 +359,7 @@ export async function handleLibraryRequest({
 
       if (segments.length === 1) {
         if (method === 'GET') {
-          return jsonResponse({ accounts: await accountStore.listAccounts() });
+          return jsonResponse({ accounts: await accountStore.listAccounts({ viewerRole: identity.role }) });
         }
         if (method === 'POST') {
           if (!requireSameOrigin(request)) {
