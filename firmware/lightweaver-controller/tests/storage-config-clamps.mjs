@@ -6,11 +6,12 @@ import { resolve } from 'node:path';
 
 import { buildCardRuntimeConfig } from '../../../lightweaver/src/lib/cardRuntimeContract.js';
 import {
+  CARD_CONFIG_FILE_LIMIT_BYTES,
   CARD_CONFIG_STORAGE_LIMIT_BYTES,
   CardConfigCapacityError,
   prepareCardStoragePayload,
 } from '../../../lightweaver/src/lib/cardStoragePayload.js';
-import { CARD_HARDWARE_CONTRACT } from '../../../lightweaver/src/lib/cardHardwareContract.js';
+import { CARD_HARDWARE_CONTRACT, CARD_LARGE_TABLE_LIMITS } from '../../../lightweaver/src/lib/cardHardwareContract.js';
 
 const source = readFileSync(resolve(import.meta.dirname, '../src/LightweaverStorage.cpp'), 'utf8');
 const types = readFileSync(resolve(import.meta.dirname, '../src/LightweaverOutputColorConfig.h'), 'utf8');
@@ -75,12 +76,12 @@ assert.match(
 );
 assert.match(
   source,
-  /if\s*\(!parseOutputColorConfig[\s\S]*return false;[\s\S]*applyJsonToConfig\(doc,\s*config,\s*source\);[\s\S]*config\.outputColor\s*=\s*parsedOutputColor;/,
+  /if\s*\(!parseOutputColorConfig[\s\S]*return false;[\s\S]*applyJsonToConfig\(doc,\s*config,\s*source,\s*\*playlistScratch\);[\s\S]*config\.outputColor\s*=\s*parsedOutputColor;/,
   'output color parsing should reject invalid input before applying and commit only after config parsing',
 );
 assert.match(
   source,
-  /if\s*\(!(?:loadJsonString\(json,\s*\*parsed,\s*SOURCE_NVS,\s*message\)|validateRuntimeConfigJsonStrict\(json,\s*\*parsed,\s*message\))\)[\s\S]*return false;[\s\S]*config\s*=\s*\*parsed;/,
+  /if\s*\(!(?:loadJsonString\(json,\s*\*parsed,\s*SOURCE_NVS,\s*message\)|validateRuntimeConfigJsonStrict\(json,\s*\*parsed,\s*message(?:,\s*SOURCE_NVS,\s*true)?\))\)[\s\S]*return false;[\s\S]*config\s*=\s*std::move\(\*parsed\);/,
   'save validation should parse into a temporary config so a rejected save leaves active config unchanged',
 );
 assert.match(
@@ -230,38 +231,33 @@ function configAtLimits({ zones, ranges, looks = 1, outputs = 1 }) {
       ranges: Array.from({ length: ranges }, (_, r) => ({ start: 10000 + r, count: 10000 })),
     })),
     startupPatternId: 'l0',
+    // A 1.5.0 card reports the large tables; a build for it passes them.
+    tableLimits: CARD_LARGE_TABLE_LIMITS,
   });
 }
 
-const { maxZones, maxRangesPerZone } = CARD_HARDWARE_CONTRACT;
+const { zones: maxZones, rangesPerZone: maxRangesPerZone } = CARD_LARGE_TABLE_LIMITS;
+// 32 zones x 12 ranges is far past the 3,968-byte NVS string, so a card holds a
+// project of that size in its config file (65,536 bytes, firmware 1.4.0). The
+// limits are proven against the file budget; the NVS number only binds the
+// fallback store and a card too old to have the file.
+assert.equal(maxZones, 32);
+assert.equal(maxRangesPerZone, 12);
 const atLimits = prepareCardStoragePayload(
   configAtLimits({ zones: maxZones, ranges: maxRangesPerZone }),
-  { maxBytes: Number.MAX_SAFE_INTEGER },
+  { maxBytes: CARD_CONFIG_FILE_LIMIT_BYTES },
 );
 assert.ok(
-  atLimits.bytes <= CARD_CONFIG_STORAGE_LIMIT_BYTES,
+  atLimits.bytes <= CARD_CONFIG_FILE_LIMIT_BYTES,
   `a config using every zone (${maxZones}) and range (${maxRangesPerZone}) must fit the ` +
-  `${CARD_CONFIG_STORAGE_LIMIT_BYTES}-byte card budget; measured ${atLimits.bytes}`,
+  `${CARD_CONFIG_FILE_LIMIT_BYTES}-byte config file; measured ${atLimits.bytes}`,
 );
-// Why the contract is not larger: 16 zones was the first candidate and it does
-// not fit. Step the contract down, not the budget up — configCapacityBytes is
-// pinned by the 20 KB NVS partition holding a known-good AND a candidate copy,
-// and repartitioning is off-limits while app1 stays reserved. The builder
-// refuses to emit 16 zones now, so the rejected step is measured by extending
-// the serialized shape past the contract.
-const overZones = configAtLimits({ zones: maxZones, ranges: maxRangesPerZone });
-overZones.zones = [
-  ...overZones.zones,
-  ...Array.from({ length: 16 - maxZones }, (_, i) => ({
-    ...overZones.zones[0],
-    id: `x${i}`,
-    label: `x${i}`,
-  })),
-];
+// ...and it does not fit the NVS string, which is refused loudly by default.
+assert.ok(atLimits.bytes > CARD_CONFIG_STORAGE_LIMIT_BYTES, 'the limits are only reachable through the config file store');
 assert.throws(
-  () => prepareCardStoragePayload(overZones),
+  () => prepareCardStoragePayload(configAtLimits({ zones: maxZones, ranges: maxRangesPerZone })),
   CardConfigCapacityError,
-  '16 zones x 6 ranges is the rejected ladder step — record why the shipped number is lower',
+  'a project that only fits the config file is refused when the card reports the NVS budget',
 );
 
 // The dimensional maxima are NOT simultaneously reachable, and never have been

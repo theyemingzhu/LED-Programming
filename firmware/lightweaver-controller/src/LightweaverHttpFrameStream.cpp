@@ -13,6 +13,7 @@
 #include "LightweaverWeb.h"
 #include "LightweaverCardStudio.h"
 #include "LightweaverFrameSource.h"
+#include "LightweaverFrameSourcePolicy.h"
 
 namespace {
 WebServer* g_streamServer = nullptr;
@@ -24,6 +25,8 @@ bool g_streamBodyRejected = false;
 bool g_streamLeaseActive = false;
 LightweaverHttpStreamBinding g_streamBinding;
 String g_streamLeaseId;
+String g_streamWindowId;
+String g_streamScreen;
 uint32_t g_streamExpiresAtMs = 0;
 uint32_t g_streamNextSequence = 1;
 
@@ -77,6 +80,13 @@ bool sameStreamBinding(const LightweaverHttpStreamBinding& left,
       left.networkIdentity == right.networkIdentity;
 }
 
+// windowId / screen are optional; a value that is not 1..40 printable ASCII
+// bytes reads as absent so an older or odd client keeps streaming.
+String optionalLabel(JsonVariantConst value) {
+  const char* text = value.is<const char*>() ? value.as<const char*>() : nullptr;
+  return streamLabelValid(text) ? String(text) : String();
+}
+
 String makeLeaseId() {
   char value[33] = {};
   snprintf(value, sizeof(value), "%08lx%08lx%08lx%08lx",
@@ -90,12 +100,15 @@ bool validateLease(JsonVariantConst source, String& error) {
   if (static_cast<int32_t>(millis() - g_streamExpiresAtMs) > 0) {
     stopLightweaverHttpFrameStream(); error = "stream lease expired"; return false;
   }
+  // A wrong lease id or a binding that differs from the active lease is a stale
+  // window or another tab, not the owner going away. Refuse it and leave the
+  // running stream alone; a lease that really lapsed is stopped above.
   const LightweaverHttpStreamBinding request = streamBinding(source);
   if (!constantTimeTokenEqual(g_streamLeaseId, String(source["leaseId"] | "")) ||
       !sameStreamBinding(g_streamBinding, request) ||
       request.cardId != runtimeCardId() || request.bootId != runtimeBootId() ||
       request.host != g_streamServer->hostHeader()) {
-    stopLightweaverHttpFrameStream(); error = "stream lease binding changed"; return false;
+    error = "stream lease binding changed"; return false;
   }
   return true;
 }
@@ -120,13 +133,16 @@ void handleLease() {
   if (authority != LightweaverOwnerValidation::Accepted ||
       requested.cardId != runtimeCardId() || requested.bootId != runtimeBootId() ||
       requested.host != g_streamServer->hostHeader()) {
-    stopLightweaverHttpFrameStream(); streamError(403, "owner capability rejected for stream lease"); return;
+    // A refused request never stops the stream that is driving now.
+    streamError(403, "owner capability rejected for stream lease"); return;
   }
   // The same Studio session asking again (a lost reply, a sequence it lost
   // track of) takes a fresh lease without handing the canvas back: the last
   // frame stays on the lights instead of flashing the card's own look.
   if (g_streamLeaseActive && !sameStreamBinding(g_streamBinding, requested)) stopLightweaverHttpFrameStream();
   g_streamBinding = requested;
+  g_streamWindowId = optionalLabel(doc["windowId"]);
+  g_streamScreen = optionalLabel(doc["screen"]);
   g_streamLeaseId = makeLeaseId();
   g_streamExpiresAtMs = millis() + LW_HTTP_STREAM_LEASE_TTL_MS;
   g_streamNextSequence = 1;
@@ -207,15 +223,16 @@ void handleStreamRaw(HTTPRaw& raw) {
     }
   } else if (raw.status == RAW_WRITE && !g_streamBodyRejected) {
     if (g_streamBodyLength + raw.currentSize > g_streamExpectedLength || g_streamBodyLength + raw.currentSize > LW_HTTP_STREAM_MAX_BODY_BYTES) {
-      g_streamBodyRejected = true; stopLightweaverHttpFrameStream(); g_streamServer->client().stop();
+      // Anyone can send an oversize body; it must not end the owner's stream.
+      g_streamBodyRejected = true; g_streamServer->client().stop();
     } else { memcpy(g_streamBody + g_streamBodyLength, raw.buf, raw.currentSize); g_streamBodyLength += raw.currentSize; }
   } else if (raw.status == RAW_END && !g_streamBodyRejected) {
-    if (g_streamBodyLength != g_streamExpectedLength) { g_streamBodyRejected = true; stopLightweaverHttpFrameStream(); }
+    if (g_streamBodyLength != g_streamExpectedLength) { g_streamBodyRejected = true; }
     else { g_streamBody[g_streamBodyLength] = 0; g_streamBodyReady = true; }
   } else if (raw.status == RAW_ABORTED) {
     g_streamBodyLength = 0; g_streamBodyReady = false; g_streamBodyRejected = false;
-    // An interrupted request is an ownership interruption: stop and recover.
-    stopLightweaverHttpFrameStream();
+    // An aborted request proves nothing about the owner: anyone can send and
+    // abort one. The 6 s lease TTL already lets go of an owner that left.
   }
 }
 
@@ -246,7 +263,15 @@ void stopLightweaverHttpFrameStream() {
   g_streamLeaseId = String();
   g_streamExpiresAtMs = 0;
   g_streamNextSequence = 1;
-  if (hadLease) runtimeCancelStream();
+  g_streamWindowId = String();
+  g_streamScreen = String();
+  // Hand the canvas back only if an HTTP source still holds it. When the
+  // websocket Studio source took over from this lease, a lapsing lease must
+  // not knock it out.
+  if (hadLease) {
+    const FrameSource active = frameSourceActive();
+    if (active == FRAME_HTTP || active == FRAME_HTTP_PHYSICAL) runtimeCancelStream();
+  }
 }
 
 void handleLightweaverHttpFrameStream() {
@@ -265,9 +290,13 @@ void handleLightweaverHttpFrameStream() {
 }
 
 bool lightweaverHttpFrameStreamActive() { return g_streamLeaseActive; }
+const String& lightweaverHttpStreamWindow() { return g_streamWindowId; }
+const String& lightweaverHttpStreamScreen() { return g_streamScreen; }
 #else
 void registerLightweaverHttpFrameStream(WebServer&) {}
 void handleLightweaverHttpFrameStream() {}
 bool lightweaverHttpFrameStreamActive() { return false; }
 void stopLightweaverHttpFrameStream() {}
+const String& lightweaverHttpStreamWindow() { static const String empty; return empty; }
+const String& lightweaverHttpStreamScreen() { static const String empty; return empty; }
 #endif

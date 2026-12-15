@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "LightweaverFlow.h"
 
 // Symmetry sides: the card half of the runtime-config contract in
 // lightweaver/todo/plans/symmetry-sides.md ("Card runtime config").
@@ -42,6 +43,14 @@ constexpr uint8_t LW_SYMMETRY_SIDES_VERSION = 1;
 // older firmware would draw the zone's own pattern over the layers.
 constexpr uint8_t LW_LAYER_ARRANGEMENTS_VERSION = 1;
 
+// Side reflections: a strip with reflection points (a Kaleidoscope mapping) may
+// belong to a symmetry side. The card takes the fold in the strip's own
+// coordinates and places it inside the side's continuous run, so a pattern
+// flowing along the side folds at the strip's reflection points. Reported as
+// capabilities.sideReflections; Studio refuses the combination on a card that
+// does not report it (older firmware refuses the config).
+constexpr uint8_t LW_SIDE_REFLECTIONS_VERSION = 1;
+
 // Zone sets (todo/plans/card-zone-sets.md): a playlist that mixes layout
 // arrangements needs a different zone geometry per look. The project carries
 //
@@ -57,9 +66,12 @@ constexpr uint8_t LW_LAYER_ARRANGEMENTS_VERSION = 1;
 // Reported as capabilities.lookZoneSets and limits.zoneSets; Studio only emits
 // zoneSets to a card that reports it.
 constexpr uint8_t LW_LOOK_ZONE_SETS_VERSION = 1;
-constexpr uint8_t LW_MAX_ZONE_SETS = 3;
-// Flat range pairs on the wire: "r":[start,count,start,count,...], 1..6 pairs.
-constexpr uint8_t LW_ZONE_SET_MAX_RANGE_PAIRS = 6;
+constexpr uint8_t LW_MAX_ZONE_SETS = 8;
+// Flat range pairs on the wire: "r":[start,count,start,count,...], 1..12 pairs.
+// Equal to LW_MAX_RANGES_PER_ZONE (static_assert in LightweaverTypes.h): a zone
+// in a set holds as many ranges as a zone in zones[], so the limit the card
+// reports as limits.rangesPerZone is true for both.
+constexpr uint8_t LW_ZONE_SET_MAX_RANGE_PAIRS = 12;
 
 // Frame readback (GET /api/frame): capability frameReadback, binary LWF1.
 constexpr uint8_t LW_FRAME_READBACK_VERSION = 1;
@@ -299,6 +311,7 @@ inline uint8_t lwApplyZoneSet(LiveZone* live, uint8_t liveCapacity, const SetZon
       zone.rangeCount = 0;
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
+      zone.flow = LW_ZONE_NO_FLOW;
       continue;
     }
     zone.id = set[i].id;
@@ -307,6 +320,7 @@ inline uint8_t lwApplyZoneSet(LiveZone* live, uint8_t liveCapacity, const SetZon
     zone.rangeCount = set[i].rangeCount;
     zone.mirrorSource = set[i].mirrorSource;
     zone.symmetryFlags = set[i].symmetryFlags;
+    zone.flow = set[i].flow;
     zone.patternId = "aurora";
     zone.brightness = 1.0f;
     zone.speed = 1.0f;

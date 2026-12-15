@@ -56,12 +56,14 @@ test('new combined releases validate exact card Studio identity and full-image r
   }), /readback/i);
 });
 
-test('legacy signed manifests remain readable but cannot pass the new-build card Studio assertion', () => {
+test('manifests without card Studio stay readable but cannot pass the new-build card Studio assertion; buildNumber is required', () => {
   const legacy = structuredClone(manifest);
   delete legacy.cardStudio;
-  delete legacy.buildNumber;
   delete legacy.image.cardStudioReadback;
   assert.doesNotThrow(() => validateFirmwareManifest(legacy));
+  const numberless = structuredClone(legacy);
+  delete numberless.buildNumber;
+  assert.throws(() => validateFirmwareManifest(numberless), /firmware manifest/i);
   assert.throws(() => assertFirmwareManifestCardStudio(legacy), /newly built.*card Studio/i);
 });
 
@@ -94,7 +96,7 @@ test('schema 2 requires the immutable application image, exact-byte ticket, and 
   delete unnumbered.buildNumber;
   delete unnumbered.cardStudio;
   delete unnumbered.image.cardStudioReadback;
-  assert.throws(() => validateFirmwareManifest(unnumbered), /buildNumber.*positive integer/i);
+  assert.throws(() => validateFirmwareManifest(unnumbered), /firmware manifest/i);
 
   assert.throws(() => validateFirmwareManifest({
     ...version2,

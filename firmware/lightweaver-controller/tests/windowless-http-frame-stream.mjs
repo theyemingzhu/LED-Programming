@@ -25,8 +25,9 @@ assert.match(source, /sequence[^\n]*nextSequence|nextSequence[^\n]*sequence/,
   'frame path enforces monotonic sequence ownership');
 assert.match(source, /RAW_START[\s\S]*clientContentLength\(\)[\s\S]*LW_HTTP_STREAM_MAX_BODY_BYTES/,
   'request size is rejected from the raw stream before an unbounded body allocation');
-assert.match(source, /RAW_ABORTED[\s\S]*(?:stop|interrupt|revoke)/i,
-  'an interrupted body revokes the lease and recovers the renderer');
+assert.match(source, /RAW_ABORTED/);
+assert.doesNotMatch(source.slice(source.indexOf('RAW_ABORTED'), source.indexOf('class BoundedHttpFrameStreamHandler')).replace(/\/\/.*$/gm, ''), /stopLightweaverHttpFrameStream/,
+  'an aborted body must not stop the active lease: anyone can abort a request, and the lease TTL covers an owner that left');
 assert.match(source, /runtimeCancelStream\(\)/,
   'Stop, timeout, and interruption return through the canonical Stop API');
 assert.match(source, /runtimeWriteHttpFrame\(/,

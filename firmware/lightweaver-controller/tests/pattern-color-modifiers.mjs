@@ -47,7 +47,7 @@ assert.match(renderZone, /mods\.speed = zone\.speed \* speedScale;/,
   'each zone must preserve its authored speed as the base for whole-look tuning');
 assert.match(renderZone, /mods\.patternClockMs = advanceZoneAnimationClock\(zoneIndex, now, mods\.speed\);/,
   'each zone must integrate animation time at its effective tuned speed');
-assert.match(runtime, /const uint32_t elapsed = now - clock\.lastNow;/,
+assert.match(readFileSync(resolve(here, '../src/LightweaverSharedClock.h'), 'utf8'), /const uint32_t elapsed = now - clock\.lastNow;/,
   'the zone clock must integrate elapsed time so a speed change never teleports the pattern');
 assert.match(source, /int32_t\(mods\.customHue\) - int32_t\(LW_DEFAULT_CUSTOM_HUE\)/);
 assert.match(source, /hsv\.saturation = uint8_t\(sat > 255 \? 255 : sat\)/);

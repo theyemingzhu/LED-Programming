@@ -51,13 +51,13 @@ for (const message of [
 const saveStart = storage.indexOf('bool saveRuntimeConfigJson(');
 const stageStart = storage.indexOf('bool stageRuntimeConfigJson(', saveStart);
 const saveBody = storage.slice(saveStart, stageStart);
-assert.match(saveBody, /validateRuntimeConfigJsonStrict\(json, \*parsed, message\)[\s\S]*writeKnownGood\(prefs, json\)/);
-assert.match(saveBody, /if \(!committed\)[\s\S]*return false;[\s\S]*config = \*parsed;/,
+assert.match(saveBody, /validateRuntimeConfigJsonStrict\(json, \*parsed, message(?:, SOURCE_NVS, true)?\)[\s\S]*writeKnownGood\(prefs, json\)/);
+assert.match(saveBody, /if \(!committed\)[\s\S]*return false;[\s\S]*config = std::move\(\*parsed\);/,
   'active identity must change only after the canonical config is committed');
 
 const stageEnd = storage.indexOf('bool activateStagedRuntimeConfig(', stageStart);
 const stageBody = storage.slice(stageStart, stageEnd);
-assert.match(stageBody, /validateRuntimeConfigJsonStrict\(json, \*parsed, message\)[\s\S]*writeCandidate\(prefs, json\)/);
+assert.match(stageBody, /validateRuntimeConfigJsonStrict\(json, \*parsed, message(?:, SOURCE_NVS, true)?\)[\s\S]*writeCandidate\(prefs, json\)/);
 assert.doesNotMatch(stageBody, /NVS_KNOWN_GOOD_CONFIG_KEY|NVS_KNOWN_GOOD_BLOB_KEY|writeKnownGood|removeKnownGood/, 'staging must not overwrite acknowledged identity');
 
 const statusStart = storage.indexOf('String runtimeWiringSafetyStatusJson()');

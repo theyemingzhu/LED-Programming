@@ -214,6 +214,14 @@ jobs:
           LW_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
           LW_FIRMWARE_VERSION: ${{ env.FW_VERSION }}
         run: firmware/lightweaver-controller/scripts/build-factory-bin.sh
+      - name: Check the image carries a readable version stamp
+        run: |
+          node scripts/check-firmware-stamp.mjs \
+            --image lightweaver/public/firmware/lightweaver-controller-esp32s3-factory.bin \
+            --offset 0x10000 \
+            --firmware-version "$FW_VERSION" \
+            --build-id "$SOURCE_REVISION" \
+            --build-number "$BUILD_NUMBER"
       - name: Build and sign immutable release set
         env:
           LIGHTWEAVER_RELEASE_SIGNING_KEY: ${{ secrets.LIGHTWEAVER_RELEASE_SIGNING_KEY }}

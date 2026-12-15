@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "LightweaverFrameSourcePolicy.h"
+
 // Where the current LED frame is coming from. The card normally renders its
 // own patterns internally (FRAME_INTERNAL). External sources (WLED realtime
 // UDP, Art-Net) can take over the canvas for live streaming; when their packets
@@ -15,9 +17,15 @@ enum FrameSource : uint8_t {
   FRAME_HTTP_PHYSICAL = 5,
 };
 
+static_assert(FRAME_INTERNAL == LW_SRC_INTERNAL && FRAME_WLED_REALTIME == LW_SRC_WLED_REALTIME &&
+              FRAME_ARTNET == LW_SRC_ARTNET && FRAME_HTTP == LW_SRC_HTTP &&
+              FRAME_STUDIO_PHYSICAL == LW_SRC_STUDIO_PHYSICAL &&
+              FRAME_HTTP_PHYSICAL == LW_SRC_HTTP_PHYSICAL,
+              "frame source ids must match LightweaverFrameSourcePolicy.h");
+
 // Streaming is considered "active" when an external source has delivered a
-// frame in the last STREAM_TIMEOUT_MS. After the timeout we revert to internal.
-static constexpr uint32_t LW_STREAM_TIMEOUT_MS = 2000;
+// frame in the last LW_STREAM_TIMEOUT_MS (defined in the policy header). After
+// the timeout we revert to internal.
 
 // Called by a frame producer (WLED realtime / Art-Net listener) immediately
 // after it has written a fresh frame into the global leds[] buffer. Updates
@@ -28,7 +36,9 @@ void frameSourceMarkExternal(FrameSource src);
 // caller may take/keep the canvas this tick, false if a *different* external
 // source is currently live (delivered a frame within STREAM_TIMEOUT_MS). This
 // gives the canvas to whichever external source claimed it first and locks the
-// others out until the owner goes quiet — without it, Art-Net and a designer
+// others out until the owner goes quiet, except that Studio's own stream kinds
+// (HTTP, HTTP physical, Studio physical) take it from each other at once; see
+// frameSourceClaimAllowed in the policy header. Without it, Art-Net and a designer
 // preview stream would each overwrite leds[] every tick and the strip would
 // tear. A producer that is denied should skip its write (and drain its packet).
 bool frameSourceClaim(FrameSource src);
@@ -41,6 +51,9 @@ void frameSourceTick();
 // True when an external source is currently driving the canvas (source !=
 // INTERNAL and a frame arrived recently).
 bool frameSourceIsStreaming();
+
+// True while one of the three Studio sources is driving the canvas.
+bool frameSourceStudioStreaming();
 
 // Current frame source.
 FrameSource frameSourceActive();

@@ -9,6 +9,7 @@
     "target",
     "firmwareVersion",
     "buildId",
+    "buildNumber",
     "image",
     "configSchema",
     "minimumInstallerVersion",

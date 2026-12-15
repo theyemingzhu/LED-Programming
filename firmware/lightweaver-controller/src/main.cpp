@@ -11,6 +11,7 @@
 #include "LightweaverStorage.h"
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverPatterns.h"
+#include "LightweaverSharedClock.h"
 #include "LightweaverControls.h"
 #include "LightweaverWeb.h"
 #include "LightweaverRuntimeApi.h"
@@ -32,6 +33,7 @@
 #include "LightweaverShapeMapStore.h"
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
+#include "LightweaverSoundReaction.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
@@ -142,7 +144,14 @@ constexpr size_t LW_INTERNAL_PIXEL_BUDGET_BYTES = 64u * 1024u;
 
 OutputConfig outputs[LW_MAX_OUTPUTS];
 ControlsConfig controls;
-LookConfig looks[LW_MAX_LOOKS];
+// The look table is runtimeConfig.looks (PSRAM, LightweaverTable.h); this alias
+// is set by applyRuntimeConfig(). It used to be a second full copy of every
+// look, which doubled the table in internal RAM.
+LookConfig* looks = nullptr;
+// The one per-look value the renderer changes at run time (the dial and
+// Recover lights write it). Kept apart from the config so a look's saved
+// brightness is not overwritten; refilled from the config on every apply.
+float runtimeLookBrightness[LW_MAX_LOOKS] = {};
 
 RuntimeConfig runtimeConfig;
 LightweaverColorPipeline outputColorPipeline;
@@ -151,18 +160,26 @@ int8_t kaleidoscopeMappingZoneIndex[LW_MAX_KALEIDOSCOPE_MAPPINGS] = {};
 // flip bit. The project's configured value lives on ZoneConfig; a combo look
 // can override it per zone, so the renderer reads this resolved copy instead.
 // Runtime-only globals, never inside RuntimeConfig: 24 bytes total, not per copy.
-static_assert(LW_MAX_ZONES == 12, "activeZoneMirrorSource's initializer lists one entry per zone");
 // Symmetry sides stores its per-zone state in padding that already existed.
 // These pin that: growing either struct multiplies across every RuntimeConfig
 // copy (12 zones, and 32 looks x 12 look zones), so it must be a decision.
-static_assert(sizeof(ZoneConfig) == 96, "ZoneConfig grew; it is copied per RuntimeConfig");
-static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 384 of them live in every RuntimeConfig");
+static_assert(sizeof(ZoneConfig) == 96 + 6 * sizeof(PixelRange),
+              "ZoneConfig grew; it is copied per RuntimeConfig (96 bytes at 6 ranges, 12 ranges now)");
+// Room pins. The look table, zone-set table and recipe registry sit in PSRAM,
+// so what stays inline in RuntimeConfig is small. These are upper bounds, not
+// exact sizes, so a layout difference between toolchains does not break the
+// build, but growing any of these structs by a real amount does.
+static_assert(sizeof(LookConfig) <= 3328, "LookConfig grew; 64 of them live in PSRAM and 16 internal as the fallback");
+static_assert(sizeof(lightweaver::NativeRecipe) <= 800, "NativeRecipe grew; it is one registry slot and one look field");
+static_assert(sizeof(RuntimeConfig) <= 24576, "RuntimeConfig grew; the look and zone-set tables must stay out of it");
+static_assert(lightweaver::LW_RECIPE_REGISTRY_SIZE == LW_FLOW_RECIPE_REGISTRY_SLOTS, "flow header pins the registry size");
+static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 32 of them live in each of the 64 PSRAM looks");
 // Zone sets (LightweaverZoneSymmetry.h): a set zone is geometry only, and its
 // copy lives inside RuntimeConfig (3 sets x 12 zones). Pinned so growing it is
 // a decision: 16-byte String + 6 ranges x 4 + three bytes, padded to 4.
-static_assert(sizeof(ZoneSetZone) == sizeof(String) + 28,
-              "ZoneSetZone grew; 36 of them live in every RuntimeConfig");
-static_assert(LW_MAX_ZONE_SETS == 3, "capabilities and Studio pin three extra arrangements");
+static_assert(sizeof(ZoneSetZone) == sizeof(String) + 52,
+              "ZoneSetZone grew; 32 of them live in each of the 8 PSRAM zone sets");
+static_assert(LW_MAX_ZONE_SETS == 8, "capabilities and Studio pin eight extra arrangements");
 // Which arrangement runtimeConfig.zones holds right now: 0 = the project's
 // zones[], k = zoneSets[k-1]. While a set is active, savedBaseZones keeps the
 // base zones (geometry and appearance) so the next base look restores them
@@ -171,11 +188,13 @@ uint8_t activeZoneSet = 0;
 bool savedBaseZonesValid = false;
 uint8_t savedBaseZoneCount = 0;
 ZoneConfig savedBaseZones[LW_MAX_ZONES];
-uint8_t activeZoneMirrorSource[LW_MAX_ZONES] = {
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR,
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR,
-    LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR, LW_ZONE_NO_MIRROR};
+// Filled with LW_ZONE_NO_MIRROR by initActiveZoneMirrors() at the top of
+// setup(), so the zone limit can change without editing an initializer list.
+uint8_t activeZoneMirrorSource[LW_MAX_ZONES];
 bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
+// Sound reactions: the 1-based reactions[] index each runtime zone plays now
+// (0 = none). Rebuilt with the mirrors whenever a look starts.
+uint8_t activeZoneReact[LW_MAX_ZONES] = {};
 
 String pieceName = "Lightweaver";
 String runtimeMode = "sequence";
@@ -375,7 +394,6 @@ bool allocatePixelBuffers(uint16_t requestedPixels);
 void releasePixelBuffers();
 bool pixelBuffersReady();
 void logPsramAvailability();
-bool loadProfile();
 bool setupLedOutputs();
 bool setupFactoryBeaconOutputs();
 bool setupSafeDiscoveryOutputs(uint8_t stepIndex);
@@ -409,6 +427,7 @@ static void swapRuntimeZoneSet(const LookConfig& look);
 static void resetZoneAnimationClocks();
 void applyLookZoneToRuntimeZone(ZoneConfig& zone, const LookZoneConfig& lookZone);
 void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* look);
+static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look);
 bool renderMirrorZone(const ZoneConfig& zone, uint8_t zoneIndex);
 CRGB colorForPreset(const String& preset);
 void showLeds();
@@ -450,7 +469,22 @@ bool addLedsForOrder(CRGB* start, uint16_t count) {
   return true;
 }
 
+static void initActiveZoneMirrors() {
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneMirrorSource[i] = LW_ZONE_NO_MIRROR;
+}
+
+// Belt and braces with the heap-held tables (tests/stack-frame-guard.mjs): the
+// bench card needed 9,352 bytes of loop stack to load a project at the old
+// frame sizes. 16 KB leaves room; status reports memory.loopStackMinFree.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
+  // Tables first, before anything reads a look or a recipe. Nothing here is
+  // allocated at static-init time. If no look table could be made the card
+  // still starts (safe mode, factory beacon) and says why.
+  initActiveZoneMirrors();
+  const bool tablesReady = lwEnsureConfigTables(runtimeConfig);
+  lightweaver::beginNativeRecipes();
   initializeBootIdentity();
   const bool firmwareBootProbation = beginLightweaverFirmwareBootHealth();
   // Store what the previous start-up left behind before anything else can
@@ -480,6 +514,13 @@ void setup() {
     loadSavedLookTuning(runtimeConfig);
   }
   runtimeSafeMode = loadResult.safeMode;
+  if (!tablesReady) {
+    // No look table at all, not even the internal fallback. Say so and stop
+    // here, the same way a failed config load does.
+    runtimeSafeMode = true;
+    fail(ERROR_CONFIG, LW_MESSAGE_NO_PROJECT_TABLE);
+    return;
+  }
   if (Serial) {
     Serial.print("Runtime source: ");
     Serial.print(loadResult.source == SOURCE_SD ? "sd" : loadResult.source == SOURCE_NVS ? "internal-flash" : "defaults");
@@ -861,9 +902,13 @@ void applyRuntimeConfig(const RuntimeConfig& config) {
     Serial.println(" px — outputs and segments trimmed until the pending restart re-allocates");
   }
   controls = config.controls;
-  lookCount = config.lookCount;
+  // applyRuntimeConfig is only ever given runtimeConfig, so the alias stays
+  // valid until the next save swaps the table, which re-applies straight away.
+  looks = const_cast<LookConfig*>(config.looks.data());
+  lookCount = config.lookCount < config.looks.capacity() ? config.lookCount
+                                                          : config.looks.capacity();
   for (uint8_t i = 0; i < lookCount; i++) {
-    looks[i] = config.looks[i];
+    runtimeLookBrightness[i] = config.looks[i].brightness;
   }
   rebuildKaleidoscopePixelLookup(config);
   // The config's own zones[] are what runtimeConfig holds now, whichever
@@ -873,6 +918,7 @@ void applyRuntimeConfig(const RuntimeConfig& config) {
   // The zones may have changed shape, so no mirror from the previous config
   // survives; the next look start overlays its own on top of these.
   resolveActiveZoneMirrors(config, nullptr);
+  resolveActiveZoneReactions(config, nullptr);
 }
 
 void rebuildKaleidoscopePixelLookup(const RuntimeConfig& config) {
@@ -894,109 +940,6 @@ void rebuildKaleidoscopePixelLookup(const RuntimeConfig& config) {
       }
     }
   }
-}
-
-bool loadProfile() {
-  File profileFile = SD.open("/lightweaver.json", FILE_READ);
-  if (!profileFile) {
-    fail(ERROR_PROFILE, "missing /lightweaver.json");
-    return false;
-  }
-
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, profileFile);
-  profileFile.close();
-  if (error) {
-    fail(ERROR_PROFILE, error.c_str());
-    return false;
-  }
-
-  pieceName = String(doc["piece"]["name"] | "Lightweaver");
-  runtimeMode = String(doc["runtimeMode"] | "sequence");
-  startupLookId = String(doc["startupLook"] | "");
-
-  JsonObject led = doc["led"].as<JsonObject>();
-  if (!led.isNull()) {
-    ledType = String(led["type"] | "WS2812B");
-    ledColorOrder = String(led["colorOrder"] | "GRB");
-    brightnessLimit = clampUnit(led["brightnessLimit"] | 0.45f);
-  }
-
-  JsonObject controlsJson = doc["controls"].as<JsonObject>();
-  if (!controlsJson.isNull()) {
-    JsonObject encoder = controlsJson["encoder"].as<JsonObject>();
-    if (!encoder.isNull()) {
-      controls.encoderA = encoder["a"] | controls.encoderA;
-      controls.encoderB = encoder["b"] | controls.encoderB;
-      controls.encoderPress = encoder["press"] | controls.encoderPress;
-    }
-    controls.previous = controlsJson["previous"] | controls.previous;
-    controls.next = controlsJson["next"] | controls.next;
-    controls.blackout = controlsJson["blackout"] | controls.blackout;
-    controls.brightness = controlsJson["brightness"] | controls.brightness;
-    controls.statusLed = controlsJson["statusLed"] | controls.statusLed;
-  }
-
-  JsonArray outputArray = doc["outputs"].as<JsonArray>();
-  // Accumulate in 32 bits. Each output alone may legally reach LW_MAX_PIXELS
-  // (65535) now, so four of them summed into the uint16_t total would wrap and
-  // sail past the "too large" check below rather than trip it.
-  uint32_t profilePixels = 0;
-  for (JsonVariant outputValue : outputArray) {
-    if (outputCount >= LW_MAX_OUTPUTS) break;
-    JsonObject output = outputValue.as<JsonObject>();
-    int pixels = output["pixels"] | 0;
-    if (pixels <= 0) continue;
-
-    OutputConfig& config = outputs[outputCount];
-    config.id = String(output["id"] | "");
-    config.name = String(output["name"] | config.id.c_str());
-    config.pin = output["pin"] | 0;
-    config.pixels = clampPixels(pixels);
-    config.start = static_cast<uint16_t>(profilePixels > UINT16_MAX ? UINT16_MAX : profilePixels);
-    config.segmentCount = 1;
-    config.segments[0].id = config.id + "-full";
-    config.segments[0].count = config.pixels;
-    config.segments[0].reversed = false;
-    config.enabled = true;
-    profilePixels += config.pixels;
-    outputCount++;
-  }
-
-  if (outputCount == 0 || profilePixels == 0 || profilePixels > LW_MAX_PIXELS) {
-    fail(ERROR_PIXELS, "profile pixel count is empty or too large");
-    return false;
-  }
-  totalPixels = static_cast<uint16_t>(profilePixels);
-
-  JsonArray lookArray = doc["looks"].as<JsonArray>();
-  for (JsonVariant lookValue : lookArray) {
-    if (lookCount >= LW_MAX_LOOKS) break;
-    JsonObject lookJson = lookValue.as<JsonObject>();
-    LookConfig& look = looks[lookCount];
-    look.id = String(lookJson["id"] | "look");
-    look.label = String(lookJson["label"] | look.id.c_str());
-    look.mode = String(lookJson["mode"] | runtimeMode.c_str());
-    look.file = String(lookJson["file"] | "");
-    look.preset = String(lookJson["preset"] | look.id.c_str());
-    look.fps = lookJson["fps"] | 24;
-    look.loop = lookJson["loop"] | true;
-    look.fadeOutMs = lookJson["fadeOutMs"] | 800;
-    look.fadeInMs = lookJson["fadeInMs"] | 1200;
-    look.brightness = clampUnit(lookJson["brightness"] | 0.35f);
-    lookCount++;
-  }
-
-  if (lookCount == 0) {
-    LookConfig& look = looks[0];
-    look.id = runtimeMode == "preset" ? "warm-white" : "aurora";
-    look.label = look.id;
-    look.mode = runtimeMode == "sequence" ? "preset" : runtimeMode;
-    look.preset = look.id;
-    lookCount = 1;
-  }
-
-  return true;
 }
 
 // The pixel total a config implies, read WITHOUT touching runtime state so the
@@ -1709,6 +1652,40 @@ void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* loo
   }
 }
 
+// Which reaction each runtime zone plays. The project's own zones[] carry
+// config.zoneReact, but only while zones[] is what is playing: a zone set's
+// geometry has no reactions of its own. A look that names zones then sets the
+// reaction of every zone it lands on (including to none), the same targeting
+// applyLookToRuntimeZones uses for appearance. Pure bookkeeping, no rendering.
+static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look) {
+  for (uint8_t zoneIndex = 0; zoneIndex < LW_MAX_ZONES; zoneIndex++) {
+    const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0;
+    activeZoneReact[zoneIndex] = live ? config.zoneReact[zoneIndex] : 0;
+  }
+  if (look && look->hasZoneLooks && look->zoneCount > 0) {
+    bool touched[LW_MAX_ZONES] = {};
+    for (uint8_t lookZoneIndex = 0; lookZoneIndex < look->zoneCount; lookZoneIndex++) {
+      const LookZoneConfig& lookZone = look->zones[lookZoneIndex];
+      const uint8_t target = lookZoneRuntimeTarget(config, lookZone, lookZoneIndex, touched);
+      if (target >= config.zoneCount) continue;
+      touched[target] = true;
+      activeZoneReact[target] = look->zoneReact[lookZoneIndex];
+    }
+  }
+}
+
+// The effect this zone's reaction has this frame; a no-op unless the zone has
+// a valid reaction and the room is making sound.
+static lightweaver::SoundReactionEffect zoneReactionEffect(uint8_t zoneIndex) {
+  lightweaver::SoundReactionEffect effect;
+  if (zoneIndex >= LW_MAX_ZONES) return effect;
+  const uint8_t index = activeZoneReact[zoneIndex];
+  if (index == 0 || index > runtimeConfig.reactionCount) return effect;
+  const lightweaver::SoundReactionState& state = lightweaver::soundReaction();
+  return lightweaver::soundReactionEffect(
+      runtimeConfig.reactions[index - 1], state.quick, state.slow, state.presence);
+}
+
 // Zone sets: make runtimeConfig.zones hold the arrangement this look plays.
 // Runs only while a look starts, after the cross-fade has taken the output to
 // its floor, so no frame is ever drawn half in one arrangement and half in
@@ -1734,6 +1711,17 @@ static void swapRuntimeZoneSet(const LookConfig& look) {
         lwApplyZoneSet(runtimeConfig.zones, LW_MAX_ZONES, set.zones, set.zoneCount);
   }
   activeZoneSet = wanted;
+  // A kaleidoscope mapping names its zone by id, but the lookup holds the zone's
+  // INDEX; a swapped arrangement orders its zones differently, so resolve again.
+  for (uint8_t m = 0; m < runtimeConfig.kaleidoscopeMappingCount; m++) {
+    kaleidoscopeMappingZoneIndex[m] = -1;
+    for (uint8_t z = 0; z < runtimeConfig.zoneCount; z++) {
+      if (runtimeConfig.zones[z].id == runtimeConfig.kaleidoscopeMappings[m].zoneId) {
+        kaleidoscopeMappingZoneIndex[m] = static_cast<int8_t>(z);
+        break;
+      }
+    }
+  }
   if (leds && totalPixels > 0) fill_solid(leds, totalPixels, CRGB::Black);
   resetZoneAnimationClocks();
 }
@@ -1744,6 +1732,7 @@ void applyLookToRuntimeZones(const LookConfig& look) {
   removeActiveClientPatternOverrides(runtimeConfig);
   swapRuntimeZoneSet(look);
   resolveActiveZoneMirrors(runtimeConfig, &look);
+  resolveActiveZoneReactions(runtimeConfig, &look);
   if (runtimeConfig.zoneCount == 0) return;
 
   if (look.hasZoneLooks && look.zoneCount > 0) {
@@ -1795,7 +1784,9 @@ bool isLoadedLookRenderable(const LookConfig& look, bool zoneTargeted) {
     if (zoneTargeted) return false;
     if (!look.hasZoneLooks || look.zoneCount == 0) return false;
     for (uint8_t i = 0; i < look.zoneCount; i++) {
-      if (!isSupportedCompiledPattern(look.zones[i].patternId)) return false;
+      // A recipe declared in recipes[] counts even before the registry is synced.
+      if (!isSupportedCompiledPattern(look.zones[i].patternId) &&
+          !lwProjectRecipeDeclared(runtimeConfig, look.zones[i].patternId)) return false;
     }
     return true;
   }
@@ -1823,19 +1814,16 @@ KaleidoscopeSample sampleKaleidoscope(
       sourceLed);
 }
 
-bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
-                     const PatternModifiers& mods, uint16_t start,
-                     uint16_t count, uint32_t now,
-                     const PatternCoordinateContext* context = nullptr) {
-  if (count == 0 || start + count > totalPixels) return false;
-  CRGB* zoneLeds = leds + start;
-  if (zone.blackout) {
-    fill_solid(zoneLeds, count, CRGB::Black);
-    return true;
-  }
-
+// The pattern dispatch shared by a normal slice and a flow's scratch line: draws
+// `count` pixels into `target`, with `globalStart` as the coordinate context's
+// physical start. No brightness scaling and no bounds check against the canvas:
+// callers own both.
+static bool renderPatternInto(const ZoneConfig& zone, const LookConfig* look,
+                              const PatternModifiers& mods, CRGB* zoneLeds,
+                              uint16_t count, uint16_t globalStart, uint32_t now,
+                              const PatternCoordinateContext* context) {
   PatternCoordinateContext effectiveContext = context ? *context : PatternCoordinateContext{};
-  effectiveContext.globalStart = start;
+  effectiveContext.globalStart = globalStart;
   effectiveContext.outputs = outputs;
   effectiveContext.outputCount = outputCount;
   context = &effectiveContext;
@@ -1848,7 +1836,20 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
   } else if (look->mode == "preset") {
     rendered = renderPresetPattern(look->preset, zoneLeds, count, now, mods);
   }
-  if (!rendered) return false;
+  return rendered;
+}
+
+bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
+                     const PatternModifiers& mods, uint16_t start,
+                     uint16_t count, uint32_t now,
+                     const PatternCoordinateContext* context = nullptr) {
+  if (count == 0 || start + count > totalPixels) return false;
+  CRGB* zoneLeds = leds + start;
+  if (zone.blackout) {
+    fill_solid(zoneLeds, count, CRGB::Black);
+    return true;
+  }
+  if (!renderPatternInto(zone, look, mods, zoneLeds, count, start, now, context)) return false;
 
   const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
   if (scale < 255) {
@@ -1872,39 +1873,60 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
 // and made what was left uneven: at Speed 0.05 a 33 ms frame is worth 1.65 ms
 // of pattern time, and truncation paid out 1 ms every frame, so the pattern
 // ran at 61% of its speed. At a 16 ms frame it would have paid out nothing.
-struct ZoneAnimationClock {
-  uint32_t virtualMs = 0;
-  uint32_t lastNow = 0;
-  uint32_t remainderQ10 = 0;
-  bool started = false;
-};
 static ZoneAnimationClock zoneAnimationClocks[LW_MAX_ZONES];
 
 static void resetZoneAnimationClocks() {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) zoneAnimationClocks[i] = ZoneAnimationClock{};
 }
 
-// millis() wraps every ~49.7 days; unsigned subtraction gives the true elapsed
-// time across the wrap, which is why the delta is taken rather than the total.
+// The arithmetic lives in LightweaverSharedClock.h so a host test can run it.
 static uint32_t advanceZoneAnimationClock(uint8_t zoneIndex, uint32_t now, float speed) {
   if (zoneIndex >= LW_MAX_ZONES) return now;
-  ZoneAnimationClock& clock = zoneAnimationClocks[zoneIndex];
-  if (!clock.started) {
-    clock.started = true;
-    clock.lastNow = now;
-    clock.virtualMs = now;
-    return clock.virtualMs;
+  return lwZoneClockAdvance(zoneAnimationClocks[zoneIndex], now, speed);
+}
+
+// capability sharedClock: POST /api/control { clockMs }. Called from the web
+// handler; the draw loop applies it at the next frame. Touches no storage, no
+// look, no zone setting.
+void runtimeSetSharedClock(uint32_t clockMs) {
+  lwZoneClocksRequestSet(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis());
+}
+
+// A zone with a flow draws its pattern ONCE onto a virtual line of `samples`
+// pixels, then every light takes the sample its map byte names
+// (LightweaverFlow.h; docs/native-flow-and-recipes.md). 768 bytes of static
+// scratch, shared by every flow zone because zones render one after another.
+static CRGB flowScratch[LW_FLOW_MAX_SAMPLES];
+
+static bool renderFlowZone(const ZoneConfig& zone, const LookConfig* look,
+                           const PatternModifiers& mods, uint32_t now) {
+  uint16_t firstStart = 0;
+  bool haveStart = false;
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    if (!lwZoneRangeUsable(zone.ranges[r], totalPixels)) continue;
+    if (!haveStart) {
+      firstStart = zone.ranges[r].start;
+      haveStart = true;
+    }
+    if (zone.blackout) fill_solid(leds + zone.ranges[r].start, zone.ranges[r].count, CRGB::Black);
   }
-  const uint32_t elapsed = now - clock.lastNow;
-  clock.lastNow = now;
-  if (speed > 0.0f && elapsed) {
-    uint32_t speedQ10 = static_cast<uint32_t>(speed * 1024.0f + 0.5f);
-    if (speedQ10 == 0) speedQ10 = 1;
-    const uint64_t advanceQ10 = static_cast<uint64_t>(elapsed) * speedQ10 + clock.remainderQ10;
-    clock.virtualMs += static_cast<uint32_t>(advanceQ10 >> 10);
-    clock.remainderQ10 = static_cast<uint32_t>(advanceQ10 & 1023U);
+  if (!haveStart) return false;
+  if (zone.blackout) return true;
+  const FlowConfig& flow = runtimeConfig.flows[zone.flow];
+  PatternCoordinateContext context;
+  context.logicalStart = 0;
+  context.logicalCount = flow.samples;
+  if (!renderPatternInto(zone, look, mods, flowScratch, flow.samples, firstStart, now, &context)) {
+    return false;
   }
-  return clock.virtualMs;
+  const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
+  if (scale < 255) {
+    for (uint16_t sample = 0; sample < flow.samples; sample++) flowScratch[sample].nscale8(scale);
+  }
+  lwFlowSample(zone.ranges, zone.rangeCount, totalPixels,
+               runtimeConfig.flowPool + flow.poolStart, flow.count, flowScratch,
+               flow.samples, leds);
+  return true;
 }
 
 bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float speedScale) {
@@ -1936,27 +1958,33 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.driftHueMax = zone.driftHueMax;
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, mods.speed);
   mods.hasPatternClock = true;
+  {
+    // Sound reaction: colour post-pass only; the clock above is already final.
+    const lightweaver::SoundReactionEffect reaction = zoneReactionEffect(zoneIndex);
+    mods.reactBrightScale = reaction.brightScale;
+    mods.reactHueShift = static_cast<int16_t>(reaction.hueShift);
+    mods.reactSatScale = reaction.satScale;
+  }
+
+  // Flow zone: the pattern is drawn along the flow's line, not along the zone.
+  // Strict validation refuses a flow on a kaleidoscope or source-only zone and
+  // checks the map length, so lwFlowUsable only fails for a config that should
+  // never have loaded; such a zone plays like an ordinary one.
+  if (lwFlowUsable(runtimeConfig.flows, runtimeConfig.flowCount, zone.flow,
+                   lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels))) {
+    return renderFlowZone(zone, look, mods, now);
+  }
 
   // Continuous zone (a symmetry side): the ranges are ONE pattern run in range
   // order, so each range renders its own slice of an index space as long as
-  // the whole zone. Kaleidoscope reflection is never applied here — strict
-  // validation refuses a mapping on a continuous zone, since its lookup is
-  // defined on the range's own coordinates, not the side's.
-  if (zone.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) {
-    const uint32_t runLength = lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels);
-    bool rendered = false;
-    uint32_t logicalStart = 0;
-    for (uint8_t r = 0; r < zone.rangeCount; r++) {
-      const PixelRange& range = zone.ranges[r];
-      if (!lwZoneRangeUsable(range, totalPixels)) continue;
-      PatternCoordinateContext context;
-      context.logicalStart = static_cast<uint16_t>(logicalStart);
-      context.logicalCount = static_cast<uint16_t>(runLength);
-      if (renderZoneSlice(zone, look, mods, range.start, range.count, now, &context)) rendered = true;
-      logicalStart += range.count;
-    }
-    return rendered;
-  }
+  // the whole zone. A strip with reflection points (a Kaleidoscope mapping) may
+  // sit inside it: its fold is computed in the strip's own coordinates and then
+  // placed inside the side's run (see patternSpatialIndex), so the pattern
+  // still flows along the side and folds at the strip's reflection points.
+  const bool continuous = (zone.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) != 0;
+  const uint32_t runLength = continuous
+      ? lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels) : 0;
+  uint32_t logicalStart = 0;
 
   // Traverse each range once. The bounded lookup was built when the runtime
   // config was applied, so frame rendering performs no mapping scans or zone
@@ -1964,8 +1992,12 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   bool any = false;
   for (uint8_t r = 0; r < zone.rangeCount; r++) {
     const PixelRange& range = zone.ranges[r];
-    if (range.count == 0) continue;
-    if (range.start + range.count > totalPixels) continue;
+    if (continuous) {
+      if (!lwZoneRangeUsable(range, totalPixels)) continue;
+    } else {
+      if (range.count == 0) continue;
+      if (range.start + range.count > totalPixels) continue;
+    }
     const uint16_t end = static_cast<uint16_t>(range.start + range.count);
     uint16_t cursor = range.start;
     while (cursor < end) {
@@ -1981,8 +2013,16 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
           if (next.mappingIndex >= 0 &&
               kaleidoscopeMappingZoneIndex[next.mappingIndex] == zoneIndex) break;
         } while (true);
-        if (renderZoneSlice(zone, look, mods, runStart,
-                            static_cast<uint16_t>(cursor - runStart), now)) any = true;
+        if (continuous) {
+          PatternCoordinateContext context;
+          context.logicalStart = static_cast<uint16_t>(logicalStart + (runStart - range.start));
+          context.logicalCount = static_cast<uint16_t>(runLength);
+          if (renderZoneSlice(zone, look, mods, runStart,
+                              static_cast<uint16_t>(cursor - runStart), now, &context)) any = true;
+        } else if (renderZoneSlice(zone, look, mods, runStart,
+                                   static_cast<uint16_t>(cursor - runStart), now)) {
+          any = true;
+        }
         continue;
       }
 
@@ -2006,9 +2046,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
       context.sourceStart = first.sourceLed;
       context.sourceStep = sourceStep;
       context.kaleidoscope = &mapping;
+      if (continuous) {
+        context.logicalStart = static_cast<uint16_t>(logicalStart + (runStart - range.start));
+        context.logicalCount = static_cast<uint16_t>(runLength);
+      }
       if (renderZoneSlice(zone, look, mods, runStart,
                           static_cast<uint16_t>(cursor - runStart), now, &context)) any = true;
     }
+    if (continuous) logicalStart += range.count;
   }
   return any;
 }
@@ -2041,6 +2086,12 @@ bool renderCurrentLook(bool force) {
   // is sending. Levels scale what a shape draws; no clock reads them.
   lightweaverMicPoll(now);
   lightweaver::soundLevels().tick(now);
+  {
+    // The reactions follow the levels that tick just produced (never ticked
+    // twice) and are alive exactly while a sound source exists.
+    const lightweaver::SoundLevels& sound = lightweaver::soundLevels();
+    lightweaver::soundReaction().tick(now, sound.current(), sound.studioFresh(now) || sound.micFresh(now));
+  }
 
   // Two passes: every zone that plays its own pattern first, then every
   // mirroring zone copies its (already drawn) source. resolveActiveZoneMirrors
@@ -2329,7 +2380,7 @@ bool isValidLedColorOrder(const String& order) {
 uint8_t computeBrightnessByte() {
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
-  input.lookBrightness = (lookCount ? looks[currentLookIndex].brightness : 0.35f) *
+  input.lookBrightness = (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) *
       liveLookTuning.brightnessScale;
   input.fadeScale = fadeScale;
   input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
@@ -3017,6 +3068,13 @@ bool runtimeCommandReady() {
   return readinessFor(runtimeTransitionPending());
 }
 
+bool runtimeMutationAdmitted(bool credentialOnly) {
+  const bool busy = restartTransitionPending || lightweaverFirmwareUpdateActive();
+  return provisioningMutationAdmitted(
+      runtimeConfig.runtimePhase, runtimeCommandReady(), busy,
+      runtimeLocalTransitionPending(), credentialOnly);
+}
+
 // Governs pattern, brightness, and scene control. Playback is entirely on-card,
 // so it stays safe while the radio reassociates or a streaming listener rebinds.
 // Gating it on the WiFi transition is what made a lit, healthy card refuse its
@@ -3114,19 +3172,29 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["exactWrites"]["version"] = lightweaver::kExactWriteProtocolVersion;
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
+  doc["capabilities"]["sideReflections"] = LW_SIDE_REFLECTIONS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  // Table limits are read from limits.* (32 zones, 64 looks, ...) when this is 1 or more.
+  doc["capabilities"]["largeTables"] = LW_LARGE_TABLES_VERSION;
+  doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
+  doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
+  doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
+  doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
   doc["capabilities"]["directionSavesDirectly"] = 1;
   doc["capabilities"]["segmentsSaveDirectly"] = 1;
   doc["cardName"] = runtimeCardName();
   doc["capabilities"]["warmFade"] = 1;
+  doc["capabilities"]["clientProjectLoad"] = 1;
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
@@ -3158,10 +3226,8 @@ String runtimeFirmwareInfo() {
   doc["wiringProbation"]["remainingMs"] = runtimeWiringProbationRemainingMs();
   doc["limits"]["pixels"] = LW_MAX_PIXELS;
   doc["limits"]["outputs"] = LW_MAX_OUTPUTS;
-  doc["limits"]["looks"] = LW_MAX_LOOKS;
-  doc["limits"]["zones"] = LW_MAX_ZONES;
-  doc["limits"]["zoneSets"] = LW_MAX_ZONE_SETS;
-  doc["limits"]["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
+  runtimeWriteTableLimits(doc["limits"].as<JsonObject>(), runtimeConfig);
+  runtimeWriteMemory(doc["memory"].to<JsonObject>(), runtimeConfig);
   doc["limits"]["configStorageBytes"] = runtimeConfigStorageLimitBytes();
   doc["limits"]["configStore"] = runtimeConfigStoreName();
   doc["freeHeap"] = ESP.getFreeHeap();
@@ -3770,6 +3836,7 @@ void runtimeServicePlaylist() {
 
 // ---- Frame-source state surfaced to the web/runtime layer ----
 bool runtimeIsStreaming() { return frameSourceIsStreaming(); }
+bool runtimeStudioStreaming() { return frameSourceStudioStreaming(); }
 
 // GET /api/frame. Reads the logical canvas (leds[], after zone mirrors and
 // before brightness, gamma, colour order, power limit or the physical output
@@ -3820,7 +3887,7 @@ bool runtimeCanArmNativeZone(const String& zoneId, bool armed) {
     if (!armed) return true;
     return lookCount > 0 && nativeArmSafeToEnable(
         true, runtimeOutputReady(), runtimeConfig.maxMilliampsExplicit,
-        ledMaxMilliamps, looks[currentLookIndex].brightness,
+        ledMaxMilliamps, runtimeLookBrightness[currentLookIndex],
         runtimeConfig.zones[i].brightness);
   }
   return false;
@@ -4067,7 +4134,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   runtimeConfig.syncZones = syncZones;
 
   if (lookCount) {
-    looks[currentLookIndex].brightness = visibleBrightness;
+    runtimeLookBrightness[currentLookIndex] = visibleBrightness;
   }
 
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
@@ -4088,6 +4155,8 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
     zone.blackout = false;
   }
   selectLookTuning("");
+  // Recovery shows a plain pattern: no sound reaction rides on it.
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) activeZoneReact[i] = 0;
   activePatternId = id;
 
   PatternModifiers mods;
@@ -4103,7 +4172,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   if (!isWhiteTestRecovery && brightnessByte < 140) {
     brightnessLimit = 0.65f;
     manualBrightness = 1.0f;
-    if (lookCount) looks[currentLookIndex].brightness = 1.0f;
+    if (lookCount) runtimeLookBrightness[currentLookIndex] = 1.0f;
     brightnessByte = computeBrightnessByte();
   }
   if (ledOutputsReady) showLeds(brightnessByte);
@@ -4128,7 +4197,7 @@ String runtimeRecoverLights(const String& patternId, float brightness, bool sync
   diagnostics["nonBlackPixels"] = nonBlackPixels;
   diagnostics["brightnessByte"] = brightnessByte;
   diagnostics["brightnessLimit"] = brightnessLimit;
-  diagnostics["lookBrightness"] = lookCount ? looks[currentLookIndex].brightness : 0.0f;
+  diagnostics["lookBrightness"] = lookCount ? runtimeLookBrightness[currentLookIndex] : 0.0f;
   diagnostics["manualBrightness"] = manualBrightness;
   diagnostics["fadeScale"] = fadeScale;
   diagnostics["blackout"] = blackedOut;
@@ -4171,6 +4240,15 @@ String runtimeZonesJson() {
   if (runtimeLookTuningAvailable()) runtimeWriteLookTuning(doc["lookTuning"].to<JsonObject>());
   serializeKaleidoscopeMappings(
       doc["kaleidoscopeMappings"].to<JsonArray>(), runtimeConfig);
+  // Sound reactions, as installed: the root table only when it has entries, so
+  // a project without reactions reads back byte-for-byte as before.
+  if (runtimeConfig.reactionCount > 0) {
+    JsonArray table = doc["reactions"].to<JsonArray>();
+    for (uint8_t r = 0; r < runtimeConfig.reactionCount; r++) {
+      JsonArray recipe = table.add<JsonArray>();
+      for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) recipe.add(runtimeConfig.reactions[r][b]);
+    }
+  }
   JsonArray arr = doc["zones"].to<JsonArray>();
   for (uint8_t i = 0; i < runtimeConfig.zoneCount; i++) {
     const ZoneConfig& z = runtimeConfig.zones[i];
@@ -4191,11 +4269,15 @@ String runtimeZonesJson() {
     obj["driftHueMin"] = z.driftHueMin;
     obj["driftHueMax"] = z.driftHueMax;
     obj["blackout"] = z.blackout;
+    // The installed reaction (1-based table index), only for the project's own
+    // zones[]: a zone set's geometry has none. Emitted only when set.
+    if (activeZoneSet == 0 && runtimeConfig.zoneReact[i] != 0) obj["react"] = runtimeConfig.zoneReact[i];
     // Symmetry sides, as installed (a look may override mirroring while it
     // plays). Emitted only when set, so a project without sides reads back
     // byte-for-byte as it did before the feature existed.
     if (z.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) obj["continuous"] = true;
     if (lwZoneSourceOnly(z)) obj["sourceOnly"] = true;
+    if (z.flow != LW_ZONE_NO_FLOW) obj["flow"] = z.flow;
     if (z.mirrorSource < runtimeConfig.zoneCount) {
       obj["mirrorOf"] = runtimeConfig.zones[z.mirrorSource].id;
       obj["mirrorFlip"] = (z.symmetryFlags & LW_ZONE_FLAG_MIRROR_FLIP) != 0;

@@ -31,7 +31,15 @@ const LIMIT_CEILINGS = {
   configCapacityBytes: 0xffff,
   configFileCapacityBytes: 0xffffffff,
   maxPlaylistEntries: 0xff,
+  maxLooks: 0xff,
+  maxZoneSets: 0xff,
 };
+
+// The table limits of cards that predate large tables (firmware before 1.5.0).
+// Studio uses them for a card that does not report capabilities.largeTables.
+// They are validated against the same ceilings and may never exceed the
+// current limits.
+const LEGACY_LIMIT_KEYS = ['maxZones', 'maxRangesPerZone', 'maxLooks', 'maxZoneSets', 'maxPlaylistEntries'];
 
 // ESP32-S3 N16R8 uses this entire range for SPI flash and octal PSRAM.
 // A GPIO value in range 0-48 is not necessarily available on this module.
@@ -81,8 +89,22 @@ export function validateCardHardwareManifest(manifest) {
       configCapacityBytes: boundedInteger(limits.configCapacityBytes, 'limits.configCapacityBytes', LIMIT_CEILINGS.configCapacityBytes),
       configFileCapacityBytes: boundedInteger(limits.configFileCapacityBytes, 'limits.configFileCapacityBytes', LIMIT_CEILINGS.configFileCapacityBytes),
       maxPlaylistEntries: boundedInteger(limits.maxPlaylistEntries, 'limits.maxPlaylistEntries', LIMIT_CEILINGS.maxPlaylistEntries),
+      maxLooks: boundedInteger(limits.maxLooks, 'limits.maxLooks', LIMIT_CEILINGS.maxLooks),
+      maxZoneSets: boundedInteger(limits.maxZoneSets, 'limits.maxZoneSets', LIMIT_CEILINGS.maxZoneSets),
     },
   };
+  const legacy = manifest.legacyLimits;
+  if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) {
+    throw new TypeError('legacyLimits must be an object.');
+  }
+  normalized.legacyLimits = {};
+  for (const key of LEGACY_LIMIT_KEYS) {
+    const value = boundedInteger(legacy[key], `legacyLimits.${key}`, LIMIT_CEILINGS[key]);
+    if (value > normalized.limits[key]) {
+      throw new RangeError(`legacyLimits.${key} cannot exceed limits.${key}.`);
+    }
+    normalized.legacyLimits[key] = value;
+  }
   if (normalized.outputPins.length < normalized.limits.maxOutputs) {
     throw new RangeError('outputPins must cover every configured output.');
   }
@@ -98,7 +120,7 @@ export function validateCardHardwareManifest(manifest) {
 export function generateCardHardwareHeader(manifest) {
   const contract = validateCardHardwareManifest(manifest);
   const { limits } = contract;
-  return `#pragma once\n\n// Generated from packages/lightweaver-contract/card-hardware.json. Do not edit.\n\n#include <cstddef>\n#include <cstdint>\n\nconstexpr uint8_t LW_CARD_HARDWARE_CONTRACT_VERSION = ${contract.contractVersion};\nconstexpr uint8_t LW_CARD_HARDWARE_OUTPUT_GPIOS[] = {${contract.outputPins.join(', ')}};\nconstexpr size_t LW_CARD_HARDWARE_OUTPUT_GPIO_COUNT =\n    sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS) / sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS[0]);\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_OUTPUTS = ${limits.maxOutputs};\nconstexpr uint8_t LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT = ${limits.defaultOutputLimit};\nconstexpr uint16_t LW_CARD_HARDWARE_MAX_PIXELS = ${limits.maxPixels};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONES = ${limits.maxZones};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE = ${limits.maxRangesPerZone};\nconstexpr uint16_t LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES = ${limits.configCapacityBytes};\nconstexpr uint32_t LW_CARD_HARDWARE_CONFIG_FILE_CAPACITY_BYTES = ${limits.configFileCapacityBytes};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES = ${limits.maxPlaylistEntries};\n`;
+  return `#pragma once\n\n// Generated from packages/lightweaver-contract/card-hardware.json. Do not edit.\n\n#include <cstddef>\n#include <cstdint>\n\nconstexpr uint8_t LW_CARD_HARDWARE_CONTRACT_VERSION = ${contract.contractVersion};\nconstexpr uint8_t LW_CARD_HARDWARE_OUTPUT_GPIOS[] = {${contract.outputPins.join(', ')}};\nconstexpr size_t LW_CARD_HARDWARE_OUTPUT_GPIO_COUNT =\n    sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS) / sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS[0]);\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_OUTPUTS = ${limits.maxOutputs};\nconstexpr uint8_t LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT = ${limits.defaultOutputLimit};\nconstexpr uint16_t LW_CARD_HARDWARE_MAX_PIXELS = ${limits.maxPixels};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONES = ${limits.maxZones};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE = ${limits.maxRangesPerZone};\nconstexpr uint16_t LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES = ${limits.configCapacityBytes};\nconstexpr uint32_t LW_CARD_HARDWARE_CONFIG_FILE_CAPACITY_BYTES = ${limits.configFileCapacityBytes};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES = ${limits.maxPlaylistEntries};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_LOOKS = ${limits.maxLooks};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONE_SETS = ${limits.maxZoneSets};\n`;
 }
 
 export async function writeCardHardwareHeader({ source = manifestPath, target = headerPath } = {}) {

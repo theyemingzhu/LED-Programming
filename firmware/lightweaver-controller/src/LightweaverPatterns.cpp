@@ -176,25 +176,35 @@ void applyGlobalColorModifiers(CRGB* leds, uint16_t totalPixels, uint32_t now, c
   if (mods.customDrift) {
     hueShift16 += int32_t(resolveDriftHue16(patternClock(now, mods), mods)) - int32_t(mods.customHue) * 256;
   }
-  const bool shiftsHue = hueShift16 != 0;
   const bool changesSaturation = mods.customSaturation != LW_DEFAULT_CUSTOM_SATURATION;
   const uint8_t breatheScale = mods.customBreathe
     ? resolveBreatheScale(now, mods.breatheLowerPct, mods.breatheUpperPct, mods.breatheCycleSeconds)
     : 255;
-  if (!shiftsHue && !changesSaturation && breatheScale >= 255) return;
+  // Sound reaction: extra hue turn and desaturation ride the same HSV step.
+  // At presence 0 the caller leaves the defaults, so none of this runs.
+  hueShift16 += int32_t(mods.reactHueShift) * 256;
+  const bool shiftsHueNow = hueShift16 != 0;
+  const bool reactDesaturates = mods.reactSatScale < 1.0f;
+  const uint8_t reactScale = mods.reactBrightScale;
+  if (!shiftsHueNow && !changesSaturation && !reactDesaturates &&
+      breatheScale >= 255 && reactScale >= 255) return;
 
   for (uint16_t i = 0; i < totalPixels; i++) {
     if (!(leds[i].r || leds[i].g || leds[i].b)) continue;
-    if (shiftsHue || changesSaturation) {
+    if (shiftsHueNow || changesSaturation || reactDesaturates) {
       LwExactHsv hsv = rgbToExactHsv(leds[i]);
       const uint16_t hue16 = static_cast<uint16_t>((int32_t(hsv.hue) << 8) + hueShift16);
       if (changesSaturation) {
         uint16_t sat = (uint16_t(hsv.saturation) * mods.customSaturation + (LW_DEFAULT_CUSTOM_SATURATION / 2)) / LW_DEFAULT_CUSTOM_SATURATION;
         hsv.saturation = uint8_t(sat > 255 ? 255 : sat);
       }
+      if (reactDesaturates) {
+        hsv.saturation = uint8_t(lroundf(float(hsv.saturation) * mods.reactSatScale));
+      }
       leds[i] = exactHsvToRgb16(hue16, hsv);
     }
     if (breatheScale < 255) leds[i].nscale8(breatheScale);
+    if (reactScale < 255) leds[i].nscale8(reactScale);
   }
 }
 
@@ -222,8 +232,8 @@ static KaleidoscopeSample patternCoordinateSample(
 
 // A continuous zone renders each range as a slice of one run; these two place
 // the slice inside it. Every pattern reads position only through them (plus
-// the kaleidoscope sample, which continuous zones never carry), so the slices
-// stitch together exactly as one render of the whole run would.
+// the kaleidoscope sample), so the slices stitch together exactly as one
+// render of the whole run would.
 static inline uint16_t patternLogicalPixel(uint16_t pixel,
                                            const PatternCoordinateContext* context) {
   return context && context->logicalCount
@@ -235,11 +245,41 @@ static inline uint16_t patternLogicalCount(uint16_t totalPixels,
   return context && context->logicalCount ? context->logicalCount : totalPixels;
 }
 
+// A strip with reflection points inside a continuous zone (a symmetry side).
+// The sample is taken in the strip's own coordinates, then the pixel is
+// displaced WITHIN the side's run by how far the fold moved it along the
+// strip: spatial = logical + sourceStep * (folded - unfolded), kept inside the
+// run. A strip that fills its slice of the run therefore folds in place, and
+// the pattern still flows through the rest of the side.
+static inline bool patternFoldsInsideRun(const PatternCoordinateContext* context) {
+  return context && context->kaleidoscope && context->sourcePixelCount > 0 &&
+         context->logicalCount > 0 &&
+         (context->sourceStep == 1 || context->sourceStep == -1);
+}
+
+static uint16_t patternFoldedLogicalPixel(uint16_t pixel,
+                                          const PatternCoordinateContext* context) {
+  const uint16_t sourceLed = kaleidoscopeModulo(
+      static_cast<int32_t>(context->sourceStart) +
+          static_cast<int32_t>(pixel) * context->sourceStep,
+      context->sourcePixelCount);
+  const KaleidoscopeSample sample = sampleKaleidoscope(context->kaleidoscope, sourceLed);
+  const uint16_t maximum = context->sourcePixelCount > 1
+      ? static_cast<uint16_t>(context->sourcePixelCount - 1U) : 0;
+  const int32_t folded = static_cast<int32_t>(sample.kaleidoscopeProgress * maximum + 0.5f);
+  const int32_t displaced = static_cast<int32_t>(patternLogicalPixel(pixel, context)) +
+      static_cast<int32_t>(context->sourceStep) * (folded - static_cast<int32_t>(sourceLed));
+  const int32_t last = static_cast<int32_t>(context->logicalCount) - 1;
+  if (displaced < 0) return 0;
+  return static_cast<uint16_t>(displaced > last ? last : displaced);
+}
+
 static uint16_t patternSpatialIndex(uint16_t pixel,
                                     const PatternCoordinateContext* context) {
   if (!context || !context->kaleidoscope || context->sourcePixelCount == 0) {
     return patternLogicalPixel(pixel, context);
   }
+  if (patternFoldsInsideRun(context)) return patternFoldedLogicalPixel(pixel, context);
   const KaleidoscopeSample sample = patternCoordinateSample(pixel, context);
   const uint16_t maximum = context->sourcePixelCount > 1
       ? static_cast<uint16_t>(context->sourcePixelCount - 1U) : 0;
@@ -248,6 +288,10 @@ static uint16_t patternSpatialIndex(uint16_t pixel,
 
 static float patternUnitCoordinate(uint16_t pixel, uint16_t totalPixels,
                                    const PatternCoordinateContext* context) {
+  if (patternFoldsInsideRun(context)) {
+    const uint16_t denominator = context->logicalCount > 1 ? context->logicalCount - 1U : 1U;
+    return static_cast<float>(patternFoldedLogicalPixel(pixel, context)) / denominator;
+  }
   if (context && context->kaleidoscope && context->sourcePixelCount > 0) {
     return patternCoordinateSample(pixel, context).kaleidoscopeProgress;
   }
@@ -610,6 +654,10 @@ bool isSupportedPresetPattern(const String& patternId) {
          patternId == "white";
 }
 
+bool isBuiltInPatternId(const String& patternId) {
+  return isSupportedLegacyProceduralPattern(patternId) || isSupportedPresetPattern(patternId);
+}
+
 bool isSupportedCompiledPattern(const String& patternId) {
   return isSupportedProceduralPattern(patternId) || isSupportedPresetPattern(patternId);
 }
@@ -650,7 +698,7 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
   } else {
     for (uint16_t i = 0; i < totalPixels; i++) {
     const uint16_t spatial = patternSpatialIndex(i, context);
-    uint16_t count = context && context->kaleidoscope
+    uint16_t count = context && context->kaleidoscope && !patternFoldsInsideRun(context)
         ? max<uint16_t>(1, context->sourcePixelCount)
         : max<uint16_t>(1, patternLogicalCount(totalPixels, context));
     uint8_t pos = uint8_t((uint32_t(spatial) * 255u) / count);
