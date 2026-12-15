@@ -85,9 +85,16 @@ const LIVE_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy
 // What a pin is called on screen, in one place.
 export const PIN_WORD = 'GPIO';
 export const pinName = pin => `${PIN_WORD} ${pin}`;
-// A pin's row in Wiring: the output it is on the card, then its pin (Adrian, 2026-12-15).
-// The number is the row's place in the list, which is the order the card drives them.
-export const outputName = (number, pin) => `Output ${number} · ${pinName(pin)}`;
+// Each pin that holds strips is numbered 1, 2, 3... in Wiring order, the order the
+// card drives them. The little box on a row shows that number; the row's name keeps
+// the pin (Adrian, 2026-12-15). Pin pickers still show pin numbers.
+export function outputNumbers(gpioColors) {
+  const numbers = new Map();
+  for (const group of gpioColors?.groups || []) {
+    if ((group.strips || []).some(Boolean) && !numbers.has(group.output.pin)) numbers.set(group.output.pin, numbers.size + 1);
+  }
+  return numbers;
+}
 
 export { liveStreamProblem, RECONNECTING_LINE, FOLLOWING_WINDOW_LINE, lightsStateOf };
 
@@ -675,8 +682,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
         <div className="lyr-row lyr-wire-head is-empty-pin" data-testid={`wire-pin-${pin}`} data-wire-pin-head={pin} data-drop={headMark(pin)}
              title={`${pinName(pin)} has no strips yet. Drop a strip here.`}>
           <span className="lyr-eye" aria-hidden="true"/>
-          <span className="lyr-tab is-mix" aria-hidden="true">{pin}</span>
-          <span className="lyr-wire-out">{Icon.output}<span className="lyr-name lyr-layer-name">{outputName(groups.length + index + 1, pin)}</span></span>
+          <span className="lyr-tab is-mix" aria-hidden="true">{groups.length + index + 1}</span>
+          <span className="lyr-wire-out">{Icon.output}<span className="lyr-name lyr-layer-name">{pinName(pin)}</span></span>
           <span className="lyr-wire-empty" data-testid={`wire-pin-empty-${pin}`}>{movable.length ? '' : 'Drop strips here'}</span>
           {movable.length > 0 && (
             <button type="button" className="btn" data-no-drag data-testid={`wire-pin-move-selected-${pin}`}
@@ -821,8 +828,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                   style={{ background: schematicStripColor(group.strips[0], gpioColors) }}
                   aria-haspopup="dialog" aria-expanded={changingPin === pin} aria-label={`${pinName(pin)}. Change the pin`}
                   title={locked ? 'Wiring is locked' : `Plugs into pin ${pin}. Click to move these strips to another pin.`}
-                  onClick={event => { event.stopPropagation(); setChangingPin(current => (current === pin ? null : pin)); }}>{pin}</button>
-          <span className="lyr-name lyr-layer-name lyr-wire-pinname">{outputName(index + 1, pin)}</span>
+                  onClick={event => { event.stopPropagation(); setChangingPin(current => (current === pin ? null : pin)); }}>{index + 1}</button>
+          <span className="lyr-name lyr-layer-name lyr-wire-pinname">{pinName(pin)}</span>
           {cardPins && cardPins.get(pin) !== pixels && (
             <span className="lyr-wire-cardnote" data-testid={`wire-pin-card-${pin}`}
                   title={(cardPins.get(pin) || 0) === 0
@@ -1034,7 +1041,7 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
                   }}/>
 
       {selectedPin != null && pinSelected && (
-        <PinAdvanced pin={selectedPin} outputNumber={groups.indexOf(pinSelected) + 1} strips={pinSelected.strips} actionsRef={actionsRef} locked={locked}
+        <PinAdvanced pin={selectedPin} strips={pinSelected.strips} actionsRef={actionsRef} locked={locked}
                      totalLocked={lockedPins.has(selectedPin)} onToggleTotalLock={() => toggleTotalLock(selectedPin)} onApplied={refresh}/>
       )}
       {drag && <RowDragGhost drag={drag} slot={dropSlot}/>}

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { DensitySelect } from './LayerOptions.jsx';
-import { PIN_WORD, outputName, pinName } from './WiringPanel.jsx';
+import { PIN_WORD, pinName } from './WiringPanel.jsx';
 import './strip-advanced.css';
 
 // Advanced for a selected GPIO: what the old GPIO options box offered (LEDs per
@@ -19,7 +19,7 @@ const CHEVRON = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 
 const LOCK_SHUT = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/></svg>;
 const LOCK_OPEN = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 4.900-.7"/></svg>;
 
-export function PinAdvanced({ pin, outputNumber = 0, strips, actionsRef, locked = false, totalLocked = false, onToggleTotalLock, onApplied }) {
+export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLocked = false, onToggleTotalLock, onApplied }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const setCollapsed = value => { setCollapsedState(value); writeCollapsed(value); };
   const [error, setError] = useState('');
@@ -53,7 +53,7 @@ export function PinAdvanced({ pin, outputNumber = 0, strips, actionsRef, locked 
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{CHEVRON}</button>
         <span className="pnl-title">Advanced</span>
-        <span className="pnl-sub">{outputNumber > 0 ? outputName(outputNumber, pin) : pinName(pin)}</span>
+        <span className="pnl-sub">{pinName(pin)}</span>
       </div>
       {!collapsed && (
         <div id="padv-content">
