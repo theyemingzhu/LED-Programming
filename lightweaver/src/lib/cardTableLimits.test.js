@@ -74,3 +74,67 @@ test('prepareCardDeployment holds a build to the connected card only when it rep
   assert.doesNotThrow(() => prepareCardDeployment(project, {}));
   assert.doesNotThrow(() => prepareCardDeployment(project, { capabilities: {} }));
 });
+
+// Authoring helpers beside the connected card (cardCapabilityEvidence.js).
+import {
+  cardRoomNotice,
+  cardWiringCapabilities,
+  connectedCardTableLimits,
+  connectedCardTableLimitsKey,
+  tableLimitsFromKey,
+} from './cardCapabilityEvidence.js';
+import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
+import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
+import { MAX_SPLIT_SECTIONS, planStripSplitCounts, planStripSplitFromCounts } from './stripSplit.js';
+
+const connectedLink = (capabilities, limits) => ({
+  status: 'connected', state: 'connected', transport: 'direct',
+  readiness: { cardId: 'lw-test', capabilities, limits },
+  card: { id: 'lw-test' },
+});
+
+test('no card or an old card keeps the legacy authoring numbers', () => {
+  assert.deepEqual({ ...connectedCardTableLimits(null) }, { ...CARD_LEGACY_TABLE_LIMITS, large: false });
+  assert.equal(connectedCardTableLimitsKey(null), `${CARD_LEGACY_TABLE_LIMITS.zones}:${CARD_LEGACY_TABLE_LIMITS.rangesPerZone}:${CARD_LEGACY_TABLE_LIMITS.looks}:${CARD_LEGACY_TABLE_LIMITS.zoneSets}:${CARD_LEGACY_TABLE_LIMITS.playlistEntries}:O`);
+});
+
+test('the limits key round-trips', () => {
+  const key = `${CARD_LARGE_TABLE_LIMITS.zones}:${CARD_LARGE_TABLE_LIMITS.rangesPerZone}:${CARD_LARGE_TABLE_LIMITS.looks}:${CARD_LARGE_TABLE_LIMITS.zoneSets}:${CARD_LARGE_TABLE_LIMITS.playlistEntries}:L`;
+  const limits = tableLimitsFromKey(key);
+  assert.equal(limits.large, true);
+  assert.equal(limits.zones, CARD_LARGE_TABLE_LIMITS.zones);
+  assert.equal(limits.playlistEntries, CARD_LARGE_TABLE_LIMITS.playlistEntries);
+});
+
+test('the contract fields that stand for "what a card can take" are the legacy numbers', () => {
+  assert.equal(CARD_HARDWARE_CONTRACT.maxZones, CARD_LEGACY_TABLE_LIMITS.zones);
+  assert.equal(CARD_HARDWARE_CONTRACT.maxRangesPerZone, CARD_LEGACY_TABLE_LIMITS.rangesPerZone);
+  assert.equal(CARD_HARDWARE_CAPABILITIES.maxZones, CARD_LEGACY_TABLE_LIMITS.zones);
+  assert.equal(MAX_SPLIT_SECTIONS, CARD_LEGACY_TABLE_LIMITS.zones);
+});
+
+test('wiring capabilities widen only for a large-table card', () => {
+  assert.equal(cardWiringCapabilities(CARD_LEGACY_TABLE_LIMITS), CARD_HARDWARE_CAPABILITIES);
+  const wide = cardWiringCapabilities(readCardTableLimits({ capabilities: { largeTables: 1 } }));
+  assert.equal(wide.maxZones, CARD_LARGE_TABLE_LIMITS.zones);
+  assert.equal(wide.maxRangesPerZone, CARD_LARGE_TABLE_LIMITS.rangesPerZone);
+  assert.equal(wide.maxPixels, CARD_HARDWARE_CAPABILITIES.maxPixels);
+});
+
+test('splitting a strip honours the room it is given', () => {
+  assert.equal(planStripSplitCounts(100, 20).sections, MAX_SPLIT_SECTIONS);
+  assert.equal(planStripSplitCounts(100, 20, 32).sections, 20);
+  assert.equal(planStripSplitFromCounts(100, Array(20).fill(5)), null);
+  assert.equal(planStripSplitFromCounts(100, Array(20).fill(5), 32).sections, 20);
+});
+
+test('the room sentence appears only for a connected old card over its room', () => {
+  const old = readCardTableLimits({});
+  const large = readCardTableLimits({ capabilities: { largeTables: 1 } });
+  const sentence = cardRoomNotice({ kind: 'zones', count: 20, noun: 'sections', limits: old, connected: true });
+  assert.equal(sentence, `This card holds ${old.zones} sections until it is updated to firmware 1.5.0.`);
+  assert.equal(/—/.test(sentence), false);
+  assert.equal(cardRoomNotice({ kind: 'zones', count: 20, noun: 'sections', limits: old, connected: false }), '');
+  assert.equal(cardRoomNotice({ kind: 'zones', count: 3, noun: 'sections', limits: old, connected: true }), '');
+  assert.equal(cardRoomNotice({ kind: 'zones', count: 99, noun: 'sections', limits: large, connected: true }), '');
+});

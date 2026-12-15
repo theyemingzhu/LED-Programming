@@ -2,15 +2,6 @@ import { formatGpio } from './cardPinout.js';
 import { confirmedBoardProfile, selectBoardLedPins } from './boardLedPins.js';
 import manifest from '../../../packages/lightweaver-contract/card-hardware.json' with { type: 'json' };
 
-export const CARD_HARDWARE_CONTRACT = Object.freeze({
-  outputPins: Object.freeze([...manifest.outputPins]),
-  maxOutputs: manifest.limits.maxOutputs,
-  defaultOutputLimit: manifest.limits.defaultOutputLimit ?? 4,
-  maxPixels: manifest.limits.maxPixels,
-  maxZones: manifest.limits.maxZones,
-  maxRangesPerZone: manifest.limits.maxRangesPerZone,
-  configCapacityBytes: manifest.limits.configCapacityBytes,
-});
 
 // Table sizes. Cards before firmware 1.5.0 hold the legacy numbers; a card that
 // reports capabilities.largeTables >= 1 holds up to the large-table ceiling.
@@ -40,6 +31,20 @@ export const CARD_LARGE_TABLE_LIMITS = Object.freeze(hasLargeManifest
       playlistEntries: manifestLimits.maxPlaylistEntries ?? LARGE_LITERALS.playlistEntries,
     }
   : { ...LARGE_LITERALS });
+
+export const CARD_HARDWARE_CONTRACT = Object.freeze({
+  outputPins: Object.freeze([...manifest.outputPins]),
+  maxOutputs: manifest.limits.maxOutputs,
+  defaultOutputLimit: manifest.limits.defaultOutputLimit ?? 4,
+  maxPixels: manifest.limits.maxPixels,
+  // What a card with no table evidence can take: the legacy numbers. Never the
+  // manifest ceiling, so raising the ceiling for firmware 1.5.0 cannot raise
+  // authoring defaults for an old card. A connected card's room comes from
+  // readCardTableLimits.
+  maxZones: CARD_LEGACY_TABLE_LIMITS.zones,
+  maxRangesPerZone: CARD_LEGACY_TABLE_LIMITS.rangesPerZone,
+  configCapacityBytes: manifest.limits.configCapacityBytes,
+});
 
 const TABLE_LIMIT_KEYS = Object.keys(LEGACY_LITERALS);
 const TABLE_LIMIT_WORDS = {

@@ -19,10 +19,10 @@ import { entryArrangementId, stampArrangement } from '../lib/playlistArrangement
 import { normalizePlaylistTuning, PLAYLIST_TUNING_LIMITS } from '../lib/cardPlaylist.js';
 import { CARD_PATTERN_BANK, getCardPatternById } from '../lib/cardPatternBank.js';
 import { CardPushError, cardStorageJson, readCardProjectEvidence, withCardReadRetry, CARD_READ_RETRY } from '../lib/cardPushClient.js';
-import { noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { recordingStoreWords } from '../lib/recordingStore.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
-import { connectedCardCapabilities, connectedCardConfigLimitBytes } from '../lib/cardCapabilityEvidence.js';
+import { cardRoomNotice, connectedCardCapabilities, connectedCardConfigLimitBytes, connectedCardTableLimits } from '../lib/cardCapabilityEvidence.js';
 import { CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
 import { normalizePatchBoard } from '../lib/patchBoard.js';
 import { evaluateCardInstallGate, readCardCommissioningVerification } from '../lib/cardInstallGate.js';
@@ -42,8 +42,6 @@ import {
   buildSavedLookPlaylistPreviewTargets,
 } from '../lib/playlistLivePreview.js';
 import {
-  CARD_PLAYLIST_ENTRY_LIMIT,
-  CARD_PLAYLIST_LIMIT,
   derivePlaylistLookIds,
   isImplicitDefaultPatternPlaylist,
   makeComboPlaylistItem,
@@ -204,6 +202,11 @@ function realPatternShape(patternId) {
   function PlaylistScreen({ connected, cardLink, cardLifecycle, currentProject, go, active = true }) {
     // Where recordings play from on this card: microSD, its own memory, or unsaid.
     const recordingStore = recordingStoreWords(cardLink?.readiness);
+    // Room on the connected card: more with firmware that reports largeTables, today's numbers otherwise.
+    const cardTableLimits = connectedCardTableLimits(cardLink);
+    const playlistEntryLimit = cardTableLimits.playlistEntries;
+    const playlistLookLimit = cardTableLimits.looks;
+    const cardIsConnected = isCardLinkConnected(cardLink || {});
     const {
       projectId,
       projectName,
@@ -342,7 +345,7 @@ function realPatternShape(patternId) {
     // stored there rather than as a bare standaloneController field).
     const playlistTiming = normalizePlaylistTiming(standaloneController?.controls?.playlist);
     const enabledPlaylistCount = playlist.filter((item) => item.enabled !== false).length;
-    const playlistOverflow = Math.max(0, enabledPlaylistCount - CARD_PLAYLIST_ENTRY_LIMIT);
+    const playlistOverflow = Math.max(0, enabledPlaylistCount - playlistEntryLimit);
     const [playlistControlPending, setPlaylistControlPending] = useState(false);
     const [playlistControlError, setPlaylistControlError] = useState('');
 
@@ -553,12 +556,12 @@ function realPatternShape(patternId) {
     const dup = (i) => {
       const item = playlist[i];
       if (!item) return;
-      if (playlist.length >= CARD_PLAYLIST_LIMIT) {
-        setRepeatFeedback(`Playlist full: ${CARD_PLAYLIST_LIMIT} manual entries is the limit. Nothing was repeated.`);
+      if (playlist.length >= playlistLookLimit) {
+        setRepeatFeedback(`Playlist full: ${playlistLookLimit} manual entries is the limit. Nothing was repeated.`);
         return;
       }
-      if (playlistTiming.enabled && item.enabled !== false && enabledPlaylistCount >= CARD_PLAYLIST_ENTRY_LIMIT) {
-        setRepeatFeedback(`Playlist full: ${CARD_PLAYLIST_ENTRY_LIMIT} timed entries is the limit. Nothing was repeated.`);
+      if (playlistTiming.enabled && item.enabled !== false && enabledPlaylistCount >= playlistEntryLimit) {
+        setRepeatFeedback(`Playlist full: ${playlistEntryLimit} timed entries is the limit. Nothing was repeated.`);
         return;
       }
       const clone = { ...item, id: `${item.id}-copy-${Date.now()}`, createdAt: Date.now() };
@@ -998,7 +1001,7 @@ function realPatternShape(patternId) {
     const addSectionCue = (event) => {
       event.preventDefault();
       if (!sectionCueTarget || recoveryPendingRef.current) return;
-      const limit = playlistTiming.enabled ? CARD_PLAYLIST_ENTRY_LIMIT : CARD_PLAYLIST_LIMIT;
+      const limit = playlistTiming.enabled ? playlistEntryLimit : playlistLookLimit;
       if (enabledPlaylistCount >= limit) {
         setSectionCueError(`Remove or disable a cue before adding another. This playlist holds ${limit} active cues.`);
         return;
@@ -1176,7 +1179,7 @@ function realPatternShape(patternId) {
     // `live` is set only after pushLivePreviewToCard resolved, so it is the one
     // look this screen can honestly say the card is showing right now.
     const playingItem = live ? playlist.find((item) => item.id === live) || null : null;
-    const slotsLeft = Math.max(0, CARD_PLAYLIST_LIMIT - playlist.length);
+    const slotsLeft = Math.max(0, playlistLookLimit - playlist.length);
     // The card's own id, and deliberately NOT the address: the address is a
     // field 300px above this bar, and printing it twice would make this panel
     // repeat the screen instead of adding to it. Empty when no card has ever
@@ -1563,9 +1566,15 @@ function realPatternShape(patternId) {
                       </article>
                     );
                   })}
+                  {(() => {
+                    const roomNotice = playlistTiming.enabled
+                      ? cardRoomNotice({ kind: 'playlistEntries', count: enabledPlaylistCount, noun: 'playlist entries', limits: cardTableLimits, connected: cardIsConnected })
+                      : cardRoomNotice({ kind: 'looks', count: playlist.length, noun: 'looks', limits: cardTableLimits, connected: cardIsConnected });
+                    return roomNotice ? <p className="pl-timing-overflow" role="status" data-testid="playlist-card-room">{roomNotice}</p> : null;
+                  })()}
                   {playlistTiming.enabled && playlistOverflow > 0 &&
                     <p className="pl-timing-overflow" role="status" data-testid="playlist-overflow-notice">
-                      Timed playback cannot be installed with {enabledPlaylistCount} active entries. The limit is {CARD_PLAYLIST_ENTRY_LIMIT}; remove or disable {playlistOverflow} {playlistOverflow === 1 ? 'entry' : 'entries'} first. Manual dial order supports up to {CARD_PLAYLIST_LIMIT} entries.
+                      Timed playback cannot be installed with {enabledPlaylistCount} active entries. The limit is {playlistEntryLimit}; remove or disable {playlistOverflow} {playlistOverflow === 1 ? 'entry' : 'entries'} first. Manual dial order supports up to {playlistLookLimit} entries.
                     </p>
                   }
                 </div>
@@ -1599,7 +1608,7 @@ function realPatternShape(patternId) {
                     <div className="pl-stat" data-testid="playlist-stat-slots">
                       <span className="k">Card slots left</span>
                       <strong className="v">{slotsLeft}</strong>
-                      <span className="n">of {CARD_PLAYLIST_LIMIT}</span>
+                      <span className="n">of {playlistLookLimit}</span>
                     </div>
                   </div>
                   <div className="pl-card-tools" role="group" aria-label="Playlist card tools">

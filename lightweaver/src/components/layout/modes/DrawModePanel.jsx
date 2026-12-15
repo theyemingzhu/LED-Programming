@@ -12,9 +12,11 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { deriveCardAccess } from '../../../lib/cardAccess.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
+import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
+import { cardRoomNotice } from '../../../lib/cardCapabilityEvidence.js';
 import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
 import { decideLiveControlProjectAuthority, pushLivePreviewToCard } from '../../../lib/cardLiveControl.js';
-import { MAX_SPLIT_SECTIONS, applyStripSplitCount, planSectionsAtRunBoundaries, planStripSplitCounts, planStripSplitFromCounts } from '../../../lib/stripSplit.js';
+import { applyStripSplitCount, planSectionsAtRunBoundaries, planStripSplitCounts, planStripSplitFromCounts } from '../../../lib/stripSplit.js';
 import {
   DENSITY_OPTIONS,
   stripSourceKey,
@@ -755,11 +757,12 @@ export function DrawModePanel({
   // stripId → the owner's own counts, once a field has been edited. Absent
   // means the even plan; a stored set that no longer adds up to the strip
   // (the LED count changed, or N changed) falls back to the plan.
+  const cardTables = useCardTableLimits();
   const [divideCounts, setDivideCounts] = useState({});
   const divideCountsFor = (strip, sections) => {
     const stored = divideCounts[strip?.id];
-    const kept = stored && stored.length === sections ? planStripSplitFromCounts(strip?.pixelCount, stored) : null;
-    return (kept || planStripSplitCounts(strip?.pixelCount, sections))?.counts || [];
+    const kept = stored && stored.length === sections ? planStripSplitFromCounts(strip?.pixelCount, stored, cardTables.limits.zones) : null;
+    return (kept || planStripSplitCounts(strip?.pixelCount, sections, cardTables.limits.zones))?.counts || [];
   };
   const setDivideCount = (strip, sections, index, value) => {
     const next = applyStripSplitCount(divideCountsFor(strip, sections), index, value);
@@ -768,7 +771,7 @@ export function DrawModePanel({
 
   // The most sections a given strip could usefully be divided into: never
   // more zones than the card can address, and never more pieces than LEDs.
-  const divideSectionsCap = strip => Math.max(2, Math.min(MAX_SPLIT_SECTIONS, Math.trunc(Number(strip?.pixelCount) || 0)));
+  const divideSectionsCap = strip => Math.max(2, Math.min(cardTables.limits.zones, Math.trunc(Number(strip?.pixelCount) || 0)));
 
   // Why Divide is unavailable, said the way the owner would say it. Empty
   // string means the control is live. Division reopens a verified plan
@@ -1046,8 +1049,8 @@ export function DrawModePanel({
       if (!Number.isSafeInteger(count) || count < 2 || count > divideSectionsCap(strip)) {
         return { error: `Enter a whole number from 2 to ${divideSectionsCap(strip)}.`, ids: [] };
       }
-      const plan = Array.isArray(counts) && counts.length === count ? planStripSplitFromCounts(strip.pixelCount, counts) : null;
-      const divided = divideStripIntoSections(stripId, plan?.counts || planStripSplitCounts(strip.pixelCount, count)?.counts || count);
+      const plan = Array.isArray(counts) && counts.length === count ? planStripSplitFromCounts(strip.pixelCount, counts, cardTables.limits.zones) : null;
+      const divided = divideStripIntoSections(stripId, plan?.counts || planStripSplitCounts(strip.pixelCount, count, cardTables.limits.zones)?.counts || count);
       if (!divided) return { error: 'This strip could not be divided. Check its path and runs in Advanced wiring, then try again.', ids: [] };
       return { error: '', ids: divided };
     },
@@ -1158,7 +1161,7 @@ export function DrawModePanel({
     separateRunsInfo: stripId => {
       const strip = stripById.get(stripId);
       if (!strip || !splitStripIds.has(stripId)) return { offered: false, can: false, reason: '', count: 0, changesRanges: false };
-      const plan = planSectionsAtRunBoundaries(strip, wiring);
+      const plan = planSectionsAtRunBoundaries(strip, wiring, cardTables.limits.zones);
       const group = layerGroups.find(item => (item.members || []).some(member =>
         (typeof member === 'string' ? member : member?.stripId) === stripId));
       const mappingIssue = runSeparationMappingIssue(strip, layoutSymmetry);
@@ -1951,7 +1954,7 @@ export function DrawModePanel({
                 const isSplit = splitStripIds.has(s.id);
                 const svgLayerId = svgLayerStripId(s);
                 const layerSharesPin = svgLayerId && svgLayerMembers(s.id).length > 1;
-                const runSeparation = isSplit ? planSectionsAtRunBoundaries(s, wiring) : null;
+                const runSeparation = isSplit ? planSectionsAtRunBoundaries(s, wiring, cardTables.limits.zones) : null;
                 const runSeparationGroup = layerGroups.find(group => (group.members || []).some(member =>
                   (typeof member === 'string' ? member : member?.stripId) === s.id));
                 const separationMappingIssue = isSplit ? runSeparationMappingIssue(s, layoutSymmetry) : '';
@@ -2542,6 +2545,7 @@ export function DrawModePanel({
                             </p>}
                             {divideBlockedReason(s, isSplit) && <p role="status">{divideBlockedReason(s, isSplit)}</p>}
                             {divideError && <p role="alert">{divideError}</p>}
+                            {cardRoomNotice({ kind: 'zones', count: compiledWiring?.zones?.length ?? 0, noun: 'sections', limits: cardTables.limits, connected: cardTables.connected }) && <p role="status" data-testid="divide-card-room">{cardRoomNotice({ kind: 'zones', count: compiledWiring?.zones?.length ?? 0, noun: 'sections', limits: cardTables.limits, connected: cardTables.connected })}</p>}
                             <div className="la-divide-pair">
                               <span id={`divide-sections-error-${s.id}`}
                                     data-testid={`divide-error-${s.id}`}

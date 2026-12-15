@@ -14,12 +14,12 @@ export const MAX_SPLIT_SECTIONS = CARD_LEGACY_TABLE_LIMITS.zones;
 // Plan a logical split on existing physical-run boundaries. Runs may be in a
 // different physical order, or on different outputs; source ranges still have
 // to partition the drawn strip exactly so that no LED changes address.
-export function planSectionsAtRunBoundaries(strip, wiring) {
+export function planSectionsAtRunBoundaries(strip, wiring, maxSections = MAX_SPLIT_SECTIONS) {
   if (wiring?.locked) return { ok: false, error: 'Wiring is locked. Unlock it in Test & Install before separating run sections.' };
   const total = Math.trunc(Number(strip?.pixelCount) || 0);
   const runs = (wiring?.runs || []).filter(run => run.type === 'strip' && run.source?.stripId === strip?.id);
   if (runs.length < 2) return { ok: false, error: 'This strip needs at least two existing runs to separate.' };
-  if (runs.length > MAX_SPLIT_SECTIONS) return { ok: false, error: `This strip has ${runs.length} runs; the card supports at most ${MAX_SPLIT_SECTIONS} sections.` };
+  if (runs.length > maxSections) return { ok: false, error: `This strip has ${runs.length} runs; the card supports at most ${maxSections} sections.` };
   const ordered = [...runs].sort((a, b) => a.source.from - b.source.from);
   let nextLed = 0;
   for (const run of ordered) {
@@ -33,6 +33,8 @@ export function planSectionsAtRunBoundaries(strip, wiring) {
   return { ok: true, runs: ordered, counts: ordered.map(run => run.source.to - run.source.from + 1) };
 }
 
+// `maxSections` is the connected card's zone room (readCardTableLimits); the
+// default is today's legacy number.
 // A cut divides a physical reel, so the LED total never changes. The
 // remainder is spread evenly starting from the first section — 41 into 2
 // gives 21 + 20 (matching where an owner would actually cut a reel of 41),
@@ -42,12 +44,12 @@ export function planSectionsAtRunBoundaries(strip, wiring) {
 // present (head = counts[0], tail = total - counts[0]) so every existing
 // two-way caller keeps reading exactly what it read before — the two-way
 // split is byte-identical to calling this with no second argument.
-export function planStripSplitCounts(pixelCount, sections = 2) {
+export function planStripSplitCounts(pixelCount, sections = 2, maxSections = MAX_SPLIT_SECTIONS) {
   const total = Math.max(0, Math.trunc(Number(pixelCount) || 0));
   if (total < 2) return null;
   const requested = Math.trunc(Number(sections));
   const n = Math.max(2, Math.min(
-    MAX_SPLIT_SECTIONS,
+    maxSections,
     total,
     Number.isFinite(requested) ? requested : 2,
   ));
@@ -63,11 +65,11 @@ export function planStripSplitCounts(pixelCount, sections = 2) {
 // that add up to the strip; returns the same shape planStripSplitCounts
 // returns so every caller downstream is unchanged, or null when the counts
 // do not describe this strip.
-export function planStripSplitFromCounts(pixelCount, counts) {
+export function planStripSplitFromCounts(pixelCount, counts, maxSections = MAX_SPLIT_SECTIONS) {
   const total = Math.max(0, Math.trunc(Number(pixelCount) || 0));
   if (total < 2 || !Array.isArray(counts)) return null;
   const whole = counts.map(value => Math.trunc(Number(value)));
-  if (whole.length < 2 || whole.length > MAX_SPLIT_SECTIONS) return null;
+  if (whole.length < 2 || whole.length > maxSections) return null;
   if (whole.some(value => !Number.isFinite(value) || value < 1)) return null;
   if (whole.reduce((sum, value) => sum + value, 0) !== total) return null;
   return { counts: whole, total, sections: whole.length, head: whole[0], tail: total - whole[0] };

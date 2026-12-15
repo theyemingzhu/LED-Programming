@@ -13,6 +13,8 @@
 import { getCardLinkState, isCardLinkConnected } from './cardLink.js';
 import { cardConfigLimitBytes, prepareCardStoragePayload } from './cardStoragePayload.js';
 import { prepareCardDeployment } from './cardDeployment.js';
+import { CARD_LEGACY_TABLE_LIMITS, readCardTableLimits } from './cardHardwareContract.js';
+import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
 import { cardProjectFingerprintVariants, reconcileCardProjectFingerprint } from './cardProjectResolver.js';
 
 // The size check that runs before a save: measures the config built for the
@@ -63,4 +65,45 @@ export function studioFingerprintsForCard(project, link = getCardLinkState()) {
 // report, a recorded stand-in) already holds, else the card-capability one.
 export function studioFingerprintForCard(project, link = getCardLinkState(), ...references) {
   return reconcileCardProjectFingerprint(studioFingerprintsForCard(project, link), ...references);
+}
+
+// Table sizes for authoring against the connected card: a card that reports
+// capabilities.largeTables unlocks more; no card, or an old one, keeps today's
+// numbers (readCardTableLimits).
+export function connectedCardTableLimits(link = getCardLinkState()) {
+  return readCardTableLimits(connectedCardEvidence(link));
+}
+
+// A primitive that changes only when the limits do, so a store subscription
+// does not re-render on every status poll.
+export function connectedCardTableLimitsKey(link = getCardLinkState()) {
+  const limits = connectedCardTableLimits(link);
+  return TABLE_KEYS.map(key => limits[key]).join(':') + (limits.large ? ':L' : ':O');
+}
+
+const TABLE_KEYS = ['zones', 'rangesPerZone', 'looks', 'zoneSets', 'playlistEntries'];
+
+export function tableLimitsFromKey(key) {
+  const parts = String(key).split(':');
+  const limits = { large: parts[5] === 'L' };
+  TABLE_KEYS.forEach((name, index) => { limits[name] = Number(parts[index]); });
+  return Object.freeze(limits);
+}
+
+// The capabilities compileWiring checks against: the legacy sixes and twelves
+// unless the card reports more room.
+export function cardWiringCapabilities(limits = CARD_LEGACY_TABLE_LIMITS) {
+  if (limits.zones === CARD_HARDWARE_CAPABILITIES.maxZones && limits.rangesPerZone === CARD_HARDWARE_CAPABILITIES.maxRangesPerZone) {
+    return CARD_HARDWARE_CAPABILITIES;
+  }
+  return { ...CARD_HARDWARE_CAPABILITIES, maxZones: limits.zones, maxRangesPerZone: limits.rangesPerZone };
+}
+
+// One plain sentence when the project already holds more than a connected old
+// card has room for. Empty when no card is connected, the card has room, or the
+// card is a large-table card (that case is refused at send with its own words).
+// `kind` is a key of the table limits; `noun` is the plural the owner reads.
+export function cardRoomNotice({ kind = 'zones', count = 0, noun = 'sections', limits = CARD_LEGACY_TABLE_LIMITS, connected = false } = {}) {
+  if (!connected || limits.large || !(count > limits[kind])) return '';
+  return `This card holds ${limits[kind]} ${noun} until it is updated to firmware 1.5.0.`;
 }
