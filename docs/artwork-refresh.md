@@ -43,15 +43,54 @@ To build:
   works this way: the app compares the card's build with the signed release and
   the person presses Update. Keep it; add it to the same check so one press
   answers both "is there a new version" and "is there a card update".
-- **The player (`light.mandalacodes.com`) with no sign-in.** Owners of a piece
-  use the player, not Studio, and have no account. The artwork's installation
-  link carries a read-only artwork token (hash stored on the website, revocable,
-  one artwork only). With it the player may read `published` and post `report`
-  for that artwork and nothing else. One button: "Update my piece". Needs the
-  player's origin to be allowed to write a project to the card, which today
-  only Studio's origin is; that is a card software change and a signed release.
+- **The player (`light.mandalacodes.com`) with no sign-in.** Built as "The
+  private link", below.
 - **Never automatic.** The app offers; a person presses. A piece does not
   change in front of its owner because they opened a page.
+
+### The private link
+
+An owner who has no account loads a new version from the phone player with a
+private link the maker gives them. Built; the website half ships now, the card
+half is parked.
+
+- **The link.** The maker makes it in Studio, on the artwork's editor ("Private
+  link for the phone"). Shown once, copied once. Making a new one turns the
+  old one off, and so does "Turn off". The token is 32 random bytes in base64url
+  (43 characters); only its SHA-256 is stored (`artwork_links`, migration
+  `0013`). One live link per artwork.
+- **Where the token lives.** In the link's fragment: `https://light.mandalacodes.com/#link=<token>`
+  or, with the card's address, `#host=...&cardId=...&name=...&link=<token>`. A
+  fragment never reaches a server. The player sends the token to the website
+  only in an `Authorization: Bearer` header, never in a query string or a path.
+- **Routes on the website (public, in `_routes.json`).** `GET /api/piece/version`
+  (name, published and installed version), `GET /api/piece/project` (the
+  published version's project) and `POST /api/piece/report` (`{revision,
+  firmwareVersion, buildNumber}`). An unknown, malformed or turned-off token
+  answers the same 404 sentence. Nothing sent yet answers 409 `nothing_published`.
+  CORS allows exactly `https://light.mandalacodes.com` (plus local dev origins),
+  `Authorization, Content-Type`, no credentials, no-store. The owner routes are
+  `GET/POST/DELETE /api/library/artworks/:id/link`.
+- **The player.** "Check for a new version" is one request after a press. It
+  says "This piece has the newest version." or "Version N is ready." with
+  "Update my piece". The update fetches the project, writes it with the same
+  pure functions Studio's "Load version N" uses (`src/client/clientProjectLoad.js`,
+  loaded only on that press), waits for the card to restart and read back the
+  same version, then reports it. Never automatic.
+- **The gate.** The player writes only to a card that reports the capability
+  `clientProjectLoad`. Any other card gets "A new version is ready. This piece
+  needs a card update first. The maker can do that from Studio." and no write is
+  attempted.
+- **What the player refuses, and says so.** A version that changes the wiring
+  (the card would only stage it for a light check, which needs someone at the
+  lights), a version with recordings, a version of a different project, and one
+  that does not fit the card. The maker loads those from Studio.
+- **Parked, not shipped.** Firmware change in `firmware-queue/patches/client-project-load.patch`:
+  the client origin may `POST /api/config` (HTTP, with its preflight, and the
+  card page's `config` message; the client's own reboot request is ignored, the
+  card's `requiresReboot` decides), and the card reports `clientProjectLoad`.
+  Test: `firmware/lightweaver-controller/tests/client-project-load.mjs`, in the
+  patch. It lands with the next signed card release.
 
 ## 2. All three together, on the local network
 
