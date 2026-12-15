@@ -303,7 +303,7 @@ export function ArtworksList({ onProjectOpened }) {
           ) : (
             <div className="artworks-place-head">
               <strong>{place.name}</strong>
-              {inPlace.filter(artwork => artwork.cardId).length >= 2 && (
+              {inPlace.filter(artwork => artwork.cardId).length >= (isCustomer ? 1 : 2) && (
                 <button type="button" className="btn ghost-sm artworks-icon" aria-label="All together" title="All together"
                   onClick={() => setTogether(place.id)}>
                   <IconTogether size={14} />
@@ -372,6 +372,10 @@ export function ArtworksList({ onProjectOpened }) {
         return place ? (
           <PlacePanel place={place} artworks={inPlace} cards={cards}
             connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
+            scenes={signedIn ? {
+              list: library.listPlaceScenes, create: library.createPlaceScene, update: library.updatePlaceScene, remove: library.deletePlaceScene,
+            } : null}
+            canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
             onClose={() => setTogether(null)} />
         ) : null;
       })()}

@@ -337,3 +337,110 @@ export function sendSentence(results) {
 export function nothingFoundSentence({ secure = false } = {}) {
   return secure ? NOT_REACHED_SENTENCE : 'No pieces were found on this network.';
 }
+
+// ---- scenes ----
+// A scene is a named snapshot of a place:
+//   { version: 1, pieces: [{ artworkId, lookId, lookName, brightness }], playing }
+// null leaves that part of a piece alone. Taking one reads nothing new: it uses
+// the pieces the panel already holds. Recalling one is a round of ordinary
+// writes, sent because a person pressed the scene.
+
+const isNumber = value => typeof value === 'number' && Number.isFinite(value);
+
+// The scene a panel's pieces make right now. Only pieces that were reached.
+// playing is true or false only when every reached piece agrees.
+export function sceneFromPieces(pieces) {
+  const reached = (Array.isArray(pieces) ? pieces : []).filter(piece => piece.reachable);
+  const plays = reached.map(piece => piece.playing === true);
+  const playing = !reached.length ? null : plays.every(Boolean) ? true : plays.some(Boolean) ? null : false;
+  return {
+    version: 1,
+    pieces: reached.map(piece => {
+      const look = piece.looks.find(entry => entry.id === piece.currentLookId);
+      return {
+        artworkId: piece.artworkId,
+        lookId: text(piece.currentLookId) || null,
+        lookName: look ? look.name : null,
+        brightness: isNumber(piece.brightness) ? unit(piece.brightness) : null,
+      };
+    }),
+    playing,
+  };
+}
+
+// For each piece of the panel that the scene names: the writes to send, in
+// order (look, brightness, play or pause), and what cannot be done.
+//   plans:    [{ piece, actions }] for pieces that were reached
+//   problems: [{ artworkId, name, kind: 'not-reached' | 'no-look', lookName? }]
+// A look is matched by name first, then by id. Brightness is clamped by
+// controlBody, as everywhere else.
+export function sceneActions(scene, pieces) {
+  const plans = [];
+  const problems = [];
+  const byId = new Map((Array.isArray(pieces) ? pieces : []).map(piece => [piece.artworkId, piece]));
+  for (const entry of Array.isArray(scene?.pieces) ? scene.pieces : []) {
+    const piece = byId.get(entry.artworkId);
+    if (!piece) continue;
+    if (!piece.reachable) {
+      problems.push({ artworkId: piece.artworkId, name: piece.name, kind: 'not-reached' });
+      continue;
+    }
+    const actions = [];
+    const wantsLook = text(entry.lookName) || text(entry.lookId);
+    if (wantsLook) {
+      const id = (text(entry.lookName) && lookIdFor(piece, entry.lookName))
+        || (text(entry.lookId) && piece.looks.some(look => look.id === text(entry.lookId)) ? text(entry.lookId) : null);
+      if (id) actions.push({ kind: 'look-id', lookId: id });
+      else problems.push({ artworkId: piece.artworkId, name: piece.name, kind: 'no-look', lookName: text(entry.lookName) || text(entry.lookId) });
+    }
+    if (isNumber(entry.brightness)) actions.push({ kind: 'brightness', value: entry.brightness });
+    if (typeof scene.playing === 'boolean') actions.push({ kind: 'playlist', verb: scene.playing ? 'play' : 'pause' });
+    plans.push({ piece, actions });
+  }
+  return { plans, problems };
+}
+
+// Send a scene. Pieces run in parallel; each piece's own writes run in order and
+// stop at its first failure. Answers one result per piece the scene names:
+//   { artworkId, name, status: 'changed' | 'partial' | 'skipped' | 'failed' | 'not-found', lookName?, actions }
+// changed: everything asked was done. partial: done, except the look the piece
+// does not have. skipped: nothing to do on this piece.
+export async function recallScene(scene, pieces, options = {}) {
+  const { plans, problems } = sceneActions(scene, pieces);
+  const sent = await Promise.all(plans.map(async ({ piece, actions }) => {
+    const base = { artworkId: piece.artworkId, name: piece.name, actions: [] };
+    const missing = problems.find(problem => problem.artworkId === piece.artworkId && problem.kind === 'no-look');
+    for (const action of actions) {
+      const result = await sendToOne(piece, action, options);
+      if (result.status !== 'changed') return { ...base, status: 'failed', ...(missing ? { lookName: missing.lookName } : {}) };
+      base.actions.push(action);
+    }
+    if (missing) return { ...base, status: base.actions.length ? 'partial' : 'skipped', lookName: missing.lookName };
+    return { ...base, status: actions.length ? 'changed' : 'skipped' };
+  }));
+  const byId = new Map(sent.map(result => [result.artworkId, result]));
+  const unreached = new Map(problems.filter(problem => problem.kind === 'not-reached').map(problem => [problem.artworkId, problem]));
+  // One result per piece the scene names, in the scene's order.
+  return (Array.isArray(scene?.pieces) ? scene.pieces : [])
+    .map(entry => byId.get(entry.artworkId) || (unreached.has(entry.artworkId)
+      ? { artworkId: entry.artworkId, name: unreached.get(entry.artworkId).name, status: 'not-found', actions: [] }
+      : null))
+    .filter(Boolean);
+}
+
+// One plain sentence, for example "Evening is on all 3 pieces." or
+// "Evening is on 2 of 3 pieces. Tree was not reached. Lotus does not have the look Ember."
+export function sceneSentence(results, sceneName) {
+  const label = text(sceneName) || 'The scene';
+  const total = results.length;
+  if (!total) return `${label} has no pieces here.`;
+  const on = results.filter(result => result.status === 'changed').length;
+  const plural = total === 1 ? 'piece' : 'pieces';
+  const parts = [on === total ? `${label} is on ${total === 1 ? 'the' : `all ${total}`} ${plural}.` : `${label} is on ${on} of ${total} ${plural}.`];
+  const unreached = results.filter(result => result.status === 'not-found' || result.status === 'failed').map(result => result.name);
+  if (unreached.length) parts.push(`${joinNames(unreached)} ${unreached.length === 1 ? 'was' : 'were'} not reached.`);
+  for (const result of results) {
+    if (result.lookName && (result.status === 'partial' || result.status === 'skipped')) parts.push(`${result.name} does not have the look ${result.lookName}.`);
+  }
+  return parts.join(' ');
+}

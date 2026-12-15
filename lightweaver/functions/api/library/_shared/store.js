@@ -9,7 +9,11 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  publicSceneFromRow,
   REGISTRY_CODE,
+  SCENES_PER_PLACE,
+  sceneForViewer,
+  sceneNameKey,
 } from './artworks.js';
 import { readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
@@ -1855,6 +1859,7 @@ export function createD1R2LibraryStore(env, options = {}) {
         timestamp: removedAt,
       }),
       db.prepare('DELETE FROM artwork_access WHERE place_id = ?').bind(id),
+      db.prepare('DELETE FROM place_scenes WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM places WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey, recheck: occupied });
     return { deleted: true };
@@ -2043,6 +2048,140 @@ export function createD1R2LibraryStore(env, options = {}) {
     return artworkAnswer(id, identity);
   }
 
+  // ---- Scenes of a place --------------------------------------------------
+
+  async function placeSceneRows(placeId) {
+    const { results } = await db.prepare(
+      'SELECT * FROM place_scenes WHERE place_id = ? ORDER BY lower(name), id',
+    ).bind(placeId).all();
+    return results || [];
+  }
+
+  async function artworkIdsInPlace(placeId, identity) {
+    const scope = artworkScope(identity);
+    if (!scope) return new Set();
+    const { results } = await db.prepare(
+      `SELECT a.id FROM artworks a WHERE a.place_id = ? ${scope.sql}`,
+    ).bind(placeId, ...scope.values).all();
+    return new Set((results || []).map(row => row.id));
+  }
+
+  async function listPlaceScenes({ placeId, identity }) {
+    await visiblePlaceRow(placeId, identity);
+    const scenes = (await placeSceneRows(placeId)).map(publicSceneFromRow);
+    if (identity?.role === 'owner' || identity?.role === 'worker') return { scenes };
+    const visible = await artworkIdsInPlace(placeId, identity);
+    return { scenes: scenes.map(scene => sceneForViewer(scene, visible)).filter(Boolean) };
+  }
+
+  async function checkSceneAgainstPlace(placeId, rows, { name, payload, exceptSceneId = null }) {
+    if (payload) {
+      const inPlace = await artworkIdsInPlace(placeId, { role: 'owner' });
+      if (payload.pieces.some(piece => !inPlace.has(piece.artworkId))) {
+        fail('scene_piece_unknown', 'Every piece in a scene must be an artwork of this place.', 400);
+      }
+    }
+    if (name !== undefined) {
+      const key = sceneNameKey(name);
+      if (rows.some(row => row.id !== exceptSceneId && sceneNameKey(row.name) === key)) {
+        fail('scene_name_in_use', 'This place already has a scene with that name.', 409);
+      }
+    }
+  }
+
+  async function createPlaceScene({ placeId, scene, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const rows = await placeSceneRows(placeId);
+    if (rows.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 scenes.', 409);
+    await checkSceneAgainstPlace(placeId, rows, scene);
+    const id = crypto.randomUUID();
+    const createdAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    const recheck = async () => {
+      const again = await placeSceneRows(placeId);
+      if (again.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 scenes.', 409);
+      await checkSceneAgainstPlace(placeId, again, { name: scene.name });
+    };
+    await artworkBatch([
+      db.prepare(`
+        INSERT INTO place_scenes (id, place_id, name, payload, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, placeId, scene.name, JSON.stringify(scene.payload), actorEmail(actor), createdAt, createdAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-place-scene',
+        timestamp: createdAt,
+      }),
+    ], { attemptId, idempotencyKey, recheck });
+    return publicSceneFromRow(await db.prepare('SELECT * FROM place_scenes WHERE id = ?').bind(id).first());
+  }
+
+  async function requireSceneRow(placeId, sceneId) {
+    const row = await db.prepare('SELECT * FROM place_scenes WHERE id = ? AND place_id = ?').bind(sceneId, placeId).first();
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  async function updatePlaceScene({ placeId, sceneId, changes, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const current = await requireSceneRow(placeId, sceneId);
+    await checkSceneAgainstPlace(placeId, await placeSceneRows(placeId), { ...changes, exceptSceneId: sceneId });
+    const updatedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE place_scenes SET name = ?, payload = ?, updated_at = ? WHERE id = ?').bind(
+        changes.name ?? current.name,
+        changes.payload ? JSON.stringify(changes.payload) : current.payload,
+        updatedAt,
+        sceneId,
+      ),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [sceneId],
+        idempotencyKey,
+        kind: 'update-place-scene',
+        timestamp: updatedAt,
+      }),
+    ], {
+      attemptId,
+      idempotencyKey,
+      recheck: async () => checkSceneAgainstPlace(placeId, await placeSceneRows(placeId), { name: changes.name, exceptSceneId: sceneId }),
+    });
+    return publicSceneFromRow(await db.prepare('SELECT * FROM place_scenes WHERE id = ?').bind(sceneId).first());
+  }
+
+  async function deletePlaceScene({ placeId, sceneId, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    await requireSceneRow(placeId, sceneId);
+    const removedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [sceneId],
+        idempotencyKey,
+        kind: 'delete-place-scene',
+        timestamp: removedAt,
+      }),
+      db.prepare('DELETE FROM place_scenes WHERE id = ?').bind(sceneId),
+    ], { attemptId, idempotencyKey });
+    return { deleted: true };
+  }
+
   async function listArtworkGrants({ targetAccount, identity }) {
     requireOwner(identity, { native: true });
     const { results } = await db.prepare(`
@@ -2155,6 +2294,10 @@ export function createD1R2LibraryStore(env, options = {}) {
     listArtworkGrants,
     grantArtworkAccess,
     revokeArtworkAccess,
+    listPlaceScenes,
+    createPlaceScene,
+    updatePlaceScene,
+    deletePlaceScene,
     createProjectShare,
     listProjectShares,
     revokeProjectShare,

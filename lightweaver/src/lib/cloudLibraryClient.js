@@ -276,6 +276,36 @@ function placePath(id) {
   return `places/${encodeURIComponent(id)}`;
 }
 
+function isScenePiece(value) {
+  return isRecord(value)
+    && typeof value.artworkId === 'string'
+    && Boolean(value.artworkId)
+    && nullableText(value.lookId)
+    && nullableText(value.lookName)
+    && (value.brightness === null || (typeof value.brightness === 'number' && value.brightness >= 0 && value.brightness <= 1));
+}
+
+export function isPlaceScene(value) {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && Boolean(value.id)
+    && typeof value.placeId === 'string'
+    && typeof value.name === 'string'
+    && Boolean(value.name.trim())
+    && isRecord(value.payload)
+    && value.payload.version === 1
+    && Array.isArray(value.payload.pieces)
+    && value.payload.pieces.every(isScenePiece)
+    && (value.payload.playing === null || typeof value.payload.playing === 'boolean');
+}
+
+function scenesPath(placeId, sceneId) {
+  const base = `${placePath(placeId)}/scenes`;
+  if (sceneId === undefined) return base;
+  if (typeof sceneId !== 'string' || !ARTWORK_RECORD_ID.test(sceneId)) throw new TypeError('A scene id is required.');
+  return `${base}/${encodeURIComponent(sceneId)}`;
+}
+
 export function createCloudLibraryClient({
   fetchImpl = fetch,
   baseUrl = '/api/library',
@@ -559,6 +589,33 @@ export function createCloudLibraryClient({
         `accounts/${encodeURIComponent(accountId)}/artwork-access/${encodeURIComponent(grantId)}`,
         { method: 'DELETE', body: {}, mutationRequestId },
       );
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    // Scenes of a place. A scene is { name, payload } with payload
+    // { version: 1, pieces: [{ artworkId, lookId, lookName, brightness }], playing }.
+    async listPlaceScenes(placeId) {
+      const result = await send(scenesPath(placeId));
+      return resultField(result.payload, 'scenes', value => Array.isArray(value) && value.every(isPlaceScene), result.status);
+    },
+
+    async createPlaceScene(placeId, { name, payload }, { requestId: mutationRequestId } = {}) {
+      const result = await send(scenesPath(placeId), { method: 'POST', body: { name, payload }, mutationRequestId });
+      return resultField(result.payload, 'scene', isPlaceScene, result.status);
+    },
+
+    // Send name, payload, or both.
+    async updatePlaceScene(placeId, sceneId, changes, { requestId: mutationRequestId } = {}) {
+      const body = {};
+      if (changes?.name !== undefined) body.name = changes.name;
+      if (changes?.payload !== undefined) body.payload = changes.payload;
+      const result = await send(scenesPath(placeId, sceneId), { method: 'PUT', body, mutationRequestId });
+      return resultField(result.payload, 'scene', isPlaceScene, result.status);
+    },
+
+    async deletePlaceScene(placeId, sceneId, { requestId: mutationRequestId } = {}) {
+      const result = await send(scenesPath(placeId, sceneId), { method: 'DELETE', body: {}, mutationRequestId });
       if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
       return result.payload;
     },

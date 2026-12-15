@@ -186,3 +186,102 @@ export function compareByName(left, right) {
   if (a !== b) return a < b ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
+
+// ---- Scenes of a place ----------------------------------------------------
+// A scene is a named snapshot of a place: per piece, which look it plays, how
+// bright it is and whether it plays. The server stores it and checks its shape.
+// It never talks to a card. Recall happens in a browser near the pieces.
+
+export const SCENES_PER_PLACE = 24;
+export const SCENE_PIECES_MAX = 32;
+export const SCENE_PAYLOAD_MAX_BYTES = 8 * 1024;
+const SCENE_PAYLOAD_FIELDS = ['version', 'pieces', 'playing'];
+const SCENE_PIECE_FIELDS = ['artworkId', 'lookId', 'lookName', 'brightness'];
+
+function sceneText(value, label, max) {
+  if (typeof value !== 'string') fail(`The ${label} must be text.`);
+  const text = value.trim();
+  if (!text || text.length > max || CONTROL.test(text)) fail(`The ${label} must be 1 to ${max} characters.`);
+  return text;
+}
+
+function sceneName(value) {
+  if (typeof value !== 'string') fail('The scene name must be text.');
+  const text = value.trim();
+  if (!text || text.length > 60 || CONTROL.test(text)) fail('The scene name must be 1 to 60 characters.');
+  return text;
+}
+
+function nullable(value) {
+  return value === undefined || value === null;
+}
+
+function scenePiece(piece) {
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) fail('Each piece in a scene must be an object.');
+  refuseUnknown(piece, SCENE_PIECE_FIELDS, 'scene piece');
+  let brightness = null;
+  if (!nullable(piece.brightness)) {
+    if (typeof piece.brightness !== 'number' || !Number.isFinite(piece.brightness) || piece.brightness < 0 || piece.brightness > 1) {
+      fail('Brightness in a scene must be a number from 0 to 1.');
+    }
+    brightness = piece.brightness;
+  }
+  return {
+    artworkId: recordId(piece.artworkId, 'artwork'),
+    lookId: nullable(piece.lookId) ? null : sceneText(piece.lookId, 'look id', 64),
+    lookName: nullable(piece.lookName) ? null : sceneText(piece.lookName, 'look name', 80),
+    brightness,
+  };
+}
+
+export function validateScenePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('A scene needs its pieces.');
+  refuseUnknown(payload, SCENE_PAYLOAD_FIELDS, 'scene');
+  if (payload.version !== 1) fail('This scene is not a version this library understands.');
+  if (!Array.isArray(payload.pieces) || payload.pieces.length < 1 || payload.pieces.length > SCENE_PIECES_MAX) {
+    fail(`A scene needs 1 to ${SCENE_PIECES_MAX} pieces.`);
+  }
+  const pieces = payload.pieces.map(scenePiece);
+  if (new Set(pieces.map(piece => piece.artworkId)).size !== pieces.length) fail('A piece can be in a scene only once.');
+  if (!nullable(payload.playing) && typeof payload.playing !== 'boolean') fail('Playing in a scene must be true, false or empty.');
+  const clean = { version: 1, pieces, playing: nullable(payload.playing) ? null : payload.playing };
+  if (new TextEncoder().encode(JSON.stringify(clean)).length > SCENE_PAYLOAD_MAX_BYTES) fail('This scene is too large.');
+  return clean;
+}
+
+export function validateSceneCreate(body) {
+  requireObject(body, 'A scene');
+  refuseUnknown(body, ['name', 'payload'], 'scene');
+  return { name: sceneName(body.name), payload: validateScenePayload(body.payload) };
+}
+
+export function validateSceneChanges(body) {
+  requireObject(body, 'A scene change');
+  refuseUnknown(body, ['name', 'payload'], 'scene');
+  const changes = {};
+  if (body.name !== undefined) changes.name = sceneName(body.name);
+  if (body.payload !== undefined) changes.payload = validateScenePayload(body.payload);
+  if (!Object.keys(changes).length) fail('Say what to change on the scene.');
+  return changes;
+}
+
+export function sceneNameKey(value) {
+  return String(value).trim().toLowerCase();
+}
+
+export function publicSceneFromRow(row) {
+  const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+  return {
+    id: row.id,
+    placeId: row.place_id,
+    name: row.name,
+    payload,
+    updatedAt: row.updated_at,
+  };
+}
+
+// A customer receives only the pieces they can see. A scene with none left is not listed.
+export function sceneForViewer(scene, visibleArtworkIds) {
+  const pieces = scene.payload.pieces.filter(piece => visibleArtworkIds.has(piece.artworkId));
+  return pieces.length ? { ...scene, payload: { ...scene.payload, pieces } } : null;
+}

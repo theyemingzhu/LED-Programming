@@ -1992,3 +1992,11 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
+.place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }
+.place-scene-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene { display: inline-flex; align-items: center; }
+.place-scene-btn { min-height: var(--control-h-sm); }
+.place-scene .place-scene-x { padding: 0 var(--space-1); color: var(--text-faint); }
+.place-scene .place-scene-x:hover { color: var(--text-hi); }
+.place-scene-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene-form .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }

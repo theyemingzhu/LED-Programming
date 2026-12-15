@@ -87,6 +87,14 @@ export function portable(name: string, id = `lwproj-${name.toLowerCase().replace
   return project;
 }
 
+export type StoredScene = {
+  id: string;
+  placeId: string;
+  name: string;
+  payload: { version: 1; pieces: Array<{ artworkId: string; lookId: string | null; lookName: string | null; brightness: number | null }>; playing: boolean | null };
+  updatedAt: string;
+};
+
 export type StoredArtwork = {
   id: string;
   name: string;
@@ -120,6 +128,7 @@ export class LibraryFixture {
   assets = new Map<string, StoredAsset>();
   // Places, artworks and who may see them, answered the way the library does.
   places = new Map<string, { id: string; name: string }>();
+  scenes = new Map<string, StoredScene>();
   artworks = new Map<string, StoredArtwork>();
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
   // The cards the signed-in account remembers (GET /cards), as the library answers them.
@@ -261,6 +270,12 @@ export class LibraryFixture {
     const place = { id: `place-${this.nextId++}`, name };
     this.places.set(place.id, place);
     return place;
+  }
+
+  seedScene(placeId: string, name: string, payload: StoredScene['payload']) {
+    const scene: StoredScene = { id: `scene-${this.nextId++}`, placeId, name, payload: structuredClone(payload), updatedAt: '2026-12-14T00:00:00.000Z' };
+    this.scenes.set(scene.id, scene);
+    return scene;
   }
 
   seedArtwork(options: { name: string; placeId: string; projectId: string } & Partial<StoredArtwork>) {
@@ -1068,6 +1083,64 @@ export class LibraryFixture {
       if (segments[0] === 'cards' && segments.length === 1 && method === 'GET') {
         await json(route, { cards: structuredClone(this.accountCards) });
         return;
+      }
+      if (segments[0] === 'places' && segments[2] === 'scenes') {
+        // Scenes of a place: anyone who can see the place reads them (a customer sees only
+        // the pieces they can see); owner and worker write; a customer is refused.
+        const account = this.username ? this.accounts.get(this.username) : null;
+        const makerRole = !account || account.role === 'owner' || account.role === 'worker';
+        const visible = this.visibleArtworks(account);
+        const place = this.places.get(segments[1]);
+        if (!place || (!makerRole && !visible.some(artwork => artwork.placeId === place.id))) {
+          await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+          return;
+        }
+        const inPlace = [...this.scenes.values()].filter(scene => scene.placeId === place.id);
+        if (method === 'GET') {
+          const seen = new Set(visible.map(artwork => artwork.id));
+          const scenes = inPlace
+            .map(scene => ({ ...structuredClone(scene), payload: { ...structuredClone(scene.payload), pieces: scene.payload.pieces.filter(piece => seen.has(piece.artworkId)) } }))
+            .filter(scene => scene.payload.pieces.length)
+            .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+          await json(route, { scenes });
+          return;
+        }
+        if (!makerRole) {
+          await json(route, { error: { code: 'forbidden', message: 'Only an owner may change places and artworks.' } }, 403);
+          return;
+        }
+        const body = method === 'DELETE' ? {} : request.postDataJSON();
+        const clash = (name: string, except = '') => inPlace.some(scene => scene.id !== except && scene.name.toLowerCase() === String(name).trim().toLowerCase());
+        if (segments.length === 3 && method === 'POST') {
+          if (clash(body.name)) {
+            await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a scene with that name.' } }, 409);
+            return;
+          }
+          await json(route, { scene: this.seedScene(place.id, String(body.name).trim(), body.payload) }, 201);
+          return;
+        }
+        const scene = this.scenes.get(segments[3]);
+        if (!scene || scene.placeId !== place.id) {
+          await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+          return;
+        }
+        if (method === 'PUT') {
+          if (body.name !== undefined) {
+            if (clash(body.name, scene.id)) {
+              await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a scene with that name.' } }, 409);
+              return;
+            }
+            scene.name = String(body.name).trim();
+          }
+          if (body.payload !== undefined) scene.payload = structuredClone(body.payload);
+          await json(route, { scene: structuredClone(scene) });
+          return;
+        }
+        if (method === 'DELETE') {
+          this.scenes.delete(scene.id);
+          await json(route, { deleted: true });
+          return;
+        }
       }
       if (segments[0] === 'artworks' || segments[0] === 'places') {
         const account = this.username ? this.accounts.get(this.username) : null;

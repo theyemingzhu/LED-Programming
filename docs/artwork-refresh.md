@@ -79,6 +79,42 @@ path, group control runs from one app session on the same Wi-Fi as the cards.
   each other in step over the local network only is a later option and still
   makes no internet traffic.
 
+### Scenes
+
+A scene is a named snapshot of a place: for each piece, the look it plays, its
+brightness, and whether it plays. One press recalls it on every piece.
+
+- **Stored once per place, in the library.** Table `place_scenes` (migration
+  0012): `id`, `place_id`, `name`, `payload` (JSON), `created_by`, `created_at`,
+  `updated_at`. Up to 24 scenes per place (`too_many_scenes`). The name is 1 to
+  60 characters, trimmed, no control characters, unique in the place whatever
+  the letter case (`scene_name_in_use`). Rows are removed with their place.
+- **Payload**, checked strictly by the server, under 8 KB:
+  `{ version: 1, pieces: [{ artworkId, lookId, lookName, brightness }], playing }`.
+  1 to 32 pieces, each an artwork of this place, each once. `lookId` and
+  `lookName` null mean leave the look alone; `brightness` is 0 to 1 or null to
+  leave it alone; `playing` is true, false, or null to leave it alone.
+- **Routes**, under `/api/library`: `GET /places/:id/scenes` for anyone who can
+  see the place (an invisible place answers 404). A customer receives only the
+  pieces they can see, and a scene with none left is not listed.
+  `POST /places/:id/scenes`, `PUT /places/:id/scenes/:sceneId` and
+  `DELETE /places/:id/scenes/:sceneId` are for owner and worker only; a
+  customer gets the same 403 as on the other owner-only artwork routes.
+- **Saving** takes what the panel holds now: only the pieces that were reached,
+  each with its current look (id and name) and brightness. `playing` is true or
+  false only when every reached piece agrees, otherwise null. Saving under a
+  name that exists offers Replace.
+- **Recall** is a round of ordinary writes, sent because a person pressed the
+  scene. Each piece gets its own writes in order: look, then brightness (never
+  above that card's own ceiling), then play or pause. The look is matched by
+  name first, then by id. Pieces run in parallel; a piece that fails stops only
+  its own remaining writes. The panel then says one sentence, for example
+  "Evening is on all 3 pieces." or "Evening is on 1 of 3 pieces. Tree was not
+  reached. Lotus does not have the look Ocean."
+- **No timers.** Scenes are read once when the panel opens and again after a
+  save or remove. Nothing on a card or the website runs on a timer, and a card
+  never contacts the internet.
+
 ## 3. What was considered and not taken
 
 - **A check every 30 seconds** and **one lasting connection from the card**

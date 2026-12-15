@@ -443,6 +443,7 @@ async function localBindings() {
     '0009_project_shares.sql',
     '0010_artworks.sql',
     '0011_artwork_registry_code.sql',
+    '0012_place_scenes.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1739,4 +1740,83 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   const reused = key();
   await store.createPlace({ place: { name: 'Once' }, actor: owner, idempotencyKey: reused });
   await assert.rejects(store.createPlace({ place: { name: 'Twice' }, actor: owner, idempotencyKey: reused }), e => e.code === 'idempotency_conflict');
+});
+
+test('D1 scenes: save, list, rename, limits, customer filtering and cleanup run on real SQL', async t => {
+  const { mf, db, bucket } = await localBindings();
+  t.after(() => mf.dispose());
+  let tick = 0;
+  const store = createD1R2LibraryStore({ PROJECTS_DB: db, PROJECT_BLOBS: bucket }, {
+    now: () => new Date(Date.UTC(2026, 11, 14, 0, 0, tick++)).toISOString(),
+  });
+  const accountStore = createD1AccountStore({ PROJECTS_DB: db }, { passwordIterations: 1 });
+  const ownerAccount = await accountStore.createAccount({
+    username: 'scene-owner', displayName: 'Scene Owner', role: 'owner', temporaryPassword: 'temporary-passphrase',
+  });
+  const keeperAccount = await accountStore.createAccount({
+    username: 'scene-keeper', displayName: 'Scene Keeper', role: 'customer', temporaryPassword: 'temporary-passphrase',
+  });
+  const strangerAccount = await accountStore.createAccount({
+    username: 'scene-stranger', displayName: 'Scene Stranger', role: 'customer', temporaryPassword: 'temporary-passphrase',
+  });
+  const owner = { accountId: ownerAccount.id, role: 'owner', email: 'Scene Owner', subject: 'owner' };
+  const worker = { role: 'worker', email: 'worker@example.test', subject: 'worker' };
+  const keeper = { accountId: keeperAccount.id, role: 'customer', email: 'Scene Keeper', subject: 'keeper' };
+  const stranger = { accountId: strangerAccount.id, role: 'customer', email: 'Scene Stranger', subject: 'stranger' };
+  const key = () => crypto.randomUUID();
+  const project = await store.createProject({
+    title: 'Scene piece', project: portableProject({ id: 'lwproj-scene' }), actor: owner, idempotencyKey: key(),
+  });
+  const place = await store.createPlace({ place: { name: 'Austin' }, actor: owner, idempotencyKey: key() });
+  const other = await store.createPlace({ place: { name: 'Berlin' }, actor: owner, idempotencyKey: key() });
+  const hall = await store.createArtwork({
+    artwork: { name: 'Hall', placeId: place.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' }, actor: owner, idempotencyKey: key(),
+  });
+  const tree = await store.createArtwork({
+    artwork: { name: 'Tree', placeId: place.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
+  });
+  const stray = await store.createArtwork({
+    artwork: { name: 'Stray', placeId: other.id, projectId: project.id, cardId: null }, actor: owner, idempotencyKey: key(),
+  });
+  const piece = (artwork, extra = {}) => ({ artworkId: artwork.id, lookId: 'aurora', lookName: 'Aurora', brightness: 0.5, ...extra });
+  const payload = { version: 1, pieces: [piece(hall), piece(tree, { brightness: null })], playing: true };
+
+  const made = await store.createPlaceScene({ placeId: place.id, scene: { name: 'Evening', payload }, actor: worker, idempotencyKey: key() });
+  assert.deepEqual(made.payload, payload);
+  assert.deepEqual(Object.keys(made).sort(), ['id', 'name', 'payload', 'placeId', 'updatedAt']);
+  // Names are unique per place without regard to case, by the store and by the index.
+  await assert.rejects(store.createPlaceScene({ placeId: place.id, scene: { name: 'EVENING', payload }, actor: owner, idempotencyKey: key() }), e => e.code === 'scene_name_in_use');
+  await assert.rejects(db.prepare(
+    "INSERT INTO place_scenes (id, place_id, name, payload, created_by, created_at, updated_at) VALUES ('x', ?, 'evening', '{}', 'a', 'b', 'c')",
+  ).bind(place.id).run());
+  await assert.rejects(store.createPlaceScene({
+    placeId: place.id, scene: { name: 'Stray', payload: { ...payload, pieces: [piece(stray)] } }, actor: owner, idempotencyKey: key(),
+  }), e => e.code === 'scene_piece_unknown');
+  assert.equal((await store.createPlaceScene({ placeId: other.id, scene: { name: 'Evening', payload: { ...payload, pieces: [piece(stray)] } }, actor: owner, idempotencyKey: key() })).name, 'Evening');
+  // Customers: no access is a 404, access reads, nobody but owner and worker writes.
+  await assert.rejects(store.listPlaceScenes({ placeId: place.id, identity: stranger }), e => e.code === 'not_found');
+  await assert.rejects(store.createPlaceScene({ placeId: place.id, scene: { name: 'No', payload }, actor: stranger, idempotencyKey: key() }), e => e.code === 'not_found');
+  await store.grantArtworkAccess({ targetAccount: keeperAccount, artworkId: tree.id, actor: owner, idempotencyKey: key() });
+  const seen = (await store.listPlaceScenes({ placeId: place.id, identity: keeper })).scenes;
+  assert.deepEqual(seen.map(scene => scene.payload.pieces.map(item => item.artworkId)), [[tree.id]]);
+  await assert.rejects(store.createPlaceScene({ placeId: place.id, scene: { name: 'No', payload }, actor: keeper, idempotencyKey: key() }), e => e.code === 'forbidden');
+  await assert.rejects(store.updatePlaceScene({ placeId: place.id, sceneId: made.id, changes: { name: 'No' }, actor: keeper, idempotencyKey: key() }), e => e.code === 'forbidden');
+  await assert.rejects(store.deletePlaceScene({ placeId: place.id, sceneId: made.id, actor: keeper, idempotencyKey: key() }), e => e.code === 'forbidden');
+  // Update and the limit of 24.
+  const changed = await store.updatePlaceScene({
+    placeId: place.id, sceneId: made.id, changes: { name: 'Morning', payload: { ...payload, playing: false } }, actor: owner, idempotencyKey: key(),
+  });
+  assert.equal(changed.name, 'Morning');
+  assert.equal(changed.payload.playing, false);
+  for (let index = 1; index < 24; index += 1) {
+    await store.createPlaceScene({ placeId: place.id, scene: { name: `Scene ${index}`, payload }, actor: owner, idempotencyKey: key() });
+  }
+  await assert.rejects(store.createPlaceScene({ placeId: place.id, scene: { name: 'Over', payload }, actor: owner, idempotencyKey: key() }), e => e.code === 'too_many_scenes');
+  assert.deepEqual(await store.deletePlaceScene({ placeId: place.id, sceneId: made.id, actor: owner, idempotencyKey: key() }), { deleted: true });
+  await assert.rejects(store.deletePlaceScene({ placeId: place.id, sceneId: made.id, actor: owner, idempotencyKey: key() }), e => e.code === 'not_found');
+  // Removing a place removes its scenes explicitly.
+  await store.deleteArtwork({ id: stray.id, actor: owner, idempotencyKey: key() });
+  await store.deletePlace({ id: other.id, actor: owner, idempotencyKey: key() });
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(other.id).first()).n, 0);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM place_scenes WHERE place_id = ?').bind(place.id).first()).n, 23);
 });
