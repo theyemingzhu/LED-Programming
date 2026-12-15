@@ -14,6 +14,11 @@ import { PatternPreview } from '../v3/PatternPreview.jsx';
 import usePatternLabWorker from './usePatternLabWorker.js';
 import { patternLabDisplayStrips, patternLabWorkerColorLookup as workerColorLookup } from '../lib/patternLabSampleMapping.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
+import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
+import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
+import { lightsHeld } from '../lib/lightsHold.js';
+import { RECONNECTING_LINE } from '../lib/lightsStateLine.js';
+import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import {
   applyPatternLabPreviewCalibrationToHex,
   readStudioStripProfile,
@@ -41,6 +46,27 @@ const PREVIEW_DOT_SIZE = 2.59;
 // ceilings for the big stage only. Thumbnails keep the default, because they
 // really are small.
 const PREVIEW_DOT_CEILING = 2.4;
+
+// Frame mode is a claim on the one lights director (it streams, reconnects and
+// hands the card back by itself). Native-look mode keeps its own session.
+let labClaimCount = 0;
+// What the director says about a claim, in the shape this screen reads.
+function previewFromLights(status) {
+  if (!status || status.state === 'starting' || status.state === 'waiting') return { state: 'starting', active: false, error: null };
+  if (status.state === 'reconnecting') return { state: 'live', active: true, delivered: false, reconnecting: true, error: null };
+  if (status.state === 'live') return { state: 'live', active: true, delivered: status.delivered === true, reconnecting: status.delivered !== true && status.stalledMs > 0, error: null };
+  return null;
+}
+
+// A native look needs the card's stream gone before it reads the card.
+async function whenLightsFree(timeoutMs = 4000) {
+  const until = Date.now() + timeoutMs;
+  await lightsDirector.whenSettled();
+  while (lightsHeld() && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await lightsDirector.whenSettled();
+  }
+}
 
 const PREVIEW_FAILURES = {
   'no-lights': {
@@ -270,6 +296,8 @@ export default function PatternLabPreview({
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
   const physicalSessionRef = useRef(null);
+  const frameClaimIdRef = useRef(null);
+  const frameStoppingRef = useRef(false);
   const transitionRef = useRef(Promise.resolve());
   const physicalGenerationRef = useRef(0);
   const latestPixelsRef = useRef(null);
@@ -366,12 +394,6 @@ export default function PatternLabPreview({
     ? PATTERN_LAB_WORKER_BUDGETS.previewSamples
     : PATTERN_LAB_WORKER_BUDGETS.finalSamples;
 
-  useEffect(() => {
-    if (physicalPreview.active && physicalPixels) {
-      physicalSessionRef.current?.push(physicalPixels);
-    }
-  }, [physicalPixels, physicalPreview.active, previewCalibration]);
-
   // Tell the screen the moment this pattern has actually drawn something (or has
   // failed), so the tile the owner tapped can stop showing itself as working.
   // Reported through a ref so a caller passing an inline arrow does not re-fire it.
@@ -389,6 +411,10 @@ export default function PatternLabPreview({
   const engineKey = usesNativeLook ? 'native' : `${recipe.base.kind}:${patternId || recipe.base.id || ''}`;
   const nativeRecipeKey = usesNativeLook ? JSON.stringify(recipe) : '';
   const readyForPhysical = !sectionPreviewUnsupported && (usesNativeLook || Boolean(physicalPixels));
+  // A frame-mode claim rides out the card going quiet (the lights director
+  // reconnects it); only a native look needs the card to answer to start.
+  const nativeProjectKey = usesNativeLook ? projectId : '';
+  const cardReachable = !usesNativeLook || cardStatus.connected;
   const latestRecipeRef = useRef(recipe);
   latestRecipeRef.current = recipe;
 
@@ -398,9 +424,43 @@ export default function PatternLabPreview({
     const generation = ++physicalGenerationRef.current;
     let cancelled = false;
     const current = () => !cancelled && generation === physicalGenerationRef.current;
-    if (thumbnail || !liveEnabled || !cardStatus.connected || !readyForPhysical) return undefined;
+    if (thumbnail || !liveEnabled || !cardReachable || !readyForPhysical) return undefined;
     setPatternGaveUpLive(false);
     setPhysicalPreview({ state: 'starting', active: false, error: null });
+    let claim = null;
+    let unsubscribe = () => {};
+    const startFrameClaim = () => {
+      const id = `pattern-lab-preview-${labClaimCount += 1}`;
+      const startedProject = projectIdRef.current;
+      frameClaimIdRef.current = id;
+      frameStoppingRef.current = false;
+      const show = () => {
+        if (!current() || frameStoppingRef.current) return;
+        const status = lightsDirector.statusFor(id);
+        const next = previewFromLights(status);
+        if (next) { setPhysicalPreview(next); return; }
+        // Something took the lights, or the project changed under the claim.
+        if (status?.error?.reason === 'preview-context-changed') {
+          setPhysicalPreview({ state: 'stopped', active: false, error: null });
+        } else if (status?.state === 'superseded' || status?.state === 'error') {
+          setPhysicalPreview({ state: status.state, active: false, error: status.error, restored: false });
+        } else return;
+        setLiveEnabled(false);
+      };
+      claim = lightsDirector.claim({
+        id,
+        level: LIGHTS_LEVEL.screen,
+        screen: 'pattern-lab',
+        getFrame: () => latestPixelsRef.current,
+        host: cardStatus.host || '',
+        cardId: readPersistedCardIdentity()?.id || '',
+        projectId: startedProject,
+        // The open project changed under the claim: the director drops it.
+        validate: () => projectIdRef.current === startedProject,
+      });
+      unsubscribe = lightsDirector.subscribe(show);
+      show();
+    };
     const timer = setTimeout(() => {
       transitionRef.current = transitionRef.current.catch(() => {}).then(async previous => {
         if (!current()) return;
@@ -414,6 +474,12 @@ export default function PatternLabPreview({
           setPhysicalPreview({ state: 'error', active: false, error: new Error('This look cannot play natively on the card.') });
           return;
         }
+        if (!usesNativeLook) {
+          startFrameClaim();
+          return;
+        }
+        await whenLightsFree();
+        if (!current()) return;
         const session = createPatternLabPreviewSession({
           host: cardStatus.host || '',
           fallbackLook,
@@ -432,6 +498,8 @@ export default function PatternLabPreview({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      unsubscribe();
+      claim?.release();
       const session = physicalSessionRef.current;
       physicalSessionRef.current = null;
       // stop() cancels synchronously even if its snapshot read is unfinished.
@@ -441,11 +509,16 @@ export default function PatternLabPreview({
         return session?.status();
       }).catch(error => ({ state: 'error', active: false, error }));
     };
-  }, [cardStatus.connected, cardStatus.host, engineKey, liveEnabled, nativeRecipeKey, projectId, readyForPhysical, thumbnail, usesNativeLook]);
+  }, [cardReachable, cardStatus.host, engineKey, liveEnabled, nativeRecipeKey, nativeProjectKey, readyForPhysical, thumbnail, usesNativeLook]);
 
   useEffect(() => {
     if (usesNativeLook || !worker.failure || !TERMINAL_WORKER_FAILURES.has(worker.failure)) return;
     const session = physicalSessionRef.current;
+    if (!session && frameClaimIdRef.current) {
+      setPatternGaveUpLive(true);
+      void stopFrameClaim();
+      return;
+    }
     if (!session) return;
     physicalSessionRef.current = null;
     setPatternGaveUpLive(true);
@@ -455,7 +528,26 @@ export default function PatternLabPreview({
       .finally(() => setLiveEnabled(false));
   }, [usesNativeLook, worker.failure]);
 
+  // Stop a frame-mode preview: the effect cleanup releases the claim, and the
+  // director puts the card's own look back. Nothing else is written.
+  async function stopFrameClaim() {
+    const id = frameClaimIdRef.current;
+    frameClaimIdRef.current = null;
+    frameStoppingRef.current = true;
+    setPhysicalPreview({ state: 'stopping', active: false, error: null });
+    setLiveEnabled(false);
+    const ended = await whenClaimEnded(id);
+    lightsDirector.forget(id);
+    setPhysicalPreview(ended?.state === 'error'
+      ? { state: 'error', active: false, error: ended.error, restored: false }
+      : { state: 'restored', active: false, error: null, restored: true });
+  }
+
   async function togglePhysicalPreview() {
+    if (liveEnabled && frameClaimIdRef.current && !physicalSessionRef.current) {
+      await stopFrameClaim();
+      return;
+    }
     if (liveEnabled) {
       const session = physicalSessionRef.current;
       physicalSessionRef.current = null;
@@ -595,6 +687,8 @@ export default function PatternLabPreview({
           ? physicalPreview.error?.message || live.caption
           : physicalPreview.error
           ? `Live preview failed: ${physicalPreview.error.message.replace(/\.$/, '')}. ${physicalPreview.restored ? 'Previous card look restored.' : 'Check your lights before retrying.'}`
+          : physicalPreview.reconnecting
+            ? RECONNECTING_LINE
           : patternGaveUpLive
             ? live.caption
           : physicalPreview.state === 'native-look'
