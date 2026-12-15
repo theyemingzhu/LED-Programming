@@ -21,9 +21,10 @@ export function isCustomerHome(session, { assignedProjectCount = 0, pendingShare
   return !settled || !(assignedProjectCount > 0);
 }
 
-// The screens a customer's URL may name: the list, and the opened piece.
+// The screens a customer's URL may name: the list, and for the opened piece its
+// remote ('piece') and Card Home (reached from the remote's gear).
 export function customerScreenKeys(pieceOpen) {
-  return pieceOpen ? [CUSTOMER_HOME_VIEW, 'card'] : [CUSTOMER_HOME_VIEW];
+  return pieceOpen ? [CUSTOMER_HOME_VIEW, 'piece', 'card'] : [CUSTOMER_HOME_VIEW];
 }
 
 // Group a customer's artworks by place, in the order the server sent them.

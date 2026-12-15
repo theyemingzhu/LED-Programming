@@ -3,7 +3,7 @@ import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
 import { runtimeConfigUsesKaleidoscope } from './cardKaleidoscope.js';
 import { normalizeCardKaleidoscopeMappings } from './cardRuntimeContract.js';
 import { connectCardTransport } from './cardTransport.js';
-import { assertCardOutputCapacity } from './cardHardwareContract.js';
+import { assertCardOutputCapacity, hasCardTableEvidence, readCardTableLimits } from './cardHardwareContract.js';
 import { cardRewire } from './cardRewireRule.js';
 
 export function prepareCardDeployment(project = {}, cardEvidence = {}) {
@@ -13,12 +13,17 @@ export function prepareCardDeployment(project = {}, cardEvidence = {}) {
   const withCapabilities = cardEvidence.capabilities && project.cardCapabilities === undefined
     ? { ...project, cardCapabilities: cardEvidence.capabilities }
     : project;
+  // With a card's evidence the build is held to what that card holds and is
+  // refused (nothing sent) past it. With none, today's authoring defaults apply.
+  const tableProject = hasCardTableEvidence(cardEvidence) && withCapabilities.cardTableLimits === undefined
+    ? { ...withCapabilities, cardTableLimits: readCardTableLimits(cardEvidence) }
+    : withCapabilities;
   const baseline = needsFingerprint
-    ? buildCardRuntimePackageFromProject({ ...withCapabilities, projectRevision: undefined, projectFingerprint: undefined })
+    ? buildCardRuntimePackageFromProject({ ...tableProject, projectRevision: undefined, projectFingerprint: undefined })
     : null;
   const runtimePackage = buildCardRuntimePackageFromProject(needsFingerprint
-    ? { ...withCapabilities, projectFingerprint: semanticFingerprint(baseline.config) }
-    : withCapabilities);
+    ? { ...tableProject, projectFingerprint: semanticFingerprint(baseline.config) }
+    : tableProject);
   const config = runtimePackage.config;
   return Object.freeze({
     runtimePackage,

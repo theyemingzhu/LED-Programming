@@ -3,9 +3,10 @@ import { useState, useSyncExternalStore } from 'react';
 import { NOTHING_SENT_SENTENCE, nothingSentError } from '../../lib/artworkSend.js';
 import { groupPieces, pieceVersionLine } from '../../lib/customerHome.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
-import { IconTogether } from '../card/CardIcons.jsx';
+import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import './pieces-phone.css';
 
 // The same condition the Projects dialog uses: two or more pieces of a place
 // that have a card.
@@ -32,7 +33,7 @@ export default function YourPieces() {
     const opened = await library.openArtworkReadOnly(artwork);
     setBusy('');
     if (opened?.ok) {
-      window.location.hash = '#screen=card&section=overview';
+      window.location.hash = '#screen=piece';
     } else if (nothingSentError(opened?.error)) {
       setNotice(NOTHING_SENT_SENTENCE);
     } else if (!['cancelled', 'superseded', 'stale-session'].includes(opened?.reason)) {
@@ -69,12 +70,15 @@ export default function YourPieces() {
             )}
             {inPlace.map(artwork => (
               <div className="your-pieces-row" key={artwork.id} data-testid="your-pieces-row">
-                <div className="your-pieces-name">
-                  <strong>{artwork.name}</strong>
-                  <span>{pieceVersionLine(artwork)}</span>
-                </div>
-                <button type="button" className="btn primary ghost-sm" aria-label={`Open ${artwork.name}`}
-                  disabled={busy === artwork.id} onClick={() => void open(artwork)}>Open</button>
+                <button type="button" className="your-pieces-open" aria-label={`Open ${artwork.name}`}
+                  data-testid={`your-pieces-open-${artwork.id}`}
+                  disabled={busy === artwork.id} onClick={() => void open(artwork)}>
+                  <span className="your-pieces-name">
+                    <strong>{artwork.name}</strong>
+                    <span>{pieceVersionLine(artwork)}</span>
+                  </span>
+                  <IconChevron size={16} />
+                </button>
               </div>
             ))}
           </section>

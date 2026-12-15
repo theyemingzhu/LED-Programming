@@ -14,6 +14,7 @@ import { useArtworkSeenReport } from '../state/useArtworkSend.js';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
+import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
@@ -219,6 +220,7 @@ const SCREEN_BY_ID = {
   'pattern-lab': PatternLabScreen,
   'look-design': LookDesignScreen,
   [CUSTOMER_HOME_VIEW]: YourPieces,
+  piece: PieceRemote,
 };
 const PROTECTED_COMMISSIONING_STAGES = new Set(['install-safely', 'set-up-card', 'check-lights']);
 const SCREEN_RECOVERY_KEY = 'lw_screen_recovery_v1';
@@ -538,6 +540,12 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
           className={"rail-item" + (view === CUSTOMER_HOME_VIEW ? " active" : "")} onClick={() => navigate(CUSTOMER_HOME_VIEW)}>
           <span className="ico">{I.layout}</span><span className="lbl">Pieces</span>
         </button>
+        {readOnly && (
+          <button aria-label="Looks" aria-current={view === 'piece' ? 'page' : undefined}
+            className={"rail-item" + (view === 'piece' ? " active" : "")} onClick={() => navigate('piece')}>
+            <span className="ico">{I.pattern}</span><span className="lbl">Looks</span>
+          </button>
+        )}
         {readOnly && (
           <button aria-label="Card" aria-current={view === 'card' ? 'page' : undefined}
             className={"rail-item" + (view === 'card' ? " active" : "")} onClick={() => openCard(DEFAULT_CARD_SECTION)}>
@@ -3112,7 +3120,7 @@ function Shell({ offlineUpdateController = null }) {
         },
       }}
     >
-    <div className="app" onClickCapture={rememberCardSetupOpener}>
+    <div className="app" data-customer-home={customerHome ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         projectName={projectName || 'Untitled'}
         // Card Home already displays the project name in its status row.

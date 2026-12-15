@@ -7,9 +7,12 @@ import {
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, unsortedStripIds,
 } from '../../../lib/groupings.js';
+import { groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
 import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
+import { cardRoomNotice, cardWiringCapabilities } from '../../../lib/cardCapabilityEvidence.js';
+import { useCardTableLimits } from '../../../lib/useCardTableLimits.js';
 import { mirrorNeedsFlip } from '../../../lib/mirrorDirection.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { createPortal } from 'react-dom';
@@ -119,7 +122,6 @@ const WIRING_LOCK_SHUT = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.
 const WIRING_LOCK_OPEN = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 4.900-.7"/></svg>;
 
 const SWATCH_DRAG_PX = 6;
-const PARTS_AT_ONCE = 12;
 const LANDED_MS = 520;
 
 const isLayerRef = ref => ref.startsWith('layer:');
@@ -462,12 +464,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const partsMap = useMemo(() => compileGroupingMap(resolved, strips), [resolved, strips]);
   // Exactly the parts a save would send (lib/cardArrangement.js), mirrors and
   // source lines included, when the wiring compiles; the layer count otherwise.
-  const cardFit = useMemo(() => arrangementCardFit({ groupings, groupingId: grouping.id, compiled: compiledWiring }), [groupings, grouping.id, compiledWiring]);
+  const cardTables = useCardTableLimits();
+  const PARTS_AT_ONCE = cardTables.limits.zones;
+  const cardFit = useMemo(() => arrangementCardFit({ groupings, groupingId: grouping.id, compiled: compiledWiring, capabilities: cardWiringCapabilities(cardTables.limits) }), [groupings, grouping.id, compiledWiring, cardTables.limits]);
   const partsPlaying = compiledWiring?.ok ? cardFit.parts : partsMap.players.length + partsMap.stripPlayers.length
     + partsMap.kaleidoscopes.reduce((sum, entry) => sum + entry.parts.length, 0)
     + partsMap.unsorted.filter(id => !partsMap.stripPlayers.some(entry => entry.stripId === id)).length;
   const partsProblem = compiledWiring?.ok ? cardFit.problem : null;
   const partsOver = Boolean(partsProblem) || partsPlaying > PARTS_AT_ONCE;
+  const partsNotice = cardRoomNotice({ kind: 'zones', count: partsPlaying, noun: 'parts', limits: cardTables.limits, connected: cardTables.connected });
   const info = useMemo(() => {
     const map = new Map();
     for (const row of rows) map.set(row.type === 'layer' ? layerRef(row.layer.id) : stripRef(row.stripId), { parentId: row.parentId ?? null, depth: row.depth, row });
@@ -1963,6 +1968,20 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-from-pins" onClick={arrangementFromPins}>New from GPIO pins</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="arrange-symmetry"
                     onClick={() => { closeMenu(); openSymmetryOptions(); }}>Symmetry</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="sound-spread" aria-disabled={spreadPlayers(grouping).length < 1 || undefined}
+                    title="The layers answer different parts of the sound: the first the bass, the middle the mids, the last the highs"
+                    onClick={() => {
+                      if (spreadPlayers(grouping).length < 1) return;
+                      closeMenu(true);
+                      update(current => spreadSoundAcrossLayers(current, grouping.id));
+                    }}>Sound across layers</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="sound-spread-off" aria-disabled={!groupingReactsToSound(groupings, grouping.id) || undefined}
+                    title="Stop every layer of this comp from reacting to sound"
+                    onClick={() => {
+                      if (!groupingReactsToSound(groupings, grouping.id)) return;
+                      closeMenu(true);
+                      update(current => soundOffForLayers(current, grouping.id));
+                    }}>Sound off for all layers</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-remove" aria-disabled={arrangementCount < 2 || undefined}
                     title={arrangementCount < 2 ? 'The last arrangement cannot be deleted' : `Delete "${grouping.name}". The strips are not touched.`}
                     onClick={() => {
@@ -2051,7 +2070,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <span className="pnl-title">Layers</span>
         <span className="pnl-sub">{layerCount === 1 ? '1 layer' : `${layerCount} layers`}
           <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
-                title={partsProblem ? partsProblem.message : partsOver ? 'A card plays up to 12 parts at once.' : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
+                title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
         </span>
         <DockBarTools/>
       </div>

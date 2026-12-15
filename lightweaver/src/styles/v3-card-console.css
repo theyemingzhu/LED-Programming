@@ -1125,15 +1125,26 @@
    connection shrinks to its dot (words kept for screen readers; the app's
    status bar says them too). Any warning keeps its words. */
 @media (max-width: 640px) {
-  .card-workspace-screen .card-workspace-header.is-home { flex-wrap: nowrap; }
+  /* Row one: the card's name at full width. Row two: what it plays, and the tools. */
+  .card-workspace-screen .card-workspace-header.is-home { flex-wrap: wrap; align-items: center; }
   .card-workspace-screen .card-workspace-header.is-home h1 {
-    flex: 1 1 auto;
+    flex: 1 1 100%;
     font-size: var(--text-title);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow-wrap: normal;
   }
+  .card-workspace-screen .card-workspace-header.is-home .card-workspace-playing {
+    flex: 1 1 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+  .card-workspace-screen .card-workspace-header.is-home .card-tools-nav { flex: 0 0 auto; margin-left: auto; gap: var(--space-1); }
+  /* A healthy connection is already in the app status line; any warning keeps its chip. */
+  .card-workspace-screen .card-workspace-chip:has(.lw-chip-dot.is-live) { display: none; }
   .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip:has(.lw-chip-dot.is-live) {
     width: 36px;
     min-height: 36px;
@@ -1198,4 +1209,20 @@
 .card-workspace-screen .first-run-mark {
   flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
   border: 1px solid var(--border-soft); display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+}
+
+/* Phone: facts rows read as one line each; warnings keep every word. */
+@media (max-width: 640px) {
+  .card-workspace-screen .lw-fact { min-height: 0; }
+  .card-workspace-screen .lw-fact-k .hh:not(.is-warn):not([role="alert"]):not(.is-error),
+  .card-workspace-screen .lw-fact-health .lw-fact-k p:not(.is-warn):not([role="alert"]):not(.is-error) {
+    margin-top: 0;
+    max-width: none;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .card-workspace-screen .lw-mod-status .lw-mod-head { padding-block: var(--space-1); gap: var(--space-1) var(--space-2); }
+  .card-workspace-screen .lw-mod-head .card-health-line { gap: 0 var(--space-3); font-size: var(--text-small); }
+  .card-workspace-screen .lw-mod { padding: var(--space-2); }
 }

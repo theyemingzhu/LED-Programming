@@ -12,6 +12,7 @@ import { getPatternById } from '../lib/patternRegistry.js';
 import { CUSTOM_PATTERNS_EVENT, WORKSPACE_ASSETS_EVENT } from '../lib/customPatterns.js';
 import { smoothPixelFrame } from '../lib/motionSmoothing.js';
 import { applyPatternPreviewSegmentLooks } from '../lib/patternPiecePreview.js';
+import { sampleSound } from '../lib/soundLevelStore.js';
 import {
   activeLedCoreAlpha,
   activeLedCoronaAlpha,
@@ -114,7 +115,7 @@ function renderFrame(canvas, t, p) {
     masterSpeed, masterBrightness, masterSaturation, masterHueShift,
     gammaLUT, symSettings, symOverlay, audioBands, blendAmount, blendType,
     perStripFns, perStripPalettes, vb, heat, motionSmoothing, previousPixels, frameDt,
-    stripPhases, dimmedStripIds, compactRibbon, symmetry, sidesMirrored,
+    stripPhases, dimmedStripIds, compactRibbon, symmetry, sidesMirrored, reactToSound,
   } = p;
 
   // ViewBox → canvas pixel mapping (letterbox, maintain aspect ratio)
@@ -135,7 +136,10 @@ function renderFrame(canvas, t, p) {
   // look would otherwise recolour a twin that already holds its lead's colours.
   const paintedPixels = visibleStrips.some(strip => strip.playbackOrder)
     ? frame.pixels.map(pixel => ({ ...pixel })) : frame.pixels;
-  applyPatternPreviewSegmentLooks(paintedPixels, visibleStrips, t * 1000, { symmetry: symmetry || null, sidesMirrored });
+  // A reacting look hears the shared sound source only where the caller asked
+  // (a live on-screen preview); with no source the reaction rests.
+  const sound = reactToSound ? sampleSound(globalThis.performance?.now?.() ?? Date.now()) : null;
+  applyPatternPreviewSegmentLooks(paintedPixels, visibleStrips, t * 1000, { symmetry: symmetry || null, sidesMirrored, sound });
   const framePixels = smoothPixelFrame(paintedPixels, previousPixels, {
     mode: motionSmoothing,
     dt: frameDt,
@@ -429,6 +433,8 @@ export function PatternPreview({
   // `mirrorOf` (Patterns segments) are mirrored on their own.
   symmetry = null,
   sidesMirrored = true,
+  // Let looks that react to sound hear the shared sound source (live previews only).
+  reactToSound = false,
 }) {
   const usesCallbackRenderer = Boolean(compiledFn || blendCompiledFn);
   const [sourceRevision, refreshSources] = useState(0);
@@ -593,7 +599,7 @@ export function PatternPreview({
     stripPhases: stripPhasesRef.current,
     gammaLUT, symSettings, symOverlay, audioBands, vb, heat,
     motionSmoothing, targetFps, controlledTime,
-    onFrame, onFps, onTick, dimmedStripIds, symmetry, sidesMirrored,
+    onFrame, onFps, onTick, dimmedStripIds, symmetry, sidesMirrored, reactToSound,
   };
 
   // DPR-aware canvas sizing (fallback to offsetWidth for headless/zero-layout envs)

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, sameTuningValues, verifySavedPattern } from './clientPattern.js';
 import { connectClient } from './clientTransport.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
@@ -6,6 +6,7 @@ import { readClientTarget, saveClientPairing } from './clientPairing.js';
 import { createPieceApi } from './pieceApi.js';
 import { pieceHostFields } from './pieceHost.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
+import { lookSwatch } from './lookSwatch.js';
 import { ClientListen } from './ClientListen.jsx';
 import { cardTakesPlayerSound } from './clientSound.js';
 import './client.css';
@@ -31,6 +32,10 @@ function RangeControl({ label, value, min, max, step = 1, suffix = '', disabled,
   const commit = () => { dragging.current = false; if (draft !== value) onCommit(draft); };
   return <label className="cl-range"><span>{label}<output>{Math.round(draft * 100) / 100}{suffix}</output></span><input type="range" aria-label={label} min={min} max={max} step={step} value={draft} disabled={disabled} onPointerDown={() => { dragging.current = true; }} onChange={event => setDraft(Number(event.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} /></label>;
 }
+
+const PowerIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 3v8" /><path d="M6.4 6.8a8 8 0 1 0 11.2 0" /></svg>;
+const PlayIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>;
+const PauseIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>;
 
 function DurationInput({ value, label, disabled, onCommit }) {
   const [text, setText] = useState(String(value));
@@ -71,6 +76,9 @@ export default function ClientApp() {
   const [addId, setAddId] = useState('');
   const [patternEdits, setPatternEdits] = useState({});
   const editPatternId = useRef(null);
+  // The pattern bank colours the look swatches. Loaded after first paint, so the lights are never waiting on it.
+  const [bank, setBank] = useState(null);
+  useEffect(() => { let live = true; import('../lib/cardPatternBank.js').then(module => { if (live) setBank(module); }, () => {}); return () => { live = false; }; }, []);
   // The private link's check: { phase: 'idle' | 'checking' | 'current' | 'ready' | 'updating' | 'done' | 'problem', ... }
   const [piece, setPiece] = useState({ phase: 'idle' });
 
@@ -296,6 +304,7 @@ export default function ClientApp() {
   };
   const editEntries = entries => { setDraft(entries); setDirty(true); setNotice(''); };
   const patterns = data?.controls.patterns || [];
+  const swatches = useMemo(() => patterns.map(pattern => lookSwatch(pattern, bank)), [data?.controls.patterns, bank]);
   const activeId = data?.controls.activePatternId;
   const active = patterns.find(pattern => pattern.id === activeId);
   const switching = lookSelection && !lookSelection.error ? patterns.find(pattern => pattern.id === lookSelection.id) : null;
@@ -327,40 +336,10 @@ export default function ClientApp() {
     <main className="cl-main">
       {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}</section>}
       {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
-      {targetRef.current.link && <section className="cl-version" aria-label="New version">
-        {piece.phase === 'idle' && <button className="cl-text-button" onClick={checkForVersion}>Check for a new version</button>}
-        {piece.phase === 'checking' && <p role="status">Checking for a new version…</p>}
-        {piece.phase === 'current' && <><p role="status">This piece has the newest version.</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
-        {piece.phase === 'ready' && <>
-          <p role="status">Version {piece.version.publishedRevision} is ready.</p>
-          {!connected ? <p className="cl-hint">Connect to your lights to load it.</p>
-            : !cardCanLoadProject(data?.status) ? <p className="cl-hint" role="status">{NEEDS_CARD_UPDATE_SENTENCE}</p>
-              : <button className="cl-button cl-primary" disabled={busy} onClick={updatePiece}>Update my piece</button>}
-        </>}
-        {piece.phase === 'updating' && <p role="status">{{
-          fetching: `Getting version ${piece.revision}…`,
-          checking: 'Checking your piece…',
-          writing: `Loading version ${piece.revision} onto your piece…`,
-          restarting: 'Your piece is restarting. This takes about 15 seconds.',
-          verifying: `Checking that your piece has version ${piece.revision}…`,
-        }[piece.step] || 'Updating your piece…'}</p>}
-        {piece.phase === 'done' && <><p role="status">{piece.recorded ? `Version ${piece.revision} is on your piece.` : `Version ${piece.revision} is on your piece, but it could not be recorded online yet.`}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
-        {piece.phase === 'problem' && <><p role="alert">{piece.message}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
-      </section>}
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">
           <h1 id="installation-title">{data.status.piece?.name || 'Your Lightweaver'}</h1>
-          <div className={tab === 'looks' ? 'cl-controls is-looks' : 'cl-controls'}>
-            <div className="cl-light-controls">
-              {tab !== 'looks' && brightnessControl}
-              <button className="cl-button" disabled={disabled} onClick={() => control('blackout', !blackout)}>{blackout ? 'Turn lights on' : 'Turn lights off'}</button>
-            </div>
-            {connected && cardTakesPlayerSound(data.status.capabilities) && <ClientListen session={session} disabled={busy}/>}
-            {(playing || data.status.playlist?.configured) && <div className="cl-playback">
-              <button className="cl-button" disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? 'Pause playlist' : 'Play playlist'}</button>
-              {playing && <span className="cl-playing-detail">Look {Number(data.status.playlist.entryIndex || 0) + 1} of {data.status.playlist.entryCount}{Number.isFinite(data.status.playlist.remainingSeconds) ? ` · ${data.status.playlist.remainingSeconds}s left` : ''}</span>}
-            </div>}
-          </div>
+          {connected && cardTakesPlayerSound(data.status.capabilities) && <ClientListen session={session} disabled={busy}/>}
         </section>
         <nav className="cl-tabs" aria-label="Player views">
           <button aria-current={tab === 'looks' ? 'page' : undefined} onClick={() => setTab('looks')}>Looks</button>
@@ -370,15 +349,17 @@ export default function ClientApp() {
         <div className="cl-sr-only" role="status">{switching ? `Switching to ${switching.label}…` : active ? `${activeLabel}: ${active.label}` : ''}{blackout ? '. Lights off.' : ''}</div>
         {tab === 'looks' && <section aria-label="Installed looks">
           <div className="cl-pattern-grid">
-            {patterns.map(pattern => {
+            {patterns.map((pattern, index) => {
               const selected = pattern.id === activeId;
               const pending = switching?.id === pattern.id;
               const failure = lookSelection?.id === pattern.id ? lookSelection.error : null;
               return <div className="cl-pattern-item" key={pattern.id}>
-                <button className="cl-pattern" disabled={disabled} aria-pressed={selected} aria-busy={pending} onClick={() => selectLook(pattern.id)}>
+                <button className="cl-pattern" data-testid={`player-look-${pattern.id}`} disabled={disabled} aria-pressed={selected} aria-busy={pending} onClick={() => selectLook(pattern.id)}>
+                  <span className="cl-swatch" aria-hidden="true" style={{ backgroundImage: swatches[index] }}>
+                    {selected && <span className="cl-active-tag">{activeLabel}</span>}
+                    {pending && <span className="cl-switching"><span className="cl-switch-spinner" />Switching…</span>}
+                  </span>
                   <span className="cl-pattern-name">{pattern.label}</span>
-                  {selected && <span className="cl-active-tag" aria-hidden="true">{activeLabel}</span>}
-                  {pending && <span className="cl-switching" aria-hidden="true"><span className="cl-switch-spinner" />Switching…</span>}
                 </button>
                 {failure && <div className="cl-look-error">
                   <span role="alert">Couldn’t confirm. {failure}</span>
@@ -386,9 +367,6 @@ export default function ClientApp() {
                 </div>}
               </div>;
             })}
-          </div>
-          <div className="cl-controls">
-            <div className="cl-light-controls">{brightnessControl || <p className="cl-hint">{tuningUnavailable}</p>}</div>
           </div>
         </section>}
         {tab === 'tuning' && <section className="cl-tuning" aria-labelledby="tuning-title">
@@ -451,6 +429,35 @@ export default function ClientApp() {
         </section>}
         {notice && <div className="cl-message" role="status">{notice}</div>}
       </>}
-    </main><footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a><span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
+      {targetRef.current.link && <section className="cl-version" aria-label="New version">
+        {piece.phase === 'idle' && <button className="cl-text-button" onClick={checkForVersion}>Check for a new version</button>}
+        {piece.phase === 'checking' && <p role="status">Checking for a new version…</p>}
+        {piece.phase === 'current' && <><p role="status">This piece has the newest version.</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+        {piece.phase === 'ready' && <>
+          <p role="status">Version {piece.version.publishedRevision} is ready.</p>
+          {!connected ? <p className="cl-hint">Connect to your lights to load it.</p>
+            : !cardCanLoadProject(data?.status) ? <p className="cl-hint" role="status">{NEEDS_CARD_UPDATE_SENTENCE}</p>
+              : <button className="cl-button cl-primary" disabled={busy} onClick={updatePiece}>Update my piece</button>}
+        </>}
+        {piece.phase === 'updating' && <p role="status">{{
+          fetching: `Getting version ${piece.revision}…`,
+          checking: 'Checking your piece…',
+          writing: `Loading version ${piece.revision} onto your piece…`,
+          restarting: 'Your piece is restarting. This takes about 15 seconds.',
+          verifying: `Checking that your piece has version ${piece.revision}…`,
+        }[piece.step] || 'Updating your piece…'}</p>}
+        {piece.phase === 'done' && <><p role="status">{piece.recorded ? `Version ${piece.revision} is on your piece.` : `Version ${piece.revision} is on your piece, but it could not be recorded online yet.`}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+        {piece.phase === 'problem' && <><p role="alert">{piece.message}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+      </section>}
+    </main>
+    {data && <div className="cl-dock" data-testid="player-dock" role="group" aria-label="Light controls">
+        <div className="cl-dock-row">
+          <div className="cl-dock-brightness" data-testid="player-brightness">{brightnessControl || <p className="cl-hint">{tuningUnavailable}</p>}</div>
+          <button className="cl-icon-button" data-testid="player-power" aria-label={blackout ? 'Turn lights on' : 'Turn lights off'} title={blackout ? 'Turn lights on' : 'Turn lights off'} disabled={disabled} onClick={() => control('blackout', !blackout)}><PowerIcon /></button>
+          {(playing || data.status.playlist?.configured) && <button className="cl-icon-button" data-testid="player-playlist" aria-label={playing ? 'Pause playlist' : 'Play playlist'} title={playing ? 'Pause playlist' : 'Play playlist'} disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? <PauseIcon /> : <PlayIcon />}</button>}
+        </div>
+        {playing && <span className="cl-playing-detail">Look {Number(data.status.playlist.entryIndex || 0) + 1} of {data.status.playlist.entryCount}{Number.isFinite(data.status.playlist.remainingSeconds) ? ` · ${data.status.playlist.remainingSeconds}s left` : ''}</span>}
+    </div>}
+    <footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a><span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
   </div>;
 }
