@@ -3,7 +3,7 @@
 // rows never open two microphones. The levels go to soundLevelStore, which the
 // Layout preview samples; nothing here is React.
 
-import { createLiveAudioBands } from './liveAudioBands.js';
+import { SILENT_BANDS, createLiveAudioBands } from './liveAudioBands.js';
 import { TEST_SOUNDS } from './soundReaction.js';
 import { pushSoundLevels, setSoundSource } from './soundLevelStore.js';
 
@@ -37,6 +37,9 @@ export function createSoundSourceControl({
   let state = { mode: 'off', testKind: null, error: '' };
   let engine = null;
   const listeners = new Set();
+  // The full bands (with energy) of the microphone, for screens that draw them.
+  const bandListeners = new Set();
+  const tellBands = bands => { for (const listener of [...bandListeners]) listener(bands); };
 
   const set = next => {
     if (next.mode === state.mode && next.testKind === state.testKind && next.error === state.error) return;
@@ -56,6 +59,7 @@ export function createSoundSourceControl({
     const old = engine;
     engine = null;
     try { old?.stop(); } catch { /* already released */ }
+    if (old) tellBands({ ...SILENT_BANDS });
   };
 
   function stopAll() {
@@ -68,7 +72,7 @@ export function createSoundSourceControl({
   async function startMic() {
     if (state.mode === 'mic') return;
     dropEngine();
-    const mine = createEngine({ onBands: bands => applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }) });
+    const mine = createEngine({ onBands: bands => { applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }); tellBands(bands); } });
     engine = mine;
     applySource({ kind: 'mic' });
     set({ mode: 'mic', testKind: null, error: '' });
@@ -92,6 +96,8 @@ export function createSoundSourceControl({
   return {
     getState: () => state,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    // Called with each reading of the microphone, and with silence when it lets go.
+    subscribeBands(listener) { bandListeners.add(listener); return () => { bandListeners.delete(listener); }; },
     startMic,
     stopMic() { if (state.mode === 'mic') stopAll(); },
     toggleMic() { if (state.mode === 'mic') stopAll(); else return startMic(); return undefined; },

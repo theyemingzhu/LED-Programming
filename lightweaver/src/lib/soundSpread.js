@@ -107,7 +107,11 @@ export function soundOffForLayers(state, groupingId = state?.activeId) {
   return next;
 }
 
+// True when any look of the grouping, a layer's or a single strip's own, reacts to sound.
 export const groupingReactsToSound = (state, groupingId = state?.activeId) => {
   const grouping = state?.groupings?.find(item => item.id === groupingId);
-  return Boolean(grouping) && allLayers(grouping.layers || []).some(layer => layer.look?.swatchId && normalizeReact(swatchOf(state, layer.look.swatchId)?.react));
+  if (!grouping) return false;
+  const reacts = look => Boolean(look?.swatchId) && Boolean(normalizeReact(swatchOf(state, look.swatchId)?.react));
+  return allLayers(grouping.layers || []).some(layer => reacts(layer.look))
+    || Object.values(grouping.stripLooks || {}).some(reacts);
 };

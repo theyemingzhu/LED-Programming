@@ -48,7 +48,7 @@ export function SoundMeter() {
 }
 
 // A tiny three-bar glyph on a chip whose swatch reacts to sound.
-export const SoundMark = () => <span className="ptn-sound-mark" data-testid="sound-mark" role="img" aria-label="Reacts to sound"><i/><i/><i/></span>;
+export const SoundMark = ({ inline = false }) => <span className={`ptn-sound-mark${inline ? ' is-inline' : ''}`} data-testid="sound-mark" role="img" aria-label="Reacts to sound"><i/><i/><i/></span>;
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
 export function SoundRow({ swatch, update, bare = false, onOpenOptions = null }) {

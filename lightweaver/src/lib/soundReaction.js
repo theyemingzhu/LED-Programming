@@ -20,6 +20,10 @@ export const isReactionId = id => typeof id === 'string' && IDS.has(id);
 export const SOUND_REACTIONS_UPDATE_MESSAGE = 'Update this card to react to sound.';
 export const CARD_MAX_REACTIONS = 8;
 export const cardPlaysReactions = capabilities => Number(capabilities?.soundReactions) >= 1;
+// Only the sound-reaction part of a card's capabilities, or null. For a rebuild
+// (a restore) that must keep what the card can play without opening the other
+// gated outputs (zone sets, layer arrangements, native flow) it did not use before.
+export const reactionCapabilityOnly = capabilities => (cardPlaysReactions(capabilities) ? { soundReactions: Number(capabilities.soundReactions) } : null);
 
 const TO_VALUES = ['none', 'glow', 'colour', 'white'];
 const BANDS = ['bass', 'mid', 'high'];

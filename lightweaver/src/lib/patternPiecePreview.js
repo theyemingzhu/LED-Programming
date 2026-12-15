@@ -216,12 +216,14 @@ export function applySectionPlaybackOrder(leds, order) {
   });
 }
 
-export function applyPatternPreviewSegmentLooks(pixels = [], segments = [], tMs = 0, { symmetry = null, sidesMirrored = true } = {}) {
+// `sound` (a sound state) is given only by a live on-screen preview. Recordings and
+// card saves call this without it, so they never contain a reaction.
+export function applyPatternPreviewSegmentLooks(pixels = [], segments = [], tMs = 0, { symmetry = null, sidesMirrored = true, sound = null } = {}) {
   let offset = 0;
   for (const segment of segments || []) {
     const count = segment?.pixels?.length || segment?.pts?.length || 0;
     if (count > 0) {
-      applyLookColorModifiers(pixels.slice(offset, offset + count), tMs, segment.visualLook || {});
+      applyLookColorModifiers(pixels.slice(offset, offset + count), tMs, segment.visualLook || {}, sound);
     }
     offset += count;
   }

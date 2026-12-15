@@ -15,6 +15,8 @@ import {
 } from '../lib/groupings.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from './v3-data.js';
 import { OVERLAY_CARD_NOTE, hasVisibleOverlays, visibleOverlays } from '../lib/overlays.js';
+import { SoundMark } from '../components/layout/layers/SoundRow.jsx';
+import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { compOverlayStops } from '../lib/compOverlayPreview.js';
 import { placedLookGradient } from '../lib/placedSwatches.js';
 import './comp-overlays.css';
@@ -174,6 +176,7 @@ export function CompShelf({
                   <span className="comp-overlay-thumb" style={{ background: placedLookGradient(top.picture) }}/>
                 </span>}
                 <strong>{title}</strong>
+                {groupingReactsToSound(groupings, grouping.id) && <SoundMark inline/>}
               </button>
               <div className="project-stack-art" aria-hidden="true">
                 <LookArtwork segments={art} viewBox={viewBox}
