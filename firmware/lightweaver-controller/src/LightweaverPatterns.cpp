@@ -610,6 +610,10 @@ bool isSupportedPresetPattern(const String& patternId) {
          patternId == "white";
 }
 
+bool isBuiltInPatternId(const String& patternId) {
+  return isSupportedLegacyProceduralPattern(patternId) || isSupportedPresetPattern(patternId);
+}
+
 bool isSupportedCompiledPattern(const String& patternId) {
   return isSupportedProceduralPattern(patternId) || isSupportedPresetPattern(patternId);
 }

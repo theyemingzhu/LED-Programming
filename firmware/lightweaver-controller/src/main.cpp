@@ -156,6 +156,7 @@ static_assert(LW_MAX_ZONES == 12, "activeZoneMirrorSource's initializer lists on
 // These pin that: growing either struct multiplies across every RuntimeConfig
 // copy (12 zones, and 32 looks x 12 look zones), so it must be a decision.
 static_assert(sizeof(ZoneConfig) == 96, "ZoneConfig grew; it is copied per RuntimeConfig");
+static_assert(lightweaver::LW_RECIPE_REGISTRY_SIZE == LW_FLOW_RECIPE_REGISTRY_SLOTS, "flow header pins the registry size");
 static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 384 of them live in every RuntimeConfig");
 // Zone sets (LightweaverZoneSymmetry.h): a set zone is geometry only, and its
 // copy lives inside RuntimeConfig (3 sets x 12 zones). Pinned so growing it is
@@ -1795,7 +1796,9 @@ bool isLoadedLookRenderable(const LookConfig& look, bool zoneTargeted) {
     if (zoneTargeted) return false;
     if (!look.hasZoneLooks || look.zoneCount == 0) return false;
     for (uint8_t i = 0; i < look.zoneCount; i++) {
-      if (!isSupportedCompiledPattern(look.zones[i].patternId)) return false;
+      // A recipe declared in recipes[] counts even before the registry is synced.
+      if (!isSupportedCompiledPattern(look.zones[i].patternId) &&
+          !lwProjectRecipeDeclared(runtimeConfig, look.zones[i].patternId)) return false;
     }
     return true;
   }
@@ -1823,19 +1826,16 @@ KaleidoscopeSample sampleKaleidoscope(
       sourceLed);
 }
 
-bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
-                     const PatternModifiers& mods, uint16_t start,
-                     uint16_t count, uint32_t now,
-                     const PatternCoordinateContext* context = nullptr) {
-  if (count == 0 || start + count > totalPixels) return false;
-  CRGB* zoneLeds = leds + start;
-  if (zone.blackout) {
-    fill_solid(zoneLeds, count, CRGB::Black);
-    return true;
-  }
-
+// The pattern dispatch shared by a normal slice and a flow's scratch line: draws
+// `count` pixels into `target`, with `globalStart` as the coordinate context's
+// physical start. No brightness scaling and no bounds check against the canvas:
+// callers own both.
+static bool renderPatternInto(const ZoneConfig& zone, const LookConfig* look,
+                              const PatternModifiers& mods, CRGB* zoneLeds,
+                              uint16_t count, uint16_t globalStart, uint32_t now,
+                              const PatternCoordinateContext* context) {
   PatternCoordinateContext effectiveContext = context ? *context : PatternCoordinateContext{};
-  effectiveContext.globalStart = start;
+  effectiveContext.globalStart = globalStart;
   effectiveContext.outputs = outputs;
   effectiveContext.outputCount = outputCount;
   context = &effectiveContext;
@@ -1848,7 +1848,20 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
   } else if (look->mode == "preset") {
     rendered = renderPresetPattern(look->preset, zoneLeds, count, now, mods);
   }
-  if (!rendered) return false;
+  return rendered;
+}
+
+bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
+                     const PatternModifiers& mods, uint16_t start,
+                     uint16_t count, uint32_t now,
+                     const PatternCoordinateContext* context = nullptr) {
+  if (count == 0 || start + count > totalPixels) return false;
+  CRGB* zoneLeds = leds + start;
+  if (zone.blackout) {
+    fill_solid(zoneLeds, count, CRGB::Black);
+    return true;
+  }
+  if (!renderPatternInto(zone, look, mods, zoneLeds, count, start, now, context)) return false;
 
   const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
   if (scale < 255) {
@@ -1907,6 +1920,43 @@ static uint32_t advanceZoneAnimationClock(uint8_t zoneIndex, uint32_t now, float
   return clock.virtualMs;
 }
 
+// A zone with a flow draws its pattern ONCE onto a virtual line of `samples`
+// pixels, then every light takes the sample its map byte names
+// (LightweaverFlow.h; docs/native-flow-and-recipes.md). 768 bytes of static
+// scratch, shared by every flow zone because zones render one after another.
+static CRGB flowScratch[LW_FLOW_MAX_SAMPLES];
+
+static bool renderFlowZone(const ZoneConfig& zone, const LookConfig* look,
+                           const PatternModifiers& mods, uint32_t now) {
+  uint16_t firstStart = 0;
+  bool haveStart = false;
+  for (uint8_t r = 0; r < zone.rangeCount; r++) {
+    if (!lwZoneRangeUsable(zone.ranges[r], totalPixels)) continue;
+    if (!haveStart) {
+      firstStart = zone.ranges[r].start;
+      haveStart = true;
+    }
+    if (zone.blackout) fill_solid(leds + zone.ranges[r].start, zone.ranges[r].count, CRGB::Black);
+  }
+  if (!haveStart) return false;
+  if (zone.blackout) return true;
+  const FlowConfig& flow = runtimeConfig.flows[zone.flow];
+  PatternCoordinateContext context;
+  context.logicalStart = 0;
+  context.logicalCount = flow.samples;
+  if (!renderPatternInto(zone, look, mods, flowScratch, flow.samples, firstStart, now, &context)) {
+    return false;
+  }
+  const uint8_t scale = uint8_t(constrain(int(zone.brightness * 255.0f), 0, 255));
+  if (scale < 255) {
+    for (uint16_t sample = 0; sample < flow.samples; sample++) flowScratch[sample].nscale8(scale);
+  }
+  lwFlowSample(zone.ranges, zone.rangeCount, totalPixels,
+               runtimeConfig.flowPool + flow.poolStart, flow.count, flowScratch,
+               flow.samples, leds);
+  return true;
+}
+
 bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float speedScale) {
   if (zone.rangeCount == 0) return false;
   if (!nativeArmZoneVisible(runtimeConfig.provisionalProject,
@@ -1936,6 +1986,15 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.driftHueMax = zone.driftHueMax;
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, mods.speed);
   mods.hasPatternClock = true;
+
+  // Flow zone: the pattern is drawn along the flow's line, not along the zone.
+  // Strict validation refuses a flow on a kaleidoscope or source-only zone and
+  // checks the map length, so lwFlowUsable only fails for a config that should
+  // never have loaded; such a zone plays like an ordinary one.
+  if (lwFlowUsable(runtimeConfig.flows, runtimeConfig.flowCount, zone.flow,
+                   lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels))) {
+    return renderFlowZone(zone, look, mods, now);
+  }
 
   // Continuous zone (a symmetry side): the ranges are ONE pattern run in range
   // order, so each range renders its own slice of an index space as long as
@@ -3115,6 +3174,8 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
+  doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
@@ -4196,6 +4257,7 @@ String runtimeZonesJson() {
     // byte-for-byte as it did before the feature existed.
     if (z.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS) obj["continuous"] = true;
     if (lwZoneSourceOnly(z)) obj["sourceOnly"] = true;
+    if (z.flow != LW_ZONE_NO_FLOW) obj["flow"] = z.flow;
     if (z.mirrorSource < runtimeConfig.zoneCount) {
       obj["mirrorOf"] = runtimeConfig.zones[z.mirrorSource].id;
       obj["mirrorFlip"] = (z.symmetryFlags & LW_ZONE_FLAG_MIRROR_FLIP) != 0;

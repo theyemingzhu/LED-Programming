@@ -50,6 +50,8 @@ KaleidoscopeSample sampleKaleidoscope(
 bool isSupportedProceduralPattern(const String& patternId);
 bool isSupportedPresetPattern(const String& patternId);
 bool isSupportedCompiledPattern(const String& patternId);
+// Built-in (compiled procedural or preset) id, ignoring the recipe registry.
+bool isBuiltInPatternId(const String& patternId);
 bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
                         uint16_t totalPixels, uint32_t now,
                         const PatternModifiers& mods,

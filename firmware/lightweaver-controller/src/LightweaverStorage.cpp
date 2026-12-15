@@ -25,9 +25,14 @@
 #include "LightweaverHardwareContract.h"
 #include <FS.h>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <esp_system.h>
 #include <mbedtls/sha256.h>
+
+// Defined in LightweaverPatterns.cpp: a compiled procedural or preset id, ignoring
+// the recipe registry. Project recipe ids may not shadow one.
+bool isBuiltInPatternId(const String& patternId);
 #include <nvs.h>
 
 // Non-PlatformIO compile fallback only; PlatformIO injects canonical VERSION.
@@ -422,6 +427,12 @@ void resetLook(LookConfig& look) {
   look.nativeRecipe = lightweaver::NativeRecipe{};
 }
 
+static uint16_t configPixelTotal(const RuntimeConfig& config) {
+  uint32_t total = 0;
+  for (uint8_t i = 0; i < config.outputCount; i++) total += config.outputs[i].pixels;
+  return static_cast<uint16_t>(total > UINT16_MAX ? UINT16_MAX : total);
+}
+
 void synchronizeNativeRecipes(const RuntimeConfig& config) {
   // Shape looks read the position table the config names; have the loader
   // look for it (it runs from loop(), once the media store is up).
@@ -434,6 +445,26 @@ void synchronizeNativeRecipes(const RuntimeConfig& config) {
     if (look.preset.length() && look.preset != look.id) {
       lightweaver::registerNativeRecipe(look.preset.c_str(), look.nativeRecipe);
     }
+  }
+  // Project recipes (root recipes[]): kept as compact JSON in the config (see
+  // RuntimeConfig.projectRecipesJson) and parsed one at a time into the same
+  // registry. Strict validation already proved every entry parses and that
+  // looks + recipes fit the registry, so a failure here only skips that entry.
+  if (config.projectRecipesJson.length() == 0) return;
+  JsonDocument recipesDoc;
+  if (deserializeJson(recipesDoc, config.projectRecipesJson) != DeserializationError::Ok) return;
+  std::unique_ptr<lightweaver::NativeRecipe> recipe(new (std::nothrow) lightweaver::NativeRecipe);
+  if (!recipe) return;
+  const uint16_t totalPixels = configPixelTotal(config);
+  for (JsonVariant entry : recipesDoc.as<JsonArray>()) {
+    const char* id = entry["id"] | "";
+    JsonVariantConst recipeValue = entry["recipe"];
+    lightweaver::RecipeParseError error;
+    *recipe = lightweaver::NativeRecipe{};
+    if (!id[0] || !lightweaver::parseNativeRecipeV1(recipeValue, measureJson(recipeValue),
+                                                    *recipe, error, totalPixels)) continue;
+    if (recipe->kind != lightweaver::NativeRecipeKind::Layered) continue;
+    lightweaver::registerNativeRecipe(id, *recipe);
   }
 }
 
@@ -472,6 +503,7 @@ void resetZone(ZoneConfig& zone) {
   zone.rangeCount = 0;
   zone.mirrorSource = LW_ZONE_NO_MIRROR;
   zone.symmetryFlags = 0;
+  zone.flow = LW_ZONE_NO_FLOW;
   zone.patternId = "aurora";
   zone.brightness = 1.0f;
   zone.speed = 1.0f;
@@ -546,6 +578,7 @@ void resetConfig(RuntimeConfig& config) {
       zone.rangeCount = 0;
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
+      zone.flow = LW_ZONE_NO_FLOW;
     }
     config.zoneSets[set].zoneCount = 0;
   }
@@ -559,6 +592,11 @@ void resetConfig(RuntimeConfig& config) {
     resetKaleidoscopeMapping(config.kaleidoscopeMappings[i]);
   }
   config.kaleidoscopeMappingCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_FLOWS; i++) config.flows[i] = FlowConfig{};
+  config.flowCount = 0;
+  memset(config.flowPool, 0, sizeof(config.flowPool));
+  config.projectRecipesJson = "";
+  config.projectRecipeIds = "";
   config.syncZones = true;
 }
 
@@ -592,6 +630,94 @@ static JsonArray configLooksJson(JsonDocument& doc) {
 // ---- Zone sets: zoneSets[][] / looks[].zoneSet ----
 // See LightweaverZoneSymmetry.h. A set zone is geometry only; its mirrorOf is
 // resolved to an index inside the same set.
+
+// ---- Flows: flows[] and zone.flow (LightweaverFlow.h) ----
+// Parses root flows[] into config.flows / flowPool. With `message` null (the
+// lenient apply path) an entry that does not validate keeps its index as an
+// empty placeholder (samples 0) so later zone.flow indexes still line up; the
+// strict path passes `message` and stops at the first problem with a sentence.
+static bool parseFlows(JsonDocument& doc, RuntimeConfig& config, String* message) {
+  for (uint8_t i = 0; i < LW_MAX_FLOWS; i++) config.flows[i] = FlowConfig{};
+  config.flowCount = 0;
+  uint16_t poolUsed = 0;
+  JsonVariantConst value = doc["flows"];
+  if (value.isNull()) return true;
+  if (!value.is<JsonArrayConst>()) {
+    if (message) *message = "flows must be an array";
+    return false;
+  }
+  JsonArrayConst flows = value.as<JsonArrayConst>();
+  if (flows.size() > LW_MAX_FLOWS && message) {
+    *message = String("flows ") + lwFlowErrorText(LwFlowError::TooMany);
+    return false;
+  }
+  for (JsonVariantConst entry : flows) {
+    if (config.flowCount >= LW_MAX_FLOWS) break;
+    const String label = String("flows[") + config.flowCount + "] ";
+    LwFlowError error = LwFlowError::None;
+    JsonVariantConst samples = entry["samples"];
+    JsonVariantConst map = entry["map"];
+    if (!entry.is<JsonObjectConst>() || !samples.is<int32_t>()) {
+      error = LwFlowError::SamplesRange;
+    } else if (!map.is<const char*>()) {
+      error = LwFlowError::BadBase64;
+    } else {
+      const char* text = map.as<const char*>();
+      error = lwFlowAppend(config.flows, config.flowCount, config.flowPool, poolUsed,
+                           samples.as<int32_t>(), text, strlen(text));
+    }
+    if (error == LwFlowError::None) continue;
+    if (message) {
+      *message = label + lwFlowErrorText(error);
+      return false;
+    }
+    // Lenient: keep the index, with no usable flow behind it.
+    if (config.flowCount < LW_MAX_FLOWS) config.flows[config.flowCount++] = FlowConfig{};
+  }
+  return true;
+}
+
+// Lenient read of one zone's "flow": anything that is not a usable index is no flow.
+static uint8_t lenientZoneFlow(const RuntimeConfig& config, JsonVariantConst value) {
+  if (!value.is<int32_t>()) return LW_ZONE_NO_FLOW;
+  const int32_t index = value.as<int32_t>();
+  if (index < 0 || index >= config.flowCount || config.flows[index].samples == 0) return LW_ZONE_NO_FLOW;
+  return static_cast<uint8_t>(index);
+}
+
+// ---- Project recipes: recipes[] ----
+// Keeps each entry that looks like {"id": string, "recipe": object} as one
+// compact JSON array plus a newline-wrapped id list. Full validation is
+// validateProjectRecipesStrict; registration is synchronizeNativeRecipes.
+static void parseProjectRecipes(JsonDocument& doc, RuntimeConfig& config) {
+  config.projectRecipesJson = "";
+  config.projectRecipeIds = "";
+  JsonArrayConst recipes = doc["recipes"].as<JsonArrayConst>();
+  if (recipes.isNull()) return;
+  JsonDocument kept;
+  JsonArray out = kept.to<JsonArray>();
+  String ids;
+  uint8_t count = 0;
+  for (JsonVariantConst entry : recipes) {
+    if (count >= LW_MAX_PROJECT_RECIPES) break;
+    if (!entry["id"].is<const char*>() || !entry["recipe"].is<JsonObjectConst>()) continue;
+    const char* id = entry["id"].as<const char*>();
+    if (!id[0] || strlen(id) > lightweaver::LW_RECIPE_MAX_ID_BYTES) continue;
+    JsonObject item = out.add<JsonObject>();
+    item["id"] = id;
+    item["recipe"] = entry["recipe"];
+    if (ids.length() == 0) ids = "\n";
+    ids += id;
+    ids += "\n";
+    count++;
+  }
+  if (count == 0) return;
+  String serialized;
+  serializeJson(kept, serialized);
+  if (serialized.length() > LW_MAX_PROJECT_RECIPES_JSON_BYTES) return;
+  config.projectRecipesJson = serialized;
+  config.projectRecipeIds = ids;
+}
 
 static uint8_t findSetZoneIndex(const ZoneSetConfig& set, const char* id) {
   if (!id || !id[0]) return LW_ZONE_UNKNOWN_MIRROR;
@@ -642,8 +768,10 @@ static void parseZoneSets(JsonDocument& doc, RuntimeConfig& config, uint32_t tot
       zone.id = String(zoneValue["id"] | "");
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
+      zone.flow = LW_ZONE_NO_FLOW;
       if (zone.id.length() == 0) continue;
       if (decodeSetZoneRanges(zoneValue["r"], totalPixels, zone) != LwFlatRangesError::None) continue;
+      zone.flow = lenientZoneFlow(config, zoneValue["flow"]);
       if (zoneValue["continuous"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_CONTINUOUS;
       if (zoneValue["mirrorFlip"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_MIRROR_FLIP;
       if (zoneValue["sourceOnly"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_SOURCE_ONLY;
@@ -1046,6 +1174,8 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
     config.outputCount++;
   }
 
+  parseFlows(doc, config, nullptr);
+  parseProjectRecipes(doc, config);
   parseZoneSets(doc, config, totalPixels);
 
   // Optional position table for shape looks: {"sha": 64 lowercase hex, "n": count}.
@@ -1164,6 +1294,7 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
       if (zoneJson["continuous"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_CONTINUOUS;
       if (zoneJson["mirrorFlip"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_MIRROR_FLIP;
       if (zoneJson["sourceOnly"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_SOURCE_ONLY;
+      zone.flow = lenientZoneFlow(config, zoneJson["flow"]);
       zone.rangeCount = 0;
       JsonArray ranges = zoneJson["ranges"].as<JsonArray>();
       if (!ranges.isNull()) {
@@ -1502,6 +1633,143 @@ bool validateKaleidoscopeMappingsStrict(JsonDocument& doc,
     }
     parsed.kaleidoscopePointPoolCount = aggregateOffsets;
     parsed.kaleidoscopeMappingCount++;
+  }
+  return true;
+}
+
+// Strict half of the flow contract (docs/native-flow-and-recipes.md): every
+// flows[] entry validates (parseFlows with a message), and every zone and set
+// zone that names a flow names an existing one whose map has exactly one byte
+// per light of that zone. A flow cannot sit on a zone with a kaleidoscope
+// mapping or on a source-only zone.
+static bool validateFlowsStrict(JsonDocument& doc, RuntimeConfig& parsed, uint32_t totalPixels,
+                                String& message) {
+  if (!parseFlows(doc, parsed, &message)) return false;
+  auto zoneFlowError = [&](JsonVariantConst flowValue, uint32_t lights, bool sourceOnly,
+                           bool kaleidoscope, const String& label) -> bool {
+    if (flowValue.isNull()) return false;
+    if (!flowValue.is<int32_t>() || flowValue.as<int32_t>() < 0 ||
+        flowValue.as<int32_t>() >= LW_ZONE_NO_FLOW) {
+      message = label + lwFlowErrorText(LwFlowError::IndexRange);
+      return true;
+    }
+    LwFlowError error = lwFlowCheckZone(parsed.flows, parsed.flowCount,
+                                        static_cast<uint8_t>(flowValue.as<int32_t>()), lights);
+    if (error == LwFlowError::None && sourceOnly) error = LwFlowError::SourceOnly;
+    if (error == LwFlowError::None && kaleidoscope) error = LwFlowError::Kaleidoscope;
+    if (error == LwFlowError::None) return false;
+    message = label + lwFlowErrorText(error);
+    return true;
+  };
+  JsonArray zones = doc["zones"].as<JsonArray>();
+  uint8_t zoneIndex = 0;
+  for (JsonVariant zoneValue : zones) {
+    if (zoneIndex >= parsed.zoneCount) break;
+    const ZoneConfig& zone = parsed.zones[zoneIndex++];
+    bool kaleidoscope = false;
+    for (uint8_t m = 0; m < parsed.kaleidoscopeMappingCount; m++) {
+      if (parsed.kaleidoscopeMappings[m].zoneId == zone.id) kaleidoscope = true;
+    }
+    if (zoneFlowError(zoneValue["flow"],
+                      lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels),
+                      lwZoneSourceOnly(zone),
+                      kaleidoscope, String("zone ") + zone.id + " flow ")) return false;
+  }
+  for (uint8_t setIndex = 0; setIndex < parsed.zoneSetCount; setIndex++) {
+    JsonArrayConst setZones = doc["zoneSets"].as<JsonArrayConst>()[static_cast<size_t>(setIndex)].as<JsonArrayConst>();
+    uint8_t index = 0;
+    for (JsonVariantConst zoneValue : setZones) {
+      if (index >= parsed.zoneSets[setIndex].zoneCount) break;
+      const ZoneSetZone& zone = parsed.zoneSets[setIndex].zones[index++];
+      if (zoneFlowError(zoneValue["flow"],
+                        lwZoneLogicalLength(zone.ranges, zone.rangeCount, totalPixels),
+                        lwZoneSourceOnly(zone), false,
+                        String("zoneSets[") + (setIndex + 1) + "] zone " + zone.id + " flow ")) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Strict half of the project-recipe contract: recipes[] is an array of at most
+// LW_MAX_PROJECT_RECIPES {id, recipe} objects; each id is 1..64 bytes, unique,
+// and not a look id, a look alias or a built-in pattern id; each recipe is a
+// valid LAYERED recipe v1; the serialized array fits the cap; and recipes plus
+// recipe looks fit the 32-slot registry.
+static bool validateProjectRecipesStrict(JsonDocument& doc, const RuntimeConfig& parsed,
+                                         uint32_t totalPixels, String& message) {
+  JsonVariantConst value = doc["recipes"];
+  uint8_t recipeCount = 0;
+  if (!value.isNull()) {
+    if (!value.is<JsonArrayConst>()) {
+      message = "recipes must be an array";
+      return false;
+    }
+    JsonArrayConst recipes = value.as<JsonArrayConst>();
+    if (recipes.size() > LW_MAX_PROJECT_RECIPES) {
+      message = String("recipes hold at most ") + LW_MAX_PROJECT_RECIPES + " entries";
+      return false;
+    }
+    if (measureJson(recipes) > LW_MAX_PROJECT_RECIPES_JSON_BYTES) {
+      message = "recipes are too large for the card";
+      return false;
+    }
+    std::unique_ptr<lightweaver::NativeRecipe> recipe(new (std::nothrow) lightweaver::NativeRecipe);
+    if (!recipe) {
+      message = "recipes could not be checked: out of memory";
+      return false;
+    }
+    String seen[LW_MAX_PROJECT_RECIPES];
+    for (JsonVariantConst entry : recipes) {
+      const String label = String("recipes[") + recipeCount + "] ";
+      if (!entry["id"].is<const char*>() || !entry["id"].as<const char*>()[0] ||
+          strlen(entry["id"].as<const char*>()) > lightweaver::LW_RECIPE_MAX_ID_BYTES) {
+        message = label + "id must be 1 to 64 characters";
+        return false;
+      }
+      const String id = String(entry["id"].as<const char*>());
+      for (uint8_t previous = 0; previous < recipeCount; previous++) {
+        if (seen[previous] == id) {
+          message = label + "repeats id " + id;
+          return false;
+        }
+      }
+      seen[recipeCount] = id;
+      bool collides = isBuiltInPatternId(id);
+      for (uint8_t i = 0; i < parsed.lookCount && !collides; i++) {
+        collides = parsed.looks[i].id == id || parsed.looks[i].preset == id;
+      }
+      if (collides) {
+        message = label + "id " + id + " is already a look or built-in pattern";
+        return false;
+      }
+      JsonVariantConst recipeValue = entry["recipe"];
+      lightweaver::RecipeParseError error;
+      *recipe = lightweaver::NativeRecipe{};
+      if (!recipeValue.is<JsonObjectConst>() ||
+          !lightweaver::parseNativeRecipeV1(recipeValue, measureJson(recipeValue), *recipe, error,
+                                            static_cast<uint16_t>(totalPixels))) {
+        message = label + (error.message ? error.message : "recipe is invalid");
+        return false;
+      }
+      if (recipe->kind != lightweaver::NativeRecipeKind::Layered) {
+        message = label + "must be a layered recipe";
+        return false;
+      }
+      recipeCount++;
+    }
+  }
+  uint32_t lookSlots = 0;
+  for (uint8_t i = 0; i < parsed.lookCount; i++) {
+    if (!parsed.looks[i].hasNativeRecipe) continue;
+    lookSlots++;
+    if (parsed.looks[i].preset.length() && parsed.looks[i].preset != parsed.looks[i].id) lookSlots++;
+  }
+  if (!lwRecipeRegistryFits(lookSlots, recipeCount)) {
+    message = String("recipes and recipe looks need ") + (lookSlots + recipeCount) +
+              " slots, the card holds " + lightweaver::LW_RECIPE_REGISTRY_SIZE;
+    return false;
   }
   return true;
 }
@@ -1922,6 +2190,8 @@ bool validateRuntimeConfigJsonStrict(const String& json,
   if (!validateKaleidoscopeMappingsStrict(
           doc, static_cast<uint16_t>(totalPixels), parsed, message)) return false;
   if (!validateZoneSymmetryStrict(doc, parsed, message)) return false;
+  if (!validateFlowsStrict(doc, parsed, totalPixels, message)) return false;
+  if (!validateProjectRecipesStrict(doc, parsed, totalPixels, message)) return false;
   parsed.configDigest = sha256Hex(json);
   return true;
 }
@@ -2347,6 +2617,13 @@ void setRuntimeLoadTruth(RuntimeConfig& config,
   result.knownGoodProject = knownGoodProject;
   result.runtimePhase = phase;
 }
+}
+
+// Public (Storage.h): outside the anonymous namespace above.
+bool lwProjectRecipeDeclared(const RuntimeConfig& config, const String& id) {
+  if (id.length() == 0 || config.projectRecipeIds.length() == 0) return false;
+  const String needle = String("\n") + id + "\n";
+  return config.projectRecipeIds.indexOf(needle) >= 0;
 }
 
 // Records that the currently saved credentials reached a station association,
@@ -4095,6 +4372,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
+  doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
