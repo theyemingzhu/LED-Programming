@@ -8,6 +8,7 @@ import {
   hashSessionToken,
   verifyPassword,
 } from './accountAuth.js';
+import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
 const ROLES = new Set(['owner', 'worker', 'customer']);
 const STATUSES = new Set(['active', 'disabled']);
@@ -426,6 +427,13 @@ export function createAccountStore(repository, options = {}) {
       || (result.session.passwordless_email && !result.session.passwordless_email_is_current)) {
       return null;
     }
+    // An account made from the art site's staff list works only while that
+    // list still names its email. Asked on every request, never copied; any
+    // failure to ask means no access. Accounts made by hand carry no marker.
+    if (result.account.staff_list_email
+      && !await isStaffListed(options.staffList, result.account.staff_list_email)) {
+      return null;
+    }
     const identity = accountIdentity(result.account);
     if (result.session.passwordless_email) identity.mustChangePassword = false;
     return authenticationOptions.includeGeneration
@@ -820,7 +828,7 @@ export function createD1AccountStore(env, options = {}) {
   if (!env?.PROJECTS_DB) return null;
   return createAccountStore(createD1AccountRepository(env.PROJECTS_DB, {
     passwordless: env.STUDIO_PASSWORDLESS_AUTH_ENABLED === 'true',
-  }), options);
+  }), { ...options, staffList: registryStaffReader(env, options.staffList) });
 }
 
 export function createMemoryAccountRepository(seed = {}) {
