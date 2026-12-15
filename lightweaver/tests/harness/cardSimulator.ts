@@ -1905,6 +1905,11 @@ export function createCardSimulator(
           return ok({ ok: true, pinned: false });
         }
         const gpio = Number(payload.gpio);
+        // Like the card: once a real project is installed the beacon is gone
+        // and a pin request is refused (the GET above already says so).
+        if (hasProject(state) && state.provisionalSetup !== true) {
+          return { body: { ok: false, error: 'the beacon is not available while a project is installed' }, status: 409 };
+        }
         if (!ports.includes(gpio)) {
           return { body: { ok: false, error: 'this card cannot light that port right now' }, status: 409 };
         }
