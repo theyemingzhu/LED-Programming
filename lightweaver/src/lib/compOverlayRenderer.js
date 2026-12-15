@@ -9,6 +9,7 @@ import { createPatternFrameService } from './patternFrameIsolation.js';
 import { renderIsolatedLayoutFrame } from '../components/layout/hooks/useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../v3/v3-data.js';
 import { compsNeedingRecording, prepareCompOverlaysForCard } from './compOverlayCardSave.js';
+import { cardPlaysBuiltNatively } from './builtCardNative.js';
 
 const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
 
@@ -51,6 +52,9 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
   if (!compsNeedingRecording(controller, groupings, strips).length) return null;
   let reported = null;
   try { reported = typeof readCapabilities === 'function' ? await readCapabilities() : null; } catch { reported = null; }
+  const cardCapabilities = { ...(capabilities || {}), ...(reported || {}) };
+  // A card that plays Explore patterns itself needs no recording for them.
+  if (!compsNeedingRecording(controller, groupings, strips, { builtNative: cardPlaysBuiltNatively(cardCapabilities) }).length) return null;
   const symmetry = layout.symmetry || null;
   const renderer = createCompOverlayRenderer({
     strips, patchBoard: layout.patchBoard, wiring: layout.wiring, compiledWiring, sectionTargets, symmetry,
@@ -59,7 +63,7 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
   try {
     return await prepareCompOverlaysForCard({
       controller, groupings, strips, compiledWiring, symmetry, signal,
-      capabilities: { ...(capabilities || {}), ...(reported || {}) },
+      capabilities: cardCapabilities,
       renderBaseFor: grouping => renderer.renderBaseFor(grouping),
     });
   } finally {

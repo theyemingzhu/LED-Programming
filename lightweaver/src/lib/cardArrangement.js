@@ -25,6 +25,7 @@
 // Contract: docs/layout-layers-design.md, "How it plays on the card".
 import { getCardPatternRuntimeId } from './cardPatternBank.js';
 import { isBuiltPatternId } from './builtPattern.js';
+import { builtRouteId } from './builtCardNative.js';
 import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
 import { entryArrangementId } from './playlistArrangements.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
@@ -113,12 +114,15 @@ const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[k
 // made, the zone gets this calm stand-in so the card never sees an unknown id.
 export const BUILT_PATTERN_CARD_STAND_IN = 'aurora';
 
-function withLook(base, look) {
+// builtNative: the card plays a built pattern itself, so the zone names the
+// carrier look's id (lib/builtCardNative.js) instead of the stand-in.
+function withLook(base, look, builtNative = false) {
   if (!look) return base;
   const full = lookWithPattern(look);
+  const builtId = isBuiltPatternId(full.patternId) ? (builtNative ? builtRouteId(full.patternId) : BUILT_PATTERN_CARD_STAND_IN) : '';
   return {
     ...base,
-    patternId: isBuiltPatternId(full.patternId) ? BUILT_PATTERN_CARD_STAND_IN : getCardPatternRuntimeId(full.patternId) || full.patternId,
+    patternId: builtId || getCardPatternRuntimeId(full.patternId) || full.patternId,
     brightness: Number.isFinite(full.brightness) ? Math.max(0, Math.min(1, full.brightness)) : 1,
     speed: Number.isFinite(full.speed) ? full.speed : 1,
     hueShift: cardHueShift(full.hueShift),
@@ -167,12 +171,12 @@ export function groupingPlays(grouping) {
 // exactly what Layout shows. A comp is a reference to the arrangement, so there
 // is no copy to keep in step. Null when the arrangement or the wiring is
 // missing. An arrangement that asks for nothing plays the plain section zones.
-export function compLookZones({ groupings, groupingId, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function compLookZones({ groupings, groupingId, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, builtNative = false } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
   const grouping = state.groupings?.find(item => item.id === groupingId);
   if (!grouping) return null;
-  const built = arrangementCardZonesForGrouping({ grouping: resolveGrouping(state, grouping), zones, compiled, capabilities });
+  const built = arrangementCardZonesForGrouping({ grouping: resolveGrouping(state, grouping), zones, compiled, capabilities, builtNative });
   return built ? built.zones : zones;
 }
 
@@ -185,14 +189,14 @@ export function arrangementPlays(groupings, playlist = []) {
  * applied, sides mirrored). compiled: the compileWiring result they came from.
  * Returns { zones, sourceOnly } or null when there is no arrangement to play.
  */
-export function arrangementCardZones({ groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function arrangementCardZones({ groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, builtNative = false } = {}) {
   if (!arrangementPlays(groupings, playlist) || !compiled?.ok) return null;
-  return arrangementCardZonesForGrouping({ grouping: cardArrangementOf(groupings, playlist), zones, compiled, capabilities });
+  return arrangementCardZonesForGrouping({ grouping: cardArrangementOf(groupings, playlist), zones, compiled, capabilities, builtNative });
 }
 
 // The same, for one named arrangement (a grouping, with its swatches resolved
 // when it carries looks). Returns null when that arrangement asks for nothing.
-export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES } = {}) {
+export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, builtNative = false } = {}) {
   if (!groupingPlays(grouping) || !compiled?.ok) return null;
   const { players, mirrors, strips: ownStrips, kaleidoscopes } = groupingLines(grouping);
   const rangesByStrip = stripRanges(compiled);
@@ -256,7 +260,7 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     const look = playsOwnLook(layer) ? layer.look : null;
     const from = fromZoneOf(stripIds);
     const zone = {
-      ...withLook(lookFieldsOf(from), look),
+      ...withLook(lookFieldsOf(from), look, builtNative),
       id: idFor('layer', layer.id),
       label: String(layer.name || 'Layer'),
       ...(ranges.length > 1 ? { continuous: true } : {}),
@@ -270,7 +274,7 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     if (!ranges.length) continue;
     const from = zoneOfStrip.get(stripId) || null;
     const zone = {
-      ...withLook(lookFieldsOf(from || zones[0]), look),
+      ...withLook(lookFieldsOf(from || zones[0]), look, builtNative),
       id: idFor('own', stripId),
       label: String(from?.label || stripId),
       ...(ranges.length > 1 ? { continuous: true } : {}),
@@ -289,7 +293,7 @@ export function arrangementCardZonesForGrouping({ grouping, zones = [], compiled
     const from = fromZoneOf(stripIds);
     const head = sliceRanges(line, parts[0].start, parts[0].count);
     const headZone = {
-      ...withLook(lookFieldsOf(from), look),
+      ...withLook(lookFieldsOf(from), look, builtNative),
       id: idFor('kal', groupId),
       label: String(groupName || 'Kaleidoscope'),
       ...(head.length > 1 ? { continuous: true } : {}),
@@ -476,7 +480,7 @@ const geometryKey = zonesGeometryKey;
  * Throws CardArrangementError('arrangement-set-limit') past three sets.
  */
 export function arrangementCardZoneSets({
-  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS,
+  groupings, zones = [], compiled, playlist = [], capabilities = CARD_HARDWARE_CAPABILITIES, maxSets = CARD_MAX_ZONE_SETS, builtNative = false,
 } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
@@ -496,7 +500,7 @@ export function arrangementCardZoneSets({
   const setOfArrangement = new Map();
   for (const id of ids) {
     const grouping = resolveGrouping(state, state.groupings.find(item => item.id === id));
-    const built = arrangementCardZonesForGrouping({ grouping, zones, compiled, capabilities });
+    const built = arrangementCardZonesForGrouping({ grouping, zones, compiled, capabilities, builtNative });
     const layoutZones = built ? built.zones : zones;
     const key = geometryKey(layoutZones);
     const same = layouts.findIndex(layout => layout.key === key);
