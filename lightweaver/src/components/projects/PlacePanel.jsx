@@ -7,11 +7,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { IconClose, IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
+import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCHING_SENTENCE, SEARCH_BUTTON_LABEL, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
 import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
+import './pieces-phone.css';
 import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
@@ -41,7 +43,7 @@ function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave,
       <div className="place-scene-row">
         {items.map(item => (
           <span className="place-scene" key={item.id}>
-            <button type="button" className="btn ghost-sm place-scene-btn" disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
+            <button type="button" className="btn ghost-sm place-scene-btn" data-testid={`place-mood-${item.id}`} disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
             {canEdit && (
               <button type="button" className="btn ghost-sm place-icon place-scene-x" aria-label={`Remove mood ${item.name}`}
                 title="Remove" disabled={busy} onClick={() => setForm({ kind: 'remove', id: item.id })}><IconClose size={12} /></button>
@@ -87,6 +89,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   search = searchPickerCards, blocked = directProbingBlocked(),
   // Remembers where a piece was found: (artworkId, { hostname?, address? }) => Promise. Best effort.
   onRemember = null }) {
+  const ownPage = id => pieceOwnPageHref(artworks.find(artwork => artwork.id === id));
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
   const sliderRef = useRef(null);
@@ -383,14 +386,16 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 <option value="">Look on all</option>
                 {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
               </select>
-              <input ref={sliderRef} type="range" className="place-slider" min="0" max="100" step="1"
+              <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
                 aria-label="Brightness on all" disabled={sending}
                 value={slider === null ? 0 : percent(slider)}
                 onChange={event => setSlider(Number(event.target.value) / 100)} />
-              <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
+              <span className="place-transport">
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
-              <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
+                <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
+              </span>
               {reachable.length >= 2 && (
                 <button type="button" className="btn ghost-sm place-toggle" aria-pressed={arrive === 'ripple'} disabled={sending}
                   title="A look, play, pause or a mood starts at one piece and spreads to the others"
@@ -425,7 +430,10 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                       {!piece.looks.some(look => look.id === piece.currentLookId) && <option value={piece.currentLookId}>{piece.currentLookId || 'No look'}</option>}
                       {piece.looks.map(look => <option key={look.id} value={look.id}>{look.name}</option>)}
                     </select>
-                  ) : <span className="place-missing">not found on this network</span>}
+                  ) : <span className="place-missing">
+                    {blocked ? 'open it from its own page' : 'not found on this network'}
+                    {ownPage(piece.artworkId) && <a className="wordlink place-own-page" data-testid="place-own-page" href={ownPage(piece.artworkId)} target="_blank" rel="noopener noreferrer">Open {piece.name}</a>}
+                  </span>}
                 </li>
               ))}
             </ul>

@@ -5,6 +5,7 @@ import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { cardHearsSound, cardLevelsSender, createSoundLevelsPump } from '../lib/cardSoundLevels.js';
 import { currentSoundLevels, sampleSound } from '../lib/soundLevelStore.js';
 import { soundSource } from '../lib/soundSourceControl.js';
+import { claimCardSoundPump } from '../lib/soundPumpClaim.js';
 
 /**
  * Mount once in Layout. While a sound source (microphone or test sound) is on
@@ -25,6 +26,8 @@ export default function useCardSoundPump() {
 
   useEffect(() => {
     if (!pumping) return undefined;
+    const release = claimCardSoundPump(host);
+    if (!release) return undefined;
     const send = cardLevelsSender({
       transport,
       host,
@@ -42,7 +45,7 @@ export default function useCardSoundPump() {
       sampleSound(globalThis.performance?.now?.() ?? Date.now());
       pump.push(currentSoundLevels());
     }, 30);
-    return () => { globalThis.clearInterval(feed); pump.stop(); };
+    return () => { globalThis.clearInterval(feed); pump.stop(); release(); };
   }, [pumping, transport, host]);
 
   // Leaving Layout lets go of the microphone and rests the reaction.

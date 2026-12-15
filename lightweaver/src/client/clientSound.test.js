@@ -67,3 +67,23 @@ test('a screen that cannot be kept awake does not stop the listening', async () 
   assert.deepEqual(await listening.start(), { ok: true });
   assert.equal(listening.running, true);
 });
+
+test('a stop while the wake lock is on its way releases the lock when it arrives', async () => {
+  let released = 0;
+  let give;
+  const listening = createClientListening({
+    createEngine: () => ({ start: async () => ({ ok: true }), stop() {} }),
+    send: async () => {},
+    transport: 'http',
+    createPump: () => ({ start() {}, stop() {}, push() {} }),
+    requestWakeLock: () => new Promise(resolve => { give = resolve; }),
+  });
+  const started = listening.start();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  listening.stop();
+  give({ release: async () => { released += 1; } });
+  const result = await started;
+  assert.equal(result.ok, false);
+  assert.equal(released, 1);
+  assert.equal(listening.running, false);
+});

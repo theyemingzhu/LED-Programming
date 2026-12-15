@@ -39,6 +39,7 @@
 }
 /* The reaction mark: three tiny bars on a swatch chip or a layer's pattern chip. */
 .ptn-sound-mark { position: absolute; left: var(--space-1); bottom: var(--space-1); display: inline-flex; align-items: flex-end; gap: calc(var(--space-1) / 4); width: var(--space-2); height: var(--space-2); pointer-events: none; }
+.ptn-sound-mark.is-inline { position: relative; left: auto; bottom: auto; flex: none; margin-inline-start: var(--space-1); vertical-align: middle; }
 .ptn-sound-mark i { flex: 1; background: var(--text-hi);  }
 .ptn-sound-mark i:nth-child(1) { height: calc(var(--space-2) * 0.6); }
 .ptn-sound-mark i:nth-child(2) { height: var(--space-2); }
