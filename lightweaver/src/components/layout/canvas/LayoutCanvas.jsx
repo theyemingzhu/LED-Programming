@@ -393,6 +393,22 @@ export function LayoutCanvas({
     }
     return Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } : null;
   }, [strips, hidden]);
+  // A strip's number dot sits DOT_REACH screen px before its LED 1. On a
+  // contiguous run zoomed far out that lands on the neighbouring strip's LEDs
+  // and would take their clicks and drags. Those dots stay drawn but stop
+  // catching the pointer, so the LED beneath selects and moves its own strip.
+  const stripDotsOverLeds = useMemo(() => {
+    const covered = new Set();
+    if (!showLeds) return covered;
+    const reach = annotationScale * 12;
+    const live = strips.filter(s => !hidden[s.id] && s.pixels?.length > 0);
+    for (const s of live) {
+      const dot = stripDotAt(s, annotationScale);
+      const hit = live.some(other => other.id !== s.id && other.pixels.some(px => Math.hypot(px.x - dot.x, px.y - dot.y) < reach));
+      if (hit) covered.add(s.id);
+    }
+    return covered;
+  }, [strips, hidden, annotationScale, showLeds]);
   const labelsShown = (!isEditingGesture || movingStripIds.length > 0) && showLeds;
 
   // ── Symmetry by eye ────────────────────────────────────────────────────────
@@ -1303,6 +1319,7 @@ export function LayoutCanvas({
                   )}
                   <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
                      data-flow-position={place ? place.position : undefined}
+                     pointerEvents={stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
                     <circle r="9" fill="oklch(0.18 0.02 220 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
