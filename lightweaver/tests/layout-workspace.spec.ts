@@ -21,7 +21,7 @@ const svg = (name: string, path: string) => ({
 
 test('keeps current artwork and assigned routes when replacement is declined', async ({ page, baseURL }) => {
   await openOfflineLayout(page, baseURL!);
-  const picker = page.locator('input[accept=".svg"]');
+  const picker = page.locator('input[accept^=".svg"]');
   const current = svg('Existing', 'M30 200 H610');
   const replacement = svg('Replacement', 'M320 20 V380');
   await picker.setInputFiles(current);

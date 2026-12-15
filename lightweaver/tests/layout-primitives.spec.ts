@@ -191,7 +191,7 @@ test('canvas LED count matches the visible layout while starter data is suppress
 test('importing artwork clears starter provenance before reload', async ({ page }) => {
   await gotoFreshLayout(page);
 
-  await page.setInputFiles('input[accept=".svg"]', {
+  await page.setInputFiles('input[accept^=".svg"]', {
     name: 'imported-shape.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><g id="shape" data-name="Shape"><path d="M 100 200 H 540" fill="none" stroke="#fff"/></g></svg>'),
