@@ -59,8 +59,11 @@ constexpr uint8_t LW_LAYER_ARRANGEMENTS_VERSION = 1;
 // zoneSets to a card that reports it.
 constexpr uint8_t LW_LOOK_ZONE_SETS_VERSION = 1;
 constexpr uint8_t LW_MAX_ZONE_SETS = 8;
-// Flat range pairs on the wire: "r":[start,count,start,count,...], 1..6 pairs.
-constexpr uint8_t LW_ZONE_SET_MAX_RANGE_PAIRS = 6;
+// Flat range pairs on the wire: "r":[start,count,start,count,...], 1..12 pairs.
+// Equal to LW_MAX_RANGES_PER_ZONE (static_assert in LightweaverTypes.h): a zone
+// in a set holds as many ranges as a zone in zones[], so the limit the card
+// reports as limits.rangesPerZone is true for both.
+constexpr uint8_t LW_ZONE_SET_MAX_RANGE_PAIRS = 12;
 
 // Frame readback (GET /api/frame): capability frameReadback, binary LWF1.
 constexpr uint8_t LW_FRAME_READBACK_VERSION = 1;

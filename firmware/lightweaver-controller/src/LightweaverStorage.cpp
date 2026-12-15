@@ -746,7 +746,7 @@ static LwFlatRangesError decodeSetZoneRanges(JsonVariantConst value, uint32_t to
   JsonArrayConst array = value.as<JsonArrayConst>();
   const size_t size = array.size();
   if (size > 2U * LW_ZONE_SET_MAX_RANGE_PAIRS) return LwFlatRangesError::TooMany;
-  int64_t values[2 * LW_ZONE_SET_MAX_RANGE_PAIRS] = {};  // stack-ok: 96 bytes
+  int64_t values[2 * LW_ZONE_SET_MAX_RANGE_PAIRS] = {};  // stack-ok: 192 bytes
   size_t index = 0;
   for (JsonVariantConst element : array) {
     if (!element.is<int32_t>()) return LwFlatRangesError::NotInteger;
@@ -2175,6 +2175,16 @@ bool validateRuntimeConfigJsonStrict(const String& json,
 
   for (JsonVariant value : looks) {
     JsonArray lookZones = value["zones"].as<JsonArray>();
+    // A look that sets patterns per section is played by combo mode only; any
+    // other mode would save and then answer "pattern unavailable" when picked.
+    if (!lookZones.isNull() && lookZones.size() > 0) {
+      const char* lookMode = value["mode"] | nullptr;
+      if (lookMode == nullptr || String(lookMode) != "combo") {
+        message = String("Look ") + String(value["id"] | "") +
+                  " sets patterns per section but is not a combined look.";
+        return false;
+      }
+    }
     for (JsonVariant zoneValue : lookZones) {
       JsonObject lookZone = zoneValue.as<JsonObject>();
       int breatheLower = lookZone["breatheLowerPct"] | 85;

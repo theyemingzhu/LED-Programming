@@ -30,6 +30,8 @@
 // comes back to its saved look. Kept as an independent literal so this model
 // never needs to include LightweaverTypes.h (which pulls in Arduino.h/FastLED.h/
 // SD.h and is not host-testable).
+// Decision (2026-12): keep it at 12. Documented in docs/card-storage.md,
+// "More room on the card"; tests/large-tables.mjs pins the value.
 constexpr uint8_t LW_LIVE_LOOK_MAX_ZONES = 12;
 
 // Holds slug-style zone/pattern/project ids (15 usable chars + NUL). Every

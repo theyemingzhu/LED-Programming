@@ -79,4 +79,19 @@ assert.match(setCheck, /std::unique_ptr<ZoneSetConfig> setHolder/);
 // Per-look NVS records refuse, not corrupt, when a full bank is too big.
 assert.match(storage, /saved pattern controls exceed storage limit/);
 assert.match(storage, /saved tuning exceeds storage limit/);
+
+// A zone in a zone set holds as many ranges as the card reports.
+assert.match(types, /LW_ZONE_SET_MAX_RANGE_PAIRS == LW_MAX_RANGES_PER_ZONE/);
+assert.match(storage, /int64_t values\[2 \* LW_ZONE_SET_MAX_RANGE_PAIRS\] = \{\};  \/\/ stack-ok: 192 bytes/);
+
+// Live-look resume stays at 12 zones by decision (one NVS string), and says so.
+const liveLook = read('src/LightweaverStorage.h');
+assert.match(liveLook, /constexpr uint8_t LW_LIVE_LOOK_MAX_ZONES = 12;/);
+assert.match(liveLook, /Decision \(2026-12\): keep it at 12\./);
+assert.match(liveLook, /A\s+\/\/ live tweak on zone 13 or later is not resumed after a restart/);
+assert.match(read('../../docs/card-storage.md'), /A live\s+change made on zone 13 or later plays until the card restarts/);
+
+// A look with its own zone patterns must be marked combo, refused at save with a sentence.
+assert.match(storage, /sets patterns per section but is not a combined look\./);
+assert.match(storage, /lookMode == nullptr \|\| String\(lookMode\) != "combo"/);
 console.log('large-tables: source pins ok');

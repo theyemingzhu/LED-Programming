@@ -70,6 +70,8 @@ static_assert(LW_MAX_ZONES == LW_CARD_HARDWARE_MAX_ZONES,
               "zone capacity must match the generated hardware contract");
 static_assert(LW_MAX_RANGES_PER_ZONE == LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE,
               "zone range capacity must match the generated hardware contract");
+static_assert(LW_ZONE_SET_MAX_RANGE_PAIRS == LW_MAX_RANGES_PER_ZONE,
+              "a zone inside a zone set must hold as many ranges as a zone in zones[]");
 static_assert(LW_MAX_PLAYLIST_ENTRIES == LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES,
               "playlist entry capacity must match the generated hardware contract");
 static_assert(LW_MAX_LOOKS == LW_CARD_HARDWARE_MAX_LOOKS,
