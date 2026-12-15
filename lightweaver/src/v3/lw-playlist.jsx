@@ -52,9 +52,12 @@ import {
   normalizeCardPlaylist,
   normalizePlaylistTiming,
   playlistContainsCombo,
+  playlistContainsComp,
+  withCompInController,
   playlistContainsPattern,
   playlistContainsSequence,
 } from '../lib/cardPlaylist.js';
+import { compTitle, playingArrangements } from './lw-pattern-comps.jsx';
 import { currentInstallation } from '../lib/projectLifecycle.js';
 import {
   cardHostToUrl,
@@ -236,6 +239,7 @@ function realPatternShape(patternId) {
     const stripIdKey = (strips || []).map(strip => strip.id).join('|');
     const arrangements = useMemo(() => normalizeGroupings(layoutGroupings, strips), [layoutGroupings, stripIdKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const hasArrangements = arrangements.groupings.length >= 2;
+    const playingComps = useMemo(() => playingArrangements(arrangements), [arrangements]);
     const arrangementIds = arrangements.groupings.map(grouping => grouping.id);
     const stampNew = (entry) => stampArrangement(entry, arrangements, layoutGroupings);
     // Entries a bulk add created, as opposed to the ones already in the playlist.
@@ -1028,6 +1032,16 @@ function realPatternShape(patternId) {
       }
     };
 
+    const addComp = (grouping) => {
+      if (recoveryPendingRef.current || !grouping || playlistContainsComp(playlist, grouping.id)) return;
+      const next = withCompInController(standaloneController, grouping, true, { groupingIds: arrangementIds });
+      if (next === standaloneController || !writePlaylist(stampAdded(next.playlist))) {
+        setStackFeedback('Playlist change was refused. Check this project’s wiring before trying again.');
+        return;
+      }
+      setStackFeedback(`${compTitle(grouping)} added to playlist.`);
+    };
+
     const addCombo = (savedLook) => {
       if (recoveryPendingRef.current || !savedLook) return;
       if (playlistContainsCombo(playlist, savedLook.id)) { void previewSavedLookOnCard(savedLook); return; }
@@ -1619,9 +1633,22 @@ function realPatternShape(patternId) {
               <aside className="pm-aside">
                 <div className="card pm-pane" data-testid="playlist-source-picker" ref={sourcePickerRef} tabIndex={-1}>
                   <button type="button" className="pl-order-jump pl-back-to-order" onClick={() => { playlistOrderRef.current?.scrollIntoView({ block: 'start' }); playlistOrderRef.current?.focus({ preventScroll: true }); }}>Back to order</button>
-                  <StackLibraryTabs scope="playlist-source" label="Playlist sources" value={sourceChoice} onChange={chooseSource} lookCount={savedLooks.length} patternsLabel="Patterns" stacksFirst />
+                  <StackLibraryTabs scope="playlist-source" label="Playlist sources" value={sourceChoice} onChange={chooseSource} lookCount={savedLooks.length + playingComps.length} patternsLabel="Patterns" stacksFirst />
                   {sourceChoice === 'stacks' ? <div role="tabpanel" id={stackLibraryPanelId('playlist-source', 'stacks')} aria-label="Project stacks">
-                    <div className="sec-h"><h2 className="t">Saved looks</h2><span className="m">{savedLooks.length}</span></div>
+                    <div className="sec-h"><h2 className="t">Saved looks</h2><span className="m">{savedLooks.length + playingComps.length}</span></div>
+                    {!!playingComps.length && <ul className="pl-comp-list" data-testid="playlist-comp-list" aria-label="Comps">
+                      {playingComps.map(grouping => {
+                        const added = playlistContainsComp(playlist, grouping.id);
+                        return <li key={grouping.id} className="pl-stack-card" data-testid="playlist-comp-card" data-grouping-id={grouping.id}>
+                          <div className="pl-stack-head"><strong>{compTitle(grouping)}</strong><span className="mixtag" title="A Layout arrangement. Tune it in Layout or Patterns.">Comp</span></div>
+                          <div className="pl-stack-actions">
+                            <button type="button" className={`btn${added ? '' : ' pl-stack-primary'}`} data-testid={added ? 'playlist-comp-in-playlist' : 'playlist-comp-add'}
+                              disabled={added || recoveryPending} aria-label={added ? `${grouping.name} is in the playlist` : `Add ${grouping.name} to playlist`}
+                              onClick={() => addComp(grouping)}>{added ? 'In playlist' : 'Add comp'}</button>
+                          </div>
+                        </li>;
+                      })}
+                    </ul>}
                     <p className="pl-stack-order-help" data-testid="playlist-stack-order-help">Adds to the end in library order. Drag entries to set the dial order. To repeat a look, use its playlist row.</p>
                     {!!selectedStacksInLibraryOrder.length && <ol className="pl-stack-selection-preview" data-testid="playlist-stack-selection-preview" aria-label="Selected looks in add order">
                       {selectedStacksInLibraryOrder.map((look, index) => <li key={look.id}>{index + 1}. {look.label}</li>)}
@@ -1660,7 +1687,7 @@ function realPatternShape(patternId) {
                         </div>;
                       })}
                     </div>
-                    {!savedLooks.length && <p className="pl-empty">No saved looks yet. Create one on Patterns.</p>}
+                    {!savedLooks.length && !playingComps.length && <p className="pl-empty">No saved looks yet. Create one on Patterns.</p>}
                   </div> : <div role="tabpanel" id={stackLibraryPanelId('playlist-source', 'patterns')} aria-labelledby={stackLibraryTabId('playlist-source', 'patterns')}>
                     <div className="sec-h"><h2 className="t">Pattern pool</h2><span className="m">{playlistPatternCount} added · {patternTiles.length} total</span></div>
                     <p className="pl-pool-help">Select a pattern to add it. Added patterns stay in place.</p>
