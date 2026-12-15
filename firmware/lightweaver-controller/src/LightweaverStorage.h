@@ -412,6 +412,9 @@ enum class RuntimeStorageAccessMode : uint8_t {
 
 void applyDefaultRuntimeConfig(RuntimeConfig& config);
 void ensureDefaultZone(RuntimeConfig& config);
+// True when the project declares a recipe with this id in recipes[], whether or
+// not synchronizeNativeRecipes has registered it yet.
+bool lwProjectRecipeDeclared(const RuntimeConfig& config, const String& id);
 RuntimeLoadResult loadRuntimeConfig(
     RuntimeConfig& config,
     RuntimeStorageAccessMode accessMode = RuntimeStorageAccessMode::Normal);

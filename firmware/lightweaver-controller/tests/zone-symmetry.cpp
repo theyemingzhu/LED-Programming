@@ -304,6 +304,7 @@ struct LiveZone {
   uint8_t rangeCount = 0;
   uint8_t mirrorSource = LW_ZONE_NO_MIRROR;
   uint8_t symmetryFlags = 0;
+  uint8_t flow = LW_ZONE_NO_FLOW;
   std::string patternId = "aurora";
   float brightness = 1.0f;
   float speed = 1.0f;
@@ -326,6 +327,7 @@ struct SetZone {
   uint8_t rangeCount = 0;
   uint8_t mirrorSource = LW_ZONE_NO_MIRROR;
   uint8_t symmetryFlags = 0;
+  uint8_t flow = LW_ZONE_NO_FLOW;
 };
 
 static SetZone makeSetZone(const char* id, std::initializer_list<TestRange> ranges,
@@ -367,6 +369,7 @@ static bool applyZoneSetThenBackRestores() {
       makeSetZone("layer-l3", {{0, 41}}, LW_ZONE_NO_MIRROR, LW_ZONE_FLAG_CONTINUOUS),
       makeSetZone("layer-l6", {{41, 5}, {50, 3}}, 0, LW_ZONE_FLAG_MIRROR_FLIP)};
   CHECK(lwApplyZoneSet(live, LW_MAX_ZONES_TEST, set, 2) == 2);
+  CHECK(live[0].flow == LW_ZONE_NO_FLOW);
   CHECK(live[0].id == "layer-l3" && live[0].label == "layer-l3");
   CHECK(live[0].rangeCount == 1 && live[0].ranges[0].count == 41);
   CHECK(live[0].symmetryFlags == LW_ZONE_FLAG_CONTINUOUS);

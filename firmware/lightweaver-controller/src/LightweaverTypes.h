@@ -11,6 +11,7 @@
 #include "LightweaverConnectivityPolicy.h"
 #include "LightweaverWifiJoinDiagnostics.h"
 #include "LightweaverKaleidoscope.h"
+#include "LightweaverFlow.h"
 #include "LightweaverZoneSymmetry.h"
 
 // Pure VALIDATION bound, not an allocation size. Every pixel-scaled buffer is
@@ -315,6 +316,9 @@ struct ZoneConfig {
   // the renderer's active mirror state lives in main.cpp.
   uint8_t mirrorSource = LW_ZONE_NO_MIRROR;
   uint8_t symmetryFlags = 0;
+  // Index into RuntimeConfig.flows (LightweaverFlow.h), or LW_ZONE_NO_FLOW.
+  // Fourth byte after rangeCount, still inside the padding before patternId.
+  uint8_t flow = LW_ZONE_NO_FLOW;
   String patternId = "aurora";
   float brightness = 1.0f;
   float speed = 1.0f;
@@ -342,6 +346,7 @@ struct ZoneSetZone {
   uint8_t rangeCount = 0;
   uint8_t mirrorSource = LW_ZONE_NO_MIRROR;
   uint8_t symmetryFlags = 0;
+  uint8_t flow = LW_ZONE_NO_FLOW;  // fourth byte of the existing 4-byte tail
 };
 
 struct ZoneSetConfig {
@@ -413,6 +418,23 @@ struct RuntimeConfig {
   uint16_t kaleidoscopePointPoolCount = 0;
   KaleidoscopeMappingConfig kaleidoscopeMappings[LW_MAX_KALEIDOSCOPE_MAPPINGS];
   uint8_t kaleidoscopeMappingCount = 0;
+  // Flows (LightweaverFlow.h): flows[k] describes map bytes
+  // flowPool[poolStart .. poolStart+count). 16 x 6 B + 4096 B, about 4.2 KB per
+  // copy, the same size class as the kaleidoscope pool above.
+  FlowConfig flows[LW_MAX_FLOWS];
+  uint8_t flowCount = 0;
+  uint8_t flowPool[LW_MAX_FLOW_POINTS] = {};
+  // Project recipes (root recipes[]). NOT stored as parsed NativeRecipes: one
+  // is about 1.2 KB, so 16 per copy would be ~19 KB. The card keeps the
+  // validated entries as one compact JSON array of {id, recipe} and the id list
+  // (each id wrapped in newlines for exact matching). Two Strings = 24 bytes
+  // in the struct plus heap only for what the project declares (at most
+  // LW_MAX_PROJECT_RECIPES_JSON_BYTES). synchronizeNativeRecipes re-parses the
+  // JSON once into the 32-slot registry, which already holds look recipes, so
+  // renderZone needs no new code. Recipes are not looks: nothing that lists
+  // looks (/api/patterns, the dial, the visitor page) reads these.
+  String projectRecipesJson;
+  String projectRecipeIds;
   // When true (default), control writes apply to every zone identically — the
   // card looks single-zone to the casual visitor. When false, controls target
   // a specific zone, exposing the multi-zone capability.

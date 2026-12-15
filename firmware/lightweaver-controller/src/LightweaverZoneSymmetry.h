@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "LightweaverFlow.h"
 
 // Symmetry sides: the card half of the runtime-config contract in
 // lightweaver/todo/plans/symmetry-sides.md ("Card runtime config").
@@ -299,6 +300,7 @@ inline uint8_t lwApplyZoneSet(LiveZone* live, uint8_t liveCapacity, const SetZon
       zone.rangeCount = 0;
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
+      zone.flow = LW_ZONE_NO_FLOW;
       continue;
     }
     zone.id = set[i].id;
@@ -307,6 +309,7 @@ inline uint8_t lwApplyZoneSet(LiveZone* live, uint8_t liveCapacity, const SetZon
     zone.rangeCount = set[i].rangeCount;
     zone.mirrorSource = set[i].mirrorSource;
     zone.symmetryFlags = set[i].symmetryFlags;
+    zone.flow = set[i].flow;
     zone.patternId = "aurora";
     zone.brightness = 1.0f;
     zone.speed = 1.0f;
