@@ -7,6 +7,7 @@ import {
   LOOK_SPEED_SLIDER_MAX, LOOK_SPEED_SLIDER_MIN, lookSpeedToSliderValue, sliderValueToLookSpeed,
 } from '../../../lib/controlScale.js';
 import { DockBarTools } from './dock/PanelDock.jsx';
+import { FlowRow } from './FlowRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -146,7 +147,9 @@ export function LookSliders({ prefix, look, disabled, testIds = true, onChange }
 // handlers(swatch), draggingId, overlayId }. Its pictures have a tab of their own,
 // Overlays, beside Swatches in the title bar, and the selected overlay's settings
 // show only there. Without `placed` there are no tabs.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null }) {
+//
+// flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
@@ -399,6 +402,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
               </div>
             )}
+            {/* Flow: only for one selected layer that plays (not a mirror or a Kaleidoscope). */}
+            {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

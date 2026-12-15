@@ -3,7 +3,7 @@ import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
   activeGrouping, addBlankGrouping, addEmptyGrouping, addGrouping, addKaleidoscope, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
-  kaleidoscopeReflects, kaleidoscopeSidesOf, layerRef, removeKaleidoscope, setKaleidoscope,
+  kaleidoscopeReflects, kaleidoscopeSidesOf, layerCanFlow, layerRef, removeKaleidoscope, setKaleidoscope,
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, unsortedStripIds,
 } from '../../../lib/groupings.js';
@@ -31,6 +31,7 @@ import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold } from './usePointerDrag.js';
 import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
+import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
 import { RowDragGhost } from './RowDragGhost.jsx';
 import { SelectionSection } from './SelectionSection.jsx';
@@ -65,6 +66,7 @@ const Icon = {
   flip: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h10m-2.5-2.5 2.5 2.5-2.5 2.5M13.5 10.5h-10m2.5-2.5-2.5 2.5 2.5 2.5"/></svg>,
   mirror: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M5.500 5 2.500 8l3 3zM10.500 5l3 3-3 3z"/></svg>,
   kaleidoscope: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.500 13.500 4.750v6.500L8 14.500 2.500 11.250v-6.500zM8 1.500v13M2.500 4.750l11 6.500M13.500 4.750l-11 6.500"/></svg>,
+  flow: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.200"/><circle cx="8" cy="8" r="3.600"/><circle cx="8" cy="8" r="6.200"/></svg>,
   symmetry: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500v11M2.500 8h11M4.100 4.100l7.800 7.800M11.900 4.100l-7.800 7.800"/></svg>,
   plus: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>,
   comp: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.500 4h7M2.500 8h5M2.500 12h4M11 7.500v5l3.500-2.500z"/></svg>,
@@ -75,6 +77,8 @@ const Icon = {
   duplicate: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.500 5.500h7v8h-7zM3.500 10.500v-8h7"/></svg>,
   sublayer: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.500v7h3.500M6.500 9.500 5 8m1.500 1.500L5 11M9 7.500h4.500v5H9z"/></svg>,
 };
+
+const FLOW_MARK_NAMES = { straight: 'Straight', centre: 'From the centre', around: 'Around' };
 
 const closedKey = (projectId, groupingId) => `lw_layout_layers_closed:${String(projectId || 'default')}:${groupingId}`;
 function readClosed(key) {
@@ -1656,6 +1660,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                           onClick={event => openKalMenu(event, layer.id)}>{Icon.kaleidoscope}<span>{kal.sides === 2 ? 'Mirror' : `${kal.sides} sides`}</span></button>}
           {groupOf && <span className="lyr-kalgroup" data-testid={`layer-kal-group-${layer.id}`} title="Plays as one strip, cut into N parts">{`÷${groupOf}`}</span>}
           {/* Marks, not buttons: a click in the middle of a row must select that row. */}
+          {layer.flow && layerCanFlow(grouping, layer.id) && <span className="lyr-mark lyr-mark-flow" data-testid={`layer-flow-mark-${layer.id}`} role="img"
+                           aria-label={FLOW_MARK_NAMES[layer.flow.kind]} title={`Flow: ${FLOW_MARK_NAMES[layer.flow.kind]}`}>{Icon.flow}</span>}
           {source && <span className="lyr-mark lyr-mark-mirror" data-testid={`layer-mirror-mark-${layer.id}`}
                            data-flip={layer.mirrorFlip ? 'true' : undefined}
                            title={`Mirrors ${source.name}${layer.mirrorFlip ? ', reversed' : ''}. To unlink, select this layer and press Mirror.`}>{Icon.mirror}<span>{source.name}</span></span>}
@@ -1713,6 +1719,13 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     : patternTarget.kind === 'none' ? null
       : patternTarget.mirrorSource ? layerRef(patternTarget.mirrorSource.id) : stripRef(patternTarget.stripId);
   if (patternTargetRef && isLocked(patternTargetRef)) patternTarget = { kind: 'none' };
+  // Flow is offered for one selected layer that plays; the canvas draws its arrow or centre.
+  const flowLayer = patternTarget.kind === 'layer' && layerCanFlow(grouping, patternTarget.layer.id) ? findLayer(grouping, patternTarget.layer.id) : null;
+  const flowShownId = mode === 'arrange' && flowLayer?.flow ? flowLayer.id : null;
+  useEffect(() => {
+    showFlowFor(flowShownId ? grouping.id : null, flowShownId);
+    return () => showFlowFor(null, null);
+  }, [flowShownId, grouping.id]);
   const selectNewLayer = layerId => { setLayerSel(new Set([layerId])); selectStrips?.([]); };
   const duplicateSelected = () => {
     if (liveLayerSel.length !== 1) return;
@@ -1994,7 +2007,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {modeRow}
       <PanelDock>
       <DockPanel id="patterns" title="Pattern">
-      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update}
+      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay,

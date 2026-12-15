@@ -1,0 +1,98 @@
+import { MAX_FLOW_REPEATS, MIN_FLOW_REPEATS, setLayerFlow } from '../../../lib/groupings.js';
+import { overlayHistoryStep } from './overlayStore.js';
+import './flow-row.css';
+
+// How light travels through the selected layer, in one row of the Pattern
+// panel. Along the wire is the way a layer always played (stores nothing);
+// Straight, From the centre and Around send the pattern through the artwork in
+// space, so it crosses every strip whatever pin or wire order it has.
+
+// The four one-click directions of Straight: left to right, bottom to top,
+// right to left, top to bottom.
+export const STRAIGHT_ANGLES = [0, 270, 180, 90];
+export const STRAIGHT_NAMES = { 0: 'left to right', 270: 'bottom to top', 180: 'right to left', 90: 'top to bottom' };
+const nearestAngle = angle => STRAIGHT_ANGLES.reduce((best, item) => {
+  const gap = value => Math.abs(((value - angle + 540) % 360) - 180);
+  return gap(item) < gap(best) ? item : best;
+}, STRAIGHT_ANGLES[0]);
+export const nextStraightAngle = angle => STRAIGHT_ANGLES[(STRAIGHT_ANGLES.indexOf(nearestAngle(angle)) + 1) % STRAIGHT_ANGLES.length];
+
+export const FLOW_CHOICES = [
+  { kind: null, name: 'Along the wire', note: 'The pattern runs through the strips in the order listed.' },
+  { kind: 'straight', name: 'Straight', note: 'Light sweeps across the artwork in one direction.' },
+  { kind: 'centre', name: 'From the centre', note: 'Light moves outward in rings from a point.' },
+  { kind: 'around', name: 'Around', note: 'Light circles a point.' },
+];
+
+const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
+const FlowIcon = {
+  wire: svg(<path d="M2 11.500c2.500 0 2.500-7 5-7s2.500 7 5 7M12 11.500h2"/>),
+  straight: angle => svg(<g transform={`rotate(${angle} 8 8)`}><path d="M2.500 8h10M9.500 5l3 3-3 3"/></g>),
+  centre: svg(<><circle cx="8" cy="8" r="1.200"/><circle cx="8" cy="8" r="3.600"/><circle cx="8" cy="8" r="6.200"/></>),
+  around: svg(<path d="M8 2.200a5.800 5.800 0 1 1-5.800 5.800M8 2.200 6 4.200M8 2.200l-2 2"/>),
+  reverse: svg(<path d="M2.500 5.500h10m-2.500-2.500 2.500 2.500-2.500 2.500M13.500 10.500h-10m2.500-2.500-2.500 2.500 2.500 2.500"/>),
+};
+
+export function FlowRow({ layer, groupingId, update }) {
+  const flow = layer.flow || null;
+  const write = next => update(
+    current => setLayerFlow(current, groupingId, layer.id, next),
+    { history: overlayHistoryStep(`flow:${layer.id}`) },
+  );
+  // Switching kind keeps what still applies: repeats, reverse, and a chosen centre.
+  const carry = { ...(flow?.repeats ? { repeats: flow.repeats } : {}), ...(flow?.reverse ? { reverse: true } : {}) };
+  const choose = kind => {
+    if (kind == null) { write(null); return; }
+    if (kind === 'straight') {
+      write({ kind, angle: flow?.kind === 'straight' ? nextStraightAngle(flow.angle || 0) : 0, ...carry });
+      return;
+    }
+    if (flow?.kind === kind) return;
+    write({ kind, ...(flow?.centre && flow.kind !== 'straight' ? { centre: flow.centre } : {}), ...carry });
+  };
+  const angle = flow?.kind === 'straight' ? flow.angle || 0 : 0;
+  const repeats = flow?.repeats || 1;
+  const setRepeats = value => {
+    const next = Math.min(MAX_FLOW_REPEATS, Math.max(MIN_FLOW_REPEATS, Math.round(Number(value)) || 1));
+    if (flow && next !== repeats) write({ ...flow, repeats: next });
+  };
+  return (
+    <div className="ptn-flow" data-testid="flow-row" role="group" aria-label="Flow">
+      <div className="ptn-flow-row">
+        <span className="ptn-flow-label">Flow</span>
+        <div className="ptn-flow-choices" role="group" aria-label="How light travels through this layer">
+          {FLOW_CHOICES.map(choice => {
+            const on = (flow?.kind || null) === choice.kind;
+            const straight = choice.kind === 'straight';
+            const hint = straight && on
+              ? `Straight, ${STRAIGHT_NAMES[nearestAngle(angle)] || `${Math.round(angle)} degrees`}. Click for the next direction, or drag the arrow on the artwork.`
+              : `${choice.name}. ${choice.note}`;
+            return (
+              <button key={choice.name} type="button" className="ptn-flow-choice" aria-pressed={on}
+                      data-testid={`flow-${choice.kind || 'wire'}`} data-angle={straight && on ? String(angle) : undefined}
+                      title={hint} aria-label={straight && on ? `Straight, ${STRAIGHT_NAMES[nearestAngle(angle)] || 'at an angle'}` : choice.name}
+                      onClick={() => choose(choice.kind)}>
+                {choice.kind == null ? FlowIcon.wire : straight ? FlowIcon.straight(on ? angle : 0) : FlowIcon[choice.kind]}
+              </button>
+            );
+          })}
+        </div>
+        {flow && (
+          <>
+            <label className="ptn-flow-repeats" title="How many times the pattern repeats along the flow">
+              <span aria-hidden="true">×</span>
+              <input type="number" min={MIN_FLOW_REPEATS} max={MAX_FLOW_REPEATS} step={1} value={repeats} data-testid="flow-repeats"
+                     aria-label="Repeats" onChange={event => setRepeats(event.target.value)}/>
+            </label>
+            <button type="button" className="ptn-flow-choice ptn-flow-reverse" aria-pressed={flow.reverse === true} data-testid="flow-reverse"
+                    title="Reverse: run the flow the other way" aria-label="Reverse the flow"
+                    onClick={() => write({ ...flow, ...(flow.reverse ? { reverse: undefined } : { reverse: true }) })}>
+              {FlowIcon.reverse}
+            </button>
+          </>
+        )}
+      </div>
+      {flow && <p className="ptn-flow-note" data-testid="flow-note">Shown in Studio and on live lights.</p>}
+    </div>
+  );
+}

@@ -45,6 +45,10 @@
 //   longer be created from the panel, and is dropped on a Kaleidoscope, inside
 //   one, or pointing into one.
 //
+// - A player layer may carry `flow` (see FLOW_KINDS): the pattern then travels
+//   through the artwork in space instead of along the wire. It is dropped on a
+//   Kaleidoscope, inside one, and on a mirror, and absent means along the wire.
+//
 // Every function is pure and returns new objects.
 
 import { copyOverlays, normalizeOverlays, overlaysField } from './overlays.js';
@@ -101,6 +105,36 @@ export const KALEIDOSCOPE_SIDES = [2, 3, 4, 6, 8];
 export const MIN_KALEIDOSCOPE_SIDES = 2;
 export const MAX_KALEIDOSCOPE_SIDES = 8;
 export const isKaleidoscope = layer => layer?.effect === 'kaleidoscope';
+
+// ---- flow: how light travels through a layer in space
+// A layer's pattern normally runs along the wire. `flow` sends it through
+// the artwork instead: `straight` (an angle in degrees, 0 = left to right, 90 =
+// top to bottom, as the canvas draws), `centre` (rings out from a point) or
+// `around` (circling a point). `centre` is in artwork coordinates and absent
+// means the middle of the layer's lights. `repeats` is 1..8 (absent = 1) and
+// `reverse` runs it the other way (absent = off). Absent `flow` is along the wire.
+export const FLOW_KINDS = ['straight', 'centre', 'around'];
+export const MIN_FLOW_REPEATS = 1;
+export const MAX_FLOW_REPEATS = 8;
+const finite = value => typeof value === 'number' && Number.isFinite(value);
+
+// The stored form of a flow, or null when it is not one. Defaults are not kept,
+// so a project that never touched flow serializes exactly as before.
+export function cleanFlow(raw) {
+  if (!raw || typeof raw !== 'object' || !FLOW_KINDS.includes(raw.kind)) return null;
+  const flow = { kind: raw.kind };
+  if (raw.kind === 'straight') {
+    const angle = finite(raw.angle) ? ((raw.angle % 360) + 360) % 360 : 0;
+    const rounded = Math.round(angle * 100) / 100;
+    if (rounded !== 0) flow.angle = rounded;
+  } else if (raw.centre && finite(raw.centre.x) && finite(raw.centre.y)) {
+    flow.centre = { x: raw.centre.x, y: raw.centre.y };
+  }
+  const repeats = finite(raw.repeats) ? Math.min(MAX_FLOW_REPEATS, Math.max(MIN_FLOW_REPEATS, Math.round(raw.repeats))) : 1;
+  if (repeats !== 1) flow.repeats = repeats;
+  if (raw.reverse === true) flow.reverse = true;
+  return flow;
+}
 const validSides = value => (Number.isInteger(value) && value >= MIN_KALEIDOSCOPE_SIDES && value <= MAX_KALEIDOSCOPE_SIDES ? value : null);
 export const kaleidoscopeSidesOf = layer => validSides(layer?.sides) || MIN_KALEIDOSCOPE_SIDES;
 // Reflect is the default; only repeat is stored.
@@ -141,8 +175,11 @@ function pathTo(layers, layerId, trail = []) {
   return null;
 }
 
+// A layer's flow, copied so two layers never share the object. Nothing when none.
+const flowCopy = layer => (layer.flow ? { flow: { ...layer.flow, ...(layer.flow.centre ? { centre: { ...layer.flow.centre } } : {}) } } : {});
+
 function cloneLayer(layer) {
-  return { ...layer, look: layer.look ? { ...layer.look } : null, children: layer.children.map(node => (isStrip(node) ? { ...node } : cloneLayer(node))) };
+  return { ...layer, look: layer.look ? { ...layer.look } : null, ...flowCopy(layer), children: layer.children.map(node => (isStrip(node) ? { ...node } : cloneLayer(node))) };
 }
 
 // Rebuild the tree, replacing the layer `layerId` with `change(layer)`.
@@ -377,7 +414,9 @@ function normalizeLayer(raw, ctx) {
   const kaleidoscope = raw.effect === 'kaleidoscope'
     ? { effect: 'kaleidoscope', sides: validSides(raw.sides) || MIN_KALEIDOSCOPE_SIDES, ...(raw.kaleidoscopeMode === 'repeat' ? { kaleidoscopeMode: 'repeat' } : {}) }
     : {};
-  return { id, name: text(raw.name) || 'Layer', ...kaleidoscope, mirrorOf, look, ...(look && raw.lookOn === false ? { lookOn: false } : {}), ...(mirrorOf && raw.mirrorFlip === true ? { mirrorFlip: true } : {}), children };
+  // A flow never rides on a Kaleidoscope or a mirror.
+  const flow = !mirrorOf && !kaleidoscope.effect ? cleanFlow(raw.flow) : null;
+  return { id, name: text(raw.name) || 'Layer', ...kaleidoscope, mirrorOf, look, ...(look && raw.lookOn === false ? { lookOn: false } : {}), ...(mirrorOf && raw.mirrorFlip === true ? { mirrorFlip: true } : {}), ...(flow ? { flow } : {}), children };
 }
 
 // Version 1 had flat folders (and a divider we no longer keep). Each folder
@@ -475,7 +514,7 @@ export function addGrouping(state, name = '') {
     const layerId = uniqueId('l', taken);
     taken.add(layerId);
     idMap.set(layer.id, layerId);
-    return { ...layer, id: layerId, look: layer.look ? { ...layer.look } : null, children: layer.children.map(node => (isStrip(node) ? { ...node } : copy(node))) };
+    return { ...layer, id: layerId, look: layer.look ? { ...layer.look } : null, ...flowCopy(layer), children: layer.children.map(node => (isStrip(node) ? { ...node } : copy(node))) };
   };
   const copied = source.layers.map(copy);
   for (const layer of allLayers(copied)) {
@@ -635,7 +674,7 @@ export function setKaleidoscope(state, groupingId, layerId, { sides, mode } = {}
   return withGrouping(state, groupingId, grouping => {
     if (!findLayer(grouping, layerId)) return grouping;
     const layers = updateLayer(grouping.layers, layerId, layer => {
-      const { mirrorFlip, kaleidoscopeMode, ...rest } = layer;
+      const { mirrorFlip, kaleidoscopeMode, flow, ...rest } = layer;
       const repeat = mode === 'repeat' || (mode !== 'reflect' && kaleidoscopeMode === 'repeat');
       return {
         ...rest,
@@ -707,7 +746,7 @@ export function setLayerMirror(state, groupingId, layerId, sourceId, options = {
     }
     if (!canMirror(grouping, layerId, sourceId)) return grouping;
     const flip = options?.flip === true;
-    return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => { const { mirrorFlip, ...rest } = layer; return { ...rest, mirrorOf: sourceId, look: null, ...(flip ? { mirrorFlip: true } : {}) }; }) };
+    return { ...grouping, layers: updateLayer(grouping.layers, layerId, layer => { const { mirrorFlip, flow, ...rest } = layer; return { ...rest, mirrorOf: sourceId, look: null, ...(flip ? { mirrorFlip: true } : {}) }; }) };
   });
 }
 
@@ -955,6 +994,44 @@ export function setLayerLookOn(state, groupingId, layerId, on) {
   }));
 }
 
+// The layer's flow, or none. Only a layer that plays (a "player") can have one:
+// not a Kaleidoscope, not inside one, not a mirror. Same state back when the
+// layer is missing, cannot flow, or nothing changes.
+export function setLayerFlow(state, groupingId, layerId, flow) {
+  return withGrouping(state, groupingId, grouping => {
+    const layer = findLayer(grouping, layerId);
+    if (!layer) return grouping;
+    const next = flow == null ? null : cleanFlow(flow);
+    if (next && !layerCanFlow(grouping, layerId)) return grouping;
+    if (JSON.stringify(layer.flow || null) === JSON.stringify(next)) return grouping;
+    return {
+      ...grouping,
+      layers: updateLayer(grouping.layers, layerId, item => {
+        const { flow: _old, ...rest } = item;
+        return next ? { ...rest, flow: next } : rest;
+      }),
+    };
+  });
+}
+
+// Is this layer a player that can take a flow?
+export function layerCanFlow(grouping, layerId) {
+  const layer = findLayer(grouping, layerId);
+  if (!layer || layer.mirrorOf || isKaleidoscope(layer)) return false;
+  return groupingLines(grouping).players.some(player => player.layer.id === layerId);
+}
+
+// The flow a layer really plays: its own when it is an eligible player, else null.
+export function effectiveFlow(grouping, layerId) {
+  const layer = findLayer(grouping, layerId);
+  return layer?.flow && layerCanFlow(grouping, layerId) ? layer.flow : null;
+}
+
+// Does any layer in the arrangement play a flow?
+export function groupingHasFlows(grouping) {
+  return groupingLines(grouping || { layers: [] }).players.some(player => Boolean(player.layer.flow));
+}
+
 // A copy of a layer's STRUCTURE, set down right after it: the same sublayers,
 // names and patterns, but no strips, because a strip is a real piece of LED
 // and sits in one layer only. With `mirror`, the copy mirrors the original,
@@ -974,6 +1051,7 @@ export function duplicateLayer(state, groupingId, layerId, { mirror = false, fli
       name: top ? `${layer.name} copy` : layer.name,
       mirrorOf: null,
       look: layer.look ? { ...layer.look } : null,
+      ...flowCopy(layer),
       ...(layer.look && lookOn === false ? { lookOn: false } : {}),
       children: layer.children.filter(node => !isStrip(node)).map(node => copy(node, false)),
     };
