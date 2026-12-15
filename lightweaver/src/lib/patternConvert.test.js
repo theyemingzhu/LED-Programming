@@ -86,3 +86,28 @@ test('a coded Lab recipe converts with the colours only', () => {
   assert.deepEqual(out.lost.slice(0, 2), ['movement', 'shape']);
   assert.deepEqual(out.recipe.palette, COLOURS);
 });
+
+test('short hex colours are kept, not dropped', () => {
+  const out = toBuiltRecipe({ kind: 'coded', patternId: 'aurora', palette: ['#f00', '#0F0', '#00ff00'] });
+  assert.deepEqual(out.recipe.palette, ['#ff0000', '#00ff00', '#00ff00']);
+  assert.deepEqual(out.lost, ['movement', 'shape']);
+});
+
+test('an unreadable palette says the colours are new too', () => {
+  const out = toBuiltRecipe({ kind: 'coded', patternId: 'aurora', palette: ['rgb(1,2,3)', 'tomato', '#12'] });
+  assert.deepEqual(out.lost, ['colours', 'movement', 'shape']);
+  assert.match(lossSentence(out.lost), /colours could not be read/);
+  assert.doesNotMatch(lossSentence(out.lost), /This keeps the colours/);
+});
+
+test('Lab base settings and mixed looks are reported as lost', () => {
+  const lab = createPatternLabRecipe({ palette: COLOURS });
+  const withParams = builtFromLabRecipe({ ...lab, base: { ...lab.base, params: { speed: 2 } } });
+  assert.ok(withParams.lost.includes('settings'));
+  assert.match(lossSentence(withParams.lost), /pattern settings you changed/);
+  const look = { patternId: 'aurora', speed: 1, brightness: 1 };
+  const mixed = builtFromLabRecipe({ ...lab, base: { ...lab.base, sectionMix: { version: 1, defaultLook: look,
+    sections: [{ id: 's', stripIds: ['a'], look }] } } });
+  assert.ok(mixed.lost.includes('sectionMix'));
+  assert.match(lossSentence(mixed.lost), /different looks for different parts/);
+});

@@ -23,10 +23,22 @@ const DEFAULT_MACROS = { color: 0.5, movement: 0.5, shape: 0.5, texture: 0.5 };
  * commit b3be1fc, not on this branch yet). When that file lands, replace this
  * body with an import and keep the export.
  */
+/** '#rgb' or '#rrggbb' as lower-case '#rrggbb'; null for anything else. */
+export function normaliseHexColour(color) {
+  if (typeof color !== 'string') return null;
+  const text = color.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  return null;
+}
+
+function usableColours(colours) {
+  return (Array.isArray(colours) ? colours : []).map(normaliseHexColour).filter(Boolean).slice(0, BUILT_LIMITS.paletteMax);
+}
+
 export function recipeFromColours(colours) {
-  const palette = (Array.isArray(colours) ? colours : [])
-    .filter(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))
-    .slice(0, BUILT_LIMITS.paletteMax).map(color => color.toLowerCase());
+  const palette = usableColours(colours);
   const stops = palette.length >= BUILT_LIMITS.paletteMin ? palette : DEFAULT_COLOURS;
   const layer = (node, source, extra = {}) => ({
     source: { node, colorIndex: 0, frequency: 1, speed: 0.05, phase: 0, scale: 1, density: 0.08, brightness: 1, ...source },
@@ -44,6 +56,12 @@ export function recipeFromColours(colours) {
 
 const COLOUR_ONLY_LOST = ['movement', 'shape'];
 
+/** What a colour-only conversion drops; adds 'colours' when the palette could not be read and a default was used. */
+function coloursLost(colours) {
+  const usable = usableColours(colours).length >= BUILT_LIMITS.paletteMin;
+  return usable ? [...COLOUR_ONLY_LOST] : ['colours', ...COLOUR_ONLY_LOST];
+}
+
 /**
  * source: { kind: 'built', recipe } | { kind: 'coded', patternId, palette }
  *       | { kind: 'shape' | 'journey', palette }
@@ -57,7 +75,7 @@ export function toBuiltRecipe(source) {
     return recipe ? { recipe, lossless: true, lost: [] } : { recipe: null, lossless: false, lost: ['recipe'] };
   }
   if (source.kind === 'coded' || source.kind === 'shape' || source.kind === 'journey') {
-    return { recipe: recipeFromColours(source.palette), lossless: false, lost: [...COLOUR_ONLY_LOST] };
+    return { recipe: recipeFromColours(source.palette), lossless: false, lost: coloursLost(source.palette) };
   }
   return { recipe: null, lossless: false, lost: ['recipe'] };
 }
@@ -69,6 +87,8 @@ const LAB_PARTS = {
   macros: 'the colour, movement, shape and texture settings',
   sections: 'the choice of which part of the piece it plays on',
   base: 'the pattern it was built on',
+  settings: 'the pattern settings you changed',
+  sectionMix: 'the different looks for different parts',
 };
 
 function joinWords(items) {
@@ -84,7 +104,11 @@ export function lossSentence(lost) {
   const programmed = list.includes('movement') || list.includes('shape');
   const parts = list.filter(item => LAB_PARTS[item]).map(item => LAB_PARTS[item]);
   const sentences = [];
-  if (programmed) sentences.push('This keeps the colours. The movement is new, because that pattern is a program.');
+  if (programmed) {
+    sentences.push(list.includes('colours')
+      ? 'The colours could not be read, so they are new too, and the movement is new, because that pattern is a program.'
+      : 'This keeps the colours. The movement is new, because that pattern is a program.');
+  }
   const named = parts.filter(part => !(programmed && part === LAB_PARTS.base));
   if (named.length) sentences.push(`Turning this into a pattern drops ${joinWords(named)}.`);
   return sentences.join(' ');
@@ -114,12 +138,14 @@ export function builtFromLabRecipe(labRecipe) {
   if (lab.journey) lost.push('journey');
   if (!sameMacros(lab.macros)) lost.push('macros');
   if (!wholePiece(lab.targets)) lost.push('sections');
+  if (Object.keys(lab.base.params || {}).length) lost.push('settings');
+  if (lab.base.sectionMix) lost.push('sectionMix');
   let recipe;
   if (lab.base.kind === 'built') {
     recipe = patternLabEffectiveBuiltRecipe(lab);
   } else {
     recipe = recipeFromColours(lab.palette);
-    lost.unshift(...COLOUR_ONLY_LOST);
+    lost.unshift(...coloursLost(lab.palette));
   }
   return { recipe, lossless: lost.length === 0, lost };
 }
