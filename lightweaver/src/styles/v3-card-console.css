@@ -817,6 +817,9 @@
    button, one quiet text button. No panel chrome. */
 .lw-card-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0 0; }
 .lw-card-link p { margin: 0; flex: 1 1 100%; }
+.lw-card-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-1) 0 0; }
+.lw-card-check p { margin: 0; }
+.lw-card-check .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 .lw-card-link .btn-ghost { background: transparent; border-color: transparent; color: var(--text-mid, inherit); text-decoration: underline; }
 
 .sb-card-project { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 var(--space-2); cursor: pointer; opacity: 0.8; }

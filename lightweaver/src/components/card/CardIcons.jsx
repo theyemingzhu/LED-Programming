@@ -84,3 +84,42 @@ export function IconChevron(props) {
     </Icon>
   );
 }
+
+/** Refresh: a circular arrow, for a manual re-read. */
+export function IconRefresh(props) {
+  return (
+    <Icon {...props}>
+      <path d="M16.5 10a6.5 6.5 0 1 1-2-4.7" />
+      <path d="M16 3v3.6h-3.6" />
+    </Icon>
+  );
+}
+
+/** Play: a triangle. */
+export function IconPlay(props) {
+  return (
+    <Icon {...props}>
+      <path d="M6.5 4.5v11l9-5.5z" />
+    </Icon>
+  );
+}
+
+/** Pause: two bars. */
+export function IconPause(props) {
+  return (
+    <Icon {...props}>
+      <path d="M7 4.5v11M13 4.5v11" />
+    </Icon>
+  );
+}
+
+/** Together: three lights in a row, for a whole place at once. */
+export function IconTogether(props) {
+  return (
+    <Icon {...props}>
+      <circle cx="4.5" cy="10" r="2.2" />
+      <circle cx="10" cy="10" r="2.2" />
+      <circle cx="15.5" cy="10" r="2.2" />
+    </Icon>
+  );
+}

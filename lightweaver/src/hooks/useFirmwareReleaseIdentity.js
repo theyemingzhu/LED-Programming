@@ -72,5 +72,7 @@ export function useFirmwareReleaseIdentity(studioIdentityKey, {
   }, [lifecycle]);
 
   useEffect(() => () => lifecycle.stop(), [lifecycle]);
-  return state;
+  // `retry` is the one manual check: it asks the website again, once, and
+  // answers with the settled state. Nothing calls it on a timer.
+  return useMemo(() => Object.freeze({ ...state, retry: lifecycle.retry }), [state, lifecycle]);
 }

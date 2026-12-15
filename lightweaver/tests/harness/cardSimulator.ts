@@ -171,7 +171,11 @@ function directSavesOf(state: unknown): DirectSaves {
   };
 }
 
-export type CardRequest = { method: string; path: string; body: unknown; at: number };
+export type CardRequest = {
+  method: string; path: string; body: unknown; at: number;
+  /** Set when the write came by the exact route: the ids its headers carried. */
+  exact?: { cardId: string; bootId: string };
+};
 
 export type CardSimulator = {
   /** Live, mutable. Assertions read this to ask the CARD what it is doing. */
@@ -206,7 +210,8 @@ export type CardSimulator = {
      */
     projectStore: { projectId: string; head: string; text: string } | null;
   };
-  install(page: Page): Promise<void>;
+  /** `hosts` replaces the default card hosts, so several practice cards can share one page. */
+  install(page: Page, hosts?: string[]): Promise<void>;
   /** The pattern the card is actually playing right now. */
   playingId(): string;
   requests: CardRequest[];
@@ -540,6 +545,8 @@ function statusBody(state: CardSimulator['state']) {
       ...((state as { symmetrySides?: boolean }).symmetrySides ? { symmetrySides: 1 } : {}),
       firmwareUpdate: { version: 1, network: true, softwareGrant: true },
       ...(state.ownerNoTouch ? { ownerNoTouch: 1 } : {}),
+      // Opt-in (state.exactWrites): firmware that checks the card and boot ids a write names.
+      ...((state as { exactWrites?: boolean }).exactWrites ? { exactWrites: { version: 1 } } : {}),
       ...(state.lookZoneSets ? { lookZoneSets: 1 } : {}),
       ...(state.frameReadback ? { frameReadback: 1 } : {}),
       // Opt-in (state.recordedMedia: 'sd' | 'flash'): where recordings play
@@ -631,6 +638,8 @@ function statusBody(state: CardSimulator['state']) {
       // A scale factor, not a byte. The real card reports 1, and a simulator
       // reporting 255 would let a unit-confusion bug pass unseen.
       calibration: { red: 1, green: 1, blue: 1 },
+      // Opt-in (state.brightnessLimit): the ceiling the card reports for brightness, 0 to 1.
+      ...((state as { brightnessLimit?: number }).brightnessLimit !== undefined ? { brightnessLimit: (state as { brightnessLimit?: number }).brightnessLimit } : {}),
       maxMilliamps: reportedMaxMilliamps(state),
       estimatedFullWhiteMilliamps: state.pixels * 60,
       limitedFullWhiteMilliamps: Math.min(state.pixels * 60, reportedMaxMilliamps(state)),
@@ -1907,8 +1916,25 @@ export function createCardSimulator(
 
   async function handle(route: Route) {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    let path = new URL(request.url()).pathname;
     const method = request.method();
+    // The exact route (cardExactWrites.js): same handlers, but the card checks
+    // the card id and boot id the headers name, as firmware does.
+    let exact: { cardId: string; bootId: string } | undefined;
+    if (path.startsWith('/api/exact/v1/')) {
+      if (!(state as { exactWrites?: boolean }).exactWrites) {
+        return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"ok":false}' });
+      }
+      const headers = request.headers();
+      exact = { cardId: headers['x-lightweaver-card-id'] || '', bootId: headers['x-lightweaver-boot-id'] || '' };
+      if (exact.cardId !== state.cardId || exact.bootId !== state.bootId) {
+        return route.fulfill({
+          status: 409, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ ok: false, error: exact.cardId !== state.cardId ? 'wrong-card' : 'card-restarted' }),
+        });
+      }
+      path = path.replace('/api/exact/v1/', '/api/');
+    }
 
     if (offline) return route.abort('connectionrefused');
     if (method !== 'OPTIONS' && await waitOutQuiet()) {
@@ -1939,7 +1965,7 @@ export function createCardSimulator(
     if (method !== 'GET') {
       try { body = JSON.parse(request.postData() || 'null'); } catch { body = request.postData(); }
     }
-    requests.push({ method, path, body, at: Date.now() });
+    requests.push({ method, path, body, at: Date.now(), ...(exact ? { exact } : {}) });
 
     await new Promise(resolve => setTimeout(resolve, (method === 'GET' ? latency.read : latency.write) + stressDelayMs + takeDelay(path)));
     // A restart or silence that began while this request was in flight
@@ -2116,9 +2142,9 @@ export function createCardSimulator(
       heldReplyGates.set(path, gate);
       return () => release();
     },
-    async install(page: Page) {
+    async install(page: Page, hosts: string[] = CARD_HOSTS) {
       const self = this as { frameSocketGate: (() => boolean) | null };
-      for (const host of CARD_HOSTS) {
+      for (const host of hosts) {
         await page.route(`http://${host}/**`, handle);
         await page.route(`https://${host}/**`, handle);
         // The frame streamer's direct transport (cardFrameStream.js) opens

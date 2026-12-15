@@ -8,6 +8,7 @@ import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
 import { openCardHome } from './harness/cardHomeSetup';
 import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
+import { readFile } from 'node:fs/promises';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 
@@ -33,8 +34,8 @@ function readyProject(name: string) {
   return project;
 }
 
-function practiceCardFor(project: any) {
-  const { card } = createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true } as any, { timing: 'fast', cardId: CARD_ID });
+function practiceCardFor(project: any, firmware: Record<string, unknown> = {}) {
+  const { card } = createPracticeCard({ ...cardState('installed-match'), ownerNoTouch: true, ...firmware } as any, { timing: 'fast', cardId: CARD_ID });
   const prepared = prepareCardDeployment({
     projectId: project.id, projectName: project.name, projectRevision: 0, strips: project.layout.strips,
     patchBoard: project.layout.patchBoard, wiring: project.layout.wiring, standaloneController: project.devices.standaloneController,
@@ -173,12 +174,12 @@ test('an owner away from the card sends the latest version and the row reads tha
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish/i);
 });
 
-async function customerAtCard(page: Page, { publishedRevision = 2, installedRevision = null as number | null } = {}) {
+async function customerAtCard(page: Page, { publishedRevision = 2, installedRevision = null as number | null, firmware = {} as Record<string, unknown> } = {}) {
   const fixture = new LibraryFixture('customer', 'client@example.test');
   fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const seeded = seedLibrary(fixture, { cardId: CARD_ID, publishedRevision, installedRevision });
   fixture.grantArtworks('client', { artworkId: seeded.artwork.id });
-  const card = practiceCardFor(seeded.second);
+  const card = practiceCardFor(seeded.second, firmware);
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
@@ -245,4 +246,66 @@ test('a customer who opens an artwork nothing has been sent to is told so', asyn
   const dialog = await openProjects(page);
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Nothing has been sent to this artwork yet.');
+});
+
+// Check for a new version: one press, one sentence. Contract: docs/artwork-refresh.md, section 1.
+const release = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+const onRelease = { buildId: release.buildId, buildNumber: release.buildNumber, firmwareVersion: release.firmwareVersion };
+const olderRelease = { buildId: 'a'.repeat(40), buildNumber: release.buildNumber - 4, firmwareVersion: release.firmwareVersion };
+
+test('a press on Check for a new version reads up to date when nothing is waiting', async ({ page }) => {
+  await customerAtCard(page, { publishedRevision: 2, installedRevision: 2, firmware: onRelease });
+  const result = page.getByTestId('card-check-version-result');
+  await expect(page.getByTestId('card-check-version-button')).toBeVisible({ timeout: 60000 });
+  await expect(result).toHaveCount(0);
+  await page.getByTestId('card-check-version-button').click();
+  await expect(result).toHaveText('This piece is up to date. Checked just now.', { timeout: 30000 });
+  await expect(page.getByTestId('card-check-version-update')).toHaveCount(0);
+});
+
+test('a press reads that a version is ready, and the New version row stays as it was', async ({ page }) => {
+  const { fixture } = await customerAtCard(page, { publishedRevision: 2, installedRevision: null, firmware: onRelease });
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2', { timeout: 60000 });
+  const listReads = () => fixture.requestLog.filter(entry => entry === 'GET /artworks').length;
+  const before = listReads();
+  await page.getByTestId('card-check-version-button').click();
+  await expect(page.getByTestId('card-check-version-result')).toHaveText('Version 2 is ready.', { timeout: 30000 });
+  // One press, one read of the list. Nothing repeats by itself.
+  expect(listReads()).toBe(before + 1);
+  await page.waitForTimeout(1500);
+  expect(listReads()).toBe(before + 1);
+  await expect(page.getByTestId('card-project-link-primary')).toHaveText('Load version 2');
+});
+
+test('a press names a card update and carries the button that starts it', async ({ page }) => {
+  await customerAtCard(page, { publishedRevision: 2, installedRevision: 2, firmware: olderRelease });
+  await page.getByTestId('card-check-version-button').click();
+  const result = page.getByTestId('card-check-version-result');
+  await expect(result).toContainText('A card update is ready.', { timeout: 30000 });
+  await page.getByTestId('card-check-version-update').click();
+  await expect(page).toHaveURL(/intent=update-card/);
+});
+
+test('when the website cannot be reached the press says so, plainly', async ({ page }) => {
+  await customerAtCard(page, { publishedRevision: 2, installedRevision: 2, firmware: onRelease });
+  // The list has loaded once the control shows. Then the device goes offline.
+  await expect(page.getByTestId('card-check-version-button')).toBeVisible({ timeout: 60000 });
+  await page.route('**/api/library/artworks', route => route.abort('internetdisconnected'));
+  await page.getByTestId('card-check-version-button').click();
+  await expect(page.getByTestId('card-check-version-result')).toHaveText('Could not check. Try again when this device is online.', { timeout: 30000 });
+});
+
+test('the Artworks list has a refresh in each place that re-reads the list once', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  seedLibrary(fixture, { cardId: CARD_ID });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const dialog = await openProjects(page);
+  await expect(dialog.getByTestId('artwork-row')).toHaveCount(1);
+  const reads = () => fixture.requestLog.filter(entry => entry === 'GET /artworks').length;
+  const before = reads();
+  await dialog.getByRole('button', { name: 'Check for new versions' }).click();
+  await expect.poll(reads).toBe(before + 1);
+  await page.waitForTimeout(1000);
+  expect(reads()).toBe(before + 1);
 });
