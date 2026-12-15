@@ -61,6 +61,9 @@ test('canonical hardware manifest stays identical in Studio and firmware', async
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_ZONES'), expected.maxZones);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE'), expected.maxRangesPerZone);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES'), expected.configCapacityBytes);
+  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_LOOKS'), hardwareManifest.limits.maxLooks);
+  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_ZONE_SETS'), hardwareManifest.limits.maxZoneSets);
+  assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES'), hardwareManifest.limits.maxPlaylistEntries);
   assert.equal(headerNumber(header, 'LW_CARD_HARDWARE_CONFIG_FILE_CAPACITY_BYTES'),
     hardwareManifest.limits.configFileCapacityBytes);
 });
@@ -97,6 +100,31 @@ test('hardware-contract generator refuses limits its C++ types would truncate', 
   assert.doesNotThrow(
     () => validateCardHardwareManifest({ ...hardwareManifest, limits: { ...hardwareManifest.limits, maxPixels: 65535 } }),
   );
+});
+
+test('hardware-contract generator checks the legacy limits too', async () => {
+  const { hardwareManifest, validateCardHardwareManifest } = await loadContract();
+  assert.throws(
+    () => validateCardHardwareManifest({ ...hardwareManifest, legacyLimits: undefined }),
+    /legacyLimits must be an object/,
+  );
+  assert.throws(
+    () => validateCardHardwareManifest({
+      ...hardwareManifest,
+      legacyLimits: { ...hardwareManifest.legacyLimits, maxLooks: hardwareManifest.limits.maxLooks + 1 },
+    }),
+    /legacyLimits\.maxLooks cannot exceed limits\.maxLooks/,
+  );
+  assert.throws(
+    () => validateCardHardwareManifest({
+      ...hardwareManifest,
+      legacyLimits: { ...hardwareManifest.legacyLimits, maxZones: 256 },
+    }),
+    /at most 255/,
+  );
+  assert.deepEqual(hardwareManifest.legacyLimits, {
+    maxZones: 12, maxRangesPerZone: 6, maxLooks: 32, maxZoneSets: 3, maxPlaylistEntries: 16,
+  });
 });
 
 test('hardware-contract generator produces a stable header', async () => {

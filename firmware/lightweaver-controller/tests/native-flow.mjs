@@ -40,8 +40,8 @@ const symmetry = read('src/LightweaverZoneSymmetry.h');
 assert.match(slice(types, 'struct ZoneConfig {', '};'), /uint8_t symmetryFlags = 0;[\s\S]*uint8_t flow = LW_ZONE_NO_FLOW;\s*String patternId/,
   'ZoneConfig.flow must sit right after symmetryFlags, before the String that follows the padding');
 assert.match(slice(types, 'struct ZoneSetZone {', '};'), /uint8_t symmetryFlags = 0;\s*uint8_t flow = LW_ZONE_NO_FLOW;/);
-assert.match(main, /static_assert\(sizeof\(ZoneConfig\) == 96/);
-assert.match(main, /static_assert\(sizeof\(ZoneSetZone\) == sizeof\(String\) \+ 28/);
+assert.match(main, /static_assert\(sizeof\(ZoneConfig\) == 96 \+ 6 \* sizeof\(PixelRange\)/);
+assert.match(main, /static_assert\(sizeof\(ZoneSetZone\) == sizeof\(String\) \+ 52/);
 assert.doesNotMatch(slice(types, 'struct LookZoneConfig {', '};'), /flow/, 'looks never carry a flow');
 assert.match(types, /FlowConfig flows\[LW_MAX_FLOWS\];[\s\S]*uint8_t flowCount = 0;[\s\S]*uint8_t flowPool\[LW_MAX_FLOW_POINTS\]/);
 assert.match(flowHeader, /constexpr uint8_t LW_MAX_FLOWS = 16;/);
@@ -86,7 +86,7 @@ assert.match(recipeStrict, /isBuiltInPatternId\(id\)/);
 const sync = slice(storage, 'void synchronizeNativeRecipes(', '\n}\n');
 assert.match(sync, /registerNativeRecipe\(id, \*recipe\)/);
 assert.match(sync, /projectRecipesJson/);
-assert.match(flowHeader, /LW_FLOW_RECIPE_REGISTRY_SLOTS = 32/);
+assert.match(flowHeader, /LW_FLOW_RECIPE_REGISTRY_SLOTS = 80/);
 assert.match(main, /LW_RECIPE_REGISTRY_SIZE == LW_FLOW_RECIPE_REGISTRY_SLOTS/);
 // A declared recipe id is renderable before the registry is synced.
 assert.match(slice(main, 'bool isLoadedLookRenderable(const LookConfig& look, bool zoneTargeted) {', '\n}'),

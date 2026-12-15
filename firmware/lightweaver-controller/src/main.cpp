@@ -161,22 +161,23 @@ int8_t kaleidoscopeMappingZoneIndex[LW_MAX_KALEIDOSCOPE_MAPPINGS] = {};
 // Symmetry sides stores its per-zone state in padding that already existed.
 // These pin that: growing either struct multiplies across every RuntimeConfig
 // copy (12 zones, and 32 looks x 12 look zones), so it must be a decision.
-static_assert(sizeof(ZoneConfig) == 96, "ZoneConfig grew; it is copied per RuntimeConfig");
+static_assert(sizeof(ZoneConfig) == 96 + 6 * sizeof(PixelRange),
+              "ZoneConfig grew; it is copied per RuntimeConfig (96 bytes at 6 ranges, 12 ranges now)");
 // Room pins. The look table, zone-set table and recipe registry sit in PSRAM,
 // so what stays inline in RuntimeConfig is small. These are upper bounds, not
 // exact sizes, so a layout difference between toolchains does not break the
 // build, but growing any of these structs by a real amount does.
-static_assert(sizeof(LookConfig) <= 1792, "LookConfig grew; 64 of them live in PSRAM and 16 internal as the fallback");
+static_assert(sizeof(LookConfig) <= 3328, "LookConfig grew; 64 of them live in PSRAM and 16 internal as the fallback");
 static_assert(sizeof(lightweaver::NativeRecipe) <= 800, "NativeRecipe grew; it is one registry slot and one look field");
-static_assert(sizeof(RuntimeConfig) <= 20480, "RuntimeConfig grew; the look and zone-set tables must stay out of it");
+static_assert(sizeof(RuntimeConfig) <= 24576, "RuntimeConfig grew; the look and zone-set tables must stay out of it");
 static_assert(lightweaver::LW_RECIPE_REGISTRY_SIZE == LW_FLOW_RECIPE_REGISTRY_SLOTS, "flow header pins the registry size");
-static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 384 of them live in every RuntimeConfig");
+static_assert(sizeof(LookZoneConfig) == 68, "LookZoneConfig grew; 32 of them live in each of the 64 PSRAM looks");
 // Zone sets (LightweaverZoneSymmetry.h): a set zone is geometry only, and its
 // copy lives inside RuntimeConfig (3 sets x 12 zones). Pinned so growing it is
 // a decision: 16-byte String + 6 ranges x 4 + three bytes, padded to 4.
-static_assert(sizeof(ZoneSetZone) == sizeof(String) + 28,
-              "ZoneSetZone grew; 36 of them live in every RuntimeConfig");
-static_assert(LW_MAX_ZONE_SETS == 3, "capabilities and Studio pin three extra arrangements");
+static_assert(sizeof(ZoneSetZone) == sizeof(String) + 52,
+              "ZoneSetZone grew; 32 of them live in each of the 8 PSRAM zone sets");
+static_assert(LW_MAX_ZONE_SETS == 8, "capabilities and Studio pin eight extra arrangements");
 // Which arrangement runtimeConfig.zones holds right now: 0 = the project's
 // zones[], k = zoneSets[k-1]. While a set is active, savedBaseZones keeps the
 // base zones (geometry and appearance) so the next base look restores them
@@ -3103,6 +3104,8 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  // Table limits are read from limits.* (32 zones, 64 looks, ...) when this is 1 or more.
+  doc["capabilities"]["largeTables"] = LW_LARGE_TABLES_VERSION;
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;

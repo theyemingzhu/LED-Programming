@@ -115,7 +115,11 @@ void test_representative_4_zone_project_with_16_entry_playlist_measurement() {
   playlist["enabled"] = true;
   playlist["fadeMs"] = 1500;
   JsonArray entries = playlist["entries"].to<JsonArray>();
-  for (uint8_t i = 0; i < LW_PLAYLIST_RECORD_MAX_ENTRIES; i++) {
+  // 16 entries: the size of the playlist when this budget was measured. The
+  // card now takes 32 (the project lives in the 64 KB config file; this NVS
+  // budget only binds the fallback store), and the 32-entry client playlist
+  // record is measured separately below.
+  for (uint8_t i = 0; i < 16; i++) {
     JsonObject entry = entries.add<JsonObject>();
     entry["patternId"] = lookIds[i % 3];
     entry["dwellSeconds"] = 45;
@@ -134,10 +138,10 @@ void test_representative_4_zone_project_with_16_entry_playlist_measurement() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Encode/decode round trip: a 16-entry playlist survives encode -> JSON
+// 2. Encode/decode round trip: a full (32-entry) playlist survives encode -> JSON
 //    text -> decode unchanged.
 // ---------------------------------------------------------------------------
-void test_encode_decode_round_trip_16_entries() {
+void test_encode_decode_round_trip_full_playlist() {
   PlaylistRecord record;
   record.enabled = true;
   record.fadeMs = 2200;
@@ -174,11 +178,11 @@ void test_encode_decode_round_trip_16_entries() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. A 17-entry playlist drops the 17th (and only the 17th): entryCount caps
-//    at LW_PLAYLIST_RECORD_MAX_ENTRIES (16), the first 16 are preserved in
+// 3. A playlist one entry over the limit drops that entry (and only that one): entryCount caps
+//    at LW_PLAYLIST_RECORD_MAX_ENTRIES (32), the first 32 are preserved in
 //    order, and the drop callback fires exactly once with count 1.
 // ---------------------------------------------------------------------------
-void test_seventeen_entries_drops_the_seventeenth() {
+void test_one_past_the_limit_drops_the_last() {
   JsonDocument doc;
   JsonObject playlist = doc["playlist"].to<JsonObject>();
   playlist["enabled"] = true;
@@ -190,7 +194,7 @@ void test_seventeen_entries_drops_the_seventeenth() {
     entry["patternId"] = idBuf;
     entry["dwellSeconds"] = 30;
   }
-  TEST_ASSERT_EQUAL_UINT8(17, entries.size());
+  TEST_ASSERT_EQUAL_UINT8(LW_PLAYLIST_RECORD_MAX_ENTRIES + 1, entries.size());
 
   PlaylistRecord decoded;
   resetDroppedCounter();
@@ -199,7 +203,7 @@ void test_seventeen_entries_drops_the_seventeenth() {
   TEST_ASSERT_EQUAL_UINT16(1, g_droppedCallbackCount);
   TEST_ASSERT_EQUAL_UINT16(1, g_droppedCount);
   TEST_ASSERT_EQUAL_STRING("entry-0", decoded.entries[0].patternId);
-  TEST_ASSERT_EQUAL_STRING("entry-15", decoded.entries[15].patternId);
+  TEST_ASSERT_EQUAL_STRING("entry-31", decoded.entries[31].patternId);
 }
 
 // ---------------------------------------------------------------------------
@@ -358,8 +362,8 @@ int main(int argc, char** argv) {
   RUN_TEST(test_named_pattern_overlay_does_not_bleed_into_next_plain_pattern);
   RUN_TEST(test_startup_saved_controls_win_over_other_look_resume);
   RUN_TEST(test_representative_4_zone_project_with_16_entry_playlist_measurement);
-  RUN_TEST(test_encode_decode_round_trip_16_entries);
-  RUN_TEST(test_seventeen_entries_drops_the_seventeenth);
+  RUN_TEST(test_encode_decode_round_trip_full_playlist);
+  RUN_TEST(test_one_past_the_limit_drops_the_last);
   RUN_TEST(test_missing_playlist_defaults_and_non_object_rejected);
   RUN_TEST(test_id_less_entry_skipped_and_bounds_clamped);
   return UNITY_END();

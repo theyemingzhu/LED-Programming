@@ -181,12 +181,18 @@ static void lookup() {
 
 static void recipes() {
   CHECK(LW_MAX_PROJECT_RECIPES == 16);
+  // 80 slots: 64 looks plus 16 project recipes.
+  CHECK(LW_FLOW_RECIPE_REGISTRY_SLOTS == 80);
   CHECK(lwRecipeRegistryFits(0, 16));
-  CHECK(lwRecipeRegistryFits(16, 16));
-  CHECK(!lwRecipeRegistryFits(17, 16));
-  CHECK(lwRecipeRegistryFits(32, 0));
-  CHECK(!lwRecipeRegistryFits(32, 1));
-  CHECK(!lwRecipeRegistryFits(0, 33));
+  CHECK(lwRecipeRegistryFits(64, 16));
+  CHECK(!lwRecipeRegistryFits(65, 16));
+  CHECK(lwRecipeRegistryFits(80, 0));
+  CHECK(!lwRecipeRegistryFits(80, 1));
+  CHECK(!lwRecipeRegistryFits(0, 81));
+  // A card whose registry fell back to 32 slots refuses what 80 would take.
+  CHECK(lwRecipeRegistryFits(16, 16, 32));
+  CHECK(!lwRecipeRegistryFits(17, 16, 32));
+  CHECK(!lwRecipeRegistryFits(0, 1, 0));
 }
 
 static void constants() {

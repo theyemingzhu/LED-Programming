@@ -19,7 +19,7 @@ static_assert(LW_RECIPE_MAX_CONFIG_BYTES == LW_CARD_HARDWARE_CONFIG_CAPACITY_BYT
               "recipe capacity must match the generated hardware contract");
 constexpr uint32_t LW_RECIPE_MAX_OPERATIONS_PER_FRAME = 250000;
 constexpr uint16_t LW_RECIPE_MAX_STATE_BYTES = 2048;
-constexpr uint8_t LW_RECIPE_REGISTRY_SIZE = 32;
+constexpr uint8_t LW_RECIPE_REGISTRY_SIZE = 80;
 // Slots when PSRAM is missing and the registry sits in internal RAM.
 constexpr uint8_t LW_RECIPE_REGISTRY_FALLBACK_SIZE = 32;
 constexpr uint8_t LW_COLOR_JOURNEY_VERSION = 1;

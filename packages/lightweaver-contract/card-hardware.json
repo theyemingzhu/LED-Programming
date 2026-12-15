@@ -5,10 +5,19 @@
     "maxOutputs": 8,
     "defaultOutputLimit": 4,
     "maxPixels": 65535,
-    "maxZones": 12,
-    "maxRangesPerZone": 6,
+    "maxZones": 32,
+    "maxRangesPerZone": 12,
     "configCapacityBytes": 3968,
     "configFileCapacityBytes": 65536,
+    "maxPlaylistEntries": 32,
+    "maxLooks": 64,
+    "maxZoneSets": 8
+  },
+  "legacyLimits": {
+    "maxZones": 12,
+    "maxRangesPerZone": 6,
+    "maxLooks": 32,
+    "maxZoneSets": 3,
     "maxPlaylistEntries": 16
   }
 }

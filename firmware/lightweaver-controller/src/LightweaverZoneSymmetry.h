@@ -58,7 +58,7 @@ constexpr uint8_t LW_LAYER_ARRANGEMENTS_VERSION = 1;
 // Reported as capabilities.lookZoneSets and limits.zoneSets; Studio only emits
 // zoneSets to a card that reports it.
 constexpr uint8_t LW_LOOK_ZONE_SETS_VERSION = 1;
-constexpr uint8_t LW_MAX_ZONE_SETS = 3;
+constexpr uint8_t LW_MAX_ZONE_SETS = 8;
 // Flat range pairs on the wire: "r":[start,count,start,count,...], 1..6 pairs.
 constexpr uint8_t LW_ZONE_SET_MAX_RANGE_PAIRS = 6;
 

@@ -27,7 +27,7 @@ constexpr uint8_t LW_MAX_PROJECT_RECIPES = 16;
 constexpr uint16_t LW_MAX_PROJECT_RECIPES_JSON_BYTES = 6144;
 // Slots of the native recipe registry (LW_RECIPE_REGISTRY_SIZE in
 // LightweaverRecipe.h, pinned equal by a test).
-constexpr uint8_t LW_FLOW_RECIPE_REGISTRY_SLOTS = 32;
+constexpr uint8_t LW_FLOW_RECIPE_REGISTRY_SLOTS = 80;
 
 struct FlowConfig {
   uint16_t samples = 0;    // 2..256, 0 = this entry did not validate

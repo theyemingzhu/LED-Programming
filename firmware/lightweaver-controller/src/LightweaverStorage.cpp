@@ -1008,7 +1008,13 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, uint
         message = setLabel + "must hold 1 to " + LW_MAX_ZONES + " zones";
         return false;
       }
-      ZoneSetConfig set;
+      // 32 zones of geometry is more than the loop task's stack should carry.
+      std::unique_ptr<ZoneSetConfig> setHolder(new (std::nothrow) ZoneSetConfig());
+      if (!setHolder) {
+        message = "zoneSets could not be checked: out of memory";
+        return false;
+      }
+      ZoneSetConfig& set = *setHolder;
       for (JsonVariantConst zoneValue : zones) {
         ZoneSetZone& zone = set.zones[set.zoneCount];
         if (!zoneValue["id"].is<const char*>() || !zoneValue["id"].as<const char*>()[0]) {
@@ -3251,6 +3257,8 @@ void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config) {
   limits["zones"] = LW_MAX_ZONES;
   limits["zoneSets"] = config.zoneSets.capacity();
   limits["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
+  limits["playlistEntries"] = LW_MAX_PLAYLIST_ENTRIES;
+  limits["recipeSlots"] = lightweaver::nativeRecipeCapacity();
 }
 
 void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config) {
@@ -3344,7 +3352,7 @@ void loadSavedLookTuning(const RuntimeConfig& config) {
   uint32_t revisions[LW_MAX_LOOKS] = {};
   for (JsonArrayConst row : doc["entries"].as<JsonArrayConst>()) {
     // Indices are stable for this exact config digest and confirmed installation.
-    // A compact row keeps a fully tuned 32-look bank within the NVS budget.
+    // A compact row keeps a fully tuned 64-look bank (about 2.7 KB) within the NVS budget.
     if (row.size() != 5 || !row[0].is<uint8_t>() || !row[1].is<uint32_t>()) return;
     const auto i = row[0].as<uint8_t>();
     const auto revision = row[1].as<uint32_t>();
@@ -4429,6 +4437,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
+  // Table limits are read from limits.* (32 zones, 64 looks, ...) when this is 1 or more.
+  doc["capabilities"]["largeTables"] = LW_LARGE_TABLES_VERSION;
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;

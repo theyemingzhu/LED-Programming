@@ -22,10 +22,13 @@
 // (a separate project-conf file rather than an edit to the real
 // platformio.ini — see that file for why.)
 
-// Mirrors LW_MAX_ZONES (LightweaverTypes.h) — kept as an independent literal
-// here so this model never needs to include LightweaverTypes.h (which pulls
-// in Arduino.h/FastLED.h/SD.h and is not host-testable). main.cpp static_asserts
-// the two stay equal.
+// Deliberately NOT tied to LW_MAX_ZONES (LightweaverTypes.h, 32). This record is
+// one NVS string and its worst case (12 zones, every id 15 characters) is
+// already 3,867 of the 3,968 bytes, so it cannot grow with the zone limit. A
+// live tweak on zone 13 or later is not resumed after a restart: that zone
+// comes back to its saved look. Kept as an independent literal so this model
+// never needs to include LightweaverTypes.h (which pulls in Arduino.h/FastLED.h/
+// SD.h and is not host-testable).
 constexpr uint8_t LW_LIVE_LOOK_MAX_ZONES = 12;
 
 // Holds slug-style zone/pattern/project ids (15 usable chars + NUL). Every
@@ -265,7 +268,7 @@ inline bool liveLookMayPersist(bool candidateProbation) { return !candidateProba
 // Independent literal for the same Arduino-free reason as
 // LW_LIVE_LOOK_MAX_ZONES: this header must never include LightweaverTypes.h.
 // main.cpp static_asserts the two stay equal.
-constexpr uint8_t LW_PLAYLIST_RECORD_MAX_ENTRIES = 16;
+constexpr uint8_t LW_PLAYLIST_RECORD_MAX_ENTRIES = 32;
 // Installed look ids and compiled/preset pattern ids are short slugs (the
 // longest today is "custom-color", 12 chars); 40 comfortably covers any
 // realistic id with room to spare. A longer id is truncated on capture, same

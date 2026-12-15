@@ -45,7 +45,7 @@ for (const struct of ['ZoneConfig', 'LookZoneConfig']) {
   assert.match(body, /uint8_t symmetryFlags = 0;/, `${struct} stores symmetry as flag bits`);
   assert.doesNotMatch(body, /String\s+mirrorOf/, `${struct} must not store mirrorOf as a String`);
 }
-assert.match(main, /static_assert\(sizeof\(ZoneConfig\) == 96/, 'ZoneConfig size is pinned');
+assert.match(main, /static_assert\(sizeof\(ZoneConfig\) == 96 \+ 6 \* sizeof\(PixelRange\)/, 'ZoneConfig size is pinned');
 assert.match(main, /static_assert\(sizeof\(LookZoneConfig\) == 68/, 'LookZoneConfig size is pinned');
 
 // Parse + strict validation.
@@ -129,7 +129,7 @@ assert.match(web, /z\["mirrorOf"\] = cfg\.zones\[lookZone\.mirrorSource\]\.id;/)
 // ---- Zone sets and frame readback (todo/plans/card-zone-sets.md) ----
 const symmetryHeader = read('src/LightweaverZoneSymmetry.h');
 assert.match(symmetryHeader, /constexpr uint8_t LW_LOOK_ZONE_SETS_VERSION = 1;/);
-assert.match(symmetryHeader, /constexpr uint8_t LW_MAX_ZONE_SETS = 3;/);
+assert.match(symmetryHeader, /constexpr uint8_t LW_MAX_ZONE_SETS = 8;/);
 assert.match(symmetryHeader, /constexpr uint16_t LW_FRAME_READBACK_MAX_COUNT = 2048;/);
 assert.match(symmetryHeader, /constexpr uint8_t LW_FRAME_READBACK_VERSION = 1;/);
 
@@ -147,8 +147,8 @@ assert.match(runtimeStatus, /doc\["zoneSet"\] = runtimeActiveZoneSet\(\);/, '/ap
 assert.match(zonesJson, /doc\["zoneSet"\] = activeZoneSet;/, '/api/zones reports the playing arrangement');
 
 // Size pins: sets live inside every RuntimeConfig copy.
-assert.match(main, /static_assert\(sizeof\(ZoneSetZone\) == sizeof\(String\) \+ 28/, 'ZoneSetZone size is pinned');
-assert.match(main, /static_assert\(LW_MAX_ZONE_SETS == 3/, 'three extra arrangements are pinned');
+assert.match(main, /static_assert\(sizeof\(ZoneSetZone\) == sizeof\(String\) \+ 52/, 'ZoneSetZone size is pinned');
+assert.match(main, /static_assert\(LW_MAX_ZONE_SETS == 8/, 'eight extra arrangements are pinned');
 assert.match(slice(types, 'struct ZoneSetZone {', '};'), /uint8_t mirrorSource = LW_ZONE_NO_MIRROR;/,
   'a set zone stores its mirror as an index within the set');
 assert.doesNotMatch(slice(types, 'struct ZoneSetZone {', '};'), /String\s+(label|mirrorOf)/,
