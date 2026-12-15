@@ -17,8 +17,13 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  publicSceneFromRow,
+  SCENES_PER_PLACE,
+  sceneForViewer,
+  sceneNameKey,
   REGISTRY_CODE,
 } from './artworks.js';
+import { publicLinkFromRow } from './artworkLinks.js';
 import {
   ACCOUNT_CARD_LIMIT,
   accountKeyOf,
@@ -120,6 +125,8 @@ export function createMemoryLibraryStore(seed = {}) {
   const places = new Map();
   const artworks = new Map();
   const artworkGrants = new Map();
+  const artworkLinks = new Map();
+  const placeScenes = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
   let mutationTail = Promise.resolve();
@@ -970,6 +977,8 @@ export function createMemoryLibraryStore(seed = {}) {
       installed_at: artwork.installedAt,
       firmware_version: artwork.firmwareVersion,
       build_number: artwork.buildNumber,
+      card_hostname: artwork.cardHostname,
+      card_address: artwork.cardAddress,
       seen_at: artwork.seenAt,
       latest_revision: project?.revision,
     }, { redactAudit: role(identity) === 'customer' });
@@ -1021,6 +1030,9 @@ export function createMemoryLibraryStore(seed = {}) {
     for (const [grantId, grant] of [...artworkGrants]) {
       if (grant.placeId === id) artworkGrants.delete(grantId);
     }
+    for (const [sceneId, scene] of [...placeScenes]) {
+      if (scene.placeId === id) placeScenes.delete(sceneId);
+    }
     places.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1049,6 +1061,8 @@ export function createMemoryLibraryStore(seed = {}) {
       installedAt: null,
       firmwareVersion: null,
       buildNumber: null,
+      cardHostname: null,
+      cardAddress: null,
       seenAt: null,
       createdAt: at,
       updatedAt: at,
@@ -1081,6 +1095,10 @@ export function createMemoryLibraryStore(seed = {}) {
       record.installedRevision = null;
       record.installedAt = null;
     }
+    if (next.cardId !== record.cardId) {
+      record.cardHostname = null;
+      record.cardAddress = null;
+    }
     Object.assign(record, next, { updatedAt: timestamp() });
     acceptKey(idempotencyKey);
     return artworkAnswer(record, actor);
@@ -1092,6 +1110,9 @@ export function createMemoryLibraryStore(seed = {}) {
     requireUnusedKey(idempotencyKey);
     for (const [grantId, grant] of [...artworkGrants]) {
       if (grant.artworkId === id) artworkGrants.delete(grantId);
+    }
+    for (const [linkId, link] of [...artworkLinks]) {
+      if (link.artworkId === id) artworkLinks.delete(linkId);
     }
     artworks.delete(id);
     acceptKey(idempotencyKey);
@@ -1115,7 +1136,10 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function readPublishedArtwork({ id, identity }) {
-    const record = visibleArtwork(id, identity);
+    return readPublishedArtworkRecord(visibleArtwork(id, identity), identity);
+  }
+
+  function readPublishedArtworkRecord(record, identity) {
     if (record.publishedRevision === null) {
       throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
     }
@@ -1125,7 +1149,10 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function reportArtwork({ id, report, identity }) {
-    const record = visibleArtwork(id, identity);
+    return applyReport(visibleArtwork(id, identity), report, identity);
+  }
+
+  function applyReport(record, report, identity) {
     const seenAt = timestamp();
     record.seenAt = seenAt;
     if (report.installedRevision !== undefined) {
@@ -1134,6 +1161,8 @@ export function createMemoryLibraryStore(seed = {}) {
     }
     if (report.firmwareVersion !== undefined) record.firmwareVersion = report.firmwareVersion;
     if (report.buildNumber !== undefined) record.buildNumber = report.buildNumber;
+    if (report.hostname !== undefined) record.cardHostname = report.hostname;
+    if (report.address !== undefined) record.cardAddress = report.address;
     return artworkAnswer(record, identity);
   }
 
@@ -1198,6 +1227,175 @@ export function createMemoryLibraryStore(seed = {}) {
     return { deleted: true };
   }
 
+  // ---- Private links for the phone player ---------------------------------
+
+  function liveLinkOf(artworkId) {
+    return [...artworkLinks.values()].find(link => link.artworkId === artworkId && link.revokedAt === null) || null;
+  }
+
+  function linkAnswer(artworkId) {
+    const live = liveLinkOf(artworkId);
+    return { link: publicLinkFromRow(live ? { created_at: live.createdAt } : null) };
+  }
+
+  async function readArtworkLink({ id, identity }) {
+    visibleArtwork(id, identity);
+    requireSharedRole(identity);
+    return linkAnswer(id);
+  }
+
+  // A new link turns the old one off. The caller makes the token and passes its hash.
+  async function createArtworkLink({ id, tokenHash, actor, idempotencyKey }) {
+    visibleArtwork(id, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const madeAt = timestamp();
+    for (const link of artworkLinks.values()) {
+      if (link.artworkId === id && link.revokedAt === null) link.revokedAt = madeAt;
+    }
+    const record = {
+      id: crypto.randomUUID(), artworkId: id, tokenHash, createdBy: editor(actor), createdAt: madeAt, revokedAt: null,
+    };
+    artworkLinks.set(record.id, record);
+    acceptKey(idempotencyKey);
+    return linkAnswer(id);
+  }
+
+  async function revokeArtworkLink({ id, actor, idempotencyKey }) {
+    visibleArtwork(id, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const revokedAt = timestamp();
+    for (const link of artworkLinks.values()) {
+      if (link.artworkId === id && link.revokedAt === null) link.revokedAt = revokedAt;
+    }
+    acceptKey(idempotencyKey);
+    return linkAnswer(id);
+  }
+
+  // The artwork a live link opens. Unknown, malformed and turned-off links
+  // are the same answer. Hashes are compared, never tokens.
+  function pieceFromLink(tokenHash) {
+    const link = typeof tokenHash === 'string'
+      ? [...artworkLinks.values()].find(item => item.revokedAt === null && item.tokenHash === tokenHash)
+      : null;
+    const record = link ? artworks.get(link.artworkId) : null;
+    if (!record) throw notFound();
+    return record;
+  }
+
+  const PIECE_VIEWER = { role: 'customer' };
+
+  async function readPieceVersion({ tokenHash }) {
+    const record = pieceFromLink(tokenHash);
+    if (record.publishedRevision === null) {
+      throw storeError('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    return {
+      artwork: {
+        name: record.name,
+        publishedRevision: record.publishedRevision,
+        publishedAt: record.publishedAt,
+        installedRevision: record.installedRevision,
+      },
+    };
+  }
+
+  async function readPiecePublished({ tokenHash }) {
+    const record = pieceFromLink(tokenHash);
+    return readPublishedArtworkRecord(record, PIECE_VIEWER);
+  }
+
+  async function reportPiece({ tokenHash, report }) {
+    const record = pieceFromLink(tokenHash);
+    return applyReport(record, report, PIECE_VIEWER);
+  }
+
+  // ---- Scenes of a place --------------------------------------------------
+
+  function sceneRow(scene) {
+    return {
+      id: scene.id,
+      place_id: scene.placeId,
+      name: scene.name,
+      payload: scene.payload,
+      updated_at: scene.updatedAt,
+    };
+  }
+
+  function scenesOf(placeId) {
+    return [...placeScenes.values()]
+      .filter(scene => scene.placeId === placeId)
+      .sort((a, b) => compareByName(a, b));
+  }
+
+  function checkScene(placeId, { name, payload, exceptSceneId = null }) {
+    if (payload) {
+      const inPlace = new Set([...artworks.values()].filter(item => item.placeId === placeId).map(item => item.id));
+      if (payload.pieces.some(piece => !inPlace.has(piece.artworkId))) {
+        throw storeError('scene_piece_unknown', 'Every piece in a mood must be an artwork of this place.', 400);
+      }
+    }
+    if (name !== undefined) {
+      const key = sceneNameKey(name);
+      if (scenesOf(placeId).some(scene => scene.id !== exceptSceneId && sceneNameKey(scene.name) === key)) {
+        throw storeError('scene_name_in_use', 'This place already has a mood with that name.', 409);
+      }
+    }
+  }
+
+  async function listPlaceScenes({ placeId, identity }) {
+    visiblePlace(placeId, identity);
+    const scenes = scenesOf(placeId).map(scene => publicSceneFromRow(sceneRow(scene)));
+    if (role(identity) === 'owner' || role(identity) === 'worker') return { scenes };
+    const visible = new Set([...artworks.values()]
+      .filter(item => item.placeId === placeId && canSeeArtwork(item, identity))
+      .map(item => item.id));
+    return { scenes: scenes.map(scene => sceneForViewer(scene, visible)).filter(Boolean) };
+  }
+
+  async function createPlaceScene({ placeId, scene, actor, idempotencyKey }) {
+    visiblePlace(placeId, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    if (scenesOf(placeId).length >= SCENES_PER_PLACE) {
+      throw storeError('too_many_scenes', 'A place can hold 24 moods.', 409);
+    }
+    checkScene(placeId, scene);
+    const at = timestamp();
+    const record = {
+      id: crypto.randomUUID(), placeId, name: scene.name, payload: JSON.stringify(scene.payload), createdAt: at, updatedAt: at,
+    };
+    placeScenes.set(record.id, record);
+    acceptKey(idempotencyKey);
+    return publicSceneFromRow(sceneRow(record));
+  }
+
+  async function updatePlaceScene({ placeId, sceneId, changes, actor, idempotencyKey }) {
+    visiblePlace(placeId, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const record = placeScenes.get(sceneId);
+    if (!record || record.placeId !== placeId) throw notFound();
+    checkScene(placeId, { ...changes, exceptSceneId: sceneId });
+    if (changes.name !== undefined) record.name = changes.name;
+    if (changes.payload) record.payload = JSON.stringify(changes.payload);
+    record.updatedAt = timestamp();
+    acceptKey(idempotencyKey);
+    return publicSceneFromRow(sceneRow(record));
+  }
+
+  async function deletePlaceScene({ placeId, sceneId, actor, idempotencyKey }) {
+    visiblePlace(placeId, actor);
+    requireSharedRole(actor);
+    requireUnusedKey(idempotencyKey);
+    const record = placeScenes.get(sceneId);
+    if (!record || record.placeId !== placeId) throw notFound();
+    placeScenes.delete(sceneId);
+    acceptKey(idempotencyKey);
+    return { deleted: true };
+  }
+
   return {
     listProjects,
     createProject: args => serializeMutation(() => createProject(args)),
@@ -1230,9 +1428,19 @@ export function createMemoryLibraryStore(seed = {}) {
     publishArtwork: args => serializeMutation(() => publishArtwork(args)),
     readPublishedArtwork,
     reportArtwork: args => serializeMutation(() => reportArtwork(args)),
+    readArtworkLink,
+    createArtworkLink: args => serializeMutation(() => createArtworkLink(args)),
+    revokeArtworkLink: args => serializeMutation(() => revokeArtworkLink(args)),
+    readPieceVersion,
+    readPiecePublished,
+    reportPiece: args => serializeMutation(() => reportPiece(args)),
     listArtworkGrants,
     grantArtworkAccess: args => serializeMutation(() => grantArtworkAccess(args)),
     revokeArtworkAccess: args => serializeMutation(() => revokeArtworkAccess(args)),
+    listPlaceScenes,
+    createPlaceScene: args => serializeMutation(() => createPlaceScene(args)),
+    updatePlaceScene: args => serializeMutation(() => updatePlaceScene(args)),
+    deletePlaceScene: args => serializeMutation(() => deletePlaceScene(args)),
     createProjectShare: args => serializeMutation(() => createProjectShare(args)),
     listProjectShares,
     revokeProjectShare: args => serializeMutation(() => revokeProjectShare(args)),

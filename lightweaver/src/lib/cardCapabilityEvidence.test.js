@@ -9,13 +9,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { prepareCardDeployment } from './cardDeployment.js';
+import { prepareCardStoragePayload } from './cardStoragePayload.js';
 import {
   cardProjectFingerprint,
   cardProjectFingerprintVariants,
   matchesCardProjectEvidence,
   reconcileCardProjectFingerprint,
 } from './cardProjectResolver.js';
-import { connectedCardCapabilities, connectedCardConfigLimitBytes, connectedCardEvidence, studioFingerprintsForCard } from './cardCapabilityEvidence.js';
+import { connectedCardCapabilities, connectedCardConfigLimitBytes, connectedCardEvidence, preflightCardStorage, studioFingerprintsForCard } from './cardCapabilityEvidence.js';
 import { createProjectLifecycle, markInstalled, reverifyInstallation, structurallyInstalledRecord } from './projectLifecycle.js';
 import { addBlankGrouping, activeGrouping, addLayer, normalizeGroupings, setLayerMirror } from './groupings.js';
 import { createDefaultPatchBoard } from './patchBoard.js';
@@ -186,4 +187,21 @@ test('connectedCardConfigLimitBytes keeps the fixed limit without a connected ca
   const readiness = { capabilities: { configFileStore: 1 }, limits: { configStorageBytes: 65536 } };
   assert.equal(connectedCardConfigLimitBytes({ state: 'disconnected', readiness }), 3968);
   assert.equal(connectedCardConfigLimitBytes(null), 3968);
+});
+
+test('the size check before a save measures the config the card would be sent, zone sets included', () => {
+  const project = twoArrangementProject();
+  const { layout } = project;
+  const input = {
+    projectId: project.id, projectName: project.name, projectRevision: 7,
+    strips: layout.strips, patchBoard: layout.patchBoard, wiring: layout.wiring,
+    groupings: layout.groupings, standaloneController: project.devices.standaloneController,
+  };
+  const evidence = { capabilities: CAPABILITIES };
+  const plainBytes = prepareCardStoragePayload(prepareCardDeployment(input).runtimePackage, { maxBytes: 1e6 }).bytes;
+  const capableBytes = prepareCardStoragePayload(prepareCardDeployment(input, { capabilities: CAPABILITIES }).runtimePackage, { maxBytes: 1e6 }).bytes;
+  assert.ok(capableBytes > plainBytes, 'zone sets make the config larger');
+  const maxBytes = Math.floor((plainBytes + capableBytes) / 2);
+  assert.doesNotThrow(() => preflightCardStorage(input, { evidence: {}, maxBytes }));
+  assert.throws(() => preflightCardStorage(input, { evidence, maxBytes }), /./);
 });

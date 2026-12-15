@@ -29,6 +29,16 @@ function leanAuthority(host) {
     ? candidate : null;
 }
 
+// The card refused a frame because the owner permission is missing or no longer
+// the card's current one (another window asked for its own, a restart wiped it).
+// Waiting out the failure grace does not help: only a new permission does.
+export function isPermissionRefusal(error) {
+  if (!error) return false;
+  if (error.reason === 'owner-capability-required') return true;
+  if (error.reason !== 'http-frame-failed') return false;
+  return error.status === 401 || error.status === 403 || /owner capability|permission/i.test(String(error.cardSaid || ''));
+}
+
 export function createLeanLightsSession({
   host = readStoredCardHost(),
   fps = 18,
@@ -51,6 +61,7 @@ export function createLeanLightsSession({
   let stopPromise = null;
   let lastDeliveredAt = null; // when the card last took a frame; null until the first one
   let otherWindow = false; // the stream was taken by another browser window, not by a screen here
+  let permissionRefused = false; // the card refused a frame for want of a current owner permission
   let stalledMs = 0; // how long no frame has been taken, once past stallMs, else 0
   let stallTimer = null;
   const selectedCard = readPersistedCardIdentity()?.id;
@@ -83,7 +94,7 @@ export function createLeanLightsSession({
   function setState(next) {
     state = next;
     if (state !== 'live') stopStallWatch();
-    try { onStateChange?.({ state, active: state === 'live', error: lastError, restored, delivered, stalledMs, otherWindow }); } catch { /* a listener must not break the session */ }
+    try { onStateChange?.({ state, active: state === 'live', error: lastError, restored, delivered, stalledMs, otherWindow, permissionRefused }); } catch { /* a listener must not break the session */ }
   }
 
   function currentSelection() {
@@ -130,7 +141,11 @@ export function createLeanLightsSession({
     const failing = Number(stats.consecutiveFailures ?? health.consecutiveFailures) || 0;
     lastError = health.lastError || stats.lastError || Object.assign(new Error('The card did not take the live frames'), { reason: health.reason || 'delivery-failed' });
     if (delivered) { delivered = false; stalledMs = measureStall(); setState('live'); }
-    if (failing > 0 && failingFor > failureGraceMs) {
+    // A refused permission ends the session on its first refusal so the director
+    // can ask for a new one, instead of sending refused frames for the grace.
+    const refused = failing > 0 && isPermissionRefusal(lastError);
+    if (refused || (failing > 0 && failingFor > failureGraceMs)) {
+      permissionRefused = refused;
       const ending = stream;
       stopPromise = (async () => {
         try { await ending?.stop?.(); } catch { /* the error below is what the owner needs */ }

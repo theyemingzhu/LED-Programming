@@ -4,6 +4,7 @@ import { hashShareToken, isShareToken } from './projectShares.js';
 import {
   keptPlateCodes, personIdForGoogle, registryKeeperReader, registryPersonReader,
 } from './registryKeepers.js';
+import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
 const CODE_TTL_MS = 10 * 60_000;
 const RESEND_DELAY_MS = 60_000;
@@ -372,11 +373,33 @@ function createPasswordlessAuth(env, options) {
     });
   }
 
+  // A verified Google identity that the art site's staff list names, and that
+  // has no account here, gets a worker account marked as coming from the list.
+  // Both list roles ('admin' and 'worker') become the Lightweaver role worker;
+  // an owner is only ever made by hand. The list is read, never copied: the mark
+  // makes every later request ask the list again (see authenticateSession).
+  async function createStaffWorker(request, { email, googleSubject, mandalaSubject = null }) {
+    if (!googleSubject) return null;
+    if (!await isStaffListed(registryStaffReader(env, options.staffList), email)) return null;
+    return createVerifiedCustomer(request, {
+      email,
+      googleSubject,
+      mandalaSubject,
+      action: 'staff-account',
+      allowedSql: '1 = 1',
+      allowedValues: () => [],
+      role: 'worker',
+      staffListEmail: email,
+    });
+  }
+
   // Creates the customer account for a verified Google identity that has none.
   // Every condition is checked inside the insert, so a concurrent callback, an
   // existing email, an existing Google identity, or a reason that lapsed a
   // moment ago creates nothing.
-  async function createVerifiedCustomer(request, { email, googleSubject, mandalaSubject = null, action, allowedSql, allowedValues }) {
+  async function createVerifiedCustomer(request, {
+    email, googleSubject, mandalaSubject = null, action, allowedSql, allowedValues, role = 'customer', staffListEmail = null,
+  }) {
     const current = now();
     if (!googleSubject) return null;
     if (!await limit(request, action, 10, 10 * 60_000)) return null;
@@ -389,11 +412,12 @@ function createPasswordlessAuth(env, options) {
       await db.batch([
         db.prepare(`
           INSERT INTO accounts (id, username, normalized_username, display_name, role, status,
-            password_hash, must_change_password, created_at, updated_at)
-          SELECT ?, ?, ?, ?, 'customer', 'active', 'passwordless', 0, ?, ?
+            password_hash, must_change_password, created_at, updated_at${staffListEmail ? ', staff_list_email' : ''})
+          SELECT ?, ?, ?, ?, ?, 'active', 'passwordless', 0, ?, ?${staffListEmail ? ', ?' : ''}
           WHERE ${allowedSql}
             AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR google_subject = ?)
-        `).bind(id, username, username, displayName, createdAt, createdAt,
+        `).bind(id, username, username, displayName, role, createdAt, createdAt,
+          ...(staffListEmail ? [staffListEmail] : []),
           ...allowedValues(createdAt), email, googleSubject),
         mandalaSubject
           ? db.prepare(`
@@ -509,6 +533,7 @@ function createPasswordlessAuth(env, options) {
     // or because the art registry says they keep a plate an artwork here carries.
     return (shareHash && googleSubject
       && await createShareCustomer(request, { email, googleSubject, mandalaSubject: subject, shareHash }))
+      || await createStaffWorker(request, { email, googleSubject, mandalaSubject: subject })
       || await createKeeperCustomer(request, { email, googleSubject, mandalaSubject: subject })
       || NOT_APPROVED;
   }
@@ -550,6 +575,7 @@ function createPasswordlessAuth(env, options) {
     }
     return (shareHash
       && await createShareCustomer(request, { email, googleSubject: subject, shareHash }))
+      || await createStaffWorker(request, { email, googleSubject: subject })
       || await createDirectKeeperCustomer(request, { email, googleSubject: subject })
       || NOT_APPROVED;
   }

@@ -84,16 +84,24 @@ no hand-made grant. See `docs/registry-keepers.md`.
 | `DELETE /artworks/:id` | | `{ deleted: true }` |
 | `POST /artworks/:id/publish` | `{ revision }` | `{ artwork }`, `409 revision_unavailable` when the project has no such revision |
 | `GET /artworks/:id/published` | | `{ artwork, project }` where `project` is the portable project at the published revision; `409 nothing_published` |
-| `POST /artworks/:id/report` | `{ installedRevision?, firmwareVersion?, buildNumber? }` | `{ artwork }`; always sets `seenAt` |
+| `POST /artworks/:id/report` | `{ installedRevision?, firmwareVersion?, buildNumber?, hostname?, address? }` | `{ artwork }`; always sets `seenAt` |
 | `GET /accounts/:id/artwork-access` | | `{ grants: [{ id, placeId, artworkId, createdAt }] }` |
 | `POST /accounts/:id/artwork-access` | `{ placeId }` or `{ artworkId }` | `201 { grant }` (200 when it already exists) |
 | `DELETE /accounts/:id/artwork-access/:grantId` | | `{ deleted: true }` |
 
 `Artwork` is `{ id, name, placeId, position, projectId, projectTitle, cardId,
 publishedRevision, publishedAt, installedRevision, installedAt,
-firmwareVersion, buildNumber, seenAt, latestRevision }`. `latestRevision` is the
+firmwareVersion, buildNumber, cardHostname, cardAddress, seenAt, latestRevision }`. `latestRevision` is the
 project's current library revision, so Studio can say "version 9 on the card,
 version 11 saved". A customer never receives `publishedBy`.
+
+`cardHostname` and `cardAddress` are where the artwork's card was last seen on
+its own local network, so every person who may see the artwork can find the
+card (the All together panel tries them after the account's own cards). A
+report may carry `hostname` (a `.local` name) and `address` (10/8, 172.16/12,
+192.168/16 or 169.254/16); anything else is a 400. Omitted fields keep what is
+stored, and both are cleared when `cardId` changes or is cleared. The public
+player route `/api/piece/version` does not return them.
 
 Changing `projectId` on an artwork clears the published and installed fields.
 Unknown body fields are refused, as in `accountCards.js`.

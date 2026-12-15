@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boundControlRequest, candidateHosts, controlBody, findPiece, findPlace, findingSentence, lookChoiceLabel,
-  lookChoices, lookIdFor, nothingFoundSentence, placeArtworks, sendSentence, sendToAll, sendToOne,
+  lookChoices, lookIdFor, nothingFoundSentence, placeArtworks, recallScene, sceneActions, sceneFromPieces, sceneSentence,
+  sendSentence, sendToAll, sendToOne,
 } from './placeSession.js';
 
 const LOOKS = {
@@ -74,6 +75,21 @@ test('hosts: the connected card first, then the known name, then the last addres
   // A record that names a host outside the local network is never contacted.
   assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-000000000001', hostname: 'evil.example.com', address: '8.8.8.8' }] }), []);
   assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.21' }, { cardId: 'lw-000000000001', hostname: 'x.local' }] }).length, 2);
+});
+
+test('hosts: the artwork\'s remembered name and address come after the account\'s own, local only, no duplicates', () => {
+  const art = { ...ART('a1', 'Lotus', 'lw-000000000001'), cardHostname: 'lw-000000000001.local', cardAddress: '192.168.1.21' };
+  // The account knows nothing: the remembered host is enough.
+  assert.deepEqual(candidateHosts(art), ['lw-000000000001.local', '192.168.1.21']);
+  assert.deepEqual(candidateHosts(art, { cards: [{ cardId: 'lw-0000000000ff', hostname: 'other.local' }] }), ['lw-000000000001.local', '192.168.1.21']);
+  // After the connected host and the account's cards, without repeating any.
+  assert.deepEqual(candidateHosts(art, {
+    connected: { cardId: 'lw-000000000001', host: '192.168.1.99' },
+    cards: [{ cardId: 'lw-000000000001', hostname: 'lw-000000000001.local', address: '192.168.1.30' }],
+  }), ['192.168.1.99', 'lw-000000000001.local', '192.168.1.30', '192.168.1.21']);
+  // A remembered host outside the local network is never contacted.
+  assert.deepEqual(candidateHosts({ ...art, cardHostname: 'evil.example.com', cardAddress: '8.8.8.8' }), []);
+  assert.deepEqual(candidateHosts({ ...art, cardHostname: null, cardAddress: null }), []);
 });
 
 test('the pieces of a place are the ones with a card, in place order', () => {
@@ -257,4 +273,148 @@ test('words: finding, nothing found, and the one-line results', () => {
   assert.equal(nothingFoundSentence({ secure: true }), 'This browser could not reach the pieces directly. Open this on the same Wi-Fi as the pieces, in Chrome or Edge.');
   assert.equal(nothingFoundSentence({ secure: false }), 'No pieces were found on this network.');
   assert.equal(sendSentence([{ name: 'A', status: 'changed' }, { name: 'B', status: 'changed' }, { name: 'Rings', status: 'not-found' }]), 'Changed on 2 of 3. Rings was not found on this network.');
+});
+
+// ---- scenes ----
+
+async function threePieces({ trouble = {} } = {}) {
+  const lotus = cardAt({ id: 'lw-000000000001', looks: LOOKS.a, ceiling: 0.5, brightness: 0.4, playing: true });
+  const tree = cardAt({ id: 'lw-000000000002', looks: LOOKS.b, ceiling: 1, brightness: 0.8, playing: true });
+  const rings = cardAt({ id: 'lw-000000000003', looks: LOOKS.c, ceiling: 1, brightness: 0.2, playing: false });
+  const hosts = { 'lw-000000000001.local': lotus, 'lw-000000000002.local': tree, 'lw-000000000003.local': rings };
+  for (const host of trouble.missing || []) delete hosts[host];
+  const { fetchImpl } = network(hosts);
+  const arts = [ART('a1', 'Lotus', 'lw-000000000001', 0), ART('a2', 'Tree', 'lw-000000000002', 1), ART('a3', 'Rings', 'lw-000000000003', 2)];
+  const pieces = await findPlace(arts, { cards: CARDS, fetchImpl, timeoutMs: 50 });
+  return { lotus, tree, rings, fetchImpl, pieces };
+}
+
+test('a scene takes the looks, brightness and play state of the reached pieces only', async () => {
+  const { pieces } = await threePieces({ trouble: { missing: ['lw-000000000002.local'] } });
+  // Tree is not reached, so it is not in the scene. Lotus plays and Rings is paused, so playing is null.
+  const scene = sceneFromPieces(pieces);
+  assert.equal(scene.version, 1);
+  assert.deepEqual(scene.pieces.map(piece => piece.artworkId), ['a1', 'a3']);
+  assert.deepEqual(scene.pieces[0], { artworkId: 'a1', lookId: 'l-ember', lookName: 'Ember', brightness: 0.4 });
+  assert.equal(scene.playing, null);
+  const all = await threePieces();
+  assert.equal(sceneFromPieces(all.pieces.map(piece => ({ ...piece, playing: true }))).playing, true);
+  assert.equal(sceneFromPieces(all.pieces.map(piece => ({ ...piece, playing: false }))).playing, false);
+  // A look the piece does not list keeps its id and has no name; unknown brightness stays empty.
+  const odd = sceneFromPieces([{ ...all.pieces[0], currentLookId: 'gone', brightness: null }]);
+  assert.deepEqual(odd.pieces[0], { artworkId: 'a1', lookId: 'gone', lookName: null, brightness: null });
+  assert.deepEqual(sceneFromPieces([]), { version: 1, pieces: [], playing: null });
+});
+
+test('scene actions: look by name first, then id, then brightness, then play, and what cannot be done', async () => {
+  const { pieces } = await threePieces({ trouble: { missing: ['lw-000000000003.local'] } });
+  const scene = {
+    version: 1,
+    playing: false,
+    pieces: [
+      { artworkId: 'a1', lookId: 'other-id', lookName: 'Drift', brightness: 0.9 },
+      { artworkId: 'a2', lookId: 'k-ocean', lookName: 'Gone name', brightness: null },
+      { artworkId: 'a3', lookId: 'm-ember', lookName: 'Ember', brightness: 0.5 },
+      { artworkId: 'zz', lookId: null, lookName: null, brightness: 0.5 },
+    ],
+  };
+  const { plans, problems } = sceneActions(scene, pieces);
+  assert.deepEqual(plans.map(plan => plan.piece.artworkId), ['a1', 'a2']);
+  assert.deepEqual(plans[0].actions, [
+    { kind: 'look-id', lookId: 'l-drift' }, { kind: 'brightness', value: 0.9 }, { kind: 'playlist', verb: 'pause' },
+  ]);
+  // The name is unknown on Tree, so the id is used; no brightness is asked for.
+  assert.deepEqual(plans[1].actions, [{ kind: 'look-id', lookId: 'k-ocean' }, { kind: 'playlist', verb: 'pause' }]);
+  assert.deepEqual(problems, [{ artworkId: 'a3', name: 'Rings', kind: 'not-reached' }]);
+  const none = sceneActions({ version: 1, playing: null, pieces: [{ artworkId: 'a1', lookId: null, lookName: 'Nope', brightness: null }] }, pieces);
+  assert.deepEqual(none.plans[0].actions, []);
+  assert.deepEqual(none.problems, [{ artworkId: 'a1', name: 'Lotus', kind: 'no-look', lookName: 'Nope' }]);
+});
+
+test('recall sends each piece its own writes in order, clamped, and says what happened', async () => {
+  const { lotus, tree, rings, fetchImpl, pieces } = await threePieces();
+  const scene = {
+    version: 1,
+    playing: true,
+    pieces: [
+      { artworkId: 'a1', lookId: 'l-drift', lookName: 'Drift', brightness: 0.9 },
+      { artworkId: 'a2', lookId: 'k-ember', lookName: 'Ember', brightness: 0.7 },
+      { artworkId: 'a3', lookId: 'm-drift', lookName: 'Drift', brightness: 0.1 },
+    ],
+  };
+  const results = await recallScene(scene, pieces, { fetchImpl });
+  assert.deepEqual(results.map(result => result.status), ['changed', 'changed', 'changed']);
+  assert.deepEqual(lotus.state.writes.map(write => write.body), [
+    { patternId: 'l-drift', syncZones: true }, { brightness: 0.5 }, { playlist: 'play' },
+  ]);
+  assert.deepEqual(tree.state.writes.map(write => write.body), [
+    { patternId: 'k-ember', syncZones: true }, { brightness: 0.7 }, { playlist: 'play' },
+  ]);
+  assert.deepEqual(rings.state.writes.map(write => write.body), [
+    { patternId: 'm-drift', syncZones: true }, { brightness: 0.1 }, { playlist: 'play' },
+  ]);
+  assert.equal(sceneSentence(results, 'Evening'), 'Evening is on all 3 pieces.');
+});
+
+test('recall names the piece that was not reached, the one without the look, and the one that failed', async () => {
+  const { lotus, tree, rings, fetchImpl, pieces } = await threePieces();
+  const scene = {
+    version: 1,
+    playing: null,
+    pieces: [
+      { artworkId: 'a1', lookId: null, lookName: 'Ocean', brightness: 0.3 },
+      { artworkId: 'a2', lookId: 'k-ocean', lookName: 'Ocean', brightness: null },
+      { artworkId: 'a3', lookId: 'm-ember', lookName: 'Ember', brightness: null },
+    ],
+  };
+  const results = await recallScene(scene, pieces, { fetchImpl });
+  assert.deepEqual(results.map(result => result.status), ['partial', 'changed', 'changed']);
+  assert.deepEqual(lotus.state.writes.map(write => write.body), [{ brightness: 0.3 }]);
+  assert.equal(sceneSentence(results, 'Evening'), 'Evening is on 2 of 3 pieces. Lotus does not have the look Ocean.');
+  assert.equal(tree.state.writes.length + rings.state.writes.length, 2);
+
+  // A piece that went away after it was found is reported, and the others still go.
+  const away = await threePieces();
+  const gone = away.pieces.map(piece => (piece.artworkId === 'a2' ? { ...piece, reachable: false } : piece));
+  const sentTo = await recallScene({ version: 1, playing: true, pieces: scene.pieces.map(piece => ({ ...piece, lookName: 'Ember', brightness: null })) }, gone, { fetchImpl: away.fetchImpl });
+  assert.deepEqual(sentTo.map(result => result.status), ['changed', 'not-found', 'changed']);
+  assert.equal(sceneSentence(sentTo, 'Evening'), 'Evening is on 2 of 3 pieces. Tree was not reached.');
+  assert.equal(away.tree.state.writes.length, 0);
+
+  // A write that fails stops that piece's remaining writes and is named; it does not stop the others.
+  const broke = await threePieces();
+  const failing = (url, init) => (String(url).includes('000000000001') && init?.method === 'POST'
+    ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
+    : broke.fetchImpl(url, init));
+  const failed = await recallScene({ version: 1, playing: true, pieces: [
+    { artworkId: 'a1', lookId: 'l-ember', lookName: 'Ember', brightness: 0.2 },
+    { artworkId: 'a3', lookId: 'm-ember', lookName: 'Ember', brightness: 0.2 },
+  ] }, broke.pieces, { fetchImpl: failing });
+  assert.deepEqual(failed.map(result => result.status), ['failed', 'changed']);
+  assert.equal(sceneSentence(failed, 'Evening'), 'Evening is on 1 of 2 pieces. Lotus was not reached.');
+  assert.equal(broke.lotus.state.writes.length, 0);
+  assert.equal(broke.rings.state.writes.length, 3);
+});
+
+test('scene sentences: one piece, two names, and a scene with nothing here', () => {
+  assert.equal(sceneSentence([{ name: 'Lotus', status: 'changed' }], 'Evening'), 'Evening is on the piece.');
+  assert.equal(
+    sceneSentence([{ name: 'Tree', status: 'not-found' }, { name: 'Rings', status: 'failed' }, { name: 'Lotus', status: 'changed' }], 'Night'),
+    'Night is on 1 of 3 pieces. Tree and Rings were not reached.',
+  );
+  assert.equal(sceneSentence([], 'Night'), 'Night has no pieces here.');
+});
+
+test('the browser\'s answer about the local network is read, never asked for', async () => {
+  const { localNetworkAnswer, BROWSER_REFUSED_SENTENCE, NOT_REACHED_SENTENCE } = await import('./placeSession.js');
+  const asked = [];
+  const permissions = state => ({ query: async ({ name }) => { asked.push(name); if (name !== 'local-network') throw new TypeError('unknown'); return { state }; } });
+  assert.equal(await localNetworkAnswer(permissions('prompt')), 'prompt');
+  assert.deepEqual(asked, ['local-network-access', 'local-network']);
+  assert.equal(await localNetworkAnswer(permissions('denied')), 'denied');
+  assert.equal(await localNetworkAnswer({ query: async () => { throw new TypeError('no'); } }), 'unknown');
+  assert.equal(await localNetworkAnswer(null), 'unknown');
+  assert.equal(nothingFoundSentence({ secure: true, answer: 'denied' }), BROWSER_REFUSED_SENTENCE);
+  assert.equal(nothingFoundSentence({ secure: true, answer: 'granted' }), NOT_REACHED_SENTENCE);
+  assert.equal(nothingFoundSentence({ secure: false, answer: 'denied' }), 'No pieces were found on this network.');
 });

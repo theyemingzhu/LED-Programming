@@ -1,10 +1,12 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
+import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
+import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
@@ -25,17 +27,6 @@ function cardLabel(cardId, cards) {
   return known?.name || cardId;
 }
 
-const PLATE_HELP = "The code on the piece's registry plate. Whoever is registered to it can then open this artwork.";
-
-// Letters and digits only. The server holds the exact pattern.
-function PlateInput({ label, value, onChange }) {
-  return (
-    <input className="pm-input" aria-label={label} placeholder="AR-XXXXXXXX" maxLength={11} spellCheck={false}
-      autoCapitalize="characters" title={PLATE_HELP} aria-description={PLATE_HELP}
-      value={value} onChange={event => onChange(event.target.value.toUpperCase().trim())} />
-  );
-}
-
 function CardSelect({ id, label, value, cards, onChange }) {
   const known = cards.some(card => card.cardId === value);
   return (
@@ -47,7 +38,107 @@ function CardSelect({ id, label, value, cards, onChange }) {
   );
 }
 
-function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+// The private link for the phone player: the owner of a piece loads a new
+// version from the phone with it, with no account. It is shown once, when made.
+// Read when the editor opens and after a press, never on a timer.
+function PrivateLinkRow({ artwork, cards }) {
+  const library = useCloudLibrary();
+  const [link, setLink] = useState(undefined);
+  const [fresh, setFresh] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const field = useRef(null);
+  const role = library.session.role;
+  const allowed = role === 'owner' || role === 'worker';
+
+  useEffect(() => {
+    let current = true;
+    setLink(undefined);
+    setFresh(null);
+    setMessage('');
+    if (!allowed) return undefined;
+    library.readArtworkLink(artwork.id).then(result => {
+      if (!current) return;
+      if (result.ok) setLink(result.value);
+      else if (result.reason !== 'stale-session') { setLink(null); setMessage('The private link could not be read. Try again.'); }
+    });
+    return () => { current = false; };
+    // The artwork decides a read. The library object changes with every refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artwork.id, allowed]);
+
+  if (!allowed) return null;
+
+  const make = async () => {
+    if (link && !window.confirm('The old link will stop working. Make a new one?')) return;
+    setBusy(true);
+    setMessage('');
+    const result = await library.makeArtworkLink(artwork.id);
+    setBusy(false);
+    if (!result.ok) {
+      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be made. Try again.'));
+      return;
+    }
+    setLink(result.value.link);
+    setFresh(artworkPlayerLink({ artwork, cards, token: result.value.token }));
+  };
+
+  const turnOff = async () => {
+    setBusy(true);
+    setMessage('');
+    const result = await library.turnOffArtworkLink(artwork.id);
+    setBusy(false);
+    if (!result.ok) {
+      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be turned off. Try again.'));
+      return;
+    }
+    setLink(result.value);
+    setFresh(null);
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(fresh);
+      setMessage('Copied.');
+    } catch {
+      field.current?.select();
+      setMessage('Select the link and copy it.');
+    }
+  };
+
+  const made = link?.createdAt ? new Date(link.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  return (
+    <div className="artworks-link" data-testid="private-link" role="group" aria-label="Private link for the phone">
+      <strong>Private link for the phone</strong>
+      {link === undefined && !message && <p className="artworks-hint">Reading…</p>}
+      {link === null && !fresh && (
+        <div className="artworks-edit-actions">
+          <span className="artworks-hint">No private link yet.</span>
+          <button type="button" className="btn ghost-sm" disabled={busy} onClick={make}>Make link</button>
+        </div>
+      )}
+      {fresh && (
+        <>
+          <div className="artworks-edit-actions">
+            <input ref={field} className="pm-input" aria-label="Private link" readOnly value={fresh} onFocus={event => event.target.select()} />
+            <button type="button" className="btn ghost-sm" onClick={copy}>Copy</button>
+          </div>
+          <p className="artworks-hint">{PRIVATE_LINK_WARNING}</p>
+        </>
+      )}
+      {link && !fresh && <p className="artworks-hint">Made on {made}</p>}
+      {link && (
+        <div className="artworks-edit-actions">
+          {!fresh && <button type="button" className="btn ghost-sm" disabled={busy} onClick={make}>Make a new one</button>}
+          <button type="button" className="btn ghost-sm danger" disabled={busy} onClick={turnOff}>Turn off</button>
+        </div>
+      )}
+      {message && <p className="artworks-hint" role="status">{message}</p>}
+    </div>
+  );
+}
+
+function ArtworkEditor({ search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
@@ -75,8 +166,9 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} />
-      <PlateInput label="Plate code" value={plate} onChange={setPlate} />
+      <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
+      <PrivateLinkRow artwork={artwork} cards={cards} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim()}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -86,7 +178,7 @@ function ArtworkEditor({ artwork, siblings, places, cards, projects, busy, onSav
   );
 }
 
-function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
+function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClose }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
@@ -105,7 +197,7 @@ function AddArtwork({ place, count, cards, projects, busy, onAdd, onClose }) {
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} />
-      <PlateInput label="New artwork plate code" value={plate} onChange={setPlate} />
+      <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId}>Add artwork</button>
@@ -303,7 +395,7 @@ export function ArtworksList({ onProjectOpened }) {
           ) : (
             <div className="artworks-place-head">
               <strong>{place.name}</strong>
-              {inPlace.filter(artwork => artwork.cardId).length >= 2 && (
+              {inPlace.filter(artwork => artwork.cardId).length >= (isCustomer ? 1 : 2) && (
                 <button type="button" className="btn ghost-sm artworks-icon" aria-label="All together" title="All together"
                   onClick={() => setTogether(place.id)}>
                   <IconTogether size={14} />
@@ -325,7 +417,7 @@ export function ArtworksList({ onProjectOpened }) {
             </div>
           )}
           {form?.kind === 'add' && form.id === place.id && (
-            <AddArtwork place={place} count={inPlace.length} cards={cards} projects={projects}
+            <AddArtwork search={library.searchPlates} place={place} count={inPlace.length} cards={cards} projects={projects}
               busy={busy === 'add'} onClose={() => setForm(null)}
               onAdd={artwork => act('add', () => library.createArtwork(artwork))} />
           )}
@@ -356,7 +448,7 @@ export function ArtworksList({ onProjectOpened }) {
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
                 )}
                 {editingThis && (
-                  <ArtworkEditor artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                  <ArtworkEditor search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
                     busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
                     onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
                 )}
@@ -372,6 +464,10 @@ export function ArtworksList({ onProjectOpened }) {
         return place ? (
           <PlacePanel place={place} artworks={inPlace} cards={cards}
             connected={connectedCardId ? { cardId: connectedCardId, host: cardLink?.host || '' } : null}
+            scenes={signedIn ? {
+              list: library.listPlaceScenes, create: library.createPlaceScene, update: library.updatePlaceScene, remove: library.deletePlaceScene,
+            } : null}
+            canEditScenes={signedIn && (role === 'owner' || role === 'worker')}
             onClose={() => setTogether(null)} />
         ) : null;
       })()}

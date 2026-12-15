@@ -739,3 +739,63 @@ test('a reconnecting claim does not retry while its screen is behind, and retrie
   await director.whenSettled();
   assert.equal(sessions.length, 2, 'back in front, the retry does not wait for its timer');
 });
+
+// ---- reconnect after the card restarted, and a refused permission ----
+import { ensureLiveStreamPermission } from './lightsDirector.js';
+
+test('after a card restart the retired authority is replaced for the SAME card before the permission is asked', async () => {
+  const calls = [];
+  let current = null; // the old boot's authority is gone
+  const fresh = { connected: true, transport: 'direct-lna', readiness: { projectHead: 'h1' }, issueOwnerCapability: async args => { calls.push(['issue', args.expectedProjectHead]); } };
+  const result = await ensureLiveStreamPermission('card.local', {
+    socketOpen: false,
+    getAuthority: () => current,
+    getCardLink: () => ({ card: { id: 'lw-1' }, host: 'card.local', transport: 'direct-lna' }),
+    readCardId: () => '',
+    reacquire: async options => { calls.push(['reacquire', options.host, options.expectedCardId, options.transport]); current = fresh; return fresh; },
+  });
+  assert.equal(result, true);
+  assert.deepEqual(calls, [['reacquire', 'card.local', 'lw-1', 'direct-lna'], ['issue', 'h1']]);
+});
+
+test('with no known card id nothing is re-acquired, and a failed re-acquire asks for nothing', async () => {
+  let reacquired = 0;
+  const base = { socketOpen: false, getAuthority: () => null, getCardLink: () => ({}), reacquire: async () => { reacquired += 1; return { connected: false, reason: 'wrong-card' }; } };
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...base, readCardId: () => '' }), false);
+  assert.equal(reacquired, 0, 'never adopts whatever answers');
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...base, readCardId: () => 'lw-1' }), false);
+  assert.equal(reacquired, 1);
+});
+
+test('a session that ends because the permission was refused asks again at once, then backs off', async () => {
+  const refusal = Object.assign(new Error('refused'), { reason: 'http-frame-failed', status: 403 });
+  const { director, clock, sessions, log } = setup({ undelivered: true });
+  claimOf(director, 'arrange', '#111111');
+  await director.whenSettled();
+  assert.equal(log.filter(entry => entry === 'permission:card.local').length, 1);
+  sessions[0].emit({ state: 'error', error: refusal, permissionRefused: true });
+  await clock.advance(0);
+  assert.equal(director.getState().state, 'reconnecting');
+  await clock.advance(50);
+  assert.equal(sessions.length, 2, 'first refusal: a new session and permission after 50 ms, not 1 s');
+  assert.equal(log.filter(entry => entry === 'permission:card.local').length, 2);
+  sessions[1].emit({ state: 'error', error: refusal, permissionRefused: true });
+  await clock.advance(1999);
+  assert.equal(sessions.length, 2, 'second refusal backs off (2 s)');
+  await clock.advance(1);
+  assert.equal(sessions.length, 3);
+  // never more than a few requests a second while nothing is delivered
+  sessions[2].emit({ state: 'error', error: refusal, permissionRefused: true });
+  await clock.advance(3999);
+  assert.equal(sessions.length, 3);
+});
+
+test('a window that was superseded stays stood down even if a refusal follows', async () => {
+  const { director, clock, sessions } = setup();
+  claimOf(director, 'arrange', '#111111');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'superseded', otherWindow: true });
+  await clock.advance(10_000);
+  assert.equal(director.getState().state, 'stood-down');
+  assert.equal(sessions.length, 1);
+});

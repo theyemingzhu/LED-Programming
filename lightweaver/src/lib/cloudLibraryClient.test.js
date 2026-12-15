@@ -115,6 +115,18 @@ const ARTWORK = {
   seenAt: '2026-12-11T01:00:00.000Z', latestRevision: 3,
 };
 
+test('plate search asks the registry route with the typed text and keeps only well formed rows', async () => {
+  const urls = [];
+  const client = createCloudLibraryClient({
+    async fetchImpl(url) {
+      urls.push(url);
+      return Response.json({ plates: [{ code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Unique' }, { title: 'no code' }] });
+    },
+  });
+  assert.deepEqual(await client.searchPlates('lot us'), [{ code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Unique' }]);
+  assert.deepEqual(urls, ['/api/library/registry/plates?q=lot+us']);
+});
+
 test('artworks and places use the section 4 routes with request ids on writes', async () => {
   const calls = [];
   const client = createCloudLibraryClient({
@@ -548,4 +560,69 @@ test('share client methods call the share routes and reject malformed answers', 
     ['POST', `/api/library/shares/${'T'.repeat(43)}/redeem`],
     ['POST', `/api/library/shares/${'T'.repeat(43)}/redeem`],
   ]);
+});
+
+test('scenes of a place use the place routes with request ids on writes and refuse a bad answer', async () => {
+  const calls = [];
+  const payload = { version: 1, pieces: [{ artworkId: 'art-1', lookId: 'aurora', lookName: 'Aurora', brightness: 0.5 }], playing: true };
+  const SCENE = { id: 'scene-1', placeId: 'place-1', name: 'Evening', payload, updatedAt: '2026-12-14T00:00:00.000Z' };
+  let answer = SCENE;
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push({ url, method: init.method, body: init.body, request: init.headers['x-lightweaver-request'] });
+      if (init.method === 'DELETE') return Response.json({ deleted: true });
+      if (init.method === 'GET') return Response.json({ scenes: [answer] });
+      return Response.json({ scene: answer }, { status: init.method === 'POST' ? 201 : 200 });
+    },
+  });
+  assert.deepEqual(await client.listPlaceScenes('place-1'), [SCENE]);
+  assert.equal((await client.createPlaceScene('place-1', { name: 'Evening', payload }, { requestId: 'req-9' })).id, 'scene-1');
+  await client.updatePlaceScene('place-1', 'scene-1', { name: 'Night' });
+  await client.updatePlaceScene('place-1', 'scene-1', { payload });
+  assert.deepEqual(await client.deletePlaceScene('place-1', 'scene-1'), { deleted: true });
+  assert.deepEqual(calls.map(entry => [entry.method, entry.url]), [
+    ['GET', '/api/library/places/place-1/scenes'],
+    ['POST', '/api/library/places/place-1/scenes'],
+    ['PUT', '/api/library/places/place-1/scenes/scene-1'],
+    ['PUT', '/api/library/places/place-1/scenes/scene-1'],
+    ['DELETE', '/api/library/places/place-1/scenes/scene-1'],
+  ]);
+  assert.equal(calls[0].request, undefined);
+  assert.equal(calls[1].request, 'req-9');
+  assert.ok(calls[2].request && calls[4].request, 'writes always carry a request id');
+  assert.deepEqual(JSON.parse(calls[1].body), { name: 'Evening', payload });
+  assert.deepEqual(JSON.parse(calls[2].body), { name: 'Night' });
+  assert.deepEqual(JSON.parse(calls[3].body), { payload });
+  await assert.rejects(() => client.listPlaceScenes('../x'), TypeError);
+  await assert.rejects(() => client.deletePlaceScene('place-1', ''), TypeError);
+  answer = { ...SCENE, payload: { ...payload, pieces: [{ artworkId: 'art-1', lookId: null, lookName: null, brightness: 4 }] } };
+  await assert.rejects(() => client.listPlaceScenes('place-1'));
+});
+
+test('the private link routes read, make once, and turn off, and a token is only taken from the make answer', async () => {
+  const calls = [];
+  const token = 'A'.repeat(43);
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, init) {
+      calls.push({ url, method: init.method, request: init.headers['x-lightweaver-request'] });
+      if (init.method === 'POST') return Response.json({ link: { createdAt: '2026-12-15T00:00:00.000Z' }, token }, { status: 201 });
+      if (init.method === 'DELETE') return Response.json({ link: null });
+      return Response.json({ link: null });
+    },
+  });
+  assert.equal(await client.readArtworkLink('art-1'), null);
+  assert.deepEqual(await client.makeArtworkLink('art-1'), { link: { createdAt: '2026-12-15T00:00:00.000Z' }, token });
+  assert.equal(await client.turnOffArtworkLink('art-1'), null);
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [
+    ['GET', '/api/library/artworks/art-1/link'],
+    ['POST', '/api/library/artworks/art-1/link'],
+    ['DELETE', '/api/library/artworks/art-1/link'],
+  ]);
+  assert.equal(calls[0].request, undefined);
+  assert.ok(calls[1].request && calls[2].request, 'writes always carry a request id');
+  await assert.rejects(() => client.makeArtworkLink('../x'), TypeError);
+  const odd = createCloudLibraryClient({ fetchImpl: async () => Response.json({ link: { createdAt: 'x' }, token: 'short' }, { status: 201 }) });
+  await assert.rejects(() => odd.makeArtworkLink('art-1'));
+  const bare = createCloudLibraryClient({ fetchImpl: async () => Response.json({ link: null, token }, { status: 201 }) });
+  await assert.rejects(() => bare.makeArtworkLink('art-1'));
 });

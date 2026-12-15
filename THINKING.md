@@ -892,3 +892,75 @@ phones home for updates, including "only a tiny keep-alive". The trigger to
 revisit is Adrian asking for control with nobody on site and accepting traffic
 from the piece. A relay device on site that keeps the card itself offline was
 not taken but does not break this rule.
+
+## 2026-12-15 - The art site's staff list opens Lightweaver; plates are picked, not typed
+
+**Topic:** Two small follow-ons to the registry work. Setting an artwork's plate
+meant typing an eleven character code from memory. And the people who work for
+Adrian are already listed on the art site, so a second list of who may open
+Lightweaver would drift from the first.
+
+**Decision, plates:** The Edit form searches the registry's plates by code or title
+and lists up to 50. Picking fills the code; a hand-typed code still works and an
+empty list is an ordinary answer. The route is owners and workers, SELECT only,
+and answers an empty list for any failure.
+
+**Decision, staff:** The art site's `staff_members` table is the one record of who
+is staff. A Google-verified email on it, with no account here, gets a `worker`
+account at sign-in (list roles `admin` and `worker` both map to worker; an owner is
+only ever made by hand). The account is marked with the listed email, and every
+request asks the list again: not listed, or unreadable, means signed out. Hand-made
+accounts carry no mark and are never touched. This is the 2026-12-12 rule again:
+read it, never copy it.
+
+**Rejected, with reasons:**
+- **Copying the list into Lightweaver at sign-in.** A person removed on the art site
+  would keep access here until someone remembered to remove them.
+- **Mapping the list's `admin` to owner.** Owners can change places, artworks and
+  who sees what. That stays a hand decision.
+- **Checking the list only at sign-in.** A session lasts weeks, so removal would not
+  bite until it ended.
+- **Creating accounts from the email-code flow.** That flow has never created an
+  account, and a code to an unproven mailbox is a different trust question.
+
+**Open:** A marked account is gated whatever role it later holds, so promoting one by
+hand does not free it from the list. The staff table is built by the art site and
+the migration `0012` must be applied before a first listed sign-in. A per-request
+read costs one D1 query for marked accounts only. Catalog works have no title in the
+registry's own table, so the picker shows their piece id until the art site says
+more.
+
+## 2026-12-15 - A private link lets the phone player load a new version
+
+**Topic:** Owners of a piece use the phone player and have no account. Under the
+2026-12-12 rule the card never asks for anything, so an owner needs a way to
+bring a new version to their own piece.
+
+**Decision (Adrian asked Claude to decide his open list, 2026-12-15):** each
+artwork can have one private link. It is the normal player link with one more
+field in the part after `#`. The website stores only a hash, the maker can turn
+it off, and it opens one artwork: read the sent version, report what was
+loaded. The player asks once on a press and writes only on a second press.
+
+**The card part is parked, not shipped.** Today's cards refuse a project write
+from the player's origin. The patch `client-project-load` in `firmware-queue/`
+opens exactly `POST /api/config` and the `config` bridge message for that
+origin, and advertises `clientProjectLoad`. It rides in the 1.5.0 release after
+a bench run. Until a card says it has this, the player says the piece needs a
+card update first and never tries the write.
+
+**Rejected, with reasons:**
+- **A sign-in for owners.** They hold the piece; an account to press one button
+  is friction, and the 2026-05-28 entry still argues against it.
+- **The token in the query string or a path.** It would reach server logs. It
+  travels only in an Authorization header.
+- **The player writing wiring changes.** The card would stage them for a light
+  check the player cannot run. Such a version is left to Studio, with a plain
+  sentence.
+
+**Also:** on screen a saved setting of a whole place is a "mood". "Scene" stays a
+rejected word (GLOSSARY.md); code and routes keep the name scene.
+
+**Open:** the player's entry file grew by about 87 kB when it gained the lazy
+load of Studio's save code; not traced. No real card and no deployed site has
+run this path yet.

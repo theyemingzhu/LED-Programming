@@ -28,6 +28,7 @@ import { placedLookFrame } from '../../../lib/placedLook.js';
 import { PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
 import { createOverlayTrails, mixOverlays } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
+import { FlowOverlay, useFlowCanvas } from './FlowOverlay.jsx';
 import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
 import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
 import { AddStripReadout } from './AddStripTray.jsx';
@@ -171,6 +172,8 @@ export function LayoutCanvas({
   // frame the picture mixes in, outside it the patterns keep playing.
   const overlayCanvas = useOverlayCanvas({ strips, enabled: !placedActive && draw.mode === 'draw' && !draw.drawMode });
   const overlayActive = overlayCanvas.active;
+  // The selected layer's flow: an arrow or a centre dot to drag.
+  const flowCanvas = useFlowCanvas({ strips, enabled: draw.mode === 'draw' && !draw.drawMode });
   const placedTime = usePlacedLookClock(placedActive || overlayActive);
   const placedFrame = useMemo(
     () => (placedActive ? placedLookFrame(placedLook, strips.filter(strip => !hidden[strip.id]), placedTime, { symmetry }).byStrip : null),
@@ -1192,6 +1195,10 @@ export function LayoutCanvas({
             {overlayActive && overlayCanvas.selected && !isEditingGesture && (
               <PlacedLookFrame look={overlayCanvas.selected.picture} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
                                onChange={overlayCanvas.onFrameChange}/>
+            )}
+            {flowCanvas && !isEditingGesture && (
+              <FlowOverlay flow={flowCanvas.flow} pixels={flowCanvas.pixels} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
+                           onChange={flowCanvas.onChange}/>
             )}
 
             {/* ── Symmetry by eye: side 1 copied onto the other sides, the

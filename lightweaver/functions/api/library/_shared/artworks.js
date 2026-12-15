@@ -10,7 +10,7 @@ const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode'];
-const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber'];
+const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'];
 
 function fail(message) {
   throw new LibraryValidationError('invalid_request', message);
@@ -121,6 +121,35 @@ export function validatePublishBody(body) {
   return parsed;
 }
 
+const DNS_LABEL = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/;
+const HOST_SENTENCE = 'The card hostname must be one name ending in .local.';
+const ADDRESS_SENTENCE = 'The card address must be a private IPv4 address.';
+
+// Where the card was seen on its own network: a .local name only.
+function cardHostname(value) {
+  if (typeof value !== 'string') fail(HOST_SENTENCE);
+  const host = value.toLowerCase();
+  if (!host.endsWith('.local') || host.length > 69 || CONTROL.test(host)
+    || !DNS_LABEL.test(host.slice(0, -'.local'.length))) fail(HOST_SENTENCE);
+  return host;
+}
+
+// A private IPv4 address only: 10/8, 172.16/12, 192.168/16 or 169.254/16.
+function cardAddress(value) {
+  if (typeof value !== 'string') fail(ADDRESS_SENTENCE);
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+  if (!match) fail(ADDRESS_SENTENCE);
+  const octets = match.slice(1).map(part => {
+    if (part.length > 1 && part.startsWith('0')) fail(ADDRESS_SENTENCE);
+    return Number(part);
+  });
+  if (octets.some(octet => octet > 255)) fail(ADDRESS_SENTENCE);
+  const [a, b, , d] = octets;
+  const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  if (!isPrivate || d === 0 || d === 255) fail(ADDRESS_SENTENCE);
+  return octets.join('.');
+}
+
 // Every field is optional. A report with none of them still counts as "seen".
 export function validateArtworkReport(body) {
   requireObject(body, 'A report');
@@ -138,7 +167,24 @@ export function validateArtworkReport(body) {
   if (body.buildNumber !== undefined && body.buildNumber !== null) {
     report.buildNumber = positiveInteger(body.buildNumber, 'build number');
   }
+  if (body.hostname !== undefined && body.hostname !== null) report.hostname = cardHostname(body.hostname);
+  if (body.address !== undefined && body.address !== null) report.address = cardAddress(body.address);
   return report;
+}
+
+// The body of POST /api/piece/report, from the phone player. The player says
+// which version the piece now holds as `revision`.
+export function validatePieceReport(body) {
+  requireObject(body, 'A report');
+  refuseUnknown(body, ['revision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'], 'report');
+  if (body.revision === undefined || body.revision === null) fail('The version number is required.');
+  return validateArtworkReport({
+    installedRevision: body.revision,
+    firmwareVersion: body.firmwareVersion,
+    buildNumber: body.buildNumber,
+    hostname: body.hostname,
+    address: body.address,
+  });
 }
 
 // Exactly one of placeId or artworkId.
@@ -179,6 +225,8 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     firmwareVersion: row.firmware_version ?? null,
     buildNumber: row.build_number ?? null,
     seenAt: row.seen_at ?? null,
+    cardHostname: row.card_hostname ?? null,
+    cardAddress: row.card_address ?? null,
     latestRevision: row.latest_revision ?? null,
   };
   if (!redactAudit) artwork.publishedBy = row.published_by ?? null;
@@ -206,4 +254,103 @@ export function compareByName(left, right) {
   const b = right.name.toLowerCase();
   if (a !== b) return a < b ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+// ---- Scenes of a place ----------------------------------------------------
+// A scene is a named snapshot of a place: per piece, which look it plays, how
+// bright it is and whether it plays. The server stores it and checks its shape.
+// It never talks to a card. Recall happens in a browser near the pieces.
+
+export const SCENES_PER_PLACE = 24;
+export const SCENE_PIECES_MAX = 32;
+export const SCENE_PAYLOAD_MAX_BYTES = 8 * 1024;
+const SCENE_PAYLOAD_FIELDS = ['version', 'pieces', 'playing'];
+const SCENE_PIECE_FIELDS = ['artworkId', 'lookId', 'lookName', 'brightness'];
+
+function sceneText(value, label, max) {
+  if (typeof value !== 'string') fail(`The ${label} must be text.`);
+  const text = value.trim();
+  if (!text || text.length > max || CONTROL.test(text)) fail(`The ${label} must be 1 to ${max} characters.`);
+  return text;
+}
+
+function sceneName(value) {
+  if (typeof value !== 'string') fail('The mood name must be text.');
+  const text = value.trim();
+  if (!text || text.length > 60 || CONTROL.test(text)) fail('The mood name must be 1 to 60 characters.');
+  return text;
+}
+
+function nullable(value) {
+  return value === undefined || value === null;
+}
+
+function scenePiece(piece) {
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) fail('Each piece in a mood must be an object.');
+  refuseUnknown(piece, SCENE_PIECE_FIELDS, 'mood piece');
+  let brightness = null;
+  if (!nullable(piece.brightness)) {
+    if (typeof piece.brightness !== 'number' || !Number.isFinite(piece.brightness) || piece.brightness < 0 || piece.brightness > 1) {
+      fail('Brightness in a mood must be a number from 0 to 1.');
+    }
+    brightness = piece.brightness;
+  }
+  return {
+    artworkId: recordId(piece.artworkId, 'artwork'),
+    lookId: nullable(piece.lookId) ? null : sceneText(piece.lookId, 'look id', 64),
+    lookName: nullable(piece.lookName) ? null : sceneText(piece.lookName, 'look name', 80),
+    brightness,
+  };
+}
+
+export function validateScenePayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('A mood needs its pieces.');
+  refuseUnknown(payload, SCENE_PAYLOAD_FIELDS, 'mood');
+  if (payload.version !== 1) fail('This mood is not a version this library understands.');
+  if (!Array.isArray(payload.pieces) || payload.pieces.length < 1 || payload.pieces.length > SCENE_PIECES_MAX) {
+    fail(`A mood needs 1 to ${SCENE_PIECES_MAX} pieces.`);
+  }
+  const pieces = payload.pieces.map(scenePiece);
+  if (new Set(pieces.map(piece => piece.artworkId)).size !== pieces.length) fail('A piece can be in a mood only once.');
+  if (!nullable(payload.playing) && typeof payload.playing !== 'boolean') fail('Playing in a mood must be true, false or empty.');
+  const clean = { version: 1, pieces, playing: nullable(payload.playing) ? null : payload.playing };
+  if (new TextEncoder().encode(JSON.stringify(clean)).length > SCENE_PAYLOAD_MAX_BYTES) fail('This mood is too large.');
+  return clean;
+}
+
+export function validateSceneCreate(body) {
+  requireObject(body, 'A mood');
+  refuseUnknown(body, ['name', 'payload'], 'mood');
+  return { name: sceneName(body.name), payload: validateScenePayload(body.payload) };
+}
+
+export function validateSceneChanges(body) {
+  requireObject(body, 'A mood change');
+  refuseUnknown(body, ['name', 'payload'], 'mood');
+  const changes = {};
+  if (body.name !== undefined) changes.name = sceneName(body.name);
+  if (body.payload !== undefined) changes.payload = validateScenePayload(body.payload);
+  if (!Object.keys(changes).length) fail('Say what to change on the mood.');
+  return changes;
+}
+
+export function sceneNameKey(value) {
+  return String(value).trim().toLowerCase();
+}
+
+export function publicSceneFromRow(row) {
+  const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+  return {
+    id: row.id,
+    placeId: row.place_id,
+    name: row.name,
+    payload,
+    updatedAt: row.updated_at,
+  };
+}
+
+// A customer receives only the pieces they can see. A scene with none left is not listed.
+export function sceneForViewer(scene, visibleArtworkIds) {
+  const pieces = scene.payload.pieces.filter(piece => visibleArtworkIds.has(piece.artworkId));
+  return pieces.length ? { ...scene, payload: { ...scene.payload, pieces } } : null;
 }

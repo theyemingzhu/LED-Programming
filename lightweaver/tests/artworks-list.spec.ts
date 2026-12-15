@@ -54,6 +54,50 @@ test('an owner makes a place and an artwork, sees it as not sent yet, and opens 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lightweaver.currentArtwork.v1'))).toBe([...fixture.artworks.keys()][0]);
 });
 
+test('an owner finds a plate by title, picks it with the keyboard, and can still type a code by hand', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Shared piece');
+  const austin = fixture.seedPlace('Austin');
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id });
+  fixture.registryPlates = [
+    { code: 'AR-7K2M9QXP', title: 'Lotus Rising', edition: 'Edition 3' },
+    { code: 'AR-3HJ4N5RT', title: 'Moss Garden', edition: 'Unique' },
+  ];
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+
+  const field = list.getByRole('combobox', { name: 'Plate code' });
+  await field.fill('moss');
+  const options = list.getByRole('listbox', { name: 'Plate matches' }).getByRole('option');
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText('AR-3HJ4N5RT');
+  await expect(options.first()).toContainText('Moss Garden');
+  await expect(options.first()).toContainText('Unique');
+  await field.press('ArrowDown');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await field.press('Enter');
+  await expect(field).toHaveValue('AR-3HJ4N5RT');
+  await expect(options).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|customer draft/i);
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(list.getByTestId('artwork-plate')).toHaveText('AR-3HJ4N5RT');
+
+  // With nothing to offer, a code typed by hand is still taken.
+  fixture.registryPlates = [];
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const again = list.getByRole('combobox', { name: 'Plate code' });
+  await again.fill('ar-9zz8y7x6');
+  await expect(list.getByRole('listbox', { name: 'Plate matches' }).getByRole('option')).toHaveCount(0);
+  await expect(again).toHaveValue('AR-9ZZ8Y7X6');
+  await list.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(list.getByTestId('artwork-plate')).toHaveText('AR-9ZZ8Y7X6');
+});
+
 test('an owner puts an artwork first in its place, and a place that holds artworks offers no remove', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Shared piece');
@@ -139,4 +183,54 @@ test('a customer with access to a place sees only that place on Your pieces, and
   await expect(other.getByTestId('your-pieces-empty')).toBeVisible();
   await expect(other.getByTestId('your-pieces-row')).toHaveCount(0);
   await context.close();
+});
+
+test('an owner makes a private link for the phone, copies it once, and turns it off', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const fixture = new LibraryFixture('owner');
+  const project = fixture.seed('Lotus piece');
+  const austin = fixture.seedPlace('Austin');
+  const lotus = fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' });
+  fixture.seedAccountCard({ cardId: 'lw-b0fe81f61b44', name: 'Lotus card', address: '192.168.18.70' });
+  await fixture.install(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Edit', exact: true }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const row = list.getByTestId('private-link');
+  await expect(row).toContainText('Private link for the phone');
+  await expect(row).toContainText('No private link yet.');
+  expect(fixture.requestLog.filter(line => line.includes('/link'))).toEqual(['GET /artworks/' + lotus.id + '/link']);
+
+  await row.getByRole('button', { name: 'Make link' }).click();
+  const field = row.getByLabel('Private link');
+  const url = await field.inputValue();
+  const made = new URL(url);
+  expect(made.origin).toBe('https://light.mandalacodes.com');
+  expect(made.search).toBe('');
+  const fragment = new URLSearchParams(made.hash.slice(1));
+  expect(fragment.get('host')).toBe('192.168.18.70');
+  expect(fragment.get('cardId')).toBe('lw-b0fe81f61b44');
+  expect(fragment.get('link')).toBe(fixture.links.get(lotus.id)!.token);
+  await expect(row).toContainText('Anyone with this link can load new versions onto this piece. It is shown once.');
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+
+  await row.getByRole('button', { name: 'Copy' }).click();
+  await expect(row).toContainText('Copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+
+  // The full link is not shown again: close and reopen the editor.
+  await list.getByRole('button', { name: 'Cancel' }).click();
+  await list.getByRole('button', { name: 'Edit Lotus' }).click();
+  const reopened = list.getByTestId('private-link');
+  await expect(reopened).toContainText('Made on');
+  await expect(reopened.getByLabel('Private link')).toHaveCount(0);
+  await expect(reopened.getByRole('button', { name: 'Make a new one' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+
+  await reopened.getByRole('button', { name: 'Turn off' }).click();
+  await expect(reopened).toContainText('No private link yet.');
+  expect(fixture.links.has(lotus.id)).toBe(false);
 });

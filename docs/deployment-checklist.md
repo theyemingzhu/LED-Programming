@@ -175,8 +175,9 @@ The resource/binding procedure remains in
       state and proves unauthenticated `401`, `Cache-Control: no-store`, an
       authenticated project round-trip, and worker delete `403`.
 - [ ] `npm run build`, `npm run stage:pages`, and `npm run verify:pages` pass;
-      `_routes.json` includes `/api/account*` and `/api/library*`, while `/`
-      remains a public static Studio route.
+      `_routes.json` includes `/api/account*`, `/api/library*` and the public
+      `/api/piece*` (private-link player routes), while `/` remains a public
+      static Studio route.
 - [ ] Preview D1 and private R2 bindings use `PROJECTS_DB` and `PROJECT_BLOBS`;
       production has separate resources with the same binding names.
 - [ ] Optional: a `REGISTRY_DB` D1 binding on the Lightweaver Pages project, pointing

@@ -266,6 +266,10 @@ function isArtworkGrant(value) {
     && typeof value.createdAt === 'string';
 }
 
+function isArtworkLink(value) {
+  return value === null || (isRecord(value) && typeof value.createdAt === 'string' && Boolean(value.createdAt));
+}
+
 function artworkPath(id, suffix = '') {
   if (typeof id !== 'string' || !ARTWORK_RECORD_ID.test(id)) throw new TypeError('An id is required.');
   return `artworks/${encodeURIComponent(id)}${suffix}`;
@@ -274,6 +278,36 @@ function artworkPath(id, suffix = '') {
 function placePath(id) {
   if (typeof id !== 'string' || !ARTWORK_RECORD_ID.test(id)) throw new TypeError('A place id is required.');
   return `places/${encodeURIComponent(id)}`;
+}
+
+function isScenePiece(value) {
+  return isRecord(value)
+    && typeof value.artworkId === 'string'
+    && Boolean(value.artworkId)
+    && nullableText(value.lookId)
+    && nullableText(value.lookName)
+    && (value.brightness === null || (typeof value.brightness === 'number' && value.brightness >= 0 && value.brightness <= 1));
+}
+
+export function isPlaceScene(value) {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && Boolean(value.id)
+    && typeof value.placeId === 'string'
+    && typeof value.name === 'string'
+    && Boolean(value.name.trim())
+    && isRecord(value.payload)
+    && value.payload.version === 1
+    && Array.isArray(value.payload.pieces)
+    && value.payload.pieces.every(isScenePiece)
+    && (value.payload.playing === null || typeof value.payload.playing === 'boolean');
+}
+
+function scenesPath(placeId, sceneId) {
+  const base = `${placePath(placeId)}/scenes`;
+  if (sceneId === undefined) return base;
+  if (typeof sceneId !== 'string' || !ARTWORK_RECORD_ID.test(sceneId)) throw new TypeError('A scene id is required.');
+  return `${base}/${encodeURIComponent(sceneId)}`;
 }
 
 export function createCloudLibraryClient({
@@ -486,6 +520,15 @@ export function createCloudLibraryClient({
       };
     },
 
+    // Plates the registry has made, matched on code or title. An empty list is
+    // an ordinary answer: the field still takes a typed code.
+    async searchPlates(query = '') {
+      const result = await send('registry/plates', { searchParams: { q: String(query).slice(0, 40) } });
+      const plates = resultField(result.payload, 'plates', value => Array.isArray(value), result.status);
+      return plates.filter(plate => plate && typeof plate.code === 'string')
+        .map(plate => ({ code: plate.code, title: String(plate.title || ''), edition: String(plate.edition || '') }));
+    },
+
     async createPlace({ name }, { requestId: mutationRequestId } = {}) {
       const result = await send('places', { method: 'POST', body: { name }, mutationRequestId });
       return resultField(result.payload, 'place', isPlace, result.status);
@@ -541,6 +584,26 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'artwork', isArtwork, result.status);
     },
 
+    // The private link for the phone player. The answer is { createdAt } or null.
+    // Only making one returns the token, and only once: { link, token }.
+    async readArtworkLink(id) {
+      const result = await send(artworkPath(id, '/link'));
+      return resultField(result.payload, 'link', isArtworkLink, result.status);
+    },
+
+    async makeArtworkLink(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/link'), { method: 'POST', body: {}, mutationRequestId });
+      const link = resultField(result.payload, 'link', isArtworkLink, result.status);
+      const token = resultField(result.payload, 'token', value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value), result.status);
+      if (link === null) throw invalidResponse(result.status);
+      return { link, token };
+    },
+
+    async turnOffArtworkLink(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/link'), { method: 'DELETE', body: {}, mutationRequestId });
+      return resultField(result.payload, 'link', isArtworkLink, result.status);
+    },
+
     async listArtworkAccess(accountId) {
       const result = await send(`accounts/${encodeURIComponent(accountId)}/artwork-access`);
       return resultField(result.payload, 'grants', value => Array.isArray(value) && value.every(isArtworkGrant), result.status);
@@ -560,6 +623,33 @@ export function createCloudLibraryClient({
         `accounts/${encodeURIComponent(accountId)}/artwork-access/${encodeURIComponent(grantId)}`,
         { method: 'DELETE', body: {}, mutationRequestId },
       );
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    // Scenes of a place. A scene is { name, payload } with payload
+    // { version: 1, pieces: [{ artworkId, lookId, lookName, brightness }], playing }.
+    async listPlaceScenes(placeId) {
+      const result = await send(scenesPath(placeId));
+      return resultField(result.payload, 'scenes', value => Array.isArray(value) && value.every(isPlaceScene), result.status);
+    },
+
+    async createPlaceScene(placeId, { name, payload }, { requestId: mutationRequestId } = {}) {
+      const result = await send(scenesPath(placeId), { method: 'POST', body: { name, payload }, mutationRequestId });
+      return resultField(result.payload, 'scene', isPlaceScene, result.status);
+    },
+
+    // Send name, payload, or both.
+    async updatePlaceScene(placeId, sceneId, changes, { requestId: mutationRequestId } = {}) {
+      const body = {};
+      if (changes?.name !== undefined) body.name = changes.name;
+      if (changes?.payload !== undefined) body.payload = changes.payload;
+      const result = await send(scenesPath(placeId, sceneId), { method: 'PUT', body, mutationRequestId });
+      return resultField(result.payload, 'scene', isPlaceScene, result.status);
+    },
+
+    async deletePlaceScene(placeId, sceneId, { requestId: mutationRequestId } = {}) {
+      const result = await send(scenesPath(placeId, sceneId), { method: 'DELETE', body: {}, mutationRequestId });
       if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
       return result.payload;
     },

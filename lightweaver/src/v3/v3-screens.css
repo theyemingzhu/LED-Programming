@@ -1151,6 +1151,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .cloud-account-status.is-disabled { color: var(--text-faint); }
 .cloud-account-actions, .cloud-assignments { display: grid; gap: 4px; min-width: 190px; }
 .cloud-account-actions > .btn { justify-self: start; }
+.cloud-account-table td:first-child span.cloud-account-staff-note, .cloud-account-actions > .cloud-account-staff-note { margin: 0; color: var(--text-faint); font-family: var(--font-ui); font-size: var(--text-micro); }
 .cloud-assignments > span, .cloud-assignment-create { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); color: var(--text-lo); }
 .cloud-draft-label { color: var(--accent); font-size: var(--text-micro); font-style: normal; }
 .cloud-share-link { grid-column: 1 / -1; display: grid; gap: var(--space-2); min-width: 0; padding-top: var(--space-1); }
@@ -1989,9 +1990,30 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-edit { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--space-1) var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
 .projects-panel .artworks-edit .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
 .projects-panel .artworks-edit .artworks-hint { flex: 1 1 100%; margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
+/* Plate search: the field and, when there are matches, a short list under it. */
+.projects-panel .artworks-edit .plate-pick { flex: 1 1 8rem; min-width: 0; }
+.projects-panel .plate-pick .pm-input { width: 100%; }
+.projects-panel .plate-pick-list { margin: var(--space-1) 0 0; padding: 0; max-height: 10rem; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-elev); }
+.projects-panel .plate-pick-list[hidden] { display: none; }
+.projects-panel .plate-pick-list li { display: flex; align-items: baseline; gap: var(--space-2); min-height: var(--control-h-sm); padding: 0 var(--space-2); cursor: pointer; }
+.projects-panel .plate-pick-list li strong { flex: none; color: var(--text-hi); font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 500; }
+.projects-panel .plate-pick-list li span { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.projects-panel .plate-pick-list li:hover, .projects-panel .plate-pick-list li.is-active { background: var(--bg-sel); }
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
+.projects-panel .artworks-link { display: flex; flex: 1 1 100%; flex-direction: column; gap: var(--space-1); }
+.projects-panel .artworks-link .artworks-edit-actions { gap: var(--space-1); align-items: center; }
+.projects-panel .artworks-link .artworks-hint { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
+.place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }
+.place-scene-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene { display: inline-flex; align-items: center; }
+.place-scene-btn { min-height: var(--control-h-sm); }
+.place-scene .place-scene-x { padding: 0 var(--space-1); color: var(--text-faint); }
+.place-scene .place-scene-x:hover { color: var(--text-hi); }
+.place-scene-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene-form .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
+
 
 /* Your pieces: the home of someone who lives with a piece. One quiet list. */
 .your-pieces { overflow-y: auto; }

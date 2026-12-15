@@ -185,6 +185,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const liveFrameRef = useRef(null);
   // Where the Layers panel puts its Live switch: in the toolbar, after the LEDs button.
   const [liveSlot, setLiveSlot] = useState(null);
+  // Where Explore (the wall of variations) covers the canvas stage.
+  const [exploreSlot, setExploreSlot] = useState(null);
   // The strip the guided placement in Wiring is lighting, or null.
   const [guideStripId, setGuideStripId] = useState(null);
   // Where Strip options would cut a strip ({ stripId, afterLed }) while its Divide at LED field is in use, or null.
@@ -1038,6 +1040,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps}/>
+        <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
       <aside className={`side${inspectorCollapsed ? ' is-collapsed' : ''}`}>
@@ -1087,7 +1090,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  onMode={chooseLayersMode}

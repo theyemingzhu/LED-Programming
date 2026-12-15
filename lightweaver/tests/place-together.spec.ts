@@ -29,15 +29,18 @@ function makeCard(piece: Piece) {
   return createPracticeCard(spec, { cardId: piece.cardId }).card;
 }
 
-async function placeFixture(page: Page, role: 'owner' | 'customer') {
+// `remembered`: the account knows no cards at all; the artworks carry where
+// each card was last seen, as the library would hand them to anyone who may see them.
+async function placeFixture(page: Page, role: 'owner' | 'customer', { remembered = false } = {}) {
   const fixture = new LibraryFixture(role, role === 'owner' ? undefined : 'client@example.test');
   if (role === 'customer') fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
   const project = fixture.seed('Austin piece');
   const place = fixture.seedPlace('Austin');
   PIECES.forEach((piece, position) => {
-    const artwork = fixture.seedArtwork({ name: piece.name, placeId: place.id, projectId: project.id, cardId: piece.cardId, position, publishedRevision: 1, installedRevision: 1 });
+    const artwork = fixture.seedArtwork({ name: piece.name, placeId: place.id, projectId: project.id, cardId: piece.cardId, position, publishedRevision: 1, installedRevision: 1,
+      ...(remembered ? { cardHostname: piece.host, cardAddress: `192.168.1.${20 + position}` } : {}) });
     if (role === 'customer') fixture.grantArtworks('client', { artworkId: artwork.id });
-    fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
+    if (!remembered) fixture.seedAccountCard({ cardId: piece.cardId, name: piece.name, hostname: piece.host, address: `192.168.1.${20 + position}` });
   });
   const cards = PIECES.map(makeCard);
   await fixture.install(page);
@@ -166,6 +169,19 @@ test('a customer with access to the place controls it from a phone without openi
   expect(box!.width).toBeLessThanOrEqual(390);
 });
 
+test('a customer whose account knows no cards finds every piece through where the artworks were last seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { fixture, cards } = await placeFixture(page, 'customer', { remembered: true });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+  // Nothing about the account's own cards was needed or written.
+  expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/(projects|account\/cards)/.test(entry))).toEqual([]);
+});
+
 test('when no piece answers the panel says so plainly and sends nothing', async ({ page }) => {
   const { cards } = await placeFixture(page, 'owner');
   for (const card of cards) await card.goOffline();
@@ -174,4 +190,183 @@ test('when no piece answers the panel says so plainly and sends nothing', async 
   await expect(page.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.', { timeout: 30000 });
   await expect(panel.getByLabel('Look on all')).toHaveCount(0);
   for (const card of cards) expect(controls(card)).toHaveLength(0);
+});
+
+// ---- Scenes ----
+
+const sceneBodies = (card: ReturnType<typeof makeCard>, count: number) => controls(card).slice(-count).map(request => request.body);
+
+function pieceIds(fixture: LibraryFixture) {
+  return new Map([...fixture.artworks.values()].map(artwork => [artwork.name, artwork.id]));
+}
+
+function eveningScene(fixture: LibraryFixture, placeName = 'Austin') {
+  const ids = pieceIds(fixture);
+  const place = [...fixture.places.values()].find(item => item.name === placeName)!;
+  return fixture.seedScene(place.id, 'Evening', {
+    version: 1,
+    playing: true,
+    pieces: PIECES.map(piece => ({ artworkId: ids.get(piece.name)!, lookId: `${piece.prefix}-ember`, lookName: 'Ember', brightness: 0.3 })),
+  });
+}
+
+test('an owner saves a scene from three pieces, changes them, and one press brings the scene back', async ({ page }) => {
+  const { fixture, cards } = await placeFixture(page, 'owner');
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await expect(panel.getByTestId('place-scenes-empty')).toHaveText('No moods yet. Set the pieces how you like, then save that as a mood.');
+
+  // Set the pieces how Evening should be: Ember, 30 percent, playing.
+  await panel.getByLabel('Look on all').selectOption({ label: 'Ember' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  await panel.getByLabel('Brightness on all').fill('30');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  await panel.getByRole('button', { name: 'Play all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+
+  await panel.getByRole('button', { name: 'Save as mood' }).click();
+  await panel.getByLabel('Mood name').fill('Evening');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is saved.');
+  const saved = [...fixture.scenes.values()];
+  expect(saved).toHaveLength(1);
+  const ids = pieceIds(fixture);
+  expect(saved[0].payload).toEqual({
+    version: 1,
+    playing: true,
+    pieces: PIECES.map(piece => ({ artworkId: ids.get(piece.name), lookId: `${piece.prefix}-ember`, lookName: 'Ember', brightness: 0.3 })),
+  });
+  await expect(panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true })).toBeVisible();
+
+  // Change everything: another look, brighter, paused.
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  await panel.getByLabel('Brightness on all').fill('90');
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  await panel.getByRole('button', { name: 'Pause all' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const [index, card] of cards.entries()) expect(card.state.currentId).toBe(`${PIECES[index].prefix}-drift`);
+
+  // One press: every card is told its own look, then the brightness, then to play.
+  const before = cards.map(card => controls(card).length);
+  await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.');
+  for (const [index, card] of cards.entries()) {
+    expect(controls(card).length).toBe(before[index] + 3);
+    expect(sceneBodies(card, 3)).toEqual([
+      { patternId: `${PIECES[index].prefix}-ember`, syncZones: true }, { brightness: 0.3 }, { playlist: 'play' },
+    ]);
+    expect(controls(card).at(-1)!.exact).toEqual({ cardId: PIECES[index].cardId, bootId: card.state.bootId });
+    expect(card.state.currentId).toBe(`${PIECES[index].prefix}-ember`);
+  }
+  await expect(panel.getByLabel('Look for Tree')).toHaveValue('tree-ember');
+
+  // Saving under a name that exists offers Replace, and replaces that scene instead of adding one.
+  await panel.getByLabel('Look on all').selectOption({ label: 'Drift' });
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  await panel.getByRole('button', { name: 'Save as mood' }).click();
+  await panel.getByLabel('Mood name').fill('evening');
+  await panel.getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('evening is saved.');
+  expect([...fixture.scenes.values()]).toHaveLength(1);
+  expect([...fixture.scenes.values()][0].payload.pieces[0].lookName).toBe('Drift');
+  expect([...fixture.scenes.values()][0].name).toBe('Evening');
+
+  // Nothing repeats by itself, and the words stay plain.
+  const reads = cards.map(card => card.requests.length);
+  const listed = () => fixture.requestLog.filter(entry => entry.includes('/scenes')).length;
+  const scenesRead = listed();
+  await page.waitForTimeout(2500);
+  expect(cards.map(card => card.requests.length)).toEqual(reads);
+  expect(listed()).toBe(scenesRead);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|poll|payload|sync(?!Zones)/i);
+});
+
+test('a scene names the piece that was off and the piece that lacks the look', async ({ page }) => {
+  const { fixture, cards } = await placeFixture(page, 'owner');
+  const scene = eveningScene(fixture);
+  // Lotus has no look called Ocean, so it keeps its look and takes the rest.
+  scene.payload.pieces[0] = { ...scene.payload.pieces[0], lookId: 'lotus-ocean', lookName: 'Ocean' };
+  await cards[1].goOffline();
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(2, { timeout: 30000 });
+  await panel.getByTestId('place-scenes').getByRole('button', { name: 'Evening', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on 1 of 3 pieces. Tree was not reached. Lotus does not have the look Ocean.');
+  expect(sceneBodies(cards[0], 2)).toEqual([{ brightness: 0.3 }, { playlist: 'play' }]);
+  expect(cards[0].state.currentId).toBe('lotus-ember');
+  expect(controls(cards[1])).toHaveLength(0);
+  expect(sceneBodies(cards[2], 3)[0]).toEqual({ patternId: 'rings-ember', syncZones: true });
+});
+
+test('an owner removes a scene only after one question', async ({ page }) => {
+  const { fixture } = await placeFixture(page, 'owner');
+  eveningScene(fixture);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanel(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByRole('button', { name: 'Remove mood Evening' }).click();
+  await expect(panel.getByText('Remove Evening?')).toBeVisible();
+  await panel.getByRole('button', { name: 'Keep' }).click();
+  expect(fixture.scenes.size).toBe(1);
+  await panel.getByRole('button', { name: 'Remove mood Evening' }).click();
+  await panel.getByRole('group', { name: 'Remove mood Evening' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is removed.');
+  expect(fixture.scenes.size).toBe(0);
+  await expect(panel.getByTestId('place-scenes-empty')).toBeVisible();
+});
+
+test('a customer sees and recalls scenes but cannot save or remove them', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { fixture, cards } = await placeFixture(page, 'customer');
+  eveningScene(fixture);
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  const block = panel.getByTestId('place-scenes');
+  await expect(block.getByRole('button', { name: 'Evening', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Save as mood' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /Remove mood/ })).toHaveCount(0);
+  await expect(panel.getByTestId('place-scenes-empty')).toHaveCount(0);
+  await block.getByRole('button', { name: 'Evening', exact: true }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Evening is on all 3 pieces.');
+  for (const [index, card] of cards.entries()) {
+    expect(sceneBodies(card, 3)).toEqual([
+      { patternId: `${PIECES[index].prefix}-ember`, syncZones: true }, { brightness: 0.3 }, { playlist: 'play' },
+    ]);
+  }
+  expect(fixture.requestLog.filter(entry => /^(POST|PUT|DELETE) \/places\/[^/]+\/scenes/.test(entry))).toEqual([]);
+});
+
+test('a customer with no moods saved sees nothing about moods in the panel', async ({ page }) => {
+  await placeFixture(page, 'customer');
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"]')).toHaveCount(3, { timeout: 30000 });
+  await expect(panel.getByTestId('place-scenes')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Save as mood' })).toHaveCount(0);
+});
+
+test.describe('scene screenshots', () => {
+  test.skip(!process.env.LW_SHOT, 'screenshots are made on request');
+  test.use({ deviceScaleFactor: 2 });
+
+  for (const [name, width] of [['place-scenes', 480], ['place-scenes-phone', 390]] as const) {
+    test(`screenshot ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      const { fixture } = await placeFixture(page, 'owner');
+      eveningScene(fixture);
+      const ids = pieceIds(fixture);
+      const place = [...fixture.places.values()][0];
+      fixture.seedScene(place.id, 'Morning', { version: 1, playing: true, pieces: PIECES.map(piece => ({ artworkId: ids.get(piece.name)!, lookId: `${piece.prefix}-drift`, lookName: 'Drift', brightness: 0.8 })) });
+      fixture.seedScene(place.id, 'Night', { version: 1, playing: false, pieces: PIECES.map(piece => ({ artworkId: ids.get(piece.name)!, lookId: null, lookName: null, brightness: 0.1 })) });
+      await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+      const panel = await openPanel(page);
+      await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+      await panel.getByTestId('place-scenes').getByRole('button', { name: 'Morning', exact: true }).click();
+      await expect(page.getByTestId('place-sentence')).toHaveText('Morning is on all 3 pieces.');
+      await page.screenshot({ path: `${process.env.LW_SHOT_DIR || '/mnt/project-files/remote-artworks/'}${name}.png` });
+    });
+  }
 });

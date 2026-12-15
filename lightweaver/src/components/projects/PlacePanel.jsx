@@ -5,9 +5,10 @@
 // website is not involved. Contract: docs/artwork-refresh.md, section 2.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
+import { IconClose, IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import {
-  findPlace, findingSentence, lookChoiceLabel, lookChoices, nothingFoundSentence, sendSentence, sendToAll, sendToOne,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
+  sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 
@@ -19,7 +20,65 @@ function averageBrightness(pieces) {
   return known.reduce((sum, piece) => sum + piece.brightness, 0) / known.length;
 }
 
-export function PlacePanel({ place, artworks, cards = [], connected = null, onClose, fetchImpl, secure = window.location.protocol === 'https:' }) {
+const SCENE_NAME_MAX = 60;
+const sceneKey = value => String(value).trim().toLowerCase();
+
+// Scenes: a row of buttons, one per saved scene. Pressing one recalls it on every
+// piece. Owner and worker may also save what the pieces show now, and remove.
+// scenes: { list, create, update, remove } from the library, each answering { ok, value | error }.
+function ScenesBlock({ scenes, canEdit, items, busy, disabled, onRecall, onSave, onRemove }) {
+  const [form, setForm] = useState(null); // { kind: 'save', name } | { kind: 'remove', id }
+  const known = sceneKey(form?.name || '');
+  const existing = form?.kind === 'save' && known ? items.find(item => sceneKey(item.name) === known) : null;
+  if (scenes.loading && !items.length) return null;
+  if (!items.length && !canEdit) return null;
+  return (
+    <div className="place-scenes" data-testid="place-scenes">
+      <div className="place-scene-row">
+        {items.map(item => (
+          <span className="place-scene" key={item.id}>
+            <button type="button" className="btn ghost-sm place-scene-btn" disabled={disabled} onClick={() => onRecall(item)}>{item.name}</button>
+            {canEdit && (
+              <button type="button" className="btn ghost-sm place-icon place-scene-x" aria-label={`Remove mood ${item.name}`}
+                title="Remove" disabled={busy} onClick={() => setForm({ kind: 'remove', id: item.id })}><IconClose size={12} /></button>
+            )}
+          </span>
+        ))}
+        {canEdit && form?.kind !== 'save' && (
+          <button type="button" className="btn ghost-sm" disabled={disabled} onClick={() => setForm({ kind: 'save', name: '' })}>Save as mood</button>
+        )}
+      </div>
+      {canEdit && !items.length && form?.kind !== 'save' && (
+        <p className="place-panel-line" data-testid="place-scenes-empty">No moods yet. Set the pieces how you like, then save that as a mood.</p>
+      )}
+      {canEdit && form?.kind === 'save' && (
+        <form className="place-scene-form" aria-label="Save as mood" onSubmit={event => {
+          event.preventDefault();
+          if (!known || busy) return;
+          void onSave(form.name.trim(), existing).then(done => { if (done) setForm(null); });
+        }}>
+          <input autoFocus className="pm-input" aria-label="Mood name" maxLength={SCENE_NAME_MAX} value={form.name}
+            onChange={event => setForm({ kind: 'save', name: event.target.value })} />
+          <button type="submit" className="btn primary ghost-sm" disabled={busy || !known}>{existing ? 'Replace' : 'Save'}</button>
+          <button type="button" className="btn ghost-sm" onClick={() => setForm(null)}>Cancel</button>
+        </form>
+      )}
+      {canEdit && form?.kind === 'remove' && (() => {
+        const target = items.find(item => item.id === form.id);
+        return target ? (
+          <div className="place-scene-form" role="group" aria-label={`Remove mood ${target.name}`}>
+            <span className="place-panel-line">Remove {target.name}?</span>
+            <button type="button" className="btn ghost-sm danger" disabled={busy}
+              onClick={() => void onRemove(target).then(() => setForm(null))}>Remove</button>
+            <button type="button" className="btn ghost-sm" onClick={() => setForm(null)}>Keep</button>
+          </div>
+        ) : null;
+      })()}
+    </div>
+  );
+}
+
+export function PlacePanel({ place, artworks, cards = [], connected = null, onClose, fetchImpl, scenes = null, canEditScenes = false, secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions }) {
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
   const sliderRef = useRef(null);
@@ -32,6 +91,11 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   const [slider, setSlider] = useState(null);
   const generation = useRef(0);
   const live = useRef(true);
+  const [sceneItems, setSceneItems] = useState([]);
+  const [sceneLoading, setSceneLoading] = useState(Boolean(scenes));
+  const [sceneBusy, setSceneBusy] = useState(false);
+  const scenesRef = useRef(scenes);
+  scenesRef.current = scenes;
   const piecesRef = useRef(null);
   piecesRef.current = pieces;
   const options = useMemo(() => ({ cards, connected, ...(fetchImpl ? { fetchImpl } : {}) }), [cards, connected, fetchImpl]);
@@ -42,18 +106,37 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     const mine = ++generation.current;
     setFinding(true);
     setSentence('');
-    const found = await findPlace(artworks, optionsRef.current);
+    // The browser's own question about the local network can sit on screen for
+    // a while, so the wait is longer until the person has answered it.
+    const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
+    if (!live.current || mine !== generation.current) return;
+    if (asked === 'prompt') setSentence(BROWSER_ASK_SENTENCE);
+    const found = await findPlace(artworks, asked === 'prompt'
+      ? { timeoutMs: PLACE_ASK_TIMEOUT_MS, ...optionsRef.current }
+      : optionsRef.current);
     if (!live.current || mine !== generation.current) return;
     setPieces(found);
     setSlider(averageBrightness(found));
     setFinding(false);
-    if (!found.some(piece => piece.reachable)) setSentence(nothingFoundSentence({ secure }));
+    if (found.some(piece => piece.reachable)) setSentence('');
+    else setSentence(nothingFoundSentence({ secure, answer: asked === 'prompt' ? await localNetworkAnswer(permissions) : asked }));
+  };
+
+  // The saved scenes: once when the panel opens, and again after a save or remove.
+  const loadScenes = async () => {
+    const api = scenesRef.current;
+    if (!api) { setSceneLoading(false); return; }
+    const result = await api.list(place.id);
+    if (!live.current) return;
+    if (result.ok) setSceneItems(result.value);
+    setSceneLoading(false);
   };
 
   // Once, when the panel opens. Nothing else triggers a read.
   useEffect(() => {
     live.current = true;
     void find();
+    void loadScenes();
     return () => { live.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -61,19 +144,22 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   const choices = useMemo(() => (pieces ? lookChoices(pieces) : []), [pieces]);
   const reachable = pieces ? pieces.filter(piece => piece.reachable) : [];
 
+  // What a piece shows once the card confirmed one write, without reading it again.
+  const applied = (piece, action) => {
+    if (action.kind === 'look') {
+      const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
+      return wanted ? { ...piece, currentLookId: wanted.id } : piece;
+    }
+    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId };
+    if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
+    if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };
+    return piece;
+  };
+
   const apply = (sentResults, action) => {
-    // Show what the cards confirmed, without reading them again.
     setPieces(current => current.map(piece => {
       const result = sentResults.find(item => item.artworkId === piece.artworkId);
-      if (result?.status !== 'changed') return piece;
-      if (action.kind === 'look') {
-        const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
-        return wanted ? { ...piece, currentLookId: wanted.id } : piece;
-      }
-      if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId };
-      if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
-      if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };
-      return piece;
+      return result?.status === 'changed' ? applied(piece, action) : piece;
     }));
   };
 
@@ -99,6 +185,50 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     apply([result], action);
     setSentence(result.status === 'changed' ? `Changed on ${piece.name}.` : `${piece.name} did not answer.`);
     setSending(false);
+  };
+
+  const recall = async scene => {
+    if (sending || !piecesRef.current) return;
+    setSending(true);
+    setSentence('');
+    const results = await recallScene(scene.payload, piecesRef.current, optionsRef.current);
+    if (!live.current) return;
+    const next = piecesRef.current.map(piece => {
+      const result = results.find(item => item.artworkId === piece.artworkId);
+      return result ? result.actions.reduce(applied, piece) : piece;
+    });
+    setPieces(next);
+    setSlider(averageBrightness(next));
+    setSentence(sceneSentence(results, scene.name));
+    setSending(false);
+  };
+
+  const saveScene = async (name, existing) => {
+    const api = scenesRef.current;
+    if (!api || sceneBusy) return false;
+    setSceneBusy(true);
+    setSentence('');
+    const payload = sceneFromPieces(piecesRef.current || []);
+    const result = existing
+      ? await api.update(place.id, existing.id, { payload })
+      : await api.create(place.id, { name, payload });
+    if (!live.current) return false;
+    setSceneBusy(false);
+    if (!result.ok) { setSentence(result.error?.message || 'The mood was not saved.'); return false; }
+    setSentence(`${name} is saved.`);
+    await loadScenes();
+    return true;
+  };
+
+  const removeScene = async scene => {
+    const api = scenesRef.current;
+    if (!api || sceneBusy) return;
+    setSceneBusy(true);
+    const result = await api.remove(place.id, scene.id);
+    if (!live.current) return;
+    setSceneBusy(false);
+    setSentence(result.ok ? `${scene.name} is removed.` : (result.error?.message || 'The mood was not removed.'));
+    if (result.ok) await loadScenes();
   };
 
   // The slider applies on release: the browser's own change event, not input.
@@ -148,6 +278,11 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
               <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'pause' })}><IconPause size={16} /></button>
             </div>
+          )}
+ {pieces && !nobody && scenes && (
+            <ScenesBlock scenes={{ loading: sceneLoading }} canEdit={canEditScenes} items={sceneItems} busy={sceneBusy}
+              disabled={sending || sceneBusy} onRecall={scene => void recall(scene)}
+              onSave={saveScene} onRemove={removeScene} />
           )}
           {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>{sentence}</p>}
           {pieces && (

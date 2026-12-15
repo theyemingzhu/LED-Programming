@@ -87,6 +87,14 @@ export function portable(name: string, id = `lwproj-${name.toLowerCase().replace
   return project;
 }
 
+export type StoredScene = {
+  id: string;
+  placeId: string;
+  name: string;
+  payload: { version: 1; pieces: Array<{ artworkId: string; lookId: string | null; lookName: string | null; brightness: number | null }>; playing: boolean | null };
+  updatedAt: string;
+};
+
 export type StoredArtwork = {
   id: string;
   name: string;
@@ -95,6 +103,9 @@ export type StoredArtwork = {
   projectId: string;
   cardId: string | null;
   registryCode?: string | null;
+  // Where the card was last seen on its own network, as the library remembers it.
+  cardHostname: string | null;
+  cardAddress: string | null;
   publishedRevision: number | null;
   installedRevision: number | null;
   seenAt: string | null;
@@ -120,14 +131,23 @@ export class LibraryFixture {
   assets = new Map<string, StoredAsset>();
   // Places, artworks and who may see them, answered the way the library does.
   places = new Map<string, { id: string; name: string }>();
+  scenes = new Map<string, StoredScene>();
   artworks = new Map<string, StoredArtwork>();
+  // Plates the registry offers on the Edit form, and the searches asked of it.
+  registryPlates: Array<{ code: string; title: string; edition: string }> = [];
+  plateSearches: string[] = [];
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
   // The cards the signed-in account remembers (GET /cards), as the library answers them.
   accountCards: Array<Record<string, string | number | null>> = [];
   // Every /api/library request this page made, in order: `${method} ${path}`.
   requestLog: string[] = [];
   reports: Array<Record<string, any>> = [];
+  // Private links for the phone player: the live token of each artwork, as the library keeps it (by hash).
+  links = new Map<string, { token: string; createdAt: string }>();
+  // Every request the player made to /api/piece, in order: `${method} ${path}`, with what it sent.
+  pieceLog: Array<{ method: string; path: string; search: string; authorization: string | null; body: any }> = [];
   nextId = 1;
+  nextLinkNumber = 1;
   delayNextUpdate = false;
   delayedUpdateStarted: Promise<void> | null = null;
   private signalDelayedUpdateStarted: (() => void) | null = null;
@@ -263,9 +283,15 @@ export class LibraryFixture {
     return place;
   }
 
+  seedScene(placeId: string, name: string, payload: StoredScene['payload']) {
+    const scene: StoredScene = { id: `scene-${this.nextId++}`, placeId, name, payload: structuredClone(payload), updatedAt: '2026-12-14T00:00:00.000Z' };
+    this.scenes.set(scene.id, scene);
+    return scene;
+  }
+
   seedArtwork(options: { name: string; placeId: string; projectId: string } & Partial<StoredArtwork>) {
     const artwork: StoredArtwork = {
-      position: 0, cardId: null, publishedRevision: null, installedRevision: null, seenAt: null,
+      position: 0, cardId: null, cardHostname: null, cardAddress: null, publishedRevision: null, installedRevision: null, seenAt: null,
       id: `artwork-${this.nextId++}`, ...options,
     };
     this.artworks.set(artwork.id, artwork);
@@ -416,6 +442,58 @@ export class LibraryFixture {
   requireAccessSignIn() {
     this.accessRequired = true;
     this.accessGranted = false;
+  }
+
+  // A fake 43-character token for tests: never a real one.
+  nextLinkToken() {
+    return `fixture-link-${String(this.nextLinkNumber++).padStart(4, '0')}`.padEnd(43, 'x');
+  }
+
+  // What the phone player asks the website, answered from the same records. The
+  // token in an Authorization header picks one artwork and nothing else.
+  async installPiece(page: Page) {
+    await page.route('https://led.mandalacodes.com/api/piece/**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type' };
+      const fulfill = (status: number, body: unknown) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
+      if (request.method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+      const authorization = request.headers().authorization ?? null;
+      this.pieceLog.push({ method: request.method(), path: url.pathname, search: url.search, authorization, body: request.postData() ? request.postDataJSON() : null });
+      const token = /^Bearer (.+)$/.exec(authorization || '')?.[1];
+      const entry = [...this.links.entries()].find(([, link]) => link.token === token);
+      const target = entry ? this.artworks.get(entry[0]) : undefined;
+      if (!target) {
+        await fulfill(404, { error: { code: 'not_found', message: 'This private link no longer works. Ask the maker for a new one.' } });
+        return;
+      }
+      if (target.publishedRevision === null) {
+        await fulfill(409, { error: { code: 'nothing_published', message: 'No version has been sent for this piece yet.' } });
+        return;
+      }
+      const project = this.projects.get(target.projectId);
+      if (url.pathname === '/api/piece/version') {
+        const answer = this.artworkAnswer(target);
+        await fulfill(200, { artwork: { name: answer.name, publishedRevision: answer.publishedRevision, publishedAt: answer.publishedAt, installedRevision: answer.installedRevision } });
+        return;
+      }
+      if (url.pathname === '/api/piece/project') {
+        const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
+        await fulfill(200, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+        return;
+      }
+      if (url.pathname === '/api/piece/report') {
+        const body = request.postDataJSON();
+        target.installedRevision = body.revision;
+        if (body.hostname) target.cardHostname = body.hostname;
+        if (body.address) target.cardAddress = body.address;
+        target.seenAt = '2026-12-15T11:00:00.000Z';
+        this.reports.push({ artworkId: target.id, via: 'piece', ...body });
+        await fulfill(200, { artwork: this.artworkAnswer(target) });
+        return;
+      }
+      await fulfill(404, { error: { code: 'not_found', message: 'The requested route was not found.' } });
+    });
   }
 
   async install(page: Page) {
@@ -1069,6 +1147,73 @@ export class LibraryFixture {
         await json(route, { cards: structuredClone(this.accountCards) });
         return;
       }
+      if (segments[0] === 'places' && segments[2] === 'scenes') {
+        // Scenes of a place: anyone who can see the place reads them (a customer sees only
+        // the pieces they can see); owner and worker write; a customer is refused.
+        const account = this.username ? this.accounts.get(this.username) : null;
+        const makerRole = !account || account.role === 'owner' || account.role === 'worker';
+        const visible = this.visibleArtworks(account);
+        const place = this.places.get(segments[1]);
+        if (!place || (!makerRole && !visible.some(artwork => artwork.placeId === place.id))) {
+          await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+          return;
+        }
+        const inPlace = [...this.scenes.values()].filter(scene => scene.placeId === place.id);
+        if (method === 'GET') {
+          const seen = new Set(visible.map(artwork => artwork.id));
+          const scenes = inPlace
+            .map(scene => ({ ...structuredClone(scene), payload: { ...structuredClone(scene.payload), pieces: scene.payload.pieces.filter(piece => seen.has(piece.artworkId)) } }))
+            .filter(scene => scene.payload.pieces.length)
+            .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+          await json(route, { scenes });
+          return;
+        }
+        if (!makerRole) {
+          await json(route, { error: { code: 'forbidden', message: 'Only an owner may change places and artworks.' } }, 403);
+          return;
+        }
+        const body = method === 'DELETE' ? {} : request.postDataJSON();
+        const clash = (name: string, except = '') => inPlace.some(scene => scene.id !== except && scene.name.toLowerCase() === String(name).trim().toLowerCase());
+        if (segments.length === 3 && method === 'POST') {
+          if (clash(body.name)) {
+            await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a mood with that name.' } }, 409);
+            return;
+          }
+          await json(route, { scene: this.seedScene(place.id, String(body.name).trim(), body.payload) }, 201);
+          return;
+        }
+        const scene = this.scenes.get(segments[3]);
+        if (!scene || scene.placeId !== place.id) {
+          await json(route, { error: { code: 'not_found', message: 'Not found.' } }, 404);
+          return;
+        }
+        if (method === 'PUT') {
+          if (body.name !== undefined) {
+            if (clash(body.name, scene.id)) {
+              await json(route, { error: { code: 'scene_name_in_use', message: 'This place already has a mood with that name.' } }, 409);
+              return;
+            }
+            scene.name = String(body.name).trim();
+          }
+          if (body.payload !== undefined) scene.payload = structuredClone(body.payload);
+          await json(route, { scene: structuredClone(scene) });
+          return;
+        }
+        if (method === 'DELETE') {
+          this.scenes.delete(scene.id);
+          await json(route, { deleted: true });
+          return;
+        }
+      }
+      if (segments[0] === 'registry' && segments[1] === 'plates' && method === 'GET') {
+        const q = (new URL(route.request().url()).searchParams.get('q') || '').toLowerCase();
+        this.plateSearches.push(q);
+        const plates = this.registryPlates
+          .filter(plate => !q || plate.code.toLowerCase().includes(q) || plate.title.toLowerCase().includes(q))
+          .slice(0, 50);
+        await json(route, { plates });
+        return;
+      }
       if (segments[0] === 'artworks' || segments[0] === 'places') {
         const account = this.username ? this.accounts.get(this.username) : null;
         const owner = (account?.role ?? this.role) === 'owner';
@@ -1119,9 +1264,26 @@ export class LibraryFixture {
             await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
             return;
           }
+          if (segments[2] === 'link') {
+            if (!maker) {
+              await json(route, { error: { code: 'forbidden', message: 'This library operation is not allowed.' } }, 403);
+              return;
+            }
+            if (method === 'POST') {
+              const token = this.nextLinkToken();
+              this.links.set(target.id, { token, createdAt: '2026-12-15T10:00:00.000Z' });
+              await json(route, { link: { createdAt: '2026-12-15T10:00:00.000Z' }, token }, 201);
+              return;
+            }
+            if (method === 'DELETE') this.links.delete(target.id);
+            await json(route, { link: this.links.has(target.id) ? { createdAt: this.links.get(target.id)!.createdAt } : null });
+            return;
+          }
           if (segments[2] === 'report' && method === 'POST') {
             const body = request.postDataJSON();
             if (body.installedRevision !== undefined) target.installedRevision = body.installedRevision;
+            if (body.hostname) target.cardHostname = body.hostname;
+            if (body.address) target.cardAddress = body.address;
             target.seenAt = '2026-12-11T00:00:00.000Z';
             this.reports.push({ artworkId: target.id, ...body });
             await json(route, { artwork: this.artworkAnswer(target) });
@@ -1183,6 +1345,10 @@ export class LibraryFixture {
           if (body.cardId !== undefined && cardTaken(body.cardId, artwork.id)) {
             await json(route, { error: { code: 'card_in_use', message: 'That card already belongs to another artwork.' } }, 409);
             return;
+          }
+          if (body.cardId !== undefined && body.cardId !== artwork.cardId) {
+            artwork.cardHostname = null;
+            artwork.cardAddress = null;
           }
           Object.assign(artwork, body);
           await json(route, { artwork: this.artworkAnswer(artwork) });

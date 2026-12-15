@@ -7,6 +7,8 @@
     "/api/library/*",
     "/api/handoff",
     "/api/handoff/*",
+    "/api/piece",
+    "/api/piece/*",
     "/api/firmware/update-grant",
     "/api/owner/studio"
   ],

@@ -84,6 +84,8 @@ export type CardStateSpec = {
   ownerNoTouch?: boolean;
   /** Firmware 1.2.18+: a look can play on its own set of zones (capabilities.lookZoneSets). */
   lookZoneSets?: boolean;
+  /** Firmware that lets the phone player's origin write a project (capabilities.clientProjectLoad). Off by default. */
+  clientProjectLoad?: boolean;
   /** Firmware 1.2.18+: GET /api/frame reads the logical pixels (capabilities.frameReadback). */
   frameReadback?: boolean;
   /** Firmware 1.3.0+: shape patterns play natively from a recipe and an LED position table (capabilities.shapePatterns). */

@@ -3,7 +3,22 @@ import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, 
 import { connectClient } from './clientTransport.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
 import { readClientTarget, saveClientPairing } from './clientPairing.js';
+import { createPieceApi } from './pieceApi.js';
+import { pieceHostFields } from './pieceHost.js';
+import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import './client.css';
+
+const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
+
+// What the website is told after a version is on the piece. Only fields it accepts.
+function reportFor(revision, status, host) {
+  const report = { revision, ...pieceHostFields(host) };
+  const firmware = String(status?.firmwareVersion ?? '').trim();
+  if (FIRMWARE_VERSION.test(firmware)) report.firmwareVersion = firmware;
+  const build = Number(status?.buildNumber);
+  if (Number.isSafeInteger(build) && build >= 1) report.buildNumber = build;
+  return report;
+}
 
 const release = typeof __LIGHTWEAVER_CLIENT_RELEASE__ !== 'undefined' ? __LIGHTWEAVER_CLIENT_RELEASE__ : null;
 
@@ -54,6 +69,8 @@ export default function ClientApp() {
   const [addId, setAddId] = useState('');
   const [patternEdits, setPatternEdits] = useState({});
   const editPatternId = useRef(null);
+  // The private link's check: { phase: 'idle' | 'checking' | 'current' | 'ready' | 'updating' | 'done' | 'problem', ... }
+  const [piece, setPiece] = useState({ phase: 'idle' });
 
   const connect = async bridge => {
     if (connecting) return;
@@ -70,7 +87,7 @@ export default function ClientApp() {
       const next = await connected.read();
       if (token !== generation.current) return;
       sessionRef.current = connected; setSession(connected); setData(next);
-      targetRef.current = saveClientPairing({ host: cleanHost, cardId: connected.identity.cardId, name: next.status.piece?.name || target.name }, window.localStorage);
+      targetRef.current = saveClientPairing({ host: cleanHost, cardId: connected.identity.cardId, name: next.status.piece?.name || target.name, link: target.link }, window.localStorage);
       setUseBridge(bridge); setAddId(next.controls.patterns[0]?.id || '');
       if (next.status.capabilities?.clientPlaylist?.version >= 1) {
         try {
@@ -222,6 +239,59 @@ export default function ClientApp() {
     if (token !== generation.current) return;
     setPlaylist(saved); setDraft(saved.entries); setDirty(false); setPlaylistError(''); setNotice('Loaded the playlist from your card.');
   });
+  // One request to the website, because a person pressed. Nothing here runs on its own.
+  const checkForVersion = async () => {
+    const link = targetRef.current.link;
+    if (!link || piece.phase === 'checking' || piece.phase === 'updating') return;
+    setPiece({ phase: 'checking' });
+    try {
+      const version = await createPieceApi({ token: link }).version();
+      const held = version.installedRevision;
+      setPiece(held !== null && held >= version.publishedRevision
+        ? { phase: 'current', version }
+        : { phase: 'ready', version });
+    } catch (cause) { setPiece({ phase: 'problem', message: cause.message }); }
+  };
+
+  // Another press: fetch the sent version, write it to the connected piece, read it back, then tell the website.
+  const updatePiece = async () => {
+    const current = sessionRef.current;
+    const link = targetRef.current.link;
+    if (!current || !link || busyRef.current || piece.phase !== 'ready') return;
+    // Never attempt a write the card has not said it takes.
+    if (!cardCanLoadProject(current.status)) { setPiece({ phase: 'problem', message: NEEDS_CARD_UPDATE_SENTENCE }); return; }
+    const token = generation.current;
+    controlRevision.current += 1;
+    busyRef.current = true; setBusy(true); setError(''); setNotice('');
+    const step = (name, revision) => setPiece({ phase: 'updating', step: name, revision });
+    let revision = piece.version.publishedRevision;
+    let loadFailure = cause => cause;
+    let loadVersionOntoCard;
+    try {
+      const api = createPieceApi({ token: link });
+      step('fetching', revision);
+      const sent = await api.project();
+      revision = sent.artwork.publishedRevision;
+      // Fetched only now: it carries Studio's card deployment code, which most visits never need.
+      ({ loadFailure, loadVersionOntoCard } = await import('./clientProjectLoad.js'));
+      await loadVersionOntoCard({ session: current, project: sent.project, revision, onStep: name => step(name, revision) });
+      const next = await current.read();
+      if (token !== generation.current || sessionRef.current !== current) return;
+      setData(next); setAddId(next.controls.patterns[0]?.id || ''); setPatternEdits({}); setLookSelection(null);
+      setPlaylist(null); setDraft([]); setDirty(false); setPlaylistError('');
+      if (next.status.capabilities?.clientPlaylist?.version >= 1) {
+        try {
+          const saved = await current.readPlaylist(next.controls.patterns);
+          if (token === generation.current) { setPlaylist(saved); setDraft(saved.entries); }
+        } catch (cause) { if (token === generation.current) setPlaylistError(cause.message); }
+      }
+      let recorded = true;
+      try { await api.report(reportFor(revision, next.status, targetRef.current.host)); } catch { recorded = false; }
+      setPiece({ phase: 'done', revision, recorded });
+    } catch (cause) {
+      if (token === generation.current) setPiece({ phase: 'problem', message: loadFailure(cause).message || 'Your piece could not be updated. Try again.' });
+    } finally { if (token === generation.current) { busyRef.current = false; setBusy(false); } }
+  };
   const editEntries = entries => { setDraft(entries); setDirty(true); setNotice(''); };
   const patterns = data?.controls.patterns || [];
   const activeId = data?.controls.activePatternId;
@@ -255,6 +325,26 @@ export default function ClientApp() {
     <main className="cl-main">
       {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}</section>}
       {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}
+      {targetRef.current.link && <section className="cl-version" aria-label="New version">
+        {piece.phase === 'idle' && <button className="cl-text-button" onClick={checkForVersion}>Check for a new version</button>}
+        {piece.phase === 'checking' && <p role="status">Checking for a new version…</p>}
+        {piece.phase === 'current' && <><p role="status">This piece has the newest version.</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+        {piece.phase === 'ready' && <>
+          <p role="status">Version {piece.version.publishedRevision} is ready.</p>
+          {!connected ? <p className="cl-hint">Connect to your lights to load it.</p>
+            : !cardCanLoadProject(data?.status) ? <p className="cl-hint" role="status">{NEEDS_CARD_UPDATE_SENTENCE}</p>
+              : <button className="cl-button cl-primary" disabled={busy} onClick={updatePiece}>Update my piece</button>}
+        </>}
+        {piece.phase === 'updating' && <p role="status">{{
+          fetching: `Getting version ${piece.revision}…`,
+          checking: 'Checking your piece…',
+          writing: `Loading version ${piece.revision} onto your piece…`,
+          restarting: 'Your piece is restarting. This takes about 15 seconds.',
+          verifying: `Checking that your piece has version ${piece.revision}…`,
+        }[piece.step] || 'Updating your piece…'}</p>}
+        {piece.phase === 'done' && <><p role="status">{piece.recorded ? `Version ${piece.revision} is on your piece.` : `Version ${piece.revision} is on your piece, but it could not be recorded online yet.`}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+        {piece.phase === 'problem' && <><p role="alert">{piece.message}</p><button className="cl-text-button" onClick={checkForVersion}>Check again</button></>}
+      </section>}
       {data && <>
         <section className="cl-installation" aria-labelledby="installation-title">
           <h1 id="installation-title">{data.status.piece?.name || 'Your Lightweaver'}</h1>

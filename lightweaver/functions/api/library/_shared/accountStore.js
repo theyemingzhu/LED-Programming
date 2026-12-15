@@ -8,6 +8,7 @@ import {
   hashSessionToken,
   verifyPassword,
 } from './accountAuth.js';
+import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
 const ROLES = new Set(['owner', 'worker', 'customer']);
 const STATUSES = new Set(['active', 'disabled']);
@@ -81,7 +82,11 @@ function cleanStatus(status) {
   return status;
 }
 
-function publicAccount(row) {
+// The staff-list mark is only for people who run the studio: it is added when a
+// caller says the viewer is an owner or a worker, and never otherwise.
+const STAFF_MARK_VIEWERS = new Set(['owner', 'worker']);
+
+function publicAccount(row, { viewerRole = null } = {}) {
   return {
     id: row.id,
     username: row.username,
@@ -92,6 +97,7 @@ function publicAccount(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.sign_in_email ? { email: row.sign_in_email } : {}),
+    ...(row.staff_list_email && STAFF_MARK_VIEWERS.has(viewerRole) ? { fromStaffList: true } : {}),
   };
 }
 
@@ -272,8 +278,8 @@ export function createAccountStore(repository, options = {}) {
     return publicAccount(row);
   }
 
-  async function listAccounts() {
-    return (await repository.listAccounts()).map(publicAccount);
+  async function listAccounts({ viewerRole = null } = {}) {
+    return (await repository.listAccounts()).map(row => publicAccount(row, { viewerRole }));
   }
 
   // The shared person ids this account signed in with. Empty when there are none.
@@ -424,6 +430,13 @@ export function createAccountStore(repository, options = {}) {
       || result.account.status !== 'active'
       || result.session.account_generation !== result.account.session_generation
       || (result.session.passwordless_email && !result.session.passwordless_email_is_current)) {
+      return null;
+    }
+    // An account made from the art site's staff list works only while that
+    // list still names its email. Asked on every request, never copied; any
+    // failure to ask means no access. Accounts made by hand carry no marker.
+    if (result.account.staff_list_email
+      && !await isStaffListed(options.staffList, result.account.staff_list_email)) {
       return null;
     }
     const identity = accountIdentity(result.account);
@@ -820,7 +833,7 @@ export function createD1AccountStore(env, options = {}) {
   if (!env?.PROJECTS_DB) return null;
   return createAccountStore(createD1AccountRepository(env.PROJECTS_DB, {
     passwordless: env.STUDIO_PASSWORDLESS_AUTH_ENABLED === 'true',
-  }), options);
+  }), { ...options, staffList: registryStaffReader(env, options.staffList) });
 }
 
 export function createMemoryAccountRepository(seed = {}) {

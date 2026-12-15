@@ -43,15 +43,54 @@ To build:
   works this way: the app compares the card's build with the signed release and
   the person presses Update. Keep it; add it to the same check so one press
   answers both "is there a new version" and "is there a card update".
-- **The player (`light.mandalacodes.com`) with no sign-in.** Owners of a piece
-  use the player, not Studio, and have no account. The artwork's installation
-  link carries a read-only artwork token (hash stored on the website, revocable,
-  one artwork only). With it the player may read `published` and post `report`
-  for that artwork and nothing else. One button: "Update my piece". Needs the
-  player's origin to be allowed to write a project to the card, which today
-  only Studio's origin is; that is a card software change and a signed release.
+- **The player (`light.mandalacodes.com`) with no sign-in.** Built as "The
+  private link", below.
 - **Never automatic.** The app offers; a person presses. A piece does not
   change in front of its owner because they opened a page.
+
+### The private link
+
+An owner who has no account loads a new version from the phone player with a
+private link the maker gives them. Built; the website half ships now, the card
+half is parked.
+
+- **The link.** The maker makes it in Studio, on the artwork's editor ("Private
+  link for the phone"). Shown once, copied once. Making a new one turns the
+  old one off, and so does "Turn off". The token is 32 random bytes in base64url
+  (43 characters); only its SHA-256 is stored (`artwork_links`, migration
+  `0014`). One live link per artwork.
+- **Where the token lives.** In the link's fragment: `https://light.mandalacodes.com/#link=<token>`
+  or, with the card's address, `#host=...&cardId=...&name=...&link=<token>`. A
+  fragment never reaches a server. The player sends the token to the website
+  only in an `Authorization: Bearer` header, never in a query string or a path.
+- **Routes on the website (public, in `_routes.json`).** `GET /api/piece/version`
+  (name, published and installed version), `GET /api/piece/project` (the
+  published version's project) and `POST /api/piece/report` (`{revision,
+  firmwareVersion, buildNumber}`). An unknown, malformed or turned-off token
+  answers the same 404 sentence. Nothing sent yet answers 409 `nothing_published`.
+  CORS allows exactly `https://light.mandalacodes.com` (plus local dev origins),
+  `Authorization, Content-Type`, no credentials, no-store. The owner routes are
+  `GET/POST/DELETE /api/library/artworks/:id/link`.
+- **The player.** "Check for a new version" is one request after a press. It
+  says "This piece has the newest version." or "Version N is ready." with
+  "Update my piece". The update fetches the project, writes it with the same
+  pure functions Studio's "Load version N" uses (`src/client/clientProjectLoad.js`,
+  loaded only on that press), waits for the card to restart and read back the
+  same version, then reports it. Never automatic.
+- **The gate.** The player writes only to a card that reports the capability
+  `clientProjectLoad`. Any other card gets "A new version is ready. This piece
+  needs a card update first. The maker can do that from Studio." and no write is
+  attempted.
+- **What the player refuses, and says so.** A version that changes the wiring
+  (the card would only stage it for a light check, which needs someone at the
+  lights), a version with recordings, a version of a different project, and one
+  that does not fit the card. The maker loads those from Studio.
+- **Parked, not shipped.** Firmware change in `firmware-queue/patches/client-project-load.patch`:
+  the client origin may `POST /api/config` (HTTP, with its preflight, and the
+  card page's `config` message; the client's own reboot request is ignored, the
+  card's `requiresReboot` decides), and the card reports `clientProjectLoad`.
+  Test: `firmware/lightweaver-controller/tests/client-project-load.mjs`, in the
+  patch. It lands with the next signed card release.
 
 ## 2. All three together, on the local network
 
@@ -78,6 +117,56 @@ path, group control runs from one app session on the same Wi-Fi as the cards.
   day). Linked playback is re-aligned whenever the app connects. Cards keeping
   each other in step over the local network only is a later option and still
   makes no internet traffic.
+
+- **Where a piece is.** The panel tries, for each piece, the card Studio is
+  connected to, then the signed-in account's own known cards, then where the
+  library last saw that artwork's card (`cardHostname`, `cardAddress`). The last
+  one is what lets a customer, or a new phone, whose account never met the card
+  find it. It is filled only by the seen-report that already happens after a
+  person connected or pressed (Studio's report, and the player's report after
+  "Update my piece"), never by the card and never on a timer. Only a `.local`
+  name or a private home-network address is stored, and both are cleared when
+  the artwork's card changes. The public `/api/piece/version` never returns them.
+
+### Scenes
+
+A scene is a named snapshot of a place: for each piece, the look it plays, its
+brightness, and whether it plays. One press recalls it on every piece.
+
+On screen a scene is called a **mood** ("Save as mood"). "Scene" is a rejected
+word for a look in `docs/journeys/GLOSSARY.md`, so the screen never says it;
+code, routes and this document keep the name scene for the record.
+
+- **Stored once per place, in the library.** Table `place_scenes` (migration
+  0013): `id`, `place_id`, `name`, `payload` (JSON), `created_by`, `created_at`,
+  `updated_at`. Up to 24 scenes per place (`too_many_scenes`). The name is 1 to
+  60 characters, trimmed, no control characters, unique in the place whatever
+  the letter case (`scene_name_in_use`). Rows are removed with their place.
+- **Payload**, checked strictly by the server, under 8 KB:
+  `{ version: 1, pieces: [{ artworkId, lookId, lookName, brightness }], playing }`.
+  1 to 32 pieces, each an artwork of this place, each once. `lookId` and
+  `lookName` null mean leave the look alone; `brightness` is 0 to 1 or null to
+  leave it alone; `playing` is true, false, or null to leave it alone.
+- **Routes**, under `/api/library`: `GET /places/:id/scenes` for anyone who can
+  see the place (an invisible place answers 404). A customer receives only the
+  pieces they can see, and a scene with none left is not listed.
+  `POST /places/:id/scenes`, `PUT /places/:id/scenes/:sceneId` and
+  `DELETE /places/:id/scenes/:sceneId` are for owner and worker only; a
+  customer gets the same 403 as on the other owner-only artwork routes.
+- **Saving** takes what the panel holds now: only the pieces that were reached,
+  each with its current look (id and name) and brightness. `playing` is true or
+  false only when every reached piece agrees, otherwise null. Saving under a
+  name that exists offers Replace.
+- **Recall** is a round of ordinary writes, sent because a person pressed the
+  scene. Each piece gets its own writes in order: look, then brightness (never
+  above that card's own ceiling), then play or pause. The look is matched by
+  name first, then by id. Pieces run in parallel; a piece that fails stops only
+  its own remaining writes. The panel then says one sentence, for example
+  "Evening is on all 3 pieces." or "Evening is on 1 of 3 pieces. Tree was not
+  reached. Lotus does not have the look Ocean."
+- **No timers.** Scenes are read once when the panel opens and again after a
+  save or remove. Nothing on a card or the website runs on a timer, and a card
+  never contacts the internet.
 
 ## 3. What was considered and not taken
 

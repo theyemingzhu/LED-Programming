@@ -32,7 +32,7 @@ async function fixture(t) {
   });
   t.after(() => miniflare.dispose());
   const db = await miniflare.getD1Database('PROJECTS_DB');
-  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks', '0011_artwork_registry_code']) {
+  for (const name of ['0001_cloud_project_library', '0002_account_access', '0003_account_session_generation', '0006_project_bound_card', '0007_project_summary', '0009_project_shares', '0010_artworks', '0011_artwork_registry_code', '0012_account_staff_list']) {
     const migration = await readFile(new URL(`../../../migrations/${name}.sql`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
@@ -40,7 +40,10 @@ async function fixture(t) {
   }
   const env = { PROJECTS_DB: db, PROJECT_BLOBS: await miniflare.getR2Bucket('PROJECT_BLOBS'), ...credentials };
   let time = clockStart;
-  const accountStore = createD1AccountStore(env, { now: () => time, passwordIterations: 1000 });
+  // The art site's staff list, as the tests stand it in: email => 'admin' | 'worker' | null.
+  const staff = { ask: async () => null };
+  const staffList = email => staff.ask(email);
+  const accountStore = createD1AccountStore(env, { now: () => time, passwordIterations: 1000, staffList });
   const owner = await accountStore.createAccount({
     username: 'founder', displayName: 'Studio founder', role: 'owner', temporaryPassword: 'unused-temporary-password',
   });
@@ -71,7 +74,7 @@ async function fixture(t) {
         body: body ? JSON.stringify(body) : undefined,
       }),
       waitUntil: promise => waits.push(promise),
-    }, { accountStore, now: () => time, providerFetch, ...options });
+    }, { accountStore, now: () => time, providerFetch, staffList, ...options });
     await Promise.all(waits.splice(0));
     return response;
   }
@@ -93,7 +96,7 @@ async function fixture(t) {
       }),
     }, { accountStore, ...options });
   }
-  return { env, db, owner, mail, request, library, migrateAndLink, advance: ms => { time += ms; },
+  return { env, db, owner, mail, request, library, staff, migrateAndLink, advance: ms => { time += ms; },
     setExchange: handler => { exchange = handler; } };
 }
 
@@ -701,4 +704,142 @@ test('the registry person lookup reads only, asks for the Google subject, and fa
   assert.equal(await empty('google-sub'), null);
   assert.equal(await personIdForGoogle(null, 'x'), null);
   assert.equal(await personIdForGoogle(async () => { throw new Error('x'); }, 'x'), null);
+});
+
+// ---- The staff list ---------------------------------------------------------
+
+const STAFF = { email: 'crew@gmail.com', subject: 'google-crew' };
+
+test('a listed email with no account gets a worker account marked as from the staff list, and an unlisted one is refused as before', async t => {
+  const { f } = await shareFixture(t);
+  const before = await accountCount(f);
+  // Not listed, no list at all, and a list that throws: refused, nothing created.
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=not-approved');
+  f.staff.ask = async () => { throw new Error('down'); };
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=not-approved');
+  f.staff.ask = async email => (email === 'someone-else@gmail.com' ? 'worker' : null);
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal(await accountCount(f), before);
+
+  // Listed as an admin on the art site: a worker here, never an owner.
+  f.staff.ask = async email => (email === STAFF.email ? 'admin' : null);
+  const signedIn = await googleVisitor(f, STAFF);
+  assert.equal(signedIn.headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accountCount(f), before + 1);
+  const row = await f.db.prepare(
+    'SELECT a.role, a.staff_list_email FROM accounts a JOIN account_sign_in_emails e ON e.account_id = a.id WHERE e.email = ?',
+  ).bind(STAFF.email).first();
+  assert.deepEqual({ ...row }, { role: 'worker', staff_list_email: STAFF.email });
+  const session = await (await f.request('session', { headers: { cookie: cookieFrom(signedIn) } })).json();
+  assert.equal(session.session.role, 'worker');
+  // Signing in again reuses the account.
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accountCount(f), before + 1);
+});
+
+test('the account list marks a staff-list account for owners and workers only', async t => {
+  const { f, owner } = await shareFixture(t);
+  f.staff.ask = async email => (email === STAFF.email ? 'worker' : null);
+  assert.equal((await googleVisitor(f, STAFF)).headers.get('location'), '/?lwSignIn=success');
+  const listed = (await (await f.library('accounts', owner)).json()).accounts;
+  const crew = listed.find(account => account.email === STAFF.email);
+  assert.equal(crew.fromStaffList, true);
+  assert.equal(Object.hasOwn(crew, 'staff_list_email'), false);
+  assert.equal(listed.filter(account => account.fromStaffList).length, 1);
+  const store = createD1AccountStore(f.env, { passwordIterations: 1000 });
+  for (const viewerRole of ['owner', 'worker']) {
+    assert.equal((await store.listAccounts({ viewerRole })).find(account => account.email === STAFF.email).fromStaffList, true);
+  }
+  for (const viewerRole of ['customer', null, undefined, 'admin']) {
+    const accounts = await store.listAccounts({ viewerRole });
+    assert.equal(accounts.some(account => 'fromStaffList' in account), false, String(viewerRole));
+  }
+  assert.equal((await store.listAccounts()).some(account => 'fromStaffList' in account), false);
+});
+
+test('the mandala flow also makes a worker for a listed worker, and refuses an identity Google did not verify', async t => {
+  const { f } = await shareFixture(t, { mandala: true });
+  const claims = { email: STAFF.email, email_verified: true, subject: 'person-crew', google_subject: STAFF.subject };
+  async function visit(overrides = {}) {
+    const started = await f.request('google/start');
+    const authorize = new URL(started.headers.get('location'));
+    const cookie = started.headers.getSetCookie()[0].split(';')[0];
+    return f.request(`mandala/callback?code=grant&state=${authorize.searchParams.get('state')}`, {
+      headers: { cookie },
+      options: { providerFetch: async () => Response.json({ ...claims, ...overrides }) },
+    });
+  }
+  const before = await accountCount(f);
+  assert.equal((await visit()).headers.get('location'), '/?lwSignIn=not-approved');
+  f.staff.ask = async email => (email === STAFF.email ? 'worker' : null);
+  assert.equal((await visit({ google_subject: null })).headers.get('location'), '/?lwSignIn=not-approved');
+  assert.equal(await accountCount(f), before);
+  const signedIn = await visit();
+  assert.equal(signedIn.headers.get('location'), '/?lwSignIn=success');
+  assert.equal(await accountCount(f), before + 1);
+  const row = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE email = ?').bind(STAFF.email).first();
+  assert.equal(row.mandala_subject, 'person-crew');
+  assert.equal((await (await f.request('session', { headers: { cookie: cookieFrom(signedIn) } })).json()).session.role, 'worker');
+});
+
+test('a staff-list account loses access the moment the list stops naming it, or cannot be read, and gets it back with the list', async t => {
+  const { f } = await shareFixture(t);
+  f.staff.ask = async email => (email === STAFF.email ? 'worker' : null);
+  const cookie = cookieFrom(await googleVisitor(f, STAFF));
+  const read = async () => ({
+    session: (await f.request('session', { headers: { cookie } })).status,
+    library: (await f.library('artworks', cookie)).status,
+  });
+  assert.deepEqual(await read(), { session: 200, library: 200 });
+  // A removed row: removed_at is set on the art site, so the list answers nothing.
+  f.staff.ask = async () => null;
+  assert.deepEqual(await read(), { session: 401, library: 401 });
+  // Back on the list: the same session works again, nothing was stored here.
+  f.staff.ask = async email => (email === STAFF.email ? 'admin' : null);
+  assert.deepEqual(await read(), { session: 200, library: 200 });
+  // The list cannot be read: fail closed.
+  f.staff.ask = async () => { throw new Error('registry down'); };
+  assert.deepEqual(await read(), { session: 401, library: 401 });
+  // No reader at all (the binding is missing): fail closed.
+  f.staff.ask = undefined;
+  assert.deepEqual(await read(), { session: 401, library: 401 });
+});
+
+test('a hand-made account is never touched by the staff list, listed or not, readable or not', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  await f.request('email/start', { body: { email: EMAIL } });
+  const cookie = cookieFrom(await f.request('email/verify', { body: { email: EMAIL, code: codeFrom(f.mail.at(-1)) } }));
+  const marked = await f.db.prepare('SELECT staff_list_email FROM accounts WHERE id = ?').bind(f.owner.id).first();
+  assert.equal(marked.staff_list_email, null);
+  for (const ask of [async () => null, async () => { throw new Error('down'); }, async () => 'worker', undefined]) {
+    f.staff.ask = ask;
+    const session = await (await f.request('session', { headers: { cookie } })).json();
+    assert.equal(session.session.role, 'owner');
+    assert.equal((await f.library('artworks', cookie)).status, 200);
+  }
+});
+
+test('the staff list reader selects one live row by lowercase email, never writes, and fails closed', async () => {
+  const { createRegistryStaffReader, isStaffListed } = await import('../library/_shared/registryStaff.js');
+  const calls = [];
+  let answer = { role: 'admin' };
+  const db = { prepare(sql) { calls.push({ sql }); return { bind: (...args) => ({ first: async () => { calls.at(-1).args = args; if (answer instanceof Error) throw answer; return answer; } }) }; } };
+  const reader = createRegistryStaffReader({ REGISTRY_DB: db });
+  assert.equal(await reader('  Crew@Gmail.com '), 'admin');
+  assert.match(calls[0].sql, /SELECT role FROM staff_members WHERE email = \? AND removed_at IS NULL LIMIT 1/);
+  assert.deepEqual(calls[0].args, ['crew@gmail.com']);
+  assert.equal(createRegistryStaffReader({}), null);
+  assert.equal(await reader(''), null);
+  answer = { role: 'owner' };
+  assert.equal(await reader('crew@gmail.com'), null);
+  answer = null;
+  assert.equal(await reader('crew@gmail.com'), null);
+  answer = new Error('no such table');
+  assert.equal(await reader('crew@gmail.com'), null);
+  assert.equal(await isStaffListed(async () => { throw new Error('down'); }, 'crew@gmail.com'), false);
+  assert.equal(await isStaffListed(undefined, 'crew@gmail.com'), false);
+  assert.equal(await isStaffListed(async () => 'worker', 'crew@gmail.com'), true);
+  const source = await readFile(new URL('../library/_shared/registryStaff.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });

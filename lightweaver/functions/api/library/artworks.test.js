@@ -10,6 +10,7 @@ import { createMemoryLibraryStore } from './_shared/memoryStore.js';
 import { handleLibraryRequest } from './_shared/router.js';
 import { createRegistryKeeperReader } from './_shared/registryKeepers.js';
 import { createPieceLightWriter } from './_shared/registryLight.js';
+import { createRegistryPlateReader } from './_shared/registryPlates.js';
 
 const ORIGIN = 'https://led.mandalacodes.com';
 const CARD_A = 'lw-b0fe81f61b44';
@@ -65,7 +66,7 @@ async function setup() {
     neighbor: nativeIdentity(accounts.neighbor),
   };
 
-  const registry = { reader: undefined, light: undefined };
+  const registry = { reader: undefined, light: undefined, plates: undefined };
 
   async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
     const hasBody = body !== undefined;
@@ -81,6 +82,7 @@ async function setup() {
       accountStore,
       registryKeepers: registry.reader,
       registryLight: registry.light,
+      registryPlates: registry.plates,
       maxBytes: 1024 * 1024,
     });
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -163,6 +165,8 @@ test('artworks: create returns the full shape and refuses a card another artwork
     installedAt: null,
     firmwareVersion: null,
     buildNumber: null,
+    cardHostname: null,
+    cardAddress: null,
     seenAt: null,
     latestRevision: 1,
   });
@@ -352,6 +356,73 @@ test('report: sets seenAt always, keeps omitted fields, and installedRevision st
   for (const body of [{ installedRevision: 0 }, { installedRevision: '1' }, { buildNumber: -1 }, { firmwareVersion: '' }, { firmwareVersion: 'a b' }, { seenAt: 'now' }]) {
     assert.equal((await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, body)).status, 400, JSON.stringify(body));
   }
+});
+
+test('report: remembers where the card was seen on its own network, only for a valid .local name or private address', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  assert.equal(artwork.cardHostname, null);
+  assert.equal(artwork.cardAddress, null);
+  const path = `/artworks/${artwork.id}/report`;
+  const first = await ctx.call(ctx.who.worker, 'POST', path, { hostname: 'LW-ABC.local', address: '192.168.1.20' });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.artwork.cardHostname, 'lw-abc.local');
+  assert.equal(first.body.artwork.cardAddress, '192.168.1.20');
+  // Omitted fields leave what is stored alone.
+  const quiet = await ctx.call(ctx.who.owner, 'POST', path, { buildNumber: 5 });
+  assert.equal(quiet.body.artwork.cardHostname, 'lw-abc.local');
+  assert.equal(quiet.body.artwork.cardAddress, '192.168.1.20');
+  for (const address of ['10.0.0.9', '172.16.0.5', '172.31.255.1', '169.254.3.4']) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', path, { address })).body.artwork.cardAddress, address);
+  }
+  for (const body of [
+    { hostname: 'example.com' }, { hostname: 'lw-abc' }, { hostname: 'http://lw-abc.local' }, { hostname: 'lw-abc.local/x' },
+    { hostname: 'lw abc.local' }, { hostname: 'lw\u0007abc.local' }, { hostname: '.local' }, { hostname: 5 },
+    { address: '8.8.8.8' }, { address: 'http://192.168.1.20' }, { address: '192.168.1.20\n' }, { address: '172.32.0.1' },
+    { address: '192.168.1.0' }, { address: '192.168.1.255' }, { address: '192.168.01.20' }, { address: 'lw-abc.local' }, { address: 7 },
+  ]) {
+    const refused = await ctx.call(ctx.who.owner, 'POST', path, body);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.match(refused.body.error.message, /^The card (hostname|address) /);
+  }
+  // A refused report stores nothing, not even a valid half.
+  const mixed = await ctx.call(ctx.who.owner, 'POST', path, { hostname: 'lw-new.local', address: '8.8.8.8' });
+  assert.equal(mixed.status, 400);
+  const listed = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks[0];
+  assert.equal(listed.cardHostname, 'lw-abc.local');
+  assert.equal(listed.cardAddress, '169.254.3.4');
+});
+
+test('the remembered place is cleared when the artwork card changes or is cleared, and kept otherwise', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const report = () => ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { hostname: 'lw-abc.local', address: '192.168.1.20' });
+  await report();
+  const renamed = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { name: 'Renamed', cardId: CARD_A });
+  assert.equal(renamed.body.artwork.cardHostname, 'lw-abc.local');
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: CARD_B });
+  assert.equal(moved.body.artwork.cardHostname, null);
+  assert.equal(moved.body.artwork.cardAddress, null);
+  await report();
+  const cleared = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { cardId: null });
+  assert.equal(cleared.body.artwork.cardHostname, null);
+  assert.equal(cleared.body.artwork.cardAddress, null);
+});
+
+test('the remembered place reaches everyone who may see the artwork: owner, customer with a grant, and a registry keeper', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/report`, { hostname: 'lw-abc.local', address: '192.168.1.20' });
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id });
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.keeper]) {
+    const seen = (await ctx.call(identity, 'GET', '/artworks')).body.artworks[0];
+    assert.equal(seen.cardHostname, 'lw-abc.local');
+    assert.equal(seen.cardAddress, '192.168.1.20');
+  }
+  assert.deepEqual((await ctx.call(ctx.who.visitor, 'GET', '/artworks')).body.artworks, []);
+  // The same row through a customer's own report answer.
+  const own = await ctx.call(ctx.who.keeper, 'POST', `/artworks/${artwork.id}/report`, { address: '192.168.1.21' });
+  assert.equal(own.body.artwork.cardAddress, '192.168.1.21');
 });
 
 test('visibility: owner and worker see all, a customer sees only granted artworks, never 403', async () => {
@@ -659,6 +730,287 @@ test('the registry reader is injectable, fails closed, and never writes', async 
   assert.doesNotMatch(source, /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });
 
+// ---- Scenes of a place ----
+
+function scenePayload(pieces, playing = null) {
+  return { version: 1, pieces, playing };
+}
+
+async function placeOfThree(ctx) {
+  const { place, artwork } = await withArtwork(ctx);
+  const second = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Second', placeId: place.id, projectId: ctx.project.id, cardId: CARD_B,
+  })).body.artwork;
+  const third = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Third', placeId: place.id, projectId: ctx.project.id,
+  })).body.artwork;
+  return { place, a: artwork, b: second, c: third };
+}
+
+test('scenes: owner and worker save, list, rename, replace and remove; the answer has no author', async () => {
+  const ctx = await setup();
+  const { place, a, b } = await placeOfThree(ctx);
+  const payload = scenePayload([
+    { artworkId: a.id, lookId: 'aurora', lookName: 'Aurora', brightness: 0.5 },
+    { artworkId: b.id, lookId: null, lookName: null, brightness: null },
+  ], true);
+  for (const [index, identity] of [ctx.who.owner, ctx.who.worker, ctx.who.accessOwner, ctx.who.accessWorker].entries()) {
+    const made = await ctx.call(identity, 'POST', `/places/${place.id}/scenes`, { name: `  Evening ${index}  `, payload });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.deepEqual(Object.keys(made.body.scene).sort(), ['id', 'name', 'payload', 'placeId', 'updatedAt']);
+    assert.equal(made.body.scene.name, `Evening ${index}`);
+    assert.deepEqual(made.body.scene.payload, payload);
+  }
+  const listed = (await ctx.call(ctx.who.worker, 'GET', `/places/${place.id}/scenes`)).body.scenes;
+  assert.equal(listed.length, 4);
+  assert.deepEqual(listed.map(scene => scene.name), [...listed.map(scene => scene.name)].sort((x, y) => x.toLowerCase() < y.toLowerCase() ? -1 : 1));
+  const first = listed[0];
+  const renamed = await ctx.call(ctx.who.worker, 'PUT', `/places/${place.id}/scenes/${first.id}`, { name: 'Morning' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.scene.name, 'Morning');
+  assert.deepEqual(renamed.body.scene.payload, payload);
+  const replaced = await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/${first.id}`, {
+    payload: scenePayload([{ artworkId: a.id, lookId: null, lookName: null, brightness: 1 }], false),
+  });
+  assert.equal(replaced.body.scene.payload.playing, false);
+  assert.equal(replaced.body.scene.name, 'Morning');
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/places/${place.id}/scenes/${first.id}`, {})).status, 400);
+  assert.deepEqual(await ctx.call(ctx.who.worker, 'DELETE', `/places/${place.id}/scenes/${first.id}`), { status: 200, body: { deleted: true } });
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}/scenes/${first.id}`)).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/missing`, { name: 'x' })).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/places/missing/scenes')).status, 404);
+});
+
+test('scenes refuse bad names, bad payloads and pieces from another place', async () => {
+  const ctx = await setup();
+  const { place, a, b } = await placeOfThree(ctx);
+  const elsewhere = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Berlin' })).body.place;
+  const stray = (await ctx.call(ctx.who.owner, 'POST', '/artworks', {
+    name: 'Stray', placeId: elsewhere.id, projectId: ctx.project.id,
+  })).body.artwork;
+  const piece = { artworkId: a.id, lookId: 'aurora', lookName: 'Aurora', brightness: 0.4 };
+  const good = scenePayload([piece]);
+  const post = body => ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body);
+  for (const body of [
+    {}, { name: 'x' }, { payload: good },
+    { name: '', payload: good }, { name: '   ', payload: good }, { name: 'x'.repeat(61), payload: good },
+    { name: 5, payload: good }, { name: 'a\u0007b', payload: good }, { name: 'ok', payload: good, extra: 1 },
+    { name: 'ok', payload: [] }, { name: 'ok', payload: { ...good, version: 2 } },
+    { name: 'ok', payload: { ...good, extra: true } },
+    { name: 'ok', payload: scenePayload([]) },
+    { name: 'ok', payload: scenePayload([piece, piece]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, brightness: 1.2 }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, brightness: -0.1 }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, brightness: '1' }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, lookName: 'a\u0000' }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, lookName: 'x'.repeat(81) }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, extra: 1 }]) },
+    { name: 'ok', payload: scenePayload([{ ...piece, artworkId: '' }]) },
+    { name: 'ok', payload: { ...good, playing: 'yes' } },
+    { name: 'ok', payload: scenePayload(Array.from({ length: 33 }, (_, index) => ({ ...piece, artworkId: `art-${index}` }))) },
+  ]) {
+    const result = await post(body);
+    assert.equal(result.status, 400, JSON.stringify(body).slice(0, 120));
+    assert.equal(result.body.error.code, 'invalid_request');
+  }
+  const foreign = await post({ name: 'ok', payload: scenePayload([{ ...piece, artworkId: stray.id }]) });
+  assert.equal(foreign.status, 400);
+  assert.equal(foreign.body.error.code, 'scene_piece_unknown');
+  const missing = await post({ name: 'ok', payload: scenePayload([{ ...piece, artworkId: 'not-an-artwork' }]) });
+  assert.equal(missing.body.error.code, 'scene_piece_unknown');
+  // Fields left out count as empty.
+  const lean = await post({ name: 'Lean', payload: { version: 1, pieces: [{ artworkId: b.id }] } });
+  assert.equal(lean.status, 201);
+  assert.deepEqual(lean.body.scene.payload, scenePayload([{ artworkId: b.id, lookId: null, lookName: null, brightness: null }]));
+  // 8 KB ceiling: 32 pieces with long names fit the shape rules but not the size.
+  const big = Array.from({ length: 32 }, (_, index) => ({
+    artworkId: `${'a'.repeat(50)}-${index}`, lookId: 'i'.repeat(64), lookName: 'n'.repeat(80), brightness: 0.123456789,
+  }));
+  const tooLarge = await post({ name: 'Big', payload: scenePayload(big) });
+  assert.equal(tooLarge.status, 400);
+  assert.equal(tooLarge.body.error.message, 'This mood is too large.');
+  // Changing a scene to a stray piece is refused too.
+  const scene = lean.body.scene;
+  const bad = await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/${scene.id}`, { payload: scenePayload([{ ...piece, artworkId: stray.id }]) });
+  assert.equal(bad.body.error.code, 'scene_piece_unknown');
+});
+
+test('scene names are unique per place without regard to case, and a place holds 24', async () => {
+  const ctx = await setup();
+  const { place, a } = await placeOfThree(ctx);
+  const other = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'Berlin' })).body.place;
+  const otherArt = (await ctx.call(ctx.who.owner, 'POST', '/artworks', { name: 'B', placeId: other.id, projectId: ctx.project.id })).body.artwork;
+  const body = name => ({ name, payload: scenePayload([{ artworkId: a.id, lookId: null, lookName: null, brightness: null }]) });
+  const one = await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body('Evening'));
+  assert.equal(one.status, 201);
+  const clash = await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body(' EVENING '));
+  assert.equal(clash.status, 409);
+  assert.equal(clash.body.error.code, 'scene_name_in_use');
+  // The same name in another place is fine.
+  const elsewhere = await ctx.call(ctx.who.owner, 'POST', `/places/${other.id}/scenes`, {
+    name: 'Evening', payload: scenePayload([{ artworkId: otherArt.id, lookId: null, lookName: null, brightness: null }]),
+  });
+  assert.equal(elsewhere.status, 201);
+  const two = (await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body('Night'))).body.scene;
+  const rename = await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/${two.id}`, { name: 'evening' });
+  assert.equal(rename.body.error.code, 'scene_name_in_use');
+  // A scene may be saved again under its own name, or with its case changed.
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/places/${place.id}/scenes/${one.body.scene.id}`, { name: 'EVENING' })).status, 200);
+  for (let index = 2; index < 24; index += 1) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body(`Scene ${index}`))).status, 201);
+  }
+  const full = await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body('One too many'));
+  assert.equal(full.status, 409);
+  assert.equal(full.body.error.code, 'too_many_scenes');
+  // Removing one makes room, and removing the place removes its scenes.
+  await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}/scenes/${two.id}`);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, body('One too many'))).status, 201);
+});
+
+test('scenes: who may see them, and a customer sees only pieces they can see', async () => {
+  const ctx = await setup();
+  const { place, a, b, c } = await placeOfThree(ctx);
+  const payload = scenePayload([
+    { artworkId: a.id, lookId: 'aurora', lookName: 'Aurora', brightness: 0.5 },
+    { artworkId: b.id, lookId: 'ember', lookName: 'Ember', brightness: 0.3 },
+    { artworkId: c.id, lookId: null, lookName: null, brightness: null },
+  ], true);
+  const made = (await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, { name: 'Evening', payload })).body.scene;
+  const path = `/places/${place.id}/scenes`;
+
+  // No access: 404, the same answer as a place that does not exist.
+  const hidden = await ctx.call(ctx.who.keeper, 'GET', path);
+  assert.equal(hidden.status, 404);
+  const probe = await ctx.call(ctx.who.keeper, 'GET', '/places/missing/scenes');
+  assert.deepEqual(hidden.body.error, { ...probe.body.error, requestId: hidden.body.error.requestId });
+  for (const [method, target, body] of [
+    ['POST', path, { name: 'x', payload }], ['PUT', `${path}/${made.id}`, { name: 'x' }], ['DELETE', `${path}/${made.id}`],
+  ]) {
+    assert.equal((await ctx.call(ctx.who.keeper, method, target, body)).status, 404, `${method} no access`);
+  }
+
+  // One artwork: that piece only.
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: b.id });
+  const one = (await ctx.call(ctx.who.keeper, 'GET', path)).body.scenes;
+  assert.equal(one.length, 1);
+  assert.deepEqual(one[0].payload.pieces.map(piece => piece.artworkId), [b.id]);
+  assert.equal(one[0].payload.playing, true);
+
+  // A customer who sees one piece does not see a scene that names only others.
+  await ctx.call(ctx.who.owner, 'POST', path, { name: 'Hall only', payload: scenePayload([{ artworkId: a.id, lookId: null, lookName: null, brightness: 1 }]) });
+  assert.deepEqual((await ctx.call(ctx.who.keeper, 'GET', path)).body.scenes.map(scene => scene.name), ['Evening']);
+
+  // A customer may read but not change anything: the same 403 as other owner-only routes.
+  for (const [method, target, body] of [
+    ['POST', path, { name: 'x', payload }], ['PUT', `${path}/${made.id}`, { name: 'x' }], ['DELETE', `${path}/${made.id}`],
+  ]) {
+    assert.equal((await ctx.call(ctx.who.keeper, method, target, body)).status, 403, `${method} customer`);
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', path)).body.scenes.find(scene => scene.id === made.id).name, 'Evening');
+
+  // A place grant shows every piece. A neighbor with no grant still gets 404.
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.visitor.id}/artwork-access`, { placeId: place.id });
+  const whole = (await ctx.call(ctx.who.visitor, 'GET', path)).body.scenes.find(scene => scene.name === 'Evening');
+  assert.equal(whole.payload.pieces.length, 3);
+  assert.equal((await ctx.call(ctx.who.neighbor, 'GET', path)).status, 404);
+});
+
+test('scenes: a keeper of a plate sees the scenes of that place, and removing a place removes its scenes', async () => {
+  const ctx = await setup();
+  const { place, artwork: a } = await withArtwork(ctx);
+  ctx.registry.reader = createRegistryKeeperReader({ query: async () => [{ code: 'AR-7K2M9QXP' }] });
+  await ctx.call(ctx.who.owner, 'PUT', `/artworks/${a.id}`, { registryCode: 'AR-7K2M9QXP' });
+  const made = await ctx.call(ctx.who.owner, 'POST', `/places/${place.id}/scenes`, {
+    name: 'Evening', payload: scenePayload([{ artworkId: a.id, lookId: null, lookName: null, brightness: 0.5 }]),
+  });
+  assert.equal(made.status, 201);
+  assert.equal(await ctx.store.listPlaceScenes({ placeId: place.id, identity: ctx.who.owner }).then(result => result.scenes.length), 1);
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${a.id}`);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${place.id}`)).status, 200);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `/places/${place.id}/scenes`)).status, 404);
+});
+
+test('scene routes need a signed-in identity, same origin for writes, and refuse other methods', async () => {
+  const ctx = await setup();
+  const { place, artwork: a } = await withArtwork(ctx);
+  const path = `/places/${place.id}/scenes`;
+  const body = { name: 'Evening', payload: scenePayload([{ artworkId: a.id, lookId: null, lookName: null, brightness: null }]) };
+  assert.equal((await ctx.call(null, 'GET', path)).status, 401);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, body, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'PATCH', path, body)).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', path)).status, 405);
+  const made = (await ctx.call(ctx.who.owner, 'POST', path, body)).body.scene;
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', `${path}/${made.id}`)).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', `${path}/${made.id}`, body)).status, 405);
+});
+
+test('private link: owner and worker make, read and turn off; the token is shown once and only its hash is kept', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { link: null });
+  const made = await ctx.call(ctx.who.worker, 'POST', path, {});
+  assert.equal(made.status, 201);
+  assert.match(made.body.token, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(Object.keys(made.body).sort(), ['link', 'token']);
+  assert.deepEqual(Object.keys(made.body.link), ['createdAt']);
+  const read = await ctx.call(ctx.who.owner, 'GET', path);
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body, { link: made.body.link });
+  assert.equal(JSON.stringify(read.body).includes(made.body.token), false, 'a read never returns the token');
+  // The artwork list never carries a link or a token.
+  assert.equal(JSON.stringify((await ctx.call(ctx.who.owner, 'GET', '/artworks')).body).includes(made.body.token), false);
+  const off = await ctx.call(ctx.who.accessOwner, 'DELETE', path);
+  assert.deepEqual(off, { status: 200, body: { link: null } });
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', path)).body, { link: null });
+  // Turning off twice is fine.
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', path)).status, 200);
+});
+
+test('private link: making a new one turns the old one off, and there is only one live link', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  const first = (await ctx.call(ctx.who.owner, 'POST', path, {})).body;
+  const second = (await ctx.call(ctx.who.owner, 'POST', path, {})).body;
+  assert.notEqual(first.token, second.token);
+  const { hashLinkToken } = await import('./_shared/artworkLinks.js');
+  await ctx.store.publishArtwork({ id: artwork.id, revision: 1, actor: ctx.who.accessOwner, idempotencyKey: crypto.randomUUID() });
+  await assert.rejects(ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(first.token) }), error => error.code === 'not_found');
+  assert.equal((await ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(second.token) })).artwork.name, 'Hall');
+});
+
+test('private link: customers are refused, strangers see nothing, and the routes need the usual care', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/link`;
+  // A customer with no access: the artwork is invisible, so 404.
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal((await ctx.call(ctx.who.visitor, method, path, method === 'GET' ? undefined : {})).status, 404, method);
+  }
+  // A customer who can see the artwork gets the usual refusal.
+  await ctx.store.grantArtworkAccess({
+    targetAccount: ctx.accounts.keeper, artworkId: artwork.id, actor: { ...ctx.who.owner, email: 'boss' }, idempotencyKey: crypto.randomUUID(),
+  });
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal((await ctx.call(ctx.who.keeper, method, path, method === 'GET' ? undefined : {})).status, 403, method);
+  }
+  assert.equal((await ctx.call(null, 'GET', path)).status, 401);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', path, {}, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', path, {})).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/artworks/missing/link')).status, 404);
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks/missing/link', {})).status, 404);
+});
+
+test('private link: removing the artwork removes its links', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const made = (await ctx.call(ctx.who.owner, 'POST', `/artworks/${artwork.id}/link`, {})).body;
+  const { hashLinkToken } = await import('./_shared/artworkLinks.js');
+  await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`);
+  await assert.rejects(ctx.store.readPieceVersion({ tokenHash: await hashLinkToken(made.token) }), error => error.code === 'not_found');
+});
+
 // ---- The piece light --------------------------------------------------------
 
 test('the piece light: written when a version is sent for an artwork with a plate', async () => {
@@ -755,4 +1107,65 @@ test('the piece light writer writes exactly the contract statement, never throws
   assert.equal(await broken(PLATE_A, { name: 'a', colors: ['#000000'] }), false);
   const source = await readFile(new URL('./_shared/registryLight.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, '').replace(/'INSERT INTO piece_lights[^;]*;/s, ''), /hidden_at/);
+});
+
+// ---- The plate picker -------------------------------------------------------
+
+
+test('plate search: owners and workers get matches, anyone else is refused, and the query reaches the reader trimmed', async () => {
+  const ctx = await setup();
+  const asked = [];
+  ctx.registry.plates = async query => {
+    asked.push(query);
+    return [{ code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' }, { code: 'bad', title: 'x', edition: 'Unique' }];
+  };
+  for (const identity of [ctx.who.owner, ctx.who.worker, ctx.who.accessOwner, ctx.who.accessWorker]) {
+    const found = await ctx.call(identity, 'GET', '/registry/plates?q=%20lotus%20');
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body, { plates: [{ code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' }] });
+  }
+  assert.equal(asked[0], 'lotus');
+  for (const identity of [ctx.who.keeper, ctx.who.visitor]) {
+    assert.equal((await ctx.call(identity, 'GET', '/registry/plates?q=lotus')).status, 403);
+  }
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/registry/plates', {})).status, 405);
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/registry/other')).status, 404);
+});
+
+test('plate search: no binding, a throwing reader or a bad answer is an empty list, and the list is capped at fifty', async () => {
+  const ctx = await setup();
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates?q=a')).body, { plates: [] });
+  ctx.registry.plates = async () => { throw new Error('registry down'); };
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates?q=a')).body, { plates: [] });
+  ctx.registry.plates = async () => 'nope';
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/registry/plates')).body, { plates: [] });
+  ctx.registry.plates = async () => Array.from({ length: 80 }, () => ({ code: PLATE_B, title: 't', edition: 'Unique' }));
+  assert.equal((await ctx.call(ctx.who.owner, 'GET', '/registry/plates')).body.plates.length, 50);
+});
+
+test('the plate reader selects with bound parameters, escapes wildcards, labels editions, and never writes', async () => {
+  const seen = [];
+  const db = {
+    prepare(sql) {
+      return { bind: (...args) => ({ all: async () => { seen.push({ sql, args }); return { results: [
+        { code: PLATE_A, title: 'Lotus Rising', edition: 3 },
+        { code: PLATE_B, title: 'UL-012', edition: 0 },
+        { code: 'bad', title: 'x', edition: 1 },
+      ] }; } }) };
+    },
+  };
+  const read = createRegistryPlateReader({ REGISTRY_DB: db });
+  assert.deepEqual(await read('50%_off'), [
+    { code: PLATE_A, title: 'Lotus Rising', edition: 'Edition 3' },
+    { code: PLATE_B, title: 'UL-012', edition: 'Unique' },
+  ]);
+  assert.match(seen[0].sql, /FROM keeper_pieces kp\s+LEFT JOIN registry_artworks ra ON ra\.id = kp\.piece_id/);
+  assert.match(seen[0].sql, /LIMIT 50/);
+  assert.deepEqual(seen[0].args, ['%50\\%\\_off%']);
+  assert.doesNotMatch(seen[0].sql, /50%_off/);
+  assert.equal(createRegistryPlateReader({}), null);
+  const broken = createRegistryPlateReader({ REGISTRY_DB: { prepare() { throw new Error('no such table'); } } });
+  assert.deepEqual(await broken('x'), []);
+  const source = await readFile(new URL('./_shared/registryPlates.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });
