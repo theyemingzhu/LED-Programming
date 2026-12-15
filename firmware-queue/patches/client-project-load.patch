@@ -1,0 +1,199 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
+index 3dc5c528..e1384b57 100644
+--- a/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
++++ b/firmware/lightweaver-controller/src/LightweaverClientPolicy.h
+@@ -2,7 +2,8 @@
+ #include <cstring>
+ inline bool clientHttpRouteAllowed(const char* method, const char* uri) {
+   if (!strcmp(method, "OPTIONS")) return clientHttpRouteAllowed("GET", uri) || clientHttpRouteAllowed("POST", uri);
+-  if (!strcmp(method, "POST")) return !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern");
++  if (!strcmp(method, "POST")) return !strcmp(uri, "/api/control") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern") ||
++      !strcmp(uri, "/api/config");
+   return !strcmp(method, "GET") && (!strcmp(uri, "/api/status") || !strcmp(uri, "/api/patterns") ||
+       !strcmp(uri, "/api/zones") || !strcmp(uri, "/api/firmware-info") || !strcmp(uri, "/api/client-playlist") || !strcmp(uri, "/api/client-pattern"));
+ }
+diff --git a/firmware/lightweaver-controller/src/LightweaverStorage.cpp b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+index 056ec2b7..cbf756f6 100644
+--- a/firmware/lightweaver-controller/src/LightweaverStorage.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverStorage.cpp
+@@ -4095,6 +4095,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
+   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
+   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
+   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
++  doc["capabilities"]["clientProjectLoad"] = 1;
+   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
+   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index 14d28fe1..6d91ef32 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -375,7 +375,8 @@ void sendCors() {
+   String origin = server.header("Origin");
+   const bool clientRoute = server.uri() == "/api/status" || server.uri() == "/api/patterns" ||
+       server.uri() == "/api/zones" || server.uri() == "/api/control" ||
+-      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info";
++      server.uri() == "/api/client-playlist" || server.uri() == "/api/client-pattern" || server.uri() == "/api/firmware-info" ||
++      server.uri() == "/api/config";
+   if (corsOriginAllowed(origin) || (origin == "https://light.mandalacodes.com" && clientRoute)) {
+     server.sendHeader("Access-Control-Allow-Origin", origin);
+     server.sendHeader("Vary", "Origin");
+@@ -677,7 +678,7 @@ String studioBridgeScript() {
+                 "try{let response=null;"
+                   "if(ev.origin==='https://light.mandalacodes.com'){"
+                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
+-                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
++                    "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','config'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
+                     "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
+                   "}"
+                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
+@@ -732,7 +733,7 @@ String studioBridgeScript() {
+                     "const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload||{})});"
+                     "response=await r.json().catch(()=>({ok:r.ok}));"
+                     "if(!r.ok||response.ok===false)throw lwBridgeError(!r.ok?'http':'runtime-rejected',response.error||('HTTP '+r.status));"
+-                    "const shouldReboot=response.state!=='staged'&&(m.reboot===true||response.requiresReboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false));"
++                    "const shouldReboot=response.state!=='staged'&&(response.requiresReboot===true||(ev.origin!=='https://light.mandalacodes.com'&&(m.reboot===true||(m.reboot==='if-needed'&&response.requiresReboot!==false))));"
+                     "if(shouldReboot){response.rebooting=true;setTimeout(()=>post('/api/reboot',{}),250)}"
+                   "}else{throw lwBridgeError('invalid-payload','unknown bridge request')}"
+                   "lwBridgeReply(ev,{id:m.id,type:m.type,ok:true,response})"
+diff --git a/firmware/lightweaver-controller/src/main.cpp b/firmware/lightweaver-controller/src/main.cpp
+index 1413dcb5..dc448d44 100644
+--- a/firmware/lightweaver-controller/src/main.cpp
++++ b/firmware/lightweaver-controller/src/main.cpp
+@@ -3115,6 +3115,7 @@ String runtimeFirmwareInfo() {
+   doc["capabilities"]["symmetrySides"] = LW_SYMMETRY_SIDES_VERSION;
+   doc["capabilities"]["layerArrangements"] = LW_LAYER_ARRANGEMENTS_VERSION;
+   doc["capabilities"]["lookZoneSets"] = LW_LOOK_ZONE_SETS_VERSION;
++  doc["capabilities"]["clientProjectLoad"] = 1;
+   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
+   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
+diff --git a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs b/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
+index c476c834..d778ee04 100644
+--- a/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
++++ b/firmware/lightweaver-controller/tests/client-playlist-contract.mjs
+@@ -19,7 +19,8 @@ vm.runInNewContext(script, {
+   post: async (uri, body) => { calls.push(['POST', uri, body]); return { ok: true }; },
+ });
+ const send = async (type, payload, source = opener) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload } });
+-for (const type of ['config', 'clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
++// 'config' is opened for the client origin by client-project-load.mjs, which proves the rest stay refused too.
++for (const type of ['clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name']) {
+   const count = calls.length;
+   await send(type, {});
+   assert.equal(calls.length, count, `${type} must never reach card fetch`);
+diff --git a/firmware/lightweaver-controller/tests/client-project-load.mjs b/firmware/lightweaver-controller/tests/client-project-load.mjs
+new file mode 100644
+index 00000000..4ba19024
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/client-project-load.mjs
+@@ -0,0 +1,109 @@
++// The phone player may write a project to the card with POST /api/config, and
++// nothing else new. This proves, for the client origin only:
++//  - the HTTP policy opens POST /api/config (and its OPTIONS) and nothing beside it,
++//  - the card-page bridge relays the `config` message for the client origin,
++//    ignores the page's reboot request, and restarts only when the card says so,
++//  - every operation that was refused before is still refused,
++//  - the card reports the clientProjectLoad capability.
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import vm from 'node:vm';
++
++const here = new URL('.', import.meta.url);
++const read = path => readFileSync(new URL(path, here), 'utf8');
++
++// 1. The HTTP policy, compiled and asked, not pattern-matched.
++const dir = mkdtempSync(join(tmpdir(), 'client-policy-'));
++writeFileSync(join(dir, 'policy.cpp'), `#include <cstdio>
++#include "${new URL('../src/LightweaverClientPolicy.h', import.meta.url).pathname}"
++int main() {
++  const char* methods[] = {"GET", "POST", "OPTIONS", "PUT", "DELETE"};
++  const char* uris[] = {"/api/status", "/api/patterns", "/api/zones", "/api/firmware-info", "/api/control", "/api/client-playlist", "/api/client-pattern",
++    "/api/config", "/api/reboot", "/api/clear-project", "/api/owner/capability", "/api/wiring/candidate", "/api/frame", "/api/card-name", "/api/media/begin", "/api/projects/save", "/api/stream/frame", "/api/firmware/update"};
++  for (const char* m : methods) for (const char* u : uris) printf("%s %s %d\\n", m, u, clientHttpRouteAllowed(m, u) ? 1 : 0);
++}
++`);
++execFileSync('g++', ['-std=c++17', '-o', join(dir, 'policy'), join(dir, 'policy.cpp')]);
++const allowed = new Set(execFileSync(join(dir, 'policy'), { encoding: 'utf8' }).trim().split('\n').filter(line => line.endsWith(' 1')).map(line => line.slice(0, -2)));
++assert.deepEqual([...allowed].sort(), [
++  'GET /api/client-pattern', 'GET /api/client-playlist', 'GET /api/firmware-info', 'GET /api/patterns', 'GET /api/status', 'GET /api/zones',
++  'OPTIONS /api/client-pattern', 'OPTIONS /api/client-playlist', 'OPTIONS /api/config', 'OPTIONS /api/control', 'OPTIONS /api/firmware-info', 'OPTIONS /api/patterns',
++  'OPTIONS /api/status', 'OPTIONS /api/zones',
++  'POST /api/client-pattern', 'POST /api/client-playlist', 'POST /api/config', 'POST /api/control',
++].sort());
++assert.ok(!allowed.has('GET /api/config'), 'the page may write a project, never read the whole config');
++
++// 2. The preflight and the response headers cover the new route.
++const web = read('../src/LightweaverWeb.cpp');
++assert.match(web.slice(web.indexOf('void sendCors()'), web.indexOf('void sendCors()') + 900), /server\.uri\(\) == "\/api\/config"/);
++
++// 3. The card-page bridge, run for real.
++const source = web.slice(web.indexOf('String studioBridgeScript()'), web.indexOf('return script;', web.indexOf('String studioBridgeScript()')));
++let script = '';
++for (const token of source.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|script \+= bridgeVersion;/g)) {
++  if (token[0][0] === '"') script += JSON.parse(token[0]);
++  else if (token[0].startsWith('script')) script += '9';
++}
++const calls = [], replies = [], fetches = [];
++const opener = { postMessage: message => replies.push(message) };
++let messageHandler;
++let configAnswer = { ok: true, requiresReboot: true };
++vm.runInNewContext(script, {
++  location: { hash: '#studioBridge=1&studioOrigin=https%3A%2F%2Flight.mandalacodes.com', host: 'lightweaver.local', hostname: 'lightweaver.local' },
++  window: { opener, addEventListener: (_, fn) => { messageHandler = fn; } },
++  URLSearchParams, URL, console, setTimeout, clearTimeout,
++  fetch: async (uri, init) => { fetches.push([uri, init?.method, init?.body]); return { ok: true, status: 200, json: async () => configAnswer }; },
++  get: async uri => { calls.push(['GET', uri]); return { ok: true }; },
++  post: async (uri, body) => { calls.push(['POST', uri, body]); return { ok: true }; },
++});
++const send = async (type, payload, extra = {}, source = opener) => messageHandler({ origin: 'https://light.mandalacodes.com', source, data: { app: 'LightweaverStudioBridge', id: 1, type, payload, ...extra } });
++const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
++
++const config = { led: { pixels: 44 }, projectRevision: 3 };
++await send('config', config);
++assert.equal(replies.at(-1).ok, true, 'the client origin may relay config');
++assert.deepEqual(fetches.at(-1), ['/api/config', 'POST', JSON.stringify(config)]);
++await wait(400);
++assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['POST', '/api/reboot', {}]), 'a save the card says needs a restart gets it');
++
++// The page's own reboot request means nothing for the client origin.
++calls.length = 0;
++configAnswer = { ok: true, requiresReboot: false };
++await send('config', config, { reboot: true });
++await wait(400);
++assert.equal(calls.length, 0, 'the client page cannot force a restart');
++await send('config', config, { reboot: 'if-needed' });
++await wait(400);
++assert.equal(calls.length, 0, 'if-needed is not honoured for the client origin either');
++
++// A staged rewire is never restarted, whatever it says.
++configAnswer = { ok: true, state: 'staged', requiresReboot: true };
++await send('config', config);
++await wait(400);
++assert.equal(calls.length, 0);
++
++// A card refusal comes back as a refusal.
++configAnswer = { ok: false, error: 'rejected' };
++await send('config', config);
++assert.equal(replies.at(-1).ok, false);
++
++// Everything refused before is still refused, and none of it reaches the card.
++const before = { calls: calls.length, fetches: fetches.length };
++for (const type of ['clear-project', 'reboot', 'owner-capability', 'frame', 'wiring-activate', 'media-begin', 'card-name', 'wifi', 'update']) {
++  await send(type, {});
++  assert.equal(replies.at(-1).ok, false, `${type} must stay refused`);
++}
++assert.deepEqual({ calls: calls.length, fetches: fetches.length }, before, 'refused operations never reach the card');
++
++// A page that is not the opener cannot use it.
++await send('config', config, {}, { postMessage() {} });
++assert.equal(fetches.length, before.fetches);
++
++// 4. The card says it takes a project, in both places it reports capabilities.
++for (const file of ['../src/LightweaverStorage.cpp', '../src/main.cpp']) {
++  assert.match(read(file), /doc\["capabilities"\]\["clientProjectLoad"\] = 1;/, `${file} reports clientProjectLoad`);
++}
++console.log('client project load contract passed');

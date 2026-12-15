@@ -930,3 +930,37 @@ read costs one D1 query for marked accounts only. Catalog works have no title in
 registry's own table, so the picker shows their piece id until the art site says
 more.
 
+## 2026-12-15 - A private link lets the phone player load a new version
+
+**Topic:** Owners of a piece use the phone player and have no account. Under the
+2026-12-12 rule the card never asks for anything, so an owner needs a way to
+bring a new version to their own piece.
+
+**Decision (Adrian asked Claude to decide his open list, 2026-12-15):** each
+artwork can have one private link. It is the normal player link with one more
+field in the part after `#`. The website stores only a hash, the maker can turn
+it off, and it opens one artwork: read the sent version, report what was
+loaded. The player asks once on a press and writes only on a second press.
+
+**The card part is parked, not shipped.** Today's cards refuse a project write
+from the player's origin. The patch `client-project-load` in `firmware-queue/`
+opens exactly `POST /api/config` and the `config` bridge message for that
+origin, and advertises `clientProjectLoad`. It rides in the 1.5.0 release after
+a bench run. Until a card says it has this, the player says the piece needs a
+card update first and never tries the write.
+
+**Rejected, with reasons:**
+- **A sign-in for owners.** They hold the piece; an account to press one button
+  is friction, and the 2026-05-28 entry still argues against it.
+- **The token in the query string or a path.** It would reach server logs. It
+  travels only in an Authorization header.
+- **The player writing wiring changes.** The card would stage them for a light
+  check the player cannot run. Such a version is left to Studio, with a plain
+  sentence.
+
+**Also:** on screen a saved setting of a whole place is a "mood". "Scene" stays a
+rejected word (GLOSSARY.md); code and routes keep the name scene.
+
+**Open:** the player's entry file grew by about 87 kB when it gained the lazy
+load of Studio's save code; not traced. No real card and no deployed site has
+run this path yet.

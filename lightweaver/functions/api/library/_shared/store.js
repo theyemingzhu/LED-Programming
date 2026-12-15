@@ -1,4 +1,5 @@
 import { createLibraryBackup } from './backup.js';
+import { publicLinkFromRow } from './artworkLinks.js';
 import {
   ACCOUNT_CARD_LIMIT,
   accountKeyOf,
@@ -9,7 +10,11 @@ import {
   publicArtworkFromRow,
   publicArtworkGrantFromRow,
   publicPlaceFromRow,
+  publicSceneFromRow,
   REGISTRY_CODE,
+  SCENES_PER_PLACE,
+  sceneForViewer,
+  sceneNameKey,
 } from './artworks.js';
 import { readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
@@ -1855,6 +1860,7 @@ export function createD1R2LibraryStore(env, options = {}) {
         timestamp: removedAt,
       }),
       db.prepare('DELETE FROM artwork_access WHERE place_id = ?').bind(id),
+      db.prepare('DELETE FROM place_scenes WHERE place_id = ?').bind(id),
       db.prepare('DELETE FROM places WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey, recheck: occupied });
     return { deleted: true };
@@ -1961,6 +1967,7 @@ export function createD1R2LibraryStore(env, options = {}) {
         timestamp: removedAt,
       }),
       db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
     return { deleted: true };
@@ -2000,7 +2007,10 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function readPublishedArtwork({ id, identity }) {
-    const current = await visibleArtworkRow(id, identity);
+    return readPublishedRow(await visibleArtworkRow(id, identity), identity);
+  }
+
+  async function readPublishedRow(current, identity) {
     if (current.published_revision === null || current.published_revision === undefined) {
       fail('nothing_published', 'No version has been sent for this artwork yet.', 409);
     }
@@ -2022,6 +2032,10 @@ export function createD1R2LibraryStore(env, options = {}) {
   // that are left out keep what they had. Not audited, like account cards.
   async function reportArtwork({ id, report, identity }) {
     await visibleArtworkRow(id, identity);
+    return applyReport(id, report, identity);
+  }
+
+  async function applyReport(id, report, identity) {
     const seenAt = timestamp();
     const hasInstalled = report.installedRevision !== undefined;
     await db.prepare(`
@@ -2041,6 +2055,242 @@ export function createD1R2LibraryStore(env, options = {}) {
       id,
     ).run();
     return artworkAnswer(id, identity);
+  }
+
+  // ---- Private links for the phone player ---------------------------------
+
+  async function linkAnswer(artworkId) {
+    const row = await db.prepare(
+      'SELECT created_at FROM artwork_links WHERE artwork_id = ? AND revoked_at IS NULL',
+    ).bind(artworkId).first();
+    return { link: publicLinkFromRow(row) };
+  }
+
+  async function readArtworkLink({ id, identity }) {
+    await visibleArtworkRow(id, identity);
+    requireSharedRole(identity);
+    return linkAnswer(id);
+  }
+
+  // A new link turns the old one off. The caller makes the token and passes its hash.
+  async function createArtworkLink({ id, tokenHash, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const madeAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE artwork_links SET revoked_at = ? WHERE artwork_id = ? AND revoked_at IS NULL').bind(madeAt, id),
+      db.prepare(`
+        INSERT INTO artwork_links (id, artwork_id, token_hash, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).bind(crypto.randomUUID(), id, tokenHash, actorEmail(actor), madeAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-artwork-link',
+        timestamp: madeAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return linkAnswer(id);
+  }
+
+  async function revokeArtworkLink({ id, actor, idempotencyKey }) {
+    await visibleArtworkRow(id, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const revokedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE artwork_links SET revoked_at = ? WHERE artwork_id = ? AND revoked_at IS NULL').bind(revokedAt, id),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'revoke-artwork-link',
+        timestamp: revokedAt,
+      }),
+    ], { attemptId, idempotencyKey });
+    return linkAnswer(id);
+  }
+
+  // The artwork a live link opens. Unknown, malformed and turned-off links are
+  // the same answer. The lookup is by hash, so no token is ever compared.
+  async function pieceRow(tokenHash) {
+    const row = typeof tokenHash === 'string' && /^[0-9a-f]{64}$/.test(tokenHash)
+      ? await db.prepare(`
+        ${ARTWORK_SELECT}
+        JOIN artwork_links l ON l.artwork_id = a.id
+        WHERE l.token_hash = ? AND l.revoked_at IS NULL
+      `).bind(tokenHash).first()
+      : null;
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  const PIECE_VIEWER = { role: 'customer' };
+
+  async function readPieceVersion({ tokenHash }) {
+    const row = await pieceRow(tokenHash);
+    if (row.published_revision === null || row.published_revision === undefined) {
+      fail('nothing_published', 'No version has been sent for this artwork yet.', 409);
+    }
+    return {
+      artwork: {
+        name: row.name,
+        publishedRevision: row.published_revision ?? null,
+        publishedAt: row.published_at ?? null,
+        installedRevision: row.installed_revision ?? null,
+      },
+    };
+  }
+
+  async function readPiecePublished({ tokenHash }) {
+    return readPublishedRow(await pieceRow(tokenHash), PIECE_VIEWER);
+  }
+
+  async function reportPiece({ tokenHash, report }) {
+    const row = await pieceRow(tokenHash);
+    return applyReport(row.id, report, PIECE_VIEWER);
+  }
+
+  // ---- Scenes of a place --------------------------------------------------
+
+  async function placeSceneRows(placeId) {
+    const { results } = await db.prepare(
+      'SELECT * FROM place_scenes WHERE place_id = ? ORDER BY lower(name), id',
+    ).bind(placeId).all();
+    return results || [];
+  }
+
+  async function artworkIdsInPlace(placeId, identity) {
+    const scope = artworkScope(identity);
+    if (!scope) return new Set();
+    const { results } = await db.prepare(
+      `SELECT a.id FROM artworks a WHERE a.place_id = ? ${scope.sql}`,
+    ).bind(placeId, ...scope.values).all();
+    return new Set((results || []).map(row => row.id));
+  }
+
+  async function listPlaceScenes({ placeId, identity }) {
+    await visiblePlaceRow(placeId, identity);
+    const scenes = (await placeSceneRows(placeId)).map(publicSceneFromRow);
+    if (identity?.role === 'owner' || identity?.role === 'worker') return { scenes };
+    const visible = await artworkIdsInPlace(placeId, identity);
+    return { scenes: scenes.map(scene => sceneForViewer(scene, visible)).filter(Boolean) };
+  }
+
+  async function checkSceneAgainstPlace(placeId, rows, { name, payload, exceptSceneId = null }) {
+    if (payload) {
+      const inPlace = await artworkIdsInPlace(placeId, { role: 'owner' });
+      if (payload.pieces.some(piece => !inPlace.has(piece.artworkId))) {
+        fail('scene_piece_unknown', 'Every piece in a mood must be an artwork of this place.', 400);
+      }
+    }
+    if (name !== undefined) {
+      const key = sceneNameKey(name);
+      if (rows.some(row => row.id !== exceptSceneId && sceneNameKey(row.name) === key)) {
+        fail('scene_name_in_use', 'This place already has a mood with that name.', 409);
+      }
+    }
+  }
+
+  async function createPlaceScene({ placeId, scene, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const rows = await placeSceneRows(placeId);
+    if (rows.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 moods.', 409);
+    await checkSceneAgainstPlace(placeId, rows, scene);
+    const id = crypto.randomUUID();
+    const createdAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    const recheck = async () => {
+      const again = await placeSceneRows(placeId);
+      if (again.length >= SCENES_PER_PLACE) fail('too_many_scenes', 'A place can hold 24 moods.', 409);
+      await checkSceneAgainstPlace(placeId, again, { name: scene.name });
+    };
+    await artworkBatch([
+      db.prepare(`
+        INSERT INTO place_scenes (id, place_id, name, payload, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, placeId, scene.name, JSON.stringify(scene.payload), actorEmail(actor), createdAt, createdAt),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [id],
+        idempotencyKey,
+        kind: 'create-place-scene',
+        timestamp: createdAt,
+      }),
+    ], { attemptId, idempotencyKey, recheck });
+    return publicSceneFromRow(await db.prepare('SELECT * FROM place_scenes WHERE id = ?').bind(id).first());
+  }
+
+  async function requireSceneRow(placeId, sceneId) {
+    const row = await db.prepare('SELECT * FROM place_scenes WHERE id = ? AND place_id = ?').bind(sceneId, placeId).first();
+    if (!row) fail('not_found', 'The requested library record was not found.', 404);
+    return row;
+  }
+
+  async function updatePlaceScene({ placeId, sceneId, changes, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    const current = await requireSceneRow(placeId, sceneId);
+    await checkSceneAgainstPlace(placeId, await placeSceneRows(placeId), { ...changes, exceptSceneId: sceneId });
+    const updatedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      db.prepare('UPDATE place_scenes SET name = ?, payload = ?, updated_at = ? WHERE id = ?').bind(
+        changes.name ?? current.name,
+        changes.payload ? JSON.stringify(changes.payload) : current.payload,
+        updatedAt,
+        sceneId,
+      ),
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [sceneId],
+        idempotencyKey,
+        kind: 'update-place-scene',
+        timestamp: updatedAt,
+      }),
+    ], {
+      attemptId,
+      idempotencyKey,
+      recheck: async () => checkSceneAgainstPlace(placeId, await placeSceneRows(placeId), { name: changes.name, exceptSceneId: sceneId }),
+    });
+    return publicSceneFromRow(await db.prepare('SELECT * FROM place_scenes WHERE id = ?').bind(sceneId).first());
+  }
+
+  async function deletePlaceScene({ placeId, sceneId, actor, idempotencyKey }) {
+    await visiblePlaceRow(placeId, actor);
+    requireSharedRole(actor);
+    await unusedKey(idempotencyKey);
+    await requireSceneRow(placeId, sceneId);
+    const removedAt = timestamp();
+    const attemptId = crypto.randomUUID();
+    await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM place_scenes WHERE id = ?)',
+        conditionValues: [sceneId],
+        idempotencyKey,
+        kind: 'delete-place-scene',
+        timestamp: removedAt,
+      }),
+      db.prepare('DELETE FROM place_scenes WHERE id = ?').bind(sceneId),
+    ], { attemptId, idempotencyKey });
+    return { deleted: true };
   }
 
   async function listArtworkGrants({ targetAccount, identity }) {
@@ -2152,9 +2402,19 @@ export function createD1R2LibraryStore(env, options = {}) {
     publishArtwork,
     readPublishedArtwork,
     reportArtwork,
+    readArtworkLink,
+    createArtworkLink,
+    revokeArtworkLink,
+    readPieceVersion,
+    readPiecePublished,
+    reportPiece,
     listArtworkGrants,
     grantArtworkAccess,
     revokeArtworkAccess,
+    listPlaceScenes,
+    createPlaceScene,
+    updatePlaceScene,
+    deletePlaceScene,
     createProjectShare,
     listProjectShares,
     revokeProjectShare,

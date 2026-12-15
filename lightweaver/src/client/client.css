@@ -163,7 +163,7 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
 .cl-connect h1 { margin: 10px 0 12px; }
 .cl-connect > p { color: #b2b7ac; line-height: 1.55; }
 .cl-reconnect { margin-top: 16px; }
-.cl-hint { color: #aab0a4; font-size: 13px; line-height: 1.5; }
+.cl-hint { color: #aab0a4; font-size: 13px; }
 .cl-message {
   display: flex;
   align-items: center;
@@ -241,3 +241,6 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
   .cl-row-title { grid-column: span 2; }
   .cl-duration { grid-column: 2; flex-wrap: wrap; }
 }
+
+.cl-version { display: flex; flex-direction: column; align-items: flex-start; gap: .4em; margin-block: .6em; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.cl-version p { margin: 0; }

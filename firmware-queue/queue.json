@@ -10,6 +10,16 @@
         "kind": "branch",
         "branch": "claude/lights-firmware-round-1797329004"
       }
+    },
+    {
+      "id": "client-project-load",
+      "what": "The phone player can load a new version of the project onto the card, with no touch: the card accepts the player's one project write (POST /api/config, also through the card page) and reports that it can.",
+      "why": "Nothing about a card on a wall changes until the maker needs a version loaded from the phone player, so it waits for the next card update. Studio and the player already check the card says clientProjectLoad and never write without it.",
+      "added": "2026-12-15",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/client-project-load.patch"
+      }
     }
   ]
 }

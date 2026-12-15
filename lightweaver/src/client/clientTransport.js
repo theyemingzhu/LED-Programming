@@ -4,7 +4,9 @@ import { acquireCardBridgeFromGesture, adoptDiscoveredCardBridgeIdentity, getCar
 import { normalizeCardCustomerControls } from '../lib/cardCustomerControls.js';
 import { normalizeClientPlaylist, validateClientStatus } from './clientModel.js';
 
-const bridgeTypes = { '/api/status': 'status', '/api/zones': 'zones', '/api/patterns': 'patterns', '/api/control': 'control' };
+const bridgeTypes = { '/api/status': 'status', '/api/zones': 'zones', '/api/patterns': 'patterns', '/api/control': 'control', '/api/firmware-info': 'firmware-info' };
+// A project write can take the card a while to store.
+const CONFIG_WRITE_TIMEOUT_MS = 20000;
 
 export async function connectClient(host, { bridge = false, expectedCardId = '' } = {}) {
   let request;
@@ -25,6 +27,8 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
         if (gap) throw new Error('Your lights need an update before playlists can be edited here.');
         return sendCardBridgeRequest('client-playlist', { method: options.method || 'GET', ...(options.body ? { body: options.body } : {}) }, { host });
       }
+      // The one project write. The card page relays it only when the card advertises clientProjectLoad.
+      if (path === '/api/config' && options.method === 'POST') return sendCardBridgeRequest('config', options.body || {}, { host, timeoutMs: CONFIG_WRITE_TIMEOUT_MS });
       const type = bridgeTypes[path];
       if (!type) throw new Error('Unsupported player request.');
       return sendCardBridgeRequest(type, options.body || {}, { host });
@@ -56,6 +60,22 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
       }
     }
     return { status: nextStatus, controls };
+  };
+  // A restarted card reports a new boot id. Reading it is not a change: it asks the card what it is.
+  session.readStatus = () => request('/api/status');
+  // Replace the card's project (capability clientProjectLoad only, checked by the caller). Bound to this
+  // exact card and boot first, like every other write from the player.
+  session.writeConfig = async config => {
+    validateClientStatus(await request('/api/status'), identity);
+    const result = await request('/api/config', { method: 'POST', body: config, signal: AbortSignal.timeout(CONFIG_WRITE_TIMEOUT_MS) });
+    if (result?.ok === false) throw new Error(result.error || 'The card did not accept this project.');
+    return result;
+  };
+  // After a verified restart of the same card, keep controlling it under its new boot.
+  session.adoptRestart = restarted => {
+    if (restarted?.cardId !== identity.cardId || !restarted.bootId) throw new Error('A different card answered. Your piece has not been changed.');
+    identity.bootId = restarted.bootId;
+    session.status = restarted;
   };
   const readPattern = patternId => request(`/api/client-pattern?patternId=${encodeURIComponent(patternId)}`);
   session.readPattern = async patternId => normalizeClientPattern(await readPattern(patternId), identity.cardId, patternId);

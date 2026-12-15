@@ -1999,8 +1999,20 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .plate-pick-list li span { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
 .projects-panel .plate-pick-list li:hover, .projects-panel .plate-pick-list li.is-active { background: var(--bg-sel); }
 .projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
+.projects-panel .artworks-link { display: flex; flex: 1 1 100%; flex-direction: column; gap: var(--space-1); }
+.projects-panel .artworks-link .artworks-edit-actions { gap: var(--space-1); align-items: center; }
+.projects-panel .artworks-link .artworks-hint { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
 .projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
+.place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }
+.place-scene-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene { display: inline-flex; align-items: center; }
+.place-scene-btn { min-height: var(--control-h-sm); }
+.place-scene .place-scene-x { padding: 0 var(--space-1); color: var(--text-faint); }
+.place-scene .place-scene-x:hover { color: var(--text-hi); }
+.place-scene-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.place-scene-form .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
+
 
 /* Your pieces: the home of someone who lives with a piece. One quiet list. */
 .your-pieces { overflow-y: auto; }
