@@ -107,7 +107,7 @@ const sameRanges = (a, b) => a.length === b.length && a.every((range, i) => rang
 const lengthOf = ranges => ranges.reduce((sum, range) => sum + range.count, 0);
 
 const LOOK_KEYS = ['patternId', 'brightness', 'speed', 'hueShift', 'customHue', 'customSaturation', 'customBreathe',
-  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
+  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
 const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[key] !== undefined).map(key => [key, zone[key]]));
 
 // A pattern kept from Explore has no zone form on the card yet: a comp using
@@ -209,7 +209,10 @@ function withLook(base, look, native = null) {
 
 // A swatch's feel reaches the zone as its breathe and drift fields, only when
 // the look carries them, so a look without a feel compiles exactly as before.
-const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift'];
+// A sound reaction rides the same way, as its 11 card bytes in `react`; the
+// save indexes those into the card's `reactions` table (indexReactions) or, for a
+// card that does not play them, removes them.
+const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
 const feelFieldsOf = look => Object.fromEntries(FEEL_KEYS.filter(key => look[key] !== undefined).map(key => [key, look[key]]));
 
 export class CardArrangementError extends Error {

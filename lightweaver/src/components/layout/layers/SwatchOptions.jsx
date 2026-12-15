@@ -6,6 +6,8 @@ import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { SoundRow } from './SoundRow.jsx';
+import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
 
 // Swatch options: a floating panel like Pattern options (FloatingPanel.jsx), opened
 // by double-clicking a swatch. It never dims the wall. A swatch is global, like a global swatch in Illustrator: its speed,
@@ -118,6 +120,8 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, sl
             <LookSliders prefix="lopt" look={swatch} testIds={false}
                          onChange={change => update(current => updateSwatch(current, swatch.id, change))}/>
             <FeelRow swatch={swatch} update={update} bare/>
+            <SoundRow swatch={swatch} update={update} bare/>
+            {hasSoundReaction(swatch) && <SoundLinks swatch={swatch} update={update}/>}
           </div>
         </div>
 
