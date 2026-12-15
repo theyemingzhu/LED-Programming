@@ -1169,3 +1169,43 @@ test('the plate reader selects with bound parameters, escapes wildcards, labels 
   const source = await readFile(new URL('./_shared/registryPlates.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });
+
+test('create and update remember where the card was seen, only for an owner and only valid local places', async () => {
+  const ctx = await setup();
+  const { place, artwork } = await withArtwork(ctx);
+  const body = { name: 'Right', placeId: place.id, projectId: artwork.projectId, cardId: CARD_B, position: 1 };
+  const made = await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...body, cardHostname: 'LW-ABC.local', cardAddress: '192.168.1.20' });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.artwork.cardHostname, 'lw-abc.local');
+  assert.equal(made.body.artwork.cardAddress, '192.168.1.20');
+  const id = made.body.artwork.id;
+  // Not a local place: refused whole, nothing made.
+  for (const extra of [{ cardHostname: 'example.com' }, { cardAddress: '8.8.8.8' }, { cardHostname: 5 }]) {
+    const refused = await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...body, name: 'Nope', cardId: 'lw-cccccccccccc', ...extra });
+    assert.equal(refused.status, 400, JSON.stringify(extra));
+  }
+  // A place with no card has nothing to remember it for.
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...body, name: 'None', cardId: null, cardAddress: '10.0.0.5' })).status, 400);
+  const listed = (await ctx.call(ctx.who.owner, 'GET', '/artworks')).body.artworks;
+  assert.equal(listed.length, 2);
+  // Attach a card to a piece that has none, with where it was seen.
+  const bare = await ctx.call(ctx.who.owner, 'POST', '/artworks', { ...body, name: 'Bare', cardId: null, position: 2 });
+  const attached = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${bare.body.artwork.id}`, {
+    cardId: 'lw-dddddddddddd', cardHostname: 'lw-dddd.local', cardAddress: '10.0.0.7',
+  });
+  assert.equal(attached.status, 200);
+  assert.equal(attached.body.artwork.cardHostname, 'lw-dddd.local');
+  assert.equal(attached.body.artwork.cardAddress, '10.0.0.7');
+  // Same card, a new place seen: replaced. Another card with none sent: cleared.
+  const seen = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${id}`, { cardAddress: '192.168.1.30' });
+  assert.equal(seen.body.artwork.cardAddress, '192.168.1.30');
+  assert.equal(seen.body.artwork.cardHostname, 'lw-abc.local');
+  const moved = await ctx.call(ctx.who.owner, 'PUT', `/artworks/${id}`, { cardId: 'lw-eeeeeeeeeeee' });
+  assert.equal(moved.body.artwork.cardHostname, null);
+  assert.equal(moved.body.artwork.cardAddress, null);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${id}`, { cardAddress: '8.8.8.8' })).status, 400);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${id}`, { cardId: null, cardAddress: '10.0.0.5' })).status, 400);
+  // Only an owner may send them.
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${id}`, { cardAddress: '10.0.0.9' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.worker, 'POST', '/artworks', { ...body, name: 'W', cardId: null })).status, 403);
+});
