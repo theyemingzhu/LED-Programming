@@ -45,6 +45,11 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
   const status = validateClientStatus(await request('/api/status'), { cardId: expectedCardId });
   const identity = { cardId: status.cardId, bootId: status.bootId };
   const session = { host, identity, request, mode: bridge ? 'Card page' : 'Local network', status };
+  // Sound levels from the phone's microphone (only offered for a card that says it takes them from this page).
+  session.soundTransport = bridge ? 'bridge' : 'http';
+  session.sendLevels = levels => (bridge
+    ? sendCardBridgeRequest('levels', { levels }, { host, timeoutMs: 1500 })
+    : request('/api/sound/levels', { method: 'POST', body: { l: levels } }));
   session.read = async () => {
     const nextStatus = validateClientStatus(await request('/api/status'), identity);
     const [zones, patterns] = await Promise.all([request('/api/zones'), request('/api/patterns')]);
