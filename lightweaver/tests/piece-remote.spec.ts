@@ -145,7 +145,10 @@ test('an iPhone browser is sent to the piece\'s own page and never probes the ca
 test('a maker address a customer types still resolves to an allowed screen', async ({ page }) => {
   await remote(page);
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=(piece|pieces)(&|$)/);
+  // The maker's Patterns is not theirs: it lands on the piece's Card Home, one tab from its Looks.
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card(&|$)/);
+  await expect(page.getByTestId('piece-remote')).toHaveCount(0);
+  await page.locator('aside.rail').getByRole('button', { name: 'Looks' }).click();
   await expect(page.getByTestId('piece-remote')).toBeVisible();
 });
 

@@ -380,7 +380,7 @@ function viewOptions(artworkReadOnly = false, customerHome = false) {
   // Someone who lives with a piece reaches their list and the opened piece,
   // and nothing else. The one gate for every maker screen is here.
   if (customerHome) {
-    return { screenKeys: customerScreenKeys(artworkReadOnly), fallbackView: artworkReadOnly ? 'piece' : CUSTOMER_HOME_VIEW, strict: true };
+    return { screenKeys: customerScreenKeys(artworkReadOnly), fallbackView: artworkReadOnly ? 'card' : CUSTOMER_HOME_VIEW, strict: true };
   }
   return { screenKeys: reachableScreenKeys(SCREEN_KEYS, artworkReadOnly), fallbackView: defaultView() };
 }
@@ -541,9 +541,15 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
           <span className="ico">{I.layout}</span><span className="lbl">Pieces</span>
         </button>
         {readOnly && (
-          <button aria-label="Looks" aria-current={view === 'piece' || view === 'card' ? 'page' : undefined}
-            className={"rail-item" + (view === 'piece' || view === 'card' ? " active" : "")} onClick={() => navigate('piece')}>
+          <button aria-label="Looks" aria-current={view === 'piece' ? 'page' : undefined}
+            className={"rail-item" + (view === 'piece' ? " active" : "")} onClick={() => navigate('piece')}>
             <span className="ico">{I.pattern}</span><span className="lbl">Looks</span>
+          </button>
+        )}
+        {readOnly && (
+          <button aria-label="Card" aria-current={view === 'card' ? 'page' : undefined}
+            className={"rail-item" + (view === 'card' ? " active" : "")} onClick={() => openCard(DEFAULT_CARD_SECTION)}>
+            <span className="ico">{I.card}</span><span className="lbl">Card</span>
           </button>
         )}
       </aside>
