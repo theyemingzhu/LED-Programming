@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LEGACY_MAX_PLAYLIST_FADE_MS, addMomentChange, buildCardPlaylistConfig, duplicateMoment, normalizeCardPlaylist,
-  normalizePlaylistTiming, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength,
+  normalizePlaylistTiming, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength, setMomentSpeedPoints,
   splitMoment, updateMomentChange,
 } from './cardPlaylist.js';
 
@@ -13,7 +13,7 @@ const norm = list => normalizeCardPlaylist(list, { allowEmpty: true });
 
 test('absent fields stay absent, so an old playlist is byte for byte what it was', () => {
   const list = norm([{ type: 'pattern', patternId: 'plasma' }, comp()]);
-  for (const entry of list) for (const key of ['fade', 'changes', 'brightness']) assert.equal(key in entry, false, key);
+  for (const entry of list) for (const key of ['fade', 'changes', 'brightness', 'speed']) assert.equal(key in entry, false, key);
   assert.deepEqual(Object.keys(list[0]), ['id', 'type', 'patternId', 'label', 'enabled', 'dwellSeconds', 'createdAt']);
 });
 
@@ -176,4 +176,51 @@ test('split with a change exactly at the split starts the second half with it', 
   const [first, second] = splitMoment(list, 'c', 10);
   assert.equal('changes' in first, false);
   assert.deepEqual(second.changes.map(c => [c.at, c.swatchId, c.fadeMs]), [[0, 'gold', 700]]);
+});
+
+test('wipe and dissolve fades keep their kind, a wipe keeps a direction unless it is forward', () => {
+  const list = norm([
+    { type: 'pattern', patternId: 'plasma', fade: { ms: 2000, kind: 'wipe', dir: 'out' } },
+    { type: 'pattern', patternId: 'ocean', fade: { ms: 2000, kind: 'wipe', dir: 'forward' } },
+    { type: 'pattern', patternId: 'fire', fade: { ms: 2000, kind: 'dissolve', dir: 'in' } },
+    { type: 'pattern', patternId: 'aurora', fade: { ms: 2000, kind: 'blend', dir: 'back' } },
+  ]);
+  assert.deepEqual(list.map(e => e.fade), [
+    { ms: 2000, kind: 'wipe', dir: 'out' }, { ms: 2000, kind: 'wipe' }, { ms: 2000, kind: 'dissolve' }, { ms: 2000, kind: 'blend' },
+  ]);
+  assert.deepEqual(setMomentFade(list, list[0].id, { ms: 2000, kind: 'wipe', dir: 'sideways' })[0].fade, { ms: 2000, kind: 'wipe' });
+  assert.deepEqual(setMomentFade(list, list[1].id, { ms: 1000, kind: 'wipe', dir: 'back' })[1].fade, { ms: 1000, kind: 'wipe', dir: 'back' });
+});
+
+test('a layer change keeps a wipe or dissolve and a wipe direction, and drops them when plain', () => {
+  const [entry] = norm([comp({ changes: [
+    { at: 10, layerId: 'a', swatchId: 'gold', fadeMs: 100, kind: 'wipe', dir: 'in' },
+    { at: 20, layerId: 'a', swatchId: 'red', fadeMs: 100, kind: 'dissolve', dir: 'in' },
+    { at: 30, layerId: 'a', swatchId: 'teal', fadeMs: 100, kind: 'blend', dir: 'in' },
+    { at: 40, layerId: 'a', swatchId: 'gold', fadeMs: 100, kind: 'wipe' },
+  ] })]);
+  assert.deepEqual(entry.changes.map(c => [c.kind, c.dir]), [['wipe', 'in'], ['dissolve', undefined], [undefined, undefined], ['wipe', undefined]]);
+  const next = updateMomentChange([entry], entry.id, entry.changes[0].id, { kind: 'blend', dir: undefined })[0];
+  assert.equal('kind' in next.changes[0], false);
+  assert.equal('dir' in next.changes[0], false);
+});
+
+test('speed points: sorted, later wins at one time, 25..400, at most 16, past the end moves to the end', () => {
+  const [entry] = norm([comp({ dwellSeconds: 10, speed: [{ at: 50, rate: 3 }, { at: 0, rate: 100 }, { at: 50, rate: 900 }, { at: 500, rate: 60 }, { at: 20, rate: 'x' }] })]);
+  assert.deepEqual(entry.speed, [{ at: 0, rate: 100 }, { at: 50, rate: 400 }, { at: 100, rate: 60 }]);
+  const many = Array.from({ length: 30 }, (_, i) => ({ at: i, rate: 100 + i }));
+  assert.equal(norm([comp({ speed: many })])[0].speed.length, 16);
+  assert.equal('speed' in norm([comp({ speed: [] })])[0], false);
+  const set = setMomentSpeedPoints([entry], entry.id, [{ at: 5, rate: 200 }]);
+  assert.deepEqual(set[0].speed, [{ at: 5, rate: 200 }]);
+  assert.equal('speed' in setMomentSpeedPoints(set, entry.id, [])[0], false);
+});
+
+test('duplicating and splitting a Moment keep the speed line and cut it where the pace is the same', () => {
+  const [entry] = norm([comp({ dwellSeconds: 20, speed: [{ at: 0, rate: 100 }, { at: 200, rate: 200 }] })]);
+  const copy = duplicateMoment([entry], entry.id)[1];
+  assert.deepEqual(copy.speed, entry.speed);
+  const [first, second] = splitMoment([entry], entry.id, 10);
+  assert.deepEqual(first.speed, [{ at: 0, rate: 100 }, { at: 100, rate: 150 }]);
+  assert.deepEqual(second.speed, [{ at: 0, rate: 150 }, { at: 100, rate: 200 }]);
 });

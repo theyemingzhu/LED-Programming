@@ -2,7 +2,7 @@ import { DEFAULT_CARD_PATTERN_BANK } from './cardRuntimeContract.js';
 import { CARD_PATTERN_BANK } from './cardPatternBank.js';
 import { CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity } from './cardHardwareContract.js';
 import { groupingLines, normalizeGroupings, swatchOf } from './groupings.js';
-import { brightnessLevelAt } from './timeline.js';
+import { brightnessLevelAt, speedRateAt } from './timeline.js';
 
 export const CARD_PLAYLIST_LIMIT = CARD_LEGACY_TABLE_LIMITS.looks;
 
@@ -26,11 +26,19 @@ export const LEGACY_MAX_PLAYLIST_FADE_MS = 10000;
 // A Moment's own fade, a layer change's fade, and the playlist fade for a card
 // that advertises `timeline` (docs/timeline.md, section 1).
 export const MAX_TIMELINE_FADE_MS = 60000;
-export const TIMELINE_FADE_KINDS = Object.freeze(['blend', 'dark', 'cut']);
+export const TIMELINE_FADE_KINDS = Object.freeze(['blend', 'wipe', 'dissolve', 'dark', 'cut']);
+// A layer change mixes as one of these (blend is the absence of a kind).
+export const TIMELINE_CHANGE_KINDS = Object.freeze(['blend', 'wipe', 'dissolve']);
+// Wipe directions; forward is the absence of a dir.
+export const TIMELINE_WIPE_DIRS = Object.freeze(['forward', 'back', 'out', 'in']);
 export const TIMELINE_END_CHOICES = Object.freeze(['repeat', 'shuffle', 'hold']);
 export const MAX_MOMENT_CHANGES = 24;
 export const MAX_MOMENT_BRIGHTNESS_POINTS = 16;
 export const MIN_MOMENT_BRIGHTNESS = 5;
+// The speed line: at most 16 points, rate in whole percent.
+export const MAX_MOMENT_SPEED_POINTS = 16;
+export const MIN_MOMENT_SPEED = 25;
+export const MAX_MOMENT_SPEED = 400;
 export const MAX_MOMENT_BRIGHTNESS = 100;
 
 const PATTERN_BY_ID = new Map(CARD_PATTERN_BANK.map(pattern => [pattern.id, pattern]));
@@ -82,12 +90,16 @@ const wholeBetween = (value, min, max, fallback) => {
   return Math.max(min, Math.min(max, Math.round(n)));
 };
 
-// { ms, kind } or null. A cut is always 0 ms.
+// The wipe direction kept on the wire: only a wipe that is not forward has one.
+const wipeDir = (kind, dir) => (kind === 'wipe' && ['back', 'out', 'in'].includes(dir) ? { dir } : {});
+
+// { ms, kind, dir? } or null. A cut is always 0 ms; only a wipe holds a dir, and
+// only when it is not forward.
 export function normalizeMomentFade(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = TIMELINE_FADE_KINDS.includes(raw.kind) ? raw.kind : 'blend';
   if (raw.ms === undefined || raw.ms === null || raw.ms === '' || !Number.isFinite(Number(raw.ms))) return null;
-  return { ms: kind === 'cut' ? 0 : wholeBetween(raw.ms, 0, MAX_TIMELINE_FADE_MS, 0), kind };
+  return { ms: kind === 'cut' ? 0 : wholeBetween(raw.ms, 0, MAX_TIMELINE_FADE_MS, 0), kind, ...wipeDir(kind, raw.dir) };
 }
 
 // The player layers (the lines a layer change can name) of one arrangement, as
@@ -124,6 +136,8 @@ export function normalizeMomentChanges(raw, { dwellSeconds = MAX_PLAYLIST_DWELL_
       swatchId,
       // A change with no fade of its own eases in like a Moment's default fade.
       fadeMs: wholeBetween(item.fadeMs, 0, MAX_TIMELINE_FADE_MS, DEFAULT_PLAYLIST_FADE_MS),
+      ...(item.kind === 'wipe' || item.kind === 'dissolve' ? { kind: item.kind } : {}),
+      ...wipeDir(item.kind, item.dir),
     });
   });
   staged.sort((a, b) => a.at - b.at || a.order - b.order);
@@ -164,14 +178,34 @@ export function normalizeMomentBrightness(raw, { dwellSeconds = MAX_PLAYLIST_DWE
     .map(({ order, ...point }) => point);
 }
 
+// Speed points: sorted by `at`, one per `at` (the later wins), at most 16,
+// rate 25..400 percent. A line of one point at 100 is still a line.
+export function normalizeMomentSpeed(raw, { dwellSeconds = MAX_PLAYLIST_DWELL_SECONDS } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const maxAt = dwellSeconds * 10;
+  const staged = [];
+  raw.forEach((item, order) => {
+    if (!item || typeof item !== 'object') return;
+    if (item.rate === undefined || item.rate === null || item.rate === '' || !Number.isFinite(Number(item.rate))) return;
+    staged.push({ order, at: wholeBetween(item.at, 0, maxAt, 0), rate: wholeBetween(item.rate, MIN_MOMENT_SPEED, MAX_MOMENT_SPEED, 100) });
+  });
+  staged.sort((a, b) => a.at - b.at || a.order - b.order);
+  return staged
+    .filter((item, index) => !staged.some((other, otherIndex) => otherIndex > index && other.at === item.at))
+    .slice(0, MAX_MOMENT_SPEED_POINTS)
+    .map(({ order, ...point }) => point);
+}
+
 function momentFields(item, { isComp, dwellSeconds, groupings }) {
   const fade = normalizeMomentFade(item.fade);
   const changes = isComp ? normalizeMomentChanges(item.changes, { dwellSeconds, groupings, groupingId: item.groupingId }) : [];
   const brightness = normalizeMomentBrightness(item.brightness, { dwellSeconds });
+  const speed = normalizeMomentSpeed(item.speed, { dwellSeconds });
   return {
     ...(fade ? { fade } : {}),
     ...(changes.length ? { changes } : {}),
     ...(brightness.length ? { brightness } : {}),
+    ...(speed.length ? { speed } : {}),
   };
 }
 
@@ -375,10 +409,10 @@ export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing =
 // past its length. An unknown id hands back the very same array.
 // ---------------------------------------------------------------------------
 
-const MOMENT_KEYS = ['fade', 'changes', 'brightness'];
+const MOMENT_KEYS = ['fade', 'changes', 'brightness', 'speed'];
 
 function rebuildMoment(entry) {
-  const { fade, changes, brightness, ...rest } = entry;
+  const { fade, changes, brightness, speed, ...rest } = entry;
   return {
     ...rest,
     ...momentFields(entry, {
@@ -452,6 +486,11 @@ export function setMomentBrightnessPoints(playlist, id, points) {
   return editMoment(playlist, id, entry => ({ ...entry, brightness: Array.isArray(points) ? points : [] }));
 }
 
+/** Replace a Moment's speed line ([{ at, rate }], `at` in tenths of a second, `rate` in percent). An empty list removes it. */
+export function setMomentSpeedPoints(playlist, id, points) {
+  return editMoment(playlist, id, entry => ({ ...entry, speed: Array.isArray(points) ? points : [] }));
+}
+
 function freshMomentId(playlist, base) {
   const used = new Set(playlist.map(entry => entry?.id));
   const stem = sanitizeId(base) || 'moment';
@@ -494,7 +533,7 @@ export function splitMoment(playlist, id, atSeconds) {
   for (const change of changes) if (change.at <= cutTenths) reached.set(change.layerId, change);
   const firstChanges = changes.filter(change => change.at < cutTenths);
   const secondChanges = [
-    ...[...reached.values()].map(change => ({ at: 0, layerId: change.layerId, swatchId: change.swatchId, fadeMs: change.at === cutTenths ? change.fadeMs : 0 })),
+    ...[...reached.values()].map(change => ({ at: 0, layerId: change.layerId, swatchId: change.swatchId, fadeMs: change.at === cutTenths ? change.fadeMs : 0, ...(change.at === cutTenths && change.kind ? { kind: change.kind } : {}), ...(change.at === cutTenths && change.dir ? { dir: change.dir } : {}) })),
     ...changes.filter(change => change.at > cutTenths).map(change => ({ ...change, at: change.at - cutTenths })),
   ].map(change => ({ ...change, id: '' }));
 
@@ -503,10 +542,16 @@ export function splitMoment(playlist, id, atSeconds) {
   const firstPoints = points.length ? [...points.filter(point => point.at < cutTenths), { at: cutTenths, level }] : [];
   const secondPoints = points.length ? [{ at: 0, level }, ...points.filter(point => point.at > cutTenths).map(point => ({ ...point, at: point.at - cutTenths }))] : [];
 
-  const first = rebuildMoment({ ...withoutMomentKeys(entry), dwellSeconds: split, ...(entry.fade ? { fade: entry.fade } : {}), changes: firstChanges, brightness: firstPoints });
+  // The speed line is cut the same way, so the pattern does not change pace at the join.
+  const speedPoints = entry.speed || [];
+  const rate = speedPoints.length ? speedRateAt(speedPoints.map(point => ({ atMs: point.at * 100, rate: point.rate })), cutTenths * 100) : null;
+  const firstSpeed = speedPoints.length ? [...speedPoints.filter(point => point.at < cutTenths), { at: cutTenths, rate }] : [];
+  const secondSpeed = speedPoints.length ? [{ at: 0, rate }, ...speedPoints.filter(point => point.at > cutTenths).map(point => ({ ...point, at: point.at - cutTenths }))] : [];
+
+  const first = rebuildMoment({ ...withoutMomentKeys(entry), dwellSeconds: split, ...(entry.fade ? { fade: entry.fade } : {}), changes: firstChanges, brightness: firstPoints, speed: firstSpeed });
   const second = rebuildMoment({
     ...withoutMomentKeys(entry), id: freshMomentId(list, id), dwellSeconds: length - split,
-    fade: { ms: 0, kind: 'cut' }, changes: secondChanges, brightness: secondPoints,
+    fade: { ms: 0, kind: 'cut' }, changes: secondChanges, brightness: secondPoints, speed: secondSpeed,
   });
   return [...list.slice(0, at), first, second, ...list.slice(at + 1)];
 }

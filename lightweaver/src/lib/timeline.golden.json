@@ -216,6 +216,2989 @@
       "expected": 53
     }
   ],
+  "lightAmounts": [
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 1,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 2,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 1,
+      "n": 2,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 0,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 41,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 1,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 10,
+      "n": 41,
+      "expected": 67
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 64,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 20,
+      "n": 41,
+      "expected": 131
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 21,
+      "n": 41,
+      "expected": 107
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 128,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 39,
+      "n": 41,
+      "expected": 7
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 200,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 254,
+      "i": 40,
+      "n": 41,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "forward",
+      "e": 255,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 0,
+      "n": 1,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 1,
+      "n": 2,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 0,
+      "n": 2,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 0,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 1,
+      "i": 40,
+      "n": 41,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 64,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 20,
+      "n": 41,
+      "expected": 127
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 21,
+      "n": 41,
+      "expected": 151
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 128,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 1,
+      "n": 41,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 10,
+      "n": 41,
+      "expected": 231
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 200,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 0,
+      "n": 41,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 254,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "back",
+      "e": 255,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 0,
+      "n": 1,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 0,
+      "n": 2,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 1,
+      "n": 2,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 0,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 1,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 64,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 10,
+      "n": 41,
+      "expected": 123
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 128,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 1,
+      "n": 41,
+      "expected": 27
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 39,
+      "n": 41,
+      "expected": 35
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 200,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 0,
+      "n": 41,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 254,
+      "i": 40,
+      "n": 41,
+      "expected": 247
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "out",
+      "e": 255,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 0,
+      "n": 1,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 0,
+      "n": 2,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 1,
+      "n": 2,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 0,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 0,
+      "n": 41,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 1,
+      "i": 40,
+      "n": 41,
+      "expected": 3
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 64,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 10,
+      "n": 41,
+      "expected": 135
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 128,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 21,
+      "n": 41,
+      "expected": 23
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 200,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 20,
+      "n": 41,
+      "expected": 251
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 254,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "wipe",
+      "dir": "in",
+      "e": 255,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 1,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 1,
+      "expected": 7
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 1,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 1,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 2,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 1,
+      "n": 2,
+      "expected": 79
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 2,
+      "expected": 7
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 1,
+      "n": 2,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 0,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 1,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 1,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 0,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 1,
+      "n": 41,
+      "expected": 79
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 21,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 64,
+      "i": 40,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 0,
+      "n": 41,
+      "expected": 7
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 10,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 21,
+      "n": 41,
+      "expected": 31
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 39,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 128,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 10,
+      "n": 41,
+      "expected": 183
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 20,
+      "n": 41,
+      "expected": 0
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 200,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 254,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 0,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 1,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 10,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 20,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 21,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 39,
+      "n": 41,
+      "expected": 255
+    },
+    {
+      "kind": "dissolve",
+      "dir": "forward",
+      "e": 255,
+      "i": 40,
+      "n": 41,
+      "expected": 255
+    }
+  ],
+  "speed": [
+    {
+      "name": "no points is 100",
+      "points": [],
+      "tMs": 4000,
+      "rate": 100,
+      "clockMs": 4000
+    },
+    {
+      "name": "one point holds everywhere",
+      "points": [
+        {
+          "atMs": 2000,
+          "rate": 200
+        }
+      ],
+      "tMs": 5000,
+      "rate": 200,
+      "clockMs": 10000
+    },
+    {
+      "name": "one point, before it",
+      "points": [
+        {
+          "atMs": 2000,
+          "rate": 200
+        }
+      ],
+      "tMs": 500,
+      "rate": 200,
+      "clockMs": 1000
+    },
+    {
+      "name": "two points, a line between",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 100
+        },
+        {
+          "atMs": 10000,
+          "rate": 200
+        }
+      ],
+      "tMs": 5000,
+      "rate": 150,
+      "clockMs": 6250
+    },
+    {
+      "name": "two points, the whole way",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 100
+        },
+        {
+          "atMs": 10000,
+          "rate": 200
+        }
+      ],
+      "tMs": 10000,
+      "rate": 200,
+      "clockMs": 15000
+    },
+    {
+      "name": "after the last point",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 100
+        },
+        {
+          "atMs": 10000,
+          "rate": 200
+        }
+      ],
+      "tMs": 14000,
+      "rate": 200,
+      "clockMs": 23000
+    },
+    {
+      "name": "before the first point",
+      "points": [
+        {
+          "atMs": 2000,
+          "rate": 50
+        },
+        {
+          "atMs": 6000,
+          "rate": 400
+        }
+      ],
+      "tMs": 1000,
+      "rate": 50,
+      "clockMs": 500
+    },
+    {
+      "name": "several points",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 100
+        },
+        {
+          "atMs": 2000,
+          "rate": 50
+        },
+        {
+          "atMs": 4000,
+          "rate": 400
+        },
+        {
+          "atMs": 8000,
+          "rate": 100
+        }
+      ],
+      "tMs": 6000,
+      "rate": 250,
+      "clockMs": 12500
+    },
+    {
+      "name": "rate truncates toward zero",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 100
+        },
+        {
+          "atMs": 3000,
+          "rate": 25
+        }
+      ],
+      "tMs": 1000,
+      "rate": 75,
+      "clockMs": 875
+    },
+    {
+      "name": "a long Moment",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 25
+        },
+        {
+          "atMs": 3600000,
+          "rate": 400
+        }
+      ],
+      "tMs": 3600000,
+      "rate": 400,
+      "clockMs": 7650000
+    },
+    {
+      "name": "a point at the end of the Moment",
+      "points": [
+        {
+          "atMs": 1000,
+          "rate": 400
+        }
+      ],
+      "tMs": 1000,
+      "rate": 400,
+      "clockMs": 4000
+    },
+    {
+      "name": "t of 0",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 300
+        },
+        {
+          "atMs": 5000,
+          "rate": 25
+        }
+      ],
+      "tMs": 0,
+      "rate": 300,
+      "clockMs": 0
+    }
+  ],
   "shuffle": [
     {
       "count": 1,
@@ -458,7 +3441,10 @@
             "startMs": 0,
             "lengthMs": 5000,
             "fadeMs": 5000,
-            "fadeKind": "blend"
+            "fadeKind": "blend",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
           }
         ]
       }
@@ -486,7 +3472,10 @@
             "startMs": 0,
             "lengthMs": 30000,
             "fadeMs": 2200,
-            "fadeKind": "blend"
+            "fadeKind": "blend",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
           }
         ]
       }
@@ -533,14 +3522,189 @@
             "startMs": 0,
             "lengthMs": 10000,
             "fadeMs": 0,
-            "fadeKind": "cut"
+            "fadeKind": "cut",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
           },
           {
             "id": "b",
             "startMs": 10000,
             "lengthMs": 20000,
             "fadeMs": 1000,
-            "fadeKind": "blend"
+            "fadeKind": "blend",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "wipe and dissolve keep their kind, a wipe its direction; other kinds drop a direction",
+      "playlist": [
+        {
+          "id": "a",
+          "label": "a",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 10,
+          "fade": {
+            "ms": 2000,
+            "kind": "wipe",
+            "dir": "out"
+          }
+        },
+        {
+          "id": "b",
+          "label": "b",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 10,
+          "fade": {
+            "ms": 2000,
+            "kind": "dissolve",
+            "dir": "back"
+          }
+        },
+        {
+          "id": "c",
+          "label": "c",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 10,
+          "fade": {
+            "ms": 2000,
+            "kind": "blend",
+            "dir": "in"
+          }
+        }
+      ],
+      "timing": {
+        "fadeMs": 1000
+      },
+      "expected": {
+        "lengthMs": 30000,
+        "end": "repeat",
+        "moments": [
+          {
+            "id": "a",
+            "startMs": 0,
+            "lengthMs": 10000,
+            "fadeMs": 2000,
+            "fadeKind": "wipe",
+            "fadeDir": "out",
+            "speed": [],
+            "changes": []
+          },
+          {
+            "id": "b",
+            "startMs": 10000,
+            "lengthMs": 10000,
+            "fadeMs": 2000,
+            "fadeKind": "dissolve",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
+          },
+          {
+            "id": "c",
+            "startMs": 20000,
+            "lengthMs": 10000,
+            "fadeMs": 2000,
+            "fadeKind": "blend",
+            "fadeDir": "forward",
+            "speed": [],
+            "changes": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "speed points become milliseconds and changes keep their kind",
+      "playlist": [
+        {
+          "id": "a",
+          "label": "a",
+          "type": "comp",
+          "enabled": true,
+          "dwellSeconds": 10,
+          "speed": [
+            {
+              "at": 20,
+              "rate": 50
+            },
+            {
+              "at": 100,
+              "rate": 200
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "at": 10,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000,
+              "kind": "wipe",
+              "dir": "in"
+            },
+            {
+              "id": "c2",
+              "at": 30,
+              "layerId": "top",
+              "swatchId": "red",
+              "fadeMs": 1000,
+              "kind": "dissolve",
+              "dir": "in"
+            }
+          ]
+        }
+      ],
+      "timing": {
+        "fadeMs": 1000
+      },
+      "expected": {
+        "lengthMs": 10000,
+        "end": "repeat",
+        "moments": [
+          {
+            "id": "a",
+            "startMs": 0,
+            "lengthMs": 10000,
+            "fadeMs": 1000,
+            "fadeKind": "blend",
+            "fadeDir": "forward",
+            "speed": [
+              {
+                "atMs": 2000,
+                "rate": 50
+              },
+              {
+                "atMs": 10000,
+                "rate": 200
+              }
+            ],
+            "changes": [
+              {
+                "id": "c1",
+                "atMs": 1000,
+                "layerId": "top",
+                "swatchId": "gold",
+                "fadeMs": 1000,
+                "kind": "wipe",
+                "dir": "in"
+              },
+              {
+                "id": "c2",
+                "atMs": 3000,
+                "layerId": "top",
+                "swatchId": "red",
+                "fadeMs": 1000,
+                "kind": "dissolve",
+                "dir": "forward"
+              }
+            ]
           }
         ]
       }
@@ -556,9 +3720,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -566,9 +3732,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -585,8 +3753,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -600,9 +3773,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -610,9 +3785,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -629,8 +3806,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -644,9 +3826,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -654,9 +3838,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -673,8 +3859,13 @@
         "pictureAmount": 39,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 250,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -688,9 +3879,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -698,9 +3891,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -717,8 +3912,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -732,9 +3932,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -742,9 +3944,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -761,8 +3965,13 @@
         "pictureAmount": 214,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 750,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -776,9 +3985,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -786,9 +3997,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -805,8 +4018,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -820,9 +4038,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "short",
@@ -830,9 +4050,11 @@
           "lengthMs": 4000,
           "fadeMs": 4000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -849,8 +4071,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 2000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -864,9 +4091,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "c1",
@@ -875,6 +4104,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -886,7 +4116,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -903,19 +4134,28 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -930,6 +4170,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -941,7 +4182,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "c2",
@@ -950,6 +4192,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -961,7 +4204,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -978,19 +4222,28 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1005,6 +4258,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1016,7 +4270,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "c2",
@@ -1025,6 +4280,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1032,7 +4288,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1049,14 +4306,21 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1071,6 +4335,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1082,7 +4347,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s2",
@@ -1091,6 +4357,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1102,7 +4369,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1119,19 +4387,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "green",
             "fromSwatchId": "blue",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1146,6 +4423,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1157,7 +4435,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s2",
@@ -1166,6 +4445,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1177,7 +4457,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1194,19 +4475,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "green",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1221,6 +4511,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1232,7 +4523,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s2",
@@ -1241,6 +4533,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1252,7 +4545,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1269,19 +4563,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "green",
             "fromSwatchId": "blue",
-            "amount": 0
+            "amount": 0,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1296,6 +4599,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1307,7 +4611,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s3",
@@ -1316,6 +4621,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1332,10 +4638,13 @@
               "atMs": 0,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 9999
+              "fadeMs": 9999,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1352,19 +4661,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": "red",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1379,6 +4697,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1390,7 +4709,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s4",
@@ -1399,6 +4719,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1415,10 +4736,13 @@
               "atMs": 500,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 2000
+              "fadeMs": 2000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1435,19 +4759,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": "teal",
-            "amount": 39
+            "amount": 39,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -1462,6 +4795,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1478,17 +4812,22 @@
               "atMs": 1000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 5000
+              "fadeMs": 5000,
+              "kind": "blend",
+              "dir": "forward"
             },
             {
               "id": "c2",
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "teal",
-              "fadeMs": 1000
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1505,19 +4844,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "teal",
             "fromSwatchId": "gold",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 2500,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1532,6 +4880,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1548,10 +4897,13 @@
               "atMs": 3000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 1000
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1568,19 +4920,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 2999,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1595,6 +4956,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1611,10 +4973,13 @@
               "atMs": 3000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 1000
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1631,19 +4996,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": "red",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3500,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1658,6 +5032,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1674,10 +5049,13 @@
               "atMs": 3000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 0
+              "fadeMs": 0,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1694,19 +5072,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3000,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1721,6 +5108,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1737,10 +5125,13 @@
               "atMs": 3000,
               "layerId": "top",
               "swatchId": "red",
-              "fadeMs": 1000
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1757,19 +5148,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3500,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1784,6 +5184,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1800,10 +5201,13 @@
               "atMs": 3000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 1000
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1820,19 +5224,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 9000,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1847,6 +5260,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1863,17 +5277,22 @@
               "atMs": 1000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 2000
+              "fadeMs": 2000,
+              "kind": "blend",
+              "dir": "forward"
             },
             {
               "id": "c2",
               "atMs": 2000,
               "layerId": "bottom",
               "swatchId": "teal",
-              "fadeMs": 2000
+              "fadeMs": 2000,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1890,19 +5309,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "teal",
             "fromSwatchId": "blue",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3000,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -1917,6 +5345,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1933,10 +5362,13 @@
               "atMs": 1000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "s11",
@@ -1945,6 +5377,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -1956,7 +5389,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -1973,19 +5407,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": "gold",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2000,6 +5443,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2011,7 +5455,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2020,6 +5465,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2031,7 +5477,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2048,19 +5495,28 @@
         "pictureAmount": 255,
         "darkScale": 129,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 11000,
         "pass": 0,
         "position": 1
       }
@@ -2075,6 +5531,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2086,7 +5543,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2095,6 +5553,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2106,7 +5565,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2123,19 +5583,28 @@
         "pictureAmount": 255,
         "darkScale": 0,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 2000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2150,6 +5619,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2161,7 +5631,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2170,6 +5641,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2181,7 +5653,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2198,19 +5671,28 @@
         "pictureAmount": 255,
         "darkScale": 126,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2225,6 +5707,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2236,7 +5719,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2245,6 +5729,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2256,7 +5741,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2273,19 +5759,28 @@
         "pictureAmount": 255,
         "darkScale": 254,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3999,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2300,6 +5795,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2311,7 +5807,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2320,6 +5817,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2331,7 +5829,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2348,19 +5847,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 4000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2375,6 +5883,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2386,7 +5895,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkB",
@@ -2395,6 +5905,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2406,7 +5917,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2423,19 +5935,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2450,6 +5971,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2461,7 +5983,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "dkC",
@@ -2470,6 +5993,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2481,7 +6005,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2498,19 +6023,28 @@
         "pictureAmount": 255,
         "darkScale": 126,
         "sameComp": true,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "gold",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2524,9 +6058,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "cutB",
@@ -2534,6 +6070,7 @@
           "lengthMs": 10000,
           "fadeMs": 0,
           "fadeKind": "cut",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2541,7 +6078,8 @@
               "atMs": 0,
               "level": 50
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2558,8 +6096,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "cut",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 50,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2574,6 +6117,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2585,7 +6129,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "cutC",
@@ -2594,6 +6139,7 @@
           "lengthMs": 10000,
           "fadeMs": 0,
           "fadeKind": "cut",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -2605,7 +6151,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2622,19 +6169,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "cut",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "green",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2648,6 +6204,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2659,7 +6216,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "lb",
@@ -2667,6 +6225,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2674,7 +6233,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2691,8 +6251,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 70,
+        "rate": 100,
+        "clockMs": 5000,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -2706,6 +6271,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2713,7 +6279,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "lc",
@@ -2721,6 +6288,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2728,7 +6296,8 @@
               "atMs": 0,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2745,8 +6314,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 71,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2760,6 +6334,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2771,7 +6346,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "lb",
@@ -2779,6 +6355,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2786,7 +6363,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2803,8 +6381,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 69,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2818,6 +6401,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2829,7 +6413,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "lb",
@@ -2837,6 +6422,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2844,7 +6430,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2861,8 +6448,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2876,6 +6468,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2887,7 +6480,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "ld",
@@ -2895,6 +6489,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2902,7 +6497,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2919,8 +6515,13 @@
         "pictureAmount": 255,
         "darkScale": 129,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 40,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 11000,
         "pass": 0,
         "position": 1
       }
@@ -2934,6 +6535,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2945,7 +6547,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "ld",
@@ -2953,6 +6556,7 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -2960,7 +6564,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -2977,8 +6582,13 @@
         "pictureAmount": 255,
         "darkScale": 39,
         "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 2500,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -2992,9 +6602,11 @@
           "lengthMs": 6000,
           "fadeMs": 3000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "wb",
@@ -3002,9 +6614,11 @@
           "lengthMs": 4000,
           "fadeMs": 500,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -3021,8 +6635,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1500,
+        "outgoingClockMs": 4000,
         "pass": 1,
         "position": 0
       }
@@ -3036,9 +6655,11 @@
           "lengthMs": 6000,
           "fadeMs": 3000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "wb",
@@ -3046,9 +6667,11 @@
           "lengthMs": 4000,
           "fadeMs": 500,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -3065,8 +6688,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 4000,
         "pass": 4,
         "position": 0
       }
@@ -3080,9 +6708,11 @@
           "lengthMs": 6000,
           "fadeMs": 3000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "wb",
@@ -3090,9 +6720,11 @@
           "lengthMs": 4000,
           "fadeMs": 500,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -3109,8 +6741,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 250,
+        "outgoingClockMs": 6000,
         "pass": 0,
         "position": 1
       }
@@ -3125,6 +6762,7 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3141,10 +6779,13 @@
               "atMs": 1000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "repeat",
@@ -3161,19 +6802,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": "gold",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 5000,
         "pass": 1,
         "position": 0
       }
@@ -3187,9 +6837,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -3197,9 +6849,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "hold",
@@ -3216,8 +6870,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 5000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -3231,9 +6890,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -3241,9 +6902,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "hold",
@@ -3260,8 +6923,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 10000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -3275,9 +6943,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -3285,9 +6955,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "hold",
@@ -3304,8 +6976,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 10000,
+        "outgoingClockMs": 10000,
         "pass": 0,
         "position": 1
       }
@@ -3319,9 +6996,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "b",
@@ -3329,9 +7008,11 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "hold",
@@ -3348,8 +7029,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -3363,9 +7049,11 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m1",
@@ -3373,9 +7061,11 @@
           "lengthMs": 6000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m2",
@@ -3383,9 +7073,11 @@
           "lengthMs": 7000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m3",
@@ -3393,9 +7085,11 @@
           "lengthMs": 8000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "shuffle",
@@ -3412,8 +7106,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -3427,9 +7126,11 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m1",
@@ -3437,9 +7138,11 @@
           "lengthMs": 6000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m2",
@@ -3447,9 +7150,11 @@
           "lengthMs": 7000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m3",
@@ -3457,9 +7162,11 @@
           "lengthMs": 8000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "shuffle",
@@ -3476,8 +7183,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 5500,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -3491,9 +7203,11 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m1",
@@ -3501,9 +7215,11 @@
           "lengthMs": 6000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m2",
@@ -3511,9 +7227,11 @@
           "lengthMs": 7000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m3",
@@ -3521,9 +7239,11 @@
           "lengthMs": 8000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "shuffle",
@@ -3540,8 +7260,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 6000,
         "pass": 1,
         "position": 0
       }
@@ -3555,9 +7280,11 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m1",
@@ -3565,9 +7292,11 @@
           "lengthMs": 6000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m2",
@@ -3575,9 +7304,11 @@
           "lengthMs": 7000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m3",
@@ -3585,9 +7316,11 @@
           "lengthMs": 8000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "shuffle",
@@ -3604,8 +7337,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 6500,
+        "outgoingClockMs": 0,
         "pass": 0,
         "position": 0
       }
@@ -3619,9 +7357,11 @@
           "lengthMs": 5000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m1",
@@ -3629,9 +7369,11 @@
           "lengthMs": 6000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m2",
@@ -3639,9 +7381,11 @@
           "lengthMs": 7000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "m3",
@@ -3649,9 +7393,11 @@
           "lengthMs": 8000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "end": "shuffle",
@@ -3668,8 +7414,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
         "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 7000,
         "pass": 5,
         "position": 1
       }
@@ -3684,6 +7435,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3700,10 +7452,13 @@
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g1",
@@ -3711,9 +7466,11 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g2",
@@ -3722,6 +7479,7 @@
           "lengthMs": 10000,
           "fadeMs": 9000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3733,7 +7491,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "goto": {
@@ -3755,8 +7514,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 100
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 7000
       }
     },
     {
@@ -3769,6 +7533,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3785,10 +7550,13 @@
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g1",
@@ -3796,9 +7564,11 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g2",
@@ -3807,6 +7577,7 @@
           "lengthMs": 10000,
           "fadeMs": 9000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3818,7 +7589,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "goto": {
@@ -3840,8 +7612,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 100
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 7000
       }
     },
     {
@@ -3854,6 +7631,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3870,10 +7648,13 @@
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g1",
@@ -3881,9 +7662,11 @@
           "lengthMs": 10000,
           "fadeMs": 4000,
           "fadeKind": "dark",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g2",
@@ -3892,6 +7675,7 @@
           "lengthMs": 10000,
           "fadeMs": 9000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3903,7 +7687,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "goto": {
@@ -3925,8 +7710,13 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 100
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 7000
       }
     },
     {
@@ -3939,6 +7729,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3955,10 +7746,13 @@
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g3",
@@ -3967,6 +7761,7 @@
           "lengthMs": 10000,
           "fadeMs": 9000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -3978,7 +7773,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "goto": {
@@ -4000,19 +7796,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": "gold",
-            "amount": 126
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
-        "brightnessLevel": 100
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 7000
       }
     },
     {
@@ -4025,6 +7830,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -4041,10 +7847,13 @@
               "atMs": 2000,
               "layerId": "top",
               "swatchId": "gold",
-              "fadeMs": 500
+              "fadeMs": 500,
+              "kind": "blend",
+              "dir": "forward"
             }
           ],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         },
         {
           "id": "g3",
@@ -4053,6 +7862,7 @@
           "lengthMs": 10000,
           "fadeMs": 9000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [
             {
               "layerId": "top",
@@ -4064,7 +7874,8 @@
             }
           ],
           "changes": [],
-          "brightness": []
+          "brightness": [],
+          "speed": []
         }
       ],
       "goto": {
@@ -4086,19 +7897,28 @@
         "pictureAmount": 255,
         "darkScale": 255,
         "sameComp": true,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {
           "top": {
             "swatchId": "red",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           },
           "bottom": {
             "swatchId": "blue",
             "fromSwatchId": null,
-            "amount": 255
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
           }
         },
-        "brightnessLevel": 100
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 1000
       }
     },
     {
@@ -4110,6 +7930,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4121,7 +7942,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "b1",
@@ -4129,6 +7951,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4136,7 +7959,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "goto": {
@@ -4158,8 +7982,13 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 69
+        "brightnessLevel": 69,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000
       }
     },
     {
@@ -4171,6 +8000,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4182,7 +8012,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "b1",
@@ -4190,6 +8021,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4197,7 +8029,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "b2",
@@ -4205,6 +8038,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4212,7 +8046,8 @@
               "atMs": 0,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "goto": {
@@ -4235,8 +8070,13 @@
         "pictureAmount": 0,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 70
+        "brightnessLevel": 70,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 400
       }
     },
     {
@@ -4248,6 +8088,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4259,7 +8100,8 @@
               "atMs": 10000,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "b1",
@@ -4267,6 +8109,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4274,7 +8117,8 @@
               "atMs": 0,
               "level": 100
             }
-          ]
+          ],
+          "speed": []
         },
         {
           "id": "b2",
@@ -4282,6 +8126,7 @@
           "lengthMs": 10000,
           "fadeMs": 1000,
           "fadeKind": "blend",
+          "fadeDir": "forward",
           "layers": [],
           "changes": [],
           "brightness": [
@@ -4289,7 +8134,8 @@
               "atMs": 0,
               "level": 40
             }
-          ]
+          ],
+          "speed": []
         }
       ],
       "goto": {
@@ -4312,8 +8158,1173 @@
         "pictureAmount": 126,
         "darkScale": 255,
         "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
         "layers": {},
-        "brightnessLevel": 56
+        "brightnessLevel": 56,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 400
+      }
+    },
+    {
+      "name": "wipe: a held picture mixes by the eased amount and names the wipe",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wB",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "out",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "wB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "out",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "wipe: forward by default",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wC",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10250,
+      "expected": {
+        "index": 1,
+        "localMs": 250,
+        "moment": "wC",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 39,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 250,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "wipe: backward and from the ends",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wD",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "back",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10750,
+      "expected": {
+        "index": 1,
+        "localMs": 750,
+        "moment": "wD",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 214,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "back",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 750,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "wipe: from the ends",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wE",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "in",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10750,
+      "expected": {
+        "index": 1,
+        "localMs": 750,
+        "moment": "wE",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 214,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "in",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 750,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "wipe: done after the fade",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wB",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "out",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "wB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "out",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "dissolve: a held picture",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "dB",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "dissolve",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "dB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "dissolve",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "dissolve: the very start shows nothing of the new picture",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "dB",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "dissolve",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "dB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "dissolve",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "wipe on the same comp mixes each layer and names the wipe on the layer",
+      "moments": [
+        {
+          "id": "wr0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wr1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "back",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "wr1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "kind": "wipe",
+        "dir": "back",
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255,
+            "kind": "wipe",
+            "dir": "back"
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": "blue",
+            "amount": 126,
+            "kind": "wipe",
+            "dir": "back"
+          }
+        },
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 500,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "dissolve on the same comp",
+      "moments": [
+        {
+          "id": "wr0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wr2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "dissolve",
+          "fadeDir": "forward",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10250,
+      "expected": {
+        "index": 1,
+        "localMs": 250,
+        "moment": "wr2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "kind": "dissolve",
+        "dir": "forward",
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255,
+            "kind": "dissolve",
+            "dir": "forward"
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": "blue",
+            "amount": 39,
+            "kind": "dissolve",
+            "dir": "forward"
+          }
+        },
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 250,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "a layer change that wipes names its own kind",
+      "moments": [
+        {
+          "id": "wr3",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000,
+              "kind": "wipe",
+              "dir": "in"
+            }
+          ],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3500,
+      "expected": {
+        "index": 0,
+        "localMs": 3500,
+        "moment": "wr3",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "red",
+            "amount": 126,
+            "kind": "wipe",
+            "dir": "in"
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
+          }
+        },
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3500,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a layer change that dissolves",
+      "moments": [
+        {
+          "id": "wr4",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000,
+              "kind": "dissolve",
+              "dir": "forward"
+            }
+          ],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3250,
+      "expected": {
+        "index": 0,
+        "localMs": 3250,
+        "moment": "wr4",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "red",
+            "amount": 39,
+            "kind": "dissolve",
+            "dir": "forward"
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255,
+            "kind": "blend",
+            "dir": "forward"
+          }
+        },
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3250,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a plain change after a wiping start is a blend again",
+      "moments": [
+        {
+          "id": "wr5",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "wipe",
+          "fadeDir": "out",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 5000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000,
+              "kind": "blend",
+              "dir": "forward"
+            }
+          ],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 5500,
+      "expected": {
+        "index": 0,
+        "localMs": 5500,
+        "moment": "wr5",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "wipe",
+        "dir": "out",
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "red",
+            "amount": 126,
+            "kind": "blend",
+            "dir": "forward"
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255,
+            "kind": "wipe",
+            "dir": "out"
+          }
+        },
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 5500,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a cut ignores a wipe direction",
+      "moments": [
+        {
+          "id": "wA",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        },
+        {
+          "id": "wF",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 0,
+          "fadeKind": "cut",
+          "fadeDir": "out",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "wF",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "cut",
+        "dir": "out",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 0,
+        "outgoingClockMs": 10000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "speed: no line is 100 and the clock is wall time",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 5000,
+      "expected": {
+        "index": 0,
+        "localMs": 5000,
+        "moment": "a",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 5000,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "speed: half way up a line",
+      "moments": [
+        {
+          "id": "sa",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 100
+            },
+            {
+              "atMs": 10000,
+              "rate": 200
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 5000,
+      "expected": {
+        "index": 0,
+        "localMs": 5000,
+        "moment": "sa",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 150,
+        "clockMs": 6250,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "speed: the clock runs on after the last point",
+      "moments": [
+        {
+          "id": "sc",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 100
+            },
+            {
+              "atMs": 4000,
+              "rate": 200
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 8000,
+      "expected": {
+        "index": 0,
+        "localMs": 8000,
+        "moment": "sc",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 200,
+        "clockMs": 14000,
+        "outgoingClockMs": 0,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "speed: the next Moment starts its own clock at 0",
+      "moments": [
+        {
+          "id": "sa",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 100
+            },
+            {
+              "atMs": 10000,
+              "rate": 200
+            }
+          ]
+        },
+        {
+          "id": "sb",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 400
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "sb",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "kind": "blend",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 400,
+        "clockMs": 2000,
+        "outgoingClockMs": 15000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "speed: a dark fade lets the outgoing Moment run on at its last rate",
+      "moments": [
+        {
+          "id": "sa",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 100
+            },
+            {
+              "atMs": 10000,
+              "rate": 200
+            }
+          ]
+        },
+        {
+          "id": "sd",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "sd",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 11000,
+        "mode": "dark",
+        "showing": "out",
+        "pictureAmount": 255,
+        "darkScale": 129,
+        "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 1000,
+        "outgoingClockMs": 17000,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "speed: a dark fade second half holds the outgoing clock",
+      "moments": [
+        {
+          "id": "sa",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": [
+            {
+              "atMs": 0,
+              "rate": 100
+            },
+            {
+              "atMs": 10000,
+              "rate": 200
+            }
+          ]
+        },
+        {
+          "id": "sd",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "fadeDir": "forward",
+          "layers": [],
+          "changes": [],
+          "brightness": [],
+          "speed": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 13000,
+      "expected": {
+        "index": 1,
+        "localMs": 3000,
+        "moment": "sd",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 126,
+        "sameComp": false,
+        "kind": "dark",
+        "dir": "forward",
+        "layers": {},
+        "brightnessLevel": 100,
+        "rate": 100,
+        "clockMs": 3000,
+        "outgoingClockMs": 15000,
+        "pass": 0,
+        "position": 1
       }
     }
   ]

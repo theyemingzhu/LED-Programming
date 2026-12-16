@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  GOTO_FADE_MS, SHUFFLE_CONSTANTS, brightnessLevelAt, compPlayerLayers, ease8, gotoStateAt, layerTargetAt, momentLayerTimeline,
-  momentState, passOrder, shuffleOrder, timelineMoments, timelineStateAt,
+  GOTO_FADE_MS, SHUFFLE_CONSTANTS, brightnessLevelAt, compPlayerLayers, ease8, gotoStateAt, layerTargetAt, lightAmount, momentLayerTimeline,
+  momentState, passOrder, shuffleOrder, speedRateAt, timelineMoments, timelineStateAt, warpedMs,
 } from './timeline.js';
 import { activeGrouping, addLayer, normalizeGroupings, setLayerLook } from './groupings.js';
 
@@ -27,6 +27,44 @@ test('brightness line: every golden case', () => {
   for (const item of golden.brightness) assert.equal(brightnessLevelAt(item.points, item.tMs), item.expected, item.name);
 });
 
+test('per-light amounts: every golden case', () => {
+  assert.ok(golden.lightAmounts.length > 300);
+  for (const item of golden.lightAmounts) assert.equal(lightAmount(item), item.expected, JSON.stringify(item));
+});
+
+test('per-light amounts: blend is the eased amount, the ends are exact, a wipe travels', () => {
+  assert.equal(lightAmount({ kind: 'blend', e: 77, i: 3, n: 9 }), 77);
+  for (const kind of ['wipe', 'dissolve']) {
+    for (const dir of ['forward', 'back', 'out', 'in']) {
+      for (let i = 0; i < 41; i += 1) {
+        assert.equal(lightAmount({ kind, dir, e: 0, i, n: 41 }), 0);
+        assert.equal(lightAmount({ kind, dir, e: 255, i, n: 41 }), 255);
+      }
+    }
+  }
+  const forward = Array.from({ length: 41 }, (_, i) => lightAmount({ kind: 'wipe', dir: 'forward', e: 128, i, n: 41 }));
+  for (let i = 1; i < 41; i += 1) assert.ok(forward[i] <= forward[i - 1], 'a forward wipe reaches the first lights first');
+  assert.ok(forward[0] === 255 && forward[40] === 0);
+});
+
+test('speed line: every golden case', () => {
+  for (const item of golden.speed) {
+    assert.equal(speedRateAt(item.points, item.tMs), item.rate, item.name);
+    assert.equal(warpedMs(item.points, item.tMs), item.clockMs, item.name);
+  }
+});
+
+test('speed line: with no points time is not warped, and the clock never runs backwards', () => {
+  assert.equal(warpedMs([], 12345), 12345);
+  const points = [{ atMs: 0, rate: 400 }, { atMs: 3000, rate: 25 }, { atMs: 9000, rate: 300 }];
+  let last = -1;
+  for (let t = 0; t <= 12000; t += 250) {
+    const now = warpedMs(points, t);
+    assert.ok(now >= last);
+    last = now;
+  }
+});
+
 test('shuffle: every golden order and walk', () => {
   for (const item of golden.shuffle) {
     assert.deepEqual(shuffleOrder(item.count, item.passIndex, item.seed, item.lastOfPreviousPass), item.expected, JSON.stringify(item));
@@ -41,7 +79,10 @@ test('Moments from a playlist: every golden case', () => {
     const built = timelineMoments(item.playlist, item.timing);
     assert.deepEqual({
       lengthMs: built.lengthMs, end: built.end,
-      moments: built.moments.map(({ id, startMs, lengthMs, fadeMs, fadeKind }) => ({ id, startMs, lengthMs, fadeMs, fadeKind })),
+      moments: built.moments.map(({ id, startMs, lengthMs, fadeMs, fadeKind, fadeDir, speed, changes }) => ({
+        id, startMs, lengthMs, fadeMs, fadeKind, fadeDir, speed,
+        changes: changes.map(({ id: changeId, atMs, layerId, swatchId, fadeMs: changeFade, kind, dir }) => ({ id: changeId, atMs, layerId, swatchId, fadeMs: changeFade, kind, dir })),
+      })),
     }, item.expected, item.name);
   }
 });
@@ -71,7 +112,8 @@ test('a playlist becomes Moments in play order, in seconds, with converted tenth
   assert.deepEqual(built.moments.map(m => [m.id, m.startSeconds, m.seconds]), [['a', 0, 20], ['b', 20, 15]]);
   assert.equal(built.lengthSeconds, 35);
   assert.deepEqual(built.moments[0].brightness, [{ atMs: 0, level: 100 }, { atMs: 10000, level: 40 }]);
-  assert.deepEqual(built.moments[1].changes, [{ id: 'c1', atMs: 2500, layerId: 'l1', swatchId: 'gold', fadeMs: 800 }]);
+  assert.deepEqual(built.moments[1].changes, [{ id: 'c1', atMs: 2500, layerId: 'l1', swatchId: 'gold', fadeMs: 800, kind: 'blend', dir: 'forward' }]);
+  assert.deepEqual(built.moments[0].speed, []);
   assert.equal(built.moments[1].fadeMs, 3000);
   assert.equal(built.end, 'repeat');
   assert.equal(timelineMoments([], {}).lengthMs, 0);
@@ -94,7 +136,8 @@ test('layer timelines: a change at 0 replaces the start target, later ones follo
   const m = { layers: [{ layerId: 'l', swatchId: 'red' }], fadeMs: 2000, type: 'comp', groupingId: 'g', changes: [
     { atMs: 0, layerId: 'l', swatchId: 'gold', fadeMs: 1 }, { atMs: 1000, layerId: 'l', swatchId: 'teal', fadeMs: 500 }], lengthMs: 5000, brightness: [] };
   assert.deepEqual(momentLayerTimeline(m).l, [
-    { atMs: 0, fadeMs: 2000, from: null, target: 'gold' }, { atMs: 1000, fadeMs: 500, from: 'gold', target: 'teal' }]);
+    { atMs: 0, fadeMs: 2000, kind: 'blend', dir: 'forward', from: null, target: 'gold' },
+    { atMs: 1000, fadeMs: 500, kind: 'blend', dir: 'forward', from: 'gold', target: 'teal' }]);
   assert.equal(layerTargetAt(m, 'l', 999), 'gold');
   assert.equal(layerTargetAt(m, 'l', 1000), 'teal');
   assert.equal(layerTargetAt(m, 'nope', 0), null);
