@@ -38,7 +38,7 @@ import { trackPointer } from './trackPointer.js';
 
 const OPEN_KEY = 'lw_timeline_open';
 const HEIGHT_KEY = 'lw_timeline_height';
-const DEFAULT_HEIGHT = 230;
+const DEFAULT_HEIGHT = 280;
 const TALL_HEIGHT = 340;
 const NARROW_PX = 720;
 
