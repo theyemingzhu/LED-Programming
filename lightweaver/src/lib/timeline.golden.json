@@ -1,0 +1,4166 @@
+{
+  "version": 1,
+  "about": "Worked cases for docs/timeline.md section 2. Times are milliseconds. Written by scripts/timeline-golden.mjs; read by timeline.test.js and the firmware host test.",
+  "shuffleConstants": {
+    "multiplier": 1664525,
+    "increment": 1013904223,
+    "passMultiplier": 2654435761,
+    "shift": 8
+  },
+  "ease": [
+    {
+      "elapsedMs": 0,
+      "fadeMs": 1000,
+      "expected": 0
+    },
+    {
+      "elapsedMs": 250,
+      "fadeMs": 1000,
+      "expected": 39
+    },
+    {
+      "elapsedMs": 500,
+      "fadeMs": 1000,
+      "expected": 126
+    },
+    {
+      "elapsedMs": 750,
+      "fadeMs": 1000,
+      "expected": 214
+    },
+    {
+      "elapsedMs": 1000,
+      "fadeMs": 1000,
+      "expected": 255
+    },
+    {
+      "elapsedMs": 5000,
+      "fadeMs": 1000,
+      "expected": 255
+    },
+    {
+      "elapsedMs": -10,
+      "fadeMs": 1000,
+      "expected": 0
+    },
+    {
+      "elapsedMs": 123,
+      "fadeMs": 0,
+      "expected": 255
+    },
+    {
+      "elapsedMs": 0,
+      "fadeMs": 0,
+      "expected": 255
+    },
+    {
+      "elapsedMs": 30000,
+      "fadeMs": 60000,
+      "expected": 126
+    },
+    {
+      "elapsedMs": 1,
+      "fadeMs": 60000,
+      "expected": 0
+    },
+    {
+      "elapsedMs": 3999,
+      "fadeMs": 4000,
+      "expected": 254
+    }
+  ],
+  "brightness": [
+    {
+      "name": "no points is full",
+      "points": [],
+      "tMs": 4000,
+      "expected": 100
+    },
+    {
+      "name": "before the first point",
+      "points": [
+        {
+          "atMs": 2000,
+          "level": 60
+        },
+        {
+          "atMs": 6000,
+          "level": 20
+        }
+      ],
+      "tMs": 500,
+      "expected": 60
+    },
+    {
+      "name": "after the last point",
+      "points": [
+        {
+          "atMs": 2000,
+          "level": 60
+        },
+        {
+          "atMs": 6000,
+          "level": 20
+        }
+      ],
+      "tMs": 9000,
+      "expected": 20
+    },
+    {
+      "name": "on a point",
+      "points": [
+        {
+          "atMs": 2000,
+          "level": 60
+        },
+        {
+          "atMs": 6000,
+          "level": 20
+        }
+      ],
+      "tMs": 2000,
+      "expected": 60
+    },
+    {
+      "name": "rising line",
+      "points": [
+        {
+          "atMs": 0,
+          "level": 50
+        },
+        {
+          "atMs": 3000,
+          "level": 100
+        }
+      ],
+      "tMs": 1000,
+      "expected": 66
+    },
+    {
+      "name": "falling line, exact",
+      "points": [
+        {
+          "atMs": 0,
+          "level": 100
+        },
+        {
+          "atMs": 10000,
+          "level": 40
+        }
+      ],
+      "tMs": 5000,
+      "expected": 70
+    },
+    {
+      "name": "falling line truncates toward zero",
+      "points": [
+        {
+          "atMs": 0,
+          "level": 100
+        },
+        {
+          "atMs": 7000,
+          "level": 40
+        }
+      ],
+      "tMs": 1000,
+      "expected": 92
+    },
+    {
+      "name": "three points, second segment",
+      "points": [
+        {
+          "atMs": 0,
+          "level": 100
+        },
+        {
+          "atMs": 4000,
+          "level": 40
+        },
+        {
+          "atMs": 8000,
+          "level": 80
+        }
+      ],
+      "tMs": 6000,
+      "expected": 60
+    },
+    {
+      "name": "a single point holds everywhere",
+      "points": [
+        {
+          "atMs": 1000,
+          "level": 30
+        }
+      ],
+      "tMs": 5000,
+      "expected": 30
+    },
+    {
+      "name": "flat then falling, half a step truncates toward zero",
+      "points": [
+        {
+          "atMs": 0,
+          "level": 100
+        },
+        {
+          "atMs": 2000,
+          "level": 100
+        },
+        {
+          "atMs": 4000,
+          "level": 5
+        }
+      ],
+      "tMs": 3000,
+      "expected": 53
+    }
+  ],
+  "shuffle": [
+    {
+      "count": 1,
+      "passIndex": 0,
+      "seed": 1,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        0
+      ]
+    },
+    {
+      "count": 2,
+      "passIndex": 0,
+      "seed": 1,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        0,
+        1
+      ]
+    },
+    {
+      "count": 2,
+      "passIndex": 1,
+      "seed": 1,
+      "lastOfPreviousPass": 0,
+      "expected": [
+        1,
+        0
+      ]
+    },
+    {
+      "count": 3,
+      "passIndex": 0,
+      "seed": 1,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "count": 4,
+      "passIndex": 0,
+      "seed": 1,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        2,
+        0,
+        3,
+        1
+      ]
+    },
+    {
+      "count": 4,
+      "passIndex": 1,
+      "seed": 1,
+      "lastOfPreviousPass": 2,
+      "expected": [
+        0,
+        2,
+        3,
+        1
+      ]
+    },
+    {
+      "count": 4,
+      "passIndex": 2,
+      "seed": 1,
+      "lastOfPreviousPass": 0,
+      "expected": [
+        3,
+        2,
+        0,
+        1
+      ]
+    },
+    {
+      "count": 5,
+      "passIndex": 0,
+      "seed": 7,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        4,
+        1,
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "count": 5,
+      "passIndex": 3,
+      "seed": 7,
+      "lastOfPreviousPass": 4,
+      "expected": [
+        0,
+        4,
+        2,
+        3,
+        1
+      ]
+    },
+    {
+      "count": 6,
+      "passIndex": 0,
+      "seed": 123456789,
+      "lastOfPreviousPass": -1,
+      "expected": [
+        5,
+        3,
+        4,
+        2,
+        0,
+        1
+      ]
+    },
+    {
+      "count": 8,
+      "passIndex": 5,
+      "seed": 4000000000,
+      "lastOfPreviousPass": 3,
+      "expected": [
+        7,
+        2,
+        6,
+        4,
+        0,
+        5,
+        1,
+        3
+      ]
+    }
+  ],
+  "shuffleWalks": [
+    {
+      "count": 4,
+      "seed": 1,
+      "orders": [
+        [
+          2,
+          0,
+          3,
+          1
+        ],
+        [
+          0,
+          2,
+          3,
+          1
+        ],
+        [
+          3,
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "count": 3,
+      "seed": 99,
+      "orders": [
+        [
+          1,
+          2,
+          0
+        ],
+        [
+          1,
+          2,
+          0
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          0,
+          2,
+          1
+        ]
+      ]
+    }
+  ],
+  "momentsFromPlaylist": [
+    {
+      "name": "a fade longer than its Moment is clamped when played",
+      "playlist": [
+        {
+          "id": "a",
+          "label": "a",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 5,
+          "fade": {
+            "ms": 20000,
+            "kind": "blend"
+          }
+        }
+      ],
+      "timing": {
+        "fadeMs": 1500
+      },
+      "expected": {
+        "lengthMs": 5000,
+        "end": "repeat",
+        "moments": [
+          {
+            "id": "a",
+            "startMs": 0,
+            "lengthMs": 5000,
+            "fadeMs": 5000,
+            "fadeKind": "blend"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no fade of its own uses the playlist fade, as a blend",
+      "playlist": [
+        {
+          "id": "a",
+          "label": "a",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 30
+        }
+      ],
+      "timing": {
+        "fadeMs": 2200
+      },
+      "expected": {
+        "lengthMs": 30000,
+        "end": "repeat",
+        "moments": [
+          {
+            "id": "a",
+            "startMs": 0,
+            "lengthMs": 30000,
+            "fadeMs": 2200,
+            "fadeKind": "blend"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a cut plays as 0 ms and a disabled entry is not a Moment",
+      "playlist": [
+        {
+          "id": "a",
+          "label": "a",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 10,
+          "fade": {
+            "ms": 3000,
+            "kind": "cut"
+          }
+        },
+        {
+          "id": "off",
+          "label": "off",
+          "type": "pattern",
+          "enabled": false,
+          "dwellSeconds": 10
+        },
+        {
+          "id": "b",
+          "label": "b",
+          "type": "pattern",
+          "enabled": true,
+          "dwellSeconds": 20
+        }
+      ],
+      "timing": {
+        "fadeMs": 1000,
+        "end": "hold"
+      },
+      "expected": {
+        "lengthMs": 30000,
+        "end": "hold",
+        "moments": [
+          {
+            "id": "a",
+            "startMs": 0,
+            "lengthMs": 10000,
+            "fadeMs": 0,
+            "fadeKind": "cut"
+          },
+          {
+            "id": "b",
+            "startMs": 10000,
+            "lengthMs": 20000,
+            "fadeMs": 1000,
+            "fadeKind": "blend"
+          }
+        ]
+      }
+    }
+  ],
+  "states": [
+    {
+      "name": "first Moment starts with nothing to fade from",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 0,
+      "expected": {
+        "index": 0,
+        "localMs": 0,
+        "moment": "a",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "held mix starts at nothing of the new picture",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "held mix a quarter in",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10250,
+      "expected": {
+        "index": 1,
+        "localMs": 250,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 39,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "held mix half way",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "held mix three quarters in",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10750,
+      "expected": {
+        "index": 1,
+        "localMs": 750,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 214,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "held mix done",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "held mix, fade clamped to a short Moment",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "short",
+          "type": "pattern",
+          "lengthMs": 4000,
+          "fadeMs": 4000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 12000,
+      "expected": {
+        "index": 1,
+        "localMs": 2000,
+        "moment": "short",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "a recording is held under the next look",
+      "moments": [
+        {
+          "id": "rec",
+          "type": "sequence",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "c1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "c1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "two different comps are a held mix",
+      "moments": [
+        {
+          "id": "c1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "c2",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "c2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "a held mix starts the incoming layers with nothing to mix from",
+      "moments": [
+        {
+          "id": "c1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "c2",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "gold"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "c2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "same comp: an unchanged layer is left alone, a differing layer mixes",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "s2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "s2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": "blue",
+            "amount": 126
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "same comp: the mix is finished after the fade",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "s2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "s2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "same comp: the mix starts at the old swatch",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "s2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "s2",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": "blue",
+            "amount": 0
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "same comp: a change at 0 is part of the start",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "s3",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 0,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 9999
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "s3",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "red",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "same comp: a change during the Moment fade takes over from the fade",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "s4",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "teal"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 500,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 2000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "s4",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "teal",
+            "amount": 39
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "two changes: the older one finishes at once when the newer starts",
+      "moments": [
+        {
+          "id": "s5",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 1000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 5000
+            },
+            {
+              "id": "c2",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "teal",
+              "fadeMs": 1000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 2500,
+      "expected": {
+        "index": 0,
+        "localMs": 2500,
+        "moment": "s5",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "teal",
+            "fromSwatchId": "gold",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a change before it starts changes nothing yet",
+      "moments": [
+        {
+          "id": "s6",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 2999,
+      "expected": {
+        "index": 0,
+        "localMs": 2999,
+        "moment": "s6",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a change half way through its own fade",
+      "moments": [
+        {
+          "id": "s6",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3500,
+      "expected": {
+        "index": 0,
+        "localMs": 3500,
+        "moment": "s6",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": "red",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a change with no fade is at once",
+      "moments": [
+        {
+          "id": "s7",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 0
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3000,
+      "expected": {
+        "index": 0,
+        "localMs": 3000,
+        "moment": "s7",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a change to the swatch already showing mixes nothing",
+      "moments": [
+        {
+          "id": "s8",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "red",
+              "fadeMs": 1000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3500,
+      "expected": {
+        "index": 0,
+        "localMs": 3500,
+        "moment": "s8",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "a change finished is simply the swatch",
+      "moments": [
+        {
+          "id": "s6",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 3000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 1000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 9000,
+      "expected": {
+        "index": 0,
+        "localMs": 9000,
+        "moment": "s6",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "layers change independently",
+      "moments": [
+        {
+          "id": "s9",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 1000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 2000
+            },
+            {
+              "id": "c2",
+              "atMs": 2000,
+              "layerId": "bottom",
+              "swatchId": "teal",
+              "fadeMs": 2000
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 3000,
+      "expected": {
+        "index": 0,
+        "localMs": 3000,
+        "moment": "s9",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "teal",
+            "fromSwatchId": "blue",
+            "amount": 126
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "same comp: the next Moment mixes from where the layer ended up",
+      "moments": [
+        {
+          "id": "s10",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 1000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "s11",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "s11",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": "gold",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: first quarter the outgoing look keeps playing and dims",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 11000,
+        "mode": "dark",
+        "showing": "out",
+        "pictureAmount": 255,
+        "darkScale": 129,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: at the half the look swaps",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 12000,
+      "expected": {
+        "index": 1,
+        "localMs": 2000,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 0,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: second half comes up",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 13000,
+      "expected": {
+        "index": 1,
+        "localMs": 3000,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 126,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: nearly done",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 13999,
+      "expected": {
+        "index": 1,
+        "localMs": 3999,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 254,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: done",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 14000,
+      "expected": {
+        "index": 1,
+        "localMs": 4000,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark: the very start is the outgoing look in full",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkB",
+          "type": "comp",
+          "groupingId": "g2",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "dkB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "out",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "through dark on the same comp does not mix layers",
+      "moments": [
+        {
+          "id": "dkA",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "dkC",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "gold"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 13000,
+      "expected": {
+        "index": 1,
+        "localMs": 3000,
+        "moment": "dkC",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 126,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "gold",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "cut: the new look is there at once",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "cutB",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 0,
+          "fadeKind": "cut",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 50
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "cutB",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 50,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "cut on the same comp starts the layers fresh",
+      "moments": [
+        {
+          "id": "s1",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "cutC",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 0,
+          "fadeKind": "cut",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "green"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10000,
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "cutC",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "green",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "brightness line inside a Moment",
+      "moments": [
+        {
+          "id": "la",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "lb",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 5000,
+      "expected": {
+        "index": 0,
+        "localMs": 5000,
+        "moment": "la",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 70,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "brightness across the join falls to the new level",
+      "moments": [
+        {
+          "id": "lb",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        },
+        {
+          "id": "lc",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 40
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "lc",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 71,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "brightness across the join rises to the new level",
+      "moments": [
+        {
+          "id": "la",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "lb",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 10500,
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "lb",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 69,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "brightness settles after the fade",
+      "moments": [
+        {
+          "id": "la",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "lb",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "lb",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "brightness steps with a dark fade at the half",
+      "moments": [
+        {
+          "id": "la",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "ld",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11000,
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "ld",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 11000,
+        "mode": "dark",
+        "showing": "out",
+        "pictureAmount": 255,
+        "darkScale": 129,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 40,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "brightness through dark: second half uses the new level",
+      "moments": [
+        {
+          "id": "la",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "ld",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 12500,
+      "expected": {
+        "index": 1,
+        "localMs": 2500,
+        "moment": "ld",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "dark",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 39,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "repeat: the loop wraps and the first Moment fades in with its own fade",
+      "moments": [
+        {
+          "id": "wa",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 3000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "wb",
+          "type": "pattern",
+          "lengthMs": 4000,
+          "fadeMs": 500,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 11500,
+      "expected": {
+        "index": 0,
+        "localMs": 1500,
+        "moment": "wa",
+        "outgoingIndex": 1,
+        "outgoingLocalMs": 4000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 1,
+        "position": 0
+      }
+    },
+    {
+      "name": "repeat: a later pass",
+      "moments": [
+        {
+          "id": "wa",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 3000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "wb",
+          "type": "pattern",
+          "lengthMs": 4000,
+          "fadeMs": 500,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 40000,
+      "expected": {
+        "index": 0,
+        "localMs": 0,
+        "moment": "wa",
+        "outgoingIndex": 1,
+        "outgoingLocalMs": 4000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 4,
+        "position": 0
+      }
+    },
+    {
+      "name": "repeat: the second Moment keeps its own fade",
+      "moments": [
+        {
+          "id": "wa",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 3000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "wb",
+          "type": "pattern",
+          "lengthMs": 4000,
+          "fadeMs": 500,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 6250,
+      "expected": {
+        "index": 1,
+        "localMs": 250,
+        "moment": "wb",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 6000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "repeat of one comp Moment fades from itself",
+      "moments": [
+        {
+          "id": "only",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 1000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        }
+      ],
+      "end": "repeat",
+      "seed": 1,
+      "tMs": 5500,
+      "expected": {
+        "index": 0,
+        "localMs": 500,
+        "moment": "only",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 5000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": "gold",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100,
+        "pass": 1,
+        "position": 0
+      }
+    },
+    {
+      "name": "hold: before the end it plays as usual",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "hold",
+      "seed": 1,
+      "tMs": 15000,
+      "expected": {
+        "index": 1,
+        "localMs": 5000,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "hold: at the end the last Moment stays with its timer stopped",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "hold",
+      "seed": 1,
+      "tMs": 20000,
+      "expected": {
+        "index": 1,
+        "localMs": 10000,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "hold: long after the end",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "hold",
+      "seed": 1,
+      "tMs": 9999999,
+      "expected": {
+        "index": 1,
+        "localMs": 10000,
+        "moment": "b",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 1
+      }
+    },
+    {
+      "name": "hold: the first start has nothing to fade from",
+      "moments": [
+        {
+          "id": "a",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "b",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "hold",
+      "seed": 1,
+      "tMs": 0,
+      "expected": {
+        "index": 0,
+        "localMs": 0,
+        "moment": "a",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "shuffle: the first pass is a shuffled order",
+      "moments": [
+        {
+          "id": "m0",
+          "type": "pattern",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m1",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m2",
+          "type": "pattern",
+          "lengthMs": 7000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m3",
+          "type": "pattern",
+          "lengthMs": 8000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "shuffle",
+      "seed": 1,
+      "tMs": 0,
+      "expected": {
+        "index": 2,
+        "localMs": 0,
+        "moment": "m2",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "shuffle: second Moment of the first pass",
+      "moments": [
+        {
+          "id": "m0",
+          "type": "pattern",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m1",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m2",
+          "type": "pattern",
+          "lengthMs": 7000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m3",
+          "type": "pattern",
+          "lengthMs": 8000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "shuffle",
+      "seed": 1,
+      "tMs": 5500,
+      "expected": {
+        "index": 2,
+        "localMs": 5500,
+        "moment": "m2",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "shuffle: start of the second pass fades from the last of the first",
+      "moments": [
+        {
+          "id": "m0",
+          "type": "pattern",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m1",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m2",
+          "type": "pattern",
+          "lengthMs": 7000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m3",
+          "type": "pattern",
+          "lengthMs": 8000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "shuffle",
+      "seed": 1,
+      "tMs": 26000,
+      "expected": {
+        "index": 0,
+        "localMs": 0,
+        "moment": "m0",
+        "outgoingIndex": 1,
+        "outgoingLocalMs": 6000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 1,
+        "position": 0
+      }
+    },
+    {
+      "name": "shuffle: a different seed",
+      "moments": [
+        {
+          "id": "m0",
+          "type": "pattern",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m1",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m2",
+          "type": "pattern",
+          "lengthMs": 7000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m3",
+          "type": "pattern",
+          "lengthMs": 8000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "shuffle",
+      "seed": 42,
+      "tMs": 6500,
+      "expected": {
+        "index": 3,
+        "localMs": 6500,
+        "moment": "m3",
+        "outgoingIndex": -1,
+        "outgoingLocalMs": 0,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 0,
+        "position": 0
+      }
+    },
+    {
+      "name": "shuffle: pass 4",
+      "moments": [
+        {
+          "id": "m0",
+          "type": "pattern",
+          "lengthMs": 5000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m1",
+          "type": "pattern",
+          "lengthMs": 6000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m2",
+          "type": "pattern",
+          "lengthMs": 7000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "m3",
+          "type": "pattern",
+          "lengthMs": 8000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "end": "shuffle",
+      "seed": 1,
+      "tMs": 137000,
+      "expected": {
+        "index": 3,
+        "localMs": 0,
+        "moment": "m3",
+        "outgoingIndex": 2,
+        "outgoingLocalMs": 7000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100,
+        "pass": 5,
+        "position": 1
+      }
+    },
+    {
+      "name": "goto: a different look blends over 1000 ms whatever its own fade",
+      "moments": [
+        {
+          "id": "g0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "g1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "g2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 9000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "teal"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 7000
+        },
+        "elapsedMs": 500
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "g1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 7000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100
+      }
+    },
+    {
+      "name": "goto: from its own beginning",
+      "moments": [
+        {
+          "id": "g0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "g1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "g2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 9000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "teal"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 7000
+        },
+        "elapsedMs": 0
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 0,
+        "moment": "g1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 7000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100
+      }
+    },
+    {
+      "name": "goto: done after 1000 ms",
+      "moments": [
+        {
+          "id": "g0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "g1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 4000,
+          "fadeKind": "dark",
+          "layers": [],
+          "changes": [],
+          "brightness": []
+        },
+        {
+          "id": "g2",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 9000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "teal"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 7000
+        },
+        "elapsedMs": 1000
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 1000,
+        "moment": "g1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 7000,
+        "mode": "steady",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 100
+      }
+    },
+    {
+      "name": "goto: the same comp mixes layers from what each layer had reached",
+      "moments": [
+        {
+          "id": "g0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "g3",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 9000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 7000
+        },
+        "elapsedMs": 500
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "g3",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 7000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": "gold",
+            "amount": 126
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100
+      }
+    },
+    {
+      "name": "goto: a layer that had not changed yet is not mixed",
+      "moments": [
+        {
+          "id": "g0",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [
+            {
+              "id": "c1",
+              "atMs": 2000,
+              "layerId": "top",
+              "swatchId": "gold",
+              "fadeMs": 500
+            }
+          ],
+          "brightness": []
+        },
+        {
+          "id": "g3",
+          "type": "comp",
+          "groupingId": "g1",
+          "lengthMs": 10000,
+          "fadeMs": 9000,
+          "fadeKind": "blend",
+          "layers": [
+            {
+              "layerId": "top",
+              "swatchId": "red"
+            },
+            {
+              "layerId": "bottom",
+              "swatchId": "blue"
+            }
+          ],
+          "changes": [],
+          "brightness": []
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 1000
+        },
+        "elapsedMs": 500
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "g3",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 1000,
+        "mode": "layers",
+        "showing": "in",
+        "pictureAmount": 255,
+        "darkScale": 255,
+        "sameComp": true,
+        "layers": {
+          "top": {
+            "swatchId": "red",
+            "fromSwatchId": null,
+            "amount": 255
+          },
+          "bottom": {
+            "swatchId": "blue",
+            "fromSwatchId": null,
+            "amount": 255
+          }
+        },
+        "brightnessLevel": 100
+      }
+    },
+    {
+      "name": "goto: brightness mixes from the level it was at",
+      "moments": [
+        {
+          "id": "b0",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "b1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        }
+      ],
+      "goto": {
+        "to": 1,
+        "from": {
+          "index": 0,
+          "localMs": 10000
+        },
+        "elapsedMs": 500
+      },
+      "expected": {
+        "index": 1,
+        "localMs": 500,
+        "moment": "b1",
+        "outgoingIndex": 0,
+        "outgoingLocalMs": 10000,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 69
+      }
+    }
+  ]
+}
