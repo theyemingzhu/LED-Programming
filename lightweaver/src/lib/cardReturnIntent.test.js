@@ -70,7 +70,7 @@ test('the completion destination prefers where the owner actually was', () => {
   rememberCardReturnIntent({ hash: '#screen=playlist', cardId: 'lw-A' });
   assert.deepEqual(
     cardReturnDestination({ cardId: 'lw-A', resumeDestination: 'patterns' }),
-    { hash: '#screen=playlist', label: 'Back to Playlist', source: 'remembered' },
+    { hash: '#screen=playlist', label: 'Back to Timeline', source: 'remembered' },
   );
 
   clearCardReturnIntent();

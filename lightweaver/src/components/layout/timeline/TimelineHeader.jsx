@@ -1,5 +1,6 @@
 import { formatClock, formatSeconds } from '../../../lib/timelineLayout.js';
 import { momentColourStops } from './timelineColours.js';
+import { SectionCueButton } from './SectionCueButton.jsx';
 
 const Icon = {
   chevron: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>,
@@ -53,6 +54,7 @@ export function TimelineHeader({
         {button({ 'aria-label': 'Loop this Moment', title: loopOne ? 'Looping the selected Moment. Press to play on through.' : 'Loop the selected Moment', 'aria-pressed': loopOne, 'data-testid': 'timeline-loop', onClick: onLoop, className: `tl-btn${loopOne ? ' is-on' : ''}` }, Icon.loop)}
         {button({ 'aria-label': `At the end: ${END_STATES[end].label}`, title: `${END_STATES[end].hint}. Press to change.`, 'data-testid': 'timeline-end', 'data-end': end, onClick: onEnd }, Icon.end)}
         {button({ 'aria-label': 'Add a Moment', title: 'Add a Moment', 'aria-haspopup': 'menu', 'data-testid': 'timeline-add', onClick: onAdd }, Icon.plus)}
+        <SectionCueButton/>
         <label className="tl-zoom" title="Zoom">
           <input type="range" min="0" max="100" step="1" value={zoom} aria-label="Zoom the Timeline" data-testid="timeline-zoom" onChange={event => onZoom(Number(event.target.value))}/>
           <span>{zoom === 0 ? 'fit' : ''}</span>

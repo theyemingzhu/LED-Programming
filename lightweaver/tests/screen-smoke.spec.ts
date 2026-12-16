@@ -15,7 +15,7 @@ import { openStudioPlace } from './harness/rooms';
 // items merged into it (Card Home), so it stands in for both here.
 // Pattern Lab is routable at #screen=pattern-lab but not a rail item (same
 // shape as Discovery). Do not put a fake rail label here.
-const SCREENS = ['Patterns', 'Playlist', 'Layout', 'Show', 'Card'];
+const SCREENS = ['Patterns', 'Timeline', 'Layout', 'Show', 'Card'];
 const STUDIO_SOURCE_REVISION = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const STUDIO_BUILD_NUMBER = Number(
   execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(),

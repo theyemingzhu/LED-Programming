@@ -184,8 +184,6 @@
 /* ---- narrow: the list stands in for the rows ---- */
 .tl.is-narrow .tl-zoom { display: none; }
 @media (prefers-reduced-motion: reduce) { .tl-disclose svg { transition: none; } }
-.pl-timeline-link { align-self: center; color: var(--text-mid); font-size: var(--text-small); text-decoration: underline; text-underline-offset: 2px; }
-.pl-timeline-link:hover { color: var(--text-hi); }
 
 /* ---- Make a timeline for me ---- */
 .tl-make { position: fixed; z-index: 1000; left: 50%; top: 18vh; transform: translateX(-50%); width: min(640px, calc(100vw - var(--space-4) * 2)); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-mid); box-shadow: 0 12px 32px color-mix(in oklch, black 55%, transparent); overflow: hidden; }

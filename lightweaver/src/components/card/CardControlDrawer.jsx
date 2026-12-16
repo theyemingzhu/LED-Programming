@@ -204,7 +204,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
         {view ? <div className="card-control-body">
           <section aria-labelledby="card-pattern-heading">
             <h3 id="card-pattern-heading">Pattern on the card</h3>
-            <p>Changes the running lights; does not save your draft. Selecting a pattern stops the current playlist. Brightness keeps the playlist running.</p>
+            <p>Changes the running lights; does not save your draft. Selecting a pattern stops the current timeline. Brightness keeps the timeline running.</p>
             <div className="card-pattern-select">
               <button type="button" onClick={() => cyclePattern(-1)} disabled={mutationDisabled} aria-label="Previous pattern">Previous</button>
               <select aria-label="Pattern" data-testid="card-control-pattern" value={view.unsavedPatternId ? '' : view.activePatternId} disabled={mutationDisabled} onChange={event => { if (event.target.value) runControl({ patternId: event.target.value }); }}>

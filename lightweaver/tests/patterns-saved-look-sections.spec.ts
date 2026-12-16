@@ -6,7 +6,6 @@ import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { openStudioPlace } from './harness/rooms';
 import {
-  cueId,
   lookId,
   lookName,
   removedSectionId,
@@ -19,8 +18,6 @@ const updateSections = (surface: ReturnType<Page['getByTestId']>) =>
   surface.getByRole('button', { name: `Update sections for ${lookName}`, exact: true });
 const editSections = (surface: ReturnType<Page['getByTestId']>) =>
   surface.getByRole('link', { name: `Edit ${lookName} in Patterns`, exact: true });
-const cueSections = (surface: ReturnType<Page['getByTestId']>) =>
-  surface.getByRole('link', { name: `Update sections for ${lookName} in Patterns`, exact: true });
 
 const originalCardLook = { id: 'card-only-harbour', label: 'Harbour', mode: 'combo', preset: 'ocean', patternId: 'ocean' };
 
@@ -150,41 +147,23 @@ for (const scenario of [
   });
 }
 
-test('a real GPIO conflict still offers the wiring route on Patterns and Playlist', async ({ page }) => {
+test('a real GPIO conflict still offers the wiring route on Patterns', async ({ page }) => {
   await seedSavedLookSectionChanges(page, { mixed: true, gpioConflict: true });
-  await page.goto('/#screen=playlist');
-  await expect(cueSections(page.getByTestId(`playlist-row-${cueId}`))).toBeVisible();
-  await editSections(page.getByTestId('playlist-install-blockers')).click();
+  await page.goto(`/#screen=pattern&editStack=${lookId}`);
   await updateSections(page.getByTestId('stack-review')).click();
   const patternHardware = page.getByTestId('hardware-configuration-warning');
   await expect(patternHardware).toContainText(/GPIO 5/);
   await expect(patternHardware.getByRole('button', { name: 'Fix wiring' })).toBeVisible();
-  await page.getByTestId('stack-arrange-playlist').click();
-  const playlistHardware = page.getByTestId('playlist-hardware-warning');
-  await expect(playlistHardware).toContainText(/GPIO 5/);
-  await playlistHardware.getByRole('button', { name: 'Fix wiring' }).click();
+  await patternHardware.getByRole('button', { name: 'Fix wiring' }).click();
   await expect(page).toHaveURL(/#screen=layout&mode=draw$/);
 });
 
-test('Playlist links to the exact blocked look, and repair preserves its playlist and waits for an explicit install', async ({ page }) => {
+test('The stale look links to its repair on Patterns, and repair preserves the Timeline and waits for an explicit install', async ({ page }) => {
   const { project, sectionIds } = await seedSavedLookSectionChanges(page, { mixed: true });
   const { card, writes } = await attachPracticeCard(page, project);
 
-  await page.goto('/#screen=playlist');
+  await page.goto(`/#screen=pattern&editStack=${lookId}`);
   await expect(page.getByTestId('card-link-status')).toContainText('Connected');
-  const install = page.getByRole('button', { name: 'Install playlist on card', exact: true });
-  await expect(install).toBeDisabled();
-  const blockers = page.getByTestId('playlist-install-blockers');
-  const link = editSections(blockers);
-  await expect(link).toHaveAttribute('href', `#screen=pattern&editStack=${lookId}`);
-  await expect(blockers).toContainText(lookName);
-  await expect(blockers.getByText('Fix wiring', { exact: true })).toHaveCount(0);
-  const cue = page.getByTestId(`playlist-row-${cueId}`);
-  await expect(cueSections(cue)).toBeVisible();
-  await expect(cue.getByRole('button', { name: 'Live', exact: true })).toBeDisabled();
-  await link.focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#screen=pattern(&tab=stacks)?$/);
   const correction = updateSections(page.getByTestId('stack-review'));
   await expect(correction).toBeFocused();
   await expect(page.getByTestId('look-name')).toHaveValue(lookName);
@@ -195,12 +174,10 @@ test('Playlist links to the exact blocked look, and repair preserves its playlis
     Object.keys((await readProject(page)).devices.standaloneController.looks[0].sectionLooks).sort()
   )).toEqual(sectionIds.slice().sort());
   expect(writes()).toEqual([]);
-  const playlist = page.getByTestId('stack-arrange-playlist');
-  await expect(playlist).toHaveAttribute('href', '#screen=playlist');
-  await playlist.click();
-  await expect(page.getByTestId('playlist-install-blockers')).toHaveCount(0);
-  await expect(cue).toContainText(lookName);
-  await expect(install).toBeEnabled();
+  const timelineLink = page.getByTestId('stack-arrange-playlist');
+  await expect(timelineLink).toHaveAttribute('href', '#screen=layout&time=open');
+  await timelineLink.click();
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
   expect(writes()).toEqual([]);
 
   // Same project and wiring; a normal Save has no extra click, but one that
@@ -213,8 +190,7 @@ test('Playlist links to the exact blocked look, and repair preserves its playlis
   await expect(guard).toContainText(originalCardLook.id);
   expect(writes()).toEqual([]);
   await page.goBack();
-  await expect(page).toHaveURL(/screen=playlist/);
-  await expect(cue).toContainText(lookName);
+  await expect(page).toHaveURL(/screen=layout/);
   expect(writes()).toEqual([]);
   expect(card.state.patterns.map(pattern => pattern.id)).toEqual([originalCardLook.id]);
 });

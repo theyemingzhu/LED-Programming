@@ -117,7 +117,7 @@ test.describe('phone 390', () => {
 
   test('a notice sits above the tab bar and the screen ends where it begins', async ({ page }) => {
     await openInstalled(page);
-    for (const screen of ['card&section=overview', 'pattern', 'playlist', 'layout']) {
+    for (const screen of ['card&section=overview', 'pattern', 'layout&time=open', 'layout']) {
       await page.evaluate(h => { location.hash = h; }, `#screen=${screen}`);
       await page.waitForTimeout(600);
       await publishWarning(page);
@@ -162,11 +162,11 @@ test.describe('phone 390', () => {
 test.describe('phone 390, one scale', () => {
   test.use(PHONE);
 
-  test('no text on Card Home, Patterns, Playlist or Layout is off the phone scale', async ({ page }) => {
+  test('no text on Card Home, Patterns, the Timeline or Layout is off the phone scale', async ({ page }) => {
     await openInstalled(page);
     await page.locator(':is(.app > .screen, .app > .room-shell, .app > .room-pane > .screen) details').evaluateAll(all => all.forEach(d => { (d as HTMLDetailsElement).open = true; }));
     expect(await offScale(page), 'card home').toEqual([]);
-    for (const screen of ['pattern', 'playlist', 'layout']) {
+    for (const screen of ['pattern', 'layout&time=open', 'layout']) {
       await page.evaluate(h => { location.hash = h; }, `#screen=${screen}`);
       await page.waitForTimeout(600);
       expect(await offScale(page), screen).toEqual([]);

@@ -229,7 +229,7 @@ test('a customer holding a version cannot reach Layout or Patterns, and nothing 
   await expect(rail.getByRole('button', { name: 'Layout' })).toHaveCount(0);
   await expect(rail.getByRole('button', { name: 'Play' })).toHaveCount(0);
 
-  for (const target of ['#screen=layout&mode=draw', '#screen=pattern', '#screen=playlist', '#screen=pattern-lab']) {
+  for (const target of ['#screen=layout&mode=draw', '#screen=pattern', '#screen=pattern-lab']) {
     await page.evaluate(hash => { window.location.hash = hash; }, target);
     await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toMatch(/screen=(piece|card)(&|$)/);
   }

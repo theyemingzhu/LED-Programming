@@ -178,33 +178,31 @@ for (const family of ['Lab', 'Flow'] as const) {
     }, { key: AUTOSAVE_KEY, project: saved.project });
     await page.reload();
     await page.getByRole('button', { name: saved.project.name, exact: true }).waitFor();
+    // The Timeline offers the recording as a Moment, the path every recording takes to the card.
     await page.goto('/#screen=playlist');
-    const library = page.getByTestId('playlist-recordings');
-    await expectRecordedChoice(library);
-    await library.getByRole('button', { name: new RegExp(saved.label) }).click();
-    await expectRecordedChoice(page.locator('.pl-row'));
+    await page.getByTestId('timeline-add').click();
+    await page.getByTestId('timeline-add-menu').getByRole('menuitem', { name: new RegExp(saved.label) }).click();
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').devices?.standaloneController?.playlist?.some((entry: any) => entry.type === 'sequence'), AUTOSAVE_KEY)).toBe(true);
+    // Pattern Lab's saved recordings is where the baked choice is read.
+    const openLibrary = async () => {
+      await page.goto('/#screen=pattern-lab');
+      const tools = page.getByTestId('pattern-lab-runtime-tools');
+      if (await tools.getAttribute('open') === null) await tools.locator(':scope > summary').click();
+      return page.getByTestId('pattern-lab-saved-recordings');
+    };
+    await expectRecordedChoice(await openLibrary());
     const changeMode = async (mirrored: boolean) => {
       await expect.poll(async () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').devices?.standaloneController?.sequenceAssets?.length, AUTOSAVE_KEY)).toBe(1);
       await page.evaluate(({ key, mirrored }) => { const project = JSON.parse(localStorage.getItem(key)!); project.pattern.sidesMirrored = mirrored; localStorage.setItem(key, JSON.stringify(project)); }, { key: AUTOSAVE_KEY, mirrored });
       await page.reload();
     };
     await changeMode(false);
-    await expectRecordedChoice(library, true);
-    await expectRecordedChoice(page.locator('.pl-row'), true);
-    await page.screenshot({ path: testInfo.outputPath(`saved-${family}-playlist-desktop.png`), fullPage: true });
-    await page.goto('/#screen=pattern-lab');
-    await page.getByTestId('pattern-lab-runtime-tools').locator(':scope > summary').click();
-    const lab = page.getByTestId('pattern-lab-saved-recordings');
+    await expectRecordedChoice(await openLibrary(), true);
+    const lab = await openLibrary();
     await expectRecordedChoice(lab, true);
     await lab.scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath(`saved-${family}-choice-desktop.png`), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 }); await openControls(page); await lab.scrollIntoViewIfNeeded(); await expect(lab).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`saved-${family}-choice-phone.png`), fullPage: true });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.goto('/#screen=playlist');
-    await expectRecordedChoice(page.locator('.pl-row'), true);
-    await page.locator('.pl-row').scrollIntoViewIfNeeded();
-    expect(await page.locator('.pl-row').getByTestId('recorded-sequence-choice').evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(52);
-    await page.screenshot({ path: testInfo.outputPath(`saved-${family}-playlist-phone.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // Its own saved look wins over the project and an unrelated selected look.
     await page.evaluate(key => {
@@ -214,8 +212,8 @@ for (const family of ['Lab', 'Flow'] as const) {
       project.devices.standaloneController.activeLookId = 'unrelated';
       localStorage.setItem(key, JSON.stringify(project));
     }, AUTOSAVE_KEY);
-    await page.reload(); await expectRecordedChoice(library);
-    await changeMode(true); await page.goto('/#screen=playlist'); await expectRecordedChoice(library);
+    await page.reload(); await expectRecordedChoice(await openLibrary());
+    await changeMode(true); await expectRecordedChoice(await openLibrary());
     const currentAsset = await page.evaluate(key => JSON.stringify(JSON.parse(localStorage.getItem(key)!).devices.standaloneController.sequenceAssets[0]), AUTOSAVE_KEY);
     expect(currentAsset).toBe(saved.asset); expect(cardMutationRequests).toEqual([]);
     // Reopening/reloading never rebakes. Only this explicit action replaces it.
@@ -229,9 +227,7 @@ for (const family of ['Lab', 'Flow'] as const) {
       localStorage.setItem(key, JSON.stringify(project));
     }, AUTOSAVE_KEY);
     await page.reload();
-    await page.goto('/#screen=pattern-lab');
-    await page.getByTestId('pattern-lab-runtime-tools').locator(':scope > summary').click();
-    const updateLibrary = page.getByTestId('pattern-lab-saved-recordings');
+    const updateLibrary = await openLibrary();
     await expect(updateLibrary.getByTestId('recorded-sequence-choice')).toHaveAttribute('data-freshness-state', 'stale');
     await updateLibrary.getByRole('button', { name: 'Record again', exact: true }).click();
     await expect(updateLibrary).toContainText('Recording updated.');
@@ -252,8 +248,7 @@ for (const family of ['Lab', 'Flow'] as const) {
     await page.getByRole('button', { name: 'Save in browser' }).click();
     await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Saved in browser');
     await page.reload();
-    await page.goto('/#screen=playlist');
-    const reopenedChoice = library.getByTestId('recorded-sequence-choice');
+    const reopenedChoice = (await openLibrary()).getByTestId('recorded-sequence-choice');
     await expect(reopenedChoice).toHaveAttribute('data-choice-state', 'matches');
     await expect(reopenedChoice).toContainText('Baked: Own');
     expect(await page.evaluate(async hash => {

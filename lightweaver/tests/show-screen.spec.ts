@@ -730,27 +730,27 @@ test('one strip of the design can be sent to the card while the screen shows the
   }).toBe(5);
 });
 
-// Play is one room: Playlist, Scenes, Live sound. Show stays loaded behind
-// the other two tabs, so the music the owner started keeps playing.
+// Show's own tabs are Scenes and Live sound. Show stays loaded behind the
+// other tab, so the music the owner started keeps playing. The Timeline tab is
+// a door to Layout, which is another room, so it lets the music go.
 test('a song keeps playing across the Play room tabs and stops when the owner leaves the room', async ({ page }) => {
   await openShow(page);
   await loadSong(page);
 
-  await page.getByTestId('room-tab-playlist').click();
-  await expect(page).toHaveURL(/#screen=playlist/);
-  await expect(page.locator('[data-room-pane="show"]')).toBeHidden();
   await page.getByTestId('room-tab-scenes').click();
   await expect(page.getByTestId('show-scenes-tab')).toBeVisible();
   await page.getByTestId('room-tab-live-sound').click();
   await expect(page.getByTestId('show-stage')).toBeVisible();
   await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
 
-  // Leaving Play unmounts Show, which closes the sound exactly as before.
-  await page.locator('.rail-item[aria-label="Layout"]').click();
+  // The Timeline tab opens Layout with the Timeline up. That leaves the Play
+  // room, which unmounts Show and closes the sound exactly as leaving always did.
+  await page.getByTestId('room-tab-timeline').click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
   await expect(page.locator('[data-room-pane="show"]')).toHaveCount(0);
 
-  // Visiting Playlist loads its pattern previews in sandboxed frames, where the
-  // spec's init stubs cannot reach storage. Those are the stubs, not Show.
+  // Layout loads its pattern previews in sandboxed frames, where the spec's
+  // init stubs cannot reach storage. Those are the stubs, not Show.
   const errors = capturedPageErrors.get(page) || [];
   errors.splice(0, errors.length, ...errors.filter(text => !/sandboxed and lacks the 'allow-same-origin'/.test(text)));
 });
