@@ -32,8 +32,9 @@
 
 /* ---- title bars: a band, brighter than the body, in both themes ---- */
 /* One band colour for every title bar that wants it (dock panels and the Timeline). */
-:root { --panel-band: color-mix(in oklch, var(--action-edge) 38%, var(--bg-panel)); }
-:root:not([data-theme="daylight"]) { --panel-band: color-mix(in oklch, var(--action-edge) 56%, var(--bg-panel)); }
+/* A quiet warm band, one step lighter than the panel. Colour is kept for what is selected. */
+:root { --panel-band: color-mix(in oklch, var(--text-hi) 9%, var(--bg-panel)); }
+:root:not([data-theme="daylight"]) { --panel-band: color-mix(in oklch, var(--text-hi) 13%, var(--bg-panel)); }
 .dock-panel .pnl-bar {
   --dock-bar: var(--panel-band);
   position: relative;
