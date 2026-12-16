@@ -234,7 +234,7 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
   );
 }
 
-function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClose }) {
+function AddArtwork({ search, canPlate = true, place, count, cards, projects, busy, onAdd, onClose }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
@@ -245,7 +245,7 @@ function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClos
       event.preventDefault();
       onAdd({
         name: name.trim(), placeId: place.id, projectId, cardId, position: Math.min(count, 999),
-        ...(plate ? { registryCode: plate } : {}),
+        ...(plate && canPlate ? { registryCode: plate } : {}),
       });
     }}>
       <input className="pm-input" aria-label="New artwork name" placeholder="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
@@ -254,8 +254,8 @@ function AddArtwork({ search, place, count, cards, projects, busy, onAdd, onClos
         {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
       </select>
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
-      <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />
-      <p className="artworks-hint">{PLATE_HELP}</p>
+      {canPlate && <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />}
+      {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId || cardBad}>Add artwork</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -614,7 +614,7 @@ export function ArtworksList({ onProjectOpened }) {
             </div>
           )}
           {form?.kind === 'add' && form.id === place.id && (
-            <AddArtwork search={library.searchPlates} place={place} count={inPlace.length} cards={cards} projects={projects}
+            <AddArtwork search={library.searchPlates} canPlate={isOwner} place={place} count={inPlace.length} cards={cards} projects={projects}
               busy={busy === 'add'} onClose={() => setForm(null)}
               onAdd={artwork => act('add', () => library.createArtwork(artwork))} />
           )}

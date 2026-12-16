@@ -60,6 +60,44 @@ test('different comps hold the outgoing picture and mix over it', () => {
   assert.equal(done.a, null);
 });
 
+test('a layer change inside a fade from a different picture does not mix, as on the card', () => {
+  // The card applies a change that comes while a held picture is mixing at
+  // once, with no layer mix of its own, and starts none when the held picture
+  // ends (main.cpp timelineApplyDueCues: `if (!timelineHeldActive)`).
+  const g = setup();
+  const list = [
+    { id: 'p', type: 'pattern', patternId: 'ocean', enabled: true, dwellSeconds: 10 },
+    entry('a', { fade: { ms: 4000, kind: 'blend' }, changes: [
+      { id: 'c1', at: 20, layerId: 'l1', swatchId: 'gold', fadeMs: 4000 },
+      { id: 'c2', at: 50, layerId: 'l2', swatchId: 'teal', fadeMs: 4000 },
+    ] }),
+  ];
+  const { moments } = timelineMoments(list, { fadeMs: 1000 }, { groupings: g });
+  // Inside the fade: the incoming picture already shows the new swatch.
+  const during = timelinePreviewPlan(moments, timelineStateAt(moments, 13000), 13000);
+  assert.equal(during.mix.kind, 'picture');
+  assert.equal(during.b.swatches.l1, 'gold');
+  // After the fade, the evaluator still has c1 mid-fade, but the card never
+  // started that mix: l1 is simply gold. c2 came after the fade and mixes.
+  const state = timelineStateAt(moments, 15500);
+  assert.equal(state.mode, 'steady');
+  assert.equal(state.layers.l1.fromSwatchId, 'ember');
+  const after = timelinePreviewPlan(moments, state, 15500);
+  assert.equal(after.mix.kind, 'layers');
+  assert.equal(after.a.swatches.l1, 'gold');
+  assert.equal(after.mix.amounts.l1, 255);
+  assert.equal(after.a.swatches.l2, 'ocean');
+  assert.equal(after.b.swatches.l2, 'teal');
+  assert.ok(after.mix.amounts.l2 > 0 && after.mix.amounts.l2 < 255);
+  assert.equal(after.tA, patternTimeAtMomentStart(moments, 1) / 1000 + 5);
+  // With only the change that came under the fade, nothing mixes at all.
+  const only = timelineMoments([list[0], entry('a', { fade: { ms: 4000, kind: 'blend' }, changes: [list[1].changes[0]] })], { fadeMs: 1000 }, { groupings: g }).moments;
+  const quiet = timelinePreviewPlan(only, timelineStateAt(only, 15500), 15500);
+  assert.equal(quiet.mix.kind, 'none');
+  assert.equal(quiet.a, null);
+  assert.equal(quiet.b.swatches.l1, 'gold');
+});
+
 test('through dark scales and swaps halfway', () => {
   const g = setup();
   const list = [entry('a'), { id: 'p', type: 'pattern', patternId: 'ocean', enabled: true, dwellSeconds: 10, fade: { ms: 4000, kind: 'dark' } }];

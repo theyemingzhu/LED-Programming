@@ -1047,6 +1047,11 @@ export function createMemoryLibraryStore(seed = {}) {
 
   async function createArtwork({ artwork, actor, idempotencyKey }) {
     requireCanAdd(actor);
+    // A plate decides who sees a piece (its registry keeper does), and who sees
+    // stays an owner's decision, so a worker adds pieces without one.
+    if (artwork.registryCode && actor?.role !== 'owner') {
+      throw new LibraryStoreError('forbidden', 'Only an owner may set a plate code. Add the piece without one, and the owner can add it.', 403);
+    }
     requireUnusedKey(idempotencyKey);
     if (!places.has(artwork.placeId)) throw notFound();
     requireOfficialProject(artwork.projectId);

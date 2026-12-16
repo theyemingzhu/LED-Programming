@@ -2,8 +2,8 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
 import {
-  keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader, registryKeeperReader,
-  registryPersonReader,
+  googleSubjectsForPerson, keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader,
+  registryGoogleSubjectsReader, registryKeeperReader, registryPersonReader,
 } from './registryKeepers.js';
 import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
@@ -260,6 +260,14 @@ function createPasswordlessAuth(env, options) {
       if (!person) return;
       const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [person]);
       if (!codes.length) return;
+      // One person, one account. The person may already hold an account here
+      // under another email, through a Google sign-in whose row has no person
+      // on it yet. The registry says which Google subjects are this person's;
+      // when it cannot say, nothing is made.
+      const googleSubjects = await googleSubjectsForPerson(
+        registryGoogleSubjectsReader(env, options.registryGoogleSubjects), person);
+      if (!googleSubjects) return;
+      if (await linkPersonToGoogleAccount(person, googleSubjects)) return;
       if (!await limit(request, 'keeper-email-account', 10, 10 * 60_000)) return;
       const id = crypto.randomUUID();
       const createdAt = new Date(now()).toISOString();
@@ -272,8 +280,10 @@ function createPasswordlessAuth(env, options) {
             password_hash, must_change_password, created_at, updated_at)
           SELECT ?, ?, ?, ?, 'customer', 'active', 'passwordless', 0, ?, ?
           WHERE EXISTS (SELECT 1 FROM artworks WHERE registry_code IN (SELECT value FROM json_each(?)))
-            AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR mandala_subject = ?)
-        `).bind(id, username, username, displayName, createdAt, createdAt, JSON.stringify(codes), email, person),
+            AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR mandala_subject = ?
+              OR google_subject IN (SELECT value FROM json_each(?)))
+        `).bind(id, username, username, displayName, createdAt, createdAt, JSON.stringify(codes), email, person,
+          JSON.stringify(googleSubjects)),
         db.prepare(`
           INSERT INTO account_sign_in_emails (email, account_id, mandala_subject)
           SELECT ?, id, ? FROM accounts WHERE id = ?
@@ -282,6 +292,36 @@ function createPasswordlessAuth(env, options) {
     } catch {
       // Nothing is created; the request answers exactly as it does for an unknown email.
     }
+  }
+
+  // True when an account here already signs in with one of this person's
+  // Google subjects, so no second account may be made. The person is written
+  // onto that account's sign-in row only where nothing is stored yet, only when
+  // exactly one account matches, and only when no row anywhere names the
+  // person already. A value already stored is never replaced.
+  async function linkPersonToGoogleAccount(person, googleSubjects) {
+    if (!googleSubjects.length) return false;
+    const subjects = JSON.stringify(googleSubjects);
+    const { results } = await db.prepare(`
+      SELECT account_id FROM account_sign_in_emails
+      WHERE google_subject IN (SELECT value FROM json_each(?))
+    `).bind(subjects).all();
+    const accounts = new Set((results || []).map(row => row.account_id));
+    if (!accounts.size) return false;
+    if (accounts.size === 1) {
+      const [accountId] = accounts;
+      await db.prepare(`
+        UPDATE account_sign_in_emails SET mandala_subject = ?
+        WHERE email = (
+          SELECT email FROM account_sign_in_emails
+          WHERE account_id = ? AND google_subject IN (SELECT value FROM json_each(?)) AND mandala_subject IS NULL
+          ORDER BY email LIMIT 1
+        )
+          AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE mandala_subject = ?)
+          AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE account_id = ? AND mandala_subject IS NOT NULL)
+      `).bind(person, accountId, subjects, person, accountId).run();
+    }
+    return true;
   }
 
   async function consumeEmailCode(request, email, code) {

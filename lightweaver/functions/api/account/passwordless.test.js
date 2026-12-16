@@ -864,7 +864,7 @@ test('asking for a code answers before any registry read, so the answer time doe
   const mailBefore = f.mail.length;
   const response = await f.request('email/start', {
     body: { email: HOLDER },
-    options: { registryKeepers, registryEmailPeople },
+    options: { registryKeepers, registryEmailPeople, registryGoogleSubjects: async () => [] },
     onResponse: () => { responded = true; release(); },
   });
   assert.equal(response.status, 202);
@@ -886,7 +886,10 @@ test('a registered holder with a verified registry email signs in by email code,
   let kept = [];
   const registryKeepers = async subjects => (subjects.includes('person-holder') ? kept : []);
   const registryEmailPeople = async email => (email === HOLDER ? 'person-holder' : null);
-  const start = (email, options) => f.request('email/start', { body: { email }, options });
+  const registryGoogleSubjects = async () => [];
+  const start = (email, options) => f.request('email/start', {
+    body: { email }, options: options && { registryGoogleSubjects, ...options },
+  });
   const before = await accountCount(f);
   const mailBefore = f.mail.length;
   // No registry, a registry that throws, a stranger, a holder of a plate no artwork here carries: nothing.
@@ -912,4 +915,92 @@ test('a registered holder with a verified registry email signs in by email code,
   // The piece passes to someone else: the lights go with it.
   const gone = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers: async () => [] })).json();
   assert.deepEqual(gone, { places: [], artworks: [] });
+});
+
+test('a holder who already signs in here with Google under another email gets no second account, and the person is linked once', async t => {
+  const { f, owner, official } = await shareFixture(t, { mandala: true });
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  assert.equal((await f.library('artworks', owner, { name: 'Mine', placeId: place.id, projectId: official.id, registryCode: PLATE })).status, 201);
+  const HOLDER = 'holder@example.test';
+  const registryKeepers = async subjects => (subjects.includes('person-holder') ? [PLATE] : []);
+  const registryEmailPeople = async email => (email === HOLDER ? 'person-holder' : null);
+  // The same person once signed in here with Google under another mailbox. That
+  // row has no person on it, so the old guard did not see it.
+  const existing = await f.db.prepare('SELECT id FROM accounts WHERE role = ?').bind('owner').first();
+  await f.db.prepare('INSERT INTO accounts (id, username, normalized_username, display_name, role, status, password_hash, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind('acct-holder-google', 'holder-google', 'holder-google', 'Holder', 'customer', 'active', 'passwordless', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z').run();
+  await f.db.prepare('INSERT INTO account_sign_in_emails (email, account_id, google_subject) VALUES (?, ?, ?)')
+    .bind('holder.other@gmail.com', 'acct-holder-google', 'google-holder').run();
+  assert.ok(existing);
+  const asked = [];
+  const registryGoogleSubjects = async person => { asked.push(person); return person === 'person-holder' ? ['google-holder'] : []; };
+  const before = await accountCount(f);
+  const mailBefore = f.mail.length;
+  const start = options => f.request('email/start', { body: { email: HOLDER }, options: { registryKeepers, registryEmailPeople, ...options } });
+
+  // The registry cannot say which Google sign-ins are this person's: nothing is made, nothing is linked.
+  assert.equal((await start({})).status, 202);
+  assert.equal((await start({ registryGoogleSubjects: async () => { throw new Error('down'); } })).status, 202);
+  assert.equal((await start({ registryGoogleSubjects: async () => 'not a list' })).status, 202);
+  assert.equal(await accountCount(f), before);
+  const unlinked = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id = ?').bind('acct-holder-google').first();
+  assert.equal(unlinked.mandala_subject, null);
+
+  // The registry names the Google sign-in: no second account, no code, and the old row now carries the person.
+  const response = await start({ registryGoogleSubjects });
+  assert.equal(response.status, 202);
+  assert.deepEqual(asked, ['person-holder']);
+  assert.equal(await accountCount(f), before);
+  assert.equal(f.mail.length, mailBefore);
+  const linked = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id = ?').bind('acct-holder-google').first();
+  assert.equal(linked.mandala_subject, 'person-holder');
+  // Asking again changes nothing; a stored person is never replaced.
+  assert.equal((await start({ registryGoogleSubjects })).status, 202);
+  assert.equal((await start({ registryGoogleSubjects: async () => ['google-holder'], registryEmailPeople: async () => 'person-other', registryKeepers: async () => [PLATE] })).status, 202);
+  assert.equal(await accountCount(f), before);
+  const kept = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id = ?').bind('acct-holder-google').first();
+  assert.equal(kept.mandala_subject, 'person-holder');
+});
+
+test('a holder whose Google sign-ins match two accounts here gets no new account and no link', async t => {
+  const { f, owner, official } = await shareFixture(t, { mandala: true });
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  assert.equal((await f.library('artworks', owner, { name: 'Mine', placeId: place.id, projectId: official.id, registryCode: PLATE })).status, 201);
+  const HOLDER = 'holder@example.test';
+  for (const [id, email, subject] of [['acct-a', 'a@gmail.com', 'google-a'], ['acct-b', 'b@gmail.com', 'google-b']]) {
+    await f.db.prepare('INSERT INTO accounts (id, username, normalized_username, display_name, role, status, password_hash, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind(id, id, id, id, 'customer', 'active', 'passwordless', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z').run();
+    await f.db.prepare('INSERT INTO account_sign_in_emails (email, account_id, google_subject) VALUES (?, ?, ?)').bind(email, id, subject).run();
+  }
+  const before = await accountCount(f);
+  const mailBefore = f.mail.length;
+  const response = await f.request('email/start', { body: { email: HOLDER }, options: {
+    registryKeepers: async () => [PLATE],
+    registryEmailPeople: async () => 'person-holder',
+    registryGoogleSubjects: async () => ['google-a', 'google-b'],
+  } });
+  assert.equal(response.status, 202);
+  assert.equal(await accountCount(f), before);
+  assert.equal(f.mail.length, mailBefore);
+  const { results } = await f.db.prepare('SELECT mandala_subject FROM account_sign_in_emails WHERE account_id IN (?, ?)').bind('acct-a', 'acct-b').all();
+  assert.deepEqual(results.map(row => row.mandala_subject), [null, null]);
+});
+
+test('the registry Google subject lookup reads only, tells none from could not tell, and fails closed', async () => {
+  const { createRegistryGoogleSubjectsReader, googleSubjectsForPerson } = await import('../library/_shared/registryKeepers.js');
+  const calls = [];
+  const db = { prepare(sql) { calls.push({ sql }); return { bind: (...args) => ({ all: async () => { calls.at(-1).args = args; return { results: [{ accountId: 'g-1' }, { accountId: 'g-1' }, { accountId: '' }, {}] }; } }) }; } };
+  const reader = createRegistryGoogleSubjectsReader({ REGISTRY_DB: db });
+  assert.deepEqual(await googleSubjectsForPerson(reader, 'person-1'), ['g-1']);
+  assert.match(calls[0].sql, /SELECT accountId FROM account WHERE userId = \? AND providerId = 'google' LIMIT 20/);
+  assert.deepEqual(calls[0].args, ['person-1']);
+  assert.equal(createRegistryGoogleSubjectsReader({}), null);
+  assert.equal(await googleSubjectsForPerson(null, 'person-1'), null);
+  assert.equal(await googleSubjectsForPerson(reader, ''), null);
+  const broken = createRegistryGoogleSubjectsReader({ REGISTRY_DB: { prepare() { throw new Error('no such table'); } } });
+  assert.equal(await googleSubjectsForPerson(broken, 'person-1'), null);
+  const empty = createRegistryGoogleSubjectsReader({ REGISTRY_DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } });
+  assert.deepEqual(await googleSubjectsForPerson(empty, 'person-1'), []);
 });
