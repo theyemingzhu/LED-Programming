@@ -126,7 +126,8 @@ test('Google return reopens Projects and restores the edited draft and route', a
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.getByTestId('project-name-edit')).toHaveText('Draft before Google');
-  await expect(page).toHaveURL(/\/#screen=layout$/);
+  // The screen is restored, with Home open on the Online library over it.
+  await expect(page).toHaveURL(/\/#screen=layout&home=online$/);
   expect(requests.map(entry => entry.path)).toContain('/api/account/google/start');
   expect(requests.map(entry => entry.path)).not.toContain('/api/library/session');
 });
@@ -167,6 +168,7 @@ test('a signed-in owner opening Projects lands on the online library', async ({ 
   await sessionRead;
   await page.getByTestId('topbar-projects').click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
+  await projects.getByRole('button', { name: 'Online library', exact: true }).click();
   await expect(projects.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(projects.getByTestId('project-library-panel')).toBeVisible();
   // Who is signed in leads the library, before the project list.
@@ -177,8 +179,8 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   const requests = await installSignInFixture(page, { owner: true });
   await page.goto('/#screen=layout');
   await page.getByTestId('topbar-projects').click();
-  await page.getByRole('button', { name: 'Online library', exact: true }).click();
-  const library = page.getByTestId('project-library-panel');
+  await page.getByRole('button', { name: 'People and access', exact: true }).click();
+  const library = page.getByTestId('home-people-page');
   // Account management is folded away until the owner asks for it.
   await expect(library.getByLabel('New account email')).toBeHidden();
   await library.getByText('Manage accounts').click();
@@ -198,8 +200,8 @@ test('an account that came from the staff list says so and points removal to the
   await installSignInFixture(page, { owner: true, staffAccount: true });
   await page.goto('/#screen=layout');
   await page.getByTestId('topbar-projects').click();
-  await page.getByRole('button', { name: 'Online library', exact: true }).click();
-  const library = page.getByTestId('project-library-panel');
+  await page.getByRole('button', { name: 'People and access', exact: true }).click();
+  const library = page.getByTestId('home-people-page');
   await library.getByText('Manage accounts').click();
   const rows = library.getByTestId('account-row');
   await expect(rows).toHaveCount(2);

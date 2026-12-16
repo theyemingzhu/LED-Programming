@@ -26,10 +26,10 @@ test('downloads an editable project backup and opens it in a fresh browser', asy
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await expect(projects.getByRole('button', { name: 'Open Bench Mandala' })).toBeVisible();
   const backup = projects.getByRole('region', { name: 'Project file' });
-  await expect(backup.getByRole('button', { name: 'Download backup' })).toBeInViewport();
+  await expect(backup.getByRole('button', { name: 'Save a copy to computer…' })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('projects-desktop.png') });
   const downloadPromise = page.waitForEvent('download');
-  await backup.getByRole('button', { name: 'Download backup' }).click();
+  await backup.getByRole('button', { name: 'Save a copy to computer…' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('bench-mandala.lw.json');
   const savedPath = testInfo.outputPath(download.suggestedFilename());
@@ -47,7 +47,7 @@ test('downloads an editable project backup and opens it in a fresh browser', asy
     await reopened.getByTestId('topbar-projects').click();
     const freshProjects = reopened.getByRole('dialog', { name: 'Projects' });
     await expect(freshProjects.getByText('No projects saved in this browser yet.')).toBeVisible();
-    const openFile = freshProjects.getByRole('region', { name: 'Project file' }).getByRole('button', { name: 'Import from computer' });
+    const openFile = freshProjects.getByRole('button', { name: 'Open file…' });
     await expect(openFile).toBeInViewport();
     await reopened.screenshot({ path: testInfo.outputPath('projects-phone.png') });
     let chooserPromise = reopened.waitForEvent('filechooser');
@@ -104,7 +104,7 @@ test('calls out a missing artwork backup when exporting a partial card copy', as
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await expect(projects.getByTestId('projects-association')).toHaveText('Card copy (partial — no artwork)');
   const downloadPromise = page.waitForEvent('download');
-  await projects.getByRole('button', { name: 'Download card copy' }).click({ timeout: 5000 });
+  await projects.getByRole('button', { name: 'Save card copy to computer…' }).click({ timeout: 5000 });
   expect((await downloadPromise).suggestedFilename()).toBe('card-reconstruction.lw.json');
   await expect(page.getByTestId('workspace-notice')).toContainText('Partial card copy saved');
 });

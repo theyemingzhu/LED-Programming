@@ -26,7 +26,7 @@ test('the 9/27 control, Layout identity, and narrow Projects refinements stay us
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   const projectRow = dialog.getByTestId('browser-project-row');
-  const projectName = projectRow.locator(':scope > span');
+  const projectName = projectRow.locator('.proj-card-name');
   await expect(projectName).toHaveText(longProjectName);
   const wrapping = await projectName.evaluate(element => ({
     whiteSpace: getComputedStyle(element).whiteSpace,
@@ -34,21 +34,24 @@ test('the 9/27 control, Layout identity, and narrow Projects refinements stay us
     scrollsHorizontally: element.scrollWidth > element.clientWidth,
   }));
   expect(wrapping).toEqual({ whiteSpace: 'normal', overflowWrap: 'anywhere', scrollsHorizontally: false });
+  // The card's actions live behind one More button that never covers the name.
   const nameBox = await projectName.boundingBox();
-  const actionsBox = await projectRow.locator('.projects-row-actions').boundingBox();
+  const moreButton = projectRow.getByRole('button', { name: `More for ${longProjectName}` });
+  await expect(moreButton).toBeVisible();
+  const moreBox = await moreButton.boundingBox();
   expect(nameBox).not.toBeNull();
-  expect(actionsBox).not.toBeNull();
-  expect(actionsBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
-  const deleteButton = projectRow.getByRole('button', { name: `Delete ${longProjectName}` });
-  await expect(deleteButton).toBeVisible();
-  const deleteStyle = await deleteButton.evaluate(element => ({
-    color: getComputedStyle(element).color,
-    boxShadow: getComputedStyle(element).boxShadow,
-  }));
-  expect(deleteStyle.color).not.toBe('');
-  expect(deleteStyle.boxShadow).toContain('inset');
+  expect(moreBox).not.toBeNull();
+  const overlaps = nameBox!.x < moreBox!.x + moreBox!.width && moreBox!.x < nameBox!.x + nameBox!.width
+    && nameBox!.y < moreBox!.y + moreBox!.height && moreBox!.y < nameBox!.y + nameBox!.height;
+  expect(overlaps).toBe(false);
+  await moreButton.click();
+  const deleteItem = page.getByRole('menuitem', { name: 'Delete', exact: true });
+  await expect(deleteItem).toBeVisible();
+  expect(await deleteItem.evaluate(element => getComputedStyle(element).color)).not.toBe('');
   await page.screenshot({ path: '/tmp/lightweaver-projects-390.png', fullPage: true });
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0);
 
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
   await page.getByTestId('layout-specs-trigger').click();

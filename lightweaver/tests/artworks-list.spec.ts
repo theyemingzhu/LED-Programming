@@ -14,6 +14,8 @@ async function openProjects(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog).toBeVisible();
+  // Artworks and places is its own page on Home.
+  await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
   return dialog;
 }
 
@@ -143,7 +145,7 @@ test('an owner gives a customer access to a place and to one artwork, and takes 
   await fixture.install(page);
   await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
   const dialog = await openProjects(page);
-  await dialog.getByRole('button', { name: 'Online library', exact: true }).click();
+  await dialog.getByRole('button', { name: 'People and access', exact: true }).click();
   const row = page.getByTestId('account-row').filter({ hasText: '@client' });
   const access = row.getByTestId('artwork-access');
   await expect(access).toContainText('Artwork access');

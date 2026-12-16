@@ -1,0 +1,468 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useProject } from '../../state/ProjectContext.jsx';
+import { signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import {
+  AUTOSAVE_STORAGE_LIMITED_EVENT,
+  PROJECT_LIBRARY_LIMIT,
+  readActiveProjectLibraryRecordId,
+  readAutosaveStorageLimited,
+} from '../../lib/projectStorage.js';
+import { projectCopyKind } from '../../lib/projectCopyLabel.js';
+import { fileAccessSupported } from '../../lib/projectFileHandles.js';
+import { filterHomeItems, sortHomeItems } from '../../lib/homeItems.js';
+import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
+import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
+import { ArtworksList } from '../projects/ArtworksList.jsx';
+import { requestSignIn } from '../projects/SignInDialog.jsx';
+import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
+import { HomePeoplePage } from './HomePeoplePage.jsx';
+import { HomeCardsPage } from './HomeCardsPage.jsx';
+import { HomeNav } from './HomeNav.jsx';
+import { HomeStatus, connectedCardOf } from './HomeStatus.jsx';
+import { HomeGallery } from './HomeGallery.jsx';
+import { HomeDialogs, HomeDraftReview, HomeSharePanel } from './HomeDialogs.jsx';
+import { HomeOnlineFooter, HomeSignedOut, HomeSyncNotices } from './HomeOnline.jsx';
+import { useHomeItems } from './useHomeItems.js';
+import { useHomeActions } from './useHomeActions.js';
+import { describeAssociation } from './homeEvents.js';
+import './home.css';
+
+const VIEW_KEY = 'lw_home_view_v1';
+const TITLES = {
+  recent: 'Recent',
+  online: 'Online library',
+  device: 'On this device',
+  files: 'Files on this computer',
+  artworks: 'Artworks and places',
+  cards: 'Cards',
+  people: 'People and access',
+  archived: 'Archived',
+};
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function formatRecoveryTime(lastSaved) {
+  if (!lastSaved) return 'No recovery copy yet';
+  return `Recovery copy ${new Date(lastSaved).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function readView() {
+  try { return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
+}
+
+function GridIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" />
+    </svg>
+  );
+}
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
+export function HomeScreen({
+  page,
+  onChangePage,
+  onClose,
+  backLabel = 'Studio',
+  onNew,
+  onSave,
+  onSaveToFile,
+  onSaveCopyToComputer,
+  onSaveRecordCopy,
+  onOpenFile,
+  onOpenItem,
+  onOpenOnlineProject,
+  onOpenCardHome,
+  onLibraryMutated,
+  openingFile,
+  googleOutcome,
+}) {
+  const {
+    projectName, serializeProject, projectLifecycle, projectLifecycleLabel,
+    projectHasUnsavedChanges, lastSaved, autosaveStatus,
+  } = useProject();
+  const { items, records, files, library } = useHomeItems();
+  const actions = useHomeActions({ library, records, onLibraryMutated, onSaveRecordCopy });
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const connectedCardId = connectedCardOf(cardLink)?.id || '';
+  const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [hasArtwork, setHasArtwork] = useState(false);
+  const [onCard, setOnCard] = useState(false);
+  const [sort, setSort] = useState('recent');
+  const [view, setView] = useState(readView);
+  const [openingKey, setOpeningKey] = useState('');
+  const [openErrors, setOpenErrors] = useState({});
+  const [findKey, setFindKey] = useState(0);
+  const [now] = useState(() => Date.now());
+  const [storageLimited, setStorageLimited] = useState(() => readAutosaveStorageLimited());
+  const rootRef = useRef(null);
+  const backRef = useRef(null);
+  const searchRef = useRef(null);
+  const fileSupport = fileAccessSupported();
+  // Home sits exactly under the top bar, however tall it is on this screen.
+  const [top, setTop] = useState(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const bar = document.querySelector('.topbar');
+      setTop(bar ? Math.round(bar.getBoundingClientRect().bottom) : null);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  const signedIn = library.session.status === 'authenticated';
+  const sessionSettled = library.session.status !== 'loading';
+  const isOwner = signedIn && library.session.role === 'owner';
+  const showArchived = signedIn && library.session.role !== 'customer';
+
+  // A page the person may not see falls back to Recent once we know who they are.
+  useEffect(() => {
+    if (!sessionSettled) return;
+    if ((page === 'people' && !isOwner) || (page === 'archived' && !showArchived)) onChangePage('recent');
+  }, [page, isOwner, showArchived, sessionSettled, onChangePage]);
+
+  useEffect(() => {
+    const sync = () => setStorageLimited(readAutosaveStorageLimited());
+    sync();
+    window.addEventListener(AUTOSAVE_STORAGE_LIMITED_EVENT, sync);
+    return () => window.removeEventListener(AUTOSAVE_STORAGE_LIMITED_EVENT, sync);
+  }, []);
+
+  // Focus lands on the search box (else the back control) and returns to what
+  // opened Home when it closes.
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      (searchRef.current || backRef.current)?.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.requestAnimationFrame(() => {
+        if (previousFocus?.isConnected) previousFocus.focus?.();
+      });
+    };
+  }, []);
+
+  // Page changes clear what belongs to the old page.
+  useEffect(() => {
+    setQuery('');
+    setOpenErrors({});
+    actions.setRenaming(null);
+    actions.setNotice('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
+
+  const setViewMode = next => {
+    setView(next);
+    try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* the choice still holds for this visit */ }
+  };
+
+  // Escape closes Home while focus is inside it. Events from modal portals
+  // Home spawned (history, delete) have targets outside this DOM, so the
+  // containment check leaves those to their own handling. Tab stays inside.
+  const onKeyDown = event => {
+    const root = rootRef.current;
+    if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const controls = [...root.querySelectorAll(FOCUSABLE)].filter(element => element.offsetParent !== null);
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+  };
+
+  const project = serializeProject();
+  const partialCardCopy = projectCopyKind(project) === 'card-partial';
+  const activeRecordId = readActiveProjectLibraryRecordId();
+  const browserRecord = !library.activeRemoteProject && activeRecordId
+    ? records.find(record => record.id === activeRecordId && record.project?.id === project.id) || null
+    : null;
+  const fileEntry = files.find(entry => entry.projectId === project.id) || null;
+
+  const isActive = item => {
+    if (item.source === 'online') return library.activeRemoteProject?.id === item.id;
+    if (item.source === 'device') return browserRecord?.id === item.id;
+    return Boolean(item.raw?.projectId) && item.raw.projectId === project.id && !library.activeRemoteProject && !browserRecord;
+  };
+
+  const shown = useMemo(() => {
+    const filtered = filterHomeItems(items, { page, query, filter, connectedCardId, hasArtwork, onCard });
+    return sortHomeItems(filtered, sort);
+  }, [items, page, query, filter, connectedCardId, hasArtwork, onCard, sort]);
+
+  const openItem = async item => {
+    setOpeningKey(item.key);
+    setOpenErrors({});
+    try {
+      const result = await onOpenItem(item, { inline: true });
+      if (result?.ok === false && item.source === 'online' && !['cancelled', 'superseded'].includes(result.reason)) {
+        setOpenErrors({ [item.key]: result.error?.message || 'The project could not be opened.' });
+      }
+    } finally {
+      setOpeningKey('');
+    }
+  };
+
+  const emptyTextFor = () => {
+    if (page === 'files') {
+      return fileSupport
+        ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
+        : 'No files are remembered in this browser.';
+    }
+    const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
+    if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet.';
+    if (page === 'archived') return 'No archived projects.';
+    if (page === 'online') {
+      if (narrowed) return 'No projects match this search.';
+      return library.session.role === 'customer' ? 'Projects shared with you will appear here.' : 'Projects you save online will appear here.';
+    }
+    return narrowed ? 'No projects match.' : 'No projects saved in this browser yet. Start a new project or open a file.';
+  };
+
+  const gallery = (
+    <HomeGallery
+      items={shown}
+      view={view}
+      now={now}
+      connectedCardId={connectedCardId}
+      customer={library.session.role === 'customer'}
+      isActive={isActive}
+      openingKey={openingKey}
+      openErrors={openErrors}
+      renaming={actions.renaming}
+      onRenameChange={name => actions.setRenaming(current => current && { ...current, name })}
+      onSaveRename={() => void actions.saveRename()}
+      onCancelRename={() => actions.setRenaming(null)}
+      menuFor={actions.menuFor}
+      onOpen={item => void openItem(item)}
+      emptyText={emptyTextFor()}
+    />
+  );
+
+  const toolbar = (
+    <div className="home-toolbar" role="search">
+      <label className="home-search">
+        <span className="sr-only">Search projects</span>
+        <input
+          ref={searchRef}
+          type="search"
+          className="pm-input"
+          aria-label="Search projects"
+          placeholder="Search projects"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+        />
+      </label>
+      <div className="home-toolbar-end">
+        {page === 'recent' && (
+          <select className="pm-input" aria-label="Filter" value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="all">Everything</option>
+            <option value="online">Online</option>
+            <option value="device">This browser</option>
+            <option value="files">Files</option>
+          </select>
+        )}
+        <label className="home-check"><input type="checkbox" checked={hasArtwork} onChange={event => setHasArtwork(event.target.checked)} /> Has artwork</label>
+        {signedIn && <label className="home-check"><input type="checkbox" checked={onCard} onChange={event => setOnCard(event.target.checked)} /> On a card</label>}
+        <select className="pm-input" aria-label="Sort" value={sort} onChange={event => setSort(event.target.value)}>
+          <option value="recent">Last changed</option>
+          <option value="name">Name</option>
+          <option value="leds">Most LEDs</option>
+        </select>
+        <div className="home-view-toggle" role="group" aria-label="View">
+          <button type="button" className="home-icon-btn" aria-label="Grid view" title="Grid view" aria-pressed={view === 'grid'} onClick={() => setViewMode('grid')}><GridIcon /></button>
+          <button type="button" className="home-icon-btn" aria-label="List view" title="List view" aria-pressed={view === 'list'} onClick={() => setViewMode('list')}><ListIcon /></button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const notices = (
+    <>
+      {actions.notice && <p className="cloud-library-notice" role="status">{actions.notice}</p>}
+      <HomeSharePanel actions={actions} />
+      <HomeDraftReview actions={actions} library={library} />
+    </>
+  );
+
+  const recovery = (
+    <div className="home-recovery">
+      {records.length >= 20 && (
+        <span className="projects-cap" data-testid="browser-library-cap">{records.length} of {PROJECT_LIBRARY_LIMIT} saved</span>
+      )}
+      <div className="set-recovery" data-testid="autosave-status">
+        <span>
+          {formatRecoveryTime(lastSaved)}
+          {autosaveStatus?.restoredFrom ? ` · restored from ${autosaveStatus.restoredFrom === 'legacy' ? 'an older Studio save' : 'the recovery copy'} this session` : ''}
+          {' · This browser only'}
+        </span>
+        {autosaveStatus?.quarantine && (
+          <span className="set-recovery-warn" data-testid="autosave-quarantine">
+            A saved copy from a newer or damaged Studio session could not be opened. It was preserved untouched so support can recover it.
+            <button type="button" className="btn ghost-sm" onClick={() => autosaveStatus.dismissQuarantine()}>Dismiss</button>
+          </span>
+        )}
+        {storageLimited && (
+          <span className="set-recovery-warn" data-testid="project-save-limited">
+            This browser is out of storage space, so your latest changes were not saved automatically. Nothing already saved was touched. Save a copy now to keep the newest work.
+            <button type="button" className="btn ghost-sm" onClick={() => void onSaveCopyToComputer()}>Save a copy to computer…</button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  let body;
+  if (page === 'online') {
+    body = (
+      <div className="home-online cloud-library" data-testid="project-library-panel">
+        {!signedIn ? (
+          <HomeSignedOut library={library} googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
+        ) : (
+          <>
+            <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
+            <HomeSyncNotices library={library} actions={actions} showSync />
+            {toolbar}
+            {gallery}
+            {notices}
+            <HomeOnlineFooter library={library} actions={actions} />
+          </>
+        )}
+      </div>
+    );
+  } else if (page === 'archived') {
+    body = (
+      <>
+        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
+        {toolbar}
+        {gallery}
+        {notices}
+      </>
+    );
+  } else if (page === 'artworks') {
+    body = signedIn ? (
+      <div className="home-artworks">
+        <ArtworksList key={findKey} startForm={findKey ? 'find' : null} onProjectOpened={onOpenOnlineProject} />
+      </div>
+    ) : (
+      <div className="home-empty">
+        <p>Sign in to see your artworks and places.</p>
+        <button type="button" className="btn primary" onClick={() => requestSignIn('projects')}>Sign in</button>
+      </div>
+    );
+  } else if (page === 'cards') {
+    body = (
+      <HomeCardsPage
+        onOpenCardHome={onOpenCardHome}
+        onFindCards={() => { setFindKey(value => value + 1); onChangePage('artworks'); }}
+      />
+    );
+  } else if (page === 'people') {
+    body = isOwner ? (
+      <HomePeoplePage googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
+    ) : null;
+  } else {
+    body = (
+      <>
+        {toolbar}
+        {page === 'files' && !fileSupport && (
+          <p className="home-hint">This browser saves a downloaded copy instead. Chrome and the installed app remember files.</p>
+        )}
+        {gallery}
+        {notices}
+        {(page === 'device' || page === 'recent') && recovery}
+      </>
+    );
+  }
+
+  return (
+    <section
+      ref={rootRef}
+      className="home"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Projects"
+      data-testid="projects-panel"
+      data-page={page}
+      style={top === null ? undefined : { top }}
+      onKeyDown={onKeyDown}
+    >
+      <aside className="home-side">
+        <button ref={backRef} type="button" className="home-back" aria-label="Close Projects" onClick={onClose}>
+          <span aria-hidden="true">‹</span> Back to {backLabel}
+        </button>
+        <div className="home-side-actions">
+          {onNew && <button type="button" className="btn primary" onClick={() => void onNew()}>New project</button>}
+          <button type="button" className="btn" disabled={openingFile} onClick={onOpenFile}>
+            {openingFile ? 'Opening file…' : 'Open file…'}
+          </button>
+        </div>
+        <HomeNav page={page} onChange={onChangePage} showPeople={isOwner} showArchived={showArchived} />
+        <HomeStatus onOpenCards={() => onChangePage('cards')} />
+      </aside>
+
+      <div className="home-main">
+        <header className="home-header">
+          <h2 className="home-title">{TITLES[page] || 'Recent'}</h2>
+        </header>
+
+        <div className="home-open-now">
+          <div className="home-open-now-info" data-testid="projects-current">
+            <span className="home-kicker">Open now</span>
+            <div className="home-open-now-name">
+              <strong>{projectName || 'Untitled'}</strong>
+              {projectHasUnsavedChanges && (
+                <span className="proj-dirty" data-testid="projects-current-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
+              )}
+              {!library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
+            </div>
+            <span className="home-open-now-association" data-testid="projects-association">
+              {describeAssociation({
+                project,
+                activeRemoteProject: library.activeRemoteProject,
+                browserRecord,
+                persistedDestination: projectLifecycle?.persistedDestination,
+              })}
+            </span>
+          </div>
+          <div className="home-open-now-actions">
+            {onSave && <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>}
+            <section className="home-file" aria-labelledby="projects-file-heading">
+              <h3 id="projects-file-heading" className="sr-only">Project file</h3>
+              {fileEntry && (
+                <button type="button" className="btn" onClick={() => void onSaveToFile(fileEntry)} title={fileEntry.fileName}>
+                  Save to {fileEntry.fileName}
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => void onSaveCopyToComputer()}>
+                {partialCardCopy ? 'Save card copy to computer…' : 'Save a copy to computer…'}
+              </button>
+            </section>
+          </div>
+        </div>
+
+        <div className="home-body" key={page} id="home-body">
+          {body}
+        </div>
+      </div>
+      <HomeDialogs actions={actions} library={library} />
+    </section>
+  );
+}
