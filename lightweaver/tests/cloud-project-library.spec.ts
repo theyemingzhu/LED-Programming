@@ -843,6 +843,9 @@ test('first online Save explains a session change while keeping the dialog usabl
   await fixture.delayedCreateStarted;
   // Saving closed Home; reopen it on the Online page to reach Sign out.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lightweaver-open-projects-panel', { detail: { page: 'online' } })));
+  // Home renders a moment after the event, so wait for Sign out to appear.
+  await page.waitForFunction(() => [...document.querySelectorAll('button')]
+    .some(button => button.textContent?.trim() === 'Sign out'));
   await page.evaluate(() => {
     const signOut = [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Sign out');
     if (!(signOut instanceof HTMLButtonElement)) throw new Error('Sign out action not found');
@@ -1152,6 +1155,8 @@ for (const width of [320, 390]) {
     expect(closeBox!.width).toBeGreaterThanOrEqual(MIN_TAP);
     expect(closeBox!.height).toBeGreaterThanOrEqual(MIN_TAP);
     await page.keyboard.press('Escape');
+    // Escape closes Home through history.back(), which lands a moment later.
+    await expect(dialog).toHaveCount(0);
 
     await projectAction(page, 'Save project');
     const saveDialog = page.getByRole('dialog', { name: 'Save project' });
