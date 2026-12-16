@@ -1,6 +1,6 @@
 // The collapsed side panel as plain data: which icons the rail shows, and where
 // a panel pulled out beside it goes. No React here; SideRail.jsx draws it.
-import { DOCKED_DEFAULT_H } from './panelDock.js';
+import { frameHeight, hostOf, shownIn } from './panelDock.js';
 
 export const RAIL_W = 40;
 export const FLYOUT_MARGIN = 8;
@@ -22,7 +22,8 @@ export function railItems(mode, dock) {
   if (mode === 'wiring') return [{ id: 'wiring', title: RAIL_TITLES.wiring }];
   const order = Array.isArray(dock?.order) ? dock.order : [];
   const floating = dock?.floating || {};
-  return order.filter(id => RAIL_TITLES[id] && id !== 'wiring' && !floating[id]).map(id => ({ id, title: RAIL_TITLES[id] }));
+  // A panel in a group keeps its own icon; it floats with its frame.
+  return order.filter(id => RAIL_TITLES[id] && id !== 'wiring' && !floating[hostOf(dock, id)]).map(id => ({ id, title: RAIL_TITLES[id] }));
 }
 
 // What is pulled out: the chosen one only while the rail still has it.
@@ -31,7 +32,13 @@ export function openFlyout(items, id) {
 }
 
 export function dockedHeight(dock, id) {
-  return dock?.heights?.[id] ?? DOCKED_DEFAULT_H[id] ?? null;
+  return dock ? frameHeight(dock, id) : null;
+}
+
+// The panel a pulled-out one really shows: its frame's active tab. Another tab
+// chosen inside the flyout moves the flyout to that panel.
+export function flyoutPanel(dock, id) {
+  return id && dock ? shownIn(dock, id) : id;
 }
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));

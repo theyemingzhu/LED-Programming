@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DOCKED_DEFAULT_H, defaultDock } from './panelDock.js';
+import { DOCKED_DEFAULT_H, defaultDock, joinGroup, setActiveTab } from './panelDock.js';
 import {
-  FLYOUT_MARGIN, SIDE_COLLAPSED_KEY, closesFlyout, flyoutRect, openFlyout, railItems, readCollapsed, writeCollapsed,
+  FLYOUT_MARGIN, SIDE_COLLAPSED_KEY, closesFlyout, flyoutRect, openFlyout, flyoutPanel, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
 
 test('Arrange shows the docked panels in the dock order, and skips floating ones', () => {
@@ -64,4 +64,17 @@ test('collapsed is remembered as 1 and absent', () => {
   writeCollapsed(storage, false);
   assert.equal(store.has(SIDE_COLLAPSED_KEY), false);
   assert.equal(readCollapsed({ getItem() { throw new Error('x'); } }), false);
+});
+
+test('a grouped panel keeps its rail icon, and the flyout shows its frame\'s active tab', () => {
+  let dock = joinGroup(defaultDock(), 'advanced', 'patterns');
+  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['layers', 'comps', 'patterns', 'advanced']);
+  assert.equal(flyoutPanel(dock, 'patterns'), 'advanced');
+  dock = setActiveTab(dock, 'patterns');
+  assert.equal(flyoutPanel(dock, 'advanced'), 'patterns');
+  assert.equal(flyoutPanel(dock, 'layers'), 'layers');
+  assert.equal(flyoutPanel(dock, null), null);
+  // A floating frame takes both icons off the rail.
+  const floating = { ...dock, floating: { patterns: { x: 1, y: 1, w: 300, h: null } } };
+  assert.deepEqual(railItems('arrange', floating).map(item => item.id), ['layers', 'comps']);
 });

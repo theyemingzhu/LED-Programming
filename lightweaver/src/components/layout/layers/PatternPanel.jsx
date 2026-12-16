@@ -7,7 +7,7 @@ import { PLACED_SWATCHES, isPlacedSwatchOn, placedLookGradient } from '../../../
 import {
   LOOK_SPEED_SLIDER_MAX, LOOK_SPEED_SLIDER_MIN, lookSpeedToSliderValue, sliderValueToLookSpeed,
 } from '../../../lib/controlScale.js';
-import { DockBarTools } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle, useDockGrouped } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { bandOfReact } from '../../../lib/soundSpread.js';
@@ -406,6 +406,21 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             {...placed.handlers(swatch)} style={{ background: swatch.gradient }}/>
   );
 
+  const grouped = useDockGrouped();
+  const innerTabs = (
+    <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" title={targetName || undefined} data-testid="pattern-tabs" onKeyDown={tabKey}>
+      {TABS.map(item => (
+        <button key={item.id} ref={node => { tabRefs.current[item.id] = node; }} type="button" role="tab"
+                className={`arr-tab ptn-tab${tab === item.id ? ' is-open' : ''}`} data-testid={`pattern-tab-${item.id}`}
+                id={`ptn-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`ptn-panel-${item.id}`}
+                tabIndex={tab === item.id ? 0 : -1}
+                onClick={() => pickTab(item.id)} onDoubleClick={event => event.stopPropagation()}>
+          <span className="arr-tab-name">{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <section className={`ptn${collapsed ? ' is-collapsed' : ''}`} data-testid="pattern-panel" aria-label="Pattern" data-tabbed={tabbed ? '' : undefined}>
       <div className="pnl-bar" data-testid="pattern-titlebar" title="Double-click to fold or unfold"
@@ -413,20 +428,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
         <button type="button" className="pnl-fold" data-testid="pattern-fold" aria-expanded={!collapsed} aria-controls="ptn-body"
                 aria-label={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'} title={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        {tabbed ? (
-          <div className="ptn-tabs" role="tablist" aria-label="Swatches or overlays" title={targetName || undefined} data-testid="pattern-tabs" onKeyDown={tabKey}>
-            {TABS.map(item => (
-              <button key={item.id} ref={node => { tabRefs.current[item.id] = node; }} type="button" role="tab"
-                      className={`arr-tab ptn-tab${tab === item.id ? ' is-open' : ''}`} data-testid={`pattern-tab-${item.id}`}
-                      id={`ptn-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`ptn-panel-${item.id}`}
-                      tabIndex={tab === item.id ? 0 : -1}
-                      onClick={() => pickTab(item.id)} onDoubleClick={event => event.stopPropagation()}>
-                <span className="arr-tab-name">{item.label}</span>
-              </button>
-            ))}
-          </div>
-        ) : <span className="pnl-title">Pattern</span>}
-        {tabbed ? <span className="pnl-fill"/> : <span className="pnl-sub" title={targetName}>{targetName}</span>}
+        {/* Alone, the Swatches and Overlays tabs are the bar's title. In a frame with other panels the frame's tabs are the title and this switch moves into the body. */}
+        {grouped && <DockTitle title="Pattern"/>}
+        {tabbed ? (grouped ? <span className="pnl-fill"/> : <>{innerTabs}<span className="pnl-fill"/></>)
+          : <>{!grouped && <DockTitle title="Pattern"/>}<span className="pnl-sub" title={targetName}>{targetName}</span></>}
         {onEditSwatch && (
           <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-new" aria-label="New pattern"
                   title="New pattern: build your own with layers and colours" onClick={newPattern} onDoubleClick={event => event.stopPropagation()}>{Icon.build}</button>
@@ -440,6 +445,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
 
       {!collapsed && (
         <div className="ptn-body" id="ptn-body">
+          {/* In a frame with other panels the bar holds the frame's tabs, so this switch sits in a slim row here. */}
+          {grouped && tabbed && <div className="ptn-subtabs">{innerTabs}</div>}
           {/* Both tabs keep their content mounted, so a swatch being dragged never loses its button. */}
           <div className="ptn-tabpanel" role={tabbed ? 'tabpanel' : undefined} id="ptn-panel-swatches"
                aria-labelledby={tabbed ? 'ptn-tab-swatches' : undefined} hidden={tab !== 'swatches'}>

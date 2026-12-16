@@ -3,15 +3,17 @@ import {
 } from 'react';
 import './panel-dock.css';
 import {
-  DOCKED_MIN_H, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W,
-  clampFloating, dockedOrder, floatPanel, insertionIndex, moveDocked, readDock, resetDock, setHeight, writeDock,
- DOCKED_DEFAULT_H } from './panelDock.js';
+  DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W,
+  clampFloating, dockedOrder, floatPanel, frameHeight, frameIds, groupOf, hostOf, insertionIndex, isGroupable, joinGroup, moveDocked,
+  readDock, resetDock, setActiveTab, setHeight, takeOut, writeDock } from './panelDock.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
 
 // An Illustrator-style dock for the Layout side panel. Panels reorder by their
-// title bars, tear off to float over the canvas, and fold and resize. The
-// children of a panel are never unmounted or moved to a portal: a floating
-// panel is the same element, switched to position: fixed.
+// title bars, tear off to float over the canvas, and fold and resize. A panel's
+// name is a tab in its bar; dropping one panel on another's bar makes one frame
+// with two tabs. The children of a panel are never unmounted or moved to a
+// portal: a floating panel is the same element, switched to position: fixed, and
+// the tabs of a frame that are not shown stay mounted with display: none.
 
 const NARROW_QUERY = '(max-width: 600px)';
 const NO_DRAG = 'button, input, select, textarea, [role="button"], [data-dock-nodrag]';
@@ -53,6 +55,7 @@ export function PanelDock({ children }) {
   const stateRef = useRef(state);
   const narrow = useNarrow();
   const overlay = useMemo(createOverlayStore, []);
+  const focusTab = useRef(null);
 
   const commit = useCallback(updater => {
     const next = typeof updater === 'function' ? updater(stateRef.current) : updater;
@@ -68,13 +71,24 @@ export function PanelDock({ children }) {
     return () => window.removeEventListener('resize', onResize);
   }, [commit]);
 
-  const shown = narrow ? { ...state, floating: {} } : state;
-  const value = useMemo(() => ({ state: shown, stateRef, commit, dockRef, overlay, narrow }), [shown, commit, overlay, narrow]);
+  // The rail asks for one tab of a frame to be shown.
+  useEffect(() => {
+    const onActivate = event => commit(current => setActiveTab(current, event.detail?.id));
+    window.addEventListener(DOCK_ACTIVATE_EVENT, onActivate);
+    return () => window.removeEventListener(DOCK_ACTIVATE_EVENT, onActivate);
+  }, [commit]);
 
   const panels = Children.toArray(children).filter(child => child?.props?.id);
+  // The names the tabs show: each panel's own title.
+  const titleKey = JSON.stringify(panels.map(child => [child.props.id, child.props.title]));
+  const titles = useMemo(() => Object.fromEntries(JSON.parse(titleKey)), [titleKey]);
+  const shown = narrow ? { ...state, floating: {} } : state;
+  const value = useMemo(() => ({ state: shown, stateRef, commit, dockRef, overlay, narrow, titles, focusTab }), [shown, commit, overlay, narrow, titles]);
+
   const rank = id => { const at = shown.order.indexOf(id); return at < 0 ? 99 : at; };
-  const docked = panels.filter(child => !shown.floating[child.props.id]).sort((a, b) => rank(a.props.id) - rank(b.props.id));
-  const floating = panels.filter(child => shown.floating[child.props.id]).sort((a, b) => rank(a.props.id) - rank(b.props.id));
+  const isFloat = id => Boolean(shown.floating[hostOf(shown, id)]);
+  const docked = panels.filter(child => !isFloat(child.props.id)).sort((a, b) => rank(a.props.id) - rank(b.props.id));
+  const floating = panels.filter(child => isFloat(child.props.id)).sort((a, b) => rank(a.props.id) - rank(b.props.id));
 
   return (
     <DockContext.Provider value={value}>
@@ -94,10 +108,57 @@ function DragOverlay({ store }) {
     <>
       {drag.line && <div className="dock-line" data-testid="dock-insertion-line" aria-hidden="true"
                          style={{ left: drag.line.left, top: drag.line.top - 1, width: drag.line.width }}/>}
+      {drag.join && <div className="dock-group-target" data-testid="dock-group-target" aria-hidden="true"
+                         style={{ left: drag.join.left, top: drag.join.top, width: drag.join.width, height: drag.join.height }}/>}
       {drag.ghost && <div className="dock-ghost" data-testid="dock-ghost" aria-hidden="true"
                           style={{ left: drag.ghost.x, top: drag.ghost.y, width: drag.ghost.w }}>{drag.title}</div>}
     </>
   );
+}
+
+// The panel's name in its bar, drawn as a tab. A panel alone has one tab; a frame
+// shows one tab per panel in it, the shown one raised. Outside a dock it is a plain title.
+export function DockTitle({ title: fallback }) {
+  const panel = useContext(PanelContext);
+  const dock = useContext(DockContext);
+  const refs = useRef({});
+  const shownHere = Boolean(panel && !panel.hidden);
+  // After an arrow key chose another tab, its button (in another panel's bar) takes the focus.
+  useLayoutEffect(() => {
+    const wanted = dock?.focusTab.current;
+    if (!shownHere || !wanted || !refs.current[wanted]) return;
+    dock.focusTab.current = null;
+    refs.current[wanted].focus();
+  });
+  if (!panel || !dock) return <span className="pnl-title">{fallback}</span>;
+  const { tabs, active, host } = panel;
+  const choose = tab => dock.commit(current => setActiveTab(current, tab));
+  const onKeyDown = event => {
+    const at = tabs.indexOf(document.activeElement?.dataset?.dockTab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (to == null || at < 0 || tabs.length < 2) return;
+    event.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    dock.focusTab.current = next;
+    choose(next);
+  };
+  return (
+    <div className="dock-tabs" role="tablist" aria-label="Panels in this frame" data-testid={shownHere ? `dock-tabs-${host}` : undefined}
+         data-count={tabs.length} onKeyDown={onKeyDown}>
+      {tabs.map(tab => (
+        <button key={tab} ref={node => { refs.current[tab] = node; }} type="button" role="tab" className="dock-tab" data-dock-tab={tab}
+                data-testid={shownHere ? `dock-tab-${tab}` : undefined} aria-selected={tab === active} tabIndex={tab === active ? 0 : -1}
+                onClick={() => choose(tab)}>
+          <span className="pnl-title">{dock.titles[tab] || (tab === panel.id ? panel.title : tab)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// True when the panel shares its frame with others.
+export function useDockGrouped() {
+  return Boolean(useContext(PanelContext)?.grouped);
 }
 
 const MenuGlyph = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.500h10M3 8h10M3 11.500h10"/></svg>;
@@ -106,14 +167,18 @@ export function DockPanel({ id, title, resize = true, children }) {
   const dock = useContext(DockContext);
   const wrapRef = useRef(null);
   const suppressClick = useRef(false);
-  const { state, stateRef, commit, dockRef, overlay, narrow } = dock;
-  const rect = state.floating[id] || null;
+  const { state, stateRef, commit, dockRef, overlay, narrow, titles } = dock;
+  // A frame (one panel, or several as tabs) floats, is sized and sits in the column under its host's id.
+  const host = hostOf(state, id);
+  const group = groupOf(state, id);
+  const hidden = Boolean(group && group.active !== id);
+  const rect = state.floating[host] || null;
   const floating = Boolean(rect);
-  // Unsized panels still hold one height (the default), so a click that fills one moves nothing.
-  const height = state.heights[id] ?? (narrow ? null : DOCKED_DEFAULT_H[id] ?? null);
+  // Unsized frames still hold one height (the default), so a click that fills one moves nothing.
+  const height = narrow ? (state.heights[host] ?? null) : frameHeight(state, id);
   const layersDocked = !state.floating.layers;
   const layersAt = state.order.indexOf('layers');
-  const myAt = state.order.indexOf(id);
+  const myAt = state.order.indexOf(host);
   const edge = layersDocked && myAt > layersAt ? 'top' : 'bottom';
   const isFiller = id === 'layers' && !floating;
   const sized = floating ? rect.h != null : (!isFiller && height != null);
@@ -130,26 +195,52 @@ export function DockPanel({ id, title, resize = true, children }) {
     if (narrow || event.button !== 0 || !event.isPrimary) return;
     const wrap = wrapRef.current;
     const bar = event.target.closest?.('.pnl-bar');
-    if (!wrap || !bar || !wrap.contains(bar) || event.target.closest(NO_DRAG)) return;
+    // A tab is a button, but it starts a drag all the same: of that one panel.
+    const tabEl = event.target.closest?.('[data-dock-tab]');
+    if (!wrap || !bar || !wrap.contains(bar) || (!tabEl && event.target.closest(NO_DRAG))) return;
+    const dragId = tabEl?.dataset.dockTab || id;
+    const tabDrag = Boolean(tabEl && group && group.tabs.includes(dragId));
+    const canJoin = isGroupable(dragId) && (tabDrag || !group);
+    const dragTitle = titles?.[dragId] || title;
     const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
     const box = wrap.getBoundingClientRect();
     const grab = { x: startX - box.left, y: startY - box.top };
-    const wasFloating = floating;
+    // A frame already floating follows the pointer; a tab pulled out of one is a ghost like any docked panel.
+    const wasFloating = floating && !tabDrag;
     const origin = rect;
     let dragging = false;
     let target = null; // { inDock, index, noChange }
 
+    // The bar of another groupable panel under the pointer: a drop there makes one frame.
+    const barAt = (x, y) => {
+      const inside = box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+      for (const el of document.querySelectorAll('[data-dock-panel][data-groupable]:not([data-tab-hidden])')) {
+        const bar = el.querySelector('.pnl-bar');
+        if (!bar || !inside(bar.getBoundingClientRect())) continue;
+        const panelId = el.dataset.dockPanel;
+        return { own: frameIds(stateRef.current, panelId).includes(dragId), id: panelId, box: bar.getBoundingClientRect() };
+      }
+      return null;
+    };
+
     const aim = (x, y) => {
       const dockEl = dockRef.current;
       const dockBox = dockEl.getBoundingClientRect();
+      const onBar = barAt(x, y);
+      if (onBar && canJoin && !onBar.own) {
+        return { inDock: true, join: { id: onBar.id, left: onBar.box.left, top: onBar.box.top, width: onBar.box.width, height: onBar.box.height }, dockBox };
+      }
+      // A tab dropped back on its own frame's bar stays where it is.
+      if (onBar?.own && tabDrag) return { inDock: true, noChange: true, dockBox };
       const inDock = x >= dockBox.left - 24 && x <= dockBox.right + 24 && y >= dockBox.top && y <= dockBox.bottom;
       if (!inDock) return { inDock: false, dockBox };
-      const others = [...dockEl.querySelectorAll('[data-dock-panel]:not([data-floating])')].filter(el => el !== wrap);
+      // A tab pulled out leaves its frame in place, so the frame counts among the others.
+      const others = [...dockEl.querySelectorAll('[data-dock-panel]:not([data-floating]):not([data-tab-hidden])')].filter(el => tabDrag || el !== wrap);
       const index = dropAt(y, others);
-      const currentIndex = wasFloating ? -1 : dockedOrder(stateRef.current).indexOf(id);
-      const noChange = !wasFloating && index === currentIndex;
+      const currentIndex = wasFloating || tabDrag ? -1 : dockedOrder(stateRef.current).indexOf(host);
+      const noChange = !wasFloating && !tabDrag && index === currentIndex;
       let lineTop = null;
       if (others.length) lineTop = index < others.length ? others[index].getBoundingClientRect().top : others[others.length - 1].getBoundingClientRect().bottom;
       else lineTop = dockBox.top;
@@ -189,8 +280,9 @@ export function DockPanel({ id, title, resize = true, children }) {
         wrap.style.top = `${ev.clientY - grab.y}px`;
       }
       overlay.set({
-        title,
+        title: dragTitle,
         line: target.line || null,
+        join: target.join || null,
         ghost: wasFloating ? null : { x: ev.clientX - grab.x, y: ev.clientY - grab.y, w: Math.min(box.width, GHOST_MAX_W) },
       });
     }
@@ -201,15 +293,17 @@ export function DockPanel({ id, title, resize = true, children }) {
       finish();
       if (!wasDragging) return;
       if (landing.inDock) {
-        if (!landing.noChange) commit(current => moveDocked(current, id, landing.index));
-        else restore();
+        if (landing.join) commit(current => joinGroup(current, dragId, landing.join.id));
+        else if (landing.noChange) restore();
+        else if (tabDrag) commit(current => moveDocked(takeOut(current, dragId), dragId, landing.index));
+        else commit(current => moveDocked(current, id, landing.index));
         return;
       }
       const x = ev.clientX - grab.x;
       const y = ev.clientY - grab.y;
-      commit(current => clampFloating(floatPanel(current, id, wasFloating
+      commit(current => clampFloating(floatPanel(tabDrag ? takeOut(current, dragId) : current, dragId, wasFloating
         ? { x, y, w: origin.w, h: origin.h }
-        : { x, y, w: landing.dockBox.width, h: id === 'layers' ? FLOAT_LAYERS_H : null }), viewport()));
+        : { x, y, w: landing.dockBox.width, h: dragId === 'layers' ? FLOAT_LAYERS_H : null }), viewport()));
     }
     function cancel(ev) {
       if (ev.pointerId !== pointerId) return;
@@ -323,7 +417,7 @@ export function DockPanel({ id, title, resize = true, children }) {
 
   // A panel that was left sized beyond what the dock can now hold gives way.
   useLayoutEffect(() => {
-    if (floating || isFiller || height == null) return;
+    if (hidden || floating || isFiller || height == null) return;
     const { max } = resizeBounds();
     if (height > max) commit(current => setHeight(current, id, max));
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -334,6 +428,7 @@ export function DockPanel({ id, title, resize = true, children }) {
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
+    if (hidden) { foldMemo.current = { folded: null, height: 0 }; return; }
     const folded = wrap.querySelector('.pnl-fold')?.getAttribute('aria-expanded') === 'false';
     const now = wrap.getBoundingClientRect().height;
     const before = foldMemo.current;
@@ -347,12 +442,15 @@ export function DockPanel({ id, title, resize = true, children }) {
     wrap.animate(frames, { duration: 160, easing: 'ease-out' });
   });
 
-  const panelValue = useMemo(() => ({ id, title, floating, wrapRef }), [id, title, floating]);
+  const tabs = group ? group.tabs : [id];
+  const panelValue = useMemo(() => ({ id, title, floating, wrapRef, host, tabs, active: group ? group.active : id, grouped: Boolean(group), hidden }),
+    [id, title, floating, host, group?.tabs, group?.active, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <PanelContext.Provider value={panelValue}>
       <div ref={wrapRef} className="dock-panel" data-dock-panel={id} data-testid={`dock-panel-${id}`}
-           data-floating={floating ? 'true' : undefined} data-sized={sized ? 'true' : undefined}
+           data-floating={floating ? 'true' : undefined} data-tab-hidden={hidden ? 'true' : undefined}
+           data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined}
            style={style} onPointerDown={onPointerDown} onClickCapture={swallowClick} onDoubleClickCapture={swallowDouble}>
         {children}
         {showHandle && <div className="dock-resize" data-edge={edge} data-testid={`dock-resize-${id}`} role="separator" aria-orientation="horizontal" tabIndex={0}
@@ -400,6 +498,7 @@ export function DockBarTools() {
     setMenu({ left: Math.max(4, Math.min(box.right - 170, window.innerWidth - 178)), top: box.bottom + 2 });
   };
   const items = [];
+  if (panel.grouped) items.push({ key: 'ungroup', label: 'Take out of group', run: () => commit(current => takeOut(current, id)) });
   if (!narrow) {
     items.push(floating
       ? { key: 'dock', label: 'Dock panel', run: () => commit(current => moveDocked(current, id, dockedOrder(current).length)) }

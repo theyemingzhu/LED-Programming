@@ -48,7 +48,7 @@ import { SelectionSection } from './SelectionSection.jsx';
 import { SwatchOptions } from './SwatchOptions.jsx';
 import { OverlayOptions } from './OverlayOptions.jsx';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
-import { DockBarTools, DockPanel, PanelDock } from './dock/PanelDock.jsx';
+import { DockBarTools, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
 import { useCompsCollapsed } from './dock/useCompsCollapsed.js';
 import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
@@ -2066,7 +2066,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <button type="button" className="pnl-fold" data-testid="comps-fold" aria-expanded={!compsFolded} aria-controls="arr-tabs-wrap"
                 aria-label={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'} title={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'}
                 onClick={() => setCompsCollapsed(!compsCollapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        <span className="pnl-title">Comps</span>
+        <DockTitle title="Comps"/>
         <span className="pnl-sub" title={grouping.name}>{grouping.name}</span>
         {!compsFolded && <>
         <button type="button" className="arr-btn arr-btn-bar" data-testid="grouping-comp"
@@ -2256,7 +2256,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <button type="button" className="pnl-fold" data-testid="layers-fold" aria-expanded={!treeCollapsed} aria-controls="lyr-scroll"
                 aria-label={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'} title={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'}
                 onClick={() => setTreeCollapsed(!treeCollapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        <span className="pnl-title">Layers</span>
+        <DockTitle title="Layers"/>
         <span className="pnl-sub">{layerCount === 1 ? '1 layer' : `${layerCount} layers`}
           <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
                 title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>

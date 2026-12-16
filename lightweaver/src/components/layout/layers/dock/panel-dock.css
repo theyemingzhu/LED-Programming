@@ -89,6 +89,44 @@
 :root[data-theme="daylight"] .dock-panel .arr-tab.is-open { background: color-mix(in oklch, var(--arr-tint, var(--bg-panel)) 45%, var(--bg-panel)); }
 .dock-panel .arr-tab-name { min-width: 1ch; }
 
+/* ---- titles are tabs ----
+   The panel's name sits in a tab the colour of the panel body, so it reads as
+   the top of the panel under it; the rest of the bar stays the darker band. The
+   tab is as tall as the bar and covers the bar's bottom hairline, so no bar grew.
+   A frame with several panels shows one tab each, the shown one raised. */
+.dock-tabs { display: flex; flex: none; align-self: stretch; min-width: 0; margin-bottom: -1px; gap: 1px; }
+.dock-tab {
+  display: inline-flex; align-items: center; align-self: stretch; box-sizing: border-box; min-width: 0; margin: 0; padding: 0 var(--space-3);
+  border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font: inherit; cursor: pointer;
+}
+.dock-tab:hover { background: color-mix(in oklch, var(--text-hi) 10%, transparent); }
+.dock-tab .pnl-title { font-weight: 500; color: var(--text-mid); }
+:root:not([data-theme="daylight"]) .dock-panel .dock-tab .pnl-title { color: var(--text-mid); }
+.dock-tab[aria-selected="true"], .dock-tab[aria-selected="true"]:hover {
+  background: var(--bg-panel); color: var(--text-hi);
+  box-shadow: inset 0 1px 0 var(--border-soft), inset 1px 0 0 var(--border-soft), inset -1px 0 0 var(--border-soft);
+}
+.dock-tab[aria-selected="true"] .pnl-title, :root:not([data-theme="daylight"]) .dock-panel .dock-tab[aria-selected="true"] .pnl-title { font-weight: 600; color: var(--text-hi); }
+.dock-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+/* Only the shown panel of a frame is displayed; the others stay mounted. */
+.dock-panel[data-tab-hidden] { display: none !important; }
+/* Pattern's own Swatches and Overlays tabs, alone in the bar: the same tab look. */
+.dock-panel .pnl-bar .ptn-tabs { margin-bottom: -1px; gap: 1px; }
+.dock-panel .pnl-bar .ptn-tab { padding: 0 var(--space-3); border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font-weight: 500; }
+.dock-panel .pnl-bar .ptn-tab:first-child { border-left: 0; }
+.dock-panel .pnl-bar .ptn-tab:hover { background: color-mix(in oklch, var(--text-hi) 10%, transparent); }
+.dock-panel .pnl-bar .ptn-tab.is-open, :root[data-theme="daylight"] .dock-panel .pnl-bar .ptn-tab.is-open {
+  background: var(--bg-panel); color: var(--text-hi); font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--border-soft), inset 1px 0 0 var(--border-soft), inset -1px 0 0 var(--border-soft);
+}
+/* In a frame the panel names are the tabs; the Swatches and Overlays switch is a slim segmented row at the top of the body. */
+.ptn-subtabs { display: flex; flex: none; align-items: center; padding: var(--space-1) var(--space-2) 0; }
+.ptn-subtabs .ptn-tabs { align-self: center; gap: 0; padding: calc(var(--space-1) * 0.25); border-radius: var(--r-md); background: var(--bg-elev-2); }
+.ptn-subtabs .ptn-tab { height: calc(var(--space-1) * 5); padding: 0 var(--space-3); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font-size: var(--text-small); }
+.ptn-subtabs .ptn-tab.is-open, :root[data-theme="daylight"] .ptn-subtabs .ptn-tab.is-open { background: var(--accent-soft); color: var(--text-hi); font-weight: 600; }
+/* A tab or bar dragged over another panel's bar: that bar is the target. */
+.dock-group-target { position: fixed; z-index: 86; box-sizing: border-box; border-radius: var(--r-md); outline: 2px solid var(--accent-hi); outline-offset: -2px; background: color-mix(in oklch, var(--accent-hi) 18%, transparent); pointer-events: none; }
+
 /* The panel menu is fixed so a floating panel's edge never clips it. */
 .dock-menu { position: fixed; right: auto; z-index: 85; width: 170px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg-canvas) 60%, transparent); }
 
