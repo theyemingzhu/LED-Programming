@@ -234,7 +234,6 @@ export default function PatternLabExport({
   return (
     <section className="plab-control-section plab-export" aria-labelledby="plab-export-heading" data-testid="pattern-lab-export">
       <div className="plab-section-heading">
-        <span className="plab-section-index">06</span>
         <div>
           <h2 id="plab-export-heading">Card export</h2>
           <p>Compatibility is evaluated against the firmware descriptor and declared or measured output budgets.</p>
