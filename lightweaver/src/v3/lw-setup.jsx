@@ -178,6 +178,8 @@ export function SetupScreen({
   const reconstructionRunTokenRef = useRef(0);
   useEffect(() => () => { reconstructionRunTokenRef.current += 1; }, []);
   const [resolution, setResolution] = useState({ kind: 'unknown' });
+  // True while the card is behind the open project and its row offers Save.
+  const [cardSavePending, setCardSavePending] = useState(false);
   const [recheckTick, setRecheckTick] = useState(0);
   const [adoptionError, setAdoptionError] = useState('');
   const [draftSave, setDraftSave] = useState({ pending: false, message: '' });
@@ -1442,7 +1444,7 @@ export function SetupScreen({
                 <div className="lw-status-control">
                   <button
                     type="button"
-                    className="btn primary"
+                    className={cardSavePending ? 'btn' : 'btn primary'}
                     data-testid="installed-control-open"
                     title="Opening controls keeps your draft."
                     disabled={!session.capabilities.installedControl}
@@ -1488,7 +1490,7 @@ export function SetupScreen({
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
               <div className="lw-status-diff">
-                {displaySession.differenceCopy && <span data-testid="card-draft-difference">{displaySession.differenceCopy} Your draft: {projectDisplayName}.</span>}
+                {displaySession.differenceCopy && <span data-testid="card-draft-difference">{displaySession.differenceCopy}{session.draft.relationship !== 'matches' && ` Your draft: ${projectDisplayName}.`}</span>}
                 {session.draft.relationship !== 'matches' && <span className="lw-status-links">
                   {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review and save draft</button>}
                   <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
@@ -1526,7 +1528,7 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            <CardProjectLinkRow />
+            <CardProjectLinkRow onChangesPending={setCardSavePending} />
             <CheckForNewVersion />
             <AddCardToPlace />
             {installedHome

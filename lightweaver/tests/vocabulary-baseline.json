@@ -63,8 +63,5 @@
     "src/scene-expression/SceneExpressionEditor.jsx": 10,
     "src/scene-expression/sceneExpressionInstall.js": 1,
     "src/v3/app.jsx": 1
-  },
-  "Patterns &amp; Looks": {
-    "src/v3/lw-pattern.jsx": 1
   }
 }

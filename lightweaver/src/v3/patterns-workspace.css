@@ -348,16 +348,24 @@
   }
 }
 
-.pm.pm-workspace .pm-menu-item.pm-mobile-card-tool { display: none; }
+/* Card upkeep (open the card page, shift colours) lives in Card tools at
+   every width: choosing a look keeps one main action, Save, beside one menu
+   (Impeccable pass 2026-12-16; the phone already worked this way). */
+/* The action row is carried into the room header on desktop, outside
+   .pm-workspace, so these rules name the row itself. */
+.pm-actions .pm-desktop-card-page,
+.pm-actions .pm-color-order > .btn,
+.pm-actions .pm-color-order:not(:has(.pm-color-order-pop)) {
+  display: none;
+}
+.pm-menu-pop .pm-menu-item.pm-mobile-card-tool { display: flex; }
+/* Recover lights is an icon until the lights are out; then it is the main
+   button and says so in words. */
+.pm-actions > .btn[data-testid="recover-lights"]:not(.primary) .pm-btn-label { display: none; }
+.pm-actions > .btn[data-testid="recover-lights"]:not(.primary) { width: var(--control-h); padding-inline: 0; justify-content: center; }
 
 @media (max-width: 560px) {
-  .pm.pm-workspace .pm-actions .pm-desktop-card-page,
-  .pm.pm-workspace .pm-color-order > .btn,
-  .pm.pm-workspace .pm-color-order:not(:has(.pm-color-order-pop)) {
-    display: none;
-  }
   .pm.pm-workspace .pm-menu-item.pm-mobile-card-tool {
-    display: flex;
     min-height: var(--lw-tap, 44px);
   }
   .pm.pm-workspace .pm-actions {

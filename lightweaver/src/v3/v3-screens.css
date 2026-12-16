@@ -31,8 +31,12 @@
   font-weight: 650; letter-spacing: .1em; text-transform: uppercase;
 }
 .card-workspace-header h1 { margin: var(--space-1) 0 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.025em; }
+.card-workspace-header h1 { width: fit-content; max-width: 100%; }
+/* Focus moves to the title after every section change so screen readers
+   announce it. Mark it with a quiet outline that hugs the words, not a
+   full-width box that reads as a text field. */
 .card-workspace-header h1:focus,
-.card-workspace-header h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }
+.card-workspace-header h1:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 3px; border-radius: var(--r-sm); }
 .card-overview { display: grid; gap: var(--space-4); }
 .card-overview-state {
   display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4);
@@ -1950,7 +1954,8 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 /* Inside the Play room the Playlist tab already names the screen, so its page
    heading stays for screen readers only (it read "Playlist" beside the tab). */
 .room-slot-status .pm-title h1.pl-room-heading { position: absolute; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
-.room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); }
+.room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+.room-slot-status .pm-journey-chip { white-space: nowrap; }
 .room-header .room-slots { flex: 1 1 auto; }
 .room-header .room-slot-status { margin-right: auto; padding-left: var(--space-4); }
 
@@ -2059,3 +2064,20 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .your-pieces-row.is-named, .your-pieces-row[data-named="true"] { background: var(--bg-sel); box-shadow: inset 2px 0 0 var(--accent); padding-left: var(--space-2); }
 .your-pieces-record { align-self: flex-start; color: var(--text-lo); font-size: var(--text-caption); text-decoration: underline; }
 .your-pieces-empty { margin: var(--space-4) 0; color: var(--text-lo); font-size: var(--text-small); }
+
+/* Factory reset erases the card. It must never look like the safe buttons
+   beside it (Check again, Update over USB): a danger-ink outline, set apart. */
+.btn.btn-erase {
+  background: transparent; color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+.btn.btn-erase:hover { background: color-mix(in srgb, var(--danger) 10%, var(--bg-panel)); color: var(--text-hi); }
+.install-flow .install-action-card > .btn.btn-erase,
+.install-flow section > .btn.btn-erase { margin-top: var(--space-3); }
+
+/* Support: two groups of plain rows, fixing this card first. */
+.card-support-groups { display: grid; gap: var(--space-4); }
+.card-support-group { display: grid; gap: var(--space-2); }
+.card-support-group > h2 { margin: 0; color: var(--text-lo); font-size: var(--text-small); font-weight: 600; }
+.card-workspace-screen .card-support-group .card-support-grid > .btn { background: var(--bg-panel); }
+.card-workspace-screen .card-support-group .card-support-grid > .btn:hover { background: var(--bg-elev); }

@@ -47,7 +47,7 @@ test('the artwork names the workspace and its sections sit under their groups', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, treeOfLifeProject());
   await expect(page.getByTestId('patterns-artwork-name')).toHaveText('Tree of Life');
-  await expect(page.getByRole('heading', { name: 'Patterns & Looks', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Looks', level: 1, exact: true })).toBeVisible();
 
   const groups = page.locator('.pm-section-group[data-group-kind="family"]');
   await expect(groups).toHaveCount(4);

@@ -31,8 +31,10 @@
   /* --- text --- */
   --text-hi:    oklch(0.925 0.014 90);
   --text-mid:   oklch(0.755 0.014 88);
-  --text-lo:    oklch(0.620 0.014 85);
-  --text-faint: oklch(0.545 0.013 82);
+  /* lo and faint both clear 4.5:1 on app, canvas, panel and elev grounds
+     (Impeccable pass 2026-12-16: faint was 3.5 to 4.1 and failed everywhere). */
+  --text-lo:    oklch(0.665 0.014 85);
+  --text-faint: oklch(0.618 0.013 82);
 
   /* --- accent: olive, for text, lines and small marks --- */
   --accent:      oklch(0.720 0.055 115);
@@ -93,7 +95,7 @@
   --text-control: 13px;
   --text-small: 12px;
   --text-caption: 11px;
-  --text-micro: 10px;
+  --text-micro: 11px;  /* functional text never below 11px (was 10px) */
 
   /* --- type --- */
   --font-ui: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -135,8 +137,8 @@
   --border-hair: oklch(0.865 0.010 80);
   --text-hi: oklch(0.205 0.014 70);
   --text-mid: oklch(0.385 0.014 72);
-  --text-lo: oklch(0.500 0.012 75);
-  --text-faint: oklch(0.600 0.012 78);
+  --text-lo: oklch(0.460 0.012 75);
+  --text-faint: oklch(0.505 0.012 78);
   --on-accent: oklch(0.985 0.007 82);
   --idle: oklch(0.500 0.020 75);
   /* Daylight keeps its existing look; only the accent family moves to olive. */
@@ -577,8 +579,8 @@ input[type=number]::-webkit-outer-spin-button {
 .rail-item .lbl { font-size: var(--text-micro); letter-spacing: 0.02em; font-weight: 500; }
 .rail-item:hover { color: var(--text-mid); background: var(--bg-elev); }
 .rail-item.active { color: var(--accent); }
-.rail-item.rail-workshop { opacity: 0.55; }
-.rail-item.rail-workshop:hover, .rail-item.rail-workshop:focus-visible { opacity: 1; }
+.rail-item.rail-workshop { color: var(--text-faint); }
+.rail-item.rail-workshop:hover, .rail-item.rail-workshop:focus-visible { color: var(--text-mid); }
 .rail-item.active::before {
   content: ""; position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
   width: 3px; height: 22px; border-radius: 0 3px 3px 0; background: var(--accent);

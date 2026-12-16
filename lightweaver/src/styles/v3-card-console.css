@@ -1226,3 +1226,38 @@
   .card-workspace-screen .lw-mod-head .card-health-line { gap: 0 var(--space-3); font-size: var(--text-small); }
   .card-workspace-screen .lw-mod { padding: var(--space-2); }
 }
+
+/* ── Card sub-pages: one header grammar, one column (Impeccable pass 2026-12-16) ──
+   Install, Hardware, Support, Preferences, Workshop and Board Manager each
+   had their own title size, back-button place and content width. Now: the
+   back control leads the title line, the title is the page title size, and
+   the header and the page share one left edge. */
+.card-workspace-screen .card-workspace-body:has(> .card-workspace-header.is-sub) > * { width: min(var(--card-subpage-width, 960px), 100%); }
+.card-workspace-screen .card-workspace-header.is-sub {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+  gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4);
+}
+.card-workspace-screen .card-workspace-header.is-sub h1 {
+  margin: 0; font-size: var(--text-page-title); font-weight: 650; letter-spacing: -0.015em;
+}
+.card-workspace-screen .card-workspace-back {
+  min-height: var(--control-h-sm); padding: 0 var(--space-2) 0 var(--space-1); gap: var(--space-1);
+  background: transparent; border-color: transparent; color: var(--text-mid);
+}
+.card-workspace-screen .card-workspace-back:hover { background: var(--bg-elev); color: var(--text-hi); }
+.card-workspace-screen .card-workspace-mode {
+  padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-sm);
+  color: var(--text-lo); font-size: var(--text-caption); font-weight: 600;
+}
+/* Pages inside a Card page are not pages of their own: their inner title is a
+   section title, never larger than the page title above it. */
+.card-workspace-screen .install-flow.embedded { margin: 0 auto; }
+.card-workspace-screen .install-flow.embedded .install-task { width: 100%; margin: 0; }
+.card-workspace-screen .install-flow.embedded :is(h1, h2) { font-size: var(--text-title); letter-spacing: -0.01em; margin: var(--space-1) 0; }
+.card-workspace-screen .prod-embedded .prod-hero :is(h1, h2) { font-size: var(--text-title); }
+.card-workspace-screen .prod-embedded .prod-hero .prod-kicker { display: none; }
+.card-workspace-screen .card-workspace-body > .lw-board-manager { width: min(var(--card-subpage-width, 960px), 100%); margin-inline: auto; }
+@media (max-width: 640px) {
+  .card-workspace-screen .card-workspace-header.is-sub { gap: var(--space-1) var(--space-2); margin-bottom: var(--space-3); }
+  .card-workspace-screen .card-workspace-header.is-sub h1 { font-size: var(--text-title); }
+}

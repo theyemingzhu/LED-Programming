@@ -519,8 +519,8 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .lyr-row[data-pattern-landed]::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--landed); opacity: 0.5; clip-path: inset(0 0 0 100%); pointer-events: none; }
 .lyr-row[data-pattern-landed="a"]::after { animation: ptn-wipe-a 480ms ease-out both; }
 .lyr-row[data-pattern-landed="b"]::after { animation: ptn-wipe-b 480ms ease-out both; }
-.lyr-row[data-pattern-landed="a"] .lyr-fx { animation: ptn-pop-a 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-.lyr-row[data-pattern-landed="b"] .lyr-fx { animation: ptn-pop-b 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.lyr-row[data-pattern-landed="a"] .lyr-fx { animation: ptn-pop-a 420ms cubic-bezier(0.25, 1, 0.5, 1) both; }
+.lyr-row[data-pattern-landed="b"] .lyr-fx { animation: ptn-pop-b 420ms cubic-bezier(0.25, 1, 0.5, 1) both; }
 @keyframes ptn-wipe-a { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
 @keyframes ptn-wipe-b { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
 @keyframes ptn-pop-a { from { transform: scale(1.9); } to { transform: scale(1); } }
