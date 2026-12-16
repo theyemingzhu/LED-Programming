@@ -3657,9 +3657,9 @@ function writeSectionDisplayOrder(projectId, ids) {
       </>
     );
 
-    // Card tools stays open while the card is busy or its wiring needs fixing:
-    // "Open card page" is a way out of exactly those states. Only the items
-    // that send or export the card setup wait.
+    // Card tools closes only while a card write is in flight. When the wiring
+    // needs fixing it stays open, because "Open card page" is a way out of
+    // that state; only the items that send or export the setup wait.
     const cardToolsBusy = cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue);
     return (
       <div className="screen">
@@ -3750,7 +3750,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <button className="btn" onClick={openCardPage}>{I.open}Open card page</button>
                 </div>
                 <div className="pm-menu">
-                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
+                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
                   {menuOpen &&
                   <>
                       <div className="pm-menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
