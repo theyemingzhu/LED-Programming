@@ -39,8 +39,8 @@ async function reloadArrange(page: any) {
 const bar = (page: any, id: string) => page.getByTestId(`dock-panel-${id}`).locator('.pnl-bar').first();
 const top = async (page: any, id: string) => (await bar(page, id).boundingBox())!.y;
 const high = async (page: any, id: string) => (await page.getByTestId(`dock-panel-${id}`).boundingBox())!.height;
-const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v4') || 'null'));
-const IDS = ['layers', 'comps', 'patterns', 'advanced'];
+const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v5') || 'null'));
+const IDS = ['layers', 'comps', 'swatches', 'advanced'];
 const tops = async (page: any) => Object.fromEntries(await Promise.all(IDS.map(async id => [id, await top(page, id)])));
 
 // Drag a frame's bottom divider by `dy`.
@@ -60,27 +60,27 @@ test.beforeEach(async ({ page }) => { await page.emulateMedia({ reducedMotion: '
 test('folding Pattern keeps its bar where it is and the frames below move up; unfolding reverses it', async ({ page }) => {
   await openArrange(page);
   const open = await tops(page);
-  const patternHeight = await high(page, 'patterns');
+  const patternHeight = await high(page, 'swatches');
   await page.getByTestId('pattern-fold').click();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(async () => (await top(page, 'advanced'))).toBeLessThan(open.advanced - 100);
   const folded = await tops(page);
-  expect(Math.abs(folded.patterns - open.patterns)).toBeLessThanOrEqual(1);
+  expect(Math.abs(folded.swatches - open.swatches)).toBeLessThanOrEqual(1);
   expect(Math.abs(folded.layers - open.layers)).toBeLessThanOrEqual(1);
   expect(Math.abs(folded.comps - open.comps)).toBeLessThanOrEqual(1);
   // Pattern is only its bar, and the last open frame stretches to the dock's bottom.
-  expect(await high(page, 'patterns')).toBeLessThanOrEqual(28);
+  expect(await high(page, 'swatches')).toBeLessThanOrEqual(28);
   const dockBottom = (await page.getByTestId('panel-dock').boundingBox())!;
   const lastBottom = (await page.getByTestId('dock-panel-advanced').boundingBox())!;
   expect(Math.abs(lastBottom.y + lastBottom.height - (dockBottom.y + dockBottom.height))).toBeLessThanOrEqual(1);
-  expect((await dockState(page)).folded).toEqual({ patterns: true });
+  expect((await dockState(page)).folded).toEqual({ swatches: true });
 
   await page.getByTestId('pattern-fold').click();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(async () => Math.abs((await top(page, 'advanced')) - open.advanced)).toBeLessThanOrEqual(1);
   const back = await tops(page);
-  expect(Math.abs(back.patterns - open.patterns)).toBeLessThanOrEqual(1);
-  expect(Math.abs((await high(page, 'patterns')) - patternHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(back.swatches - open.swatches)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await high(page, 'swatches')) - patternHeight)).toBeLessThanOrEqual(1);
   expect((await dockState(page)).folded).toEqual({});
 });
 
@@ -89,7 +89,7 @@ test('folding Comps or Layers keeps that bar still too', async ({ page }) => {
   const open = await tops(page);
   await page.getByTestId('comps-fold').click();
   await expect(page.getByTestId('comps-fold')).toHaveAttribute('aria-expanded', 'false');
-  await expect.poll(async () => (await top(page, 'patterns'))).toBeLessThan(open.patterns - 10);
+  await expect.poll(async () => (await top(page, 'swatches'))).toBeLessThan(open.swatches - 10);
   const comps = await tops(page);
   expect(Math.abs(comps.comps - open.comps)).toBeLessThanOrEqual(1);
   expect(Math.abs(comps.layers - open.layers)).toBeLessThanOrEqual(1);
@@ -105,13 +105,13 @@ test('a double-click folds from Pattern\'s inner tabs, a dock tab and empty bar,
   await openArrange(page);
   const folded = (id: string) => page.getByTestId(`${id}-fold`).getAttribute('aria-expanded');
   // Pattern's own Swatches tab: a single click only switches tabs.
-  await page.getByTestId('pattern-tab-overlays').click();
-  await expect(page.getByTestId('pattern-tab-overlays')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('dock-tab-overlays').click();
+  await expect(page.getByTestId('dock-tab-overlays')).toHaveAttribute('aria-selected', 'true');
   expect(await folded('pattern')).toBe('true');
-  await page.getByTestId('pattern-tab-swatches').dblclick();
+  await page.getByTestId('dock-tab-swatches').dblclick();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'false');
   // On a folded bar it opens again, and the tab it landed on is the one shown.
-  await page.getByTestId('pattern-tab-swatches').dblclick();
+  await page.getByTestId('dock-tab-swatches').dblclick();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'true');
   // A dock tab (its title) folds its frame.
   await page.getByTestId('dock-tab-advanced').dblclick();
@@ -135,23 +135,23 @@ test('a double-click folds from Pattern\'s inner tabs, a dock tab and empty bar,
 test('the divider between Pattern and Advanced moves nothing above it and trades their height', async ({ page }) => {
   await openArrange(page);
   const open = await tops(page);
-  const pattern = await high(page, 'patterns');
+  const pattern = await high(page, 'swatches');
   const advanced = await high(page, 'advanced');
-  await dragDivider(page, 'patterns', 50);
+  await dragDivider(page, 'swatches', 50);
   const moved = await tops(page);
   expect(Math.abs(moved.layers - open.layers)).toBeLessThanOrEqual(1);
   expect(Math.abs(moved.comps - open.comps)).toBeLessThanOrEqual(1);
-  expect(Math.abs(moved.patterns - open.patterns)).toBeLessThanOrEqual(1);
-  const grown = (await high(page, 'patterns')) - pattern;
+  expect(Math.abs(moved.swatches - open.swatches)).toBeLessThanOrEqual(1);
+  const grown = (await high(page, 'swatches')) - pattern;
   expect(grown).toBeGreaterThanOrEqual(40);
   expect(Math.abs((advanced - (await high(page, 'advanced'))) - grown)).toBeLessThanOrEqual(2);
   // Upward, the other way, and the arrow keys move it 16 px a press.
-  await dragDivider(page, 'patterns', -30);
+  await dragDivider(page, 'swatches', -30);
   expect(Math.abs((await top(page, 'layers')) - open.layers)).toBeLessThanOrEqual(1);
-  const before = await high(page, 'patterns');
-  await page.getByTestId('dock-resize-patterns').focus();
+  const before = await high(page, 'swatches');
+  await page.getByTestId('dock-resize-swatches').focus();
   await page.keyboard.press('ArrowDown');
-  await expect.poll(async () => Math.round((await high(page, 'patterns')) - before)).toBe(16);
+  await expect.poll(async () => Math.round((await high(page, 'swatches')) - before)).toBe(16);
   expect(Math.abs((await top(page, 'comps')) - open.comps)).toBeLessThanOrEqual(1);
 });
 
@@ -159,65 +159,67 @@ test('a divider above a frame that is not last trades with the frame below it, a
   await openArrange(page);
   const open = await tops(page);
   const layers = await high(page, 'layers');
-  const pattern = await high(page, 'patterns');
+  const pattern = await high(page, 'swatches');
   await dragDivider(page, 'layers', 40);
   expect(Math.abs((await top(page, 'advanced')) - open.advanced)).toBeLessThanOrEqual(1);
   const grown = (await high(page, 'layers')) - layers;
   expect(grown).toBeGreaterThanOrEqual(30);
-  expect(Math.abs((pattern - (await high(page, 'patterns'))) - grown)).toBeLessThanOrEqual(2);
+  expect(Math.abs((pattern - (await high(page, 'swatches'))) - grown)).toBeLessThanOrEqual(2);
   expect(Math.abs((await top(page, 'layers')) - open.layers)).toBeLessThanOrEqual(1);
   // Pushed as far as it goes, Pattern keeps its minimum and Advanced is still where it was.
   await dragDivider(page, 'layers', 600);
-  expect(await high(page, 'patterns')).toBeGreaterThanOrEqual(59);
+  expect(await high(page, 'swatches')).toBeGreaterThanOrEqual(59);
   expect(Math.abs((await top(page, 'advanced')) - open.advanced)).toBeLessThanOrEqual(1);
 });
 
 test('fold survives Float panel and Dock panel, and a floating frame folds to its bar and opens to the height it had', async ({ page }) => {
   await openArrange(page);
-  await dragDivider(page, 'patterns', 30);
-  const sized = await high(page, 'patterns');
+  await dragDivider(page, 'swatches', 30);
+  const sized = await high(page, 'swatches');
   await page.getByTestId('pattern-fold').click();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'false');
-  await page.getByTestId('dock-menu-patterns').click();
-  await page.getByTestId('dock-menu-float-patterns').click();
-  await expect(page.getByTestId('dock-panel-patterns')).toHaveAttribute('data-floating', 'true');
+  await page.getByTestId('dock-menu-swatches').click();
+  await page.getByTestId('dock-menu-float-swatches').click();
+  await expect(page.getByTestId('dock-panel-swatches')).toHaveAttribute('data-floating', 'true');
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'false');
-  expect(await high(page, 'patterns')).toBeLessThanOrEqual(30);
+  expect(await high(page, 'swatches')).toBeLessThanOrEqual(30);
   await page.getByTestId('pattern-fold').click();
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'true');
-  const floatHeight = await high(page, 'patterns');
+  // Let the height settle first; the unfold animates and a read mid-way is not the height it opens to.
+  await expect.poll(async () => { const a = await high(page, 'swatches'); await page.waitForTimeout(250); return a === await high(page, 'swatches'); }).toBe(true);
+  const floatHeight = await high(page, 'swatches');
   expect(floatHeight).toBeGreaterThan(100);
   await page.getByTestId('pattern-fold').click();
-  await expect.poll(() => high(page, 'patterns')).toBeLessThanOrEqual(30);
+  await expect.poll(() => high(page, 'swatches')).toBeLessThanOrEqual(30);
   await page.getByTestId('pattern-fold').click();
-  await expect.poll(() => high(page, 'patterns')).toBe(floatHeight);
+  await expect.poll(() => high(page, 'swatches')).toBe(floatHeight);
   await page.getByTestId('pattern-fold').click();
-  await page.getByTestId('dock-menu-patterns').click();
-  await page.getByTestId('dock-menu-dock-patterns').click();
-  await expect(page.getByTestId('dock-panel-patterns')).not.toHaveAttribute('data-floating', 'true');
+  await page.getByTestId('dock-menu-swatches').click();
+  await page.getByTestId('dock-menu-dock-swatches').click();
+  await expect(page.getByTestId('dock-panel-swatches')).not.toHaveAttribute('data-floating', 'true');
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'false');
   await page.getByTestId('pattern-fold').click();
   // Docking puts it last, so it is now the filler and fills the rest; the height it was given is kept for when something opens below it.
-  expect(Math.round((await dockState(page)).heights.patterns)).toBe(Math.round(sized));
+  expect(Math.round((await dockState(page)).heights.swatches)).toBe(Math.round(sized));
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('fold and height are remembered across a reload', async ({ page }) => {
   await openArrange(page);
-  await dragDivider(page, 'patterns', 40);
-  const sized = await high(page, 'patterns');
+  await dragDivider(page, 'swatches', 40);
+  const sized = await high(page, 'swatches');
   await page.getByTestId('comps-fold').click();
   await page.getByTestId('strip-advanced-fold').click();
   await expect.poll(async () => (await dockState(page)).folded).toEqual({ comps: true, advanced: true });
   const state = await dockState(page);
-  expect(Math.round(state.heights.patterns)).toBe(Math.round(sized));
+  expect(Math.round(state.heights.swatches)).toBe(Math.round(sized));
   await reloadArrange(page);
   await expect(page.getByTestId('comps-fold')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('strip-advanced-fold')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('pattern-fold')).toHaveAttribute('aria-expanded', 'true');
   // Advanced is folded, so Pattern is now the last open frame and fills; its stored height comes back when Advanced opens.
   await page.getByTestId('strip-advanced-fold').click();
-  await expect.poll(async () => Math.abs((await high(page, 'patterns')) - sized)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await high(page, 'swatches')) - sized)).toBeLessThanOrEqual(1);
 });
 
 test('folds from the old per-panel keys and the v3 dock carry over once', async ({ page }) => {
@@ -236,5 +238,5 @@ test('folds from the old per-panel keys and the v3 dock carry over once', async 
   await expect(page.getByTestId('comps-fold')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('layers-fold')).toHaveAttribute('aria-expanded', 'true');
   await page.getByTestId('pattern-fold').click();
-  expect(Math.round(await high(page, 'patterns'))).toBe(250);
+  expect(Math.round(await high(page, 'swatches'))).toBe(250);
 });

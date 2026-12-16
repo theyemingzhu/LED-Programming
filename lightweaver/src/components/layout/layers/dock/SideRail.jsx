@@ -13,7 +13,8 @@ const svg = children => <svg viewBox="0 0 16 16" aria-hidden="true" focusable="f
 const ICONS = {
   layers: svg(<><path d="M8 2.500l5.500 3L8 8.500l-5.500-3z"/><path d="M2.500 8.500L8 11.500l5.500-3"/><path d="M2.500 11L8 14l5.500-3"/></>),
   comps: svg(<><rect x="2.500" y="5" width="8" height="8" rx="1.500"/><path d="M5.500 5V4a1.500 1.500 0 0 1 1.500-1.500h5A1.500 1.500 0 0 1 13.500 4v5A1.500 1.500 0 0 1 12 10.500h-1.500"/></>),
-  patterns: svg(<><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><path d="M9 11.500c1-1.500 2-1.500 2.250 0s1.500 1.500 2.250 0"/></>),
+  swatches: svg(<><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><path d="M9 11.500c1-1.500 2-1.500 2.250 0s1.500 1.500 2.250 0"/></>),
+  overlays: svg(<><rect x="2.500" y="2.500" width="7.500" height="7.500" rx="1.500"/><rect x="6" y="6" width="7.500" height="7.500" rx="1.500"/></>),
   advanced: svg(<><path d="M2.500 4.500h11M2.500 8h11M2.500 11.500h11"/><circle cx="5.500" cy="4.500" r="1.500"/><circle cx="10.500" cy="8" r="1.500"/><circle cx="6.500" cy="11.500" r="1.500"/></>),
   wiring: svg(<><path d="M2 5h3.500v6H9V5h5"/><circle cx="2" cy="5" r="0.500"/><circle cx="14" cy="5" r="0.500"/></>),
   arrange: svg(<><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><rect x="9" y="9" width="4.500" height="4.500" rx="1"/></>),

@@ -54,14 +54,22 @@
 .dock-panel .pnl-bar::before {
   content: '';
   flex: none;
-  width: 8px;
-  height: var(--space-3);
-  margin-right: 2px;
+  box-sizing: border-box;
+  width: 18px;
+  align-self: stretch;
+  margin-left: calc(var(--space-1) * -1);
+  padding-inline: var(--space-1);
   color: var(--text-mid);
-  background: radial-gradient(circle at center, currentColor 0.9px, transparent 1.3px) 0 0 / 4px 4px;
+  background: radial-gradient(circle at center, currentColor 0.9px, transparent 1.3px) 0 0 / 4px 4px repeat;
+  background-clip: content-box;
+  background-origin: content-box;
   opacity: 0.8;
+  cursor: grab;
 }
 .dock-panel .pnl-bar:hover::before { opacity: 1; color: var(--text-hi); }
+/* The grip and the empty bar move the whole frame. A tab is only a tab (dragging it moves that one panel); fold, menu and resize keep their own cursors. */
+.dock-panel .pnl-bar .dock-tab, .dock-panel .pnl-bar .dock-tab * { cursor: default; }
+.dock-panel .pnl-bar .pnl-fold, .dock-panel .pnl-bar .dock-menu-btn, .dock-panel .pnl-bar .arr-btn-bar { cursor: pointer; }
 .dock-panel[data-dragging] .pnl-bar, body.is-dock-dragging, body.is-dock-dragging * { cursor: grabbing !important; }
 .dock-panel .pnl-title { font-weight: 600; color: var(--text-hi); }
 :root:not([data-theme="daylight"]) .dock-panel .pnl-title { color: color-mix(in oklch, var(--text-hi) 70%, white); }
@@ -101,7 +109,7 @@
 .dock-tabs { display: flex; flex: none; align-self: stretch; min-width: 0; margin-bottom: -1px; gap: 1px; }
 .dock-tab {
   display: inline-flex; align-items: center; align-self: stretch; box-sizing: border-box; min-width: 0; margin: 0; padding: 0 var(--space-3);
-  border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font: inherit; cursor: pointer;
+  border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font: inherit; cursor: default;
 }
 .dock-tab:hover { background: color-mix(in oklch, var(--text-hi) 10%, transparent); }
 .dock-tab .pnl-title { font-weight: 500; color: var(--text-mid); }
@@ -114,22 +122,45 @@
 .dock-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 /* Only the shown panel of a frame is displayed; the others stay mounted. */
 .dock-panel[data-tab-hidden] { display: none !important; }
-/* Pattern's own Swatches and Overlays tabs, alone in the bar: the same tab look. */
-.dock-panel .pnl-bar .ptn-tabs { margin-bottom: -1px; gap: 1px; }
-.dock-panel .pnl-bar .ptn-tab { padding: 0 var(--space-3); border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font-weight: 500; }
-.dock-panel .pnl-bar .ptn-tab:first-child { border-left: 0; }
-.dock-panel .pnl-bar .ptn-tab:hover { background: color-mix(in oklch, var(--text-hi) 10%, transparent); }
-.dock-panel .pnl-bar .ptn-tab.is-open, :root[data-theme="daylight"] .dock-panel .pnl-bar .ptn-tab.is-open {
-  background: var(--bg-panel); color: var(--text-hi); font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--border-soft), inset 1px 0 0 var(--border-soft), inset -1px 0 0 var(--border-soft);
+/* A tab or bar dragged over another panel's bar: that bar is the target, outlined, and says what a drop does. */
+.dock-group-target { position: fixed; z-index: 86; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--space-2); border-radius: var(--r-md); outline: 2px solid var(--accent-hi); outline-offset: -2px; background: color-mix(in oklch, var(--accent-hi) 18%, transparent); pointer-events: none; }
+.dock-group-target::after { content: attr(data-label); padding: 0 var(--space-2); border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text-hi); font-size: var(--text-caption); font-weight: 600; line-height: var(--space-4); }
+/* A drop on the top or bottom edge of a floating frame stacks it there: a thick band along that edge, unlike the thin insertion line between docked frames. */
+.dock-stack-target { position: fixed; z-index: 86; box-sizing: border-box; height: calc(var(--space-1) * 2); border: 1px solid var(--accent-line); border-radius: 2px; background: color-mix(in oklch, var(--accent-hi) 55%, transparent); pointer-events: none; }
+
+/* ---- floating stacks: two or more frames in one window ---- */
+.dock-stack {
+  position: fixed;
+  z-index: 35;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--space-4));
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-canvas) 70%, transparent), 0 0 0 1px color-mix(in oklch, var(--accent-hi) 25%, transparent);
 }
-/* In a frame the panel names are the tabs; the Swatches and Overlays switch is a slim segmented row at the top of the body. */
-.ptn-subtabs { display: flex; flex: none; align-items: center; padding: var(--space-1) var(--space-2) 0; }
-.ptn-subtabs .ptn-tabs { align-self: center; gap: 0; padding: calc(var(--space-1) * 0.25); border-radius: var(--r-md); background: var(--bg-elev-2); }
-.ptn-subtabs .ptn-tab { height: calc(var(--space-1) * 5); padding: 0 var(--space-3); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); font-size: var(--text-small); }
-.ptn-subtabs .ptn-tab.is-open, :root[data-theme="daylight"] .ptn-subtabs .ptn-tab.is-open { background: var(--accent-soft); color: var(--text-hi); font-weight: 600; }
-/* A tab or bar dragged over another panel's bar: that bar is the target. */
-.dock-group-target { position: fixed; z-index: 86; box-sizing: border-box; border-radius: var(--r-md); outline: 2px solid var(--accent-hi); outline-offset: -2px; background: color-mix(in oklch, var(--accent-hi) 18%, transparent); pointer-events: none; }
+.dock-stack > .dock-panel { flex: none; }
+.dock-stack > .dock-panel:not([data-tab-hidden]) ~ .dock-panel:not([data-tab-hidden]) { border-top: 1px solid var(--border); }
+.dock-panel[data-stack-top] .pnl-bar { box-shadow: inset 0 2px 0 var(--accent-hi); }
+@media (prefers-reduced-motion: no-preference) {
+  .dock-stack { animation: dock-float-in 140ms ease-out; }
+}
+
+/* The Window menu button sits at the end of the Wiring and Arrange row, beside the collapse button. */
+.dock-window-btn { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: calc(var(--space-1) * 7); height: calc(var(--space-1) * 7); margin-inline: var(--space-1); align-self: center; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); cursor: pointer; }
+.dock-window-btn svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.dock-window-btn:hover, .dock-window-btn[aria-expanded="true"] { background: var(--bg-elev-2); color: var(--text-hi); }
+.dock-window-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.dock-window-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.dock-window-check { flex: none; width: var(--space-4); color: var(--text-hi); text-align: right; }
+.dock-window-sep { display: block; height: 0; margin: var(--space-1) 0; border-top: 1px solid var(--border-soft); }
+.dock-menu .arr-item[aria-current="true"]::after { content: '✓'; margin-left: var(--space-2); color: var(--text-hi); }
+.dock-menu .arr-item[aria-current="true"] { display: flex; justify-content: space-between; }
 
 /* The panel menu is fixed so a floating panel's edge never clips it. */
 .dock-menu { position: fixed; right: auto; z-index: 85; width: 170px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg-canvas) 60%, transparent); }

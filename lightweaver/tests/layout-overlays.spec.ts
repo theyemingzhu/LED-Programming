@@ -20,7 +20,7 @@ async function openArrange(page: any) {
 
 // The overlay pictures live in the Overlays tab of the Pattern panel.
 const overlaysTab = async (page: any) => {
-  await page.getByTestId('pattern-tab-overlays').click();
+  await page.getByTestId('dock-tab-overlays').click();
   await expect(page.getByTestId('pattern-placed')).toBeVisible();
 };
 
@@ -486,7 +486,7 @@ test('Save as preset makes a swatch in the Overlays tab; dropped on a layer it m
 test('a selected overlay\'s quick settings float beside the panel and push nothing down; right-click and the bin delete overlays', async ({ page }) => {
   await openArrange(page);
   const compsTop = async () => (await page.getByTestId('comps-titlebar').boundingBox())!.y;
-  await page.getByTestId('pattern-tab-overlays').click();
+  await page.getByTestId('dock-tab-overlays').click();
   await page.getByTestId('placed-swatch-sweep-ember').click();
   await expect(page.getByTestId('overlay-quick')).toBeVisible();
   const before = await compsTop();
@@ -526,27 +526,26 @@ test('a comp tab has its own right-click menu', async ({ page }) => {
   await expect(page.getByTestId('arrangement-tabs').locator('[role="tab"][aria-selected="true"] .arr-tab-name')).toHaveText('Empty');
 });
 
-// ---- Swatches | Overlays: two tabs in the Pattern panel's title bar
+// ---- Swatches | Overlays: two panels, tabs of one frame
 
-const panelHeight = async (page: any) => Math.round((await page.getByTestId('pattern-panel').boundingBox())!.height * 10) / 10;
+// The frame of Swatches and Overlays, whichever of the two it shows.
+const frame = (page: any) => page.locator('[data-frame="swatches"]:not([data-tab-hidden])');
+const panelHeight = async (page: any) => Math.round((await frame(page).boundingBox())!.height * 10) / 10;
 
-test('the Pattern panel has two tabs in its title bar, each shows only its own swatches, the choice survives a reload, and the height never changes', async ({ page }) => {
+test('Swatches and Overlays are two panels in one frame, each shows only its own swatches, the choice survives a reload, and the height never changes', async ({ page }) => {
   await twoLayers(page);
-  const bar = page.getByTestId('pattern-titlebar');
-  const tabs = bar.getByTestId('pattern-tabs');
-  const swatches = tabs.getByTestId('pattern-tab-swatches');
-  const overlays = tabs.getByTestId('pattern-tab-overlays');
+  const tabs = page.getByTestId('dock-tabs-swatches');
+  const swatches = tabs.getByTestId('dock-tab-swatches');
+  const overlays = tabs.getByTestId('dock-tab-overlays');
   await expect(tabs).toHaveAttribute('role', 'tablist');
   await expect(tabs.getByRole('tab')).toHaveText(['Swatches', 'Overlays']);
   // The tabs stand in the title bar, so they add no row: the bar keeps its height.
+  const bar = frame(page).locator('.pnl-bar').first();
   expect(Math.round((await tabs.boundingBox())!.height)).toBeLessThanOrEqual(Math.round((await bar.boundingBox())!.height));
-  await expect(tabs).toHaveAttribute('aria-label', 'Swatches or overlays');
-  // The tabs are the app's own tab, the one Wiring, Arrange and the comps use.
-  await expect(swatches).toHaveClass(/\barr-tab\b/);
-  await expect(overlays).toHaveClass(/\barr-tab\b/);
   await expect(swatches).toHaveAttribute('aria-selected', 'true');
   await expect(overlays).toHaveAttribute('aria-selected', 'false');
-  await expect(page.getByRole('tabpanel', { name: 'Swatches' })).toBeVisible();
+  await expect(page.getByTestId('dock-panel-swatches')).toBeVisible();
+  await expect(page.getByTestId('dock-panel-overlays')).toBeHidden();
   await expect(page.getByTestId('pattern-swatches')).toBeVisible();
   await expect(page.getByTestId('pattern-recent')).toBeVisible();
   await expect(page.getByTestId('pattern-placed')).toBeHidden();
@@ -558,7 +557,7 @@ test('the Pattern panel has two tabs in its title bar, each shows only its own s
   await overlays.click();
   await expect(overlays).toHaveAttribute('aria-selected', 'true');
   await expect(swatches).toHaveAttribute('aria-selected', 'false');
-  await expect(page.getByRole('tabpanel', { name: 'Overlays' })).toBeVisible();
+  await expect(page.getByTestId('dock-panel-overlays')).toBeVisible();
   await expect(page.getByTestId('pattern-placed')).toBeVisible();
   await expect(page.getByTestId('placed-swatch-sweep-ember')).toBeVisible();
   await expect(page.getByTestId('pattern-swatches')).toBeHidden();
@@ -589,15 +588,15 @@ test('the Pattern panel has two tabs in its title bar, each shows only its own s
   await expect(overlays).toBeFocused();
   await expect(swatches).toHaveAttribute('tabindex', '-1');
 
-  // A double-click on a tab folds the panel, like Illustrator's tabs; a single click never does.
-  const fold = page.getByTestId('pattern-fold');
+  // A double-click on a tab folds the frame, like Illustrator's tabs; a single click never does.
+  const fold = frame(page).locator('.pnl-fold');
   await swatches.dblclick();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await overlays.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
-  // Folded, the tabs stay in the bar, and a tab opens the panel on itself.
+  // Folded, the tabs stay in the bar, and a tab opens the frame on itself.
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(tabs).toBeVisible();
@@ -610,15 +609,15 @@ test('the Pattern panel has two tabs in its title bar, each shows only its own s
   await overlays.click();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('mode-arrange').click();
-  await expect(page.getByTestId('pattern-tab-overlays')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('dock-tab-overlays')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('pattern-placed')).toBeVisible();
   await expect(page.getByTestId('pattern-swatches')).toBeHidden();
 });
 
 test('the tab changes only when clicked, except that selecting an overlay opens Overlays; each tab shows only its own things', async ({ page }) => {
   await twoLayers(page);
-  const swatches = page.getByTestId('pattern-tab-swatches');
-  const overlays = page.getByTestId('pattern-tab-overlays');
+  const swatches = page.getByTestId('dock-tab-swatches');
+  const overlays = page.getByTestId('dock-tab-overlays');
   await expect(swatches).toHaveAttribute('aria-selected', 'true');
 
   // Dragged from the Overlays tab onto Left, a picture still lands there and is selected.
