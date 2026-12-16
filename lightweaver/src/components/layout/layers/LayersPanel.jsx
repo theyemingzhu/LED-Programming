@@ -1402,6 +1402,19 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     land(landingRefsOf(hit.effective), null, swatch.gradient);
     if (hit.effective.kind === 'layer') selectLayer(hit.effective.id, false); else selectStripRow(hit.effective.id, false);
   };
+  // The Timeline listens for this (timeline/timelineDrop.js); true when it took the swatch.
+  const handOverToTimeline = (event, swatchId) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    if (!element?.closest('[data-timeline-drop]')) return false;
+    window.dispatchEvent(new CustomEvent('lw:timeline-swatch-drop', { detail: { swatchId, x: event.clientX, y: event.clientY, element } }));
+    return true;
+  };
+  // The Timeline opens a swatch's options with a double-click on a layer change.
+  useEffect(() => {
+    const open = event => { if (event.detail?.swatchId) setEditingSwatch(event.detail.swatchId); };
+    window.addEventListener('lw:edit-swatch', open);
+    return () => window.removeEventListener('lw:edit-swatch', open);
+  }, []);
   const endSwatchDrag = (event, cancelled) => {
     const current = swatchPending.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -1422,6 +1435,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       }
       return;
     }
+    // A pattern swatch dropped on the Timeline is the Timeline's (a Moment, or a layer change).
+    if (!current.placed && !current.overlayId && handOverToTimeline(event, current.swatchId)) return;
     const hit = resolveSwatchRow(event.clientX, event.clientY);
     // An overlay row dropped on a row plays there (Alt or Option adds it); on the pinned group, everywhere.
     if (current.overlayId) {
@@ -1932,7 +1947,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 </span>;
               }
               return <button key={item.id} type="button" role="tab" className={`arr-tab${open ? ' is-open' : ''}`} aria-selected={open}
-                             tabIndex={open ? 0 : -1} style={{ '--arr-tint': layerTint(index) }} data-testid={`grouping-${item.id}`} title={item.name} data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
+                             tabIndex={open ? 0 : -1} style={{ '--arr-tint': layerTint(index) }} data-testid={`grouping-${item.id}`} title={item.name}
+                             draggable onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('application/x-lightweaver-comp', item.id); event.dataTransfer.setData('text/plain', item.name); }}
+                             data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
                              onClick={() => { if (mode !== 'arrange') tabFocusRef.current = item.id; openArrangement(item.id); }}
                              onDoubleClick={() => setRenaming({ kind: 'grouping', id: item.id })}
                              onContextMenu={event => compMenu(event, item)}

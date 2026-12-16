@@ -1,0 +1,98 @@
+import { useEffect, useRef } from 'react';
+
+// A small popup menu at a point (or under a button). Closes on Escape, on an outside press, and after a choice.
+export function PopMenu({ at, label, onClose, children, testId }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const away = event => { if (!ref.current?.contains(event.target)) onClose(); };
+    const key = event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    ref.current?.querySelector('button:not([disabled])')?.focus();
+    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
+  }, [onClose]);
+  const left = Math.max(4, Math.min(at.x, window.innerWidth - 200));
+  const top = Math.max(4, Math.min(at.y, window.innerHeight - 240));
+  return (
+    <div ref={ref} className="tl-menu" role="menu" aria-label={label} data-testid={testId} style={{ left, top }}
+         onKeyDown={event => {
+           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+           event.preventDefault();
+           const items = [...ref.current.querySelectorAll('[role^="menuitem"]:not([disabled])')];
+           const at2 = items.indexOf(document.activeElement);
+           items[(at2 + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+         }}>
+      {children}
+    </div>
+  );
+}
+
+export const MenuItem = ({ children, onClick, disabled, checked, testId }) => (
+  <button type="button" role={checked === undefined ? 'menuitem' : 'menuitemradio'} className="tl-menu-item" disabled={disabled} data-testid={testId}
+          aria-checked={checked === undefined ? undefined : checked} onClick={onClick}>{children}</button>
+);
+export const MenuHead = ({ children }) => <div className="tl-menu-head" role="presentation">{children}</div>;
+export const MenuRule = () => <div className="tl-menu-rule" role="separator"/>;
+
+/** The plus menu: what a Moment can be made from. */
+export function AddMenu({ at, library, onAdd, onClose }) {
+  const group = (title, kind, items) => items.length > 0 && <>
+    <MenuHead>{title}</MenuHead>
+    {items.map(item => <MenuItem key={`${kind}-${item.id}`} testId={`timeline-add-${kind}-${item.id}`} onClick={() => { onAdd({ kind, id: item.id }); onClose(); }}>{item.name}</MenuItem>)}
+  </>;
+  return (
+    <PopMenu at={at} label="Add a Moment" onClose={onClose} testId="timeline-add-menu">
+      {group('Comps', 'comp', library.comps)}
+      {group('Saved looks', 'look', library.looks)}
+      {group('Recordings', 'recording', library.recordings)}
+      {group('Patterns', 'pattern', library.patterns)}
+    </PopMenu>
+  );
+}
+
+/** A Moment's menu: Rename, Duplicate, Split here, Fade, Tune, Remove. */
+export function MomentMenu({ at, name, fadeKind, canSplit, onChoose, onClose }) {
+  const go = (action, value) => () => { onChoose(action, value); onClose(); };
+  return (
+    <PopMenu at={at} label={`${name} actions`} onClose={onClose} testId="timeline-moment-menu">
+      <MenuItem testId="timeline-menu-rename" onClick={go('rename')}>Rename</MenuItem>
+      <MenuItem testId="timeline-menu-duplicate" onClick={go('duplicate')}>Duplicate</MenuItem>
+      <MenuItem testId="timeline-menu-split" disabled={!canSplit} onClick={go('split')}>Split here</MenuItem>
+      <MenuRule/>
+      <MenuHead>Fade</MenuHead>
+      <MenuItem testId="timeline-menu-fade-blend" checked={fadeKind === 'blend'} onClick={go('fade', 'blend')}>Blend</MenuItem>
+      <MenuItem testId="timeline-menu-fade-dark" checked={fadeKind === 'dark'} onClick={go('fade', 'dark')}>Through dark</MenuItem>
+      <MenuItem testId="timeline-menu-fade-cut" checked={fadeKind === 'cut'} onClick={go('fade', 'cut')}>Cut</MenuItem>
+      <MenuRule/>
+      <MenuItem testId="timeline-menu-tune" onClick={go('tune')}>Tune</MenuItem>
+      <MenuItem testId="timeline-menu-remove" onClick={go('remove')}>Remove</MenuItem>
+    </PopMenu>
+  );
+}
+
+import { PLAYLIST_TUNING_LIMITS, normalizePlaylistTuning } from '../../../lib/cardPlaylist.js';
+
+/** Speed, colour shift and brightness for one Moment: the same three the Playlist's Tune offers. */
+export function TunePopover({ at, name, tuning, onChange, onClose }) {
+  const limits = PLAYLIST_TUNING_LIMITS;
+  const value = normalizePlaylistTuning({ speed: 1, hueShift: 0, brightness: 1, ...(tuning || {}) }) || { speed: 1, hueShift: 0, brightness: 1 };
+  return (
+    <PopMenu at={at} label={`Tune ${name}`} onClose={onClose} testId="timeline-tune">
+      <div className="tl-tune">
+        <label><span>Speed</span>
+          <input type="range" min={Math.log2(limits.speedMin)} max={Math.log2(limits.speedMax)} step="0.05" value={Math.log2(value.speed)}
+                 aria-label={`Speed for ${name}`} onChange={event => onChange({ speed: 2 ** Number(event.target.value) })}/>
+          <output>{value.speed.toFixed(2)}x</output></label>
+        <label><span>Colour shift</span>
+          <input type="range" min={limits.hueMin} max={limits.hueMax} step="5" value={value.hueShift}
+                 aria-label={`Colour shift for ${name}`} onChange={event => onChange({ hueShift: Number(event.target.value) })}/>
+          <output>{value.hueShift}&deg;</output></label>
+        <label><span>Brightness</span>
+          <input type="range" min={limits.brightnessMin * 100} max={limits.brightnessMax * 100} step="1" value={Math.round(value.brightness * 100)}
+                 aria-label={`Brightness for ${name}`} onChange={event => onChange({ brightness: Number(event.target.value) / 100 })}/>
+          <output>{Math.round(value.brightness * 100)}%</output></label>
+        <button type="button" role="menuitem" className="tl-menu-item" disabled={!tuning} onClick={() => onChange(null)}>Reset</button>
+      </div>
+    </PopMenu>
+  );
+}

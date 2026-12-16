@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useProject } from '../../../state/ProjectContext.jsx';
+import {
+  MAX_TIMELINE_FADE_MS, isImplicitDefaultPatternPlaylist, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem, makeSequencePlaylistItem,
+  normalizeCardPlaylist, normalizePlaylistTiming, normalizePlaylistTuning,
+} from '../../../lib/cardPlaylist.js';
+import { normalizeGroupings, selectGrouping } from '../../../lib/groupings.js';
+import { stampArrangement } from '../../../lib/playlistArrangements.js';
+import { normalizeSavedLooks } from '../../../lib/sectionLookModel.js';
+import { controllerWithPlaylist, controllerWithPlaylistControls } from '../../../lib/playlistWrite.js';
+import { timelineMoments } from '../../../lib/timeline.js';
+import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
+
+// The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
+// read and written the way the Playlist screen does (lib/playlistWrite.js).
+// `edit(fn)` hands fn the current entries and writes what it returns.
+
+const freshId = (list, base) => {
+  const used = new Set(list.map(entry => entry?.id));
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+};
+
+export function useTimelineStore() {
+  const {
+    projectId, strips, standaloneController, setStandaloneController, layoutGroupings, updateLayoutGroupings, flushProjectAutosave,
+  } = useProject();
+  const stripKey = (strips || []).map(strip => strip.id).join('|');
+  const arrangements = useMemo(() => normalizeGroupings(layoutGroupings, strips), [layoutGroupings, stripKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groupingIds = useMemo(() => arrangements.groupings.map(grouping => grouping.id), [arrangements]);
+  const savedLooks = useMemo(() => normalizeSavedLooks(standaloneController?.looks), [standaloneController?.looks]);
+  const sequenceAssets = useMemo(() => (standaloneController?.sequenceAssets || []).filter(asset =>
+    asset?.mediaRef?.kind === 'indexeddb-sha256' && asset.mediaRef.sha256 === asset?.manifest?.lwseqSha256), [standaloneController?.sequenceAssets]);
+  const normalize = useCallback(items => normalizeCardPlaylist(items, {
+    savedLooks, sequenceAssets, allowEmpty: true, groupingIds, groupings: arrangements,
+  }), [savedLooks, sequenceAssets, groupingIds, arrangements]);
+  // Shown as Moments like any others, including the project's untouched default patterns.
+  const playlist = useMemo(() => normalize(standaloneController?.playlist), [normalize, standaloneController?.playlist]);
+  const timing = useMemo(
+    () => normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: MAX_TIMELINE_FADE_MS }),
+    [standaloneController?.controls?.playlist],
+  );
+  const timeline = useMemo(() => timelineMoments(playlist, timing, { groupings: arrangements }), [playlist, timing, arrangements]);
+
+  const implicit = isImplicitDefaultPatternPlaylist(standaloneController?.playlist);
+  const latest = useRef({ playlist, normalize, implicit });
+  latest.current = { playlist, normalize, implicit };
+  const savePending = useRef(false);
+  useEffect(() => {
+    if (!savePending.current) return;
+    savePending.current = false;
+    flushProjectAutosave?.();
+  }, [standaloneController, flushProjectAutosave]);
+
+  const write = useCallback(items => {
+    const normalized = latest.current.normalize(items);
+    const result = setStandaloneController(prev => controllerWithPlaylist(prev, normalized));
+    if (result?.ok === false) return false;
+    savePending.current = true;
+    return true;
+  }, [setStandaloneController]);
+  const edit = useCallback(fn => {
+    const current = latest.current.playlist;
+    const next = fn(current);
+    if (!next || next === current) return false;
+    return write(next);
+  }, [write]);
+
+  const setControls = useCallback(patch => {
+    const result = setStandaloneController(prev => controllerWithPlaylistControls(prev, patch));
+    if (result?.ok !== false) savePending.current = true;
+  }, [setStandaloneController]);
+
+  // What a Moment can be made from. Same sources as the Playlist screen's library.
+  const library = useMemo(() => ({
+    comps: arrangements.groupings.map(grouping => ({ id: grouping.id, name: grouping.name || grouping.id })),
+    looks: savedLooks.map(look => ({ id: look.id, name: look.label || look.id })),
+    patterns: CARD_PATTERN_BANK.map(pattern => ({ id: pattern.id, name: pattern.label || pattern.id })),
+    recordings: sequenceAssets.map(asset => ({ id: asset.id, name: asset.label || asset.id })),
+  }), [arrangements, savedLooks, sequenceAssets]);
+
+  /** Add a Moment made from { kind: 'comp'|'look'|'pattern'|'recording', id }, before `index` (the end when omitted). */
+  const addMoment = useCallback((source, index = null) => {
+    if (!source?.id) return false;
+    return edit(current => {
+      // The untouched default patterns are not an authored timeline: the first thing added starts one.
+      const list = latest.current.implicit ? [] : current;
+      let item = null;
+      if (source.kind === 'comp') item = makeCompPlaylistItem(arrangements.groupings.find(grouping => grouping.id === source.id));
+      else if (source.kind === 'look') item = makeComboPlaylistItem(savedLooks.find(look => look.id === source.id));
+      else if (source.kind === 'pattern') item = makePatternPlaylistItem(source.id);
+      else if (source.kind === 'recording') item = makeSequencePlaylistItem(sequenceAssets.find(asset => asset.id === source.id));
+      if (!item) return current;
+      if (source.kind !== 'comp') item = stampArrangement(item, arrangements, layoutGroupings);
+      item = { ...item, id: freshId(list, item.id) };
+      const at = index === null || index === undefined ? list.length : Math.max(0, Math.min(list.length, index));
+      return [...list.slice(0, at), item, ...list.slice(at)];
+    });
+  }, [edit, arrangements, savedLooks, sequenceAssets, layoutGroupings]);
+
+  const removeMoment = useCallback(id => edit(list => list.filter(entry => entry.id !== id)), [edit]);
+  const moveMoment = useCallback((id, toIndex) => edit(list => {
+    const from = list.findIndex(entry => entry.id === id);
+    if (from < 0 || toIndex < 0 || toIndex >= list.length || from === toIndex) return list;
+    const next = list.slice();
+    const [entry] = next.splice(from, 1);
+    next.splice(toIndex, 0, entry);
+    return next;
+  }), [edit]);
+  const tuneMoment = useCallback((id, patch) => edit(list => list.map(entry => {
+    if (entry.id !== id) return entry;
+    const { tuning: _old, ...rest } = entry;
+    const tuning = patch ? normalizePlaylistTuning({ speed: 1, hueShift: 0, brightness: 1, ...(entry.tuning || {}), ...patch }) : null;
+    return tuning ? { ...rest, tuning } : rest;
+  })), [edit]);
+  /** Open the arrangement a Moment plays on, so the Layers panel follows. */
+  const openArrangement = useCallback(groupingId => {
+    if (groupingId && groupingId !== arrangements.activeId && groupingIds.includes(groupingId)) {
+      updateLayoutGroupings(selectGrouping(arrangements, groupingId), { history: false });
+    }
+  }, [arrangements, groupingIds, updateLayoutGroupings]);
+
+  return {
+    projectId, arrangements, playlist, timing, timeline, library, savedLooks,
+    edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement,
+    setEnd: end => setControls({ end }),
+    setPlayOnCard: enabled => setControls({ enabled: Boolean(enabled) }),
+  };
+}
