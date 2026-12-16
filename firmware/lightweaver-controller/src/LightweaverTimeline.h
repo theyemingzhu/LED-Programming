@@ -12,6 +12,10 @@
 //   ease      e = floor(p * p * (765 - 2p) / 65025)
 //   level     l0 + trunc((l1 - l0) * (t - t0) / (t1 - t0))
 //   shuffle   the LCG and constants of SHUFFLE_CONSTANTS
+//   per light front = floor(e * (255 + 64) / 255), k from the line place,
+//             w = floor(clamp(front - k, 0, 64) * 255 / 64)   (wipe, dissolve)
+//   speed     rate r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0)), and pattern
+//             time warped(t) = sum over pieces floor((b - a) * (ra + rb) / 200)
 // C integer division truncates toward zero, which is Math.trunc.
 
 #include <cstddef>
@@ -21,6 +25,12 @@
 constexpr uint8_t LW_TIMELINE_VERSION = 1;
 constexpr uint8_t LW_MAX_TIMELINE_CUES = 96;
 constexpr uint8_t LW_MAX_TIMELINE_POINTS = 64;
+constexpr uint8_t LW_MAX_TIMELINE_SPEED_POINTS = 64;
+constexpr uint16_t LW_TIMELINE_MIN_RATE = 25;
+constexpr uint16_t LW_TIMELINE_MAX_RATE = 400;
+// How many 0..255 steps the soft edge of a wipe (and a dissolve's grain) spans.
+constexpr int32_t LW_TIMELINE_SWEEP_SOFT = 64;
+constexpr uint32_t LW_TIMELINE_DISSOLVE_MULTIPLIER = 2654435761u;
 // One fade per Moment at most; a Moment is a playlist entry. Independent
 // literal (this header never includes LightweaverTypes.h); LightweaverTypes.h
 // static_asserts it equals LW_MAX_PLAYLIST_ENTRIES.
@@ -50,6 +60,17 @@ enum LwFadeKind : uint8_t {
   LW_FADE_BLEND = 0,
   LW_FADE_DARK = 1,
   LW_FADE_CUT = 2,
+  // Wipe and Dissolve are a Blend whose amount is per light (lwTimelineLightAmount).
+  LW_FADE_WIPE = 3,
+  LW_FADE_DISSOLVE = 4,
+};
+
+// Which way a wipe travels along the line of lights. Only a wipe reads it.
+enum LwWipeDir : uint8_t {
+  LW_WIPE_FORWARD = 0,  // from the first light to the last
+  LW_WIPE_BACK = 1,     // from the last to the first
+  LW_WIPE_OUT = 2,      // from the middle out to both ends
+  LW_WIPE_IN = 3,       // from both ends in to the middle
 };
 
 enum LwTimelineEnd : uint8_t {
@@ -70,7 +91,43 @@ inline bool lwTimelineFadeKindFrom(const char* text, uint8_t& out) {
   if (std::strcmp(text, "blend") == 0) { out = LW_FADE_BLEND; return true; }
   if (std::strcmp(text, "dark") == 0) { out = LW_FADE_DARK; return true; }
   if (std::strcmp(text, "cut") == 0) { out = LW_FADE_CUT; return true; }
+  if (std::strcmp(text, "wipe") == 0) { out = LW_FADE_WIPE; return true; }
+  if (std::strcmp(text, "dissolve") == 0) { out = LW_FADE_DISSOLVE; return true; }
   return false;
+}
+
+inline const char* lwTimelineFadeKindName(uint8_t kind) {
+  switch (kind) {
+    case LW_FADE_DARK: return "dark";
+    case LW_FADE_CUT: return "cut";
+    case LW_FADE_WIPE: return "wipe";
+    case LW_FADE_DISSOLVE: return "dissolve";
+    default: return "blend";
+  }
+}
+
+inline bool lwTimelineWipeDirFrom(const char* text, uint8_t& out) {
+  if (!text) return false;
+  if (std::strcmp(text, "forward") == 0) { out = LW_WIPE_FORWARD; return true; }
+  if (std::strcmp(text, "back") == 0) { out = LW_WIPE_BACK; return true; }
+  if (std::strcmp(text, "out") == 0) { out = LW_WIPE_OUT; return true; }
+  if (std::strcmp(text, "in") == 0) { out = LW_WIPE_IN; return true; }
+  return false;
+}
+
+inline const char* lwTimelineWipeDirName(uint8_t dir) {
+  return dir == LW_WIPE_BACK ? "back" : dir == LW_WIPE_OUT ? "out" : dir == LW_WIPE_IN ? "in" : "forward";
+}
+
+// The fades that mix two pictures (everything but Through dark and Cut).
+inline bool lwTimelineFadeMixes(uint8_t kind) {
+  return kind == LW_FADE_BLEND || kind == LW_FADE_WIPE || kind == LW_FADE_DISSOLVE;
+}
+
+// How a mix spreads along the lights: wipe, dissolve, or blend (one amount)
+// for every other kind.
+inline uint8_t lwTimelineMixKind(uint8_t kind) {
+  return (kind == LW_FADE_WIPE || kind == LW_FADE_DISSOLVE) ? kind : static_cast<uint8_t>(LW_FADE_BLEND);
 }
 
 inline bool lwTimelineEndFrom(const char* text, uint8_t& out) {
@@ -115,6 +172,121 @@ inline uint8_t lwTimelineMix8(uint8_t out, uint8_t in, uint8_t amount) {
 inline void lwTimelineMixBytes(uint8_t* live, const uint8_t* held, size_t count, uint8_t amount) {
   if (amount == 255 || live == nullptr || held == nullptr) return;
   for (size_t i = 0; i < count; i++) live[i] = lwTimelineMix8(held[i], live[i], amount);
+}
+
+// ---- per-light amount (Wipe and Dissolve) -------------------------------------
+//
+// Light i of a line of n lights, e (0..255) into the transition:
+//   front = floor(e * (255 + S) / 255), S = 64
+//   u     = n > 1 ? floor(i * 255 / (n - 1)) : 0
+//   wipe  k = forward u | back 255 - u | out |2u - 255| | in 255 - |2u - 255|
+//   dissolve k = ((i + 1) * 2654435761 mod 2^32) >> 24
+//   w     = floor(clamp(front - k, 0, S) * 255 / S)
+// e = 0 gives every w 0 and e = 255 every w 255 (front reaches 319 >= 255 + 64).
+
+inline uint16_t lwTimelineSweepFront(uint8_t e) {
+  return static_cast<uint16_t>((static_cast<uint32_t>(e) * (255u + LW_TIMELINE_SWEEP_SOFT)) / 255u);
+}
+
+// k for a wipe from u (the light's place on the line, 0..255).
+inline uint8_t lwTimelineWipeKey(uint8_t dir, uint32_t u) {
+  const int32_t centred = 2 * static_cast<int32_t>(u) - 255;
+  const int32_t away = centred < 0 ? -centred : centred;
+  switch (dir) {
+    case LW_WIPE_BACK: return static_cast<uint8_t>(255u - u);
+    case LW_WIPE_OUT: return static_cast<uint8_t>(away);
+    case LW_WIPE_IN: return static_cast<uint8_t>(255 - away);
+    default: return static_cast<uint8_t>(u);
+  }
+}
+
+inline uint8_t lwTimelineDissolveKey(uint32_t i) {
+  return static_cast<uint8_t>(((i + 1u) * LW_TIMELINE_DISSOLVE_MULTIPLIER) >> 24);
+}
+
+// w from front and k. (front - k) is 0..64 after the clamp, so * 255 / 64 is
+// exact as a shift.
+inline uint8_t lwTimelineSweepWeight(uint16_t front, uint8_t k) {
+  int32_t d = static_cast<int32_t>(front) - static_cast<int32_t>(k);
+  if (d <= 0) return 0;
+  if (d >= LW_TIMELINE_SWEEP_SOFT) return 255;
+  return static_cast<uint8_t>((d * 255) >> 6);
+}
+static_assert(LW_TIMELINE_SWEEP_SOFT == 64, "lwTimelineSweepWeight divides by 64 as a shift");
+
+// The amount of light i of n, one light at a time (the reference the fast
+// runs below are tested against). Blend, Dark and Cut give e for every light.
+inline uint8_t lwTimelineLightAmount(uint8_t kind, uint8_t dir, uint8_t e, uint32_t i, uint32_t n) {
+  if (kind != LW_FADE_WIPE && kind != LW_FADE_DISSOLVE) return e;
+  uint8_t k;
+  if (kind == LW_FADE_DISSOLVE) {
+    k = lwTimelineDissolveKey(i);
+  } else {
+    const uint32_t u = n > 1 ? static_cast<uint32_t>((static_cast<uint64_t>(i) * 255u) / (n - 1u)) : 0u;
+    k = lwTimelineWipeKey(dir, u);
+  }
+  return lwTimelineSweepWeight(lwTimelineSweepFront(e), k);
+}
+
+// Mixes `count` pixels (three bytes each) of `live` toward themselves from
+// `held`, light by light: the first pixel is light `first` of a line of `n`,
+// the next is first + 1 (first - 1 when `descending`, for a reversed strip
+// segment). In place, no allocation, and no division per light: a wipe's u is
+// stepped (255 * i = u * (n - 1) + r), a dissolve's k is one multiply.
+inline void lwTimelineSweepMixRun(uint8_t* live, const uint8_t* held, uint32_t count, uint8_t kind, uint8_t dir,
+                                  uint8_t e, uint32_t first, uint32_t n, bool descending = false) {
+  if (live == nullptr || held == nullptr || count == 0) return;
+  const uint16_t front = lwTimelineSweepFront(e);
+  const bool wipe = kind == LW_FADE_WIPE;
+  const uint32_t span = n > 1 ? n - 1u : 1u;
+  const uint32_t stepQ = n > 1 ? 255u / span : 0u;
+  const uint32_t stepR = n > 1 ? 255u % span : 0u;
+  uint32_t i = first;
+  uint32_t u = 0;
+  uint32_t r = 0;
+  if (wipe && n > 1) {
+    const uint64_t scaled = static_cast<uint64_t>(i) * 255u;
+    u = static_cast<uint32_t>(scaled / span);
+    r = static_cast<uint32_t>(scaled % span);
+  }
+  for (uint32_t p = 0; p < count; p++) {
+    const uint8_t k = wipe ? lwTimelineWipeKey(dir, u) : lwTimelineDissolveKey(i);
+    const uint8_t w = lwTimelineSweepWeight(front, k);
+    uint8_t* px = live + 3u * p;
+    const uint8_t* hx = held + 3u * p;
+    if (w == 0) {
+      px[0] = hx[0];
+      px[1] = hx[1];
+      px[2] = hx[2];
+    } else if (w != 255) {
+      px[0] = lwTimelineMix8(hx[0], px[0], w);
+      px[1] = lwTimelineMix8(hx[1], px[1], w);
+      px[2] = lwTimelineMix8(hx[2], px[2], w);
+    }
+    if (descending) {
+      if (i == 0) break;
+      i--;
+      if (wipe && n > 1) {
+        if (r >= stepR) {
+          r -= stepR;
+          u -= stepQ;
+        } else {
+          r = r + span - stepR;
+          u -= stepQ + 1u;
+        }
+      }
+    } else {
+      i++;
+      if (wipe && n > 1) {
+        u += stepQ;
+        r += stepR;
+        if (r >= span) {
+          r -= span;
+          u++;
+        }
+      }
+    }
+  }
 }
 
 // The fade a Moment plays: a Cut is 0, any other fade is clamped to the
@@ -184,6 +356,7 @@ struct LwTimelineMoment {
   uint32_t lengthMs = 30000;
   uint32_t fadeMs = 0;            // the fade as played (lwTimelinePlayedFadeMs)
   uint8_t fadeKind = LW_FADE_BLEND;
+  uint8_t fadeDir = LW_WIPE_FORWARD;
   // Same value >= 0 on both sides of a join = "same comp": on the card, both
   // looks are zone-look looks on the same zone set.
   int16_t compKey = -1;
@@ -191,6 +364,8 @@ struct LwTimelineMoment {
   uint8_t pointCount = 0;
   uint8_t cueStart = 0;           // this Moment's cues: cues[cueStart ..+cueCount), sorted by atMs
   uint8_t cueCount = 0;
+  uint8_t speedStart = 0;         // this Moment's speed line: speed[speedStart ..+speedCount), sorted, no two at one time
+  uint8_t speedCount = 0;
 };
 
 // One layer change. `zone` is the runtime zone index in the Moment's zone set.
@@ -198,6 +373,8 @@ struct LwTimelineCue {
   uint32_t atMs = 0;
   uint32_t fadeMs = 0;
   uint8_t zone = LW_TIMELINE_NO_ZONE;
+  uint8_t kind = LW_FADE_BLEND;   // blend, wipe or dissolve
+  uint8_t dir = LW_WIPE_FORWARD;
 };
 
 // How many of a Moment's layer changes (sorted by time) are due when its
@@ -210,6 +387,7 @@ inline uint8_t lwTimelineCuesDue(const LwTimelineCue* cues, uint8_t count, uint8
 struct LwTimelineFade {
   uint32_t ms = 0;
   uint8_t kind = LW_FADE_BLEND;
+  uint8_t dir = LW_WIPE_FORWARD;
 };
 
 // The Moment that was playing when this one began. `foreign` is a look picked
@@ -243,6 +421,8 @@ struct LwTimelineLayerState {
   uint8_t transition = 0;     // 0 = the Moment's start, k = its k-th change (1-based)
   uint32_t atMs = 0;          // when the active transition began, in Moment time
   uint32_t fadeMs = 0;
+  uint8_t kind = LW_FADE_BLEND;  // how the active transition spreads: blend, wipe or dissolve
+  uint8_t dir = LW_WIPE_FORWARD;
 };
 
 inline const LwTimelinePoint* lwTimelineMomentPoints(const LwTimelineMoment& moment,
@@ -275,11 +455,15 @@ inline LwLayerRef lwTimelineLayerTargetAt(const LwTimelineMoment* moments, const
 // amount runs on `startElapsedMs` (the card keeps a fade moving through a
 // Stay; Studio passes localMs), a change's on localMs - at.
 // `same(a, b)` answers whether two references play the same look.
+// `startKind`/`startDir`: how the start spreads (the Moment's fade as played,
+// through lwTimelineMixKind); a change at 0 is part of the start and takes it.
 template <class Same>
 inline LwTimelineLayerState lwTimelineLayerState(const LwTimelineMoment* moments, const LwTimelineCue* cues,
                                                  uint8_t moment, uint8_t zone, uint32_t localMs,
                                                  uint32_t startFadeMs, uint32_t startElapsedMs,
-                                                 bool hasStartFrom, LwLayerRef startFrom, Same same) {
+                                                 bool hasStartFrom, LwLayerRef startFrom, Same same,
+                                                 uint8_t startKind = LW_FADE_BLEND,
+                                                 uint8_t startDir = LW_WIPE_FORWARD) {
   LwTimelineLayerState state;
   state.target.moment = moment;
   state.target.cue = LW_TIMELINE_OWN_LOOK;
@@ -288,6 +472,8 @@ inline LwTimelineLayerState lwTimelineLayerState(const LwTimelineMoment* moments
   state.fadeMs = startFadeMs;
   state.atMs = 0;
   state.transition = 0;
+  state.kind = lwTimelineMixKind(startKind);
+  state.dir = startDir;  // as carried; only a wipe reads it
   LwLayerRef previousTarget = state.target;
   const LwTimelineMoment& m = moments[moment];
   uint8_t ordinal = 0;
@@ -312,6 +498,8 @@ inline LwTimelineLayerState lwTimelineLayerState(const LwTimelineMoment* moments
       state.atMs = cue.atMs;
       state.fadeMs = cue.fadeMs;
       state.transition = ordinal;
+      state.kind = lwTimelineMixKind(cue.kind);
+      state.dir = cue.dir;
     }
     previousTarget = target;
   }
@@ -337,6 +525,7 @@ struct LwTimelineState {
   uint8_t brightnessLevel = 100;
   uint32_t fadeMs = 0;          // the fade as played
   uint8_t fadeKind = LW_FADE_BLEND;
+  uint8_t fadeDir = LW_WIPE_FORWARD;  // a wipe's direction (forward for anything the card decoded that is not a wipe)
   bool fading = false;
 };
 
@@ -358,16 +547,21 @@ inline LwTimelineState lwTimelineMomentState(const LwTimelineMoment* moments, co
   state.outgoingLocalMs = momentOut ? outgoing.localMs : 0;
   if (override) {
     state.fadeKind = override->kind;
+    state.fadeDir = override->dir;
     state.fadeMs = lwTimelinePlayedFadeMs(override->ms, override->kind, moment.lengthMs);
   } else {
     state.fadeKind = moment.fadeKind;
+    state.fadeDir = moment.fadeDir;
     state.fadeMs = moment.fadeMs;
   }
+  // The direction is reported as the Moment carries it (the card's decode
+  // keeps one only for a wipe); only a wipe ever reads it.
   const LwTimelineMoment* out = momentOut ? &moments[outgoing.index] : nullptr;
   state.sameComp = out && out->compKey >= 0 && out->compKey == moment.compKey;
   state.fading = hasOut && state.fadeMs > 0 && fadeElapsedMs < state.fadeMs && state.fadeKind != LW_FADE_CUT;
   bool darkFirstHalf = false;
-  if (state.fading && state.fadeKind == LW_FADE_BLEND) {
+  if (state.fading && lwTimelineFadeMixes(state.fadeKind)) {
+    // Blend, Wipe and Dissolve: the same mix; only how it spreads differs.
     if (state.sameComp) {
       state.mode = LW_TIMELINE_LAYERS;
       state.useFrom = true;
@@ -407,6 +601,73 @@ inline LwTimelineState lwTimelineMomentState(const LwTimelineMoment* moments, co
     }
   }
   return state;
+}
+
+// ---- speed line ----------------------------------------------------------------
+//
+// A Moment's patterns run on pattern time. With points {atMs, rate} (rate a
+// percent, 25..400, sorted by atMs, no two at one time):
+//   rate(t)   the straight line between the points either side, held flat
+//             before the first and after the last, 100 with no points
+//   warped(t) [0, t] split at the points; a piece [a, b] adds
+//             floor((b - a) * (rate(a) + rate(b)) / 200)
+// warped(t) = t with no points. 64-bit intermediates: a 3600 s Moment at 400%
+// is 14,400,000 ms of pattern time.
+
+struct LwTimelineSpeedPoint {
+  uint32_t atMs = 0;
+  uint16_t rate = 100;
+  // Which Moment this point belongs to (an index into the card's timeline id
+  // table; the functions below never read it).
+  uint8_t owner = 0;
+};
+
+inline uint16_t lwTimelineRateAt(const LwTimelineSpeedPoint* points, uint8_t count, uint32_t tMs) {
+  if (!points || count == 0) return 100;
+  if (tMs <= points[0].atMs) return points[0].rate;
+  const LwTimelineSpeedPoint& last = points[count - 1];
+  if (tMs >= last.atMs) return last.rate;
+  uint8_t index = 0;
+  while (index + 1 < count && points[index + 1].atMs <= tMs) index++;
+  const LwTimelineSpeedPoint& a = points[index];
+  const LwTimelineSpeedPoint& b = points[index + 1];
+  if (b.atMs == a.atMs) return b.rate;
+  const int64_t delta = static_cast<int64_t>(b.rate) - static_cast<int64_t>(a.rate);
+  const int64_t span = static_cast<int64_t>(b.atMs) - static_cast<int64_t>(a.atMs);
+  const int64_t into = static_cast<int64_t>(tMs) - static_cast<int64_t>(a.atMs);
+  return static_cast<uint16_t>(static_cast<int64_t>(a.rate) + (delta * into) / span);
+}
+
+// One pass over the points: at each point strictly inside (0, t) the rate is
+// that point's own (lwTimelineRateAt at a point's time names it, the later of
+// two at one time, the first at the first point's time).
+inline uint32_t lwTimelineWarpedMs(const LwTimelineSpeedPoint* points, uint8_t count, uint32_t tMs) {
+  if (!points || count == 0) return tMs;
+  uint64_t total = 0;
+  uint32_t a = 0;
+  uint64_t rateA = lwTimelineRateAt(points, count, 0);
+  for (uint8_t j = 0; j < count; j++) {
+    const uint32_t b = points[j].atMs;
+    if (b <= a) continue;
+    if (b >= tMs) break;
+    uint8_t k = j;
+    while (k + 1 < count && points[k + 1].atMs == b) k++;
+    const uint64_t rateB = b <= points[0].atMs ? points[0].rate : points[k].rate;
+    total += (static_cast<uint64_t>(b - a) * (rateA + rateB)) / 200u;
+    a = b;
+    rateA = rateB;
+    j = k;
+  }
+  if (tMs > a) {
+    const uint64_t rateT = lwTimelineRateAt(points, count, tMs);
+    total += (static_cast<uint64_t>(tMs - a) * (rateA + rateT)) / 200u;
+  }
+  return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
+}
+
+inline const LwTimelineSpeedPoint* lwTimelineMomentSpeed(const LwTimelineMoment& moment,
+                                                         const LwTimelineSpeedPoint* speed) {
+  return speed && moment.speedCount ? speed + moment.speedStart : nullptr;
 }
 
 // ---- the player --------------------------------------------------------------
@@ -515,6 +776,7 @@ inline void lwTimelineGoto(LwTimelinePlayer& player, const LwTimelineMoment* mom
   player.hasFadeOverride = true;
   player.fadeOverride.ms = LW_TIMELINE_GOTO_FADE_MS;
   player.fadeOverride.kind = LW_FADE_BLEND;
+  player.fadeOverride.dir = LW_WIPE_FORWARD;
   lwTimelineBegin(player, position, nowMs, wasStarted ? player.running || player.finished : true);
 }
 
@@ -619,6 +881,140 @@ inline LwTimelineState lwTimelinePlayerState(const LwTimelinePlayer& player, con
                                player.hasFadeOverride ? &player.fadeOverride : nullptr);
 }
 
+// ---- pattern time on the card --------------------------------------------------
+//
+// The zone animation clocks run on one pattern clock. Each frame it moves by
+// what this returns: warped(now) - warped(before) of the Moment playing, so
+// the sum over a Moment is exactly warped(length) and nothing drifts. Where
+// the Moment's timer does not move the patterns still do, at the rate the
+// timer stopped on:
+//   Stay, or a hold that ended   wall time * rate(timer) / 100
+//   a dark fade's first half     the outgoing look keeps playing at the rate
+//                                it ended on until the swap at the bottom
+// A new Moment (or a goto) starts its own warped time at 0; the frame it
+// begins in adds the rest of the outgoing Moment up to where it was left.
+// Rate-scaled steps carry their hundredths, so they do not drift either.
+
+struct LwTimelinePatternTime {
+  bool valid = false;
+  uint32_t generation = 0;
+  uint8_t index = 0;
+  uint32_t localMs = 0;     // the Moment time accounted up to
+  uint32_t warpedMs = 0;    // warped(localMs)
+  bool holding = false;     // a dark fade's first half: the outgoing look plays on
+  uint16_t holdRate = 100;
+  uint32_t remainder = 0;   // carried by wall * rate / 100 steps, 0..99
+  // warped() is a sum of floors, and a falling line's truncated rate can make
+  // it dip by a few ms from one millisecond to the next. Pattern time never
+  // runs backwards: a dip is owed here and repaid from the next steps, so the
+  // total stays exactly warped() whenever nothing is owed.
+  uint32_t owed = 0;
+  uint16_t rate = 100;      // what the patterns move at now (status)
+};
+
+// Adds a signed move of warped time to a step, through the debt.
+inline uint64_t lwTimelineWarpedStep(LwTimelinePatternTime& pt, uint32_t from, uint32_t to) {
+  if (to < from) {
+    const uint32_t dip = from - to;
+    pt.owed = pt.owed > UINT32_MAX - dip ? UINT32_MAX : pt.owed + dip;
+    return 0;
+  }
+  uint32_t move = to - from;
+  const uint32_t pay = pt.owed < move ? pt.owed : move;
+  pt.owed -= pay;
+  return move - pay;
+}
+
+inline uint32_t lwTimelineScaledStep(LwTimelinePatternTime& pt, uint32_t wallMs, uint16_t rate) {
+  const uint64_t scaled = static_cast<uint64_t>(wallMs) * rate + pt.remainder;
+  pt.remainder = static_cast<uint32_t>(scaled % 100u);
+  return static_cast<uint32_t>(scaled / 100u);
+}
+
+// The pattern time to add for a frame `wallDeltaMs` long that ends at `nowMs`,
+// after the player was ticked. `holdingOutgoing`: the lights still show the
+// outgoing Moment (a dark fade before its swap).
+inline uint32_t lwTimelinePatternStep(LwTimelinePatternTime& pt, const LwTimelinePlayer& player,
+                                      const LwTimelineMoment* moments, const LwTimelineSpeedPoint* speed,
+                                      uint32_t nowMs, uint32_t wallDeltaMs, bool holdingOutgoing) {
+  if (!player.started || player.count == 0) {
+    pt.valid = false;
+    pt.rate = 100;
+    return wallDeltaMs;
+  }
+  const uint8_t index = lwTimelineCurrent(player);
+  const LwTimelineMoment& moment = moments[index];
+  const LwTimelineSpeedPoint* points = lwTimelineMomentSpeed(moment, speed);
+  const uint8_t count = moment.speedCount;
+  const uint32_t local = lwTimelineElapsed(player, moments, nowMs);
+  const uint32_t warpedLocal = lwTimelineWarpedMs(points, count, local);
+  const uint16_t rateLocal = lwTimelineRateAt(points, count, local);
+  uint64_t step = 0;
+  if (!pt.valid) {
+    // Pattern time was on wall time until now (nothing played, or a look was
+    // picked by hand): carry on from here at the rate the timer reads.
+    pt.valid = true;
+    pt.generation = player.generation;
+    pt.index = index;
+    pt.holding = false;
+    pt.holdRate = 100;
+    pt.remainder = 0;
+    pt.owed = 0;
+    step = lwTimelineScaledStep(pt, wallDeltaMs, rateLocal);
+  } else if (pt.generation != player.generation) {
+    // The part of this frame before the Moment began, then the part after.
+    const uint32_t frameStart = nowMs - wallDeltaMs;
+    uint32_t before = player.fadeStartedAtMs - frameStart;
+    if (before > wallDeltaMs) before = 0;  // began before this frame (or a foreign start)
+    const uint32_t after = wallDeltaMs - before;
+    {
+      const LwTimelineOutgoing& out = player.outgoing;
+      const LwTimelineMoment& was = moments[pt.index];
+      const LwTimelineSpeedPoint* wasPoints = lwTimelineMomentSpeed(was, speed);
+      if (pt.holding) {
+        step += lwTimelineScaledStep(pt, before, pt.holdRate);
+      } else if (out.present && !out.foreign && out.index == pt.index && out.localMs > pt.localMs) {
+        step += lwTimelineWarpedStep(pt, pt.warpedMs, lwTimelineWarpedMs(wasPoints, was.speedCount, out.localMs));
+      } else {
+        step += lwTimelineScaledStep(pt, before, lwTimelineRateAt(wasPoints, was.speedCount, pt.localMs));
+      }
+    }
+    // Under a dark fade the outgoing Moment plays on at the rate it ended on;
+    // a look picked outside the timeline has no line (100).
+    uint16_t outRate = 100;
+    const LwTimelineOutgoing& out = player.outgoing;
+    if (out.present && !out.foreign && out.index < player.count) {
+      const LwTimelineMoment& from = moments[out.index];
+      outRate = lwTimelineRateAt(lwTimelineMomentSpeed(from, speed), from.speedCount, out.localMs);
+    }
+    pt.generation = player.generation;
+    pt.index = index;
+    pt.holding = holdingOutgoing;
+    pt.holdRate = outRate;
+    if (holdingOutgoing) {
+      step += lwTimelineScaledStep(pt, after, outRate);
+    } else if (local > 0 && player.running) {
+      step += warpedLocal;
+    } else {
+      step += lwTimelineScaledStep(pt, after, rateLocal);
+    }
+  } else if (pt.holding) {
+    // Still the outgoing look, or the swap at the bottom happened this frame:
+    // the incoming Moment's warped time is counted from here on.
+    step = lwTimelineScaledStep(pt, wallDeltaMs, pt.holdRate);
+    pt.holding = holdingOutgoing;
+  } else if (local > pt.localMs) {
+    step = lwTimelineWarpedStep(pt, pt.warpedMs, warpedLocal);
+  } else {
+    // Stay, or the last Moment of a hold reached its end.
+    step = lwTimelineScaledStep(pt, wallDeltaMs, rateLocal);
+  }
+  pt.localMs = local;
+  pt.warpedMs = warpedLocal;
+  pt.rate = pt.holding ? pt.holdRate : rateLocal;
+  return step > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(step);
+}
+
 // ---- layer mixes on the card --------------------------------------------------
 //
 // Same comp: each runtime zone ("layer") whose look changes mixes on its own,
@@ -634,6 +1030,8 @@ struct LwTimelineLayerMixes {
   uint32_t mask = 0;  // one bit per zone with a mix running
   uint32_t startedAtMs[LW_TIMELINE_MAX_LAYERS] = {};
   uint32_t fadeMs[LW_TIMELINE_MAX_LAYERS] = {};
+  uint8_t kind[LW_TIMELINE_MAX_LAYERS] = {};  // blend, wipe or dissolve
+  uint8_t dir[LW_TIMELINE_MAX_LAYERS] = {};
 };
 
 // How much of what the zone draws now shows (255 = all of it, no mix).
@@ -643,7 +1041,8 @@ inline uint8_t lwTimelineLayerMixAmount(const LwTimelineLayerMixes& mixes, uint8
 }
 
 // Starts (or restarts) zone `zone`'s mix; no fade ends it at once.
-inline void lwTimelineLayerMixBegin(LwTimelineLayerMixes& mixes, uint8_t zone, uint32_t startedAtMs, uint32_t fadeMs) {
+inline void lwTimelineLayerMixBegin(LwTimelineLayerMixes& mixes, uint8_t zone, uint32_t startedAtMs, uint32_t fadeMs,
+                                    uint8_t kind = LW_FADE_BLEND, uint8_t dir = LW_WIPE_FORWARD) {
   if (zone >= LW_TIMELINE_MAX_LAYERS) return;
   if (fadeMs == 0) {
     mixes.mask &= ~(1u << zone);
@@ -651,7 +1050,18 @@ inline void lwTimelineLayerMixBegin(LwTimelineLayerMixes& mixes, uint8_t zone, u
   }
   mixes.startedAtMs[zone] = startedAtMs;
   mixes.fadeMs[zone] = fadeMs;
+  mixes.kind[zone] = lwTimelineMixKind(kind);
+  mixes.dir[zone] = mixes.kind[zone] == LW_FADE_WIPE ? dir : static_cast<uint8_t>(LW_WIPE_FORWARD);
   mixes.mask |= (1u << zone);
+}
+
+// The zones whose running mix spreads per light (wipe or dissolve).
+inline uint32_t lwTimelineSweepMask(const LwTimelineLayerMixes& mixes) {
+  uint32_t sweeps = 0;
+  for (uint8_t z = 0; z < LW_TIMELINE_MAX_LAYERS; z++) {
+    if ((mixes.mask & (1u << z)) && mixes.kind[z] != LW_FADE_BLEND) sweeps |= (1u << z);
+  }
+  return sweeps;
 }
 
 // Copies what zone `zone` shows now on `live` into `kept`.
@@ -665,9 +1075,14 @@ inline void lwTimelineKeepLayer(uint8_t zone, const uint8_t* live, uint8_t* kept
 // After a render, before the frame goes out: each mixing zone moves from its
 // kept picture toward what was just drawn, in place on `live`. A finished
 // mix is dropped.
-template <class Ranges>
+// A blend mixes every pixel `ranges` names (the zone and its mirror copies)
+// by one amount. A wipe or dissolve mixes light by light along `line`: the
+// zone's own ranges in listed order, its lights counted 0..n-1 across them.
+// Its mirror copies are not mixed here; the caller copies them again from
+// the mixed source, so a copy shows what its source light shows.
+template <class Ranges, class Line>
 inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint32_t nowMs,
-                                      uint8_t* live, const uint8_t* kept, Ranges ranges) {
+                                      uint8_t* live, const uint8_t* kept, Ranges ranges, Line line) {
   for (uint8_t z = 0; z < LW_TIMELINE_MAX_LAYERS; z++) {
     if (!(mixes.mask & (1u << z))) continue;
     const uint8_t amount = lwTimelineLayerMixAmount(mixes, z, nowMs);
@@ -675,10 +1090,28 @@ inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneC
       mixes.mask &= ~(1u << z);
       continue;
     }
-    ranges(z, [&](uint32_t start, uint32_t count) {
-      lwTimelineMixBytes(live + 3u * start, kept + 3u * start, 3u * static_cast<size_t>(count), amount);
+    if (mixes.kind[z] == LW_FADE_BLEND) {
+      ranges(z, [&](uint32_t start, uint32_t count) {
+        lwTimelineMixBytes(live + 3u * start, kept + 3u * start, 3u * static_cast<size_t>(count), amount);
+      });
+      continue;
+    }
+    uint32_t n = 0;
+    line(z, [&](uint32_t, uint32_t count) { n += count; });
+    uint32_t first = 0;
+    const uint8_t kind = mixes.kind[z];
+    const uint8_t dir = mixes.dir[z];
+    line(z, [&](uint32_t start, uint32_t count) {
+      lwTimelineSweepMixRun(live + 3u * start, kept + 3u * start, count, kind, dir, amount, first, n);
+      first += count;
     });
   }
+}
+
+template <class Ranges>
+inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint32_t nowMs,
+                                      uint8_t* live, const uint8_t* kept, Ranges ranges) {
+  lwTimelineApplyLayerMixes(mixes, zoneCount, nowMs, live, kept, ranges, ranges);
 }
 
 // A Moment change on the same comp, layer by layer:
@@ -690,10 +1123,12 @@ inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneC
 // when its look changed, and also when a mix of its own was still running,
 // so a mix cut short by a second change starts from the picture it had
 // reached, never from where the old mix began. Other zones keep drawing.
+// Every mix started here spreads as `kind`/`dir` (the Moment's fade as played).
 template <class Ranges, class Remember, class Select, class Changed>
 inline void lwTimelineSwapLayers(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint32_t nowMs,
                                  uint32_t startedAtMs, uint32_t fadeMs, const uint8_t* live, uint8_t* kept,
-                                 Ranges ranges, Remember remember, Select select, Changed changed) {
+                                 Ranges ranges, Remember remember, Select select, Changed changed,
+                                 uint8_t kind = LW_FADE_BLEND, uint8_t dir = LW_WIPE_FORWARD) {
   uint32_t wasMixing = 0;
   for (uint8_t z = 0; z < zoneCount && z < LW_TIMELINE_MAX_LAYERS; z++) {
     remember(z);
@@ -703,7 +1138,7 @@ inline void lwTimelineSwapLayers(LwTimelineLayerMixes& mixes, uint8_t zoneCount,
   select();
   mixes.mask = 0;
   for (uint8_t z = 0; z < zoneCount && z < LW_TIMELINE_MAX_LAYERS; z++) {
-    if ((wasMixing & (1u << z)) || changed(z)) lwTimelineLayerMixBegin(mixes, z, startedAtMs, fadeMs);
+    if ((wasMixing & (1u << z)) || changed(z)) lwTimelineLayerMixBegin(mixes, z, startedAtMs, fadeMs, kind, dir);
   }
 }
 

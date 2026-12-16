@@ -13,7 +13,8 @@
     "maxLooks": 64,
     "maxZoneSets": 8,
     "maxTimelineCues": 96,
-    "maxTimelinePoints": 64
+    "maxTimelinePoints": 64,
+    "maxTimelineSpeedPoints": 64
   },
   "legacyLimits": {
     "maxZones": 12,

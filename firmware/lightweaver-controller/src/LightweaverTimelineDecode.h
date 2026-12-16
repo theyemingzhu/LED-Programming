@@ -23,9 +23,18 @@
 //                                                    LW_TIMELINE_NO_ZONE = not in its zone set
 // The sink takes what was accepted (every call returns false to stop):
 //   void end(uint8_t end);
-//   bool fade(const char* id, uint32_t ms, uint8_t kind);
-//   bool cue(const char* id, uint32_t atMs, uint8_t zone, uint32_t fadeMs, JsonObjectConst look);
+//   bool fade(const char* id, uint32_t ms, uint8_t kind, uint8_t dir);
+//   bool cue(const char* id, uint32_t atMs, uint8_t zone, uint32_t fadeMs, uint8_t kind, uint8_t dir,
+//            JsonObjectConst look);
 //   bool point(const char* id, uint32_t atMs, uint8_t level);
+//   bool speed(const char* id, uint32_t atMs, uint16_t rate);
+//
+// Fade kinds: blend, wipe, dissolve, dark, cut. A kind the card does not know
+// (a newer Studio's) plays as blend rather than refusing the project; a kind
+// that is not text is refused (strict) or dropped (boot). `dir` is read only
+// for a wipe: forward (absent), back, out, in; anything else is forward. A
+// cue's `kind` is blend (absent), wipe or dissolve; dark or cut on a cue, or
+// an unknown word, is blend.
 
 namespace lw_timeline_detail {
 
@@ -59,6 +68,24 @@ inline bool optionalNumber(JsonObjectConst look, const char* key) {
 inline bool optionalInteger(JsonObjectConst look, const char* key) {
   JsonVariantConst value = look[key];
   return value.isNull() || value.is<int>();
+}
+
+// A fade or cue `kind`: absent is blend, text the card does not know is blend.
+// False only when present and not text.
+inline bool kindOf(JsonVariantConst value, uint8_t& kind) {
+  kind = LW_FADE_BLEND;
+  if (value.isNull()) return true;
+  if (!value.is<const char*>()) return false;
+  if (!lwTimelineFadeKindFrom(value.as<const char*>(), kind)) kind = LW_FADE_BLEND;
+  return true;
+}
+
+// A wipe's `dir`; forward for any other kind or any word the card does not know.
+inline uint8_t dirOf(JsonVariantConst value, uint8_t kind) {
+  uint8_t dir = LW_WIPE_FORWARD;
+  if (kind != LW_FADE_WIPE || !value.is<const char*>()) return LW_WIPE_FORWARD;
+  if (!lwTimelineWipeDirFrom(value.as<const char*>(), dir)) dir = LW_WIPE_FORWARD;
+  return dir;
 }
 
 inline bool optionalBool(JsonObjectConst look, const char* key) {
@@ -112,7 +139,7 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
   }
   sink.end(end);
 
-  const char* lists[] = {"fades", "cues", "bright"};
+  const char* lists[] = {"fades", "cues", "bright", "speed"};
   for (const char* key : lists) {
     JsonVariantConst list = timeline[key];
     if (!list.isNull() && !list.is<JsonArrayConst>()) {
@@ -124,6 +151,7 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
   JsonArrayConst cues = timeline["cues"].as<JsonArrayConst>();
   JsonArrayConst points = timeline["bright"].as<JsonArrayConst>();
   JsonArrayConst fades = timeline["fades"].as<JsonArrayConst>();
+  JsonArrayConst speeds = timeline["speed"].as<JsonArrayConst>();
   if (strict && cues.size() > LW_MAX_TIMELINE_CUES) {
     return refusef(message, messageBytes, "This project uses %u layer changes. This card holds %u.",
                    static_cast<unsigned>(cues.size()), static_cast<unsigned>(LW_MAX_TIMELINE_CUES));
@@ -131,6 +159,10 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
   if (strict && points.size() > LW_MAX_TIMELINE_POINTS) {
     return refusef(message, messageBytes, "This project uses %u brightness points. This card holds %u.",
                    static_cast<unsigned>(points.size()), static_cast<unsigned>(LW_MAX_TIMELINE_POINTS));
+  }
+  if (strict && speeds.size() > LW_MAX_TIMELINE_SPEED_POINTS) {
+    return refusef(message, messageBytes, "This project uses %u speed points. This card holds %u.",
+                   static_cast<unsigned>(speeds.size()), static_cast<unsigned>(LW_MAX_TIMELINE_SPEED_POINTS));
   }
   if (strict && fades.size() > LW_MAX_TIMELINE_FADES) {
     return refusef(message, messageBytes, "This project sets %u Moment fades. This card holds %u.",
@@ -140,17 +172,16 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
   for (JsonVariantConst item : fades) {
     JsonObjectConst fade = item.as<JsonObjectConst>();
     const char* id = fade["id"] | "";
-    const char* kindText = fade["kind"] | "";
     uint8_t kind = LW_FADE_BLEND;
     uint32_t ms = 0;
     if (fade.isNull() || !id[0]) {
       if (strict) return refuse(message, messageBytes, "Each Moment fade must name its Moment.");
       continue;
     }
-    if (!lwTimelineFadeKindFrom(kindText, kind)) {
+    if (!kindOf(fade["kind"], kind)) {
       if (strict) {
         return refusef(message, messageBytes,
-                       "The fade \"%.40s\" is not one the card knows. Use blend, dark or cut.", kindText);
+                       "The fade of \"%.40s\" must name its kind as a word: blend, wipe, dissolve, dark or cut.", id);
       }
       continue;
     }
@@ -168,7 +199,7 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
       continue;
     }
     if (kind == LW_FADE_CUT) ms = 0;
-    if (!sink.fade(id, ms, kind)) return strict ? refuse(message, messageBytes, "The card could not keep the Moment fades.") : true;
+    if (!sink.fade(id, ms, kind, dirOf(fade["dir"], kind))) return strict ? refuse(message, messageBytes, "The card could not keep the Moment fades.") : true;
   }
 
   for (JsonVariantConst item : cues) {
@@ -216,7 +247,16 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
       if (strict) return refusef(message, messageBytes, "A layer change in \"%.40s\" must carry a look with a pattern.", id);
       continue;
     }
-    if (!sink.cue(id, at, zone, fadeMs, look)) {
+    uint8_t cueKind = LW_FADE_BLEND;
+    if (!kindOf(cue["kind"], cueKind)) {
+      if (strict) {
+        return refusef(message, messageBytes,
+                       "A layer change in \"%.40s\" must name its kind as a word: blend, wipe or dissolve.", id);
+      }
+      continue;
+    }
+    cueKind = lwTimelineMixKind(cueKind);
+    if (!sink.cue(id, at, zone, fadeMs, cueKind, dirOf(cue["dir"], cueKind), look)) {
       return strict ? refuse(message, messageBytes, "The card could not keep the layer changes.") : true;
     }
   }
@@ -252,6 +292,39 @@ inline bool lwTimelineDecode(JsonVariantConst value, const Resolver& resolver, S
     }
     if (!sink.point(id, at, static_cast<uint8_t>(levelValue.as<int>()))) {
       return strict ? refuse(message, messageBytes, "The card could not keep the brightness points.") : true;
+    }
+  }
+
+  for (JsonVariantConst item : speeds) {
+    JsonObjectConst point = item.as<JsonObjectConst>();
+    const char* id = point["id"] | "";
+    uint32_t at = 0;
+    if (point.isNull() || !id[0]) {
+      if (strict) return refuse(message, messageBytes, "Each speed point must name its Moment.");
+      continue;
+    }
+    const uint32_t length = resolver.momentLengthMs(id);
+    if (length == 0) {
+      if (strict) {
+        return refusef(message, messageBytes, "The timeline names \"%.40s\", which is not a Moment in the playlist.", id);
+      }
+      continue;
+    }
+    if (!wholeMs(point["at"], UINT32_MAX, at)) {
+      if (strict) return refusef(message, messageBytes, "A speed point in \"%.40s\" must say when it is, in whole milliseconds.", id);
+      continue;
+    }
+    if (at > length) {
+      if (strict) return refusef(message, messageBytes, "A speed point in \"%.40s\" comes after that Moment ends.", id);
+      continue;
+    }
+    JsonVariantConst rateValue = point["rate"];
+    if (!rateValue.is<int>() || rateValue.as<int>() < LW_TIMELINE_MIN_RATE || rateValue.as<int>() > LW_TIMELINE_MAX_RATE) {
+      if (strict) return refusef(message, messageBytes, "A speed point in \"%.40s\" must be a whole percent from 25 to 400.", id);
+      continue;
+    }
+    if (!sink.speed(id, at, static_cast<uint16_t>(rateValue.as<int>()))) {
+      return strict ? refuse(message, messageBytes, "The card could not keep the speed points.") : true;
     }
   }
   return true;

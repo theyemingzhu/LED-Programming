@@ -312,6 +312,15 @@ uint8_t timelineCueSource[LW_MAX_TIMELINE_CUES] = {};        // index into timel
 uint8_t timelineCueCount = 0;
 LwTimelinePoint timelinePoints[LW_MAX_TIMELINE_POINTS];
 uint8_t timelinePointCount = 0;
+LwTimelineSpeedPoint timelineSpeedPoints[LW_MAX_TIMELINE_SPEED_POINTS];
+uint8_t timelineSpeedCount = 0;
+// Pattern time: the clock every zone animation clock reads (see
+// advanceZoneAnimationClock). It follows millis() exactly unless a Moment
+// with a speed line plays; then it moves by the Moment's warped time.
+LwTimelinePatternTime timelinePatternTime;
+uint32_t timelinePatternNowMs = 0;
+uint32_t timelinePatternWallMs = 0;
+bool timelinePatternClockStarted = false;
 // The lights show the timeline's Moment. False after any manual look change
 // until play is pressed again.
 bool timelineOwned = false;
@@ -327,6 +336,8 @@ CRGB* timelineHeldFrame = nullptr;     // allocatedPixels, PSRAM first
 bool timelineHeldActive = false;
 uint32_t timelineHeldStartedAtMs = 0;
 uint32_t timelineHeldMs = 0;
+uint8_t timelineHeldKind = LW_FADE_BLEND;  // blend, wipe or dissolve
+uint8_t timelineHeldDir = LW_WIPE_FORWARD;
 // Layer mixes: a copy of each mixing layer's last logical pixels.
 CRGB* timelineLayerFrame = nullptr;    // allocatedPixels, PSRAM first
 LwTimelineLayerMixes timelineLayerMixes;  // one mix per runtime zone
@@ -1954,16 +1965,23 @@ static void resetZoneAnimationClocks() {
 }
 
 // The arithmetic lives in LightweaverSharedClock.h so a host test can run it.
+// The clocks read pattern time, not `now`: the Timeline's speed line moves it
+// (runtimeServicePlaylist, once a loop pass, before any render). With no
+// speed line playing it advances exactly as millis() does.
+static uint32_t timelinePatternClockNow(uint32_t now) {
+  return timelinePatternClockStarted ? timelinePatternNowMs : now;
+}
+
 static uint32_t advanceZoneAnimationClock(uint8_t zoneIndex, uint32_t now, float speed) {
   if (zoneIndex >= LW_MAX_ZONES) return now;
-  return lwZoneClockAdvance(zoneAnimationClocks[zoneIndex], now, speed);
+  return lwZoneClockAdvance(zoneAnimationClocks[zoneIndex], timelinePatternClockNow(now), speed);
 }
 
 // capability sharedClock: POST /api/control { clockMs }. Called from the web
 // handler; the draw loop applies it at the next frame. Touches no storage, no
 // look, no zone setting.
 void runtimeSetSharedClock(uint32_t clockMs) {
-  lwZoneClocksRequestSet(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis());
+  lwZoneClocksRequestSet(zoneAnimationClocks, LW_MAX_ZONES, clockMs, timelinePatternClockNow(millis()));
 }
 
 // A zone with a flow draws its pattern ONCE onto a virtual line of `samples`
@@ -3811,6 +3829,23 @@ struct TimelineZoneRanges {
   template <class Fn>
   void operator()(uint8_t zoneIndex, Fn fn) const { forTimelineZoneRanges(zoneIndex, fn); }
 };
+
+// A zone's own line of lights for a wipe or dissolve: its ranges in listed
+// order, without its mirror copies (those are copied again after the mix).
+struct TimelineZoneLine {
+  template <class Fn>
+  void operator()(uint8_t zoneIndex, Fn fn) const {
+    if (zoneIndex >= runtimeConfig.zoneCount || zoneIndex >= LW_MAX_ZONES) return;
+    const ZoneConfig& zone = runtimeConfig.zones[zoneIndex];
+    for (uint8_t r = 0; r < zone.rangeCount && r < LW_MAX_RANGES_PER_ZONE; r++) {
+      const uint32_t start = zone.ranges[r].start;
+      if (start >= allocatedPixels) continue;
+      uint32_t count = zone.ranges[r].count;
+      if (start + count > allocatedPixels) count = allocatedPixels - start;
+      fn(start, count);
+    }
+  }
+};
 static_assert(sizeof(CRGB) == 3, "the layer mix helpers read three bytes a pixel");
 
 // Starts (or restarts) a layer mix on one zone from what it shows right now.
@@ -3818,17 +3853,19 @@ static_assert(sizeof(CRGB) == 3, "the layer mix helpers read three bytes a pixel
 // reached, so it never jumps.
 // `copyNow` false: the caller already kept the picture (a Moment change keeps
 // it before the new look's first render overwrites the canvas).
-static void timelineStartZoneMix(uint8_t zoneIndex, uint32_t startedAtMs, uint32_t fadeMs, bool copyNow) {
+static void timelineStartZoneMix(uint8_t zoneIndex, uint32_t startedAtMs, uint32_t fadeMs, bool copyNow,
+                                 uint8_t kind, uint8_t dir) {
   if (zoneIndex >= LW_MAX_ZONES || timelineLayerFrame == nullptr || leds == nullptr) return;
   if (copyNow && fadeMs > 0) {
     lwTimelineKeepLayer(zoneIndex, reinterpret_cast<const uint8_t*>(leds),
                         reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges());
   }
   if (timelineLayerMixes.mask == 0) lwTimelineFpsGuardReset(timelineFpsGuard);
-  lwTimelineLayerMixBegin(timelineLayerMixes, zoneIndex, startedAtMs, fadeMs);
+  lwTimelineLayerMixBegin(timelineLayerMixes, zoneIndex, startedAtMs, fadeMs, kind, dir);
 }
 
-static void timelineStartHeldMix(uint32_t startedAtMs, uint32_t fadeMs) {
+static void timelineStartHeldMix(uint32_t startedAtMs, uint32_t fadeMs, uint8_t kind = LW_FADE_BLEND,
+                                 uint8_t dir = LW_WIPE_FORWARD) {
   if (timelineHeldFrame == nullptr || physicalLeds == nullptr || allocatedPixels == 0 || fadeMs == 0) {
     timelineHeldActive = false;
     return;
@@ -3838,6 +3875,8 @@ static void timelineStartHeldMix(uint32_t startedAtMs, uint32_t fadeMs) {
   memcpy(timelineHeldFrame, physicalLeds, size_t(allocatedPixels) * sizeof(CRGB));
   timelineHeldStartedAtMs = startedAtMs;
   timelineHeldMs = fadeMs;
+  timelineHeldKind = lwTimelineMixKind(kind);
+  timelineHeldDir = timelineHeldKind == LW_FADE_WIPE ? dir : static_cast<uint8_t>(LW_WIPE_FORWARD);
   timelineHeldActive = true;
 }
 
@@ -3876,6 +3915,8 @@ void timelineRebuild() {
   timelineMomentCount = 0;
   timelineCueCount = 0;
   timelinePointCount = 0;
+  timelineSpeedCount = 0;
+  timelinePatternTime.valid = false;
   timelineBrightnessLevel = 100;
   const TimelineConfig* timeline = activeTimelineConfig();
   const uint32_t playlistFadeMs = runtimeConfig.playlist.fadeMs;
@@ -3892,14 +3933,17 @@ void timelineRebuild() {
       const uint8_t owner = timelineOwnerOf(timeline, item.patternId);
       uint32_t fadeMs = playlistFadeMs;
       uint8_t kind = LW_FADE_BLEND;
+      uint8_t dir = LW_WIPE_FORWARD;
       if (timeline && owner != LW_TIMELINE_NO_OWNER) {
         for (uint8_t f = 0; f < timeline->fadeCount && f < LW_MAX_TIMELINE_FADES; f++) {
           if (timeline->fades[f].owner != owner) continue;
           fadeMs = timeline->fades[f].ms;
           kind = timeline->fades[f].kind;
+          dir = timeline->fades[f].dir;
         }
       }
       moment.fadeKind = kind;
+      moment.fadeDir = kind == LW_FADE_WIPE ? dir : static_cast<uint8_t>(LW_WIPE_FORWARD);
       moment.fadeMs = lwTimelinePlayedFadeMs(fadeMs, kind, lengthMs);
       // Same comp on the card: both looks play layer looks on one arrangement.
       const LookConfig* look = findLookByExactId(item.patternId);
@@ -3910,6 +3954,8 @@ void timelineRebuild() {
       moment.cueCount = 0;
       moment.pointStart = timelinePointCount;
       moment.pointCount = 0;
+      moment.speedStart = timelineSpeedCount;
+      moment.speedCount = 0;
       if (timeline && owner != LW_TIMELINE_NO_OWNER) {
         for (uint8_t c = 0; c < timeline->cueCount && c < LW_MAX_TIMELINE_CUES; c++) {
           const TimelineCueConfig& cue = timeline->cues[c];
@@ -3923,6 +3969,8 @@ void timelineRebuild() {
           timelineCues[at].atMs = cue.atMs;
           timelineCues[at].fadeMs = cue.fadeMs;
           timelineCues[at].zone = cue.zone;
+          timelineCues[at].kind = cue.kind;
+          timelineCues[at].dir = cue.dir;
           timelineCueSource[at] = c;
           timelineCueCount++;
           moment.cueCount++;
@@ -3938,6 +3986,28 @@ void timelineRebuild() {
           timelinePoints[at] = point;
           timelinePointCount++;
           moment.pointCount++;
+        }
+        // The speed line, in time order; two points at one time keep the
+        // later one (the contract's rule), so the line never has a step.
+        for (uint8_t p = 0; p < timeline->speedCount && p < LW_MAX_TIMELINE_SPEED_POINTS; p++) {
+          const LwTimelineSpeedPoint& point = timeline->speed[p];
+          if (point.owner != owner) continue;
+          bool replaced = false;
+          for (uint8_t q = moment.speedStart; q < timelineSpeedCount; q++) {
+            if (timelineSpeedPoints[q].atMs != point.atMs) continue;
+            timelineSpeedPoints[q] = point;
+            replaced = true;
+            break;
+          }
+          if (replaced || timelineSpeedCount >= LW_MAX_TIMELINE_SPEED_POINTS) continue;
+          uint8_t at = timelineSpeedCount;
+          while (at > moment.speedStart && timelineSpeedPoints[at - 1].atMs > point.atMs) {
+            timelineSpeedPoints[at] = timelineSpeedPoints[at - 1];
+            at--;
+          }
+          timelineSpeedPoints[at] = point;
+          timelineSpeedCount++;
+          moment.speedCount++;
         }
       }
       timelineMomentEntry[timelineMomentCount] = entry;
@@ -4011,7 +4081,7 @@ static void timelineSwapToMoment(const LwTimelineState& state, bool showingOlder
     // The held picture is taken BEFORE the select: a new arrangement blanks
     // the canvas and restarts its clocks (swapRuntimeZoneSet).
     timelineLayerMixes.mask = 0;
-    timelineStartHeldMix(timelinePlayer.fadeStartedAtMs, state.fadeMs);
+    timelineStartHeldMix(timelinePlayer.fadeStartedAtMs, state.fadeMs, state.fadeKind, state.fadeDir);
   }
   if (!layers) {
     timelineShowMoment(patternId);
@@ -4027,7 +4097,8 @@ static void timelineSwapToMoment(const LwTimelineState& state, bool showingOlder
       reinterpret_cast<const uint8_t*>(leds), reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
       [](uint8_t z) { timelineZoneAppearance[z] = timelineZoneFingerprint(runtimeConfig.zones[z]); },
       [&patternId]() { timelineShowMoment(patternId); },
-      [](uint8_t z) { return timelineZoneFingerprint(runtimeConfig.zones[z]) != timelineZoneAppearance[z]; });
+      [](uint8_t z) { return timelineZoneFingerprint(runtimeConfig.zones[z]) != timelineZoneAppearance[z]; },
+      state.fadeKind, state.fadeDir);
 }
 
 // A Moment just began (the player's generation moved). A dark fade keeps the
@@ -4071,25 +4142,57 @@ static void timelineApplyDueCues(const LwTimelineState& state, uint32_t now) {
     if (source >= timeline->cueCount || cue.zone >= runtimeConfig.zoneCount) continue;
     uint32_t startedAt;
     uint32_t fadeMs;
+    uint8_t kind;
+    uint8_t dir;
     if (cue.atMs == 0) {
+      // Part of the Moment's start: it spreads as the Moment's fade does.
       startedAt = timelinePlayer.fadeStartedAtMs;
       fadeMs = state.mode == LW_TIMELINE_LAYERS ? state.fadeMs : 0;
+      kind = state.fadeKind;
+      dir = state.fadeDir;
     } else {
       startedAt = now - (state.localMs - cue.atMs);
       fadeMs = cue.fadeMs;
+      kind = cue.kind;
+      dir = cue.dir;
     }
     // A change at 0 mixes from the picture kept when the Moment began.
-    if (!timelineHeldActive) timelineStartZoneMix(cue.zone, startedAt, fadeMs, cue.atMs != 0);
+    if (!timelineHeldActive) timelineStartZoneMix(cue.zone, startedAt, fadeMs, cue.atMs != 0, kind, dir);
     applyLookZoneToRuntimeZone(runtimeConfig.zones[cue.zone], timeline->cues[source].look);
   }
   timelineCuesApplied = due;
 }
 
+// Moves pattern time once a loop pass. `driven`: a Moment plays and its speed
+// line sets the pace; otherwise pattern time follows millis().
+static void timelineAdvancePatternClock(uint32_t now, bool driven) {
+  if (!timelinePatternClockStarted) {
+    timelinePatternClockStarted = true;
+    timelinePatternNowMs = now;
+    timelinePatternWallMs = now;
+    timelinePatternTime.valid = false;
+    return;
+  }
+  const uint32_t wallDelta = now - timelinePatternWallMs;
+  timelinePatternWallMs = now;
+  if (!driven) {
+    timelinePatternNowMs += wallDelta;
+    timelinePatternTime.valid = false;
+    timelinePatternTime.rate = 100;
+    return;
+  }
+  timelinePatternNowMs += lwTimelinePatternStep(timelinePatternTime, timelinePlayer, timelineMoments,
+                                                timelineSpeedPoints, now, wallDelta, timelineDarkSwapPending);
+}
+
 // Once per loop pass, before rendering. Moves the player, swaps looks when a
 // Moment begins (or reaches the bottom of a dark fade) and sets the values
-// the render and brightness steps read. Never waits.
+// the render and brightness steps read, then moves pattern time. Never waits.
 void runtimeServicePlaylist() {
-  if (!timelineOwned || timelineMomentCount == 0 || !timelinePlayer.started) return;
+  if (!timelineOwned || timelineMomentCount == 0 || !timelinePlayer.started) {
+    timelineAdvancePatternClock(millis(), false);
+    return;
+  }
   const uint32_t now = millis();
   lwTimelineTick(timelinePlayer, timelineMoments, now);
   if (timelinePlayer.generation != timelineAppliedGeneration) {
@@ -4115,6 +4218,8 @@ void runtimeServicePlaylist() {
   timelineLookMixAmount = (state.mode == LW_TIMELINE_HELD || state.mode == LW_TIMELINE_LAYERS)
       ? lwTimelineEase8(lwTimelineFadeElapsed(timelinePlayer, now), state.fadeMs) : 255;
   if (!timelineDarkSwapPending) timelineApplyDueCues(state, now);
+  // After the swap: a dark fade still pending keeps the outgoing pace.
+  timelineAdvancePatternClock(now, true);
 }
 
 // After a render, before the frame goes out: each mixing layer moves from its
@@ -4136,8 +4241,59 @@ void timelineApplyLayerMixes(uint32_t now) {
     timelineStartHeldMix(now, left);
     return;
   }
+  const uint32_t sweeps = lwTimelineSweepMask(timelineLayerMixes);
   lwTimelineApplyLayerMixes(timelineLayerMixes, runtimeConfig.zoneCount, now, reinterpret_cast<uint8_t*>(leds),
-                            reinterpret_cast<const uint8_t*>(timelineLayerFrame), TimelineZoneRanges());
+                            reinterpret_cast<const uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
+                            TimelineZoneLine());
+  if (sweeps == 0) return;
+  // A wipe or dissolve mixed only its zone's own line: each mirror copy of
+  // such a zone is copied again from the mixed source, so it shows what its
+  // source light shows (renderMirrorZone, as the render pass did).
+  for (uint8_t z = 0; z < runtimeConfig.zoneCount && z < LW_MAX_ZONES; z++) {
+    const uint8_t source = activeZoneMirrorSource[z];
+    if (source == LW_ZONE_NO_MIRROR || source >= LW_TIMELINE_MAX_LAYERS || !(sweeps & (1u << source))) continue;
+    renderMirrorZone(runtimeConfig.zones[z], z);
+  }
+}
+
+// A wipe or dissolve over the held picture. The line is every light of the
+// piece in logical (wiring) order; the frame is physical, so each strip
+// segment is walked the way copyCanvasToPhysicalOutputs lays it out: a
+// reversed segment holds its logical lights last-first. Pixels no segment
+// covers keep their own place. No division per light (lwTimelineSweepMixRun).
+static void timelineSweepPhysicalFrame(uint8_t amount) {
+  const uint32_t n = totalPixels > allocatedPixels ? allocatedPixels : totalPixels;
+  uint8_t* live = reinterpret_cast<uint8_t*>(physicalLeds);
+  const uint8_t* held = reinterpret_cast<const uint8_t*>(timelineHeldFrame);
+  const uint8_t kind = timelineHeldKind;
+  const uint8_t dir = timelineHeldDir;
+  auto run = [&](uint32_t start, uint32_t count, uint32_t first, bool descending) {
+    if (start >= n || count == 0) return;
+    if (start + count > n) count = n - start;  // outputs are clamped to the canvas; belt and braces
+    lwTimelineSweepMixRun(live + 3u * start, held + 3u * start, count, kind, dir, amount, first, n, descending);
+  };
+  uint32_t cursor = 0;
+  for (uint8_t o = 0; o < outputCount && o < LW_MAX_OUTPUTS; o++) {
+    const OutputConfig& output = outputs[o];
+    const uint32_t base = output.start;
+    if (base > cursor) run(cursor, base - cursor, cursor, false);
+    uint32_t segmentStart = base;
+    for (uint8_t s = 0; s < output.segmentCount && s < LW_MAX_OUTPUT_SEGMENTS; s++) {
+      const OutputSegmentConfig& segment = output.segments[s];
+      if (segment.count == 0) continue;
+      if (segment.reversed) {
+        run(segmentStart, segment.count, segmentStart + segment.count - 1u, true);
+      } else {
+        run(segmentStart, segment.count, segmentStart, false);
+      }
+      segmentStart += segment.count;
+    }
+    const uint32_t end = base + output.pixels;
+    if (end > segmentStart) run(segmentStart, end - segmentStart, segmentStart, false);
+    if (end > cursor) cursor = end;
+    if (segmentStart > cursor) cursor = segmentStart;
+  }
+  if (n > cursor) run(cursor, n - cursor, cursor, false);
 }
 
 // In pushPhysicalLeds, after the colour order: the held picture under the new
@@ -4150,9 +4306,13 @@ void timelineMixPhysicalFrame() {
     timelineHeldActive = false;
     return;
   }
-  lwTimelineMixBytes(reinterpret_cast<uint8_t*>(physicalLeds),
-                     reinterpret_cast<const uint8_t*>(timelineHeldFrame),
-                     size_t(allocatedPixels) * sizeof(CRGB), amount);
+  if (timelineHeldKind == LW_FADE_BLEND) {
+    lwTimelineMixBytes(reinterpret_cast<uint8_t*>(physicalLeds),
+                       reinterpret_cast<const uint8_t*>(timelineHeldFrame),
+                       size_t(allocatedPixels) * sizeof(CRGB), amount);
+    return;
+  }
+  timelineSweepPhysicalFrame(amount);
 }
 
 // The look brightness the output uses: during a mix, from the outgoing look's
@@ -4330,6 +4490,8 @@ String runtimePlaylistStatusJson() {
   doc["ended"] = hasMoment && timelinePlayer.finished;
   doc["position"] = hasMoment ? timelinePlayer.position : 0;
   doc["momentCount"] = timelineMomentCount;
+  // The speed line: the percent the Moment's patterns move at now.
+  doc["rate"] = hasMoment && timelineOwned ? timelinePatternTime.rate : 100;
   String out;
   serializeJson(doc, out);
   return out;

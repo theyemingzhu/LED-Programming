@@ -584,11 +584,14 @@ void resetTimeline(RuntimeConfig& config) {
     cue.fadeMs = 0;
     cue.owner = LW_TIMELINE_NO_OWNER;
     cue.zone = LW_TIMELINE_NO_ZONE;
+    cue.kind = LW_FADE_BLEND;
+    cue.dir = LW_WIPE_FORWARD;
     cue.react = 0;
     resetLookZone(cue.look);
   }
   timeline.cueCount = 0;
   timeline.pointCount = 0;
+  timeline.speedCount = 0;
 }
 
 void resetConfig(RuntimeConfig& config) {
@@ -1283,7 +1286,7 @@ struct ConfigTimelineSink {
     timeline.end = value;
     timeline.present = true;
   }
-  bool fade(const char* id, uint32_t ms, uint8_t kind) {
+  bool fade(const char* id, uint32_t ms, uint8_t kind, uint8_t dir) {
     const uint8_t owner = ownerOf(id);
     if (owner == LW_TIMELINE_NO_OWNER) return false;
     uint8_t slot = timeline.fadeCount;
@@ -1294,10 +1297,12 @@ struct ConfigTimelineSink {
     timeline.fades[slot].owner = owner;
     timeline.fades[slot].ms = ms;
     timeline.fades[slot].kind = kind;
+    timeline.fades[slot].dir = dir;
     if (slot == timeline.fadeCount) timeline.fadeCount++;
     return true;
   }
-  bool cue(const char* id, uint32_t atMs, uint8_t zone, uint32_t fadeMs, JsonObjectConst look) {
+  bool cue(const char* id, uint32_t atMs, uint8_t zone, uint32_t fadeMs, uint8_t kind, uint8_t dir,
+           JsonObjectConst look) {
     const uint8_t owner = ownerOf(id);
     if (owner == LW_TIMELINE_NO_OWNER || timeline.cueCount >= LW_MAX_TIMELINE_CUES) return false;
     TimelineCueConfig& cue = timeline.cues[timeline.cueCount++];
@@ -1305,6 +1310,8 @@ struct ConfigTimelineSink {
     cue.atMs = atMs;
     cue.zone = zone;
     cue.fadeMs = fadeMs;
+    cue.kind = kind;
+    cue.dir = dir;
     parseTimelineCueLook(look, cue.look, cue.react, config.reactionCount);
     return true;
   }
@@ -1317,14 +1324,24 @@ struct ConfigTimelineSink {
     point.level = level;
     return true;
   }
+  bool speed(const char* id, uint32_t atMs, uint16_t rate) {
+    const uint8_t owner = ownerOf(id);
+    if (owner == LW_TIMELINE_NO_OWNER || timeline.speedCount >= LW_MAX_TIMELINE_SPEED_POINTS) return false;
+    LwTimelineSpeedPoint& point = timeline.speed[timeline.speedCount++];
+    point.owner = owner;
+    point.atMs = atMs;
+    point.rate = rate;
+    return true;
+  }
 };
 
 // The strict walk keeps nothing; the lenient one fills config.timeline.
 struct DiscardTimelineSink {
   void end(uint8_t) {}
-  bool fade(const char*, uint32_t, uint8_t) { return true; }
-  bool cue(const char*, uint32_t, uint8_t, uint32_t, JsonObjectConst) { return true; }
+  bool fade(const char*, uint32_t, uint8_t, uint8_t) { return true; }
+  bool cue(const char*, uint32_t, uint8_t, uint32_t, uint8_t, uint8_t, JsonObjectConst) { return true; }
   bool point(const char*, uint32_t, uint8_t) { return true; }
+  bool speed(const char*, uint32_t, uint16_t) { return true; }
 };
 
 }  // namespace
@@ -3562,6 +3579,7 @@ void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config) {
   limits["recipeSlots"] = lightweaver::nativeRecipeCapacity();
   limits["timelineCues"] = LW_MAX_TIMELINE_CUES;
   limits["timelinePoints"] = LW_MAX_TIMELINE_POINTS;
+  limits["timelineSpeedPoints"] = LW_MAX_TIMELINE_SPEED_POINTS;
 }
 
 void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config) {

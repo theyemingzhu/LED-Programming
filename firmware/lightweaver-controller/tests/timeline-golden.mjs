@@ -67,6 +67,11 @@ assert.deepEqual(status.filter((k) => !info.includes(k)).sort(), ['clientPattern
 const limits = functionBody(storage, 'void runtimeWriteTableLimits(', 'LightweaverStorage.cpp');
 assert.match(limits, /limits\["timelineCues"\] = LW_MAX_TIMELINE_CUES;/);
 assert.match(limits, /limits\["timelinePoints"\] = LW_MAX_TIMELINE_POINTS;/);
+assert.match(limits, /limits\["timelineSpeedPoints"\] = LW_MAX_TIMELINE_SPEED_POINTS;/);
+const contract = JSON.parse(readFileSync(resolve(repo, 'packages/lightweaver-contract/card-hardware.json'), 'utf8'));
+assert.equal(contract.limits.maxTimelineSpeedPoints, 64, 'the contract names the speed-point room');
+assert.match(readFileSync(resolve(root, 'src/LightweaverHardwareContract.h'), 'utf8'),
+  /LW_CARD_HARDWARE_MAX_TIMELINE_SPEED_POINTS = 64;/, 'the generated header carries it');
 
 // A Moment change never blocks: no fade loop, no delay, no direct show in the
 // playback section.
@@ -92,7 +97,35 @@ assert.ok(swap.indexOf('timelineStartHeldMix(') >= 0 && swap.indexOf('timelineSt
 // and a dark fade's scale, and a skip passes the level the lights were at.
 assert.match(swap, /lwTimelineSwapLayers\(/);
 assert.match(swap, /timelineLookBrightnessFrom = timelineMixedLookBrightness\(timelineCurrentLookBrightness\(\)\) \* shownScale;/);
-assert.match(functionBody(main, 'void timelineApplyLayerMixes(', 'main.cpp'), /lwTimelineApplyLayerMixes\(/);
+const applyMixes = functionBody(main, 'void timelineApplyLayerMixes(', 'main.cpp');
+assert.match(applyMixes, /lwTimelineApplyLayerMixes\([^;]*TimelineZoneRanges\(\),\s*TimelineZoneLine\(\)\);/,
+  'a wipe or dissolve runs along the zone\'s own line');
+assert.ok(applyMixes.indexOf('lwTimelineApplyLayerMixes(') < applyMixes.indexOf('renderMirrorZone('),
+  'mirror copies of a wiping zone are copied again after the mix');
+
+// Wipe and Dissolve: the Moment's fade spreads the layer mixes and the held
+// picture; a change at 0 spreads as the Moment's fade, a later one as its own.
+assert.match(swap, /timelineStartHeldMix\(timelinePlayer\.fadeStartedAtMs, state\.fadeMs, state\.fadeKind, state\.fadeDir\);/);
+assert.match(swap, /state\.fadeKind, state\.fadeDir\);\s*\}$/);
+const dueCues = functionBody(main, 'static void timelineApplyDueCues(', 'main.cpp');
+assert.match(dueCues, /kind = state\.fadeKind;[\s\S]*kind = cue\.kind;/);
+const heldMix = functionBody(main, 'void timelineMixPhysicalFrame(', 'main.cpp');
+assert.match(heldMix, /if \(timelineHeldKind == LW_FADE_BLEND\) \{\s*lwTimelineMixBytes\(/, 'a blend keeps its one-amount fast path');
+assert.match(heldMix, /timelineSweepPhysicalFrame\(amount\);/);
+assert.match(functionBody(main, 'static void timelineSweepPhysicalFrame(', 'main.cpp'),
+  /lwTimelineSweepMixRun\([\s\S]*segment\.reversed/, 'the held wipe follows the wiring order, reversed segments included');
+
+// The speed line: pattern time moves once a loop pass, after the player, and
+// every zone clock reads it.
+const service = functionBody(main, 'void runtimeServicePlaylist() {', 'main.cpp');
+assert.match(service, /timelineAdvancePatternClock\(millis\(\), false\);\s*return;/, 'pattern time follows millis() when no Moment plays');
+assert.ok(service.lastIndexOf('timelineAdvancePatternClock(now, true);') > service.indexOf('timelineApplyDueCues('),
+  'pattern time moves after the swap, so a dark fade still pending keeps the outgoing pace');
+assert.match(functionBody(main, 'static void timelineAdvancePatternClock(', 'main.cpp'),
+  /lwTimelinePatternStep\(timelinePatternTime, timelinePlayer, timelineMoments,\s*timelineSpeedPoints, now, wallDelta, timelineDarkSwapPending\);/);
+assert.match(main, /return lwZoneClockAdvance\(zoneAnimationClocks\[zoneIndex\], timelinePatternClockNow\(now\), speed\);/);
+// Recordings keep their own wall clock: the speed line does not reach them.
+assert.match(functionBody(main, 'bool renderSequenceFrame(', 'main.cpp'), /lwSequenceClockAdvance\(\s*sequenceClock, millis\(\)/);
 const moveTo = functionBody(main, 'static bool timelineMoveTo(', 'main.cpp');
 assert.match(moveTo, /lwTimelineNext\([^;]*, shown\);/);
 assert.match(moveTo, /lwTimelinePrevious\([^;]*, shown\);/);
@@ -114,7 +147,7 @@ assert.match(functionBody(main, 'void setup() {', 'main.cpp'), /if \(timelineBoo
 // Status keeps every field it had and adds the Timeline's.
 const statusJson = functionBody(main, 'String runtimePlaylistStatusJson(', 'main.cpp');
 for (const field of ['configured', 'playing', 'entryIndex', 'entryCount', 'patternId', 'remainingSeconds',
-  'elapsedMs', 'held', 'momentId']) {
+  'elapsedMs', 'held', 'momentId', 'rate']) {
   assert.match(statusJson, new RegExp(`doc\\["${field}"\\] =`), `playlist status reports ${field}`);
 }
 

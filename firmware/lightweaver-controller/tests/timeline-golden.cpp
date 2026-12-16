@@ -57,9 +57,7 @@ static std::string current;
     }                                                                                       \
   } while (0)
 
-static const char* kindName(uint8_t kind) {
-  return kind == LW_FADE_DARK ? "dark" : kind == LW_FADE_CUT ? "cut" : "blend";
-}
+static const char* kindName(uint8_t kind) { return lwTimelineFadeKindName(kind); }
 
 static const char* modeName(uint8_t mode) {
   switch (mode) {
@@ -178,6 +176,7 @@ struct CaseTables {
   std::vector<LwTimelineMoment> moments;
   std::vector<LwTimelinePoint> points;
   std::vector<LwTimelineCue> cues;
+  std::vector<LwTimelineSpeedPoint> speed;
   std::vector<std::string> cueSwatch;
   std::vector<std::vector<CaseLayer>> layers;  // per Moment, in its own order
   std::vector<std::string> ids;
@@ -191,6 +190,7 @@ static void buildTables(JsonArrayConst moments, CaseTables& t) {
     moment.lengthMs = m["lengthMs"].as<uint32_t>();
     moment.fadeMs = m["fadeMs"].as<uint32_t>();
     lwTimelineFadeKindFrom(m["fadeKind"] | "blend", moment.fadeKind);
+    lwTimelineWipeDirFrom(m["fadeDir"] | "forward", moment.fadeDir);
     if (std::strcmp(m["type"] | "", "comp") == 0) {
       const std::string grouping = m["groupingId"] | "";
       if (!groupings.count(grouping)) groupings[grouping] = static_cast<int16_t>(groupings.size());
@@ -208,6 +208,14 @@ static void buildTables(JsonArrayConst moments, CaseTables& t) {
     moment.pointStart = static_cast<uint8_t>(t.points.size());
     for (const LwTimelinePoint& point : pointsOf(m["brightness"].as<JsonArrayConst>())) t.points.push_back(point);
     moment.pointCount = static_cast<uint8_t>(t.points.size() - moment.pointStart);
+    moment.speedStart = static_cast<uint8_t>(t.speed.size());
+    for (JsonObjectConst p : m["speed"].as<JsonArrayConst>()) {
+      LwTimelineSpeedPoint point;
+      point.atMs = p["atMs"].as<uint32_t>();
+      point.rate = p["rate"].as<uint16_t>();
+      t.speed.push_back(point);
+    }
+    moment.speedCount = static_cast<uint8_t>(t.speed.size() - moment.speedStart);
     // Cues sorted by time, keeping their order at equal times (as the card
     // sorts them when it builds the table).
     std::vector<JsonObjectConst> changes;
@@ -223,6 +231,9 @@ static void buildTables(JsonArrayConst moments, CaseTables& t) {
       cue.atMs = c["atMs"].as<uint32_t>();
       cue.fadeMs = c["fadeMs"].as<uint32_t>();
       cue.zone = t.zones[layerId];
+      lwTimelineFadeKindFrom(c["kind"] | "blend", cue.kind);
+      cue.kind = lwTimelineMixKind(cue.kind);
+      lwTimelineWipeDirFrom(c["dir"] | "forward", cue.dir);
       t.cues.push_back(cue);
       t.cueSwatch.push_back(c["swatchId"].is<const char*>() ? c["swatchId"].as<const char*>() : "");
     }
@@ -262,6 +273,31 @@ static void checkState(const CaseTables& t, const LwTimelinePlayer& player, uint
   CHECK_EQ(s.darkScale, want["darkScale"].as<int>());
   CHECK_EQ(s.sameComp, want["sameComp"].as<bool>());
   CHECK_EQ(s.brightnessLevel, want["brightnessLevel"].as<int>());
+  // Wipe, Dissolve and the speed line (present in golden files from round 2).
+  if (!want["kind"].isNull()) CHECK_STR(lwTimelineFadeKindName(s.fadeKind), want["kind"].as<const char*>());
+  if (!want["dir"].isNull()) CHECK_STR(lwTimelineWipeDirName(s.fadeDir), want["dir"].as<const char*>());
+  const LwTimelineSpeedPoint* speed = t.speed.empty() ? nullptr : t.speed.data();
+  const LwTimelineMoment& m = t.moments[s.index];
+  if (!want["rate"].isNull()) {
+    CHECK_EQ(lwTimelineRateAt(lwTimelineMomentSpeed(m, speed), m.speedCount, s.localMs), want["rate"].as<int>());
+  }
+  if (!want["clockMs"].isNull()) {
+    CHECK_EQ(lwTimelineWarpedMs(lwTimelineMomentSpeed(m, speed), m.speedCount, s.localMs), want["clockMs"].as<uint32_t>());
+  }
+  if (!want["outgoingClockMs"].isNull()) {
+    uint32_t outClock = 0;
+    if (player.outgoing.present && !player.outgoing.foreign) {
+      const LwTimelineMoment& o = t.moments[player.outgoing.index];
+      const LwTimelineSpeedPoint* op = lwTimelineMomentSpeed(o, speed);
+      outClock = lwTimelineWarpedMs(op, o.speedCount, player.outgoing.localMs);
+      // The first half of a dark fade: the outgoing look plays on at its final rate.
+      if (s.mode == LW_TIMELINE_DARK && s.showingOut) {
+        outClock += static_cast<uint32_t>((static_cast<uint64_t>(s.localMs) *
+                                           lwTimelineRateAt(op, o.speedCount, player.outgoing.localMs)) / 100u);
+      }
+    }
+    CHECK_EQ(outClock, want["outgoingClockMs"].as<uint32_t>());
+  }
   if (checkPass) {
     CHECK_EQ(player.pass, want["pass"].as<uint32_t>());
     CHECK_EQ(player.position, want["position"].as<int>());
@@ -287,7 +323,7 @@ static void checkState(const CaseTables& t, const LwTimelinePlayer& player, uint
     };
     const LwTimelineLayerState layerState = lwTimelineLayerState(
         t.moments.data(), t.cues.data(), s.index, zone, s.localMs, s.fadeMs, s.localMs,
-        hasStartFrom, startFrom, sameLook);
+        hasStartFrom, startFrom, sameLook, s.fadeKind, s.fadeDir);
     current += " / layer " + layer.id;
     JsonObjectConst w = wantLayers[layer.id].as<JsonObjectConst>();
     std::string target;
@@ -297,6 +333,8 @@ static void checkState(const CaseTables& t, const LwTimelinePlayer& player, uint
     if (layerState.mixing) swatchOf(t, layerState.from, zone, from);
     CHECK_STR(from, w["fromSwatchId"].is<const char*>() ? w["fromSwatchId"].as<const char*>() : "");
     CHECK_EQ(layerState.amount, w["amount"].as<int>());
+    if (!w["kind"].isNull()) CHECK_STR(lwTimelineFadeKindName(layerState.kind), w["kind"].as<const char*>());
+    if (!w["dir"].isNull()) CHECK_STR(lwTimelineWipeDirName(layerState.dir), w["dir"].as<const char*>());
     current.erase(current.rfind(" / layer "));
   }
 }
@@ -495,12 +533,6 @@ static void skipTwiceOnOneArrangement() {
   struct Ranges {
     void operator()(uint8_t zone, const std::function<void(uint32_t, uint32_t)>& fn) const { fn(zone * 2u, 2u); }
   };
-  LwTimelineMoment moments[3];
-  for (LwTimelineMoment& m : moments) {
-    m.lengthMs = 10000;
-    m.fadeMs = 2000;
-    m.compKey = 0;
-  }
   uint8_t live[12] = {};
   uint8_t kept[12] = {};
   uint8_t shown[12] = {};
@@ -511,8 +543,28 @@ static void skipTwiceOnOneArrangement() {
       for (uint8_t p = 0; p < 2; p++) std::memcpy(live + 3 * (2 * z + p), colour[showing][z], 3);
   };
 
+  // Blend as before. Wipe and Dissolve: Moment 0 lasts 100 ms, so the first
+  // change is the timer's and spreads light by light; the skip that follows
+  // (a goto, always a blend) starts from what that spread had reached.
+  for (const uint8_t kind : {static_cast<uint8_t>(LW_FADE_BLEND), static_cast<uint8_t>(LW_FADE_WIPE),
+                             static_cast<uint8_t>(LW_FADE_DISSOLVE)}) {
+  LwTimelineMoment moments[3];
+  for (LwTimelineMoment& m : moments) {
+    m.lengthMs = 10000;
+    m.fadeMs = 2000;
+    m.compKey = 0;
+    m.fadeKind = kind;
+    m.fadeDir = LW_WIPE_BACK;
+  }
+  if (kind != LW_FADE_BLEND) moments[0].lengthMs = 100;
+  // A blend moves e at most 2 a frame (e steps with p, which steps 255 times
+  // a fade). A light under a wipe's soft edge moves 255/64 for each step of
+  // the front, and the front moves up to 3 when e moves 2: at most 12 levels
+  // a frame. (The jump this guards against measured 36 on the real card.)
+  const int allowed = kind == LW_FADE_BLEND ? 2 : 12;
   for (const uint32_t secondSkipAt : {150u, 400u, 700u, 990u}) {
-    current = "two skips " + std::to_string(secondSkipAt - 100) + " ms apart on one arrangement never jump";
+    current = std::string(kindName(kind)) + ": two changes " + std::to_string(secondSkipAt - 100) +
+              " ms apart on one arrangement never jump";
     LwTimelinePlayer player;
     LwTimelineLayerMixes mixes;
     lwTimelineReset(player, 3, LW_TIMELINE_END_REPEAT);
@@ -524,7 +576,7 @@ static void skipTwiceOnOneArrangement() {
     int worst = 0;
     uint32_t worstAt = 0;
     for (uint32_t now = 1; now <= 3000; now++) {
-      if (now == 100 || now == secondSkipAt) lwTimelineNext(player, moments, now);
+      if ((now == 100 && kind == LW_FADE_BLEND) || now == secondSkipAt) lwTimelineNext(player, moments, now);
       lwTimelineTick(player, moments, now);
       if (player.generation != applied) {
         applied = player.generation;
@@ -536,7 +588,9 @@ static void skipTwiceOnOneArrangement() {
             [&]() { showing = state.index; render(); },  // like startLook, it draws
             [&](uint8_t z) {
               return std::memcmp(colour[showing][z], colour[appearance[z]][z], 3) != 0;
-            });
+            },
+            state.fadeKind, state.fadeDir);
+        if (now == 100 && kind != LW_FADE_BLEND) CHECK_EQ(lwTimelineSweepMask(mixes) != 0, 1);
       }
       render();
       lwTimelineApplyLayerMixes(mixes, 2, now, live, kept, Ranges());
@@ -549,13 +603,14 @@ static void skipTwiceOnOneArrangement() {
       }
       std::memcpy(shown, live, sizeof(live));
     }
-    if (worst > 2) std::fprintf(stderr, "  [%s] worst step %d at %u ms\n", current.c_str(), worst, worstAt);
-    CHECK_EQ(worst <= 2, 1);
+    if (worst > allowed) std::fprintf(stderr, "  [%s] worst step %d at %u ms\n", current.c_str(), worst, worstAt);
+    CHECK_EQ(worst <= allowed, 1);
     // Every mix finished on Moment 2's colours.
     CHECK_EQ(mixes.mask, 0);
     CHECK_EQ(lwTimelineCurrent(player), 2);
     CHECK_EQ(std::memcmp(live, colour[2][0], 3), 0);
     CHECK_EQ(std::memcmp(live + 6, colour[2][1], 3), 0);
+  }
   }
 
   current = "a layer that is not mixing and keeps its look is left alone";
@@ -590,17 +645,24 @@ struct Sink {
   uint8_t endValue = 99;
   std::vector<std::string> log;
   void end(uint8_t e) { endValue = e; }
-  bool fade(const char* id, uint32_t ms, uint8_t kind) {
-    log.push_back(std::string("fade ") + id + " " + std::to_string(ms) + " " + kindName(kind));
+  bool fade(const char* id, uint32_t ms, uint8_t kind, uint8_t dir) {
+    log.push_back(std::string("fade ") + id + " " + std::to_string(ms) + " " + kindName(kind) +
+                  (dir != LW_WIPE_FORWARD ? std::string(" ") + lwTimelineWipeDirName(dir) : std::string()));
     return true;
   }
-  bool cue(const char* id, uint32_t at, uint8_t zone, uint32_t fadeMs, JsonObjectConst look) {
+  bool cue(const char* id, uint32_t at, uint8_t zone, uint32_t fadeMs, uint8_t kind, uint8_t dir, JsonObjectConst look) {
     log.push_back(std::string("cue ") + id + " " + std::to_string(at) + " " + std::to_string(zone) + " " +
-                  std::to_string(fadeMs) + " " + (look["patternId"] | ""));
+                  std::to_string(fadeMs) + " " + (look["patternId"] | "") +
+                  (kind != LW_FADE_BLEND ? std::string(" ") + kindName(kind) : std::string()) +
+                  (dir != LW_WIPE_FORWARD ? std::string(" ") + lwTimelineWipeDirName(dir) : std::string()));
     return true;
   }
   bool point(const char* id, uint32_t at, uint8_t level) {
     log.push_back(std::string("point ") + id + " " + std::to_string(at) + " " + std::to_string(level));
+    return true;
+  }
+  bool speed(const char* id, uint32_t at, uint16_t rate) {
+    log.push_back(std::string("speed ") + id + " " + std::to_string(at) + " " + std::to_string(rate));
     return true;
   }
 };
@@ -661,8 +723,26 @@ static void decodeCases() {
   refusal("version", R"({"timeline":{"v":2}})", "This card plays timeline version 1 only.");
   refusal("unknown end", R"({"timeline":{"end":"bounce"}})",
           "The timeline end \"bounce\" is not one the card knows. Use repeat, shuffle or hold.");
-  refusal("unknown kind", R"({"timeline":{"fades":[{"id":"ocean","ms":10,"kind":"wipe"}]}})",
-          "The fade \"wipe\" is not one the card knows. Use blend, dark or cut.");
+  refusal("a kind that is not a word", R"({"timeline":{"fades":[{"id":"ocean","ms":10,"kind":3}]}})",
+          "The fade of \"ocean\" must name its kind as a word: blend, wipe, dissolve, dark or cut.");
+  refusal("a cue kind that is not a word",
+          R"({"timeline":{"cues":[{"id":"ocean","at":0,"zone":"all","fadeMs":0,"kind":true,"look":{"patternId":"a"}}]}})",
+          "A layer change in \"ocean\" must name its kind as a word: blend, wipe or dissolve.");
+  refusal("speed point names no Moment", R"({"timeline":{"speed":[{"id":"gone","at":0,"rate":100}]}})",
+          "The timeline names \"gone\", which is not a Moment in the playlist.");
+  refusal("speed point with no Moment", R"({"timeline":{"speed":[{"at":0,"rate":100}]}})",
+          "Each speed point must name its Moment.");
+  refusal("speed point past the Moment's length", R"({"timeline":{"speed":[{"id":"ocean","at":30001,"rate":100}]}})",
+          "A speed point in \"ocean\" comes after that Moment ends.");
+  refusal("speed point at a fraction", R"({"timeline":{"speed":[{"id":"ocean","at":1.5,"rate":100}]}})",
+          "A speed point in \"ocean\" must say when it is, in whole milliseconds.");
+  refusal("rate too low", R"({"timeline":{"speed":[{"id":"ocean","at":0,"rate":24}]}})",
+          "A speed point in \"ocean\" must be a whole percent from 25 to 400.");
+  refusal("rate too high", R"({"timeline":{"speed":[{"id":"ocean","at":0,"rate":401}]}})",
+          "A speed point in \"ocean\" must be a whole percent from 25 to 400.");
+  refusal("rate a fraction", R"({"timeline":{"speed":[{"id":"ocean","at":0,"rate":99.5}]}})",
+          "A speed point in \"ocean\" must be a whole percent from 25 to 400.");
+  refusal("speed not a list", R"({"timeline":{"speed":{}}})", "The timeline speed must be a list.");
   refusal("fade too long", R"({"timeline":{"fades":[{"id":"ocean","ms":60001,"kind":"blend"}]}})",
           "The fade of \"ocean\" must be a whole number of milliseconds from 0 to 60000.");
   refusal("fade names no Moment", R"({"timeline":{"fades":[{"id":"gone","ms":10,"kind":"blend"}]}})",
@@ -708,6 +788,13 @@ static void decodeCases() {
     }
     points += "]}}";
     refusal("65 points", points.c_str(), "This project uses 65 brightness points. This card holds 64.");
+    std::string speeds = R"({"timeline":{"speed":[)";
+    for (int i = 0; i < 65; i++) {
+      if (i) speeds += ",";
+      speeds += R"({"id":"ocean","at":0,"rate":100})";
+    }
+    speeds += "]}}";
+    refusal("65 speed points", speeds.c_str(), "This project uses 65 speed points. This card holds 64.");
   }
 
   current = "decode: the lenient walk keeps what fits";
@@ -723,6 +810,632 @@ static void decodeCases() {
       CHECK_STR(sink.log[0], "fade ocean 7 dark");
       CHECK_STR(sink.log[1], "point ocean 10 30");
     }
+  }
+}
+
+// ---- round 2: Wipe, Dissolve and the speed line, straight from the spec -------
+//
+// The references below are a direct transcription of the spec's formulas
+// (transitions spec sections A and B), written without the header's helpers,
+// so the card's stepped runs and closed forms are checked against the rule
+// itself and not against themselves.
+
+namespace spec {
+
+const char* const kinds[] = {"blend", "wipe", "dissolve"};
+const char* const dirs[] = {"forward", "back", "out", "in"};
+
+// Section A: w for light i of n, e into the transition.
+long long amount(const std::string& kind, const std::string& dir, long long e, long long i, long long n) {
+  if (kind != "wipe" && kind != "dissolve") return e;
+  const long long S = 64;
+  const long long front = (e * (255 + S)) / 255;
+  long long k;
+  if (kind == "dissolve") {
+    const uint32_t product = static_cast<uint32_t>(static_cast<uint64_t>(i + 1) * 2654435761ull);  // mod 2^32
+    k = product >> 24;
+  } else {
+    const long long u = n > 1 ? (i * 255) / (n - 1) : 0;
+    if (dir == "back") k = 255 - u;
+    else if (dir == "out") k = std::llabs(2 * u - 255);
+    else if (dir == "in") k = 255 - std::llabs(2 * u - 255);
+    else k = u;
+  }
+  long long c = front - k;
+  if (c < 0) c = 0;
+  if (c > S) c = S;
+  return (c * 255) / S;
+}
+
+// channel = a + trunc((b - a) * w / 255)
+long long channel(long long a, long long b, long long w) { return a + (b - a) * w / 255; }
+
+struct Point { long long at; long long rate; };
+
+// Section B: rate(t), the straight line between the points either side.
+long long rate(const std::vector<Point>& p, long long t) {
+  if (p.empty()) return 100;
+  if (t <= p.front().at) return p.front().rate;
+  if (t >= p.back().at) return p.back().rate;
+  size_t index = 0;
+  while (index + 1 < p.size() && p[index + 1].at <= t) index++;
+  const Point& a = p[index];
+  const Point& b = p[index + 1];
+  if (a.at == b.at) return b.rate;
+  return a.rate + (b.rate - a.rate) * (t - a.at) / (b.at - a.at);
+}
+
+// Section B: warped(t), [0, t] split at the points, pieces summed.
+long long warped(const std::vector<Point>& p, long long t) {
+  if (p.empty()) return t;
+  std::vector<long long> cuts{0};
+  for (const Point& point : p) if (point.at > 0 && point.at < t) cuts.push_back(point.at);
+  cuts.push_back(t);
+  long long total = 0;
+  for (size_t j = 0; j + 1 < cuts.size(); j++) {
+    const long long a = cuts[j];
+    const long long b = cuts[j + 1];
+    total += (b - a) * (rate(p, a) + rate(p, b)) / 200;
+  }
+  return total;
+}
+
+}  // namespace spec
+
+static uint8_t kindCode(const std::string& name) {
+  uint8_t kind = LW_FADE_BLEND;
+  lwTimelineFadeKindFrom(name.c_str(), kind);
+  return kind;
+}
+
+static uint8_t dirCode(const std::string& name) {
+  uint8_t dir = LW_WIPE_FORWARD;
+  lwTimelineWipeDirFrom(name.c_str(), dir);
+  return dir;
+}
+
+// The golden file's lightAmounts and speed sections (when present).
+static void goldenRoundTwo(JsonObjectConst golden) {
+  for (JsonObjectConst c : golden["lightAmounts"].as<JsonArrayConst>()) {
+    const std::string kind = c["kind"] | "blend";
+    const std::string dir = c["dir"] | "forward";
+    const uint32_t n = c["n"].as<uint32_t>();
+    const uint32_t i = c["i"].as<uint32_t>();
+    const uint8_t e = c["e"].as<uint8_t>();
+    current = "golden light amount " + kind + " " + dir + " e " + std::to_string(e) + " i " + std::to_string(i) +
+              " n " + std::to_string(n);
+    CHECK_EQ(lwTimelineLightAmount(kindCode(kind), dirCode(dir), e, i, n), c["expected"].as<int>());
+  }
+  for (JsonObjectConst c : golden["speed"].as<JsonArrayConst>()) {
+    current = std::string("golden speed: ") + (c["name"] | "");
+    std::vector<LwTimelineSpeedPoint> points;
+    for (JsonObjectConst p : c["points"].as<JsonArrayConst>()) {
+      LwTimelineSpeedPoint point;
+      point.atMs = p["atMs"].as<uint32_t>();
+      point.rate = p["rate"].as<uint16_t>();
+      points.push_back(point);
+    }
+    const LwTimelineSpeedPoint* data = points.empty() ? nullptr : points.data();
+    const uint8_t count = static_cast<uint8_t>(points.size());
+    CHECK_EQ(lwTimelineRateAt(data, count, c["tMs"].as<uint32_t>()), c["rate"].as<int>());
+    CHECK_EQ(lwTimelineWarpedMs(data, count, c["tMs"].as<uint32_t>()), c["clockMs"].as<uint32_t>());
+  }
+}
+
+// Every kind and direction, light by light, against section A; the stepped
+// runs (ascending, descending, split at odd places) against the same.
+static void lightAmountsFromSpec() {
+  const uint32_t lineLengths[] = {1, 2, 5, 41, 300};
+  const uint8_t eased[] = {0, 1, 64, 127, 128, 254, 255};
+  for (const char* kindName : spec::kinds) {
+    for (const char* dirName : spec::dirs) {
+      const std::string kind = kindName;
+      const std::string dir = dirName;
+      if (kind != "wipe" && dir != "forward") continue;
+      const uint8_t kc = kindCode(kind);
+      const uint8_t dc = dirCode(dir);
+      for (const uint32_t n : lineLengths) {
+        for (const uint8_t e : eased) {
+          current = "light amount " + kind + " " + dir + " n " + std::to_string(n) + " e " + std::to_string(e);
+          std::vector<uint8_t> held(3 * n), up(3 * n), down(3 * n), split(3 * n), want(3 * n);
+          for (uint32_t i = 0; i < n; i++) {
+            const uint8_t a[3] = {static_cast<uint8_t>(i * 7), 255, 0};
+            const uint8_t b[3] = {static_cast<uint8_t>(255 - i * 3), 0, 200};
+            for (int ch = 0; ch < 3; ch++) {
+              held[3 * i + ch] = a[ch];
+              up[3 * i + ch] = split[3 * i + ch] = b[ch];
+            }
+            const long long w = spec::amount(kind, dir, e, i, n);
+            CHECK_EQ(lwTimelineLightAmount(kc, dc, e, i, n), w);
+            for (int ch = 0; ch < 3; ch++) want[3 * i + ch] = static_cast<uint8_t>(spec::channel(a[ch], b[ch], w));
+            if (e == 0) CHECK_EQ(w, 0);
+            if (e == 255) CHECK_EQ(w, 255);
+          }
+          // Descending: the same lights stored last-first, as on a reversed segment.
+          std::vector<uint8_t> heldDown(3 * n);
+          for (uint32_t i = 0; i < n; i++) {
+            for (int ch = 0; ch < 3; ch++) {
+              heldDown[3 * (n - 1 - i) + ch] = held[3 * i + ch];
+              down[3 * (n - 1 - i) + ch] = up[3 * i + ch];
+            }
+          }
+          if (kc == LW_FADE_BLEND) {
+            lwTimelineMixBytes(up.data(), held.data(), 3 * n, e);
+          } else {
+            lwTimelineSweepMixRun(up.data(), held.data(), n, kc, dc, e, 0, n);
+            lwTimelineSweepMixRun(down.data(), heldDown.data(), n, kc, dc, e, n - 1, n, true);
+            const uint32_t cut = n / 3;
+            lwTimelineSweepMixRun(split.data(), held.data(), cut, kc, dc, e, 0, n);
+            lwTimelineSweepMixRun(split.data() + 3 * cut, held.data() + 3 * cut, n - cut, kc, dc, e, cut, n);
+            bool downOk = true;
+            bool splitOk = true;
+            for (uint32_t i = 0; i < n; i++) {
+              for (int ch = 0; ch < 3; ch++) {
+                if (down[3 * (n - 1 - i) + ch] != want[3 * i + ch]) downOk = false;
+                if (split[3 * i + ch] != want[3 * i + ch]) splitOk = false;
+              }
+            }
+            CHECK_EQ(downOk, 1);
+            CHECK_EQ(splitOk, 1);
+          }
+          CHECK_EQ(up == want, 1);
+        }
+      }
+    }
+  }
+
+  current = "a wipe sweeps one way along its direction, and no light ever steps back";
+  for (const char* dirName : spec::dirs) {
+    const uint8_t dc = dirCode(dirName);
+    for (const uint32_t n : lineLengths) {
+      // A light's place along the direction of travel: smaller goes first.
+      std::vector<long long> place(n);
+      for (uint32_t i = 0; i < n; i++) {
+        const long long u = n > 1 ? (static_cast<long long>(i) * 255) / (n - 1) : 0;
+        const long long fromMiddle = std::llabs(2 * u - 255);
+        place[i] = dc == LW_WIPE_FORWARD ? u : dc == LW_WIPE_BACK ? -u : dc == LW_WIPE_OUT ? fromMiddle : -fromMiddle;
+      }
+      bool ordered = true;
+      bool forwardInTime = true;
+      std::vector<uint8_t> previous(n, 0);
+      for (uint32_t e = 0; e <= 255; e++) {
+        std::vector<uint8_t> w(n);
+        for (uint32_t i = 0; i < n; i++) w[i] = lwTimelineLightAmount(LW_FADE_WIPE, dc, static_cast<uint8_t>(e), i, n);
+        for (uint32_t i = 0; i < n; i++) {
+          if (w[i] < previous[i]) forwardInTime = false;
+          for (uint32_t j = 0; j < n; j++) {
+            if (place[i] < place[j] && w[i] < w[j]) ordered = false;
+          }
+        }
+        previous = w;
+      }
+      current = std::string("wipe ") + dirName + " is monotonic along its direction, n " + std::to_string(n);
+      CHECK_EQ(ordered, 1);
+      CHECK_EQ(forwardInTime, 1);
+    }
+  }
+  current = "a dissolve never steps back in time either";
+  {
+    bool forwardInTime = true;
+    for (uint32_t e = 1; e <= 255; e++)
+      for (uint32_t i = 0; i < 300; i++)
+        if (lwTimelineLightAmount(LW_FADE_DISSOLVE, 0, static_cast<uint8_t>(e), i, 300) <
+            lwTimelineLightAmount(LW_FADE_DISSOLVE, 0, static_cast<uint8_t>(e - 1), i, 300)) forwardInTime = false;
+    CHECK_EQ(forwardInTime, 1);
+  }
+}
+
+static std::vector<LwTimelineSpeedPoint> speedPoints(const std::vector<spec::Point>& points) {
+  std::vector<LwTimelineSpeedPoint> out;
+  for (const spec::Point& p : points) {
+    LwTimelineSpeedPoint point;
+    point.atMs = static_cast<uint32_t>(p.at);
+    point.rate = static_cast<uint16_t>(p.rate);
+    out.push_back(point);
+  }
+  return out;
+}
+
+static void speedFromSpec() {
+  struct Case { const char* name; std::vector<spec::Point> points; };
+  const std::vector<Case> cases = {
+      {"no points", {}},
+      {"one point", {{4000, 250}}},
+      {"one point at 0", {{0, 25}}},
+      {"two points", {{0, 100}, {10000, 200}}},
+      {"several, before and after", {{2000, 50}, {5000, 400}, {9000, 25}, {12000, 133}}},
+      {"a steep climb over 1 ms", {{1000, 25}, {1001, 400}}},
+  };
+  const uint32_t times[] = {0, 1, 999, 1000, 1001, 1500, 2000, 3333, 5000, 7777, 9000, 11999, 12000, 30000};
+  for (const Case& c : cases) {
+    const std::vector<LwTimelineSpeedPoint> points = speedPoints(c.points);
+    const LwTimelineSpeedPoint* data = points.empty() ? nullptr : points.data();
+    const uint8_t count = static_cast<uint8_t>(points.size());
+    for (const uint32_t t : times) {
+      current = std::string("speed ") + c.name + " at " + std::to_string(t);
+      CHECK_EQ(lwTimelineRateAt(data, count, t), spec::rate(c.points, t));
+      CHECK_EQ(lwTimelineWarpedMs(data, count, t), spec::warped(c.points, t));
+    }
+    current = std::string("speed ") + c.name + ": every millisecond to 13 s";
+    bool same = true;
+    for (uint32_t t = 0; t <= 13000; t++) {
+      if (lwTimelineWarpedMs(data, count, t) != spec::warped(c.points, t)) same = false;
+    }
+    CHECK_EQ(same, 1);
+  }
+  current = "a 3600 s Moment at 400% does not overflow";
+  {
+    const std::vector<spec::Point> flat = {{0, 400}};
+    const std::vector<LwTimelineSpeedPoint> points = speedPoints(flat);
+    CHECK_EQ(lwTimelineWarpedMs(points.data(), 1, 3600000u), 14400000);
+    CHECK_EQ(lwTimelineWarpedMs(points.data(), 1, 3600000u), spec::warped(flat, 3600000));
+    const std::vector<spec::Point> ramp = {{0, 25}, {1800000, 400}, {3600000, 400}};
+    const std::vector<LwTimelineSpeedPoint> rampPoints = speedPoints(ramp);
+    CHECK_EQ(lwTimelineWarpedMs(rampPoints.data(), 3, 3600000u), spec::warped(ramp, 3600000));
+    CHECK_EQ(lwTimelineRateAt(rampPoints.data(), 3, 900000u), spec::rate(ramp, 900000));
+  }
+}
+
+// Pattern time as the card moves it, frame by frame, against warped().
+static void patternTimeOnTheCard() {
+  LwTimelineMoment moments[2];
+  moments[0].lengthMs = 10000;
+  moments[0].fadeMs = 0;
+  moments[0].fadeKind = LW_FADE_CUT;
+  moments[1] = moments[0];
+  const std::vector<spec::Point> line0 = {{0, 50}, {4000, 300}, {10000, 125}};
+  const std::vector<spec::Point> line1 = {{2000, 400}, {6000, 25}};
+  std::vector<LwTimelineSpeedPoint> speed = speedPoints(line0);
+  for (const LwTimelineSpeedPoint& p : speedPoints(line1)) speed.push_back(p);
+  moments[0].speedStart = 0;
+  moments[0].speedCount = 3;
+  moments[1].speedStart = 3;
+  moments[1].speedCount = 2;
+
+  for (const uint32_t frame : {1u, 16u, 33u, 47u}) {
+    current = "pattern time over two Moments at " + std::to_string(frame) + " ms frames is exactly warped()";
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 1000);
+    uint64_t pattern = 0;
+    uint32_t last = 1000;
+    pt.valid = false;
+    lwTimelinePatternStep(pt, player, moments, speed.data(), 1000, 0, false);
+    bool matched = true;
+    for (uint32_t now = 1000 + frame; now <= 1000 + 20000; now += frame) {
+      lwTimelineTick(player, moments, now);
+      pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, now - last, false);
+      last = now;
+      const uint32_t t = now - 1000;
+      const long long want = t < 10000 ? spec::warped(line0, t)
+                                       : spec::warped(line0, 10000) + spec::warped(line1, t - 10000);
+      // Pattern time never runs back: a dip of warped() is owed and repaid,
+      // so the card is at warped() exactly once nothing is owed, and at most
+      // one dip ahead of it meanwhile.
+      if (static_cast<long long>(pattern - pt.owed) != want || pt.owed > 40) {
+        if (matched) std::fprintf(stderr, "  [%s] at %u: %llu (owed %u), want %lld\n", current.c_str(), t,
+                                  static_cast<unsigned long long>(pattern), pt.owed, want);
+        matched = false;
+      }
+    }
+    CHECK_EQ(matched, 1);
+  }
+
+  current = "warped() of a falling line dips; the card owes the dip and never runs back";
+  {
+    const std::vector<spec::Point> falling = {{0, 400}, {6000, 25}};
+    long long dips = 0;
+    for (long long t = 1; t <= 6000; t++) if (spec::warped(falling, t) < spec::warped(falling, t - 1)) dips++;
+    CHECK_EQ(dips > 0, 1);  // the spec's integer rule is not monotonic; the card must not follow it backwards
+  }
+
+  current = "Stay keeps the patterns moving at the rate the timer stopped on; Carry on does not jump";
+  {
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 0);
+    uint64_t pattern = 0;
+    lwTimelinePatternStep(pt, player, moments, speed.data(), 0, 0, false);
+    for (uint32_t now = 10; now <= 4000; now += 10) pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, 10, false);
+    CHECK_EQ(pattern, spec::warped(line0, 4000));
+    lwTimelineStay(player, moments, 4000);
+    for (uint32_t now = 4010; now <= 6000; now += 10) pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, 10, false);
+    CHECK_EQ(pt.rate, 300);
+    CHECK_EQ(pattern, spec::warped(line0, 4000) + 2000 * 300 / 100);
+    lwTimelineCarryOn(player, 6000);
+    const uint64_t before = pattern;
+    for (uint32_t now = 6010; now <= 7000; now += 10) pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, 10, false);
+    CHECK_EQ(pattern - before, spec::warped(line0, 5000) - spec::warped(line0, 4000));
+  }
+
+  current = "a goto restarts the Moment's warped time at 0";
+  {
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 0);
+    uint64_t pattern = 0;
+    lwTimelinePatternStep(pt, player, moments, speed.data(), 0, 0, false);
+    for (uint32_t now = 10; now <= 3000; now += 10) pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, 10, false);
+    lwTimelineGoto(player, moments, 1, 3000);
+    const uint64_t at = pattern;
+    for (uint32_t now = 3010; now <= 6000; now += 10) pattern += lwTimelinePatternStep(pt, player, moments, speed.data(), now, 10, false);
+    CHECK_EQ(pattern - at, spec::warped(line1, 3000));
+    CHECK_EQ(pt.rate, spec::rate(line1, 3000));
+  }
+
+  current = "in a dark fade the outgoing keeps its final rate until the swap";
+  {
+    LwTimelineMoment dark[2];
+    dark[0] = moments[0];
+    dark[1] = moments[1];
+    dark[1].fadeKind = LW_FADE_DARK;
+    dark[1].fadeMs = 2000;
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 0);
+    uint64_t pattern = 0;
+    lwTimelinePatternStep(pt, player, dark, speed.data(), 0, 0, false);
+    for (uint32_t now = 10; now <= 13000; now += 10) {
+      lwTimelineTick(player, dark, now);
+      const LwTimelineState state = lwTimelinePlayerState(player, dark, nullptr, now);
+      const bool holding = state.mode == LW_TIMELINE_DARK && state.showingOut;
+      pattern += lwTimelinePatternStep(pt, player, dark, speed.data(), now, 10, holding);
+      if (now == 10990) CHECK_EQ(pt.rate, 125);
+      if (now == 11000) {
+        // 1000 ms of the outgoing look at its final rate (125%), then the swap.
+        CHECK_EQ(pattern - pt.owed, spec::warped(line0, 10000) + 1000 * 125 / 100);
+        CHECK_EQ(pt.rate, spec::rate(line1, 1000));
+      }
+    }
+    CHECK_EQ(pattern - pt.owed,
+             spec::warped(line0, 10000) + 1000 * 125 / 100 + (spec::warped(line1, 3000) - spec::warped(line1, 1000)));
+  }
+
+  current = "no speed line: pattern time is wall time";
+  {
+    LwTimelineMoment plain[1];
+    plain[0].lengthMs = 5000;
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 1, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 0);
+    uint64_t pattern = 0;
+    lwTimelinePatternStep(pt, player, plain, nullptr, 0, 0, false);
+    for (uint32_t now = 7; now <= 21000; now += 7) {
+      lwTimelineTick(player, plain, now);
+      pattern += lwTimelinePatternStep(pt, player, plain, nullptr, now, 7, false);
+    }
+    CHECK_EQ(pattern, 21000 - 21000 % 7);
+  }
+}
+
+// A wipe (and a dissolve) between two Moments of one arrangement, driven as
+// main.cpp drives it: the change keeps every layer's picture, the new look
+// renders, and each frame mixes light by light. No light steps back toward
+// the outgoing colour, the first frame is the outgoing picture and the last
+// the incoming one.
+static void sweepBetweenMoments() {
+  const uint32_t zoneLength[2] = {41, 5};
+  const uint32_t zoneStart[2] = {0, 41};
+  const uint32_t total = 46;
+  struct Line {
+    const uint32_t* starts;
+    const uint32_t* lengths;
+    void operator()(uint8_t zone, const std::function<void(uint32_t, uint32_t)>& fn) const {
+      // Zone 0 is two ranges, listed last-part first, so the line crosses them.
+      if (zone == 0) {
+        fn(starts[0] + 20, lengths[0] - 20);
+        fn(starts[0], 20);
+      } else {
+        fn(starts[zone], lengths[zone]);
+      }
+    }
+  };
+  const Line line{zoneStart, zoneLength};
+  for (const uint8_t kind : {static_cast<uint8_t>(LW_FADE_WIPE), static_cast<uint8_t>(LW_FADE_DISSOLVE)}) {
+    for (uint8_t dir = LW_WIPE_FORWARD; dir <= LW_WIPE_IN; dir++) {
+      if (kind == LW_FADE_DISSOLVE && dir != LW_WIPE_FORWARD) continue;
+      current = std::string(kindName(kind)) + " " + lwTimelineWipeDirName(dir) + " between two Moments of one arrangement";
+      LwTimelineMoment moments[2];
+      for (LwTimelineMoment& m : moments) {
+        m.lengthMs = 10000;
+        m.fadeMs = 3000;
+        m.fadeKind = kind;
+        m.fadeDir = dir;
+        m.compKey = 0;
+      }
+      const uint8_t colour[2][2][3] = {{{250, 10, 0}, {0, 0, 0}}, {{0, 200, 120}, {255, 255, 255}}};
+      std::vector<uint8_t> live(3 * total), kept(3 * total), shown(3 * total);
+      uint8_t showing = 0;
+      auto render = [&]() {
+        for (uint8_t z = 0; z < 2; z++)
+          for (uint32_t p = 0; p < zoneLength[z]; p++) std::memcpy(&live[3 * (zoneStart[z] + p)], colour[showing][z], 3);
+      };
+      LwTimelinePlayer player;
+      LwTimelineLayerMixes mixes;
+      lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+      lwTimelineStart(player, 0, 0);
+      uint32_t applied = player.generation;
+      render();
+      bool backwards = false;
+      bool firstIsOutgoing = false;
+      bool lastIsIncoming = false;
+      bool sawMix = false;
+      for (uint32_t now = 9990; now <= 13100; now++) {
+        lwTimelineTick(player, moments, now);
+        bool changedNow = false;
+        if (player.generation != applied) {
+          applied = player.generation;
+          changedNow = true;
+          const LwTimelineState state = lwTimelinePlayerState(player, moments, nullptr, now);
+          CHECK_EQ(state.mode, LW_TIMELINE_LAYERS);
+          CHECK_EQ(state.fadeKind, kind);
+          lwTimelineSwapLayers(mixes, 2, now, player.fadeStartedAtMs, state.fadeMs, live.data(), kept.data(), line,
+                               [](uint8_t) {}, [&]() { showing = 1; render(); }, [](uint8_t) { return true; },
+                               state.fadeKind, state.fadeDir);
+          CHECK_EQ(mixes.kind[0], kind);
+        }
+        render();
+        if (mixes.mask) sawMix = true;
+        lwTimelineApplyLayerMixes(mixes, 2, now, live.data(), kept.data(), line, line);
+        if (changedNow) {
+          // The change frame (e = 0): the outgoing picture, untouched.
+          firstIsOutgoing = true;
+          for (uint8_t z = 0; z < 2; z++)
+            for (uint32_t p = 0; p < zoneLength[z]; p++)
+              if (std::memcmp(&live[3 * (zoneStart[z] + p)], colour[0][z], 3) != 0) firstIsOutgoing = false;
+        }
+        if (showing == 1 && now > player.fadeStartedAtMs) {
+          // Every channel moves only toward the incoming colour.
+          for (uint8_t z = 0; z < 2; z++) {
+            for (uint32_t p = 0; p < zoneLength[z]; p++) {
+              for (int ch = 0; ch < 3; ch++) {
+                const size_t at = 3 * (zoneStart[z] + p) + ch;
+                const int target = colour[1][z][ch];
+                if (std::abs(target - live[at]) > std::abs(target - shown[at])) backwards = true;
+              }
+            }
+          }
+        }
+        shown = live;
+      }
+      lastIsIncoming = true;
+      for (uint8_t z = 0; z < 2; z++)
+        for (uint32_t p = 0; p < zoneLength[z]; p++)
+          if (std::memcmp(&live[3 * (zoneStart[z] + p)], colour[1][z], 3) != 0) lastIsIncoming = false;
+      CHECK_EQ(sawMix, 1);
+      CHECK_EQ(firstIsOutgoing, 1);
+      CHECK_EQ(backwards, 0);
+      CHECK_EQ(lastIsIncoming, 1);
+      CHECK_EQ(mixes.mask, 0);
+    }
+  }
+  current = "a blend keeps the fast path: one amount for every light";
+  {
+    LwTimelineLayerMixes mixes;
+    lwTimelineLayerMixBegin(mixes, 0, 0, 1000, LW_FADE_BLEND, LW_WIPE_BACK);
+    CHECK_EQ(mixes.kind[0], LW_FADE_BLEND);
+    CHECK_EQ(mixes.dir[0], LW_WIPE_FORWARD);
+    CHECK_EQ(lwTimelineSweepMask(mixes), 0);
+    lwTimelineLayerMixBegin(mixes, 3, 0, 1000, LW_FADE_DARK, LW_WIPE_BACK);
+    CHECK_EQ(mixes.kind[3], LW_FADE_BLEND);
+    lwTimelineLayerMixBegin(mixes, 4, 0, 1000, LW_FADE_DISSOLVE, LW_WIPE_BACK);
+    CHECK_EQ(mixes.dir[4], LW_WIPE_FORWARD);
+    CHECK_EQ(lwTimelineSweepMask(mixes), 1u << 4);
+  }
+}
+
+// Wipe and Dissolve in the evaluator: a Blend in every way but the spread.
+static void sweepStates() {
+  LwTimelineMoment moments[2];
+  for (LwTimelineMoment& m : moments) {
+    m.lengthMs = 10000;
+    m.fadeMs = 2000;
+  }
+  moments[1].fadeKind = LW_FADE_WIPE;
+  moments[1].fadeDir = LW_WIPE_IN;
+  LwTimelinePlayer player;
+  current = "a wipe to another arrangement is a held-picture mix that names the wipe";
+  lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+  lwTimelineStart(player, 0, 0);
+  lwTimelineTick(player, moments, 10500);
+  {
+    const LwTimelineState s = lwTimelinePlayerState(player, moments, nullptr, 10500);
+    CHECK_EQ(s.mode, LW_TIMELINE_HELD);
+    CHECK_EQ(s.fadeKind, LW_FADE_WIPE);
+    CHECK_EQ(s.fadeDir, LW_WIPE_IN);
+    CHECK_EQ(s.pictureAmount, lwTimelineEase8(500, 2000));
+  }
+  current = "a goto is always a blend, whatever the Moment's own fade";
+  lwTimelineGoto(player, moments, 1, 12000);
+  {
+    const LwTimelineState s = lwTimelinePlayerState(player, moments, nullptr, 12100);
+    CHECK_EQ(s.fadeKind, LW_FADE_BLEND);
+    CHECK_EQ(s.fadeDir, LW_WIPE_FORWARD);
+  }
+  current = "a dissolve spreads the same whatever direction it carries";
+  moments[1].fadeKind = LW_FADE_DISSOLVE;
+  moments[1].fadeDir = LW_WIPE_FORWARD;
+  lwTimelineReset(player, 2, LW_TIMELINE_END_REPEAT);
+  lwTimelineStart(player, 0, 0);
+  lwTimelineTick(player, moments, 10500);
+  {
+    const LwTimelineState s = lwTimelinePlayerState(player, moments, nullptr, 10500);
+    CHECK_EQ(s.fadeKind, LW_FADE_DISSOLVE);
+    CHECK_EQ(s.fadeDir, LW_WIPE_FORWARD);
+  }
+}
+
+// What the card keeps from the wire, and that the stored text reads back the
+// same: the card keeps the posted project text and parses it again at boot
+// with the lenient walk, so strict and lenient must keep the same entries.
+static void decodeRoundTwo() {
+  const char* json = R"({"timeline":{"v":1,
+    "fades":[{"id":"ocean","ms":3000,"kind":"wipe","dir":"out"},
+             {"id":"comp-rings","ms":4000,"kind":"dissolve","dir":"back"}],
+    "cues":[{"id":"comp-rings","at":1000,"zone":"z1","fadeMs":500,"kind":"wipe","dir":"in","look":{"patternId":"a"}},
+            {"id":"comp-rings","at":2000,"zone":"z3","fadeMs":500,"kind":"dissolve","look":{"patternId":"b"}},
+            {"id":"comp-rings","at":3000,"zone":"z3","fadeMs":500,"kind":"dark","look":{"patternId":"c"}},
+            {"id":"comp-rings","at":4000,"zone":"z1","fadeMs":500,"kind":"sparkle","dir":"sideways","look":{"patternId":"d"}}],
+    "speed":[{"id":"ocean","at":0,"rate":25},{"id":"ocean","at":30000,"rate":400},{"id":"comp-rings","at":60000,"rate":150}]}})";
+  const std::vector<std::string> want = {
+      "fade ocean 3000 wipe out",
+      "fade comp-rings 4000 dissolve",
+      "cue comp-rings 1000 0 500 a wipe in",
+      "cue comp-rings 2000 2 500 b dissolve",
+      "cue comp-rings 3000 2 500 c",
+      "cue comp-rings 4000 0 500 d",
+      "speed ocean 0 25",
+      "speed ocean 30000 400",
+      "speed comp-rings 60000 150",
+  };
+  for (const bool strict : {true, false}) {
+    current = std::string("decode round two, ") + (strict ? "strict" : "boot");
+    Sink sink;
+    std::string message;
+    CHECK_EQ(decode(json, strict, sink, message), 1);
+    CHECK_STR(message, "");
+    CHECK_EQ(sink.log.size(), want.size());
+    for (size_t i = 0; i < want.size() && i < sink.log.size(); i++) CHECK_STR(sink.log[i], want[i]);
+  }
+  current = "decode: an unknown fade kind plays as blend, and absent is blend";
+  {
+    Sink sink;
+    std::string message;
+    CHECK_EQ(decode(R"({"timeline":{"fades":[{"id":"ocean","ms":10,"kind":"swirl","dir":"out"},{"id":"comp-rings","ms":20}]}})",
+                    true, sink, message), 1);
+    CHECK_EQ(sink.log.size(), 2);
+    if (sink.log.size() == 2) {
+      CHECK_STR(sink.log[0], "fade ocean 10 blend");
+      CHECK_STR(sink.log[1], "fade comp-rings 20 blend");
+    }
+  }
+  current = "decode: the boot walk drops a malformed speed point and keeps the rest";
+  {
+    Sink sink;
+    std::string message;
+    CHECK_EQ(decode(R"({"timeline":{"speed":[{"id":"ocean","at":0,"rate":10},{"id":"gone","at":0,"rate":100},
+      {"id":"ocean","at":99999,"rate":100},{"id":"ocean","at":5,"rate":"fast"},{"id":"ocean","at":7,"rate":399}]}})",
+                    false, sink, message), 1);
+    CHECK_EQ(sink.log.size(), 1);
+    if (sink.log.size() == 1) CHECK_STR(sink.log[0], "speed ocean 7 399");
+  }
+  current = "decode: 64 speed points fit";
+  {
+    std::string speeds = R"({"timeline":{"speed":[)";
+    for (int i = 0; i < 64; i++) {
+      if (i) speeds += ",";
+      speeds += R"({"id":"ocean","at":)" + std::to_string(i * 400) + R"(,"rate":)" + std::to_string(25 + i * 5) + "}";
+    }
+    speeds += "]}}";
+    Sink sink;
+    std::string message;
+    CHECK_EQ(decode(speeds.c_str(), true, sink, message), 1);
+    CHECK_EQ(sink.log.size(), 64);
   }
 }
 
@@ -757,6 +1470,13 @@ int main(int argc, char** argv) {
   playbackHelpers();
   skipTwiceOnOneArrangement();
   decodeCases();
+  goldenRoundTwo(golden.as<JsonObjectConst>());
+  lightAmountsFromSpec();
+  speedFromSpec();
+  patternTimeOnTheCard();
+  sweepBetweenMoments();
+  sweepStates();
+  decodeRoundTwo();
 
   const size_t total = golden["ease"].size() + golden["brightness"].size() + golden["shuffle"].size() +
                        golden["shuffleWalks"].size() + golden["momentsFromPlaylist"].size() + golden["states"].size();

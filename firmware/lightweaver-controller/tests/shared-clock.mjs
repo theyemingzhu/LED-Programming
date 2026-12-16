@@ -30,9 +30,12 @@ try {
 }
 
 // The card draws through the shipped header, not a copy of it.
-assert.match(main, /return lwZoneClockAdvance\(zoneAnimationClocks\[zoneIndex\], now, speed\);/);
+// The clocks read pattern time (the Timeline's speed line moves it; it is
+// millis() when no speed line plays), and a shared-clock request is stamped
+// in that same time, so "as of the request" holds at any rate.
+assert.match(main, /return lwZoneClockAdvance\(zoneAnimationClocks\[zoneIndex\], timelinePatternClockNow\(now\), speed\);/);
 assert.doesNotMatch(main, /struct ZoneAnimationClock \{/, 'the clock struct lives in the header only');
-assert.match(main, /void runtimeSetSharedClock\(uint32_t clockMs\) \{\s*lwZoneClocksRequestSet\(zoneAnimationClocks, LW_MAX_ZONES, clockMs, millis\(\)\);\s*\}/);
+assert.match(main, /void runtimeSetSharedClock\(uint32_t clockMs\) \{\s*lwZoneClocksRequestSet\(zoneAnimationClocks, LW_MAX_ZONES, clockMs, timelinePatternClockNow\(millis\(\)\)\);\s*\}/);
 assert.match(api, /void runtimeSetSharedClock\(uint32_t clockMs\);/);
 
 // Advertised in status and in firmware-info.

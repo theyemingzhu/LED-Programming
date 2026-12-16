@@ -79,7 +79,8 @@ static_assert(LW_MAX_PLAYLIST_ENTRIES == LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES,
 static_assert(LW_TIMELINE_MAX_MOMENTS == LW_MAX_PLAYLIST_ENTRIES,
               "a Moment is a playlist entry; the timeline sizes its tables by the entry limit");
 static_assert(LW_MAX_TIMELINE_CUES == LW_CARD_HARDWARE_MAX_TIMELINE_CUES &&
-                  LW_MAX_TIMELINE_POINTS == LW_CARD_HARDWARE_MAX_TIMELINE_POINTS,
+                  LW_MAX_TIMELINE_POINTS == LW_CARD_HARDWARE_MAX_TIMELINE_POINTS &&
+                  LW_MAX_TIMELINE_SPEED_POINTS == LW_CARD_HARDWARE_MAX_TIMELINE_SPEED_POINTS,
               "timeline limits must match the generated hardware contract");
 static_assert(LW_MAX_LOOKS == LW_CARD_HARDWARE_MAX_LOOKS,
               "look capacity must match the generated hardware contract");
@@ -290,6 +291,8 @@ struct TimelineCueConfig {
   uint32_t fadeMs = 0;
   uint8_t owner = LW_TIMELINE_NO_OWNER;
   uint8_t zone = LW_TIMELINE_NO_ZONE;
+  uint8_t kind = LW_FADE_BLEND;   // blend, wipe or dissolve
+  uint8_t dir = LW_WIPE_FORWARD;  // a wipe's direction
   // 1-based reactions[] index of the cue's look, 0 = none (as LookConfig.zoneReact).
   uint8_t react = 0;
   LookZoneConfig look;  // appearance only; id stays empty
@@ -299,6 +302,7 @@ struct TimelineFadeConfig {
   uint32_t ms = 0;
   uint8_t owner = LW_TIMELINE_NO_OWNER;
   uint8_t kind = LW_FADE_BLEND;
+  uint8_t dir = LW_WIPE_FORWARD;  // a wipe's direction
 };
 
 struct TimelineConfig {
@@ -313,6 +317,8 @@ struct TimelineConfig {
   uint8_t cueCount = 0;
   LwTimelinePoint points[LW_MAX_TIMELINE_POINTS];  // owner = index into ids
   uint8_t pointCount = 0;
+  LwTimelineSpeedPoint speed[LW_MAX_TIMELINE_SPEED_POINTS];  // owner = index into ids
+  uint8_t speedCount = 0;
 };
 
 struct WifiConfig {

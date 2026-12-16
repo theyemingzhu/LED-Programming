@@ -128,7 +128,7 @@ timeline time, so scrubbing is repeatable.
 ## 4. The card (firmware 1.6.0)
 
 Capability `timeline: 1`. Limits reported under `limits`: `timelineCues: 96`,
-`timelinePoints: 64`.
+`timelinePoints: 64`, `timelineSpeedPoints: 64`.
 
 `playlist` on the wire is unchanged (`enabled`, `fadeMs`, `entries[]` of
 `{ patternId, dwellSeconds }`), so the phone's order-and-length editing keeps
@@ -151,10 +151,96 @@ id), so it follows a Moment when the keeper reorders:
   entry of `looks[].zones[]` without its `id`. `zone` is the zone's id in the
   Moment's zone set.
 - A Moment with no `fades` entry uses `playlist.fadeMs`, kind `blend`.
-- Strict validation, each refusal a sentence: unknown `kind` or `end`, a cue
-  or point naming a Moment that is not in the playlist, a zone that the
-  Moment's zone set does not have, `at` past the Moment's length, counts over
-  the limits, `level` outside 5..100.
+- Strict validation, each refusal a sentence: unknown `end`, a `kind` that is
+  not a word, a cue or point naming a Moment that is not in the playlist, a
+  zone that the Moment's zone set does not have, `at` past the Moment's
+  length, counts over the limits, `level` outside 5..100, `rate` outside
+  25..400.
+
+### Wipe, Dissolve and the speed line (round 2)
+
+The wire, still `timeline: 1` (a card that predates these plays a Wipe or a
+Dissolve as its ordinary fade and ignores `speed`; Studio says so):
+
+```json
+"timeline": {
+  "fades": [ { "id": "comp-rings", "ms": 3000, "kind": "wipe", "dir": "out" },
+             { "id": "ocean", "ms": 2000, "kind": "dissolve" } ],
+  "cues":  [ { "id": "comp-rings", "at": 90000, "zone": "z3", "fadeMs": 4000,
+               "kind": "wipe", "dir": "back", "look": { "patternId": "ocean" } } ],
+  "speed": [ { "id": "comp-rings", "at": 0, "rate": 100 },
+             { "id": "comp-rings", "at": 60000, "rate": 250 } ]
+}
+```
+
+- `fades[].kind`: `blend`, `wipe`, `dissolve`, `dark`, `cut`. `dir` is read
+  only for a wipe: `forward` (absent), `back`, `out` (from the middle), `in`
+  (from the ends). A kind word the card does not know plays as `blend`
+  (absent is `blend` too); a `kind` that is not text is refused, or dropped at
+  boot. An unknown `dir` is `forward`.
+- `cues[].kind`: `blend` (absent), `wipe`, `dissolve`, with `dir` as above.
+  `dark`, `cut` or an unknown word on a cue is `blend`.
+- `speed[]`: `{ id, at, rate }`, `at` in whole milliseconds 0..the Moment's
+  length, `rate` a whole percent 25..400, at most 64 in all
+  (`limits.timelineSpeedPoints`). Two points of one Moment at one `at` keep
+  the later one. Kept in the timeline table in PSRAM like the brightness
+  points.
+- The card keeps the posted project text and reads it again at boot, so
+  everything above reads back as it was sent.
+- The `playlist` object in status adds `rate`: the percent the playing
+  Moment's patterns move at now (100 when nothing plays).
+
+What the card does:
+
+- Per-light amount exactly as the contract's integer rule (`front`, `u`, `k`,
+  `w`, then `a + trunc((b - a) * w / 255)`), in `lwTimelineLightAmount` and
+  the stepped `lwTimelineSweepMixRun` (`LightweaverTimeline.h`). A blend keeps
+  its one-amount path. No division per light: a wipe's `u` is stepped, a
+  dissolve's `k` is one multiply, `* 255 / 64` is a shift.
+- The line for a layer mix is the zone's ranges in listed order, lights
+  counted across them. Mirror copies are drawn before the mix (the render's
+  second pass), so for a wipe or dissolve the card mixes only the zone's own
+  line and then copies each of its mirror zones again from the mixed source:
+  a copy shows what its source light shows. A blend still mixes the copies
+  with their source by the same amount, as before.
+- The line for a held picture is every light of the piece in logical (wiring)
+  order, `n` = the lights in use. The held picture is mixed on the physical
+  frame, so the card walks each output's strip segments the way it lays them
+  out: a reversed segment holds its lights last first.
+- Pattern time: every zone animation clock reads one pattern clock. Once a
+  loop pass it moves by `warped(now) - warped(before)` of the Moment playing,
+  so over a Moment it adds exactly `warped(length)`; a new Moment, or a goto,
+  starts its own warped time at 0, and the frame it begins in adds the rest
+  of the outgoing Moment up to where it was left. With nothing playing, or no
+  speed line, it is `millis()` exactly. Zone Speed and Tune speed still
+  multiply on top. `POST /api/control { clockMs }` is stamped in pattern
+  time, so it lands as of the request at any rate.
+
+### Where the card departs from round 2
+
+- `warped()` as the contract writes it is a sum of floors, and on a falling
+  line the truncated rate can make it dip by a few milliseconds (up to about
+  `piece length / 200`) from one millisecond to the next. The card never runs
+  pattern time backwards: a dip is owed and repaid from the next steps, so
+  pattern time equals the contract's `warped()` whenever nothing is owed and
+  is at most one dip ahead of it meanwhile. Studio's preview follows the
+  formula and can step back by that much.
+- Stay: the Moment's timer stops but its patterns keep moving, at the rate
+  the timer stopped on (wall time × rate / 100, the hundredths carried). The
+  contract does not say; freezing the patterns would make Stay look like a
+  pause of the art. The same holds after a hold reaches its end.
+- In a dark fade the outgoing look plays on at the rate it ended on until the
+  swap at the bottom; from then the incoming Moment's warped time is counted
+  from where its timer is.
+- Recordings (`mode: "sequence"`) keep their own frame clock on wall time;
+  the speed line does not change how fast a recording plays. Colour journeys
+  and the Breathe overlay also stay on wall time (as for `clockMs`).
+- A layer change at 0 is part of the Moment's start, so it spreads as the
+  Moment's fade does (its own `kind` is not read), as in Studio's evaluator.
+- If a wipe or dissolve on layers runs under 20 frames a second for a second,
+  it finishes as a held-picture blend, like any layer mix.
+- A wipe or dissolve mirror copy whose own look changed (for example its own
+  blackout) shows its source's mix rather than mixing its own change.
 - The key is absent when there is nothing in it. A card without the
   capability is never sent it.
 
@@ -245,3 +331,29 @@ second through every step and note any reply slower than 0.2 s.
     once more during a blend to another arrangement, and once during a dark
     fade): no layer may jump more than 2 levels in one frame beyond the
     fade's own step, and the brightness does not step.
+
+Round 2 (Wipe, Dissolve, speed line), on the physical test card:
+
+15. A 4 s Wipe between two Moments of the same arrangement, once each way
+    (Forward, Backward, From the middle, From the ends): the edge travels the
+    way named along each layer's lights, layers whose look does not change
+    keep moving, no frame goes black, and `/api/status` keeps answering. Note
+    the frame rate status reports during the wipe.
+16. The same four Wipes and a 4 s Dissolve between Moments on different
+    arrangements (and from a comp to a recording): the edge follows the
+    wiring order across every strip, reversed strips included, with no black
+    frame. Note the frame rate.
+17. A Dissolve between Moments of the same arrangement: lights change one by
+    one in a scattered order, no light flickers back, the last light lands
+    when the fade ends.
+18. A layer change with Wipe at 30 s: only that layer wipes, along its own
+    strips in listed order; its mirror copies follow their source light by
+    light.
+19. A speed line 25% then 400% (two points) on a Moment with a moving
+    pattern: the pattern visibly slows, then speeds; the Moment still lasts
+    its length (`elapsedMs` and `remainingSeconds` keep wall time); status
+    `rate` follows the line; no jump in the pattern at the Moment boundary
+    or when Stay and Carry on are pressed mid-line.
+20. Save the largest project with 96 layer changes, 64 brightness points and
+    64 speed points: the save succeeds and reads back the same, and a power
+    cycle plays the same line.
