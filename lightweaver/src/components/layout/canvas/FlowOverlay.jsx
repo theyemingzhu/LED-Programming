@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { activeGrouping, effectiveFlow, setLayerFlow } from '../../../lib/groupings.js';
 import { flowGuide, flowLightPositions } from '../../../lib/layerFlow.js';
 import { useGroupings } from '../hooks/useGroupings.js';
@@ -41,6 +41,92 @@ const snapAngle = angle => {
 // From the centre and Around: a dot at the centre drags to move it; double-click
 // puts it back in the middle of the lights.
 export function FlowOverlay({ flow, pixels, svgRef, scale, spaceRef, onChange }) {
+  if (flow?.kind === 'path') return <PathFlowOverlay flow={flow} svgRef={svgRef} scale={scale} spaceRef={spaceRef} onChange={onChange}/>;
+  return <PointFlowOverlay flow={flow} pixels={pixels} svgRef={svgRef} scale={scale} spaceRef={spaceRef} onChange={onChange}/>;
+}
+
+const pathData = points => points.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${point.y}`).join('');
+
+// Drawn path. Before a line exists the whole canvas takes one stroke: press,
+// draw, let go, and that is the path (one Undo step). Once drawn, the line
+// shows with a dot where light starts and an arrow where it ends; the Flow
+// row's pencil clears it to draw again.
+function PathFlowOverlay({ flow, svgRef, scale, spaceRef, onChange }) {
+  const [stroke, setStroke] = useState(null);
+  const strokeRef = useRef(null);
+  const colour = 'var(--accent-hi)';
+  const { points } = flowGuide(flow, []);
+  const pointAt = event => {
+    const matrix = svgRef.current?.getScreenCTM()?.inverse();
+    return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix) : null;
+  };
+
+  if (!points) {
+    const gap = scale * 4;
+    const begin = event => {
+      if (spaceRef?.current || event.button > 0) return;
+      const point = pointAt(event);
+      if (!point) return;
+      event.stopPropagation();
+      event.preventDefault();
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      strokeRef.current = [{ x: point.x, y: point.y }];
+      setStroke(strokeRef.current);
+    };
+    const move = event => {
+      const line = strokeRef.current;
+      if (!line) return;
+      const point = pointAt(event);
+      if (!point) return;
+      const last = line[line.length - 1];
+      if (Math.hypot(point.x - last.x, point.y - last.y) < gap) return;
+      strokeRef.current = [...line, { x: point.x, y: point.y }];
+      setStroke(strokeRef.current);
+    };
+    const end = () => {
+      const line = strokeRef.current;
+      strokeRef.current = null;
+      setStroke(null);
+      if (!line || line.length < 2) return;
+      let length = 0;
+      for (let index = 1; index < line.length; index++) length += Math.hypot(line[index].x - line[index - 1].x, line[index].y - line[index - 1].y);
+      if (length < scale * 16) return;
+      onChange({ ...flow, kind: 'path', path: line });
+    };
+    return (
+      <g className="lw-flow" data-testid="flow-path-draw" role="group" aria-label="Draw the flow path. Press and drag across the artwork.">
+        <rect x={-1e5} y={-1e5} width={2e5} height={2e5} fill="transparent" style={{ cursor: 'crosshair', touchAction: 'none' }}
+              data-testid="flow-path-surface"
+              onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+              onClick={event => event.stopPropagation()}/>
+        {stroke && stroke.length > 1 && (
+          <path d={pathData(stroke)} fill="none" stroke={colour} strokeOpacity="0.9" strokeWidth={scale * 2.5}
+                strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>
+        )}
+      </g>
+    );
+  }
+
+  const ordered = flow.reverse ? [...points].reverse() : points;
+  const head = ordered[ordered.length - 1];
+  const before = ordered[ordered.length - 2];
+  const back = Math.atan2(before.y - head.y, before.x - head.x);
+  const wing = scale * 9;
+  const barb = side => ({ x: head.x + Math.cos(back + side * 0.5) * wing, y: head.y + Math.sin(back + side * 0.5) * wing });
+  const start = ordered[0];
+  return (
+    <g className="lw-flow" data-testid="flow-path-guide" data-points={String(points.length)} pointerEvents="none"
+       aria-label="Flow path. Light starts at the dot and travels to the arrow.">
+      <path d={pathData(points)} fill="none" stroke={colour} strokeOpacity="0.85" strokeWidth={scale * 2}
+            strokeLinecap="round" strokeLinejoin="round"/>
+      <path d={`M${barb(-1).x} ${barb(-1).y}L${head.x} ${head.y}L${barb(1).x} ${barb(1).y}`} fill="none" stroke={colour}
+            strokeWidth={scale * 2} strokeLinecap="round" strokeLinejoin="round"/>
+      <circle cx={start.x} cy={start.y} r={scale * 5} fill="var(--bg-canvas)" stroke={colour} strokeWidth={scale * 1.5}/>
+    </g>
+  );
+}
+
+function PointFlowOverlay({ flow, pixels, svgRef, scale, spaceRef, onChange }) {
   const dragRef = useRef(null);
   const guide = flowGuide(flow, pixels);
   const pointAt = event => {

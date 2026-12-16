@@ -3,7 +3,7 @@
 // lights, say where each light sits along the flow, and lay out a short virtual
 // line the pattern can be drawn on.
 
-import { groupingLines } from './groupings.js';
+import { cleanFlowPath, groupingLines } from './groupings.js';
 
 const TAU = Math.PI * 2;
 
@@ -37,13 +37,62 @@ export function flowDirection(flow) {
   return { x: Math.cos(angle), y: Math.sin(angle) };
 }
 
+// The points of a drawn path, or null when none is drawn yet.
+export const flowPathPoints = flow => (flow?.kind === 'path' ? cleanFlowPath(flow.path) : null);
+
+// Running length at each point of a line, and its total.
+function measure(points) {
+  const at = [0];
+  for (let index = 1; index < points.length; index++) {
+    at.push(at[index - 1] + Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y));
+  }
+  return { at, total: at[at.length - 1] };
+}
+
+// Where a point lands on a drawn line, as a share of the line's length: the
+// nearest spot on the nearest segment.
+function shareAlong(point, points, lengths) {
+  let best = Infinity; let bestAt = 0;
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1]; const b = points[index];
+    const dx = b.x - a.x; const dy = b.y - a.y;
+    const square = dx * dx + dy * dy;
+    const t = square > 1e-12 ? Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / square)) : 0;
+    const gap = Math.hypot(a.x + dx * t - point.x, a.y + dy * t - point.y);
+    if (gap < best - 1e-9) { best = gap; bestAt = lengths.at[index - 1] + t * Math.sqrt(square); }
+  }
+  return lengths.total > 1e-9 ? bestAt / lengths.total : 0;
+}
+
+// The spot a share of the way along a drawn line.
+function pointAlong(share, points, lengths) {
+  const target = Math.min(1, Math.max(0, share)) * lengths.total;
+  for (let index = 1; index < points.length; index++) {
+    if (lengths.at[index] >= target || index === points.length - 1) {
+      const span = lengths.at[index] - lengths.at[index - 1];
+      const t = span > 1e-9 ? Math.min(1, Math.max(0, (target - lengths.at[index - 1]) / span)) : 0;
+      const a = points[index - 1]; const b = points[index];
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+  }
+  return { ...points[0] };
+}
+
 // One number per pixel in 0..1: where the pixel sits along the flow, before
 // repeats and reverse. Straight: its projection onto the direction, min..max of
 // the given pixels. Centre: its distance from the centre over the farthest
 // distance. Around: its angle around the centre as a share of a full turn,
-// starting at the top and going clockwise.
+// starting at the top and going clockwise. Drawn path: the share of the line's
+// length at the spot on the line nearest the pixel; with no line drawn yet,
+// the pixel's place along the wire.
 export function flowCoordinates(flow, pixels) {
   if (!flow || !pixels.length) return pixels.map(() => 0);
+  if (flow.kind === 'path') {
+    const points = flowPathPoints(flow);
+    if (!points) return pixels.map((_, index) => (pixels.length > 1 ? index / (pixels.length - 1) : 0));
+    const lengths = measure(points);
+    return pixels.map(pixel => shareAlong(pixel, points, lengths));
+  }
   if (flow.kind === 'straight') {
     const d = flowDirection(flow);
     const along = pixels.map(({ x, y }) => x * d.x + y * d.y);
@@ -105,6 +154,14 @@ export function flowSamplePositions(flow, pixels, samples = flowSampleCount(pixe
   const at = index => (samples > 1 ? index / (samples - 1) : 0);
   const b = boundsOf(pixels);
   const middle = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+  if (flow?.kind === 'path') {
+    const points = flowPathPoints(flow);
+    if (!points) {
+      return Array.from({ length: samples }, (_, index) => ({ ...(pixels[Math.round(at(index) * (pixels.length - 1))] || middle) }));
+    }
+    const lengths = measure(points);
+    return Array.from({ length: samples }, (_, index) => pointAlong(at(index), points, lengths));
+  }
   if (flow?.kind === 'straight') {
     const d = flowDirection(flow);
     const along = pixels.map(({ x, y }) => x * d.x + y * d.y);
@@ -140,8 +197,10 @@ export function flowLightPositions(grouping, layerId, strips) {
 }
 
 // Handles for the canvas: where the arrow of a straight flow runs, and how far
-// a centre flow reaches. Everything in artwork units.
+// a centre flow reaches, or the drawn line (null points while none is drawn).
+// Everything in artwork units.
 export function flowGuide(flow, pixels) {
+  if (flow?.kind === 'path') return { kind: 'path', points: flowPathPoints(flow) };
   const b = boundsOf(pixels);
   const middle = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   if (flow?.kind === 'straight') {

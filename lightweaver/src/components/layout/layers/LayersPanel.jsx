@@ -86,7 +86,7 @@ const Icon = {
   sublayer: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.500v7h3.500M6.500 9.500 5 8m1.500 1.500L5 11M9 7.500h4.500v5H9z"/></svg>,
 };
 
-const FLOW_MARK_NAMES = { straight: 'Straight', centre: 'From the centre', around: 'Around' };
+const FLOW_MARK_NAMES = { straight: 'Straight', centre: 'From the centre', around: 'Around', path: 'Drawn path' };
 
 const closedKey = (projectId, groupingId) => `lw_layout_layers_closed:${String(projectId || 'default')}:${groupingId}`;
 function readClosed(key) {

@@ -127,7 +127,29 @@ export const isKaleidoscope = layer => layer?.effect === 'kaleidoscope';
 // `around` (circling a point). `centre` is in artwork coordinates and absent
 // means the middle of the layer's lights. `repeats` is 1..8 (absent = 1) and
 // `reverse` runs it the other way (absent = off). Absent `flow` is along the wire.
-export const FLOW_KINDS = ['straight', 'centre', 'around'];
+// `path` follows a line the owner drew on the artwork: `path` holds its points
+// in artwork coordinates, in drawing order (absent means not drawn yet, and the
+// layer then plays along the wire until it is).
+export const FLOW_KINDS = ['straight', 'centre', 'around', 'path'];
+export const MAX_FLOW_PATH_POINTS = 64;
+const roundPoint = value => Math.round(value * 100) / 100;
+// The stored points of a drawn path: finite, rounded, repeats dropped, at most
+// MAX_FLOW_PATH_POINTS (evenly picked, first and last kept). Null under two.
+export function cleanFlowPath(raw) {
+  if (!Array.isArray(raw)) return null;
+  const points = [];
+  for (const point of raw) {
+    if (!point || !finite(point.x) || !finite(point.y)) continue;
+    const next = { x: roundPoint(point.x), y: roundPoint(point.y) };
+    const last = points[points.length - 1];
+    if (last && last.x === next.x && last.y === next.y) continue;
+    points.push(next);
+  }
+  if (points.length < 2) return null;
+  if (points.length <= MAX_FLOW_PATH_POINTS) return points;
+  const step = (points.length - 1) / (MAX_FLOW_PATH_POINTS - 1);
+  return Array.from({ length: MAX_FLOW_PATH_POINTS }, (_, index) => points[Math.round(index * step)]);
+}
 export const MIN_FLOW_REPEATS = 1;
 export const MAX_FLOW_REPEATS = 8;
 const finite = value => typeof value === 'number' && Number.isFinite(value);
@@ -141,6 +163,9 @@ export function cleanFlow(raw) {
     const angle = finite(raw.angle) ? ((raw.angle % 360) + 360) % 360 : 0;
     const rounded = Math.round(angle * 100) / 100;
     if (rounded !== 0) flow.angle = rounded;
+  } else if (raw.kind === 'path') {
+    const path = cleanFlowPath(raw.path);
+    if (path) flow.path = path;
   } else if (raw.centre && finite(raw.centre.x) && finite(raw.centre.y)) {
     flow.centre = { x: raw.centre.x, y: raw.centre.y };
   }
