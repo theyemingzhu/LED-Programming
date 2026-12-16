@@ -1,7 +1,6 @@
 // The guide for someone who lives with a piece. No documents: one drawing, a
 // few words and one button per card, and the button leads into the real screen,
 // where a pointer (GuidePointer.jsx) shows the one control to touch.
-//   welcome   the first card, once per account per browser
 //   menu      the Guide button: large tiles, each a drawing and a few words
 //   computer  where this browser cannot reach a piece
 //   wifi      the five drawn cards for a new Wi-Fi; the only part that cannot
@@ -10,7 +9,7 @@
 // component only draws them; YourPieces.jsx decides what each choice does.
 import { useRef, useState } from 'react';
 
-import { GUIDE_COMPUTER, GUIDE_WELCOME, GUIDE_WIFI_STEPS, guideTiles, welcomeButton } from '../../lib/ownerGuide.js';
+import { GUIDE_COMPUTER, GUIDE_WIFI_STEPS, guideTiles } from '../../lib/ownerGuide.js';
 import { CloudLibraryDialogPortal } from '../projects/ProjectHistoryDialog.jsx';
 import { GuideArt } from './guideArt.jsx';
 import './guide.css';
@@ -26,29 +25,6 @@ function Frame({ label, className, onClose, focusRef, testId, children, onKeyDow
         </section>
       </div>
     </CloudLibraryDialogPortal>
-  );
-}
-
-function Welcome({ pieces, onClose, onChoose }) {
-  const primary = useRef(null);
-  const first = (pieces || []).find(piece => piece?.cardId) || null;
-  return (
-    <Frame label="Welcome" className="guide-card" testId="owner-guide" data-view="welcome" onClose={onClose} focusRef={primary}>
-      {titleId => (
-        <>
-          <div className="guide-card-art"><GuideArt id={GUIDE_WELCOME.art} /></div>
-          <div className="guide-card-copy">
-            <h2 id={titleId}>{GUIDE_WELCOME.headline}</h2>
-            <p>{GUIDE_WELCOME.line}</p>
-          </div>
-          <div className="guide-card-actions">
-            <button ref={primary} type="button" className="btn primary" data-testid="owner-guide-primary"
-              onClick={() => (first ? onChoose('open-first') : onClose())}>{welcomeButton(first)}</button>
-            <button type="button" className="guide-quiet" data-testid="owner-guide-not-now" onClick={onClose}>{GUIDE_WELCOME.quiet}</button>
-          </div>
-        </>
-      )}
-    </Frame>
   );
 }
 
@@ -155,10 +131,9 @@ function WifiWalk({ onClose }) {
   );
 }
 
-// view: 'welcome' | 'menu' | 'computer' | 'wifi'. onChoose gets 'open-first' from the welcome
-// card, or a tile id ('look', 'together', 'updates', 'wifi') from the menu.
+// view: 'menu' | 'computer' | 'wifi'. onChoose gets a tile id ('look', 'together', 'updates', 'wifi')
+// from the menu. The welcome card is not a dialog: it sits at the top of the list (YourPieces.jsx).
 export function OwnerGuide({ view, pieces = [], blocked = false, onClose, onChoose }) {
-  if (view === 'welcome') return <Welcome pieces={pieces} onClose={onClose} onChoose={onChoose} />;
   if (view === 'menu') return <Menu pieces={pieces} blocked={blocked} onClose={onClose} onChoose={onChoose} />;
   if (view === 'computer') return <Computer onClose={onClose} />;
   if (view === 'wifi') return <WifiWalk onClose={onClose} />;

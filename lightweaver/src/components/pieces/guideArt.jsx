@@ -241,9 +241,63 @@ export function WifiDoneArt() {
   );
 }
 
+// ---- the first visit: an invitation, the browser's question, the same Wi-Fi ----
+
+export function SignInArt() {
+  return (
+    <Art label="A piece glowing, with a small key beside it">
+      {halo => (
+        <>
+          <Piece x={50} y={26} w={96} h={96} lit count={11} halo={halo} />
+          <circle className="ga-line ga-acc" cx={176} cy={104} r="13" />
+          <path className="ga-line ga-acc" d="M 176 117 V 146 M 176 130 H 187 M 176 142 H 185" />
+        </>
+      )}
+    </Art>
+  );
+}
+
+export function CodeArt() {
+  return (
+    <Art label="An envelope with a six digit code">
+      <rect className="ga-line" x={56} y={24} width={128} height={84} rx="10" />
+      <path className="ga-line" d="M 56 34 L 120 78 L 184 34" />
+      {[0, 1, 2, 3, 4, 5].map(k => <circle key={k} className="ga-led" cx={78 + k * 17} cy={136} r="3.2" />)}
+    </Art>
+  );
+}
+
+export function FindArt() {
+  return (
+    <Art label="A phone looking for a piece, with a question about the network">
+      {halo => (
+        <>
+          <Phone x={20} y={26} w={74} h={134}>
+            <rect className="ga-line ga-acc" x={30} y={104} width={54} height={20} rx="7" />
+          </Phone>
+          <path className="ga-line ga-acc ga-dashed" d="M 104 80 H 136" />
+          <Piece x={140} y={44} w={72} h={72} lit count={9} halo={halo} />
+        </>
+      )}
+    </Art>
+  );
+}
+
+export function SameWifiArt() {
+  return (
+    <Art label="A piece with Wi-Fi arcs, not yet joined">
+      <Arcs cx={120} cy={62} step={15} accent={false} faint />
+      <Piece x={72} y={78} w={96} h={64} lit={false} count={9} />
+      <circle className="ga-line ga-acc" cx={196} cy={50} r="14" />
+      <path className="ga-line ga-acc" d="M 190 46 Q 190 40 196 40 Q 202 40 202 46 Q 202 50 196 52 V 55 M 196 60 V 61" />
+    </Art>
+  );
+}
+
 const ART = {
   welcome: WelcomeArt, look: LookArt, together: TogetherArt, updates: UpdatesArt, wifi: WifiArt, computer: ComputerArt,
   'wifi-wait': WifiWaitArt, 'wifi-join': WifiJoinArt, 'wifi-page': WifiPageArt, 'wifi-choose': WifiChooseArt, 'wifi-done': WifiDoneArt,
+  'sign-in': SignInArt, code: CodeArt, find: FindArt, 'same-wifi': SameWifiArt,
 };
 
 export function GuideArt({ id }) {
