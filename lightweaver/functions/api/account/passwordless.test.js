@@ -1004,3 +1004,55 @@ test('the registry Google subject lookup reads only, tells none from could not t
   const empty = createRegistryGoogleSubjectsReader({ REGISTRY_DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } });
   assert.deepEqual(await googleSubjectsForPerson(empty, 'person-1'), []);
 });
+
+test('one mailbox can only be guessed at ten times an hour, from any number of network addresses', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  const from = n => ({ 'cf-connecting-ip': `198.51.100.${n}` });
+  let attempts = 0;
+  // Two fresh codes, five wrong tries each, every try from a different address.
+  for (let round = 0; round < 2; round += 1) {
+    await f.request('email/start', { body: { email: EMAIL }, headers: from(200 + round) });
+    const correct = codeFrom(f.mail.at(-1));
+    const wrong = correct === '000000' ? '111111' : '000000';
+    for (let n = 0; n < 5; n += 1) {
+      attempts += 1;
+      assert.equal((await f.request('email/verify', { body: { email: EMAIL, code: wrong }, headers: from(attempts) })).status, 401);
+    }
+    f.advance(60_001);
+  }
+  // A third fresh code would have given five more tries. The hour is spent,
+  // so even the right code answers like a wrong one, with the same words.
+  await f.request('email/start', { body: { email: EMAIL }, headers: from(202) });
+  const third = codeFrom(f.mail.at(-1));
+  const refused = await f.request('email/verify', { body: { email: EMAIL, code: third }, headers: from(99) });
+  assert.equal(refused.status, 401);
+  assert.deepEqual((await refused.json()).error, { code: 'invalid_code', message: 'This code is invalid or has expired.' });
+  // The refused try did not spend the code: once the hour passes, a new code signs in.
+  f.advance(60 * 60_000 + 1);
+  await f.request('email/start', { body: { email: EMAIL }, headers: from(203) });
+  const verified = await f.request('email/verify', { body: { email: EMAIL, code: codeFrom(f.mail.at(-1)) }, headers: from(98) });
+  assert.equal(verified.status, 200);
+  cookieFrom(verified);
+});
+
+test('one mailbox gets at most six code emails an hour, whoever asks, and the answer never changes', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  for (let n = 0; n < 6; n += 1) {
+    const response = await f.request('email/start', { body: { email: EMAIL }, headers: { 'cf-connecting-ip': `203.0.113.${n}` } });
+    assert.equal(response.status, 202);
+    f.advance(60_001);
+  }
+  assert.equal(f.mail.length, 6);
+  const seventh = await f.request('email/start', { body: { email: EMAIL }, headers: { 'cf-connecting-ip': '203.0.113.77' } });
+  assert.equal(seventh.status, 202);
+  assert.deepEqual(await seventh.json(), { accepted: true });
+  assert.equal(f.mail.length, 6);
+  // The newest code that was sent still works within its ten minutes.
+  f.advance(-60_001);
+  assert.equal((await f.request('email/verify', { body: { email: EMAIL, code: codeFrom(f.mail.at(-1)) } })).status, 200);
+  f.advance(60 * 60_000 + 60_001);
+  assert.equal((await f.request('email/start', { body: { email: EMAIL } })).status, 202);
+  assert.equal(f.mail.length, 7);
+});
