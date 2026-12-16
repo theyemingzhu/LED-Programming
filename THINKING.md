@@ -1038,3 +1038,35 @@ control. Nothing else about roles moves; customers are unchanged.
 
 **Open:** A worker can add a wrong card as a piece, and only the owner can remove
 it. Nothing here has run against a real card.
+
+## 2026-12-16 - A registered holder may sign in with an email code
+
+**Topic:** A holder of a piece gets the lights of that piece without anyone
+typing a grant (2026-12-12). Until now that needed Google, because only a
+Google sign-in could create the customer account. The art site lets a person
+make an account with an email and a password, so a holder may have no Google
+account at all, and Lightweaver then had no way in for them.
+
+**Decision:** Asking for an email code creates the customer account when three
+things hold: the registry's own sign-in has verified that mailbox, that person
+holds a plate now, and an artwork here carries that plate. The account is made
+before the code is proven. Nothing opens it but the code sent to that mailbox,
+at most one can exist per registered holder, and what it shows still follows
+the registry on every request. The answer to the browser is the same as for an
+unknown email.
+
+**This narrows the 2026-12-15 rejection** ("Creating accounts from the
+email-code flow"). That entry was about the staff list, where an email on a
+list proves nothing about the mailbox. Here the registry has already verified
+the mailbox, and a code to it proves the same thing the art site's own email
+sign-in proves. Staff accounts still need Google.
+
+**Rejected, with reasons:**
+- **Creating the account only when the code is entered.** Cleaner, but the
+  challenge row needs an account id, so it means a table change applied by hand.
+- **Telling holders to use Google.** A person who claimed their piece with an
+  email and a password would be asked for a second kind of account.
+
+**Open:** nothing has run against the live registry. A holder whose registry
+email differs from an email already on a Lightweaver account gets no second
+account (one person, one account); they sign in the way they did before.

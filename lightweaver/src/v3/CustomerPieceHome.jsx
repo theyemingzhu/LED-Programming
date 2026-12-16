@@ -13,6 +13,7 @@ import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
+import { GuidePointer } from '../components/pieces/GuidePointer.jsx';
 
 export function CustomerPieceHome({ onOpenCardControl = null }) {
   const library = useOptionalCloudLibrary();
@@ -49,6 +50,8 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
           </section>
         </main>
       </div>
+      {/* The guide's pointer, when the guide sent the person here to check for a new version. */}
+      <GuidePointer steps={['check']} />
     </div>
   );
 }
