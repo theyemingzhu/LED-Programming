@@ -245,17 +245,21 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
     return () => { closeRef.current = null; };
   }, [closeRef]);
   useEffect(() => { if (yieldTo) closeLatest.current(); }, [yieldTo]);
+  // Attached once and reading the latest close through a ref: a listener that
+  // is removed and added again while another key listener changes state can
+  // miss the very Escape it is waiting for.
+  const escapeRef = useRef(null);
+  escapeRef.current = () => { finish(); onClose(); };
   useEffect(() => {
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
-      finish();
-      onClose();
+      escapeRef.current?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [finish, onClose]);
+  }, []);
   // Leaving Layout with the wall open puts everything back too.
   useEffect(() => () => finish(), [finish]);
   useEffect(() => { rootRef.current?.focus({ preventScroll: true }); }, []);
