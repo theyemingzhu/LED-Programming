@@ -253,6 +253,9 @@ function createPasswordlessAuth(env, options) {
     try {
       const known = await db.prepare('SELECT 1 AS found FROM account_sign_in_emails WHERE email = ?').bind(email).first();
       if (known) return;
+      // Staff accounts come from a Google sign-in as workers. A listed email
+      // must not become a customer here first, or that sign-in would find it.
+      if (await isStaffListed(registryStaffReader(env, options.staffList), email)) return;
       const person = await personIdForEmail(registryEmailPersonReader(env, options.registryEmailPeople), email);
       if (!person) return;
       const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [person]);
@@ -660,7 +663,13 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   if (!email) return errorResponse(400, 'invalid_email', 'Enter a valid email address.');
   const auth = createPasswordlessAuth(env, options);
   if (path === 'email/start') {
-    await auth.requestEmailCode(request, email, context.waitUntil?.bind(context));
+    // The answer must not wait on anything that depends on the email. An email
+    // with no account here reads the art registry first, so awaiting the work
+    // would make a known email answer measurably faster than an unknown one.
+    // Where the platform can finish work after the answer, all of it runs there.
+    const waitUntil = context.waitUntil?.bind(context);
+    if (waitUntil) waitUntil(auth.requestEmailCode(request, email).catch(() => {}));
+    else await auth.requestEmailCode(request, email);
     return jsonResponse({ accepted: true }, 202);
   }
   if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {

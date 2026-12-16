@@ -62,7 +62,7 @@ async function fixture(t) {
     mail.push(sent);
     return Response.json({ success: true, result: { queued: [sent.to], delivered: [] } });
   };
-  async function request(path, { body, sameOrigin = true, headers = {}, options = {} } = {}) {
+  async function request(path, { body, sameOrigin = true, headers = {}, options = {}, onResponse } = {}) {
     const response = await handleAccountPagesRequest({
       env,
       request: new Request(`${ROOT}/api/account/${path}`, {
@@ -75,6 +75,7 @@ async function fixture(t) {
       }),
       waitUntil: promise => waits.push(promise),
     }, { accountStore, now: () => time, providerFetch, staffList, ...options });
+    onResponse?.(response);
     await Promise.all(waits.splice(0));
     return response;
   }
@@ -842,6 +843,36 @@ test('the staff list reader selects one live row by lowercase email, never write
   assert.equal(await isStaffListed(async () => 'worker', 'crew@gmail.com'), true);
   const source = await readFile(new URL('../library/_shared/registryStaff.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
+});
+
+test('asking for a code answers before any registry read, so the answer time does not tell a known email from an unknown one', async t => {
+  const { f, owner, official } = await shareFixture(t, { mandala: true });
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  assert.equal((await f.library('artworks', owner, { name: 'Mine', placeId: place.id, projectId: official.id, registryCode: PLATE })).status, 201);
+  const HOLDER = 'holder@example.test';
+  let responded = false;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let answeredFirst = null;
+  const registryEmailPeople = async email => {
+    await Promise.race([gate, new Promise(resolve => setTimeout(resolve, 2000))]);
+    answeredFirst = responded;
+    return email === HOLDER ? 'person-holder' : null;
+  };
+  const registryKeepers = async subjects => (subjects.includes('person-holder') ? [PLATE] : []);
+  const mailBefore = f.mail.length;
+  const response = await f.request('email/start', {
+    body: { email: HOLDER },
+    options: { registryKeepers, registryEmailPeople },
+    onResponse: () => { responded = true; release(); },
+  });
+  assert.equal(response.status, 202);
+  assert.equal(answeredFirst, true);
+  // The work still finishes after the answer: the account exists and the code was sent.
+  assert.equal(f.mail.length, mailBefore + 1);
+  const verified = await f.request('email/verify', { body: { email: HOLDER, code: codeFrom(f.mail.at(-1)) } });
+  assert.equal(verified.status, 200);
 });
 
 test('a registered holder with a verified registry email signs in by email code, and nobody else gets an account that way', async t => {

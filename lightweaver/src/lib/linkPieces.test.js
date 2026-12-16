@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { glowFoundCard, glowFoundSentence, moveCard, orderedFresh, rippleStartId } from './linkPieces.js';
+import { foundRow, glowFoundCard, glowFoundSentence, moveCard, orderedFresh, rippleStartId } from './linkPieces.js';
 
 test('moveCard moves one id and holds at the ends', () => {
   assert.deepEqual(moveCard(['a', 'b', 'c'], 'a', 1), ['b', 'a', 'c']);
@@ -28,6 +28,29 @@ test('rippleStartId is the middle of three or more, the left one when even', () 
   assert.equal(rippleStartId(['a', 'b', 'c']), 'b');
   assert.equal(rippleStartId(['a', 'b', 'c', 'd']), 'b');
   assert.equal(rippleStartId(['a', 'b', 'c', 'd', 'e']), 'c');
+});
+
+test('foundRow numbers new pieces after the ones already in the place and starts the ripple over the whole row', () => {
+  const fresh = foundRow({ included: ['a', 'b', 'c'], placeCount: 0 });
+  assert.deepEqual([...fresh.numberOf.entries()], [['a', 1], ['b', 2], ['c', 3]]);
+  assert.equal(fresh.total, 3);
+  assert.equal(fresh.startId, 'b');
+
+  // Two carded pieces already hang there: the new ones are 3 and 4, and the
+  // middle of four is the second piece already there, so no found card starts.
+  const inPlace = [
+    { id: 'x', name: 'X', cardId: 'lw-000000000001', position: 0 },
+    { id: 'y', name: 'Y', cardId: 'lw-000000000002', position: 1 },
+  ];
+  const added = foundRow({ inPlace, included: ['a', 'b'], placeCount: 2 });
+  assert.deepEqual([...added.numberOf.entries()], [['a', 3], ['b', 4]]);
+  assert.equal(added.total, 4);
+  assert.equal(added.startId, null);
+
+  // One piece there: the middle of three is the first found card.
+  assert.equal(foundRow({ inPlace: inPlace.slice(0, 1), included: ['a', 'b'], placeCount: 1 }).startId, 'a');
+  // A piece with no card is not in the ripple.
+  assert.equal(foundRow({ inPlace: [{ id: 'z', name: 'Z', cardId: null, position: 0 }], included: ['a', 'b'], placeCount: 1 }).startId, null);
 });
 
 const CARD = { id: 'lw-0123456789a2', host: 'lw-0123456789a2.local', address: '192.168.1.22' };

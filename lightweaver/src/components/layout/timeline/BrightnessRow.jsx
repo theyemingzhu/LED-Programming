@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { MAX_MOMENT_BRIGHTNESS_POINTS } from '../../../lib/cardPlaylist.js';
-import { changeTenthsFromX, timeToX, formatFade } from '../../../lib/timelineLayout.js';
+import { changeTenthsFromX, movePoint, timeToX, formatFade } from '../../../lib/timelineLayout.js';
 import { trackPointer } from './trackPointer.js';
 
 const MIN_Y = 8;
@@ -56,7 +56,9 @@ export function BrightnessRow({ moment, rect, pxPerSecond, actions }) {
         setDraft(null);
         if (cancelled || !moved) return;
         const point = pointFrom(next);
-        actions.setBrightness(points.map((item, i) => (i === index ? point : item)));
+        // The list is re-sorted, so the old index may name another point now.
+        setSelected(null);
+        actions.setBrightness(movePoint(points, index, point));
       },
     });
   };
