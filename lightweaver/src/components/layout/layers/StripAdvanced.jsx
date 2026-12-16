@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { insertStripAfter } from '../../../lib/groupings.js';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
-import { DockBarTools } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle } from './dock/PanelDock.jsx';
 
 // Advanced: the strip settings that are not on the strip's row or in the
 // Pattern panel, as a fold at the foot of the side panel. It replaces the
@@ -319,7 +319,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
         <button type="button" className="pnl-fold" data-testid="strip-advanced-fold" aria-expanded={!collapsed} aria-controls="sadv-content"
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        <span className="pnl-title">Advanced</span>
+        <DockTitle title="Advanced"/>
         <span className="pnl-sub" title={strip?.name || ''}>{strip?.name || ''}</span>
         <DockBarTools/>
       </div>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import './side-rail.css';
-import { DOCK_EVENT, readDock } from './panelDock.js';
+import { DOCK_EVENT, activateDockTab, readDock } from './panelDock.js';
 import {
-  RAIL_W, closesFlyout, flyoutRect, openFlyout, railItems, readCollapsed, writeCollapsed,
+  RAIL_W, closesFlyout, flyoutPanel, flyoutRect, openFlyout, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
 
 // The Layout side panel collapsed to a strip of icons, like Illustrator's
@@ -54,11 +54,14 @@ export function useSideRail({ available, mode, sideWidth, onMode }) {
   const dock = useDockSnapshot();
   const items = useMemo(() => railItems(mode, dock), [mode, dock]);
   const [fly, setFly] = useState(null); // { id, rect }
-  const flyId = on && fly ? openFlyout(items, fly.id) : null;
+  // A frame's flyout shows whichever of its tabs is shown, so choosing another tab inside it follows.
+  const flyChosen = on && fly ? openFlyout(items, fly.id) : null;
+  const flyId = flyChosen ? flyoutPanel(dock, flyChosen) : null;
   const flyRect = flyId ? fly.rect : null;
 
   const toggleFly = (id, button) => {
     if (flyId === id) { setFly(null); return; }
+    activateDockTab(id);
     const rail = button.closest('.side-rail');
     const rect = flyoutRect({
       id, iconTop: button.getBoundingClientRect().top, railLeft: rail.getBoundingClientRect().left,
