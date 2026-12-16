@@ -8,6 +8,7 @@ import { pieceHostFields } from './pieceHost.js';
 import { pieceRecordUrl, yourPiecesHash } from '../lib/pieceLinks.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
 import { lookSwatch } from './lookSwatch.js';
+import { clock, leftLine, nowLine, playingControl, playingHeading, playingSubheading, playingView } from './playingModel.js';
 import { ClientListen } from './ClientListen.jsx';
 import { cardTakesPlayerSound } from './clientSound.js';
 import './client.css';
@@ -183,7 +184,7 @@ export default function ClientApp() {
     const installed = data?.controls.patterns.find(pattern => pattern.id === editedId);
     const response = await current.write('/api/control', controlPatch(key, value));
     if (['brightness', 'speed', 'hueShift'].includes(key) && !data?.status.playlist?.playing && response.appliedPatternId && response.appliedPatternId !== editedId) throw new Error('The playing look changed during the adjustment. Check the current look before adjusting it again.');
-    if (key !== 'playlist' && response[key] === undefined) throw new Error('The card did not confirm the changed control. Reconnect to check its state.');
+    if (key !== 'playlist' && key !== 'playlistGoto' && response[key] === undefined) throw new Error('The card did not confirm the changed control. Reconnect to check its state.');
     if (token === generation.current && ['brightness', 'speed', 'hueShift'].includes(key) && !data?.status.playlist?.playing
       && data?.status.capabilities?.clientPattern?.version >= 1 && installed?.savedControlsRevision) {
       setPatternEdits(previous => {
@@ -245,12 +246,12 @@ export default function ClientApp() {
     });
     const saved = normalizeClientPlaylist(response, data.controls.patterns, current.identity.cardId);
     if (token !== generation.current) return;
-    setPlaylist(saved); setDraft(saved.entries); setDirty(false); setNotice('Playlist saved on your card.');
+    setPlaylist(saved); setDraft(saved.entries); setDirty(false); setNotice('Timeline saved on your card.');
   });
   const reloadPlaylist = () => mutate(async (current, token) => {
     const saved = await current.readPlaylist(data.controls.patterns);
     if (token !== generation.current) return;
-    setPlaylist(saved); setDraft(saved.entries); setDirty(false); setPlaylistError(''); setNotice('Loaded the playlist from your card.');
+    setPlaylist(saved); setDraft(saved.entries); setDirty(false); setPlaylistError(''); setNotice('Loaded the timeline from your card.');
   });
   // One request to the website, because a person pressed. Nothing here runs on its own.
   const checkForVersion = async () => {
@@ -328,6 +329,14 @@ export default function ClientApp() {
       : 'Select an installed look to adjust and save its settings.'
     : 'Update the card to adjust and save this whole look.';
   const disabled = !connected || busy;
+  const labelOf = id => patterns.find(pattern => pattern.id === id)?.label || id;
+  const swatchOf = id => { const at = patterns.findIndex(pattern => pattern.id === id); return at >= 0 ? swatches[at] : undefined; };
+  // What is playing comes from the saved timeline, never from unsaved edits in the fold.
+  const view = useMemo(() => data ? playingView({
+    status: data.status, moments: (playlist?.entries || []).map(entry => ({ ...entry, label: labelOf(entry.patternId) })),
+    activePatternId: activeId, activeLabel: active?.label || '',
+  }) : null, [data, playlist, activeId]);
+  const press = intent => { const { key, value } = playingControl(view, intent); return key === 'patternId' ? selectLook(value) : control(key, value); };
   const totalSeconds = draft.reduce((sum, entry) => sum + entry.dwellSeconds, 0);
   const brightnessControl = tuning
     ? <RangeControl key={tuning.session} label="Brightness" value={Math.round(tuning.live.brightnessScale * 100)} min={2} max={100} suffix="%" disabled={disabled} onCommit={value => setLookTuning('brightnessScale', value / 100)} />
@@ -352,7 +361,7 @@ export default function ClientApp() {
         <nav className="cl-tabs" aria-label="Player views">
           <button aria-current={tab === 'looks' ? 'page' : undefined} onClick={() => setTab('looks')}>Looks</button>
           <button aria-current={tab === 'tuning' ? 'page' : undefined} onClick={() => setTab('tuning')}>Tuning</button>
-          <button aria-current={tab === 'playlist' ? 'page' : undefined} onClick={() => setTab('playlist')}>Playlist</button>
+          <button aria-current={tab === 'playing' ? 'page' : undefined} onClick={() => setTab('playing')}>Playing</button>
         </nav>
         <div className="cl-sr-only" role="status">{switching ? `Switching to ${switching.label}…` : active ? `${activeLabel}: ${active.label}` : ''}{blackout ? '. Lights off.' : ''}</div>
         {tab === 'looks' && <section aria-label="Installed looks">
@@ -391,48 +400,84 @@ export default function ClientApp() {
               {unsavedTuning && !playing && <p role="status">Unsaved adjustments</p>}
               <p className="cl-hint">{!canSave
                 ? legacyControls ? 'Saving adjustments to this look is unavailable.' : tuningUnavailable
-                : playing ? 'Pause the playlist to save adjustments to a look.'
+                : playing ? 'Stay on a look to save adjustments to it.'
                   : tuning ? 'Save to keep these adjustments when the look starts again.'
                     : 'Save to this look before switching looks or reconnecting.'}</p>
             </div>
             {(canSave || !legacyControls) && <button className="cl-button" disabled={disabled || !canSave || playing || !unsavedTuning} onClick={tuning ? saveLookTuning : savePattern}>Save adjustments</button>}
           </div>
         </section>}
-        {tab === 'playlist' && <section className="cl-playlist" aria-label="Edit playlist">
-          {playlist && <p className="cl-hint cl-playlist-duration">Loop duration {Math.floor(totalSeconds / 60)}m {totalSeconds % 60}s</p>}
+        {tab === 'playing' && <section className="cl-playlist cl-playing" aria-label="Playing">
           {!playlist ? <div className="cl-empty">
-            <h3>{playlistError ? 'Playlist unavailable' : 'Playlist editing needs a card update'}</h3>
-            <p>{playlistError || 'You can still choose looks and adjust your lights. Ask the installation owner to update your lights to enable playlist editing.'}</p>
-            {data.status.capabilities?.clientPlaylist?.version >= 1 && <button className="cl-button" onClick={reloadPlaylist} disabled={disabled}>Read playlist again</button>}
+            <h3>{playlistError ? 'Timeline unavailable' : 'Timeline editing needs a card update'}</h3>
+            <p>{playlistError || 'You can still choose looks and adjust your lights. Ask the installation owner to update your lights to enable the timeline.'}</p>
+            {data.status.capabilities?.clientPlaylist?.version >= 1 && <button className="cl-button" onClick={reloadPlaylist} disabled={disabled}>Read timeline again</button>}
           </div> : <>
-            {draft.map((entry, index) => {
-              const label = patterns.find(pattern => pattern.id === entry.patternId)?.label || entry.patternId;
-              return <div className="cl-playlist-row" key={`${entry.patternId}-${index}`}>
-                <span className="cl-row-number">{index + 1}</span>
-                <span className="cl-row-title">{label}</span>
-                <DurationInput label={`Duration for ${label}, entry ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
-                <div className="cl-row-actions">
-                  <button aria-label={`Move entry ${index + 1} up`} disabled={disabled || index === 0} onClick={() => editEntries(movePlaylistEntry(draft, index, index - 1))}>↑</button>
-                  <button aria-label={`Move entry ${index + 1} down`} disabled={disabled || index === draft.length - 1} onClick={() => editEntries(movePlaylistEntry(draft, index, index + 1))}>↓</button>
-                  <button aria-label={`Remove entry ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>×</button>
+            {view.kind === 'none' ? <p className="cl-hint cl-no-timeline" role="status">{view.sentence}</p> : <>
+              <div className="cl-now" data-kind={view.kind}>
+                <h2 className="cl-now-title">{playingHeading(view)}</h2>
+                <p className="cl-hint">{playingSubheading(view)}</p>
+                <div className="cl-now-block" data-testid="player-now" style={{ backgroundImage: swatchOf(view.current.patternId) }}>
+                  <strong>{view.current.label}</strong>
+                  <span>{view.kind === 'playing' ? leftLine(view) : view.kind === 'idle' ? 'Not started' : view.kind === 'ended' ? 'Finished' : 'Held'}</span>
                 </div>
-              </div>;
-            })}
-            {!draft.length && <div className="cl-empty"><h3>Playlist is empty</h3><p>Add a look and choose how long it plays.</p></div>}
-            <div className="cl-add-row">
-              <select aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
-                {patterns.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
-              </select>
-              <button className="cl-button" disabled={disabled || !addId || draft.length >= CLIENT_PLAYLIST_LIMIT} onClick={() => editEntries([...draft, { patternId: addId, dwellSeconds: 30 }])}>Add look</button>
-            </div>
-            <div className="cl-playlist-footer">
-              <span>{draft.length} of {CLIENT_PLAYLIST_LIMIT} entries · 1–3,600 sec each</span>
-              <div>
-                <button className="cl-text-button" onClick={reloadPlaylist} disabled={disabled}>Reload from card</button>
-                <button className="cl-button cl-primary" disabled={disabled || !dirty} onClick={savePlaylist}>{busy ? 'Saving…' : 'Save playlist'}</button>
+                {view.segments.length > 0 && view.marker !== null && <div className="cl-strip" data-testid="player-strip" role="img" aria-label={`${clock(view.elapsedTotal)} into a loop of ${clock(view.totalSeconds)}`}>
+                  <div className="cl-strip-bar">
+                    {view.segments.map(segment => <i key={segment.index} data-current={segment.current} style={{ flexGrow: segment.seconds, backgroundImage: swatchOf(segment.patternId) }} />)}
+                    <b style={{ left: `${(view.marker * 100).toFixed(2)}%` }} />
+                  </div>
+                  <div className="cl-strip-times"><span>{clock(view.elapsedTotal)}</span><span>{clock(view.totalSeconds)}</span></div>
+                </div>}
+                {view.kind === 'playing'
+                  ? <div className="cl-now-actions">
+                    <button className="cl-big" disabled={disabled} onClick={() => press('stay')}>Stay on {view.current.label}</button>
+                    <button className="cl-big cl-primary" disabled={disabled} onClick={() => press('next')}>Next</button>
+                  </div>
+                  : <div className="cl-now-actions"><button className="cl-big cl-primary" disabled={disabled || dirty} onClick={() => press('carry')}>Carry on</button></div>}
               </div>
-            </div>
-            {dirty && <p className="cl-hint">Unsaved changes. Save your playlist before starting a new loop.</p>}
+              <p className="cl-hint cl-tap-hint">Tap a Moment to go there.</p>
+              <ul className="cl-moments" aria-label="Moments">
+                {view.segments.map(segment => <li key={segment.index}>
+                  <button className="cl-moment" data-current={segment.current} disabled={disabled} aria-label={`Go to ${segment.label}`} aria-current={segment.current ? 'true' : undefined} onClick={() => press({ goto: segment.index })}>
+                    <span className="cl-moment-swatch" aria-hidden="true" style={{ backgroundImage: swatchOf(segment.patternId) }} />
+                    <span className="cl-moment-name">{segment.label}</span>
+                    <span className="cl-moment-time">{clock(segment.seconds)}</span>
+                  </button>
+                </li>)}
+              </ul>
+            </>}
+            <details className="cl-order" open={dirty || view.kind === 'none' || undefined}>
+              <summary>Change the order</summary>
+              <p className="cl-hint cl-playlist-duration">Loop duration {Math.floor(totalSeconds / 60)}m {totalSeconds % 60}s</p>
+              {draft.map((entry, index) => {
+                const label = labelOf(entry.patternId);
+                return <div className="cl-playlist-row" key={`${entry.patternId}-${index}`}>
+                  <span className="cl-row-number">{index + 1}</span>
+                  <span className="cl-row-title">{label}</span>
+                  <DurationInput label={`Duration for ${label}, entry ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
+                  <div className="cl-row-actions">
+                    <button aria-label={`Move entry ${index + 1} up`} disabled={disabled || index === 0} onClick={() => editEntries(movePlaylistEntry(draft, index, index - 1))}>↑</button>
+                    <button aria-label={`Move entry ${index + 1} down`} disabled={disabled || index === draft.length - 1} onClick={() => editEntries(movePlaylistEntry(draft, index, index + 1))}>↓</button>
+                    <button aria-label={`Remove entry ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>×</button>
+                  </div>
+                </div>;
+              })}
+              {!draft.length && <div className="cl-empty"><h3>No Moments yet</h3><p>Add a look and choose how long it plays.</p></div>}
+              <div className="cl-add-row">
+                <select aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
+                  {patterns.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
+                </select>
+                <button className="cl-button" disabled={disabled || !addId || draft.length >= CLIENT_PLAYLIST_LIMIT} onClick={() => editEntries([...draft, { patternId: addId, dwellSeconds: 30 }])}>Add look</button>
+              </div>
+              <div className="cl-playlist-footer">
+                <span>{draft.length} of {CLIENT_PLAYLIST_LIMIT} Moments · 1–3,600 sec each</span>
+                <div>
+                  <button className="cl-text-button" onClick={reloadPlaylist} disabled={disabled}>Reload from card</button>
+                  <button className="cl-button cl-primary" disabled={disabled || !dirty} onClick={savePlaylist}>{busy ? 'Saving…' : 'Save timeline'}</button>
+                </div>
+              </div>
+              {dirty && <p className="cl-hint">Unsaved changes. Save your timeline before carrying on.</p>}
+            </details>
           </>}
         </section>}
         {notice && <div className="cl-message" role="status">{notice}</div>}
@@ -462,9 +507,9 @@ export default function ClientApp() {
         <div className="cl-dock-row">
           <div className="cl-dock-brightness" data-testid="player-brightness">{brightnessControl || <p className="cl-hint">{tuningUnavailable}</p>}</div>
           <button className="cl-icon-button" data-testid="player-power" aria-label={blackout ? 'Turn lights on' : 'Turn lights off'} title={blackout ? 'Turn lights on' : 'Turn lights off'} disabled={disabled} onClick={() => control('blackout', !blackout)}><PowerIcon /></button>
-          {(playing || data.status.playlist?.configured) && <button className="cl-icon-button" data-testid="player-playlist" aria-label={playing ? 'Pause playlist' : 'Play playlist'} title={playing ? 'Pause playlist' : 'Play playlist'} disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? <PauseIcon /> : <PlayIcon />}</button>}
+          {(playing || data.status.playlist?.configured) && <button className="cl-icon-button" data-testid="player-playlist" aria-label={playing ? 'Stay' : 'Carry on'} title={playing ? 'Stay' : 'Carry on'} disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? <PauseIcon /> : <PlayIcon />}</button>}
         </div>
-        {playing && <span className="cl-playing-detail">Look {Number(data.status.playlist.entryIndex || 0) + 1} of {data.status.playlist.entryCount}{Number.isFinite(data.status.playlist.remainingSeconds) ? ` · ${data.status.playlist.remainingSeconds}s left` : ''}</span>}
+        {playing && <span className="cl-playing-detail">{view?.kind === 'playing' ? nowLine(view) : `Moment ${Number(data.status.playlist.entryIndex || 0) + 1} of ${data.status.playlist.entryCount}`}</span>}
     </div>}
     <footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
   </div>;

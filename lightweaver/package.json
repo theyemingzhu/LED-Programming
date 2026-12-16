@@ -78,7 +78,7 @@
     "test:client-release": "node --test scripts/client-release.test.mjs tests/owner-studio.test.mjs",
     "deploy:client": "npm run build:client && npm run verify:client && node scripts/deploy-client-pages.mjs",
     "test:client": "node --test src/client/*.test.js",
-    "test:client:browser": "playwright test tests/client-player.spec.ts tests/client-pattern-save.spec.ts tests/player-private-link.spec.ts tests/owner-studio.spec.ts --project=chromium --workers=1",
+    "test:client:browser": "playwright test tests/client-player.spec.ts tests/client-playing.spec.ts tests/client-pattern-save.spec.ts tests/player-private-link.spec.ts tests/owner-studio.spec.ts --project=chromium --workers=1",
     "test:allowance": "node --test tests/shared-allowance.test.mjs",
     "build:allowance": "node scripts/build-pages-allowance.mjs --project lightweaver --binding PROJECTS_DB"
   },

@@ -72,19 +72,21 @@ test('installed patterns, persisted playlist and sliders work at phone and deskt
   await expect(page.getByRole('link', { name: 'Lightweaver player' })).toHaveAttribute('href', '/client.html');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_client_pairing_v1') || '{}').cardId)).toBe(CARD);
   await expect(page.locator('.cl-pattern')).toHaveCount(4);
-  await page.getByRole('button', { name: 'Playlist', exact: true }).click();
+  await page.getByRole('button', { name: 'Playing', exact: true }).click();
+  // With no timeline yet the order is already open; with one it sits under the quiet fold.
+  await expect(page.getByText('This piece has no timeline yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Add look' }).click();
   const duration = page.getByRole('spinbutton', { name: /Duration for Moon garden/ });
   await duration.fill(''); await duration.fill('45'); await duration.press('Tab');
   await page.getByLabel('Look to add').selectOption('artwork-amber');
   await page.getByRole('button', { name: 'Add look' }).click();
   await page.getByRole('button', { name: 'Move entry 2 up' }).click();
-  await page.getByRole('button', { name: 'Save playlist', exact: true }).click();
-  await expect(page.getByText('Playlist saved on your card.')).toBeVisible();
+  await page.getByRole('button', { name: 'Save timeline', exact: true }).click();
+  await expect(page.getByText('Timeline saved on your card.')).toBeVisible();
   expect(state.enabled).toBe(true);
   expect(state.entries).toEqual([{ patternId: 'artwork-amber', dwellSeconds: 30 }, { patternId: 'installed_Moon', dwellSeconds: 45 }]);
-  await page.getByRole('button', { name: 'Play playlist' }).click();
-  await expect(page.getByRole('button', { name: 'Pause playlist' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Carry on', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Stay', exact: true })).toBeEnabled();
   const brightness = page.getByRole('slider', { name: 'Brightness' });
   await brightness.focus(); await brightness.press('ArrowLeft');
   await expect.poll(() => state.brightness).toBe(0.69);
@@ -105,12 +107,13 @@ test('installed patterns, persisted playlist and sliders work at phone and deskt
   expect(state.controls.at(-1)).toEqual({ patternId: 'artwork-amber', syncZones: true });
   expect(state.playing).toBe(false);
   await connect(page);
-  await page.getByRole('button', { name: 'Playlist', exact: true }).click();
+  await page.getByRole('button', { name: 'Playing', exact: true }).click();
+  await page.getByText('Change the order', { exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: /Duration for Moon garden/ })).toHaveValue('45');
   await page.getByRole('button', { name: 'Remove entry 1' }).click();
   await expect(page.locator('.cl-playlist-row')).toHaveCount(1);
   state.rejectSave = true;
-  await page.getByRole('button', { name: 'Save playlist', exact: true }).click();
+  await page.getByRole('button', { name: 'Save timeline', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Playlist changed');
   expect(state.entries).toHaveLength(2);
 });
@@ -142,20 +145,20 @@ test('three named complete looks fit the first viewport and select the whole ins
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(brightness).toBeInViewport({ ratio: 1 });
     await expect(power).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('button', { name: 'Play playlist' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Carry on', exact: true })).toBeInViewport({ ratio: 1 });
     expect((await power.boundingBox())!.y).toBeGreaterThan((await choice(patterns[0].label).boundingBox())!.y);
     expect((await choice(patterns[2].label).boundingBox())!.y).toBeLessThan((await brightness.boundingBox())!.y);
     await page.screenshot({ path: testInfo.outputPath(image) });
   }
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(page.getByRole('slider', { name: 'Hue shift' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Play playlist' }).click();
-  await expect(page.getByText('Look 1 of 3 · 28s left')).toBeVisible();
+  await page.getByRole('button', { name: 'Carry on', exact: true }).click();
+  await expect(page.getByText('A · Moon Garden over the North and South Courtyards, 0:28 left')).toBeVisible();
   await expect(choice(patterns[2].label)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('player-320x568-playlist-running.png') });
-  await page.getByRole('button', { name: 'Pause playlist' }).click();
-  await expect(page.getByRole('button', { name: 'Play playlist' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Play playlist' }).click();
+  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Carry on', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Carry on', exact: true }).click();
   for (const { id, label } of [patterns[1], patterns[2], patterns[0]]) {
     await choice(label).click();
     await expect(choice(label)).toHaveAttribute('aria-pressed', 'true');
@@ -174,10 +177,10 @@ test('three named complete looks fit the first viewport and select the whole ins
 test('unsupported playlist firmware keeps existing light controls usable', async ({ page }) => {
   await mockClientCard(page, { oldFirmware: true });
   await connect(page);
-  await page.getByRole('button', { name: 'Playlist', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Playlist editing needs a card update' })).toBeVisible();
+  await page.getByRole('button', { name: 'Playing', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Timeline editing needs a card update' })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Brightness' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Save playlist', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save timeline', exact: true })).toHaveCount(0);
 });
 
 test('look switch stays pending through readback, then confirms or offers retry', async ({ page }, testInfo) => {
