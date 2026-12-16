@@ -16,6 +16,7 @@ export function controlPatch(key, value) {
   if (key === 'speed' && Number.isFinite(value) && value >= 0.05 && value <= 3) return { speed: value };
   if (key === 'blackout' && typeof value === 'boolean') return { blackout: value };
   if (key === 'playlist' && ['play', 'pause', 'next', 'previous'].includes(value)) return { playlist: value };
+  if (key === 'playlistGoto' && Number.isInteger(value) && value >= 0 && value < 96) return { playlistGoto: value };
   throw new Error('That control is not supported.');
 }
 

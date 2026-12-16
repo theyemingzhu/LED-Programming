@@ -299,3 +299,34 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
 .cl-meter i:nth-child(1) { height: calc(100% * var(--b)); }
 .cl-meter i:nth-child(2) { height: calc(100% * var(--m)); }
 .cl-meter i:nth-child(3) { height: calc(100% * var(--h)); }
+
+/* Playing: the Moment that is on, the loop as a strip, Stay / Next / Carry on, and the Moments to go to. */
+.cl-playing { max-width: 550px; --cl-hero: 7.5em; --cl-bar: 2.3em; --cl-big: 3.75em; --cl-row: 4em; --cl-chip: 2.5em; --cl-tap: 3em; }
+.cl-now-title { font-size: 1.73em; margin-bottom: .15em; }
+.cl-now-block {
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  min-height: var(--cl-hero); margin-top: 10px; padding: .8em .95em; border-radius: 12px;
+  background-color: #1b2418; background-size: 100% 100%; color: #fff;
+  text-shadow: 0 1px 6px #000c, 0 0 2px #000a;
+}
+.cl-now-block strong { font-size: 1.6em; font-weight: 600; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.cl-now-block span { font-size: .93em; }
+.cl-strip { margin-top: 10px; }
+.cl-strip-bar { position: relative; display: flex; gap: 3px; height: var(--cl-bar); }
+.cl-strip-bar i { flex-basis: 0; min-width: 4px; border-radius: 4px; opacity: .55; background-color: #2a3324; }
+.cl-strip-bar i[data-current=true] { opacity: 1; }
+.cl-strip-bar b { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; }
+.cl-strip-times { display: flex; justify-content: space-between; margin-top: 4px; color: var(--cl-dim); font: .8em ui-monospace, monospace; }
+.cl-now-actions { display: flex; gap: 10px; margin-top: 12px; }
+.cl-now-actions .cl-big { flex: 1; min-height: var(--cl-big); border: 1px solid var(--cl-edge); border-radius: 12px; background: #293124; font-size: 1.13em; font-weight: 550; overflow-wrap: anywhere; }
+.cl-now-actions .cl-big.cl-primary { background: var(--cl-gold); color: #1a2116; border-color: var(--cl-gold); }
+.cl-tap-hint { margin: 16px 0 4px; }
+.cl-no-timeline { margin: 6px 0 14px; font-size: 1em; }
+.cl-moments { list-style: none; margin: 0; padding: 0; }
+.cl-moment { display: flex; align-items: center; gap: 14px; width: 100%; min-height: var(--cl-row); padding: .55em 0; border: 0; border-bottom: 1px solid var(--cl-line); background: transparent; text-align: left; font-size: 1.13em; }
+.cl-moment[data-current=true] .cl-moment-name { font-weight: 700; color: #fff; }
+.cl-moment-swatch { flex: none; width: 52px; height: var(--cl-chip); border-radius: 8px; background-color: #2a3324; }
+.cl-moment-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cl-moment-time { flex: none; color: var(--cl-dim); font: .93em ui-monospace, monospace; }
+.cl-order { margin-top: 18px; }
+.cl-order summary { display: flex; align-items: center; min-height: var(--cl-tap); color: var(--cl-dim); font-size: .93em; cursor: pointer; }
