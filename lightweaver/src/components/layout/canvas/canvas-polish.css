@@ -47,7 +47,7 @@
 .lw-zoom-menu-list [role^="menuitem"]:not(:disabled):hover,
 .lw-zoom-menu-list [role^="menuitem"]:focus-visible { background: var(--control-hover); color: var(--text-hi); outline: none; }
 .lw-zoom-menu-sep { height: 1px; margin: var(--space-1) var(--space-2); background: var(--border); }
-.lw-zoom-check { min-width: 1em; text-align: right; color: var(--accent); }
+.lw-zoom-check { text-align: right; color: var(--accent); }
 .la-show-panels {
   position: absolute;
   top: var(--space-2);
