@@ -1490,7 +1490,7 @@ export function SetupScreen({
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
               <div className="lw-status-diff">
-                {displaySession.differenceCopy && <span data-testid="card-draft-difference">{displaySession.differenceCopy} Your draft: {projectDisplayName}.</span>}
+                {displaySession.differenceCopy && <span data-testid="card-draft-difference">{displaySession.differenceCopy}{session.draft.relationship !== 'matches' && ` Your draft: ${projectDisplayName}.`}</span>}
                 {session.draft.relationship !== 'matches' && <span className="lw-status-links">
                   {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review and save draft</button>}
                   <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>

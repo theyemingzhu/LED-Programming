@@ -73,13 +73,20 @@ const SECTION_HEADINGS = Object.freeze({
 });
 
 const SUPPORT_TOOLS = [
-  ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
-  ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
-  ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
   ['recovery', 'Recovery', 'Reconnect and inspect the card.'],
-  ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
   ['connection-log', 'Connection log', 'Read and copy recorded connection changes.'],
+  ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
+  ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
+  ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
+  ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
   ['workshop', 'Batch production', 'Signed jobs, card identity, and pass records.'],
+];
+// Support reads in the order of the question that brought you here: first
+// the tools that fix this card, then the maker's own tools (Impeccable pass
+// 2026-12-16; it was one grid of seven equal tiles).
+const SUPPORT_GROUPS = [
+  ['Fix this card', ['recovery', 'connection-log', 'guide', 'technician']],
+  ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
 function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard }) {
@@ -931,19 +938,26 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
       return <ConnectionLogPanel />;
     default:
       return (
-        <nav className="card-support-grid" aria-label="Support tools">
-          {SUPPORT_TOOLS.map(([id, label, description]) => (
-            <button
-              type="button"
-              key={id}
-              className="btn"
-              aria-label={label}
-              onClick={() => id === 'workshop'
-                ? onOpenSection('workshop', { keepBack: true })
-                : onOpenSection('support', { tool: id, keepBack: true })}
-            >
-              <strong>{label}</strong><span>{description}</span>
-            </button>
+        <nav className="card-support-groups" aria-label="Support tools">
+          {SUPPORT_GROUPS.map(([title, ids]) => (
+            <section key={title} className="card-support-group" aria-label={title}>
+              <h2>{title}</h2>
+              <div className="card-support-grid">
+                {ids.map(id => SUPPORT_TOOLS.find(tool => tool[0] === id)).map(([id, label, description]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className="btn"
+                    aria-label={label}
+                    onClick={() => id === 'workshop'
+                      ? onOpenSection('workshop', { keepBack: true })
+                      : onOpenSection('support', { tool: id, keepBack: true })}
+                  >
+                    <strong>{label}</strong><span>{description}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
         </nav>
       );

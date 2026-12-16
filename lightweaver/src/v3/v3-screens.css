@@ -2059,3 +2059,10 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .btn.btn-erase:hover { background: color-mix(in srgb, var(--danger) 10%, var(--bg-panel)); color: var(--text-hi); }
 .install-flow .install-action-card > .btn.btn-erase,
 .install-flow section > .btn.btn-erase { margin-top: var(--space-3); }
+
+/* Support: two groups of plain rows, fixing this card first. */
+.card-support-groups { display: grid; gap: var(--space-4); }
+.card-support-group { display: grid; gap: var(--space-2); }
+.card-support-group > h2 { margin: 0; color: var(--text-lo); font-size: var(--text-small); font-weight: 600; }
+.card-workspace-screen .card-support-group .card-support-grid > .btn { background: var(--bg-panel); }
+.card-workspace-screen .card-support-group .card-support-grid > .btn:hover { background: var(--bg-elev); }

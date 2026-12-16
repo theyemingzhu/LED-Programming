@@ -831,7 +831,9 @@ export function BoardManager({
       {!draft && <BoardMatching evidence={evidence} match={match} choice={choice} profile={profile}
         canRead={Boolean(liveCardId && host)} checking={liveRead?.checking} readCard={readCard}
         openProfile={choose} confirmProfile={confirmProfile} onConnect={onOpenConnectionCenter} />}
-      {!draft && liveRead?.error && <p role="alert">Could not read the board. Check the connection and try again.</p>}
+      {!draft && liveRead?.error && <p className="lw-board-read-error" role="alert">
+        Studio could not read which board this card is on, so the profile below is not confirmed.
+      </p>}
       {storageError && <p role="alert">{storageError}</p>}
       {draft && <div className="lw-board-fields lw-board-draft-fields">
         <label>Board name

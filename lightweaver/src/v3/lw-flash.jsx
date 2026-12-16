@@ -3009,11 +3009,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       );
     }
     const releaseReady = releaseState.state === 'ready';
+    // A card Studio already reaches (an update that keeps card data) is past
+    // "Connect card": the screen below is the install step, so the stepper
+    // says so instead of asking the owner to connect a card that answers.
+    const stepperStage = selectedStage === 'connect-card' && preservingMode ? 'install-safely' : selectedStage;
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
         <div className="install-task">
           <CardCommissioningSteps
-            stage={selectedStage}
+            stage={stepperStage}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
               || installState === 'installing' || installState === 'observing'}
             onSelect={stage => { void openStage(stage); }}

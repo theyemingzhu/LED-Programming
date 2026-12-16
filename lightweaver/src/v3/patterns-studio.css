@@ -549,3 +549,11 @@
 
 .pm.pm-workspace .pm-section-list[hidden] { display: none !important; }
 .pm.pm-workspace .pm-aside.is-comp > :not([data-testid="comp-tune-pane"]) { display: none !important; }
+
+/* Phone: a one-line strip does not need a third of the screen. A shorter
+   stage brings the pattern list up toward the first screen. */
+@media (max-width: 560px) {
+  .pm.pm-workspace.pm-studio .pm-target .pm-piece-stage[data-preview-mode="piece"]:not(:has(.pm-preview-empty)) {
+    height: min(28vw, 120px);
+  }
+}
