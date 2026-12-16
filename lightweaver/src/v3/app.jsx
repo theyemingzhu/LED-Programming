@@ -176,6 +176,7 @@ import {
   sceneDeliveryFailureMessage,
 } from '../scene-expression/sceneExpressionInstall.js';
 import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
+import { ShortcutSheet } from '../components/shortcuts/ShortcutSheet.jsx';
 import {
   compareSceneExpressionPreviewSourceMapping,
   compareSceneExpressionPreviewTopology,
@@ -3232,6 +3233,7 @@ function Shell({ offlineUpdateController = null }) {
       )}
 
       <NoticeLayer />
+      <ShortcutSheet />
 
       <StatusBar
         cardSummary={{

@@ -1012,3 +1012,9 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .arr-tab-uses { cursor: pointer; }
 .arr-ask { max-width: 100%; margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-hi); font-size: var(--text-small); white-space: normal; }
 .arr-item.is-danger { color: color-mix(in oklch, var(--danger) 70%, var(--text-hi)); }
+
+/* Menu items that carry a shortcut: the name left, the keys right and muted. */
+.arr-menu.lyr-ctx { min-width: calc(var(--space-1) * 48); }
+.lyr-ctx .arr-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.arr-keys { flex: none; color: var(--text-lo); font-family: inherit; font-size: var(--text-small); }
+.arr-item:hover .arr-keys, .arr-item:focus-visible .arr-keys { color: var(--text-mid); }

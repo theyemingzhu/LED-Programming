@@ -1,0 +1,24 @@
+/* The shortcuts sheet: a quiet, warm, dark panel. Text rows, a text Close, no tiles. */
+.ksheet-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: var(--space-4); background: color-mix(in srgb, var(--bg-canvas) 62%, transparent); }
+.ksheet {
+  display: flex; flex-direction: column; box-sizing: border-box; width: min(calc(var(--space-1) * 120), 100%); max-height: min(calc(var(--space-1) * 170), 100%);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--bg-canvas) 70%, transparent);
+}
+.ksheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-hair); }
+.ksheet-title { margin: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 600; }
+.ksheet-close { padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-small); cursor: pointer; }
+.ksheet-close:hover { color: var(--text-hi); background: var(--bg-elev); }
+.ksheet-body { columns: 2 calc(var(--space-1) * 70); column-gap: var(--space-6); padding: var(--space-3) var(--space-4) var(--space-4); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.ksheet-group { break-inside: avoid; margin-bottom: var(--space-3); }
+.ksheet-group-title { margin: 0 0 var(--space-1); color: var(--text-lo); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.ksheet-list { margin: 0; padding: 0; list-style: none; }
+.ksheet-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; font-size: var(--text-small); }
+.ksheet-label { color: var(--text-mid); }
+.ksheet-keys { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
+.ksheet-kbd { color: var(--text-hi); font-family: inherit; font-size: var(--text-small); white-space: nowrap; }
+.ksheet-kbd + .ksheet-kbd::before { content: "or "; color: var(--text-lo); }
+@media (prefers-reduced-motion: no-preference) {
+  .ksheet { animation: ksheet-in 140ms ease-out; }
+  @keyframes ksheet-in { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
+}
