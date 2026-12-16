@@ -29,6 +29,8 @@ export const FRAME_MAGIC = 'LWF1';
 export const FRAME_MAX_COUNT = 2048;
 export const WALL_CHECK_TRIES = 3;
 export const WALL_COLOUR_TOLERANCE = 24;
+// The longest one try waits for a Timeline fade to finish before reading again.
+export const WALL_FADE_WAIT_MS = 2000;
 
 // Header bits in the frame's flags byte.
 export const FRAME_FLAGS = Object.freeze({ streaming: 1, blackout: 2, sequence: 4, midFade: 8 });
@@ -216,6 +218,33 @@ async function readWholeFrame(readFrame, total) {
 }
 
 /**
+ * Is the card inside a Timeline fade right now? A card from 1.6.0 mixes a
+ * Moment's fade and a layer change without setting the frame's mid-fade flag
+ * (that flag is the older dim-and-return fade), so the frame alone cannot
+ * say. The status can: it names the Moment and how far into it the card is,
+ * and the config Studio compiled says when that Moment fades.
+ * Returns the milliseconds left in the fade, or 0.
+ */
+export function timelineFadeLeftMs(status = {}, expectedConfig = {}) {
+  const playing = status?.playlist;
+  const id = String(playing?.momentId || '');
+  const elapsed = Number(playing?.elapsedMs);
+  if (!id || !Number.isFinite(elapsed) || elapsed < 0) return 0;
+  if (!(Number(status?.capabilities?.timeline) >= 1)) return 0;
+  const timeline = expectedConfig?.timeline || {};
+  const own = (Array.isArray(timeline.fades) ? timeline.fades : []).find(fade => fade?.id === id);
+  const arrival = own ? (own.kind === 'cut' ? 0 : Number(own.ms) || 0) : Number(expectedConfig?.playlist?.fadeMs) || 0;
+  let left = elapsed < arrival ? arrival - elapsed : 0;
+  for (const cue of Array.isArray(timeline.cues) ? timeline.cues : []) {
+    if (cue?.id !== id) continue;
+    const at = Number(cue.at) || 0;
+    const end = at + (Number(cue.fadeMs) || 0);
+    if (elapsed >= at && elapsed < end) left = Math.max(left, end - elapsed);
+  }
+  return left;
+}
+
+/**
  * Run the wall check.
  *   expectedConfig  the config Studio compiled for what is playing
  *                   (prepareCardDeployment(...).config)
@@ -229,6 +258,7 @@ async function readWholeFrame(readFrame, total) {
 export async function runWallCheck({
   expectedConfig, readStatus, readZones, readFrame, expectedColours = null,
   tolerance = WALL_COLOUR_TOLERANCE, tries = WALL_CHECK_TRIES,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   const fail = (sentence, extra = {}) => ({ ok: false, sentence, ...extra });
   try {
@@ -249,6 +279,13 @@ export async function runWallCheck({
       if (frame.sequence) { settledAs = 'the card is playing a recording'; continue; }
       if (frame.midFade || !frame.settled) { settledAs = 'the card was changing look'; continue; }
       if (playingKey(before) !== playingKey(after)) { settledAs = 'the card changed look'; continue; }
+      // A Timeline fade or layer change in progress: the picture is between two looks.
+      const fadeLeft = Math.max(timelineFadeLeftMs(before, expectedConfig), timelineFadeLeftMs(after, expectedConfig));
+      if (fadeLeft > 0 || String(before?.playlist?.momentId || '') !== String(after?.playlist?.momentId || '')) {
+        settledAs = 'the Timeline was in the middle of a fade';
+        if (attempt < tries) await wait(Math.min(Math.max(fadeLeft, 100) + 50, WALL_FADE_WAIT_MS));
+        continue;
+      }
 
       const expected = expectedZonesForSet(expectedConfig, frame.zoneSet);
       if (!expected.length) return fail(`The card is playing zone set ${frame.zoneSet}, which this project does not have.`, { tries: attempt });
