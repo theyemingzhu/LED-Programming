@@ -109,6 +109,14 @@ inline uint8_t lwTimelineMix8(uint8_t out, uint8_t in, uint8_t amount) {
   return static_cast<uint8_t>(static_cast<int32_t>(out) + (delta * amount) / 255);
 }
 
+// Mixes `count` bytes of the live frame toward themselves from a held frame:
+// live = held + (live - held) * amount / 255. amount 255 leaves live as it is,
+// 0 shows the held frame. In place; no allocation.
+inline void lwTimelineMixBytes(uint8_t* live, const uint8_t* held, size_t count, uint8_t amount) {
+  if (amount == 255 || live == nullptr || held == nullptr) return;
+  for (size_t i = 0; i < count; i++) live[i] = lwTimelineMix8(held[i], live[i], amount);
+}
+
 // The fade a Moment plays: a Cut is 0, any other fade is clamped to the
 // Moment's own length (contract section 1, "clamped when it is evaluated").
 inline uint32_t lwTimelinePlayedFadeMs(uint32_t wantedMs, uint8_t kind, uint32_t lengthMs) {
@@ -191,6 +199,13 @@ struct LwTimelineCue {
   uint32_t fadeMs = 0;
   uint8_t zone = LW_TIMELINE_NO_ZONE;
 };
+
+// How many of a Moment's layer changes (sorted by time) are due when its
+// timer reads `localMs`, given `applied` of them already happened.
+inline uint8_t lwTimelineCuesDue(const LwTimelineCue* cues, uint8_t count, uint8_t applied, uint32_t localMs) {
+  while (applied < count && cues[applied].atMs <= localMs) applied++;
+  return applied;
+}
 
 struct LwTimelineFade {
   uint32_t ms = 0;

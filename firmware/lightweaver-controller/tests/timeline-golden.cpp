@@ -326,6 +326,35 @@ static void stateCases(JsonArrayConst cases, int& covered) {
 
 // ---- player behaviour the golden file does not cover --------------------------
 
+static void playbackHelpers() {
+  current = "the held-picture mix: 255 keeps the live frame, 0 shows the held one";
+  uint8_t live[4] = {200, 0, 100, 255};
+  const uint8_t held[4] = {0, 200, 100, 0};
+  lwTimelineMixBytes(live, held, 4, 255);
+  CHECK_EQ(live[0], 200);
+  CHECK_EQ(live[3], 255);
+  lwTimelineMixBytes(live, held, 4, 128);
+  CHECK_EQ(live[0], lwTimelineMix8(0, 200, 128));
+  CHECK_EQ(live[1], lwTimelineMix8(200, 0, 128));
+  CHECK_EQ(live[2], 100);
+  uint8_t again[2] = {10, 20};
+  const uint8_t under[2] = {90, 80};
+  lwTimelineMixBytes(again, under, 2, 0);
+  CHECK_EQ(again[0], 90);
+  CHECK_EQ(again[1], 80);
+
+  current = "layer changes fall due in time order and only once";
+  LwTimelineCue cues[3];
+  cues[0].atMs = 0;
+  cues[1].atMs = 4000;
+  cues[2].atMs = 4000;
+  CHECK_EQ(lwTimelineCuesDue(cues, 3, 0, 0), 1);
+  CHECK_EQ(lwTimelineCuesDue(cues, 3, 1, 3999), 1);
+  CHECK_EQ(lwTimelineCuesDue(cues, 3, 1, 4000), 3);
+  CHECK_EQ(lwTimelineCuesDue(cues, 3, 3, 90000), 3);
+  CHECK_EQ(lwTimelineCuesDue(cues, 0, 0, 90000), 0);
+}
+
 static void playerBehaviour() {
   LwTimelineMoment moments[3];
   for (LwTimelineMoment& m : moments) {
@@ -625,6 +654,7 @@ int main(int argc, char** argv) {
   int covered = 0;
   stateCases(golden["states"].as<JsonArrayConst>(), covered);
   playerBehaviour();
+  playbackHelpers();
   decodeCases();
 
   const size_t total = golden["ease"].size() + golden["brightness"].size() + golden["shuffle"].size() +

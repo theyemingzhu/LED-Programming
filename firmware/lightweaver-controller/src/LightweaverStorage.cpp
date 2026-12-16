@@ -1248,24 +1248,24 @@ struct ConfigTimelineResolver {
 };
 
 // A cue's look is parsed exactly as an entry of looks[].zones[] is.
-void parseTimelineCueLook(JsonObjectConst zoneJson, LookZoneConfig& zone, uint8_t& react,
+void parseTimelineCueLook(JsonObjectConst lookJson, LookZoneConfig& zone, uint8_t& react,
                           uint8_t reactionCount) {
   resetLookZone(zone);
-  zone.patternId = String(zoneJson["patternId"] | "aurora");
-  zone.brightness = clampUnit(zoneJson["brightness"] | 1.0f);
-  zone.speed = clampSpeed(zoneJson["speed"] | 1.0f);
-  zone.hueShift = clampHueShift(zoneJson["hueShift"] | 0);
-  zone.customHue = clampByte(zoneJson["customHue"] | 32, 32);
-  zone.customSaturation = clampByte(zoneJson["customSaturation"] | 230, 230);
-  zone.customBreathe = zoneJson["customBreathe"] | false;
-  zone.breatheLowerPct = constrain(int(zoneJson["breatheLowerPct"] | 85), 0, 100);
-  zone.breatheUpperPct = constrain(int(zoneJson["breatheUpperPct"] | 100), zone.breatheLowerPct, 100);
-  zone.breatheCycleSeconds = constrain(int(zoneJson["breatheCycleSeconds"] | 9), 4, 30);
-  zone.customDrift = zoneJson["customDrift"] | false;
-  zone.blackout = zoneJson["blackout"] | false;
+  zone.patternId = String(lookJson["patternId"] | "aurora");
+  zone.brightness = clampUnit(lookJson["brightness"] | 1.0f);
+  zone.speed = clampSpeed(lookJson["speed"] | 1.0f);
+  zone.hueShift = clampHueShift(lookJson["hueShift"] | 0);
+  zone.customHue = clampByte(lookJson["customHue"] | 32, 32);
+  zone.customSaturation = clampByte(lookJson["customSaturation"] | 230, 230);
+  zone.customBreathe = lookJson["customBreathe"] | false;
+  zone.breatheLowerPct = constrain(int(lookJson["breatheLowerPct"] | 85), 0, 100);
+  zone.breatheUpperPct = constrain(int(lookJson["breatheUpperPct"] | 100), zone.breatheLowerPct, 100);
+  zone.breatheCycleSeconds = constrain(int(lookJson["breatheCycleSeconds"] | 9), 4, 30);
+  zone.customDrift = lookJson["customDrift"] | false;
+  zone.blackout = lookJson["blackout"] | false;
   zone.mirrorSource = LW_ZONE_NO_MIRROR;
   zone.symmetryFlags = 0;
-  react = reactIndexFromJson(zoneJson["react"], reactionCount);
+  react = reactIndexFromJson(lookJson["react"], reactionCount);
 }
 
 struct ConfigTimelineSink {

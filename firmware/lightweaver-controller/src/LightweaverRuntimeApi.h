@@ -211,6 +211,11 @@ bool runtimePlaylistPrevious();
 // advance. A no-op when nothing is playing.
 void playlistPauseForManualChange();
 String runtimePlaylistStatusJson();
+// Timeline (docs/timeline.md): Moments in the playing order, a goto by
+// position, and a rebuild after the playlist changes without a config apply.
+uint8_t runtimePlaylistMomentCount();
+bool runtimePlaylistGoto(uint8_t position);
+void runtimeTimelineRebuild();
 // Call once per loop() tick.
 void runtimeServicePlaylist();
 

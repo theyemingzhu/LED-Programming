@@ -26,3 +26,96 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
+
+// ---- The firmware source, pinned to the header ----------------------------------
+const main = readFileSync(resolve(root, 'src/main.cpp'), 'utf8');
+const storage = readFileSync(resolve(root, 'src/LightweaverStorage.cpp'), 'utf8');
+const web = readFileSync(resolve(root, 'src/LightweaverWeb.cpp'), 'utf8');
+
+function functionBody(source, signature, label) {
+  // The definition, not a forward declaration: the first match whose
+  // parameter list is followed by a body.
+  let at = source.indexOf(signature);
+  while (at >= 0) {
+    const brace = source.indexOf('{', at);
+    const semi = source.indexOf(';', at);
+    if (brace >= 0 && (semi < 0 || brace < semi || signature.endsWith('{'))) break;
+    at = source.indexOf(signature, at + 1);
+  }
+  assert.ok(at >= 0, `${label}: ${signature} exists`);
+  const open = source.indexOf('{', at);
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}' && --depth === 0) return source.slice(open, i + 1);
+  }
+  throw new Error(`${label}: ${signature} has no end`);
+}
+const capabilities = (body) => [...body.matchAll(/doc\["capabilities"\]\["(\w+)"\]/g)].map((m) => m[1]);
+
+// The capability is in both status documents, and the two lists stay in step:
+// the only differences allowed are the ones that predate the Timeline.
+const info = capabilities(functionBody(main, 'String runtimeFirmwareInfo(', 'main.cpp'));
+const status = capabilities(functionBody(storage, 'String runtimeStatusJson(', 'LightweaverStorage.cpp'));
+assert.ok(info.includes('timeline') && status.includes('timeline'), 'timeline capability in firmware-info and status');
+assert.match(main, /doc\["capabilities"\]\["timeline"\] = LW_TIMELINE_VERSION;/);
+assert.match(storage, /doc\["capabilities"\]\["timeline"\] = LW_TIMELINE_VERSION;/);
+assert.deepEqual(info.filter((k) => !status.includes(k)).sort(), ['nativeRenderArm', 'outputColor', 'physicalFrameOrder'],
+  'a capability added to /api/firmware-info is also added to /api/status');
+assert.deepEqual(status.filter((k) => !info.includes(k)).sort(), ['clientPattern', 'clientPlaylist', 'lookTuning'],
+  'a capability added to /api/status is also added to /api/firmware-info');
+const limits = functionBody(storage, 'void runtimeWriteTableLimits(', 'LightweaverStorage.cpp');
+assert.match(limits, /limits\["timelineCues"\] = LW_MAX_TIMELINE_CUES;/);
+assert.match(limits, /limits\["timelinePoints"\] = LW_MAX_TIMELINE_POINTS;/);
+
+// A Moment change never blocks: no fade loop, no delay, no direct show in the
+// playback section.
+const playback = main.slice(main.indexOf('// ---- Timeline playback: the Moments'),
+  main.indexOf('// ---- Frame-source state surfaced'));
+assert.ok(playback.length > 1000, 'the Timeline playback section exists');
+assert.doesNotMatch(playback, /\bfadeTo\s*\(|\bdelay\s*\(|\bshowLeds\s*\(/, 'Timeline playback never waits or draws itself');
+assert.doesNotMatch(main, /LW_PLAYLIST_CROSSFADE_FLOOR|playlistAdvanceToIndex/, 'the blocking playlist cross-fade is gone');
+
+// The loop moves the timeline after the buttons, mixes layers after a render,
+// and mixes the held picture only into frames of the card's own look.
+const loop = functionBody(main, 'void loop() {', 'main.cpp');
+assert.ok(loop.indexOf('handleControlEvent(') < loop.indexOf('runtimeServicePlaylist();'), 'service after the buttons');
+assert.match(loop, /renderCurrentLook\(\)\) \{\s*timelineApplyLayerMixes\(millis\(\)\);\s*timelineRenderPass = true;\s*showLeds\(\);\s*timelineRenderPass = false;/);
+assert.match(functionBody(main, 'void pushPhysicalLeds(', 'main.cpp'),
+  /copyLogicalToPhysicalLeds\(sourceClass\);\s*if \(timelineRenderPass && sourceClass == OUTPUT_LOCAL\) timelineMixPhysicalFrame\(\);/);
+const swap = functionBody(main, 'static void timelineSwapToMoment(', 'main.cpp');
+assert.ok(swap.indexOf('timelineStartHeldMix(') < swap.indexOf('timelineSelectPatternById('),
+  'the held picture is kept before a new arrangement blanks the canvas');
+assert.match(functionBody(main, 'uint8_t computeBrightnessByte(', 'main.cpp'), /input\.timelineLevel = timelineOutputLevel\(\);/);
+
+// The card button: next Moment while one plays, next look otherwise.
+assert.match(functionBody(main, 'void handleControlEvent(', 'main.cpp'),
+  /if \(!timelineHandleNextButton\(\)\) selectLook\(currentLookIndex \+ 1\);/);
+
+// Power-on play, never after a crash loop, in safe mode or on a bench setup.
+const mayStart = functionBody(main, 'bool timelineBootMayAutostart(', 'main.cpp');
+for (const guard of ['!runtimeSafeMode', '!runtimeConfig.provisionalProject', '!bootedCandidate',
+  '!runtimeRecoveryAfterRestartPending()', 'lightweaverCrashLoopDetected()']) {
+  assert.ok(mayStart.includes(guard), `autostart checks ${guard}`);
+}
+assert.match(functionBody(main, 'void setup() {', 'main.cpp'), /if \(timelineBootAutostart && !wiringProbationActive && errorCode == ERROR_NONE\) timelineAutostart\(\);/);
+
+// Status keeps every field it had and adds the Timeline's.
+const statusJson = functionBody(main, 'String runtimePlaylistStatusJson(', 'main.cpp');
+for (const field of ['configured', 'playing', 'entryIndex', 'entryCount', 'patternId', 'remainingSeconds',
+  'elapsedMs', 'held', 'momentId']) {
+  assert.match(statusJson, new RegExp(`doc\\["${field}"\\] =`), `playlist status reports ${field}`);
+}
+
+// Control: playlistGoto is answered before the playlist verbs, allowed from
+// the phone player and its bridge, and a bad place gets a sentence.
+const control = functionBody(web, 'void handleControlPost(', 'LightweaverWeb.cpp');
+assert.ok(control.indexOf('hasControlField(doc, "playlistGoto")') >= 0 &&
+  control.indexOf('hasControlField(doc, "playlistGoto")') < control.indexOf('hasControlField(doc, "playlist")'));
+assert.match(web, /key != "playlistGoto"/);
+assert.match(web, /'playlist','playlistGoto','zone'/);
+assert.match(functionBody(web, 'static void handlePlaylistGotoControl(', 'LightweaverWeb.cpp'),
+  /server\.send\(400, "application\/json", body\);/);
+assert.match(web, /playlistGoto must be a Moment's place in the playing order/);
+assert.match(functionBody(web, 'void handleClientPlaylistPost(', 'LightweaverWeb.cpp'), /runtimeTimelineRebuild\(\);/);
+console.log('timeline source checks passed');

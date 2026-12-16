@@ -264,14 +264,14 @@ struct PlaylistEntryConfig {
   // Resolved exactly as POST /api/control's patternId is today: an installed
   // look id first, then a built-in compiled/preset pattern id. A patternId
   // that does not currently resolve to anything is never rejected here —
-  // only skipped at PLAY time (see runtimeServicePlaylist() in main.cpp).
+  // left out of the Moments when the playlist is applied (timelineRebuild()).
   String patternId;
   uint16_t dwellSeconds = LW_PLAYLIST_DEFAULT_DWELL_SECONDS;  // 1..3600
 };
 
 struct PlaylistConfig {
   bool enabled = false;
-  uint16_t fadeMs = LW_PLAYLIST_DEFAULT_FADE_MS;  // 0..10000, cross-fade between entries
+  uint16_t fadeMs = LW_PLAYLIST_DEFAULT_FADE_MS;  // 0..60000, the blend between Moments
   PlaylistEntryConfig entries[LW_MAX_PLAYLIST_ENTRIES];
   uint8_t entryCount = 0;
 };
