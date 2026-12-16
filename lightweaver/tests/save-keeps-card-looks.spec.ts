@@ -101,7 +101,7 @@ test('the owner deletes one look on purpose: six to five saves without a wall', 
   const { card } = sixLookCard();
   await connect(page, card);
   await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').first().getByRole('button', { name: /^Edit / }).click();
   await page.getByTestId('look-delete').click();
   const save = page.getByTestId('pattern-install-on-card');

@@ -570,6 +570,52 @@ assert.equal(clampFrameFps('nope'), 18, 'garbage fps falls back to the default')
   transport.close();
 }
 
+// A websocket to a card that went away keeps taking sends; the transport asks
+// the card once a second and reports frames undelivered once it is silent.
+{
+  let t = 0;
+  let cardUp = true;
+  const statusReads = [];
+  const sockets = [];
+  class OpenWS {
+    constructor() {
+      this.readyState = 0; this.bufferedAmount = 0; this.sent = 0; this.closed = false;
+      sockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send() { this.sent += 1; }
+    close() { this.closed = true; this.readyState = 3; this.onclose?.({}); }
+  }
+  const values = new Map([['lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-expected' })]]);
+  globalThis.window = { localStorage: { getItem: key => values.get(key) ?? null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) } };
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: OpenWS,
+    nowImpl: () => t,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/status') && sockets.length) statusReads.push(t);
+      if (!cardUp) throw new TypeError('Failed to fetch'); // the card is gone
+      return { ok: true, json: async () => ({ cardId: 'lw-expected' }) };
+    },
+  });
+  const results = [];
+  for (; t <= 3000; t += 100) { results.push(await transport.sendFrame(['FF0000'])); await Promise.resolve(); }
+  assert.ok(results.every(result => result.ok === true), 'a card that answers keeps every frame delivered');
+  assert.ok(statusReads.length >= 2 && statusReads.length <= 4, `about one status read a second while streaming (${statusReads.length})`);
+  cardUp = false;
+  const wentDownAt = t;
+  let firstUndeliveredAt = null;
+  for (; t <= wentDownAt + 5000; t += 100) {
+    const result = await transport.sendFrame(['FF0000']).catch(error => ({ ok: false, reason: error.reason }));
+    if (result.ok === false && firstUndeliveredAt === null) firstUndeliveredAt = t;
+    await Promise.resolve();
+  }
+  assert.ok(firstUndeliveredAt !== null && firstUndeliveredAt - wentDownAt <= 3000,
+    `a silent card is reported within about 2.5 s (${firstUndeliveredAt === null ? 'never' : firstUndeliveredAt - wentDownAt} ms)`);
+  assert.equal(sockets[0].closed, true, 'the silent socket is dropped so the next frame reconnects');
+  transport.close();
+  delete globalThis.window;
+}
+
 // A direct stream verifies stable identity before opening its WebSocket.
 {
   let socketAttempts = 0;

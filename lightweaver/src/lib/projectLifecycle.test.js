@@ -83,7 +83,7 @@ test('a fresh lifecycle is clean: no unsaved changes, no discard guard', () => {
 
 test('restored-unsaved work is labelled distinctly and still guards discard', () => {
   let state = markRestored(createProjectLifecycle());
-  assert.equal(lifecycleLabel(state), 'Restored from recovery copy');
+  assert.equal(lifecycleLabel(state), 'Unsaved work kept from last time');
   assert.equal(hasUnsavedChanges(state), true, 'restored work must guard New/Load until saved');
 
   state = markEdited(state);
@@ -160,12 +160,12 @@ test('boot lifecycle from a record: saved states survive reload, dirty ones rest
   const dirtyBoot = lifecycleForRestoredProject({
     version: 1, dirty: true, persistedDestination: null, installed: false,
   });
-  assert.equal(lifecycleLabel(dirtyBoot), 'Restored from recovery copy');
+  assert.equal(lifecycleLabel(dirtyBoot), 'Unsaved work kept from last time');
   assert.equal(hasUnsavedChanges(dirtyBoot), true);
 
   // No record at all (or unknown version) → restored-unsaved, guarded.
   const noRecord = lifecycleForRestoredProject(null);
-  assert.equal(lifecycleLabel(noRecord), 'Restored from recovery copy');
+  assert.equal(lifecycleLabel(noRecord), 'Unsaved work kept from last time');
   assert.equal(hasUnsavedChanges(noRecord), true);
   assert.equal(hasUnsavedChanges(lifecycleForRestoredProject({ version: 99 })), true);
 

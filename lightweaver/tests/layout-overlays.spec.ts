@@ -130,7 +130,7 @@ test('in Patterns a comp with an overlay shows the stacked mark, the top picture
   });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toHaveAttribute('data-overlays', '1');

@@ -32,7 +32,7 @@ test('a look on a built pattern opens in Pattern Lab and previews', async ({ pag
   }, project);
   await page.route(/^https?:\/\/(?:lightweaver\.local|192\.168\.|10\.)/, route => route.abort());
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit Plum tide', exact: true }).click();
   await expect(page.getByTestId('stack-save-bar')).toBeVisible();
   await page.getByTestId('pattern-piece-preview').getByRole('button', { name: 'Preview in Lab' }).click();

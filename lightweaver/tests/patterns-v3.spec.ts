@@ -907,7 +907,7 @@ test('GPIO pattern workflow keeps same and different section choices through Kee
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return saved.devices?.standaloneController?.looks?.some(look => look.label === 'Two GPIO look');
   })).toBe(true);
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const stackCard = page.getByTestId('project-stack-card').filter({ hasText: 'Two GPIO look' });
   await expect(page.getByTestId('stack-save-bar')).toContainText('Outer circle');
   await expect(page.getByTestId('stack-save-bar')).toContainText('Fire');
@@ -1008,7 +1008,7 @@ test('a saved look keeps how it plays its sides and reopening restores it', asyn
   await expect.poll(savedSides).toEqual({ 'Sides own look': false, 'Sides mirrored look': true });
 
   // Reopening each look restores its own choice.
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').filter({ hasText: 'Sides own look' }).getByRole('button', { name: /Edit Sides own look/ }).click();
   await expect(control.getByRole('button', { name: 'Play their own' })).toHaveAttribute('aria-pressed', 'true');
   await expect(sectionRows(page).filter({ hasText: 'Right side' })).toHaveCount(1);
@@ -1191,7 +1191,7 @@ test('a saved mix sharing a built-in pattern ID remains a distinct playlist entr
   await gotoSavedProjectPatterns(page, project);
 
   await expect(page.locator('.pm-cards .pmcard[data-pattern-id="aurora"]')).toHaveCount(1);
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const savedMix = page.getByTestId('project-stack-card').filter({ hasText: 'Aurora saved mix' });
   await expect(savedMix).toBeVisible();
   await savedMix.getByRole('button', { name: /Edit Aurora saved mix/ }).click();
@@ -1227,7 +1227,7 @@ test('updating an imported mix with orphaned section IDs exports its new all-sec
   const otherFix = blockers.getByRole('button', { name: `Update sections for ${otherMix.label}`, exact: true });
   await expect(oldFix).toBeVisible();
   await expect(otherFix).toBeVisible();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').filter({ hasText: oldMix.label }).getByRole('button', { name: /^Edit / }).click();
   await setRangeValue(page.getByTestId('look-brightness-slider'), '0.57');
   await expect(page.getByTestId('look-brightness-readout')).toContainText('57');
@@ -1394,7 +1394,7 @@ test('Warm Fade plays and saves at the chosen speed directly in Patterns', async
   await page.getByTestId('look-save-preset').click();
   await expect(page.getByTestId('look-save-status')).toContainText('Saved in project');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const stack = page.getByTestId('project-stack-card').filter({ hasText: 'Gallery Warm Fade' });
   await stack.getByRole('button', { name: 'Edit Gallery Warm Fade' }).click();
   await expect(page.getByTestId('look-speed-readout')).toHaveText('1.75×');
@@ -2703,13 +2703,13 @@ test('saving a named mix keeps its name in Tune and Color after reload and selec
   await page.getByTestId('look-save-preset').click();
   await expect(page.getByTestId('look-save-status')).toContainText('Saved in project');
 
-  // The saved arrangement lives in Project stacks; the generic catalog keeps
+  // The saved arrangement lives in Saved looks; the generic catalog keeps
   // its own visible cards and is not replaced by the stack.
   await expect(page.getByTestId('project-stack-card').filter({ hasText: 'Named section mix' })).toBeVisible();
   await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
   expect(await page.locator('.pm-cards .pmcard').count()).toBeGreaterThanOrEqual(before);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const savedMix = page.getByTestId('project-stack-card').filter({ hasText: 'Named section mix' });
   await expect(savedMix).toBeVisible();
   await savedMix.getByRole('button', { name: /^Edit / }).click();

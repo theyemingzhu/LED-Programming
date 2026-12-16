@@ -116,8 +116,8 @@ test('valid v3 autosave restores without claiming Unsaved changes', async ({ pag
   // Restored work is told once, by the persistent lifecycle badge — never a
   // passive false-dirty label, and (since the Card Home compact pass, U1)
   // never a duplicate toast repeating what the badge already says.
-  await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Restored from recovery copy');
-  await expect(page.getByTestId('workspace-notice').filter({ hasText: 'Restored from recovery copy' })).toHaveCount(0);
+  await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Unsaved work kept from last time');
+  await expect(page.getByTestId('workspace-notice').filter({ hasText: 'Unsaved work kept from last time' })).toHaveCount(0);
   await expect(page.locator('.savechip')).toHaveCount(0);
   expect(await readKey(page, QUARANTINE_KEY)).toBe('');
 });

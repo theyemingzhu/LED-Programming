@@ -92,7 +92,7 @@ test('a saved look can be found, previewed, and used on one section while the ot
   await expect(patternOf(page, 14)).toHaveText('Aurora');
 
   // Find Dawn among the looks: its card draws the artwork in Dawn's colours.
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByPlaceholder(/Search looks/).fill('daw');
   const dawn = page.getByTestId('project-stack-card').filter({ hasText: 'Dawn' });
   await expect(page.getByTestId('project-stack-card')).toHaveCount(1);
@@ -100,7 +100,7 @@ test('a saved look can be found, previewed, and used on one section while the ot
 
   // Use Dawn on the crown only.
   await sectionButton(page, 1).click();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('selected-section-detail')).toContainText('Canopy / Crown');
   await dawn.getByTestId('stack-use-on-section').click();
   await expect(patternOf(page, 1)).toHaveText('Fire');

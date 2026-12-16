@@ -51,9 +51,10 @@
 .xp-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; }
 .xp-foot {
   display: flex; align-items: center; gap: var(--space-1); flex: none; box-sizing: border-box;
-  height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel);
+  min-height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel);
 }
 .xp-chip { flex: none; width: 22px; aspect-ratio: 2 / 1; border-radius: var(--r-sm); border: 1px solid var(--border-soft); }
-.xp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-hi); font-size: var(--text-small); }
+/* Two lines before cutting: one line cut neighbours to the same "Jade sp..." */
+.xp-name { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; color: var(--text-hi); font-size: var(--text-small); }
 @media (prefers-reduced-motion: no-preference) { .xp { animation: xp-in 0.12s ease-out; } }
 @keyframes xp-in { from { opacity: 0; } to { opacity: 1; } }

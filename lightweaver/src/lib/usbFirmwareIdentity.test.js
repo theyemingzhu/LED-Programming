@@ -50,6 +50,8 @@ async function signed1939Flash() {
   return new Uint8Array(await readFile(new URL(signed1939.path, import.meta.url)));
 }
 
+const isStampRead = (address, size) => address === LIGHTWEAVER_APP_PARTITION_OFFSET && size === STAMP_WINDOW_BYTES;
+
 function flashReader(flash, { onRead } = {}) {
   return {
     async readFlash(address, size) {
@@ -214,6 +216,9 @@ test('the verified current release is identified after a slow first-chunk match 
     async readFlash(address, size) {
       reads.push([address, size]);
       clock += 2_500;
+      // Releases from 1.5.0 carry a version stamp that answers in one read;
+      // a short stamp read sends even such a card through the signed scan.
+      if (isStampRead(address, size)) return new Uint8Array(0);
       return flashReader(factory).readFlash(address, size);
     },
   }, { verifiedRelease: { manifest, ticket, imageBytes }, now: () => clock });
@@ -230,9 +235,27 @@ test('a matching current-release prefix cannot identify altered later app bytes'
   const imageBytes = new Uint8Array(await readFile(new URL(`../../public${manifest.update.image.url}`, import.meta.url)));
   const ticket = JSON.parse(await readFile(new URL(`../../public${manifest.update.ticket.url}`, import.meta.url)));
   factory[LIGHTWEAVER_APP_PARTITION_OFFSET + 0x180000] ^= 1;
-  assert.equal(await readLightweaverFirmwareIdentity(flashReader(factory), {
+  const reader = flashReader(factory);
+  assert.equal(await readLightweaverFirmwareIdentity({
+    async readFlash(address, size) {
+      if (isStampRead(address, size)) return new Uint8Array(0);
+      return reader.readFlash(address, size);
+    },
+  }, {
     verifiedRelease: { manifest, ticket, imageBytes },
   }), null);
+});
+
+test('the current release answers from its version stamp in one small read when it carries one', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../../public/firmware/release-manifest.json', import.meta.url)));
+  const factory = new Uint8Array(await readFile(new URL(`../../public${manifest.image.url}`, import.meta.url)));
+  const reads = [];
+  const identity = await readLightweaverFirmwareIdentity(flashReader(factory, { onRead: (address, size) => reads.push([address, size]) }));
+  if (!identity) return; // A release from before the stamp is covered by the scan tests above.
+  assert.equal(identity.buildId, manifest.buildId);
+  assert.equal(identity.buildNumber, manifest.buildNumber);
+  assert.equal(identity.firmwareVersion, manifest.firmwareVersion);
+  assert.deepEqual(reads, [[LIGHTWEAVER_APP_PARTITION_OFFSET, STAMP_WINDOW_BYTES]]);
 });
 
 test('a current signed release candidate does not hide an older signed image on the card', async () => {

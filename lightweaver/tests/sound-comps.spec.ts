@@ -61,7 +61,7 @@ test('a reacting comp shows the sound mark on its tile and playlist entry, and a
   await seedTwoComps(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chips = page.getByTestId('comp-chip');
   await expect(chips).toHaveCount(2);
   await expect(chips.filter({ hasText: 'Pulsing' }).getByTestId('sound-mark')).toHaveCount(1);
@@ -91,7 +91,7 @@ test('Listen shows for a reacting comp, the open comp preview follows the microp
   await seedTwoComps(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chips = page.getByTestId('comp-chip');
 
   // The plain comp: no Listen, and its preview holds still.

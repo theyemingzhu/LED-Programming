@@ -1046,11 +1046,11 @@ test('recovery is told once by the lifecycle badge, never by a notice or a passi
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   // Card Home compact pass (U1): the persistent lifecycle badge is the one
-  // place the restore is told. The "Restored from recovery copy" toast is
+  // place the restore is told. The "Unsaved work kept from last time" toast is
   // gone, so a notice carrying that text is a regression, not a courtesy.
-  await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Restored from recovery copy');
+  await expect(page.getByTestId('project-lifecycle-label')).toHaveText('Unsaved work kept from last time');
   await expect(page.locator('body')).not.toContainText('Unsaved changes');
-  await expect(page.getByTestId('workspace-notice').filter({ hasText: 'Restored from recovery copy' })).toHaveCount(0);
+  await expect(page.getByTestId('workspace-notice').filter({ hasText: 'Unsaved work kept from last time' })).toHaveCount(0);
 });
 
 test('conflict notice persists until dismissed and opens the online library for review', async ({ page }) => {
