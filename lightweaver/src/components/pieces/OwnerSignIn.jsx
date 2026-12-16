@@ -17,6 +17,7 @@ import { useProject } from '../../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { GuideArt } from './guideArt.jsx';
+import { PrivacyHelpLink } from './PrivacyHelpLink.jsx';
 import './guide.css';
 
 const GOOGLE_NOTICE = 'Google did not finish. Try again, or use a code.';
@@ -107,6 +108,7 @@ export default function OwnerSignIn() {
             )}
           </form>
         )}
+        <PrivacyHelpLink newTab />
       </section>
     </main>
   );

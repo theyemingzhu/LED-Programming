@@ -53,3 +53,13 @@ for (const [label, size] of [['phone 390 px', { width: 390, height: 844 }], ['de
     await expect(page.getByTestId('your-pieces')).toBeVisible();
   });
 }
+
+test('a customer who types the installer address is sent back to their piece, and the not-connected hint names Chrome or Edge and Allow', async ({ page }) => {
+  await openedPiece(page);
+  await expect(page.getByTestId('customer-not-connected-hint')).toContainText('Chrome or Edge');
+  await expect(page.getByTestId('customer-not-connected-hint')).toContainText('Choose Allow');
+  await page.evaluate(() => { window.location.hash = '#screen=card&section=install'; });
+  await expect(page.getByTestId('customer-piece-home')).toBeVisible();
+  await expect(page.getByText('Install or update')).toHaveCount(0);
+  await expect(page.getByText(/factory reset/i)).toHaveCount(0);
+});

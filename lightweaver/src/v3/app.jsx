@@ -16,6 +16,10 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
+import FrontDoor, { FrontDoorLoading } from '../components/pieces/FrontDoor.jsx';
+import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
+import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
+import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
@@ -28,7 +32,7 @@ import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
 import { OPEN_PROJECTS_PANEL_EVENT, ProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
-import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { getCardBridgeState, releaseCardBridge, releaseInheritedBridgeWindowName } from '../lib/cardBridge.js';
@@ -401,9 +405,9 @@ function viewOptions(artworkReadOnly = false, customerHome = false, inviteGate =
 // ProjectContext.jsx and cardIdentity.js make at their own boot — keeps this
 // a pure function of the same evidence the journey later re-derives from a
 // live connection; nothing here is a second store of that verdict.
-function bootstrapFirstRunSetupRoute() {
+function bootstrapFirstRunSetupRoute(force = false) {
   try {
-    if (window.location.hash) return;
+    if (window.location.hash && !force) return;
     const rememberedCard = readPersistedCardIdentity();
     const startupCopy = readPreferredStartupProject(PROJECT_AUTOSAVE_KEY, PROJECT_AUTOSAVE_BACKUP_KEY);
     const savedProjectRaw = startupCopy.payload;
@@ -3434,11 +3438,54 @@ function Shell({ offlineUpdateController = null }) {
   );
 }
 
+// The bare address in a browser that has never used the Studio, signed out,
+// gets the front door. A piece's door link (#screen=pieces...) is not handled
+// here: Your pieces shows its own sign-in card (OwnerSignIn) behind the invite
+// gate. Every other address and session state goes straight to the Studio.
+function safeLocalStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+function StudioDoor({ offlineUpdateController }) {
+  const library = useCloudLibrary();
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
+  const [googleOutcome] = useState(studioGoogleSignInOutcome);
+  const [makerChosen, setMakerChosen] = useState(false);
+  // The first-visit door belongs to the bare address of a browser that has never
+  // used the Studio. It is decided once, when the page opens, so that what the
+  // Studio writes later cannot take it away from under a visitor.
+  const [firstVisit] = useState(() => wantsFrontDoor({
+    entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window,
+  }));
+  const wantsDoor = firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
+    && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
+  const status = library.session.status;
+  const showDoor = wantsDoor && status === 'unauthenticated';
+  // Privacy and help is open to everyone, signed in or not, and needs no Studio.
+  if (namesAbout(hash)) {
+    return <PrivacyHelp onBack={() => {
+      if (window.history.length > 1) window.history.back();
+      else window.location.assign(`${window.location.pathname}${window.location.search}`);
+    }} />;
+  }
+  if (wantsDoor && status === 'loading') return <FrontDoorLoading />;
+  if (showDoor) {
+    return (
+      <FrontDoor googleOutcome={googleOutcome} onOpenStudio={() => {
+        markFrontDoorSeen(safeLocalStorage());
+        setMakerChosen(true);
+      }} />
+    );
+  }
+  return <Shell offlineUpdateController={offlineUpdateController} />;
+}
+
 function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null }) {
   return (
     <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope}>
       <CloudLibraryProvider>
-        <Shell offlineUpdateController={offlineUpdateController} />
+        <StudioDoor offlineUpdateController={offlineUpdateController} />
       </CloudLibraryProvider>
     </ProjectProvider>
   );

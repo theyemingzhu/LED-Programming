@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { pieceVersionLine } from '../lib/customerHome.js';
+import { BROWSER_ASK_SENTENCE, NOT_REACHED_SENTENCE } from '../lib/placeSession.js';
 import { yourPiecesHash } from '../lib/pieceLinks.js';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -42,7 +43,10 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
                   Looks and brightness
                 </button>
               ) : (
-                <p data-testid="customer-not-connected">Join the same Wi-Fi as your piece, and it connects by itself.</p>
+                <>
+                  <p data-testid="customer-not-connected">Your piece connects by itself once this browser can reach it.</p>
+                  <p data-testid="customer-not-connected-hint">{NOT_REACHED_SENTENCE} {BROWSER_ASK_SENTENCE}</p>
+                </>
               )}
             </div>
             <CardProjectLinkRow />

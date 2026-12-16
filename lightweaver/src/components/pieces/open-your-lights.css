@@ -1,0 +1,18 @@
+/* The signed-out door: one centred card on the warm dark ground. */
+.open-lights { display: grid; min-height: 100dvh; box-sizing: border-box; place-items: center; padding: var(--space-4); overflow-y: auto; }
+.open-lights-card {
+  display: grid; gap: var(--space-3); width: min(calc(var(--space-12) * 9), 100%); padding: var(--space-6);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel);
+}
+.open-lights-card h1 { margin: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
+.open-lights-card h1:focus { outline: none; }
+.open-lights-card p { margin: 0; color: var(--text-lo); font-size: var(--text-small); line-height: var(--lh-body, 1.5); }
+.open-lights-card .studio-sign-in { background: none; border: 0; padding: 0; }
+.open-lights-card .studio-sign-in > strong { display: none; }
+.open-lights-loading { color: var(--text-lo); font-size: var(--text-small); }
+.open-lights-maker {
+  justify-self: start; padding: 0; border: 0; background: none; color: var(--text-lo);
+  font: inherit; font-size: var(--text-caption); text-decoration: underline; cursor: pointer;
+}
+.open-lights-maker:hover { color: var(--text-hi); }
+.open-lights-maker:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

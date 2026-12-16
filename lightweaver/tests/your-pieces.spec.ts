@@ -10,6 +10,8 @@ import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 
+test.use({ deviceScaleFactor: 2 });
+
 const MAKER_WORDS = /keeper|grant|publish|customer|account role/i;
 
 async function customerWithTwoPlaces(email = 'client@example.test') {
@@ -198,8 +200,9 @@ test('the hash names a piece or a plate and that row is marked; an unknown one l
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(rows.first()).not.toHaveAttribute('aria-current', 'true');
 
-  // Unknown plate, unknown piece, malformed plate: a plain list, no error, no hint.
-  for (const hash of ['#screen=pieces&plate=AR-ZZZZ2222', '#screen=pieces&piece=nope', '#screen=pieces&plate=junk']) {
+  // Unknown piece, malformed plate: a plain list, no error, no hint. (A well-formed plate that
+  // is not on this account has its own card, tested below.)
+  for (const hash of ['#screen=pieces&piece=nope', '#screen=pieces&plate=junk']) {
     await page.evaluate(next => { window.location.hash = next; }, hash);
     await expect(rows).toHaveCount(2);
     await expect(page.locator('[data-named="true"]')).toHaveCount(0);
@@ -710,5 +713,80 @@ test.describe('the control drawer', () => {
     await drawer.getByRole('button', { name: 'Manage cards' }).click();
     await expect(drawer).toHaveCount(0);
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Find cards' })).toBeVisible();
+  });
+});
+
+test('a plate that is not on this account says so, with a way to sign out', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
+  const card = page.getByTestId('your-pieces-plate-not-yours');
+  await expect(card).toContainText('This piece isn’t on this account. Sign in with the account your piece is registered to.');
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(page.locator('[data-named="true"]')).toHaveCount(0);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+  await card.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+});
+
+test('a plate that is on this account shows no not-yours card', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
+  // The named piece opens by itself; the not-yours card never shows on the way.
+  await expect(page.getByTestId('piece-remote')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('your-pieces-plate-not-yours')).toHaveCount(0);
+});
+
+test('a list that will not load says so and Try again loads it', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  fixture.artworkListFailures.push(500);
+  await fixture.install(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const failed = page.getByTestId('your-pieces-load-failed');
+  await expect(failed).toContainText('Couldn’t load your pieces.');
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(0);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(failed).toHaveCount(0);
+});
+
+test('the Need help line names the help address on the load-failed card', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  fixture.artworkListFailures.push(500);
+  await fixture.install(page);
+  await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-load-failed')).toBeVisible();
+  await expect(page.getByTestId('your-pieces-load-failed').getByTestId('owner-help')).toContainText('Write to hello@mandalacodes.com');
+});
+
+test.describe('the door link while signed out', () => {
+  async function signedOutDoor(page: Page, hash: string) {
+    const fixture = new LibraryFixture(null, 'nobody@example.test');
+    fixture.addAccount('client', 'customer', { displayName: 'client@example.test', mustChangePassword: false });
+    const project = fixture.seed('Shared piece');
+    const austin = fixture.seedPlace('Austin');
+    fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, registryCode: PLATE, publishedRevision: 1 });
+    fixture.grantArtworks('client', { placeId: austin.id });
+    fixture.googleSignInAs = 'client';
+    await fixture.install(page);
+    await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
+    return fixture;
+  }
+
+  test('a signed-out owner sees the sign-in card, not the maker Studio, and the link stays', async ({ page }) => {
+    await signedOutDoor(page, `#screen=pieces&plate=${PLATE}`);
+    const gate = page.getByTestId('owner-sign-in');
+    await expect(gate).toBeVisible();
+    await expect(gate.getByTestId('privacy-help-link')).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(/Card setup/i);
+    expect(await page.evaluate(() => window.location.hash)).toBe(`#screen=pieces&plate=${PLATE}`);
+  });
+
+  test('a bare address is the Studio as before, with no door', async ({ page }) => {
+    await signedOutDoor(page, '');
+    await expect(page.locator('aside.rail')).toBeVisible();
+    await expect(page.getByTestId('owner-sign-in')).toHaveCount(0);
   });
 });
