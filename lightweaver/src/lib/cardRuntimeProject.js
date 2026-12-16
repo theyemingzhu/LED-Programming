@@ -4,7 +4,7 @@ import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normaliz
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
 import { cardPlaysReactions, indexReactions } from './soundReaction.js';
-import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zonesGeometryKey } from './cardArrangement.js';
+import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zoneLooksFromZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
 import { chainAddressCount } from './patchBoard.js';
@@ -17,10 +17,13 @@ import {
   derivePlaylistLookIds,
   isDefaultPatternCycle,
   isImplicitDefaultPatternPlaylist,
+  LEGACY_MAX_PLAYLIST_FADE_MS,
+  MAX_TIMELINE_FADE_MS,
   normalizeCardPlaylist,
   normalizePlaylistTiming,
   normalizePlaylistTuning,
 } from './cardPlaylist.js';
+import { buildCardTimelineConfig, cardPlaysTimeline } from './cardTimeline.js';
 import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigUsesShape, shapeMapMediaAsset, shapeMapRef } from './shapePatternNative.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 
@@ -149,6 +152,7 @@ export function buildCardRuntimePackageFromProject({
   const playlist = normalizeCardPlaylist(rawPlaylist, {
     savedLooks,
     sequenceAssets,
+    groupings: arrangementRecord && typeof arrangementRecord === 'object' ? arrangementRecord : null,
     fallbackPatternIds: [visualLook.patternId, ...legacyCycleIds],
     groupingIds: arrangementRecord && typeof arrangementRecord === 'object'
       ? normalizeGroupings(arrangementRecord).groupings.map(grouping => grouping.id)
@@ -201,8 +205,17 @@ export function buildCardRuntimePackageFromProject({
   const compIds = new Set(playlist.filter(item => item.type === 'comp').map(item => item.id));
   const compGroupingOf = new Map(playlist.filter(item => item.type === 'comp').map(item => [item.id, item.groupingId]));
   const compArranged = new Map();
-  const playlistTiming = normalizePlaylistTiming(standaloneController?.controls?.playlist);
-  const playlistConfig = buildCardPlaylistConfig(playlist, savedLooks, playlistTiming, sequenceAssets, cardTableLimits);
+  // A card that advertises `timeline` holds fades up to a minute and reads the
+  // per-Moment extras from a root `timeline` key; any other card gets today's
+  // playlist exactly (cardTimeline.js, docs/timeline.md).
+  const timelineCapable = cardPlaysTimeline(cardCapabilities);
+  const playlistTiming = normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: timelineCapable ? MAX_TIMELINE_FADE_MS : LEGACY_MAX_PLAYLIST_FADE_MS });
+  const playlistConfig = buildCardPlaylistConfig(playlist, savedLooks, playlistTiming, sequenceAssets, cardTableLimits, { timeline: timelineCapable });
+  const timeline = buildCardTimelineConfig({
+    playlist, timing: playlistTiming, groupings: arrangementRecord && typeof arrangementRecord === 'object' ? arrangementRecord : null,
+    zones: sectionZones, compiled, native, capabilities: cardCapabilities, limits: cardTableLimits,
+    ...(cardTableLimits ? { zoneCapabilities: { ...CARD_HARDWARE_CAPABILITIES, maxZones: cardTableLimits.zones, maxRangesPerZone: cardTableLimits.rangesPerZone } } : {}),
+  });
   const looks = buildRuntimeLooksFromPlaylist({
     playlist,
     savedLooks,
@@ -343,6 +356,8 @@ export function buildCardRuntimePackageFromProject({
     ...(shapeRefFor(shapeMap, looks) ? { shapeMap: shapeRefFor(shapeMap, looks) } : {}),
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
+    ...(timelineCapable ? { timelineCapable: true } : {}),
+    ...(timeline ? { timeline } : {}),
     tableLimits: cardTableLimits,
   });
   const mediaAssets = playlist.filter(item => item.type === 'sequence' && item.enabled !== false)
@@ -683,26 +698,6 @@ function mirrorSideZones(zones, symmetry, mirrored) {
     if (!mirrored || !(index > 0)) return rest;
     return { ...rest, mirrorOf: symmetry.sides[0].id, mirrorFlip: sideFlipped(symmetry, index) };
   });
-}
-
-function zoneLooksFromZones(zones = []) {
-  return zones.map(zone => ({
-    id: zone.id,
-    label: zone.label,
-    ...(zone.mirrorOf ? { mirrorOf: zone.mirrorOf, mirrorFlip: zone.mirrorFlip === true } : {}),
-    patternId: zone.patternId,
-    brightness: zone.brightness,
-    speed: zone.speed,
-    hueShift: zone.hueShift,
-    customHue: zone.customHue,
-    customSaturation: zone.customSaturation,
-    customBreathe: zone.customBreathe,
-    breatheLowerPct: zone.breatheLowerPct,
-    breatheUpperPct: zone.breatheUpperPct,
-    breatheCycleSeconds: zone.breatheCycleSeconds,
-    customDrift: zone.customDrift,
-    ...(zone.react ? { react: zone.react } : {}),
-  }));
 }
 
 function applyVisualLookDefaultsToZones(zones, patchBoard, visualLook, compiled = null, strips = []) {

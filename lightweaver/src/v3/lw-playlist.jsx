@@ -14,6 +14,7 @@ import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook } from './v3-data.js';
 import { normalizeGroupings, resolveGrouping, selectGrouping } from '../lib/groupings.js';
+import { controllerWithPlaylist } from '../lib/playlistWrite.js';
 import { OVERLAY_CARD_NOTE, hasVisibleOverlays } from '../lib/overlays.js';
 import { entryArrangementId, stampArrangement } from '../lib/playlistArrangements.js';
 import { normalizePlaylistTuning, PLAYLIST_TUNING_LIMITS } from '../lib/cardPlaylist.js';
@@ -419,21 +420,7 @@ function realPatternShape(patternId) {
         setPlaylistSyncing(false);
         setPlaylistStatus(null);
       }
-      const result = setStandaloneController((prev) => {
-        const current = prev || {};
-        return {
-          ...current,
-          ...(nextLooks ? { looks: nextLooks } : {}),
-          playlist: normalized,
-          controls: {
-            ...(current.controls || {}),
-            encoder: {
-              ...(current.controls?.encoder || {}),
-              patternCycleIds: derivePlaylistLookIds(normalized),
-            },
-          },
-        };
-      });
+      const result = setStandaloneController((prev) => controllerWithPlaylist(prev, normalized, nextLooks));
       if (result?.ok === false) return false;
       playlistSavePending.current = true;
       setPlaylistSaveStatus('Saving playlist in this browser…');
@@ -1300,6 +1287,7 @@ function realPatternShape(patternId) {
               </div>
               </RoomSlot>
               <div className="pm-actions">
+                <a className="pl-timeline-link" href="#screen=layout&time=open" data-testid="playlist-open-timeline">Open in Timeline</a>
                 <RoomSlot name="secondary" active={active}>
                   <button className="btn" disabled={recoveryPending} onClick={resetLiveOutput}>{I.refresh}Reset live</button>
                 </RoomSlot>

@@ -15,6 +15,8 @@ shows. A phrase written as `="Word"` matches only a string that is exactly that 
 | The screen where you make looks | Looks | `Patterns & Looks`, `Patterns &amp; Looks`, `="Patterns"` | The menu item and page heading. Patterns stay patterns inside it. |
 | Joining a card to Studio | Connect | `Pair` | One verb for every way of reaching the card (Wi-Fi, USB, card page). |
 | The wire a strip plugs into | Output | `GPIO` | Owners see "Output 1". The GPIO number is a small detail beside it (`Output 1 · GPIO 16`), shown by one formatter, never as the label. |
+| The playlist drawn in time | Timeline | (the Timeline itself never says Playlist) | The bar under the Layout canvas: Moments in a row, the layers of the selected Moment, and a Brightness line. It edits the same stored list the Playlist screen shows. Code, routes and wire keys keep `playlist`. |
+| One look placed in the Timeline | Moment | (none) | A comp, saved look, pattern or recording with a length, a fade into it, layer changes and a brightness line. A layer's own stretch inside a Moment is a change. |
 
 ## Words that keep their meaning
 

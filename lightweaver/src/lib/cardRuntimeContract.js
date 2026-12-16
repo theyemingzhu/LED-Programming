@@ -171,10 +171,10 @@ export function normalizeCardOutputSettings(led = {}) {
 // this already shaped by cardPlaylist.js's buildCardPlaylistConfig, but it is
 // re-validated here the same way every other config field is, rather than
 // trusted as pre-clean.
-function normalizeCardPlaylistBlock(value, entryLimit = CARD_PLAYLIST_CONFIG_ENTRY_LIMIT) {
+function normalizeCardPlaylistBlock(value, entryLimit = CARD_PLAYLIST_CONFIG_ENTRY_LIMIT, fadeCeiling = 10000) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (value.enabled !== true) return null;
-  const fadeMs = clampInt(value.fadeMs, 1500, 0, 10000);
+  const fadeMs = clampInt(value.fadeMs, 1500, 0, fadeCeiling);
   const rawEntries = Array.isArray(value.entries) ? value.entries : [];
   const entries = rawEntries
     .slice(0, entryLimit)
@@ -205,6 +205,77 @@ function requestedTableCounts(config) {
     looks: looks.length,
     zoneSets: Array.isArray(config.zoneSets) ? config.zoneSets.length : 0,
     playlistEntries: entries,
+  };
+}
+
+// The root `timeline` block (docs/timeline.md, section 4). Strict: every
+// refusal is a sentence and nothing is trimmed. `playlist` is the already
+// normalised timed-playlist block, because a cue or point may only name a
+// Moment that is in it. Returns null when there is nothing to carry.
+const TIMELINE_FADE_KINDS = ['blend', 'dark', 'cut'];
+const TIMELINE_ENDS = ['repeat', 'shuffle', 'hold'];
+const TIMELINE_MAX_FADE_MS = 60000;
+const wholeIn = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limits, reactionCount, tableLimits }) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new RangeError('The timeline must be an object.');
+  if (value.v !== 1) throw new RangeError('This card reads timeline version 1 only.');
+  const end = value.end === undefined ? 'repeat' : value.end;
+  if (!TIMELINE_ENDS.includes(end)) throw new RangeError('The timeline end must be repeat, shuffle or hold.');
+  const moments = new Map((playlist?.entries || []).map(entry => [entry.patternId, entry.dwellSeconds * 1000]));
+  const named = (item, noun) => {
+    if (!item || typeof item !== 'object') throw new RangeError(`A timeline ${noun} must be an object.`);
+    const id = sanitizeId(item.id);
+    if (!moments.has(id)) throw new RangeError(`A timeline ${noun} names "${item.id}", which is not a Moment in the playlist.`);
+    return id;
+  };
+  const list = (key, noun) => {
+    if (value[key] === undefined) return [];
+    if (!Array.isArray(value[key])) throw new RangeError(`The timeline ${key} must be a list.`);
+    return value[key].map(item => ({ item, id: named(item, noun) }));
+  };
+  const cueRoom = tableLimits?.timelineCues ?? 96;
+  const pointRoom = tableLimits?.timelinePoints ?? 64;
+
+  const fades = list('fades', 'fade').map(({ item, id }) => {
+    if (!TIMELINE_FADE_KINDS.includes(item.kind)) throw new RangeError(`The fade for "${id}" must be blend, dark or cut.`);
+    if (!wholeIn(item.ms, 0, TIMELINE_MAX_FADE_MS)) throw new RangeError(`The fade for "${id}" must be 0 to ${TIMELINE_MAX_FADE_MS} milliseconds.`);
+    return { id, ms: item.kind === 'cut' ? 0 : item.ms, kind: item.kind };
+  });
+  if (new Set(fades.map(fade => fade.id)).size !== fades.length) throw new RangeError('A Moment can have only one fade in the timeline.');
+
+  const rawCues = list('cues', 'cue');
+  if (rawCues.length > cueRoom) throw new RangeError(`This project uses ${rawCues.length} layer changes. This card holds ${cueRoom} right now.`);
+  const cues = rawCues.map(({ item, id }) => {
+    if (!wholeIn(item.at, 0, moments.get(id))) throw new RangeError(`A layer change in "${id}" is past the end of that Moment.`);
+    if (!wholeIn(item.fadeMs, 0, TIMELINE_MAX_FADE_MS)) throw new RangeError(`A layer change in "${id}" must fade over 0 to ${TIMELINE_MAX_FADE_MS} milliseconds.`);
+    const moment = looks.find(entry => entry.id === id);
+    const set = moment?.zoneSet ? zoneSets[moment.zoneSet - 1] || [] : zones;
+    const zone = sanitizeId(item.zone);
+    if (!set.some(candidate => candidate.id === zone)) throw new RangeError(`A layer change in "${id}" names the section "${item.zone}", which that Moment's arrangement does not have.`);
+    if (!item.look || typeof item.look !== 'object') throw new RangeError(`A layer change in "${id}" needs a look.`);
+    const [clean] = normalizeLookZones([{ ...item.look, id: 'cue' }], limits, reactionCount);
+    if (!clean) throw new RangeError(`A layer change in "${id}" names a pattern this card does not have.`);
+    const { id: _id, label: _label, mirrorOf: _mirrorOf, mirrorFlip: _mirrorFlip, ...look } = clean;
+    return { id, at: item.at, zone, fadeMs: item.fadeMs, look };
+  });
+
+  const rawPoints = list('bright', 'brightness point');
+  if (rawPoints.length > pointRoom) throw new RangeError(`This project uses ${rawPoints.length} brightness points. This card holds ${pointRoom} right now.`);
+  const bright = rawPoints.map(({ item, id }) => {
+    if (!wholeIn(item.at, 0, moments.get(id))) throw new RangeError(`A brightness point in "${id}" is past the end of that Moment.`);
+    if (!wholeIn(item.level, 5, 100)) throw new RangeError(`A brightness point in "${id}" must be 5 to 100 percent.`);
+    return { id, at: item.at, level: item.level };
+  });
+
+  if (!fades.length && !cues.length && !bright.length && end === 'repeat') return null;
+  return {
+    v: 1,
+    end,
+    ...(fades.length ? { fades } : {}),
+    ...(cues.length ? { cues } : {}),
+    ...(bright.length ? { bright } : {}),
   };
 }
 
@@ -289,8 +360,13 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
       : {}),
     syncZones: config.syncZones === undefined ? true : Boolean(config.syncZones),
     ...(() => {
-      const playlist = normalizeCardPlaylistBlock(config.playlist, limits.playlistEntries);
-      return playlist ? { playlist } : {};
+      const playlist = normalizeCardPlaylistBlock(config.playlist, limits.playlistEntries, config.timelineCapable === true ? TIMELINE_MAX_FADE_MS : 10000);
+      if (!playlist) {
+        if (config.timeline) throw new RangeError('The timeline needs the timed playlist to be on.');
+        return {};
+      }
+      const timeline = normalizeTimelineBlock(config.timeline, { playlist, looks, zones, zoneSets, limits, reactionCount: reactions.length, tableLimits });
+      return { playlist, ...(timeline ? { timeline } : {}) };
     })(),
   };
 }
@@ -681,6 +757,8 @@ export function buildCardRuntimeConfig({
   kaleidoscopeMappings,
   syncZones,
   playlist,
+  timeline,
+  timelineCapable,
   tableLimits = null,
 } = {}) {
   return normalizeCardRuntimeConfig({
@@ -706,6 +784,8 @@ export function buildCardRuntimeConfig({
     kaleidoscopeMappings,
     syncZones,
     playlist,
+    ...(timeline !== undefined ? { timeline } : {}),
+    ...(timelineCapable === true ? { timelineCapable } : {}),
   }, { tableLimits });
 }
 

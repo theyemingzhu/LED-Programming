@@ -751,3 +751,25 @@ export function nativeCompNeeds({ grouping, compiled, native } = {}) {
   }
   return { flows, recipes };
 }
+
+// The appearance of each zone as a look's `zones[]` entry (what a comp look
+// carries, and what a Timeline cue carries without its id).
+export function zoneLooksFromZones(zones = []) {
+  return zones.map(zone => ({
+    id: zone.id,
+    label: zone.label,
+    ...(zone.mirrorOf ? { mirrorOf: zone.mirrorOf, mirrorFlip: zone.mirrorFlip === true } : {}),
+    patternId: zone.patternId,
+    brightness: zone.brightness,
+    speed: zone.speed,
+    hueShift: zone.hueShift,
+    customHue: zone.customHue,
+    customSaturation: zone.customSaturation,
+    customBreathe: zone.customBreathe,
+    breatheLowerPct: zone.breatheLowerPct,
+    breatheUpperPct: zone.breatheUpperPct,
+    breatheCycleSeconds: zone.breatheCycleSeconds,
+    customDrift: zone.customDrift,
+    ...(zone.react ? { react: zone.react } : {}),
+  }));
+}
