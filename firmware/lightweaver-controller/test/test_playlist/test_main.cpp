@@ -233,7 +233,7 @@ void test_missing_playlist_defaults_and_non_object_rejected() {
 // ---------------------------------------------------------------------------
 void test_id_less_entry_skipped_and_bounds_clamped() {
   const char* json =
-      R"({"enabled":true,"fadeMs":50000,)"
+      R"({"enabled":true,"fadeMs":65000,)"
       R"("entries":[{"dwellSeconds":30},{"patternId":"aurora","dwellSeconds":0},)"
       R"({"patternId":"ocean","dwellSeconds":999999}]})";
   JsonDocument doc;
@@ -335,7 +335,7 @@ void test_client_playlist_strict_validation() {
   doc["entries"][0]["dwellSeconds"] = 3601;
   TEST_ASSERT_FALSE(decodeClientPlaylist(doc.as<JsonVariantConst>(), record, installed));
   doc["entries"][0]["dwellSeconds"] = 30;
-  doc["fadeMs"] = 10001;
+  doc["fadeMs"] = 60001;
   TEST_ASSERT_FALSE(decodeClientPlaylist(doc.as<JsonVariantConst>(), record, installed));
   doc["fadeMs"] = 1000;
   doc["wiring"] = true;
