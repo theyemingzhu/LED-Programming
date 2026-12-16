@@ -137,7 +137,7 @@ test('Menu: rotate and flip the selection from the right-click menu', async ({ p
   const start = await stripPixels(page);
   const openMenu = async () => {
     const box = await page.locator('[data-strip-path="strip-1"]').boundingBox();
-    await page.evaluate(([x, y]) => document.querySelector('[data-strip-hit="strip-1"]')!.dispatchEvent(new MouseEvent('contextmenu', { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 2 })), [box!.x + box!.width / 2, box!.y + box!.height / 2]);
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: 'right' });
     await expect(page.getByTestId('layer-menu')).toBeVisible();
   };
 
@@ -167,4 +167,62 @@ test('Menu: rotate and flip the selection from the right-click menu', async ({ p
   await page.getByTestId('layer-menu-flip-vertical').click();
   await expect.poll(async () => (await stripPixels(page))['strip-1'].pixels[0].y).not.toBeCloseTo(start['strip-1'].pixels[0].y, 1);
   await expect(page.getByTestId('layer-menu-flip-vertical')).toHaveCount(0);
+});
+
+// One strip chosen: a handle on each end trims or extends it, the LED count stays.
+test('Strip ends: dragging an end trims the strip, keeps its LEDs, and one Undo is exact', async ({ page }) => {
+  await openFence(page);
+  await page.locator('[data-strip-path="strip-1"]').click({ force: true });
+  await expect(page.getByTestId('strip-end-end')).toBeVisible();
+  await expect(page.getByTestId('strip-end-start')).toBeVisible();
+  const start = await stripPixels(page);
+  const grip = await centreOf(page.getByTestId('strip-end-hit-end'));
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x, grip.y - 20, { steps: 4 });
+  await page.mouse.move(grip.x, grip.y - 60, { steps: 6 });
+  await expect(page.getByTestId('strip-end-readout')).toContainText(' m');
+  await page.mouse.up();
+  await expect(page.getByTestId('strip-end-readout')).toHaveCount(0);
+  await expect.poll(async () => (await stripPixels(page))['strip-1'].pixels[19].y).not.toBe(start['strip-1'].pixels[19].y);
+  const after = await stripPixels(page);
+  const first = after['strip-1'].pixels; const was = start['strip-1'].pixels;
+  expect(after['strip-1'].pixelCount).toBe(20);
+  expect(first.length).toBe(20);
+  expect(after['strip-1'].reversed).toBe(start['strip-1'].reversed);
+  // LED 1 has not moved; the last LED came back up the strip; spacing is even.
+  expect(first[0].x).toBeCloseTo(was[0].x, 3);
+  expect(first[0].y).toBeCloseTo(was[0].y, 3);
+  expect(first[19].y).toBeLessThan(was[19].y - 20);
+  const gaps = first.slice(1).map((px: any, i: number) => px.y - first[i].y);
+  for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0], 2);
+  expect(after['strip-2']).toEqual(start['strip-2']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(async () => JSON.stringify(await stripPixels(page))).toBe(JSON.stringify(start));
+});
+
+test('Strip ends: dragging the start end past the strip extends it along its direction', async ({ page }) => {
+  await openFence(page);
+  await page.locator('[data-strip-path="strip-1"]').click({ force: true });
+  const start = await stripPixels(page);
+  const grip = await centreOf(page.getByTestId('strip-end-hit-start'));
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 4, grip.y - 15, { steps: 4 });
+  await page.mouse.move(grip.x + 4, grip.y - 30, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await stripPixels(page))['strip-1'].pixels[0].y).not.toBe(start['strip-1'].pixels[0].y);
+  const after = await stripPixels(page);
+  const pixels = after['strip-1'].pixels;
+  expect(pixels.length).toBe(20);
+  // The strip is still vertical, begins higher and still ends where it did.
+  expect(pixels[0].y).toBeLessThan(start['strip-1'].pixels[0].y - 10);
+  expect(pixels[0].x).toBeCloseTo(start['strip-1'].pixels[0].x, 3);
+  expect(pixels[19].y).toBeCloseTo(start['strip-1'].pixels[19].y, 3);
+});
+
+test('Strip ends: no end handles with two strips selected', async ({ page }) => {
+  await openFence(page);
+  await selectTwo(page);
+  await expect(page.getByTestId('strip-end-end')).toHaveCount(0);
 });

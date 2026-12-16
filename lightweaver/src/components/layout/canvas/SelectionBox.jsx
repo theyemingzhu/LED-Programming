@@ -65,3 +65,36 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
     </>
   );
 }
+
+// One handle on each end of the single selected strip. Dragging one trims the
+// strip or extends it (see useLayoutCanvasInteraction). Constant on-screen size.
+const END_DOT_PX = 4.5;
+const END_HIT_PX = 8;
+
+export function StripEndHandles({ handles, endDrag, unit, disabled, onStart }) {
+  if (!handles || !(unit > 0)) return null;
+  const ends = [{ which: 'start', label: 'Start of the strip', ...handles.start }, { which: 'end', label: 'End of the strip', ...handles.end }];
+  return (
+    <>
+      {ends.map(end => (
+        <g key={end.which} data-testid={`strip-end-${end.which}`} data-dragging={endDrag?.which === end.which || undefined}>
+          <circle cx={end.x} cy={end.y} r={END_DOT_PX * unit} fill="var(--bg-panel)" stroke="var(--accent)"
+                  strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+          <circle data-testid={`strip-end-hit-${end.which}`} cx={end.x} cy={end.y} r={END_HIT_PX * unit} fill="transparent"
+                  aria-label={`Drag to trim or extend: ${end.label}`}
+                  style={{ pointerEvents: disabled ? 'none' : 'all', cursor: 'grab' }}
+                  onPointerDown={event => onStart?.(event, handles.id, end.which)}
+                  onClick={event => event.stopPropagation()}/>
+        </g>
+      ))}
+      {endDrag?.pointer && (
+        <g data-testid="strip-end-readout" pointerEvents="none">
+          <rect x={endDrag.pointer.x + 14 * unit} y={endDrag.pointer.y - 30 * unit} width={64 * unit} height={20 * unit} rx={4 * unit}
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+          <text x={endDrag.pointer.x + 46 * unit} y={endDrag.pointer.y - 16 * unit} textAnchor="middle"
+                fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{endDrag.length}</text>
+        </g>
+      )}
+    </>
+  );
+}

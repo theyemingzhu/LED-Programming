@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
 import { getLockedStripIds, subscribeLockedStripIds } from '../../../lib/layerLocks.js';
-import { movableSelection, rotateMatrix, snapAngleDeg, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
+import { endDragDelta, formatStripLength, minTrimLength, movableSelection, moveStripEnd, rotateMatrix, snapAngleDeg, stripEnds, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
 import { flushSync } from 'react-dom';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import {
@@ -27,6 +27,7 @@ import {
   artworkContentBounds,
   stripContentBounds,
   pathIntersectsRect,
+  sampleStripPixels,
 } from '../../../lib/layoutGeometry.js';
 import {
   GLIDE_MS,
@@ -278,6 +279,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const [movingStripIds, setMovingStripIds] = useState([]);
   // While the selection is being turned: { box, degrees, pointer } (box = the box when the turn began).
   const [rotateDrag, setRotateDrag] = useState(null);
+  const [endDrag, setEndDrag] = useState(null);
 
   // ── Tools, held keys and small notes ───────────────────────────────────────
   // V is Selection, H the Hand (drag pans), Z the Zoom tool. Space is a Hand
@@ -760,6 +762,60 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
   }, [tool, pushLayoutHistory, setStrips]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // With exactly one strip chosen, each end gets a handle. Dragging one trims
+  // the strip along its path or extends it along its last direction; the LED
+  // count stays and the lights are spaced evenly over the new length. The
+  // whole drag is one undo step.
+  const stripEndHandles = useMemo(() => {
+    if (!selectionBox || selectionBox.ids.length !== 1) return null;
+    const strip = strips.find(item => item.id === selectionBox.ids[0]);
+    if (!strip || strip.closed || strip.isClosed) return null;
+    const ends = stripEnds(strip.pathData);
+    if (!ends) return null;
+    const ox = strip.x || 0; const oy = strip.y || 0;
+    return { id: strip.id, start: { x: ends.start.x + ox, y: ends.start.y + oy }, end: { x: ends.end.x + ox, y: ends.end.y + oy } };
+  }, [selectionBox, strips]);
+
+  const startStripEndDrag = useCallback((event, stripId, which) => {
+    if (event.button !== 0 || !svgRef.current || spaceRef.current || tool !== 'select') return;
+    const from = stripsRef.current.find(item => item.id === stripId);
+    if (!from || !stripEnds(from.pathData)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ox = from.x || 0; const oy = from.y || 0;
+    const floor = minTrimLength(from.pixelCount, pxPerMm);
+    const startLength = stripEnds(from.pathData).length;
+    let pushed = false;
+    setMovingStripIds([from.id]);
+    stripDragSuppressClickRef.current = true;
+    const apply = (clientX, clientY) => {
+      const point = svgPt(svgRef.current, clientX, clientY);
+      const delta = endDragDelta(from.pathData, which, { x: point.x - ox, y: point.y - oy });
+      const moved = moveStripEnd(from.pathData, which, delta, Math.min(floor, startLength));
+      if (!moved) return;
+      setEndDrag({ id: from.id, which, length: formatStripLength(moved.length, pxPerMm), pointer: point });
+      if (Math.abs(moved.length - startLength) < 1e-6 && !pushed) return;
+      if (!pushed) { pushLayoutHistory(); pushed = true; }
+      const next = { ...from, pathData: moved.pathData, svgLength: moved.length };
+      next.pixels = sampleStripPixels(moved.pathData, from.pixelCount, from.reversed, ox, oy);
+      const all = stripsRef.current.map(item => (item.id === from.id ? next : item));
+      stripsRef.current = all;
+      setStrips(all);
+    };
+    const onMove = moveEvent => apply(moveEvent.clientX, moveEvent.clientY);
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      setEndDrag(null);
+      setMovingStripIds([]);
+      setTimeout(() => { stripDragSuppressClickRef.current = false; }, 0);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }, [tool, pxPerMm, pushLayoutHistory, setStrips]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Per-layer artwork opacity ──────────────────────────────────────────────
   useEffect(() => {
@@ -1377,6 +1433,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // ── Draw mode SVG events ───────────────────────────────────────────────────
   const handleSvgMouseDown = (e) => {
     panMovedRef.current = false;
+    // A right press is for the context menu. Capturing it would retarget the
+    // menu event to the canvas and the strip under the pointer would never hear it.
+    if (e.button === 2) return;
     e.currentTarget?.setPointerCapture?.(e.pointerId);
     // The Zoom tool: a click zooms in at the pointer, Alt-click zooms out.
     if (tool === 'zoom' && e.button === 0 && !spaceRef.current) {
@@ -1586,6 +1645,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     startStripMove,
     movingStripIds,
     selectionBox, rotateDrag, startSelectionRotate,
+    stripEndHandles, endDrag, startStripEndDrag,
     stripDragSuppressClickRef,
     // svg handlers
     handleSvgMouseDown,
