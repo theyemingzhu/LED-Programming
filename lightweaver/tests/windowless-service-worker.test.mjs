@@ -14,6 +14,8 @@ test('generated public worker is deterministic, offline-first for shell, and nev
     await writeFile(join(directory, 'index.html'), '<main>Lightweaver Studio</main>');
     await writeFile(join(directory, 'assets', 'main-a1b2c3d4.js'), 'console.log("studio")');
     await writeFile(join(directory, 'manifest.webmanifest'), '{"name":"Lightweaver Studio"}');
+    await mkdir(join(directory, 'app-icons'));
+    await writeFile(join(directory, 'app-icons', 'icon-512.png'), 'png');
     await writeFile(join(directory, 'studio-release.json'), JSON.stringify({
       schemaVersion: 1,
       sourceRevision: 'a'.repeat(40),
@@ -40,6 +42,7 @@ test('generated public worker is deterministic, offline-first for shell, and nev
     assert.doesNotMatch(worker, /install[\s\S]{0,300}skipWaiting\(/, 'install must leave updates waiting');
     assert.ok(first.precache.includes('/assets/main-a1b2c3d4.js'));
     assert.ok(first.precache.includes('/mapper.html'));
+    assert.ok(first.precache.includes('/app-icons/icon-512.png'), 'the installed app keeps its icon offline');
     assert.match(worker, /networkFirst\(request, '\/mapper\.html'\)/);
   } finally {
     await rm(directory, { recursive: true, force: true });

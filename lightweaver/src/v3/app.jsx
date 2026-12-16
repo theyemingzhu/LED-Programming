@@ -63,6 +63,8 @@ import {
   subscribeCardLink,
 } from '../lib/cardLink.js';
 import { exportProjectToFile, importProjectFromPickedFile } from '../lib/projectTransfer.js';
+import { onLaunchFiles } from '../lib/installApp.js';
+import { useInstallApp } from '../hooks/useInstallApp.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
 import {
   associateProjectLibraryRecordGuarded,
@@ -446,6 +448,7 @@ const I = {
   preferences: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>,
   exportProject: <svg viewBox="0 0 24 24"><path d="M12 16V5M8 9l4-4 4 4"/><path d="M5 19h14"/></svg>,
   saveProject: <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 15h8v6H8z"/></svg>,
+  installApp: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.2 10.8 12 13.6l2.8-2.8M8 20h8"/></svg>,
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
@@ -485,6 +488,13 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
       <span className="top-action-label">{label}</span>
     </button>
   );
+  // The browser's install offer, kept for this one quiet button. It shows only
+  // while the browser says Studio can be installed, and a dismissed dialog
+  // hides it for a month (Preferences keeps the way in).
+  const installOffer = useInstallApp();
+  const installButton = installOffer.status === 'available' && !installOffer.offerHidden
+    ? action({ label: 'Install app', title: 'Install Lightweaver Studio as an app with its own window', icon: I.installApp, testId: 'topbar-install-app', onClick: installOffer.install })
+    : null;
   return (
     <header className="topbar">
       <div className="brand" role="img" aria-label="Lightweaver"><span className="glyph" /><span className="name">Lightweaver</span></div>
@@ -526,7 +536,8 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
-      {customerHome ? <div className="top-right" /> : <div className="top-right">
+      {customerHome ? <div className="top-right">{installButton}</div> : <div className="top-right">
+        {installButton}
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'New, open, save and export projects', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, tooltipAlign: 'end', onClick: onPreferences })}
@@ -2920,12 +2931,8 @@ function Shell({ offlineUpdateController = null }) {
     () => createImportAssociationCleanup(associationIo),
     [associationIo],
   );
-  const onFile = useCallback(async (event) => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    input.value = '';
-    if (projectFileOpeningRef.current) return;
+  const openProjectFile = useCallback(async (file) => {
+    if (!file || projectFileOpeningRef.current) return;
     projectFileOpeningRef.current = true;
     setProjectFileOpening(true);
     try {
@@ -2948,6 +2955,16 @@ function Shell({ offlineUpdateController = null }) {
       setProjectFileOpening(false);
     }
   }, [projectImportCleanup, replaceProject, showWorkspaceEvent]);
+  const onFile = useCallback(async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    await openProjectFile(file);
+  }, [openProjectFile]);
+  // A project file opened from Finder ("Open with Lightweaver Studio") in the
+  // installed app takes the same path as one picked with Projects > Open.
+  useEffect(() => onLaunchFiles(files => openProjectFile(files[files.length - 1])), [openProjectFile]);
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
   const underlyingView = view === 'discovery'

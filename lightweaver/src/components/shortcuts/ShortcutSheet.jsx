@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SHORTCUT_GROUPS, formatCombo, hasMod, isTypingTarget } from '../../lib/shortcuts.js';
+import { formatCombo, hasMod, isTypingTarget, visibleShortcutGroups } from '../../lib/shortcuts.js';
+import { isInstalledApp } from '../../lib/installApp.js';
 import './shortcut-sheet.css';
 
 // The list of every shortcut, opened with ? (or from a menu through the
@@ -75,7 +76,7 @@ export function ShortcutSheet() {
           <button type="button" className="ksheet-close" data-sheet-close data-testid="shortcut-sheet-close" onClick={close}>Close</button>
         </div>
         <div className="ksheet-body">
-          {SHORTCUT_GROUPS.map(group => (
+          {visibleShortcutGroups({ installed: isInstalledApp() }).map(group => (
             <section key={group.id} className="ksheet-group" aria-label={group.title}>
               <h3 className="ksheet-group-title">{group.title}</h3>
               <ul className="ksheet-list">

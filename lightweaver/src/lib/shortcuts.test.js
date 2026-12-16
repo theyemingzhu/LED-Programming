@@ -1,14 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BROWSER_RESERVED, SHORTCUT_GROUPS, formatCombo, withShortcut, ariaShortcut, isTypingTarget, tip } from './shortcuts.js';
+import { APP_WINDOW_KEYS, BROWSER_RESERVED, SHORTCUT_GROUPS, formatCombo, withShortcut, ariaShortcut, isTypingTarget, tip, visibleShortcutGroups } from './shortcuts.js';
 
 test('no registered shortcut takes a key the browser keeps for itself', () => {
   const reserved = new Set(BROWSER_RESERVED.map(combo => combo.toLowerCase()));
+  const appWindow = new Set(APP_WINDOW_KEYS.map(combo => combo.toLowerCase()));
   for (const group of SHORTCUT_GROUPS) {
     for (const item of group.items) {
-      for (const combo of item.combos) assert.ok(!reserved.has(combo.toLowerCase()), `${item.id} uses ${combo}`);
+      for (const combo of item.combos) {
+        const key = combo.toLowerCase();
+        if (!reserved.has(key)) continue;
+        // Only the installed app's own window may take one, and only one it lists.
+        assert.ok(item.installedOnly && appWindow.has(key), `${item.id} uses ${combo}`);
+      }
     }
   }
+});
+
+test('the installed app keys stay out of the sheet in a browser tab', () => {
+  const ids = groups => groups.flatMap(group => group.items.map(item => item.id));
+  assert.ok(!ids(visibleShortcutGroups({ installed: false })).includes('duplicate'));
+  assert.ok(ids(visibleShortcutGroups({ installed: true })).includes('duplicate'));
+  // Never more than the few keys the window is given.
+  assert.deepEqual(APP_WINDOW_KEYS, ['Mod+D']);
+  for (const combo of APP_WINDOW_KEYS) assert.ok(BROWSER_RESERVED.includes(combo));
 });
 
 test('combos read as Mac glyphs on a Mac and words elsewhere', () => {

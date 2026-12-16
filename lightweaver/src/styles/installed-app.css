@@ -1,0 +1,33 @@
+/* Studio as an installed app (src/lib/installApp.js).
+   In its own window Chrome and Edge hand the title bar to Studio
+   ("window-controls-overlay" in the manifest): the top bar becomes the title
+   bar, so the window spends no height on a strip that only says the name.
+   The traffic lights (or Windows' buttons) sit inside the bar; titlebar-area-*
+   says where, and the bar keeps clear of them. The bar drags the window;
+   everything in it that can be pressed or typed in does not. */
+@media (display-mode: window-controls-overlay) {
+  .app { --studio-header-height: max(calc(var(--control-h) + var(--space-2)), env(titlebar-area-height)); }
+  .topbar {
+    app-region: drag;
+    -webkit-app-region: drag;
+    padding-left: max(var(--space-3), calc(env(titlebar-area-x) + var(--space-2)));
+    padding-right: max(var(--space-3), calc(100vw - env(titlebar-area-x) - env(titlebar-area-width) + var(--space-2)));
+  }
+  .topbar button,
+  .topbar input,
+  .topbar a,
+  .topbar select,
+  .topbar [role="button"],
+  .topbar [role="status"],
+  .topbar [data-tooltip] {
+    app-region: no-drag;
+    -webkit-app-region: no-drag;
+  }
+  /* Text in a title bar is not selected by a drag. */
+  .topbar .brand,
+  .topbar .crumb > span { user-select: none; }
+}
+
+/* Preferences, App: the one-line notes beside the install button. */
+.set-app-note { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
+.set-app-note + .set-app-note { margin-top: var(--space-2); }

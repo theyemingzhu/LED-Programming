@@ -41,6 +41,7 @@ import {
   wheelIntent,
 } from '../../../lib/canvasNavigation.js';
 import { hasMod, isTypingTarget } from '../../../lib/shortcuts.js';
+import { isInstalledApp } from '../../../lib/installApp.js';
 import { isClosedPathData } from '../../../lib/pathClosure.js';
 import { flattenPenPath, penPathCurves, polylinePathData } from '../../../lib/penCurve.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -924,6 +925,14 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         }
         if (lower === 'v' && !hasTextSelection) {
           if (pasteStrips()) e.preventDefault();
+          return;
+        }
+        // Duplicate, Cmd/Ctrl+D: only in the installed app's own window. In a
+        // browser tab the key stays the browser's bookmark (lib/shortcuts.js).
+        if (lower === 'd' && !e.shiftKey && isInstalledApp()) {
+          e.preventDefault();
+          const chosen = selectedStripList();
+          if (chosen.length) addCopies(chosen, PASTE_STEP);
           return;
         }
         return;
