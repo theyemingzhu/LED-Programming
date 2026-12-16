@@ -16,6 +16,12 @@
 // search), Cmd/Ctrl+T, W, N, L, R, P, F, H, M, Q, or Tab (moves focus).
 // What would need one goes in a menu instead (the View menu, a right-click).
 // BROWSER_RESERVED below is checked by shortcuts.test.js.
+//
+// The one exception: Studio installed as an app (src/lib/installApp.js) runs
+// in its own window with no bookmarks bar, so it may take the keys listed in
+// APP_WINDOW_KEYS. Such an item is marked installedOnly, works only when
+// isInstalledApp() is true, and the shortcut sheet shows it only there. In a
+// browser tab the key stays the browser's.
 
 export function isMacPlatform(nav = typeof navigator === 'undefined' ? null : navigator) {
   if (!nav) return false;
@@ -105,6 +111,7 @@ export const SHORTCUT_GROUPS = [
       { id: 'add-to-selection', label: 'Add to the selection', combos: ['Shift+Click'] },
       { id: 'copy', label: 'Copy', combos: ['Mod+C'] },
       { id: 'paste', label: 'Paste', combos: ['Mod+V'] },
+      { id: 'duplicate', label: 'Duplicate', combos: ['Mod+D'], installedOnly: true },
       { id: 'alt-drag', label: 'Drag a copy', combos: ['Alt+Drag'] },
       { id: 'shift-drag', label: 'Keep a move straight', combos: ['Shift+Drag'] },
       { id: 'nudge', label: 'Nudge', combos: ['ArrowUp'] },
@@ -157,6 +164,16 @@ export const BROWSER_RESERVED = [
   'Mod+D', 'Mod+U', 'Mod+Shift+A', 'Mod+T', 'Mod+W', 'Mod+N', 'Mod+L', 'Mod+R',
   'Mod+P', 'Mod+F', 'Mod+H', 'Mod+M', 'Mod+Q', 'Mod+Shift+T', 'Mod+Shift+N', 'Tab', 'Shift+Tab',
 ];
+
+// Keys the browser keeps in a tab that the installed app's window may use.
+export const APP_WINDOW_KEYS = ['Mod+D'];
+
+// The register as the shortcut sheet should list it, here.
+export function visibleShortcutGroups({ installed = false } = {}) {
+  return SHORTCUT_GROUPS
+    .map(group => ({ ...group, items: group.items.filter(item => installed || !item.installedOnly) }))
+    .filter(group => group.items.length);
+}
 
 const BY_ID = new Map(SHORTCUT_GROUPS.flatMap(group => group.items.map(item => [item.id, item])));
 

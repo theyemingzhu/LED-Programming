@@ -39,6 +39,8 @@ import { createProjectEnvelope } from '../lib/projectRepository.js';
 import { StripColorOrderCheck } from '../components/layout/wire/StripColorOrderCheck.jsx';
 import { StackSectionLink } from '../components/patterns/StackSectionLink.jsx';
 import { PrivacyHelpLink } from '../components/pieces/PrivacyHelpLink.jsx';
+import { useInstallApp } from '../hooks/useInstallApp.js';
+import { formatCombo } from '../lib/shortcuts.js';
 
 const SettingsFieldContext = createContext(null);
 
@@ -147,6 +149,42 @@ const SettingsFieldContext = createContext(null);
           </div>
         </div>
       </div>
+    );
+  }
+
+  // Studio in its own window, with a Dock icon, working offline. Chrome and
+  // Edge install it from here; Safari from its File menu.
+  function InstallAppSection() {
+    const offer = useInstallApp();
+    const [note, setNote] = useState('');
+    const install = async () => {
+      const outcome = await offer.install();
+      setNote(outcome === 'accepted' ? 'Installed. Studio opens in its own window.' : outcome === 'dismissed' ? 'Not installed. You can install it here any time.' : '');
+    };
+    const duplicateKey = formatCombo('Mod+D');
+    // The page the card serves itself is plain http, where no browser installs
+    // anything; say nothing there rather than send the owner elsewhere.
+    if (offer.status === 'unavailable' && globalThis.isSecureContext === false) return null;
+    return (
+      <section className="card set-card" data-testid="install-app-area">
+        <div className="sec-h"><span className="t">App</span></div>
+        <Row label="Studio as an app" hint="Its own window and Dock icon, opens project files from Finder, works without internet" stack>
+          {offer.status === 'installed' ? (
+            <p className="set-app-note" data-testid="install-app-status">Studio is running as an app. Here {duplicateKey} duplicates the selected strips.</p>
+          ) : offer.status === 'available' ? (
+            <div className="set-actions">
+              <button className="btn" data-testid="install-app" onClick={install}>{I.download}Install app</button>
+            </div>
+          ) : offer.status === 'safari' ? (
+            <p className="set-app-note" data-testid="install-app-status">{offer.applePhone ? 'Tap Share, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.'}</p>
+          ) : (
+            <p className="set-app-note" data-testid="install-app-status">{offer.chromium
+              ? 'Already installed? Open Lightweaver from the Dock. If not, use the install icon at the right of the address bar.'
+              : 'Open Studio in Chrome or Edge to install it as an app.'}</p>
+          )}
+          {note && <p className="set-app-note" role="status">{note}</p>}
+        </Row>
+      </section>
     );
   }
 
@@ -569,6 +607,7 @@ const SettingsFieldContext = createContext(null);
                   </Row>
                   <PrivacyHelpLink newTab />
                 </section>}
+                {showPreferences && <InstallAppSection />}
               </div>
 
               <div className="set-col">

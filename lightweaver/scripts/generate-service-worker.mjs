@@ -75,7 +75,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(networkFirst(request, '/studio-release.json'));
     return;
   }
-  if (HASHED_ASSETS.has(url.pathname) || url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/fonts/')) {
+  if (HASHED_ASSETS.has(url.pathname) || url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/app-icons/')) {
     event.respondWith(cacheFirst(request));
   }
 });
@@ -90,7 +90,7 @@ export async function generateServiceWorker({ distDir = defaultDistDirectory } =
     .map(file => `/${file}`)
     .sort();
   const localShell = files
-    .filter(file => file === 'index.html' || file === 'mapper.html' || file === 'manifest.webmanifest' || file.startsWith('fonts/'))
+    .filter(file => file === 'index.html' || file === 'mapper.html' || file === 'manifest.webmanifest' || file.startsWith('fonts/') || file.startsWith('app-icons/'))
     .map(file => `/${file}`);
   const precache = [...new Set(['/index.html', '/studio-release.json', ...localShell, ...hashedAssets])].sort();
   const release = JSON.parse(await readFile(resolve(directory, 'studio-release.json'), 'utf8'));
