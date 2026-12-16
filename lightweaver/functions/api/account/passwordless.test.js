@@ -843,3 +843,42 @@ test('the staff list reader selects one live row by lowercase email, never write
   const source = await readFile(new URL('../library/_shared/registryStaff.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });
+
+test('a registered holder with a verified registry email signs in by email code, and nobody else gets an account that way', async t => {
+  const { f, owner, official } = await shareFixture(t, { mandala: true });
+  const PLATE = 'AR-7K2M9QXP';
+  const place = (await (await f.library('places', owner, { name: 'Austin' })).json()).place;
+  const made = await f.library('artworks', owner, { name: 'Mine', placeId: place.id, projectId: official.id, registryCode: PLATE });
+  assert.equal(made.status, 201);
+  const mine = (await made.json()).artwork;
+  const HOLDER = 'holder@example.test';
+  let kept = [];
+  const registryKeepers = async subjects => (subjects.includes('person-holder') ? kept : []);
+  const registryEmailPeople = async email => (email === HOLDER ? 'person-holder' : null);
+  const start = (email, options) => f.request('email/start', { body: { email }, options });
+  const before = await accountCount(f);
+  const mailBefore = f.mail.length;
+  // No registry, a registry that throws, a stranger, a holder of a plate no artwork here carries: nothing.
+  assert.equal((await start(HOLDER)).status, 202);
+  assert.equal((await start(HOLDER, { registryKeepers, registryEmailPeople: async () => { throw new Error('down'); } })).status, 202);
+  assert.equal((await start('stranger@example.test', { registryKeepers, registryEmailPeople })).status, 202);
+  kept = ['AR-ZZZZZZZZ'];
+  assert.equal((await start(HOLDER, { registryKeepers, registryEmailPeople })).status, 202);
+  assert.equal(await accountCount(f), before);
+  assert.equal(f.mail.length, mailBefore);
+  // The registry names the plate: one account, one code, and the code opens it.
+  kept = [PLATE];
+  assert.equal((await start(HOLDER, { registryKeepers, registryEmailPeople })).status, 202);
+  assert.equal(await accountCount(f), before + 1);
+  assert.equal(f.mail.length, mailBefore + 1);
+  const verified = await f.request('email/verify', { body: { email: HOLDER, code: codeFrom(f.mail.at(-1)) } });
+  assert.equal(verified.status, 200);
+  const cookie = cookieFrom(verified);
+  const session = await (await f.request('session', { headers: { cookie } })).json();
+  assert.equal(session.session.role, 'customer');
+  const listed = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers })).json();
+  assert.deepEqual(listed.artworks.map(item => item.id), [mine.id]);
+  // The piece passes to someone else: the lights go with it.
+  const gone = await (await f.library('artworks', cookie, undefined, 'GET', { registryKeepers: async () => [] })).json();
+  assert.deepEqual(gone, { places: [], artworks: [] });
+});

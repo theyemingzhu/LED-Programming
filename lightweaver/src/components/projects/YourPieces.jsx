@@ -7,11 +7,20 @@ import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PlacePanel } from './PlacePanel.jsx';
+import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
+import { GuidePointer } from '../pieces/GuidePointer.jsx';
+import { directProbingBlocked } from '../../lib/cardPicker.js';
+import { guidePointer } from '../../lib/guidePointer.js';
+import { firstPieceWithCard, ownerGuideSeenKey } from '../../lib/ownerGuide.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './pieces-phone.css';
 
 // The same condition the Projects dialog uses: two or more pieces of a place
 // that have a card.
+const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
+// Tests run on http, where the real check never fires; they set the same flag the piece remote reads.
+const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
+
 const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length >= 2;
 
 // The home of someone who lives with a piece: the pieces they can open, and
@@ -39,19 +48,58 @@ export default function YourPieces() {
   const groups = groupPieces(places, artworks);
   const who = session.email || session.displayName || session.username || '';
 
-  const open = async artwork => {
+  // The welcome card opens by itself the first time this account lands here with a
+  // piece, once per browser. It waits for a quiet screen: never while a piece
+  // is being opened or a place panel is up. Closing it, any way, marks it seen.
+  // The browser keeps only a hash of the account name, never the email.
+  // `guide` is which guide card is up: '', 'welcome', 'menu', 'computer' or 'wifi'.
+  const [guide, setGuide] = useState('');
+  const seenKey = ownerGuideSeenKey(session);
+  useEffect(() => {
+    if (!seenKey || guide || together || busy || !library.artworksLoaded || groups.length === 0) return;
+    let seen = true; // storage that cannot be read is treated as seen: never nag
+    try { seen = window.localStorage.getItem(seenKey) === '1'; } catch { /* keep seen */ }
+    if (!seen) setGuide('welcome');
+  }, [seenKey, guide, together, busy, library.artworksLoaded, groups.length]);
+  const markSeen = () => {
+    if (!seenKey) return;
+    try { window.localStorage.setItem(seenKey, '1'); } catch { /* the guide just opens again next time */ }
+  };
+  const closeGuide = () => {
+    if (guide === 'welcome') markSeen();
+    setGuide('');
+  };
+
+  // Open a piece the way a tap on its row does. A pointer sequence, if one is named,
+  // starts only once the piece has opened, and `hash` is where the person lands.
+  const open = async (artwork, { pointer = '', hash = '#screen=piece' } = {}) => {
     setNotice('');
     setBusy(artwork.id);
     library.selectArtwork(artwork.id);
     const opened = await library.openArtworkReadOnly(artwork);
     setBusy('');
     if (opened?.ok) {
-      window.location.hash = '#screen=piece';
+      if (pointer) guidePointer.start(pointer);
+      window.location.hash = hash;
     } else if (nothingSentError(opened?.error)) {
       setNotice(NOTHING_SENT_SENTENCE);
     } else if (!['cancelled', 'superseded', 'stale-session'].includes(opened?.reason)) {
       setNotice(opened?.error?.message || 'This piece could not be opened. Try again.');
     }
+  };
+
+  const ordered = groups.flatMap(group => group.artworks);
+  const blocked = probingBlocked();
+  const choose = choice => {
+    const first = firstPieceWithCard(ordered);
+    if (choice === 'wifi') { setGuide('wifi'); return; }
+    if (choice === 'updates' && blocked) { setGuide('computer'); return; }
+    if (guide === 'welcome') markSeen();
+    setGuide('');
+    if (choice === 'together') { guidePointer.start('together'); return; }
+    if (!first) return;
+    if (choice === 'updates') void open(first, { pointer: 'check', hash: '#screen=card&section=overview' });
+    else void open(first, { pointer: 'look' });
   };
 
   return (
@@ -61,6 +109,7 @@ export default function YourPieces() {
           <h1>Your pieces</h1>
           <span className="your-pieces-who">
             {who && <span title={who}>{who}</span>}
+            <button type="button" className="btn ghost-sm" data-testid="your-pieces-guide" onClick={() => setGuide('menu')}>Guide</button>
             <button type="button" className="btn ghost-sm" onClick={() => void library.logout()}>Sign out</button>
           </span>
         </header>
@@ -74,7 +123,7 @@ export default function YourPieces() {
               <div className="your-pieces-place-head">
                 <h2>{place.name}</h2>
                 {canTogether(inPlace) && (
-                  <button type="button" className="btn ghost-sm your-pieces-together"
+                  <button type="button" className="btn ghost-sm your-pieces-together" data-testid="your-pieces-together"
                     onClick={() => setTogether(place.id)}>
                     <IconTogether size={14} /> All together
                   </button>
@@ -127,6 +176,9 @@ export default function YourPieces() {
           ) : null;
         })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
+        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} onClose={closeGuide}
+          onChoose={choice => choose(choice === 'open-first' ? 'look' : choice)} />}
+        <GuidePointer steps={['together']} />
       </div>
     </main>
   );

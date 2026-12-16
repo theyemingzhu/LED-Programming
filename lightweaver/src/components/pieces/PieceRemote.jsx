@@ -19,6 +19,8 @@ import { IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
+import { guidePointer } from '../../lib/guidePointer.js';
+import { GuidePointer } from './GuidePointer.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
 import PatternShapeTile from '../../v3/PatternShapeTile.jsx';
 import { adaptPattern } from '../../v3/v3-data.js';
@@ -104,6 +106,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
   }, [artwork?.id, find]);
 
   const reachable = Boolean(piece?.reachable);
+  useEffect(() => { if (blocked) guidePointer.end(['look', 'brightness']); }, [blocked]);
   const send = async action => {
     if (sending || !piece?.reachable) return;
     setSending(true);
@@ -245,6 +248,8 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
         </button>
       </div>
       )}
+      {/* The guide's pointer: on the looks, then on brightness. This browser cannot reach a piece: that page has its one button already. */}
+      <GuidePointer steps={['look', 'brightness']} enabled={reachable && !blocked} />
     </main>
   );
 }

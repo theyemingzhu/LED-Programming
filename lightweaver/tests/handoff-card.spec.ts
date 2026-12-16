@@ -68,6 +68,11 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   await expect(card).toContainText('Scan the code with your phone camera.');
   await expect(card).toContainText('Choose a look.');
   await expect(card).toContainText('If the Wi-Fi changes');
+  // The player has no Wi-Fi control: the steps use the card's own page, as the firmware serves it.
+  await expect(card).not.toContainText('Choose Wi-Fi in the player');
+  await expect(card).toContainText('Lightweaver- and four letters or numbers');
+  await expect(card).toContainText('press Change network');
+  await expect(card).toContainText('Save and join Wi-Fi');
   await expect(card).toContainText('led.mandalacodes.com');
   expect(await card.innerText()).not.toContain('—');
 
