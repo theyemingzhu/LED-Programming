@@ -15,7 +15,18 @@ struct OutputBrightnessInputs {
   float knob = 1.0f;
   float manualBrightness = 1.0f;
   bool blackedOut = false;
+  // The Timeline brightness line (level / 100). Applied to the card's own
+  // looks only, and only ever lowers: a value above 1 is read as 1.
+  float timelineLevel = 1.0f;
 };
+
+// A Timeline brightness level (5..100) as the factor composeOutputBrightness
+// multiplies in. Anything outside that range is clamped into it.
+inline float timelineLevelFactor(uint8_t level) {
+  if (level < 5) level = 5;
+  if (level > 100) level = 100;
+  return static_cast<float>(level) / 100.0f;
+}
 
 inline float clampOutputUnit(float value) {
   if (!std::isfinite(value) || value <= 0.0f) return 0.0f;
@@ -32,7 +43,8 @@ inline uint8_t composeOutputBrightness(
                 clampOutputUnit(input.manualBrightness);
   if (source == OUTPUT_LOCAL) {
     scale *= clampOutputUnit(input.lookBrightness) *
-             clampOutputUnit(input.fadeScale);
+             clampOutputUnit(input.fadeScale) *
+             clampOutputUnit(input.timelineLevel);
   }
 
   return static_cast<uint8_t>(std::lround(clampOutputUnit(scale) * 255.0f));

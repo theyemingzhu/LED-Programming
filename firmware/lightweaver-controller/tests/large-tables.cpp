@@ -65,7 +65,7 @@ static bool fullClientPlaylistFitsTheNvsString() {
   // longest ids the record keeps (39 characters) and the longest dwell.
   JsonDocument doc;
   doc["enabled"] = true;
-  doc["fadeMs"] = 10000;
+  doc["fadeMs"] = LW_PLAYLIST_RECORD_MAX_FADE_MS;  // 60000 since the Timeline
   JsonArray entries = doc["entries"].to<JsonArray>();
   const std::string id(LW_PLAYLIST_PATTERN_ID_BYTES - 1, 'x');
   for (int i = 0; i < LW_MAX_PLAYLIST_ENTRIES; i++) {
