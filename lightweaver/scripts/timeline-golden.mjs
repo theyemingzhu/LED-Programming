@@ -148,6 +148,14 @@ const speedCases = [
   ['a long Moment', SP([0, 25], [3600000, 400]), 3600000, 400, 7650000],
   ['a point at the end of the Moment', SP([1000, 400]), 1000, 400, 4000],
   ['t of 0', SP([0, 300], [5000, 25]), 0, 300, 0],
+  // A falling line at consecutive ms: the old rule (a trapezoid to the
+  // truncated rate at t) gave 2728 then 2727 here, so pattern time stepped
+  // back. The exact integral, floored: 775 * (2*400*3000 - 375*775) / 600000
+  // = 2724.6 and 776 * (2*400*3000 - 375*776) / 600000 = 2727.6.
+  ['a falling line at one ms', SP([0, 400], [3000, 25]), 775, 304, 2724],
+  ['a falling line at the next ms', SP([0, 400], [3000, 25]), 776, 303, 2727],
+  // 3599999 * (2*400*3600000 - 375*3599999) / (200*3600000), past 2^53 inside.
+  ['a long falling Moment, one ms before the end', SP([0, 400], [3600000, 25]), 3599999, 26, 7649999],
 ].map(([name, points, tMs, handRate, handClock]) => {
   const rate = speedRateAt(points, tMs);
   const clockMs = warpedMs(points, tMs);

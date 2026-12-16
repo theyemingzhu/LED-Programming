@@ -32,6 +32,14 @@ export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
     ? [{ at: 0, rate: sorted[0].rate }, ...sorted, { at: moment.seconds * 10, rate: sorted[sorted.length - 1].rate }]
     : [{ at: 0, rate: 100 }, { at: moment.seconds * 10, rate: 100 }];
 
+  // The value sits beside its point, never on it: right of the point (left of
+  // it near the end of the Moment), in the half of the row the point is not in.
+  const TIP_W = 72;
+  const tipStyle = point => {
+    const x = toX(point.at);
+    const left = x + 10 + TIP_W <= width ? x + 10 : Math.max(0, x - 10 - TIP_W);
+    return yFor(point.rate) < 50 ? { left, top: 'auto', bottom: 2 } : { left, top: 2 };
+  };
   const local = event => {
     const box = spanRef.current.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top, height: box.height };
@@ -91,8 +99,8 @@ export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
               </g>
             ))}
           </svg>
-          {draft && <span className="tl-tip" role="status">{`${formatFade(draft.at * 100)} s, ${draft.rate}%`}</span>}
-          {!draft && selected !== null && shown[selected] && <span className="tl-tip" role="status">{`${shown[selected].rate}%`}</span>}
+          {draft && <span className="tl-tip" role="status" style={tipStyle(draft)}>{`${formatFade(draft.at * 100)} s, ${draft.rate}%`}</span>}
+          {!draft && selected !== null && shown[selected] && <span className="tl-tip" role="status" style={tipStyle(shown[selected])}>{`${shown[selected].rate}%`}</span>}
           {full && <span className="tl-note tl-note-corner" role="status">16 points is the most</span>}
         </div>
       </div>

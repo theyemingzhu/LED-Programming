@@ -127,22 +127,43 @@ export function speedRateAt(points, tMs) {
 }
 
 /**
- * The pattern time (ms) a Moment has advanced after `tMs` of wall time:
- * split [0, t] at the points; for a piece [a, b] add
- * floor((b - a) * (rate(a) + rate(b)) / 200). With no points it is `tMs`.
+ * The pattern time (ms) a Moment has advanced after `tMs` of wall time, on a
+ * line of points [{ atMs, rate }] sorted by atMs, with no two at one atMs:
+ *   - a flat stretch of d ms at rate r (before the first point, after the
+ *     last) adds floor(d * r / 100);
+ *   - a completed piece (t0, r0) -> (t1, r1) adds floor((t1 - t0) * (r0 + r1) / 200);
+ *   - the partial piece from t0 to t, with x = t - t0 and L = t1 - t0, adds
+ *     floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L)), the exact integral
+ *     of the straight line, floored. At x = L it equals the completed piece,
+ *     so pattern time never goes backwards.
+ * With no points it is `tMs`. The partial piece needs 64 bits (x * 2 * r0 * L
+ * reaches about 1e16 on an hour-long Moment), past 2^53, so it uses BigInt.
  */
 export function warpedMs(points, tMs) {
   const t = Math.max(0, Math.floor(tMs));
   const list = Array.isArray(points) ? points : [];
   if (!list.length) return t;
-  const cuts = [0, ...list.map(point => point.atMs).filter(at => at > 0 && at < t), t];
-  let total = 0;
-  for (let index = 0; index + 1 < cuts.length; index += 1) {
-    const a = cuts[index];
-    const b = cuts[index + 1];
-    total += Math.floor(((b - a) * (speedRateAt(list, a) + speedRateAt(list, b))) / 200);
+  const first = list[0];
+  if (t <= first.atMs) return Math.floor((t * first.rate) / 100);
+  let total = Math.floor((first.atMs * first.rate) / 100);
+  for (let index = 0; index + 1 < list.length; index += 1) {
+    const a = list[index];
+    const b = list[index + 1];
+    const L = b.atMs - a.atMs;
+    if (L <= 0) continue;
+    if (t >= b.atMs) {
+      total += Math.floor((L * (a.rate + b.rate)) / 200);
+      continue;
+    }
+    const x = BigInt(t - a.atMs);
+    const big = BigInt(L);
+    const r0 = BigInt(a.rate);
+    // Never negative (rates are positive and x <= L), so BigInt's truncating
+    // division is the floor.
+    return total + Number((x * (2n * r0 * big + (BigInt(b.rate) - r0) * x)) / (200n * big));
   }
-  return total;
+  const last = list[list.length - 1];
+  return total + Math.floor(((t - last.atMs) * last.rate) / 100);
 }
 
 // --- shuffle ----------------------------------------------------------------

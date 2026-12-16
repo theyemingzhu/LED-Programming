@@ -88,8 +88,7 @@ export function MomentsRow({
     if (event.target.tagName === 'INPUT') return;
     const go = target => { event.preventDefault(); const next = display[target]; if (next) { focusId.current = next.id; onSelect(next.id); } };
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const to = index + (event.key === 'ArrowRight' ? 1 : -1);
-      if (event.altKey) { event.preventDefault(); if (to >= 0 && to < display.length) { focusId.current = moment.id; actions.move(moment.id, to); } } else go(to);
+      go(index + (event.key === 'ArrowRight' ? 1 : -1));
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       const neighbour = display[index + 1] || display[index - 1];

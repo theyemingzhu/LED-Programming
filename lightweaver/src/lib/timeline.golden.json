@@ -3197,6 +3197,54 @@
       "tMs": 0,
       "rate": 300,
       "clockMs": 0
+    },
+    {
+      "name": "a falling line at one ms",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 400
+        },
+        {
+          "atMs": 3000,
+          "rate": 25
+        }
+      ],
+      "tMs": 775,
+      "rate": 304,
+      "clockMs": 2724
+    },
+    {
+      "name": "a falling line at the next ms",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 400
+        },
+        {
+          "atMs": 3000,
+          "rate": 25
+        }
+      ],
+      "tMs": 776,
+      "rate": 303,
+      "clockMs": 2727
+    },
+    {
+      "name": "a long falling Moment, one ms before the end",
+      "points": [
+        {
+          "atMs": 0,
+          "rate": 400
+        },
+        {
+          "atMs": 3600000,
+          "rate": 25
+        }
+      ],
+      "tMs": 3599999,
+      "rate": 26,
+      "clockMs": 7649999
     }
   ],
   "shuffle": [

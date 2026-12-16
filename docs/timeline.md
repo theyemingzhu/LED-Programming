@@ -138,10 +138,27 @@ level multiplies the owner's brightness and never raises it.
 **Speed line.** A Moment's `speed` points give the rate (percent) `t` ms into
 it: the straight line between the points either side,
 `r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0))`; before the first point the
-first rate, after the last the last, with no points 100. Pattern time advanced
-by the Moment after `t` ms, `warped(t)`: split `[0, t]` at the points; for a
-piece `[a, b]` add `floor((b - a) * (rate(a) + rate(b)) / 200)`. With no points
-`warped(t) = t`. Use 64-bit or unsigned 32-bit intermediates.
+first rate, after the last the last, with no points 100. That rate is for
+display; pattern time does not use the truncated value.
+
+Pattern time advanced by the Moment after `t` ms, `warped(t)`, is the sum of
+the stretches up to `t`, with the points `(t0, r0), (t1, r1), ...` sorted by
+`at`:
+
+- A flat stretch of `d` ms at rate `r` (before the first point at the first
+  rate, after the last at the last rate) adds `floor(d * r / 100)`.
+- A completed piece `(t0, r0) -> (t1, r1)` adds
+  `floor((t1 - t0) * (r0 + r1) / 200)`.
+- The partial piece from `t0` to `t`, with `x = t - t0` and `L = t1 - t0`, adds
+  `floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L))`: the exact integral of
+  the straight line, floored. At `x = L` it equals the completed piece, so
+  `warped` is continuous and never decreases, and pattern time never goes
+  backwards, on a falling line too.
+
+With no points `warped(t) = t`. Two points at one `at` keep the later, so
+`L > 0`. The partial piece needs 64-bit intermediates: `x * 2 * r0 * L` reaches
+about 1e16 on an hour-long Moment. JavaScript computes it with BigInt, the card
+with `int64_t`.
 
 The Moment's patterns run on pattern time: it moves by `warped(now) -
 warped(before)` each frame. The Moment's length, fade, changes and brightness

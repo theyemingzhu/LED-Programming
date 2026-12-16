@@ -65,6 +65,35 @@ test('speed line: with no points time is not warped, and the clock never runs ba
   }
 });
 
+test('speed line: pattern time never goes back over every ms of a falling, a rising and a multi-point line', () => {
+  const lines = [
+    [{ atMs: 0, rate: 400 }, { atMs: 3000, rate: 25 }],
+    [{ atMs: 0, rate: 25 }, { atMs: 3000, rate: 400 }],
+    [{ atMs: 500, rate: 300 }, { atMs: 1700, rate: 40 }, { atMs: 2900, rate: 400 }, { atMs: 4100, rate: 25 }, { atMs: 5000, rate: 100 }],
+  ];
+  for (const points of lines) {
+    let last = warpedMs(points, 0);
+    const end = points[points.length - 1].atMs + 1000;
+    for (let t = 1; t <= end; t += 1) {
+      const now = warpedMs(points, t);
+      assert.ok(now >= last, `${JSON.stringify(points)} at ${t}: ${now} < ${last}`);
+      last = now;
+    }
+  }
+});
+
+test('speed line: an hour-long falling Moment needs more than 2^53 inside and still matches BigInt', () => {
+  const points = [{ atMs: 0, rate: 400 }, { atMs: 3600000, rate: 25 }];
+  const independent = (t) => {
+    const x = BigInt(t);
+    const L = 3600000n;
+    return Number((x * (2n * 400n * L + (25n - 400n) * x)) / (200n * L));
+  };
+  for (const t of [1, 1800000, 3599998, 3599999]) assert.equal(warpedMs(points, t), independent(t), `t ${t}`);
+  assert.equal(warpedMs(points, 3599999), 7649999);
+  assert.equal(warpedMs(points, 3600000), 7650000);
+});
+
 test('shuffle: every golden order and walk', () => {
   for (const item of golden.shuffle) {
     assert.deepEqual(shuffleOrder(item.count, item.passIndex, item.seed, item.lastOfPreviousPass), item.expected, JSON.stringify(item));
