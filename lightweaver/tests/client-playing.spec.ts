@@ -125,7 +125,8 @@ test('the order and lengths stay under a quiet fold', async ({ page }) => {
   await expect(page.getByRole('spinbutton', { name: /Duration for Tide/ })).toBeHidden();
   await page.getByText('Change the order', { exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: /Duration for Tide/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Move entry 2 up' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Hold and drag to move Moment 2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Move .* (up|down)/ })).toHaveCount(0);
 });
 
 for (const [width, height] of [[375, 667], [393, 852]] as const) {
@@ -147,3 +148,12 @@ for (const [width, height] of [[375, 667], [393, 852]] as const) {
     expect(carry.height).toBeGreaterThanOrEqual(44);
   });
 }
+
+test('with unsaved changes a held timeline offers Save timeline beside Carry on', async ({ page }) => {
+  await mockCard(page, { timeline: true, playing: false });
+  await openPlaying(page);
+  await page.getByText('Change the order', { exact: true }).click();
+  await page.getByRole('button', { name: 'Remove Moment 3' }).click();
+  await expect(page.getByRole('button', { name: 'Carry on', exact: true }).first()).toBeDisabled();
+  await expect(page.locator('.cl-now-actions').getByRole('button', { name: 'Save timeline' })).toBeVisible();
+});
