@@ -239,6 +239,9 @@ test('Save a copy to computer remembers the file, and Save to the file writes ba
   const projectFile = home(page).getByRole('region', { name: 'Project file' });
   await expect(projectFile.getByRole('button', { name: /^Save to / })).toHaveCount(0);
   await projectFile.getByRole('button', { name: 'Save a copy to computer…' }).click();
+  // Like Save project, a written copy closes Home; open it again to see the file.
+  await expect(home(page)).toHaveCount(0);
+  await page.getByTestId('topbar-projects').click();
 
   const saveToFile = projectFile.getByRole('button', { name: /^Save to .*\.lw\.json$/ });
   await expect(saveToFile).toBeVisible();
@@ -267,6 +270,8 @@ test('a remembered file can be removed from the list and opened again', async ({
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('topbar-projects').click();
   await home(page).getByRole('button', { name: 'Save a copy to computer…' }).click();
+  await expect(home(page)).toHaveCount(0);
+  await page.getByTestId('topbar-projects').click();
   await home(page).getByRole('navigation', { name: 'Project libraries' }).getByRole('button', { name: 'Files on this computer' }).click();
   const row = home(page).getByTestId('file-project-row');
   await expect(row).toHaveCount(1);

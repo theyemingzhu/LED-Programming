@@ -2865,10 +2865,12 @@ function Shell({ offlineUpdateController = null }) {
       showWorkspaceEvent(partialCardCopy
         ? `Partial card copy saved: ${filename} (no artwork)`
         : `Backup ready: ${filename}`);
+      return true;
     } catch (error) {
       const reason = error?.message || 'Try saving again.';
       showWorkspaceEvent(`Could not save the project backup. ${reason}`, { kind: 'error', persistent: true });
     }
+    return false;
   }, [isProjectLifecycleMarkerCurrent, markProjectPersisted, showWorkspaceEvent]);
 
   // Save the open project back to the file Home remembers for it.
@@ -3619,7 +3621,10 @@ function Shell({ offlineUpdateController = null }) {
           onNew={async () => { const result = await onNew(); if (result?.ok) closeHomeInPlace(); return result; }}
           onSave={() => { closeHomeInPlace(); return onSave('choose'); }}
           onSaveToFile={saveToRememberedFile}
-          onSaveCopyToComputer={() => saveCopyToComputer()}
+          onSaveCopyToComputer={async () => {
+            // Like Save project: once the copy is written, Home steps aside.
+            if (await saveCopyToComputer()) closeHomeInPlace();
+          }}
           onSaveRecordCopy={project => saveCopyToComputer(project)}
           onOpenFile={onOpenFile}
           onOpenItem={openHomeItem}
