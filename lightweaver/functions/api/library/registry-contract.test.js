@@ -4,9 +4,11 @@ import test from 'node:test';
 import { Miniflare } from 'miniflare';
 
 import {
+  createRegistryEmailPersonReader,
   createRegistryKeeperReader,
   createRegistryPersonReader,
   keptPlateCodes,
+  personIdForEmail,
   personIdForGoogle,
 } from './_shared/registryKeepers.js';
 import { createRegistryPlateReader, listRegistryPlates } from './_shared/registryPlates.js';
@@ -151,6 +153,19 @@ test('a Google subject finds its person, and only through a google account row',
   assert.equal(await personIdForGoogle(reader, 'g-ben'), 'u-ben');
   assert.equal(await personIdForGoogle(reader, 'g-nobody'), null);
   assert.equal(await personIdForGoogle(reader, 'g-eve'), null);
+});
+
+test('a mailbox finds its person only when the registry verified it, whatever the case', async t => {
+  const { db } = await fixture(t);
+  const reader = createRegistryEmailPersonReader({ REGISTRY_DB: db });
+  await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?,?,?,?,?,?)')
+    .bind('u-mail', 'Mail', 'Holder@Example.test', 1, NOW, NOW).run();
+  await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?,?,?,?,?,?)')
+    .bind('u-unproven', 'Unproven', 'unproven@example.test', 0, NOW, NOW).run();
+  assert.equal(await personIdForEmail(reader, 'holder@example.test'), 'u-mail');
+  assert.equal(await personIdForEmail(reader, 'unproven@example.test'), null);
+  assert.equal(await personIdForEmail(reader, 'nobody@example.test'), null);
+  assert.equal(await personIdForEmail(createRegistryEmailPersonReader({}), 'holder@example.test'), null);
 });
 
 test('the plate list shows titles and editions and searches by code and by title', async t => {
