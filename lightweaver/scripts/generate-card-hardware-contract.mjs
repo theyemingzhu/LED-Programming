@@ -33,6 +33,9 @@ const LIMIT_CEILINGS = {
   maxPlaylistEntries: 0xff,
   maxLooks: 0xff,
   maxZoneSets: 0xff,
+  maxTimelineCues: 0xff,
+  maxTimelinePoints: 0xff,
+  maxTimelineSpeedPoints: 0xff,
 };
 
 // The table limits of cards that predate large tables (firmware before 1.5.0).
@@ -91,6 +94,9 @@ export function validateCardHardwareManifest(manifest) {
       maxPlaylistEntries: boundedInteger(limits.maxPlaylistEntries, 'limits.maxPlaylistEntries', LIMIT_CEILINGS.maxPlaylistEntries),
       maxLooks: boundedInteger(limits.maxLooks, 'limits.maxLooks', LIMIT_CEILINGS.maxLooks),
       maxZoneSets: boundedInteger(limits.maxZoneSets, 'limits.maxZoneSets', LIMIT_CEILINGS.maxZoneSets),
+      maxTimelineCues: boundedInteger(limits.maxTimelineCues, 'limits.maxTimelineCues', LIMIT_CEILINGS.maxTimelineCues),
+      maxTimelinePoints: boundedInteger(limits.maxTimelinePoints, 'limits.maxTimelinePoints', LIMIT_CEILINGS.maxTimelinePoints),
+      maxTimelineSpeedPoints: boundedInteger(limits.maxTimelineSpeedPoints, 'limits.maxTimelineSpeedPoints', LIMIT_CEILINGS.maxTimelineSpeedPoints),
     },
   };
   const legacy = manifest.legacyLimits;
@@ -120,7 +126,7 @@ export function validateCardHardwareManifest(manifest) {
 export function generateCardHardwareHeader(manifest) {
   const contract = validateCardHardwareManifest(manifest);
   const { limits } = contract;
-  return `#pragma once\n\n// Generated from packages/lightweaver-contract/card-hardware.json. Do not edit.\n\n#include <cstddef>\n#include <cstdint>\n\nconstexpr uint8_t LW_CARD_HARDWARE_CONTRACT_VERSION = ${contract.contractVersion};\nconstexpr uint8_t LW_CARD_HARDWARE_OUTPUT_GPIOS[] = {${contract.outputPins.join(', ')}};\nconstexpr size_t LW_CARD_HARDWARE_OUTPUT_GPIO_COUNT =\n    sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS) / sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS[0]);\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_OUTPUTS = ${limits.maxOutputs};\nconstexpr uint8_t LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT = ${limits.defaultOutputLimit};\nconstexpr uint16_t LW_CARD_HARDWARE_MAX_PIXELS = ${limits.maxPixels};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONES = ${limits.maxZones};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE = ${limits.maxRangesPerZone};\nconstexpr uint16_t LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES = ${limits.configCapacityBytes};\nconstexpr uint32_t LW_CARD_HARDWARE_CONFIG_FILE_CAPACITY_BYTES = ${limits.configFileCapacityBytes};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES = ${limits.maxPlaylistEntries};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_LOOKS = ${limits.maxLooks};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONE_SETS = ${limits.maxZoneSets};\n`;
+  return `#pragma once\n\n// Generated from packages/lightweaver-contract/card-hardware.json. Do not edit.\n\n#include <cstddef>\n#include <cstdint>\n\nconstexpr uint8_t LW_CARD_HARDWARE_CONTRACT_VERSION = ${contract.contractVersion};\nconstexpr uint8_t LW_CARD_HARDWARE_OUTPUT_GPIOS[] = {${contract.outputPins.join(', ')}};\nconstexpr size_t LW_CARD_HARDWARE_OUTPUT_GPIO_COUNT =\n    sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS) / sizeof(LW_CARD_HARDWARE_OUTPUT_GPIOS[0]);\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_OUTPUTS = ${limits.maxOutputs};\nconstexpr uint8_t LW_CARD_HARDWARE_DEFAULT_OUTPUT_LIMIT = ${limits.defaultOutputLimit};\nconstexpr uint16_t LW_CARD_HARDWARE_MAX_PIXELS = ${limits.maxPixels};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONES = ${limits.maxZones};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_RANGES_PER_ZONE = ${limits.maxRangesPerZone};\nconstexpr uint16_t LW_CARD_HARDWARE_CONFIG_CAPACITY_BYTES = ${limits.configCapacityBytes};\nconstexpr uint32_t LW_CARD_HARDWARE_CONFIG_FILE_CAPACITY_BYTES = ${limits.configFileCapacityBytes};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES = ${limits.maxPlaylistEntries};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_LOOKS = ${limits.maxLooks};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_ZONE_SETS = ${limits.maxZoneSets};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_TIMELINE_CUES = ${limits.maxTimelineCues};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_TIMELINE_POINTS = ${limits.maxTimelinePoints};\nconstexpr uint8_t LW_CARD_HARDWARE_MAX_TIMELINE_SPEED_POINTS = ${limits.maxTimelineSpeedPoints};\n`;
 }
 
 export async function writeCardHardwareHeader({ source = manifestPath, target = headerPath } = {}) {

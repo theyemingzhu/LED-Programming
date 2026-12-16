@@ -15,6 +15,7 @@
 #include "LightweaverZoneSymmetry.h"
 #include "LightweaverSoundReaction.h"
 #include "LightweaverTable.h"
+#include "LightweaverTimeline.h"
 
 // Pure VALIDATION bound, not an allocation size. Every pixel-scaled buffer is
 // heap-allocated once at boot from the saved config's own totalPixels (see
@@ -47,7 +48,7 @@ constexpr uint8_t LW_MAX_PLAYLIST_ENTRIES = 32;
 constexpr uint16_t LW_PLAYLIST_MIN_DWELL_SECONDS = 1;
 constexpr uint16_t LW_PLAYLIST_MAX_DWELL_SECONDS = 3600;
 constexpr uint16_t LW_PLAYLIST_DEFAULT_DWELL_SECONDS = 30;
-constexpr uint16_t LW_PLAYLIST_MAX_FADE_MS = 10000;
+constexpr uint16_t LW_PLAYLIST_MAX_FADE_MS = 60000;  // 10000 before the Timeline (1.6.0)
 constexpr uint16_t LW_PLAYLIST_DEFAULT_FADE_MS = 1500;
 // Deliberately DECOUPLED from LW_MAX_PIXELS and fixed at 1024. Three reasons,
 // all of which survive the buffers going dynamic:
@@ -75,6 +76,12 @@ static_assert(LW_ZONE_SET_MAX_RANGE_PAIRS == LW_MAX_RANGES_PER_ZONE,
               "a zone inside a zone set must hold as many ranges as a zone in zones[]");
 static_assert(LW_MAX_PLAYLIST_ENTRIES == LW_CARD_HARDWARE_MAX_PLAYLIST_ENTRIES,
               "playlist entry capacity must match the generated hardware contract");
+static_assert(LW_TIMELINE_MAX_MOMENTS == LW_MAX_PLAYLIST_ENTRIES,
+              "a Moment is a playlist entry; the timeline sizes its tables by the entry limit");
+static_assert(LW_MAX_TIMELINE_CUES == LW_CARD_HARDWARE_MAX_TIMELINE_CUES &&
+                  LW_MAX_TIMELINE_POINTS == LW_CARD_HARDWARE_MAX_TIMELINE_POINTS &&
+                  LW_MAX_TIMELINE_SPEED_POINTS == LW_CARD_HARDWARE_MAX_TIMELINE_SPEED_POINTS,
+              "timeline limits must match the generated hardware contract");
 static_assert(LW_MAX_LOOKS == LW_CARD_HARDWARE_MAX_LOOKS,
               "look capacity must match the generated hardware contract");
 static_assert(LW_MAX_ZONE_SETS == LW_CARD_HARDWARE_MAX_ZONE_SETS,
@@ -258,16 +265,60 @@ struct PlaylistEntryConfig {
   // Resolved exactly as POST /api/control's patternId is today: an installed
   // look id first, then a built-in compiled/preset pattern id. A patternId
   // that does not currently resolve to anything is never rejected here —
-  // only skipped at PLAY time (see runtimeServicePlaylist() in main.cpp).
+  // left out of the Moments when the playlist is applied (timelineRebuild()).
   String patternId;
   uint16_t dwellSeconds = LW_PLAYLIST_DEFAULT_DWELL_SECONDS;  // 1..3600
 };
 
 struct PlaylistConfig {
   bool enabled = false;
-  uint16_t fadeMs = LW_PLAYLIST_DEFAULT_FADE_MS;  // 0..10000, cross-fade between entries
+  uint16_t fadeMs = LW_PLAYLIST_DEFAULT_FADE_MS;  // 0..60000, the blend between Moments
   PlaylistEntryConfig entries[LW_MAX_PLAYLIST_ENTRIES];
   uint8_t entryCount = 0;
+};
+
+// The Timeline (docs/timeline.md, section 4): the root "timeline" key, keyed
+// by Moment id (a playlist entry's patternId) so it follows a Moment when the
+// phone reorders or shortens the playlist. Parsed by the walk in
+// LightweaverTimelineDecode.h; main.cpp turns it into LwTimelineMoment slices
+// whenever the playlist or this table changes.
+constexpr uint8_t LW_TIMELINE_NO_OWNER = 0xFF;
+
+// One layer change: at `atMs` into Moment ids[owner], zone `zone` of that
+// Moment's zone set mixes to `look` over `fadeMs`.
+struct TimelineCueConfig {
+  uint32_t atMs = 0;
+  uint32_t fadeMs = 0;
+  uint8_t owner = LW_TIMELINE_NO_OWNER;
+  uint8_t zone = LW_TIMELINE_NO_ZONE;
+  uint8_t kind = LW_FADE_BLEND;   // blend, wipe or dissolve
+  uint8_t dir = LW_WIPE_FORWARD;  // a wipe's direction
+  // 1-based reactions[] index of the cue's look, 0 = none (as LookConfig.zoneReact).
+  uint8_t react = 0;
+  LookZoneConfig look;  // appearance only; id stays empty
+};
+
+struct TimelineFadeConfig {
+  uint32_t ms = 0;
+  uint8_t owner = LW_TIMELINE_NO_OWNER;
+  uint8_t kind = LW_FADE_BLEND;
+  uint8_t dir = LW_WIPE_FORWARD;  // a wipe's direction
+};
+
+struct TimelineConfig {
+  bool present = false;
+  uint8_t end = LW_TIMELINE_END_REPEAT;
+  // The Moment ids the entries below name; owner = index here.
+  String ids[LW_TIMELINE_MAX_MOMENTS];
+  uint8_t idCount = 0;
+  TimelineFadeConfig fades[LW_MAX_TIMELINE_FADES];
+  uint8_t fadeCount = 0;
+  TimelineCueConfig cues[LW_MAX_TIMELINE_CUES];
+  uint8_t cueCount = 0;
+  LwTimelinePoint points[LW_MAX_TIMELINE_POINTS];  // owner = index into ids
+  uint8_t pointCount = 0;
+  LwTimelineSpeedPoint speed[LW_MAX_TIMELINE_SPEED_POINTS];  // owner = index into ids
+  uint8_t speedCount = 0;
 };
 
 struct WifiConfig {
@@ -440,6 +491,10 @@ struct RuntimeConfig {
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
   LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;
   uint8_t zoneSetCount = 0;
+  // The Timeline's fades, layer changes and brightness points (about 9 KB),
+  // in PSRAM like the look table. One element; a card that could not make it
+  // refuses a project that carries a timeline and plays one that does not.
+  LwTable<TimelineConfig, 1, 1> timeline;
   int16_t kaleidoscopeOffsets[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
   uint16_t kaleidoscopeOrderedPoints[LW_MAX_KALEIDOSCOPE_OFFSETS] = {};
   uint16_t kaleidoscopePointPoolCount = 0;
@@ -474,5 +529,7 @@ struct RuntimeConfig {
 inline bool lwEnsureConfigTables(RuntimeConfig& config) {
   const bool looksOk = config.looks.ensure();
   const bool setsOk = config.zoneSets.ensure();
+  // Not required to play: a project without a timeline needs no table.
+  config.timeline.ensure();
   return looksOk && setsOk;
 }
