@@ -15,7 +15,7 @@ import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
-import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
+import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
@@ -375,7 +375,10 @@ function defaultView() {
 // reaches the Card screen only. The restriction narrows the screens the hash
 // may name; an unreachable one resolves to the card, so the URL stays the one
 // place the current screen is recorded.
-function viewOptions(artworkReadOnly = false, customerHome = false) {
+function viewOptions(artworkReadOnly = false, customerHome = false, inviteGate = false) {
+  // A signed-out visitor following a link to their piece names Your pieces,
+  // which draws its own sign-in card. The plate in the hash is kept.
+  if (inviteGate) return { screenKeys: [CUSTOMER_HOME_VIEW], fallbackView: CUSTOMER_HOME_VIEW, strict: true };
   // Someone who lives with a piece reaches their list and the opened piece,
   // and nothing else. The one gate for every maker screen is here.
   if (customerHome) {
@@ -969,7 +972,14 @@ function Shell({ offlineUpdateController = null }) {
   });
   const customerHomeRef = useRef(customerHome);
   customerHomeRef.current = customerHome;
-  const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current);
+  // The invitation link is read from the live URL: it is a pure function of the
+  // hash and the session, so no second record of the screen exists.
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
+  const inviteGate = inviteSignInGate(cloudLibrary.session, routeHash);
+  const inviteGateRef = useRef(inviteGate);
+  inviteGateRef.current = inviteGate;
+  const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current, inviteGateRef.current);
   useArtworkSeenReport();
   const [bridgeBooting, setBridgeBooting] = useState(() => isBridgeCallbackLocation());
   const [bridgeResult, setBridgeResult] = useState(readStoredBridgeResult);
@@ -981,9 +991,7 @@ function Shell({ offlineUpdateController = null }) {
   const resumeEntryHash = useRef(canonicalStudioHash(window.location.hash, studioViewFromHash(window.location.hash, viewOpts())));
   const resumeAttempted = useRef(false);
   const resumeUserNavigated = useRef(false);
-  const routeStore = useMemo(() => createStudioRouteStore(window), []);
-  const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
-  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome]);
+  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome, inviteGate]);
   const cardRoute = useMemo(() => cardRouteFromHash(routeHash), [routeHash]);
   // The lights follow the screen in front: a stream that belongs to another
   // screen parks until its screen is back, and a pattern click on this one shows.
@@ -1484,7 +1492,7 @@ function Shell({ offlineUpdateController = null }) {
     }
     const current = routeStore.read();
     routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOpts())));
-  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, cloudLibrary.librarySettled]);
+  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, inviteGate, cloudLibrary.librarySettled]);
 
   useEffect(() => {
     if (!workspaceEvent || workspaceEvent.persistent) return undefined;
@@ -3176,7 +3184,7 @@ function Shell({ offlineUpdateController = null }) {
         },
       }}
     >
-    <div className="app" data-customer-home={customerHome ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
+    <div className="app" data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         projectName={projectName || 'Untitled'}
         // Card Home already displays the project name in its status row.
@@ -3187,10 +3195,12 @@ function Shell({ offlineUpdateController = null }) {
         onRenameProject={setProjectName}
         onLoad={onLoad}
         onPreferences={() => openCardSection('preferences')}
-        customerHome={customerHome}
+        customerHome={customerHome || inviteGate}
       />
-      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
-      <CardPickup cardLink={cardLink} active={underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
+        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
+      )}
+      <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 
       {wrapRoom(
         <RoomPanes key={currentRoom?.id || underlyingView} views={paneViews} activeView={underlyingView}>

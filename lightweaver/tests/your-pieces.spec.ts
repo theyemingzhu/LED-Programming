@@ -148,11 +148,11 @@ test('an owner still sees the normal Studio, with no Your pieces', async ({ page
 
 const PLATE = 'AR-ABCD2345';
 
-async function piecesWithLoopLinks() {
+async function piecesWithLoopLinks({ lotusCard = true } = {}) {
   const fixture = new LibraryFixture('customer', 'client@example.test');
   const project = fixture.seed('Shared piece');
   const austin = fixture.seedPlace('Austin');
-  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, cardId: 'lw-0123456789ab', cardHostname: 'lw-0123.local', registryCode: PLATE, publishedRevision: 1 });
+  fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, ...(lotusCard ? { cardId: 'lw-0123456789ab', cardHostname: 'lw-0123.local' } : {}), registryCode: PLATE, publishedRevision: 1 });
   const tree = fixture.seedArtwork({ name: 'Tree', placeId: austin.id, projectId: project.id, position: 1, publishedRevision: 1 });
   fixture.grantArtworks('client', { placeId: austin.id });
   return { fixture, tree };
@@ -183,7 +183,8 @@ test('a row with a known card address offers the player, a plated row offers its
 });
 
 test('the hash names a piece or a plate and that row is marked; an unknown one leaves a plain list', async ({ page }) => {
-  const { fixture, tree } = await piecesWithLoopLinks();
+  // A named piece with a card opens at once (below); one with no card has nothing to turn on, so the list marks it.
+  const { fixture, tree } = await piecesWithLoopLinks({ lotusCard: false });
   await fixture.install(page);
   await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
   const rows = page.getByTestId('your-pieces-row');
@@ -284,12 +285,17 @@ async function ringAround(page: Page, testId: string) {
   return { ring, control };
 }
 
-test('the welcome card shows once: a drawing, two short lines, one button named for the first piece, and a quiet Not now', async ({ page }) => {
-  await guideCustomer(page);
+test('the welcome card shows once, at the top of the list: a drawing, two short lines, one button named for the first piece, and a quiet Not now', async ({ page }) => {
+  await guideCustomer(page, { pieces: 'two' });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   const guide = page.getByTestId('owner-guide');
   await expect(guide).toBeVisible();
   await expect(guide).toHaveAttribute('data-guide-view', 'welcome');
+  // It sits in the page, above the list, and covers nothing: the rows stay reachable.
+  expect(await guide.evaluate(element => element.closest('[role="dialog"]'))).toBeNull();
+  const guideBox = (await guide.boundingBox())!;
+  const firstRow = (await page.getByTestId('your-pieces-row').first().boundingBox())!;
+  expect(guideBox.y + guideBox.height).toBeLessThanOrEqual(firstRow.y + 1);
   await expect(guide.getByRole('heading', { name: 'Your pieces are here.' })).toBeVisible();
   await expect(guide).toContainText('Open one and play with its light.');
   await expect(guide.getByRole('img', { name: /Three pieces on a wall/ })).toBeVisible();
@@ -304,7 +310,7 @@ test('the welcome card shows once: a drawing, two short lines, one button named 
   await expect(guide).toHaveCount(0);
   // Once per account per browser: not after a reload, and not on coming back to the list.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('your-pieces-row')).toHaveCount(1);
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
   // The browser holds one key, a hash of the account name, never the email.
   const stored = await page.evaluate(() => Object.fromEntries(Object.entries(window.localStorage).filter(([key]) => key.startsWith('lightweaver.ownerGuideSeen'))));
@@ -328,11 +334,12 @@ test('Escape closes the welcome card as seen, and a piece with no card turns its
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
 });
 
-test('Open Lotus lands on the piece with a pointer on the looks, then on brightness once a look is pressed', async ({ page }) => {
+test('Play with the light lands on the piece with a pointer on the looks, then on brightness once a look is pressed', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await guideCustomer(page);
+  await guideCustomer(page, { unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-look').click();
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=piece(&|$)/);
 
@@ -366,9 +373,10 @@ test('Open Lotus lands on the piece with a pointer on the looks, then on brightn
 
 test('Got it ends a pointer, and leaving the screen ends it too', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await guideCustomer(page);
+  await guideCustomer(page, { unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-look').click();
   await expect(page.getByTestId('guide-pointer')).toHaveAttribute('data-step', 'look', { timeout: 30000 });
   // The bubble can be reached with the keyboard, and nothing else in it holds focus.
   await page.getByTestId('guide-pointer-bubble').getByRole('button', { name: 'Got it' }).click();
@@ -464,8 +472,8 @@ test('on an iPhone, iPad or Safari the piece page keeps its one button and shows
   await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
   await page.setViewportSize({ width: 390, height: 844 });
   const { card } = await guideCustomer(page);
+  // The only piece opens by itself on a first visit.
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
   await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
   await expect.poll(() => pointerStep(page)).toBe('');
@@ -473,7 +481,7 @@ test('on an iPhone, iPad or Safari the piece page keeps its one button and shows
   await page.getByRole('link', { name: 'Back to your pieces' }).click();
   await page.getByTestId('your-pieces-guide').click();
   await page.getByTestId('owner-guide-tile-updates').click();
-  const guide = page.getByTestId('owner-guide');
+  const guide = page.getByRole('dialog');
   await expect(guide).toHaveAttribute('data-guide-view', 'computer');
   await expect(guide.getByRole('img', { name: 'A laptop on Wi-Fi' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Use a computer for this.' })).toBeVisible();

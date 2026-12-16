@@ -18,6 +18,7 @@ export const MAX_CARD_WORDS = 16;
 export const GUIDE_ART_IDS = [
   'welcome', 'look', 'together', 'updates', 'wifi', 'computer',
   'wifi-wait', 'wifi-join', 'wifi-page', 'wifi-choose', 'wifi-done',
+  'sign-in', 'code', 'find', 'same-wifi',
 ];
 
 export const GUIDE_WELCOME = {
@@ -27,6 +28,47 @@ export const GUIDE_WELCOME = {
   quiet: 'Not now',
   noPieceButton: 'Got it',
 };
+
+// The first screen of an invitation: someone who is not signed in follows the
+// link to their piece. One drawing, one line, one boxed field, one button.
+export const GUIDE_SIGN_IN = {
+  art: 'sign-in',
+  headline: 'This piece is yours.',
+  line: 'We will email you a code.',
+  button: 'Send my code',
+  google: 'Use Google',
+};
+
+// The same card, once the code is on its way.
+export const GUIDE_CODE = {
+  art: 'code',
+  headline: 'Check your email.',
+  line: 'Type the six digit code.',
+  button: 'Open my piece',
+  quiet: 'Use another email',
+};
+
+// Before the browser asks whether this site may reach devices on the network.
+export const GUIDE_FIND = {
+  art: 'find',
+  headline: 'Find your piece.',
+  line: 'Your browser will ask. Choose Allow.',
+  button: 'Find my piece',
+};
+
+// When the piece did not answer: the one thing worth checking next.
+export const GUIDE_SAME_WIFI = {
+  art: 'same-wifi',
+  headline: 'Same Wi-Fi as your piece?',
+  line: 'Join it, then try again.',
+  lineDenied: 'Allow it in site settings, then try again.',
+  button: 'Try again',
+  quiet: 'New Wi-Fi',
+};
+
+// The player's first screen, and the small card that follows the first light.
+export const GUIDE_FIRST_LIGHT = { button: 'Turn on the lights' };
+export const GUIDE_MORE = { button: 'See what else it does' };
 
 // The label of the welcome card's one button: the first piece with a card, or Got it.
 export function welcomeButton(piece) {
@@ -86,7 +128,11 @@ export function guideTiles({ pieces = [], blocked = false } = {}) {
 
 // Every card of the guide, for the word-count rule.
 export function allGuideCards() {
-  return [GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS, ...GUIDE_TILES.map(tile => ({ headline: tile.label, line: '' }))];
+  return [
+    GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS,
+    GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
+    { headline: GUIDE_FIRST_LIGHT.button, line: '' }, { headline: GUIDE_MORE.button, line: '' }, ...GUIDE_TILES.map(tile => ({ headline: tile.label, line: '' })),
+  ];
 }
 
 // A short fixed-width hash of the account's stable name, so the browser never
@@ -106,4 +152,29 @@ function fingerprint(text) {
 export function ownerGuideSeenKey(session) {
   const who = String(session?.username || session?.email || '').trim().toLowerCase();
   return who ? `lightweaver.ownerGuideSeen.v1:${fingerprint(who)}` : '';
+}
+
+// Whether this account has seen the guide in this browser. Storage that cannot
+// be read counts as seen: the guide never nags.
+export function readGuideSeen(session, storage = globalThis.localStorage) {
+  const key = ownerGuideSeenKey(session);
+  if (!key) return true;
+  try { return storage?.getItem(key) === '1'; } catch { return true; }
+}
+
+export function markGuideSeen(session, storage = globalThis.localStorage) {
+  const key = ownerGuideSeenKey(session);
+  if (!key) return;
+  try { storage?.setItem(key, '1'); } catch { /* the guide just opens again next time */ }
+}
+
+// The piece to open at once, so a first visit reaches the lights without a
+// list or a welcome card in between: the piece the link names, else the only
+// piece with a card (a piece with no card has nothing to turn on), and that one only while the guide is unseen (a returning
+// owner who opened the bare list keeps the list).
+export function landingPiece({ named = null, pieces = [], unseen = false } = {}) {
+  if (named?.cardId) return named;
+  if (!unseen) return null;
+  const withCard = (pieces || []).filter(piece => piece?.cardId);
+  return withCard.length === 1 ? withCard[0] : null;
 }

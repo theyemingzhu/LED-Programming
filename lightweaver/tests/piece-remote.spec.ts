@@ -108,9 +108,8 @@ test('a piece that is not on this Wi-Fi shows a calm empty state, no placeholder
   await page.setViewportSize({ width: 393, height: 852 });
   await remote(page, { online: false });
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByRole('heading', { name: 'Lotus is not on this Wi-Fi' })).toBeVisible();
-  await expect(page.getByTestId('piece-status')).toContainText(/not found|No pieces|could not reach/i);
-  await expect(page.getByRole('link', { name: 'Open Lotus' })).toHaveAttribute('href', /^http:\/\/(lw-0123456789a1\.local|192\.168\.1\.20)\/$/);
+  await expect(page.getByRole('heading', { name: 'Same Wi-Fi as your piece?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New Wi-Fi' })).toBeVisible();
   await expect(page.getByTestId('piece-remote').locator('[class*="placeholder"], [data-testid*="placeholder"]')).toHaveCount(0);
   await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
   await expect(page.getByTestId('piece-playpause')).toHaveCount(0);

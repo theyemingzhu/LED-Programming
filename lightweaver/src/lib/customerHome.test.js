@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { customerScreenKeys, groupPieces, isCustomerHome, pieceVersionLine } from './customerHome.js';
+import { inviteSignInGate, customerScreenKeys, groupPieces, isCustomerHome, pieceVersionLine } from './customerHome.js';
 import { normalizeStudioView } from './studioRoute.js';
 
 const customer = { status: 'authenticated', role: 'customer', mustChangePassword: false };
@@ -46,4 +46,14 @@ test('pieces are grouped by place and described plainly', () => {
   assert.equal(pieceVersionLine({ publishedRevision: null }), 'Nothing sent yet');
   assert.equal(pieceVersionLine({ publishedRevision: 3 }), 'Version 3');
   assert.equal(pieceVersionLine({ publishedRevision: 2, publishedAt: '2026-12-11T00:00:00.000Z' }), 'Version 2, 11 Dec 2026');
+});
+
+test('a signed-out visitor following a pieces link gets the sign-in gate, nothing else does', () => {
+  const out = { status: 'unauthenticated' };
+  assert.equal(inviteSignInGate(out, '#screen=pieces&plate=AR-ABCD2345'), true);
+  assert.equal(inviteSignInGate({ status: 'loading' }, '#screen=pieces'), true);
+  assert.equal(inviteSignInGate(out, '#screen=layout'), false);
+  assert.equal(inviteSignInGate(out, ''), false);
+  assert.equal(inviteSignInGate(customer, '#screen=pieces'), false);
+  assert.equal(inviteSignInGate(null, '#screen=pieces'), false);
 });

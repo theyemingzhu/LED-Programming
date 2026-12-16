@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import {
   GUIDE_ART_IDS, GUIDE_COMPUTER, GUIDE_TILES, GUIDE_WELCOME, GUIDE_WIFI_STEPS, MAX_CARD_WORDS, allGuideCards, firstPieceWithCard, guideTiles,
-  hasTogetherPlace, ownerGuideSeenKey, welcomeButton,
+  hasTogetherPlace, ownerGuideSeenKey, welcomeButton, landingPiece, readGuideSeen, markGuideSeen,
+  GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI,
 } from './ownerGuide.js';
 
 const glossary = readFileSync(fileURLToPath(new URL('../../../docs/journeys/GLOSSARY.md', import.meta.url)), 'utf8');
@@ -78,4 +79,36 @@ test('the seen key names a hash of the account, never the email', () => {
   assert.equal(ownerGuideSeenKey({ email: 'a@b.test' }).includes('@'), false);
   assert.equal(ownerGuideSeenKey({}), '');
   assert.equal(ownerGuideSeenKey(null), '');
+});
+
+test('the first-visit cards name drawings that exist and stay short', () => {
+  for (const card of [GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, GUIDE_SAME_WIFI]) {
+    assert.ok(GUIDE_ART_IDS.includes(card.art), card.art);
+    assert.ok(words(`${card.headline} ${card.line}`) <= MAX_CARD_WORDS);
+  }
+  assert.ok(words(GUIDE_SIGN_IN.headline) <= 4);
+  assert.ok(words(GUIDE_SIGN_IN.line) <= 8);
+});
+
+test('landingPiece opens the named piece, else the only piece with a card while the guide is unseen', () => {
+  const lotus = { id: 'a', cardId: 'lw-1' };
+  const tree = { id: 'b', cardId: 'lw-2' };
+  const bare = { id: 'c' };
+  assert.equal(landingPiece({ named: tree, pieces: [lotus, tree], unseen: false }), tree);
+  assert.equal(landingPiece({ pieces: [lotus, bare], unseen: true }), lotus);
+  assert.equal(landingPiece({ pieces: [lotus, bare], unseen: false }), null);
+  assert.equal(landingPiece({ pieces: [lotus, tree], unseen: true }), null);
+  assert.equal(landingPiece({ named: bare, pieces: [lotus], unseen: false }), null);
+  assert.equal(landingPiece({}), null);
+});
+
+test('the seen mark reads and writes the account key, and unreadable storage counts as seen', () => {
+  const data = new Map();
+  const storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const session = { username: 'client' };
+  assert.equal(readGuideSeen(session, storage), false);
+  markGuideSeen(session, storage);
+  assert.equal(readGuideSeen(session, storage), true);
+  assert.equal(readGuideSeen({}, storage), true);
+  assert.equal(readGuideSeen(session, { getItem() { throw new Error('no'); } }), true);
 });

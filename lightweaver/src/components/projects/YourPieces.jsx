@@ -11,7 +11,9 @@ import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
 import { directProbingBlocked } from '../../lib/cardPicker.js';
 import { guidePointer } from '../../lib/guidePointer.js';
-import { firstPieceWithCard, ownerGuideSeenKey } from '../../lib/ownerGuide.js';
+import { GUIDE_WELCOME, firstPieceWithCard, landingPiece, markGuideSeen, readGuideSeen, welcomeButton } from '../../lib/ownerGuide.js';
+import { GuideArt } from '../pieces/guideArt.jsx';
+import OwnerSignIn from '../pieces/OwnerSignIn.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './pieces-phone.css';
 
@@ -21,14 +23,25 @@ const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
 // Tests run on http, where the real check never fires; they set the same flag the piece remote reads.
 const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
 
-// The accounts whose welcome card was closed in this page, whatever storage did.
-const guideSeenThisPage = new Set();
-
 const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length >= 2;
+
+// A piece opened by itself (the link names it, or it is the only one) is opened
+// once per page load. Module scope on purpose: opening the piece unmounts this
+// screen, and coming back to the list must show the list, not open it again.
+let landingSpent = false;
+
+// The screen for the URL #screen=pieces. Signed out, it is the invitation's
+// sign-in card; while the session is being read, a quiet blank; signed in, the list.
+export default function YourPieces() {
+  const { session } = useCloudLibrary();
+  if (session.status === 'loading') return <main className="screen your-pieces" data-testid="your-pieces-loading" aria-busy="true" />;
+  if (session.status === 'unauthenticated') return <OwnerSignIn />;
+  return <PiecesList />;
+}
 
 // The home of someone who lives with a piece: the pieces they can open, and
 // nothing else. Opening one is the existing read-only artwork flow.
-export default function YourPieces() {
+function PiecesList() {
   const library = useCloudLibrary();
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
@@ -51,31 +64,14 @@ export default function YourPieces() {
   const groups = groupPieces(places, artworks);
   const who = session.email || session.displayName || session.username || '';
 
-  // The welcome card opens by itself the first time this account lands here with a
-  // piece, once per browser. It waits for a quiet screen: never while a piece
-  // is being opened or a place panel is up. Closing it, any way, marks it seen.
-  // The browser keeps only a hash of the account name, never the email.
-  // `guide` is which guide card is up: '', 'welcome', 'menu', 'computer' or 'wifi'.
+  // `guide` is which guide card is up over the list: '', 'menu', 'computer' or 'wifi'.
+  // The welcome is not one of them: it sits at the top of the list, never over it.
   const [guide, setGuide] = useState('');
-  const seenKey = ownerGuideSeenKey(session);
-  useEffect(() => {
-    if (!seenKey || guide || together || busy || !library.artworksLoaded || groups.length === 0) return;
-    let seen = true; // storage that cannot be read is treated as seen: never nag
-    try { seen = window.localStorage.getItem(seenKey) === '1'; } catch { /* keep seen */ }
-    if (guideSeenThisPage.has(seenKey)) seen = true;
-    if (!seen) setGuide('welcome');
-  }, [seenKey, guide, together, busy, library.artworksLoaded, groups.length]);
-  const markSeen = () => {
-    if (!seenKey) return;
-    // Remembered here too: where storage can be read but not written, closing the
-    // card would otherwise open it again at once, and it could never be dismissed.
-    guideSeenThisPage.add(seenKey);
-    try { window.localStorage.setItem(seenKey, '1'); } catch { /* the guide just opens again next time */ }
-  };
-  const closeGuide = () => {
-    if (guide === 'welcome') markSeen();
-    setGuide('');
-  };
+  const [welcomeGone, setWelcomeGone] = useState(false);
+  const unseen = !readGuideSeen(session);
+  const showWelcome = unseen && !welcomeGone && groups.length > 0;
+  const markSeen = () => markGuideSeen(session);
+  const closeGuide = () => setGuide('');
 
   // Open a piece the way a tap on its row does. A pointer sequence, if one is named,
   // starts only once the piece has opened, and `hash` is where the person lands.
@@ -97,17 +93,38 @@ export default function YourPieces() {
 
   const ordered = groups.flatMap(group => group.artworks);
   const blocked = probingBlocked();
+
+  // Light first: a link that names a piece, or an account with one piece that has a card,
+  // goes straight to that piece's player. No list and no welcome card first.
+  const landing = library.artworksLoaded && !landingSpent
+    ? landingPiece({ named: artworks.find(isNamed) || null, pieces: ordered, unseen })
+    : null;
+  const [landingBusy, setLandingBusy] = useState(false);
+  useEffect(() => {
+    if (!landing || landingSpent) return;
+    landingSpent = true;
+    setLandingBusy(true);
+    void open(landing).finally(() => setLandingBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landing?.id]);
+  const arriving = Boolean(landing) || landingBusy;
   const choose = choice => {
     const first = firstPieceWithCard(ordered);
     if (choice === 'wifi') { setGuide('wifi'); return; }
     if (choice === 'updates' && blocked) { setGuide('computer'); return; }
-    if (guide === 'welcome') markSeen();
     setGuide('');
     if (choice === 'together') { guidePointer.start('together'); return; }
     if (!first) return;
     if (choice === 'updates') void open(first, { pointer: 'check', hash: '#screen=card&section=overview' });
     else void open(first, { pointer: 'look' });
   };
+  // The welcome's one button: the first piece, where its player offers the lights.
+  const openFirst = () => {
+    const first = firstPieceWithCard(ordered);
+    if (!first) { markSeen(); setWelcomeGone(true); return; }
+    void open(first);
+  };
+  const dismissWelcome = () => { markSeen(); setWelcomeGone(true); };
 
   return (
     <main className="screen your-pieces" data-testid="your-pieces" aria-label="Your pieces">
@@ -120,7 +137,21 @@ export default function YourPieces() {
             <button type="button" className="btn ghost-sm" onClick={() => void library.logout()}>Sign out</button>
           </span>
         </header>
-        {groups.length === 0 && !library.artworksLoaded ? null : groups.length === 0 ? (
+        {arriving ? <p className="your-pieces-arriving" role="status" data-testid="your-pieces-arriving">Opening your piece</p> : null}
+        {arriving ? null : showWelcome && (
+          <section className="guide-card guide-inline" data-testid="owner-guide" data-guide-view="welcome" aria-labelledby="your-pieces-welcome">
+            <div className="guide-card-art"><GuideArt id={GUIDE_WELCOME.art} /></div>
+            <div className="guide-card-copy">
+              <h2 id="your-pieces-welcome">{GUIDE_WELCOME.headline}</h2>
+              <p>{GUIDE_WELCOME.line}</p>
+            </div>
+            <div className="guide-card-actions">
+              <button type="button" className="btn primary" data-testid="owner-guide-primary" onClick={openFirst}>{welcomeButton(firstPieceWithCard(ordered))}</button>
+              <button type="button" className="guide-quiet" data-testid="owner-guide-not-now" onClick={dismissWelcome}>{GUIDE_WELCOME.quiet}</button>
+            </div>
+          </section>
+        )}
+        {arriving ? null : groups.length === 0 && !library.artworksLoaded ? null : groups.length === 0 ? (
           <p className="your-pieces-empty" data-testid="your-pieces-empty">
             Your piece will appear here once it is linked to your account.
           </p>
@@ -183,8 +214,7 @@ export default function YourPieces() {
           ) : null;
         })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
-        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} onClose={closeGuide}
-          onChoose={choice => choose(choice === 'open-first' ? 'look' : choice)} />}
+        {guide && <OwnerGuide view={guide} pieces={ordered} blocked={blocked} onClose={closeGuide} onChoose={choose} />}
         <GuidePointer steps={['together']} />
       </div>
     </main>
