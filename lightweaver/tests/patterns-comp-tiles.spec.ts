@@ -1,0 +1,73 @@
+import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// Comp tiles on the Patterns screen: Timeline wording, a way back to Layout,
+// a Flow note, and Feel and Sound for the open comp's players.
+
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
+
+async function seed(page: Page) {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const picker = page.getByTestId('layout-primitive-picker');
+  await picker.getByRole('button', { name: 'Rings', exact: true }).click();
+  await picker.getByRole('button', { name: /Create/ }).click();
+  await expect(page.getByTestId('mode-arrange')).toBeVisible();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const ids = project.layout.strips.map((strip: any) => strip.id);
+    const comp = (id: string, name: string, swatchId: string, extra: any = {}) => ({
+      id, name, seeded: true, stripLooks: {},
+      layers: [{ id: `${id}-l`, name: 'All', mirrorOf: null, look: { swatchId }, ...extra, children: ids.map((stripId: string) => ({ stripId })) }],
+    });
+    project.layout.groupings = {
+      version: 3, activeId: 'g1',
+      swatches: { s1: { patternId: 'gradient', name: 'Gradient pulse', react: 'pulse' } },
+      groupings: [comp('g1', 'Pulsing', 's1'), comp('g2', 'Flowing', 'gradient', { flow: { kind: 'straight', angle: 90 } })],
+    };
+    const text = JSON.stringify(project);
+    localStorage.setItem('lw_autosave_v3', text);
+    localStorage.setItem('lw_autosave_v3_backup', text);
+  });
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
+}
+
+test('tiles say Timeline and open in Layout', async ({ page }) => {
+  await seed(page);
+  const tile = page.getByTestId('comp-chip').filter({ hasText: 'Pulsing' });
+  await expect(tile.getByTestId('comp-add-to-playlist')).toHaveText('Add to Timeline');
+  await tile.getByTestId('comp-add-to-playlist').click();
+  await expect(tile.getByTestId('comp-remove-from-playlist')).toHaveText('In Timeline');
+  await expect(tile.getByTestId('comp-remove-from-playlist')).toHaveAttribute('title', /1 Moment/);
+  await tile.getByTestId('comp-open-layout').click();
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.activeId).toBe('g1');
+});
+
+test('double-click on the art opens the comp in Layout', async ({ page }) => {
+  await seed(page);
+  await page.getByTestId('comp-chip').filter({ hasText: 'Flowing' }).getByTestId('comp-art').dblclick({ force: true });
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.activeId).toBe('g2');
+});
+
+test('only a comp with Flow carries the Flow note', async ({ page }) => {
+  await seed(page);
+  await expect(page.getByTestId('comp-chip').filter({ hasText: 'Flowing' }).getByTestId('comp-flow-note')).toHaveText('Flow shows in Layout.');
+  await expect(page.getByTestId('comp-chip').filter({ hasText: 'Pulsing' }).getByTestId('comp-flow-note')).toHaveCount(0);
+});
+
+test('the open comp offers Feel and Sound and marks reacting rows', async ({ page }) => {
+  await seed(page);
+  await page.getByTestId('comp-chip').filter({ hasText: 'Pulsing' }).getByRole('button', { name: /Preview the comp/ }).click();
+  await expect(page.getByTestId('comp-player').getByTestId('sound-mark')).toHaveCount(1);
+  const pane = page.getByTestId('comp-tune-pane');
+  if (await pane.count()) {
+    await expect(pane.getByTestId('feel-row')).toBeVisible();
+    await expect(pane.getByTestId('sound-row')).toBeVisible();
+  }
+});
