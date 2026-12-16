@@ -140,3 +140,43 @@ export async function personIdForEmail(reader, email) {
     return null;
   }
 }
+
+// The other way round: which Google subjects has a shared person signed in to
+// the registry with? An email-code sign-in uses this to find an account here
+// that the same person already holds through Google, so one person never ends
+// up with two accounts. SELECT only. Unlike the readers above, a failure
+// answers null and "no Google sign-in" answers an empty list, because the
+// caller must tell "none" from "could not tell" and make no account on the second.
+const MAX_GOOGLE_SUBJECTS = 20;
+const GOOGLE_BY_PERSON_SQL = `
+  SELECT accountId FROM account WHERE userId = ? AND providerId = 'google' LIMIT ${MAX_GOOGLE_SUBJECTS}
+`;
+
+// Returns an async function (person id) => list of Google subjects, or null
+// when the optional REGISTRY_DB binding is not there.
+export function createRegistryGoogleSubjectsReader(env) {
+  const db = env?.REGISTRY_DB;
+  if (!db || typeof db.prepare !== 'function') return null;
+  return async person => {
+    if (!cleanPersonId(person)) return null;
+    const { results } = await db.prepare(GOOGLE_BY_PERSON_SQL).bind(person).all();
+    return (results || []).map(row => row?.accountId);
+  };
+}
+
+export function registryGoogleSubjectsReader(env, injected) {
+  return typeof injected === 'function' ? injected : createRegistryGoogleSubjectsReader(env);
+}
+
+// Never throws. A list of valid Google subjects (possibly empty) when the
+// registry answered, or null when it could not be asked or did not answer.
+export async function googleSubjectsForPerson(reader, person) {
+  if (typeof reader !== 'function' || !cleanPersonId(person)) return null;
+  try {
+    const subjects = await reader(person);
+    if (!Array.isArray(subjects)) return null;
+    return [...new Set(subjects.filter(value => cleanPersonId(value)))].slice(0, MAX_GOOGLE_SUBJECTS);
+  } catch {
+    return null;
+  }
+}

@@ -99,6 +99,16 @@ export function changeTenthsFromX(x, pxPerSecond, lengthSeconds) {
 }
 
 /** A brightness point from a pointer inside the row: { at (tenths), level (5..100) }. y = 0 is the top (100). */
+/**
+ * A line of points ([{ at, ... }]) with point `index` moved to `point`. The
+ * moved point goes last, so when it lands on the time of another point it is
+ * the one kept (the playlist keeps the later of two points at one time).
+ */
+export function movePoint(points, index, point) {
+  const list = Array.isArray(points) ? points : [];
+  return [...list.filter((_, i) => i !== index), point].sort((a, b) => a.at - b.at);
+}
+
 export function brightnessPointFromXY(x, y, heightPx, pxPerSecond, lengthSeconds) {
   const level = Math.round(100 - clamp(y / Math.max(1, heightPx), 0, 1) * 100);
   return { at: changeTenthsFromX(x, pxPerSecond, lengthSeconds), level: clamp(level, 5, 100) };

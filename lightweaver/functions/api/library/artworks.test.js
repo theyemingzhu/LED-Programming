@@ -193,6 +193,13 @@ test('artworks: create returns the full shape and refuses a card another artwork
   const denied = await ctx.call(ctx.who.keeper, 'POST', '/artworks', { name: 'No', placeId: place.id, projectId: ctx.project.id });
   assert.equal(denied.status, 403);
   assert.equal(denied.body.error.message, 'Only an owner or a worker may add places and artworks.');
+  // A plate decides who sees a piece, so only an owner sets one.
+  for (const identity of [ctx.who.worker, ctx.who.accessWorker]) {
+    const plated = await ctx.call(identity, 'POST', '/artworks', {
+      name: 'Plated', placeId: place.id, projectId: ctx.project.id, registryCode: 'AR-ABCDEFGH',
+    });
+    assert.equal(plated.status, 403);
+  }
   const cards = [CARD_B, 'lw-bbbbbbbbbbbb'];
   for (const [index, identity] of [ctx.who.worker, ctx.who.accessWorker].entries()) {
     const added = await ctx.call(identity, 'POST', '/artworks', {

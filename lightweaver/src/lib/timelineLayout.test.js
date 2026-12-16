@@ -74,3 +74,13 @@ test('a length draft moves later Moments and clamps the fade', () => {
   const next = withLengthDraft(list, 'a', 3);
   assert.deepEqual(next.map(m => [m.startMs, m.lengthMs, m.fadeMs]), [[0, 3000, 3000], [3000, 5000, 1000]]);
 });
+
+test('movePoint keeps the dragged point when it lands on the time of a later point', async () => {
+  const { movePoint } = await import('./timelineLayout.js');
+  const { normalizeMomentSpeed, normalizeMomentBrightness } = await import('./cardPlaylist.js');
+  const speed = [{ at: 0, rate: 100 }, { at: 50, rate: 200 }];
+  assert.deepEqual(normalizeMomentSpeed(movePoint(speed, 0, { at: 50, rate: 300 }), { dwellSeconds: 10 }), [{ at: 50, rate: 300 }]);
+  const bright = [{ at: 0, level: 100 }, { at: 30, level: 50 }, { at: 60, level: 20 }];
+  assert.deepEqual(normalizeMomentBrightness(movePoint(bright, 0, { at: 30, level: 80 }), { dwellSeconds: 10 }), [{ at: 30, level: 80 }, { at: 60, level: 20 }]);
+  assert.deepEqual(movePoint(speed, 1, { at: 20, rate: 150 }), [{ at: 0, rate: 100 }, { at: 20, rate: 150 }]);
+});

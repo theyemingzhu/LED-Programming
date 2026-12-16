@@ -21,6 +21,9 @@ const TEST_SERVER = import.meta.env?.VITE_LW_TEST_SERVER === '1';
 // Tests run on http, where the real check never fires; they set the same flag the piece remote reads.
 const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocked === 'boolean' ? globalThis.__lwProbingBlocked : directProbingBlocked());
 
+// The accounts whose welcome card was closed in this page, whatever storage did.
+const guideSeenThisPage = new Set();
+
 const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length >= 2;
 
 // The home of someone who lives with a piece: the pieces they can open, and
@@ -59,10 +62,14 @@ export default function YourPieces() {
     if (!seenKey || guide || together || busy || !library.artworksLoaded || groups.length === 0) return;
     let seen = true; // storage that cannot be read is treated as seen: never nag
     try { seen = window.localStorage.getItem(seenKey) === '1'; } catch { /* keep seen */ }
+    if (guideSeenThisPage.has(seenKey)) seen = true;
     if (!seen) setGuide('welcome');
   }, [seenKey, guide, together, busy, library.artworksLoaded, groups.length]);
   const markSeen = () => {
     if (!seenKey) return;
+    // Remembered here too: where storage can be read but not written, closing the
+    // card would otherwise open it again at once, and it could never be dismissed.
+    guideSeenThisPage.add(seenKey);
     try { window.localStorage.setItem(seenKey, '1'); } catch { /* the guide just opens again next time */ }
   };
   const closeGuide = () => {

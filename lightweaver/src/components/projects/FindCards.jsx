@@ -5,7 +5,7 @@ import {
   defaultFoundNames, foundKnownSentence, newFoundCards, planFoundPieces, shortCardId,
 } from '../../lib/artworkSetup.js';
 import { BROWSER_ASK_SENTENCE, localNetworkAnswer } from '../../lib/placeSession.js';
-import { glowFoundCard, glowFoundSentence, moveCard, orderedFresh, rippleStartId } from '../../lib/linkPieces.js';
+import { foundRow, glowFoundCard, glowFoundSentence, moveCard, orderedFresh } from '../../lib/linkPieces.js';
 
 const NEW_PLACE = '__new-place';
 
@@ -114,12 +114,16 @@ export function FindCards({
     && (target ? true : Boolean(placeName.trim()) && placeName.trim().length <= 80);
   const ids = fresh.map(card => card.id);
   const included = fresh.filter(card => checked[card.id] !== false).map(card => card.id);
-  const startId = rippleStartId(included);
+  // Numbers and the ripple start count the pieces already in the chosen place.
+  const row = foundRow({ inPlace, included, placeCount });
+  const startId = row.startId;
 
   const move = (id, delta) => {
     const next = moveCard(ids, id, delta);
     setOrder(next);
-    setAnnounce(`Piece ${next.indexOf(id) + 1} of ${next.length}`);
+    const nextIncluded = next.filter(cardId => checked[cardId] !== false);
+    const number = foundRow({ inPlace, included: nextIncluded, placeCount }).numberOf.get(id);
+    setAnnounce(number ? `Piece ${number} of ${row.total}` : `Card ${shortCardId(id, next)} moved. It is not included.`);
   };
   const glowCard = async (card, short) => {
     if (glowing) return;
@@ -165,7 +169,7 @@ export function FindCards({
           <div className="artworks-found-tiles">
             {fresh.map((card, index) => {
               const own = foundTitle(card);
-              const place = included.indexOf(card.id);
+              const number = row.numberOf.get(card.id);
               const short = shortCardId(card.id, ids);
               return (
                 <div className="artworks-found-tile" key={card.id} data-testid="found-card"
@@ -180,7 +184,7 @@ export function FindCards({
                     <label className="artworks-found-pick">
                       <input type="checkbox" aria-label={own ? `Include ${own} (${short})` : `Include card ${short}`} checked={checked[card.id] !== false}
                         onChange={event => setChecked(value => ({ ...value, [card.id]: event.target.checked }))} />
-                      {place >= 0 && <span className="artworks-found-number" aria-hidden="true">{place + 1}</span>}
+                      {number && <span className="artworks-found-number" aria-hidden="true">{number}</span>}
                       <span className="artworks-found-short" title={own ? `${own} (${short})` : short}>{own ? `${own} (${short})` : short}</span>
                     </label>
                     <button type="button" className="btn ghost-sm artworks-found-handle" draggable aria-label={`Move card ${short}`}

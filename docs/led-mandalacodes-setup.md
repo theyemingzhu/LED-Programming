@@ -295,7 +295,7 @@ creates mode-`0600` temporary configs, and keeps migration and Pages credentials
 separate. Dispatch the exact `main` commit with:
 
 ```bash
-gh workflow run deploy-site.yml --ref main
+gh workflow run deploy-site.yml --ref main -f revision="$(git ls-remote origin refs/heads/main | cut -f1)"
 ```
 
 Never run the production migration until the preview proof has passed and the

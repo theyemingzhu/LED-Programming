@@ -62,6 +62,9 @@ export function LookDesignScreen({ active = true }) {
   const spaceRef = useRef(false);
   const [scale, setScale] = useState(1);
   const [startRequest, setStartRequest] = useState(0);
+  // A press is spent once the designer is on, so a later remount of the
+  // control cannot switch it on again without a new press.
+  useEffect(() => { if (on) setStartRequest(0); }, [on]);
   useEffect(() => {
     const node = svgRef.current;
     if (!node) return undefined;
