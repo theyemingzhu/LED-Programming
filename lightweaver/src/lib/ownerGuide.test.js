@@ -3,77 +3,70 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { ownerGuidePages, ownerGuideSeenKey } from './ownerGuide.js';
+import {
+  GUIDE_ART_IDS, GUIDE_COMPUTER, GUIDE_TILES, GUIDE_WELCOME, GUIDE_WIFI_STEPS, MAX_CARD_WORDS, allGuideCards, firstPieceWithCard, guideTiles,
+  hasTogetherPlace, ownerGuideSeenKey, welcomeButton,
+} from './ownerGuide.js';
 
 const glossary = readFileSync(fileURLToPath(new URL('../../../docs/journeys/GLOSSARY.md', import.meta.url)), 'utf8');
-
-// The phrases the glossary rejects, read the way tests/vocabulary.test.mjs reads them.
 const glossaryBanned = glossary.split('\n')
   .filter(line => line.startsWith('|') && !/^\|\s*-/.test(line)).slice(1)
   .flatMap(row => [...(row.split('|')[3] || '').matchAll(/`([^`]+)`/g)].map(match => match[1]))
   .filter(phrase => !phrase.startsWith('='));
-
-// Words this guide must never use on screen.
 const BANNED_WORDS = [/\bpair/i, /\binstall/i, /\bsync/i, /\btoken/i, /\bscenes?\b/i, /\bkeeper/i, /\bpublish/i, /\bpoll/i, /\bgrant/i];
+const words = text => text.trim().split(/\s+/).filter(Boolean).length;
 
-const EXPECTED = ['lights', 'changes', 'card', 'wifi'];
-
-for (const blocked of [false, true]) {
-  const label = blocked ? 'on an iPhone, iPad or Safari' : 'in a browser that can reach the piece';
-
-  test(`the guide has four pages, each with two to six numbered steps, ${label}`, () => {
-    const pages = ownerGuidePages({ blocked });
-    assert.deepEqual(pages.map(page => page.id), EXPECTED);
-    for (const page of pages) {
-      assert.ok(page.title && page.tab, page.id);
-      assert.ok(page.steps.length >= 2 && page.steps.length <= 6, `${page.id} has ${page.steps.length} steps`);
-      for (const step of page.steps) assert.equal(typeof step, 'string');
-      assert.equal(new Set(page.steps).size, page.steps.length, `${page.id} repeats a step`);
-    }
-  });
-
-  test(`the guide uses no rejected words and no em dash, ${label}`, () => {
-    for (const page of ownerGuidePages({ blocked })) {
-      const text = [page.title, page.tab, page.intro, ...page.steps].join('\n');
-      assert.ok(!/—|–/.test(text), `${page.id} has a dash that is not a hyphen`);
-      for (const phrase of glossaryBanned) assert.ok(!text.includes(phrase), `${page.id} uses "${phrase}"`);
-      for (const word of BANNED_WORDS) assert.ok(!word.test(text), `${page.id} matches ${word}`);
-    }
-  });
-}
-
-test('an iPhone, iPad or Safari gets the own-page steps and an open browser gets the grid steps, never both', () => {
-  const open = ownerGuidePages({ blocked: false });
-  const blocked = ownerGuidePages({ blocked: true });
-  const lights = pages => pages.find(page => page.id === 'lights').steps.join('\n');
-  assert.match(lights(open), /Press a look in the grid/);
-  assert.doesNotMatch(lights(open), /own page/);
-  assert.match(lights(blocked), /own page/);
-  assert.doesNotMatch(lights(blocked), /in the grid/);
-  // A step with no form for a browser is left out, not shown blank.
-  assert.equal(blocked[0].steps.length, 5);
-  assert.equal(open[0].steps.length, 6);
-  const card = pages => pages.find(page => page.id === 'card').steps[0];
-  assert.match(card(blocked), /This browser cannot reach the card/);
-  assert.doesNotMatch(card(open), /cannot reach/);
-  // Loading a version or a card update always names Chrome or Edge on the same Wi-Fi.
-  for (const pages of [open, blocked]) {
-    assert.match(pages.find(page => page.id === 'changes').steps[1], /Chrome or Edge/);
-    assert.match(card(pages), /Chrome or Edge/);
+test('no card is a document: headline and line together stay within the word limit', () => {
+  for (const card of allGuideCards()) {
+    assert.ok(words(`${card.headline} ${card.line}`) <= MAX_CARD_WORDS, card.headline);
   }
+  assert.equal(MAX_CARD_WORDS, 16);
 });
 
-test('the default is the open browser', () => {
-  assert.deepEqual(ownerGuidePages(), ownerGuidePages({ blocked: false }));
+test('the guide uses no rejected word and no dash that is not a hyphen', () => {
+  const text = allGuideCards().map(card => `${card.headline}\n${card.line}`).join('\n')
+    + `\n${GUIDE_WELCOME.quiet}\n${GUIDE_COMPUTER.button}\n${welcomeButton({ name: 'Lotus' })}`;
+  assert.ok(!/—|–/.test(text));
+  for (const phrase of glossaryBanned) assert.ok(!text.includes(phrase), phrase);
+  for (const word of BANNED_WORDS) assert.ok(!word.test(text), String(word));
 });
 
-test('the guide quotes the exact labels the screens carry', () => {
-  const text = ownerGuidePages().flatMap(page => [page.intro, ...page.steps]).join('\n');
-  for (const label of [
-    'Check for a new version', 'Load version 3', 'Update card', 'All together', 'Settings and updates', 'Carry on',
-    'Start light test', 'The lights look correct', 'No, restore working setup', 'Start secure Wi-Fi update',
-    'Change network', 'Save and join Wi-Fi', 'Lightweaver-',
-  ]) assert.ok(text.includes(label), label);
+test('the Wi-Fi walk is five cards in the order of the real steps, each with a drawing', () => {
+  assert.deepEqual(GUIDE_WIFI_STEPS.map(step => step.id), ['wait', 'join', 'page', 'choose', 'save']);
+  for (const step of GUIDE_WIFI_STEPS) {
+    assert.ok(GUIDE_ART_IDS.includes(step.art), step.id);
+    assert.ok(step.headline && step.line);
+  }
+  const text = GUIDE_WIFI_STEPS.map(step => `${step.headline} ${step.line}`).join('\n');
+  for (const fact of ['Lightweaver-', 'No password', 'Change network', '2.4 GHz', 'Save and join Wi-Fi']) assert.ok(text.includes(fact), fact);
+});
+
+test('every drawing a card names exists', () => {
+  for (const art of [GUIDE_WELCOME.art, GUIDE_COMPUTER.art, ...GUIDE_TILES.map(tile => tile.art)]) assert.ok(GUIDE_ART_IDS.includes(art), art);
+});
+
+test('the welcome button names the first piece with a card, or reads Got it', () => {
+  const pieces = [{ name: 'Tree' }, { name: 'Lotus', cardId: 'lw-1', placeId: 'a' }, { name: 'Moss', cardId: 'lw-2', placeId: 'a' }];
+  assert.equal(firstPieceWithCard(pieces).name, 'Lotus');
+  assert.equal(welcomeButton(firstPieceWithCard(pieces)), 'Open Lotus');
+  assert.equal(welcomeButton(firstPieceWithCard([{ name: 'Tree' }])), 'Got it');
+  assert.equal(welcomeButton(null), 'Got it');
+});
+
+test('the tiles that apply follow the pieces and the browser', () => {
+  const one = [{ name: 'Lotus', cardId: 'lw-1', placeId: 'a' }];
+  const two = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'a' }];
+  const apart = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'b' }];
+  const ids = options => guideTiles(options).map(tile => tile.id);
+  assert.deepEqual(ids({ pieces: one }), ['look', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: two }), ['look', 'together', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: apart }), ['look', 'updates', 'wifi']);
+  assert.equal(hasTogetherPlace(two), true);
+  assert.equal(hasTogetherPlace(apart), false);
+  // Nothing with a card: only the Wi-Fi walk, or also the computer card where this browser cannot reach a piece.
+  assert.deepEqual(ids({ pieces: [{ name: 'Tree' }] }), ['wifi']);
+  assert.deepEqual(ids({ pieces: [{ name: 'Tree' }], blocked: true }), ['updates', 'wifi']);
+  assert.deepEqual(ids({}), ['wifi']);
 });
 
 test('the seen key names a hash of the account, never the email', () => {

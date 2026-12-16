@@ -5,7 +5,7 @@ import { type Page } from '@playwright/test';
 
 import { LibraryFixture } from './harness/libraryFixture';
 import { createPracticeCard } from './harness/practiceTiming';
-import { openCardHome } from './harness/cardHomeSetup';
+import { openCardHome, REMEMBER_CARD } from './harness/cardHomeSetup';
 import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
@@ -234,151 +234,344 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
 }
 
 // ---- The owner's guide ----
-// First run, the Guide door, four pages, and the two browsers that differ.
-// Contract: src/lib/ownerGuide.js (words) and src/components/pieces/OwnerGuide.jsx.
+// A welcome card, a menu of drawn tiles, pointers on the real controls, and a drawn Wi-Fi walk.
+// Contract: src/lib/ownerGuide.js (words), components/pieces/OwnerGuide.jsx (cards),
+// components/pieces/GuidePointer.jsx and lib/guidePointer.js (pointers).
 
-const GUIDE_TITLES = ['Using the lights', 'When a change is sent', 'Updating the card', 'A new Wi-Fi'];
-const GUIDE_TABS = ['Lights', 'Changes', 'Card update', 'Wi-Fi'];
+const GUIDE_CARD_ID = 'lw-0123456789a1';
+const GUIDE_HOST = 'lw-0123456789a1.local';
+const GUIDE_LOOKS = ['ember', 'drift', 'ocean', 'aurora', 'tide', 'moss'];
+const WIFI_HEADLINES = ['Wait a minute.', 'Join Lightweaver-…', 'Its page opens.', 'Choose your Wi-Fi.', 'Press Save and join Wi-Fi.'];
 
-// These specs are about the guide, so the harness must leave it unseen.
-async function unseenCustomer(page: Page, email = 'client@example.test') {
-  const fixture = await customerWithTwoPlaces(email);
-  fixture.markOwnerGuideSeen = false;
+// A customer whose first piece with a card is Lotus, a practice card behind it, and the guide unseen.
+// `pieces`: 'one' (Lotus), 'two' (Lotus and Tree in one place, both with a card) or 'bare' (a piece with no card).
+async function guideCustomer(page: Page, { pieces = 'one', unseen = true, remembered = false }: { pieces?: 'one' | 'two' | 'bare'; unseen?: boolean; remembered?: boolean } = {}) {
+  const fixture = new LibraryFixture('customer', 'client@example.test');
+  fixture.addAccount('client', 'customer', { displayName: 'Client One', mustChangePassword: false });
+  fixture.markOwnerGuideSeen = !unseen;
+  const project = fixture.seed('Austin piece');
+  const place = fixture.seedPlace('Austin');
+  if (pieces === 'bare') {
+    fixture.seedArtwork({ name: 'Tree', placeId: place.id, projectId: project.id, position: 0, publishedRevision: 1 });
+  } else {
+    fixture.seedArtwork({ name: 'Lotus', placeId: place.id, projectId: project.id, position: 0, cardId: GUIDE_CARD_ID, publishedRevision: 1, installedRevision: 1 });
+    if (pieces === 'two') fixture.seedArtwork({ name: 'Tree', placeId: place.id, projectId: project.id, position: 1, cardId: 'lw-0123456789a2', publishedRevision: 1 });
+  }
+  fixture.grantArtworks('client', { placeId: place.id });
+  fixture.seedAccountCard({ cardId: GUIDE_CARD_ID, name: 'Lotus', hostname: GUIDE_HOST, address: '192.168.1.20' });
+  const spec = {
+    ...cardState('installed-match'), ownerNoTouch: true, exactWrites: true,
+    patterns: GUIDE_LOOKS.map(id => ({ id, label: id[0].toUpperCase() + id.slice(1) })), currentIndex: 0, currentId: GUIDE_LOOKS[0],
+  } as any;
+  const { card } = createPracticeCard(spec, { cardId: GUIDE_CARD_ID });
   await fixture.install(page);
-  return fixture;
+  await card.install(page, [GUIDE_HOST, '192.168.1.20', 'lightweaver.local']);
+  // A browser that has met this card before connects to it by itself, as a customer's phone on the piece's Wi-Fi does.
+  if (remembered) await page.addInitScript(REMEMBER_CARD, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
+  return { fixture, card };
 }
 
-test('the guide opens by itself the first time, closing it marks it seen, and the Guide door opens it again', async ({ page }) => {
-  await unseenCustomer(page);
+const pointerStep = (page: Page) => page.evaluate(() => window.sessionStorage.getItem('lightweaver.guidePointer.v1') || '');
+const noSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+async function ringAround(page: Page, testId: string) {
+  const ring = (await page.getByTestId('guide-pointer-ring').boundingBox())!;
+  const control = (await page.getByTestId(testId).boundingBox())!;
+  // The ring is the control with a little room, never smaller than the part that is in view.
+  expect(ring.x).toBeLessThanOrEqual(control.x + 1);
+  expect(ring.y).toBeLessThanOrEqual(Math.max(control.y, 0) + 1);
+  expect(ring.x + ring.width).toBeGreaterThanOrEqual(control.x + control.width - 1);
+  return { ring, control };
+}
+
+test('the welcome card shows once: a drawing, two short lines, one button named for the first piece, and a quiet Not now', async ({ page }) => {
+  await guideCustomer(page);
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   const guide = page.getByTestId('owner-guide');
   await expect(guide).toBeVisible();
-  await expect(guide.getByRole('heading', { name: 'Guide' })).toBeVisible();
-  await expect(guide.getByTestId('owner-guide-page')).toHaveAttribute('data-page', 'lights');
-  await guide.getByRole('button', { name: 'Close' }).click();
-  await expect(guide).toHaveCount(0);
+  await expect(guide).toHaveAttribute('data-guide-view', 'welcome');
+  await expect(guide.getByRole('heading', { name: 'Your pieces are here.' })).toBeVisible();
+  await expect(guide).toContainText('Open one and play with its light.');
+  await expect(guide.getByRole('img', { name: /Three pieces on a wall/ })).toBeVisible();
+  await expect(guide.getByRole('button')).toHaveText(['Open Lotus', 'Not now']);
+  // No lists, no tabs, no paragraphs of steps.
+  await expect(guide.getByRole('tab')).toHaveCount(0);
+  await expect(guide.getByRole('listitem')).toHaveCount(0);
+  expect((await guide.innerText()).trim().split(/\s+/).length).toBeLessThanOrEqual(16);
+  await expect(guide).not.toContainText('—');
 
+  await guide.getByRole('button', { name: 'Not now' }).click();
+  await expect(guide).toHaveCount(0);
   // Once per account per browser: not after a reload, and not on coming back to the list.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('your-pieces-row')).toHaveCount(3);
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(1);
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
-
   // The browser holds one key, a hash of the account name, never the email.
   const stored = await page.evaluate(() => Object.fromEntries(Object.entries(window.localStorage).filter(([key]) => key.startsWith('lightweaver.ownerGuideSeen'))));
   expect(Object.keys(stored)).toHaveLength(1);
   expect(Object.keys(stored)[0]).toMatch(/^lightweaver\.ownerGuideSeen\.v1:[a-z0-9]+$/);
   expect(JSON.stringify(stored)).not.toMatch(/client|example|@/);
+  expect(await pointerStep(page)).toBe('');
+});
 
-  // The Guide door reopens it on the first page.
-  await page.getByTestId('your-pieces-guide').click();
-  await expect(page.getByTestId('owner-guide')).toBeVisible();
-  await expect(page.getByTestId('owner-guide-page')).toHaveAttribute('data-page', 'lights');
-  await page.keyboard.press('Escape');
+test('Escape closes the welcome card as seen, and a piece with no card turns its button into Got it', async ({ page }) => {
+  await guideCustomer(page, { pieces: 'bare' });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const guide = page.getByTestId('owner-guide');
+  await expect(guide.getByRole('button')).toHaveText(['Got it', 'Not now']);
+  await guide.getByRole('button', { name: 'Got it' }).click();
+  await expect(guide).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=pieces/);
+  expect(await pointerStep(page)).toBe('');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(1);
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
 });
 
-test('finishing the guide with Next and Done marks it seen too', async ({ page }) => {
-  await unseenCustomer(page);
+test('Open Lotus lands on the piece with a pointer on the looks, then on brightness once a look is pressed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await guideCustomer(page);
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=piece(&|$)/);
+
+  const pointer = page.getByTestId('guide-pointer');
+  await expect(pointer).toHaveAttribute('data-step', 'look', { timeout: 30000 });
+  await expect(pointer).toHaveAttribute('data-ready', 'yes');
+  await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Tap a look.');
+  const { ring, control } = await ringAround(page, 'piece-look-grid');
+  // The bubble is beside the grid, never over it, and inside the screen.
+  const bubble = (await page.getByTestId('guide-pointer-bubble').boundingBox())!;
+  expect(bubble.x).toBeGreaterThanOrEqual(0);
+  expect(bubble.x + bubble.width).toBeLessThanOrEqual(390);
+  expect(bubble.y + bubble.height <= control.y + 1 || bubble.y >= control.y + control.height - 1).toBe(true);
+  expect(ring.width).toBeLessThanOrEqual(390);
+  expect(await noSideways(page)).toBe(true);
+  // The ring never takes a press: the look under it still answers.
+  expect(await page.getByTestId('guide-pointer-ring').evaluate(element => getComputedStyle(element).pointerEvents)).toBe('none');
+  await expect(page.getByTestId('guide-pointer').locator('*:focus')).toHaveCount(0);
+
+  await page.getByTestId('piece-look-drift').click();
+  await expect(page.getByTestId('piece-look-drift')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pointer).toHaveAttribute('data-step', 'brightness');
+  await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Slide to dim or brighten.');
+  await ringAround(page, 'piece-brightness');
+  expect(await pointerStep(page)).toBe('brightness');
+
+  await page.getByTestId('piece-brightness').fill('40');
+  await expect(pointer).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
+});
+
+test('Got it ends a pointer, and leaving the screen ends it too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await guideCustomer(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page.getByTestId('guide-pointer')).toHaveAttribute('data-step', 'look', { timeout: 30000 });
+  // The bubble can be reached with the keyboard, and nothing else in it holds focus.
+  await page.getByTestId('guide-pointer-bubble').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
+
+  // Leaving: begin again from the menu, then go back to the list before using anything.
+  await page.getByRole('link', { name: 'Back to your pieces' }).click();
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-look').click();
+  await expect(page.getByTestId('guide-pointer')).toHaveAttribute('data-step', 'look', { timeout: 30000 });
+  await page.getByRole('link', { name: 'Back to your pieces' }).click();
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await expect.poll(() => pointerStep(page)).toBe('');
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+});
+
+test('the Guide button opens a menu of drawn tiles: three for one piece, four for a place with two', async ({ page }) => {
+  await guideCustomer(page, { pieces: 'one', unseen: false });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  await page.getByTestId('your-pieces-guide').click();
   const guide = page.getByTestId('owner-guide');
+  await expect(guide).toHaveAttribute('data-guide-view', 'menu');
+  await expect(guide.getByRole('heading', { name: 'Guide' })).toBeVisible();
+  const tiles = guide.getByTestId('owner-guide-tiles').getByRole('button');
+  await expect(tiles).toHaveText(['Play with the light', 'Changes and updates', 'New Wi-Fi']);
+  await expect(guide.getByRole('tab')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(guide).toHaveCount(0);
+});
+
+test('a place with two pieces that have a card adds the All together tile', async ({ page }) => {
+  await guideCustomer(page, { pieces: 'two', unseen: false });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces-guide').click();
+  const tiles = page.getByTestId('owner-guide-tiles').getByRole('button');
+  await expect(tiles).toHaveText(['Play with the light', 'All together', 'Changes and updates', 'New Wi-Fi']);
+});
+
+test('the All together tile closes the menu and points at the All together button, then at Look on all', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await guideCustomer(page, { pieces: 'two', unseen: false });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-together').click();
+  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  const pointer = page.getByTestId('guide-pointer');
+  await expect(pointer).toHaveAttribute('data-step', 'together');
+  await expect(pointer).toHaveAttribute('data-ready', 'yes');
+  await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Tap All together.');
+  await ringAround(page, 'your-pieces-together');
+  expect(await noSideways(page)).toBe(true);
+
+  await page.getByRole('button', { name: 'All together' }).click();
+  await expect(page.getByTestId('place-panel')).toBeVisible();
+  await expect(pointer).toHaveAttribute('data-step', 'together-look');
+  await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Pick a look for every piece.', { timeout: 30000 });
+  await expect(pointer).toHaveAttribute('data-ready', 'yes', { timeout: 30000 });
+  await ringAround(page, 'place-look-all');
+  // The bubble sits inside the panel, so its Got it can be reached while the rest of the page is inert.
+  await page.getByTestId('guide-pointer-bubble').getByRole('button', { name: 'Got it' }).click();
+  await expect(pointer).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
+});
+
+test('Changes and updates opens the piece on its Card page with a pointer on Check for a new version', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await guideCustomer(page, { unseen: false, remembered: true });
+  // The way the other customer-at-the-card specs reach a connected card: load on the card screen, which a customer lands back from on Your pieces.
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-updates').click();
+  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card&section=overview/);
+  await expect(page.getByTestId('customer-piece-home')).toBeVisible();
+  const pointer = page.getByTestId('guide-pointer');
+  await expect(pointer).toHaveAttribute('data-step', 'check');
+  await expect(pointer).toHaveAttribute('data-ready', 'yes', { timeout: 60000 });
+  await expect(page.getByTestId('guide-pointer-bubble')).toContainText('Tap to see if anything was sent.');
+  await ringAround(page, 'card-check-version-button');
+  expect(await noSideways(page)).toBe(true);
+  await page.getByTestId('card-check-version-button').click();
+  await expect(pointer).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
+  // The real screen says what is ready; the guide adds no words of its own.
+  await expect(page.getByTestId('card-check-version-result')).toBeVisible({ timeout: 30000 });
+});
+
+test('on an iPhone, iPad or Safari the piece page keeps its one button and shows no pointer, and Changes and updates says to use a computer', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { card } = await guideCustomer(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('owner-guide').getByRole('button', { name: 'Open Lotus' }).click();
+  await expect(page.getByRole('heading', { name: /open Lotus from its own page/ })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+  await expect.poll(() => pointerStep(page)).toBe('');
+
+  await page.getByRole('link', { name: 'Back to your pieces' }).click();
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-updates').click();
+  const guide = page.getByTestId('owner-guide');
+  await expect(guide).toHaveAttribute('data-guide-view', 'computer');
+  await expect(guide.getByRole('img', { name: 'A laptop on Wi-Fi' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Use a computer for this.' })).toBeVisible();
+  await expect(guide).toContainText('Chrome or Edge, on the same Wi-Fi as your piece.');
+  expect(await noSideways(page)).toBe(true);
+  await guide.getByRole('button', { name: 'Got it' }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=pieces/);
+});
+
+test('the Wi-Fi walk is five drawn cards, moved with Next, Back, the arrow keys and the dots, and the last says Done', async ({ page }) => {
+  await guideCustomer(page, { unseen: false });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-wifi').click();
+  const guide = page.getByTestId('owner-guide');
+  await expect(guide).toHaveAttribute('data-guide-view', 'wifi');
+  const card = guide.getByTestId('owner-guide-card');
   const next = guide.getByTestId('owner-guide-next');
-  for (const title of GUIDE_TITLES.slice(0, 3)) {
-    await expect(guide.getByRole('heading', { name: title })).toBeVisible();
-    await expect(next).toHaveText('Next');
-    await next.click();
+  const back = guide.getByTestId('owner-guide-back');
+  await expect(guide.getByTestId('owner-guide-dot-5')).toBeVisible();
+  await expect(guide.getByRole('button', { name: /^Step \d of 5$/ })).toHaveCount(5);
+  await expect(back).toBeDisabled();
+  for (const [index, headline] of WIFI_HEADLINES.entries()) {
+    await expect(card).toHaveCount(1);
+    await expect(guide.getByRole('heading', { name: headline })).toBeVisible();
+    await expect(guide.getByRole('img')).toHaveCount(1);
+    await expect(guide.getByTestId(`owner-guide-dot-${index + 1}`)).toHaveAttribute('aria-current', 'step');
+    if (index < 4) { await expect(next).toHaveText('Next'); await next.click(); }
   }
-  await expect(guide.getByRole('heading', { name: GUIDE_TITLES[3] })).toBeVisible();
   await expect(next).toHaveText('Done');
+  await expect(guide).toContainText('Then join your home Wi-Fi again.');
+  await back.click();
+  await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[3] })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[2] })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[3] })).toBeVisible();
+  await guide.getByTestId('owner-guide-dot-1').click();
+  await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[0] })).toBeVisible();
+  await expect(guide.getByRole('img', { name: /Lightweaver-A1B2|looking for its Wi-Fi/ })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(guide.getByRole('heading', { name: WIFI_HEADLINES[0] })).toBeVisible();
+  await guide.getByTestId('owner-guide-dot-5').click();
   await next.click();
   await expect(guide).toHaveCount(0);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('your-pieces-row')).toHaveCount(3);
-  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  expect(await pointerStep(page)).toBe('');
 });
 
-test('each of the four pages is one tab away and holds two to six numbered steps', async ({ page }) => {
-  await unseenCustomer(page);
+test('each card of the Wi-Fi walk names the drawing it shows', async ({ page }) => {
+  await guideCustomer(page, { unseen: false });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('your-pieces-guide').click();
+  await page.getByTestId('owner-guide-tile-wifi').click();
   const guide = page.getByTestId('owner-guide');
-  await expect(guide).toBeVisible();
-  const tabs = guide.getByRole('tablist', { name: 'Guide pages' }).getByRole('tab');
-  await expect(tabs).toHaveText(GUIDE_TABS);
-  for (const [index, title] of GUIDE_TITLES.entries()) {
-    await tabs.nth(index).click();
-    await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true');
-    await expect(guide.getByRole('tabpanel').getByRole('heading', { name: title })).toBeVisible();
-    const steps = guide.getByRole('tabpanel').getByRole('listitem');
-    const count = await steps.count();
-    expect(count).toBeGreaterThanOrEqual(2);
-    expect(count).toBeLessThanOrEqual(6);
+  const names = [/looking for its Wi-Fi/, /Lightweaver-A1B2/, /Change network button/, /password/, /full Wi-Fi/];
+  for (const [index, name] of names.entries()) {
+    await expect(guide.getByRole('img', { name })).toBeVisible();
+    if (index < 4) await guide.getByTestId('owner-guide-next').click();
   }
-  // The arrow keys move between the tabs.
-  await tabs.nth(3).focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-  // The exact labels the pages quote are on the page they belong to.
-  await tabs.nth(1).click();
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Check for a new version');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Load version 3');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('never contact the internet by themselves');
-  await tabs.nth(2).click();
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Update card');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Keeps Wi-Fi, project, patterns, wiring, and settings.');
-  await tabs.nth(3).click();
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Lightweaver-');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Save and join Wi-Fi');
-  await expect(guide).not.toContainText('\u2014');
 });
 
-test('phone 390 px: the four tabs, the page and the one button fit without sideways scrolling', async ({ page }) => {
+test('phone 390 px: every guide card fits without sideways scrolling, with its one button in view', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await unseenCustomer(page);
+  await guideCustomer(page, { pieces: 'two' });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   const guide = page.getByTestId('owner-guide');
-  await expect(guide).toBeVisible();
-  const tabs = guide.getByRole('tab');
-  for (let index = 0; index < 4; index += 1) {
-    await tabs.nth(index).click();
+  const fits = async () => {
     const box = (await guide.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.y + box.height).toBeLessThanOrEqual(844);
     expect(await guide.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    for (let at = 0; at < 4; at += 1) {
-      const tab = (await tabs.nth(at).boundingBox())!;
-      expect(tab.width).toBeGreaterThan(60);
-      expect(tab.height).toBeGreaterThanOrEqual(44);
-      expect(tab.x + tab.width).toBeLessThanOrEqual(390);
-    }
-    await expect(guide.getByTestId('owner-guide-next')).toBeInViewport();
+    expect(await noSideways(page)).toBe(true);
+  };
+  await expect(guide).toHaveAttribute('data-guide-view', 'welcome');
+  await fits();
+  await expect(guide.getByTestId('owner-guide-primary')).toBeInViewport();
+  await guide.getByRole('button', { name: 'Not now' }).click();
+  await page.getByTestId('your-pieces-guide').click();
+  await expect(guide).toHaveAttribute('data-guide-view', 'menu');
+  await fits();
+  for (const tile of await guide.getByTestId('owner-guide-tiles').getByRole('button').all()) {
+    const box = (await tile.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await guide.getByTestId('owner-guide-tile-wifi').click();
+  for (let index = 0; index < 5; index += 1) {
+    await fits();
+    await expect(guide.getByTestId('owner-guide-next')).toBeInViewport();
+    if (index < 4) await guide.getByTestId('owner-guide-next').click();
+  }
 });
 
-test('on an iPhone, iPad or Safari the lights page names the piece\'s own page, and not the grid', async ({ page }) => {
-  await page.addInitScript(() => { (window as any).__lwProbingBlocked = true; });
-  await unseenCustomer(page);
-  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  const guide = page.getByTestId('owner-guide');
-  await expect(guide).toHaveAttribute('data-blocked', 'yes');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('from its own page');
-  await expect(guide.getByTestId('owner-guide-page')).not.toContainText('in the grid');
-  await expect(guide.getByTestId('owner-guide-page')).not.toContainText('Stay');
-  await guide.getByRole('tab', { name: 'Card update' }).click();
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('This browser cannot reach the card');
-});
-
-test('a browser that can reach the piece gets the grid steps, and the wifi page is the same everywhere', async ({ page }) => {
-  await unseenCustomer(page);
-  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  const guide = page.getByTestId('owner-guide');
-  await expect(guide).toHaveAttribute('data-blocked', 'no');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Press a look in the grid');
-  await expect(guide.getByTestId('owner-guide-page')).toContainText('Press Stay');
-  await expect(guide.getByTestId('owner-guide-page')).not.toContainText('from its own page');
-});
-
-test('a customer with no pieces yet is not shown the guide by itself, but can open it', async ({ page }) => {
+test('a customer with no pieces yet is not shown the welcome card, but can open the menu', async ({ page }) => {
   const fixture = new LibraryFixture('customer', 'bare@example.test');
   fixture.markOwnerGuideSeen = false;
   await fixture.install(page);
@@ -386,7 +579,7 @@ test('a customer with no pieces yet is not shown the guide by itself, but can op
   await expect(page.getByTestId('your-pieces-empty')).toBeVisible();
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
   await page.getByTestId('your-pieces-guide').click();
-  await expect(page.getByTestId('owner-guide')).toBeVisible();
+  await expect(page.getByTestId('owner-guide-tiles').getByRole('button')).toHaveText(['New Wi-Fi']);
 });
 
 test('another account having seen the guide does not hide it from this one, and All together works after it closes', async ({ page }) => {
@@ -404,10 +597,41 @@ test('another account having seen the guide does not hide it from this one, and 
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
   // This account has not seen it, whoever else did.
   await expect(page.getByTestId('owner-guide')).toBeVisible();
-  await page.getByTestId('owner-guide').getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('owner-guide').getByRole('button', { name: 'Not now' }).click();
   await page.getByRole('button', { name: 'All together' }).click();
   await expect(page.getByTestId('place-panel')).toBeVisible();
   await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+});
+
+test('a maker account never sees the guide or a pointer, even with a pointer left in the session', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  fixture.markOwnerGuideSeen = false;
+  await page.addInitScript(() => { window.sessionStorage.setItem('lightweaver.guidePointer.v1', 'look'); });
+  await fixture.install(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+  await expect(page.getByTestId('your-pieces-guide')).toHaveCount(0);
+  await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  for (const hash of ['#screen=layout', '#screen=card', '#screen=piece', '#screen=pieces']) {
+    await page.evaluate(target => { window.location.hash = target; }, hash);
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+    await expect(page.getByTestId('owner-guide')).toHaveCount(0);
+  }
+});
+
+test('a pointer left over from an earlier visit shows nothing on a screen that does not serve its step', async ({ page }) => {
+  await guideCustomer(page, { unseen: false });
+  await page.addInitScript(() => { window.sessionStorage.setItem('lightweaver.guidePointer.v1', 'check'); });
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(1);
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
+  // A step that is not one of ours is never believed.
+  await page.evaluate(() => window.sessionStorage.setItem('lightweaver.guidePointer.v1', 'old-step'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(1);
+  await expect(page.getByTestId('guide-pointer')).toHaveCount(0);
 });
 
 // ---- The control drawer: a customer gets looks and brightness, not the maker's tools ----

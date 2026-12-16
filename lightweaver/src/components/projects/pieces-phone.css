@@ -16,32 +16,7 @@
 .your-pieces-links { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1) var(--space-2); }
 .place-transport { display: contents; }
 
-/* The guide: one sheet, four tabs in a row, numbered steps, one primary button. */
-.owner-guide { display: flex; flex-direction: column; gap: var(--space-3); }
-.owner-guide-head { display: flex; align-items: center; gap: var(--space-2); }
-.owner-guide-head h2 { flex: 1 1 auto; margin: 0; }
-.owner-guide-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
-.owner-guide-tab {
-  min-height: var(--control-h); padding: 0 var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-sm);
-  background: var(--bg-elev); color: var(--text-mid); font: inherit; font-size: var(--text-caption); cursor: pointer;
-}
-.owner-guide-tab:hover { background: var(--bg-elev-2); color: var(--text-hi); }
-.owner-guide-tab[aria-selected="true"] { border-color: var(--accent); background: var(--bg-sel); color: var(--text-hi); }
-.owner-guide-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.owner-guide-page h3 { margin: 0 0 var(--space-2); color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
-.owner-guide-intro { margin: 0 0 var(--space-2); color: var(--text-lo); font-size: var(--text-small); }
-.owner-guide-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding-left: var(--space-6); color: var(--text-mid); font-size: var(--text-small); }
-.owner-guide-foot { display: flex; justify-content: flex-end; }
-
 @media (max-width: 640px) {
-  .cloud-library-backdrop:has(.owner-guide) { place-items: end stretch; padding: 0; }
-  .owner-guide {
-    width: 100%; max-width: none; max-height: 90dvh; overflow-y: auto; box-sizing: border-box;
-    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-    border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0;
-  }
-  .owner-guide-tab { min-height: var(--control-h-touch); }
-  .owner-guide-foot .btn { flex: 1 1 auto; min-height: var(--control-h-touch); justify-content: center; }
   .your-pieces-together { min-height: var(--control-h-touch); }
   .cloud-library-backdrop:has(.place-panel) { place-items: end stretch; padding: 0; }
   .place-panel {

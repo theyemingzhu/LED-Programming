@@ -198,7 +198,7 @@ export class LibraryFixture {
   delayNextCreate = false;
   delayedCreateStarted: Promise<void> | null = null;
   private signalDelayedCreateStarted: (() => void) | null = null;
-  // The owner's guide opens by itself the first time a customer reaches Your pieces with a
+  // The owner's welcome card opens by itself the first time a customer reaches Your pieces with a
   // piece. Almost every spec is about something else, so install() marks it seen for each
   // account in the fixture. A spec about the guide sets this to false before install().
   markOwnerGuideSeen = true;
