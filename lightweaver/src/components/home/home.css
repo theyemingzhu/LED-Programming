@@ -336,3 +336,26 @@
 @media (max-width: 820px) {
   .home .cloud-account-create, .home .cloud-account-create.is-passwordless { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* On a phone the crumb drops its "Projects /" prefix; the switcher stays as
+   a small chevron before the project name, a full tap target. */
+@media (max-width: 640px) {
+  .topbar .crumb > span.home-switcher:first-child { display: inline-flex; flex: 0 0 auto; }
+  .topbar .crumb .home-switcher-btn {
+    display: inline-grid;
+    place-items: center;
+    width: var(--lw-tap);
+    height: var(--lw-tap);
+    padding: 0;
+    font-size: 0;
+  }
+  .topbar .crumb .home-switcher-btn::before {
+    content: "";
+    width: var(--space-2);
+    height: var(--space-2);
+    margin-top: calc(var(--space-1) * -1);
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+  }
+}
