@@ -45,7 +45,7 @@ As of 2026-06 the runtime is **ESP32-S3 only**. The card runs the Lightweaver fi
 - `led-art-mapper/` is the standalone geometry tool. Its WLED and coordinate artifacts are external exports, not the active card runtime contract.
 - `lightweaver/` (React) is the public Studio, installer, design, commissioning, and control surface.
 - `visitor-ui/` is a **future Pi-hosted** branded React UI (captive-portal scene selector per `branded-installation-ui.md`). **Not in the current ESP-only plan** — the firmware card page is today's visitor UI. Retained for a future Pi integration; visitor-facing polish goes into the firmware page for now.
-- **Tests** live under `/e2e/`. **Diagnostic scripts** are archived in `/scripts/debug/`.
+- **Tests**: Studio specs and node tests live in `lightweaver/tests/`; `/e2e/` holds only the mapper app's browser tests. **Diagnostic scripts** are archived in `/scripts/debug/`.
 
 ## Shipment vocabulary and standing authorization
 
@@ -234,6 +234,7 @@ Full policy: `docs/branch-maintenance.md`. The short version every session must 
 - **Half-built work never merges.** Wrapping an unfinished stream = push the branch + a TODO.md resume entry (branch name, done, remaining, resume point). No resume entry, no wrap.
 
 ## Where to look for…
+- **Where any folder or file belongs, naming rules** → `docs/STRUCTURE.md`
 - **Launch checklist / deployment source of truth** → `docs/deployment-checklist.md`
 - **Project roadmap (living source of truth)** → `docs/roadmap.md`
 - **Hardware research** → `research.md`

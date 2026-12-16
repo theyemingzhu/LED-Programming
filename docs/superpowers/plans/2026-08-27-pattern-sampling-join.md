@@ -38,7 +38,7 @@ Two facts from the 2026-08-27 audit, both still true in source:
 
 2. **Sliders are a hike.** On desktop `.pm-grid` is `1fr + 330px` with `align-items: start` and **no sticky aside**, so scrolling the 24-card grid (then Show more) takes Speed/Brightness/Hue off the top. On phone (`max-width: 900px`) the aside is `order: -1` and only `.pm-preview-pane` is sticky — the Color pane with the sliders scrolls away the moment you enter the grid. `PATTERN_PAGE = 24` in `lw-pattern.jsx`. That is the “scroll so far from patterns to sliders” bug.
 
-This plan continues `lightweaver/todo/plans/patternlab-rebuild.md` remaining item (2) — auto-load current pattern — and does **not** take on that plan’s Phase 3 bake or Phase 4 living generators.
+This plan continues `todo/plans/patternlab-rebuild.md` remaining item (2) — auto-load current pattern — and does **not** take on that plan’s Phase 3 bake or Phase 4 living generators.
 
 ---
 
