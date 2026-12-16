@@ -46,6 +46,8 @@ async function seed(page: Page) {
 type Where = { selector: string; fx?: number; fy?: number };
 // Send an event at a point inside an element (fx, fy are fractions of its box).
 async function send(page: Page, name: string, detail: Record<string, unknown>, where: Where) {
+  // The target may only just be rendering after the previous drop.
+  await page.locator(where.selector).first().waitFor({ state: 'visible' });
   return page.evaluate(({ name, detail, where }) => {
     const element = document.querySelector(where.selector) as HTMLElement;
     const box = element.getBoundingClientRect();
@@ -153,7 +155,9 @@ test('double-click opens what a Moment plays', async ({ page }) => {
   await expect(page.getByTestId('timeline-tune-note')).toHaveText('Shows on the card, not in this preview.');
   await page.keyboard.press('Escape');
   // A comp opens in Layers with the Moment selected.
-  expect((await saved(page)).layout.groupings.activeId).toBe('g1');
+  // Open another comp first, so the double-click has something to change.
+  await page.getByRole('tab', { name: 'By GPIO' }).click();
+  await expect.poll(async () => (await saved(page)).layout.groupings.activeId).toBe('g1');
   await page.getByTestId('timeline-moment-comp-g2').dblclick({ position: { x: 150, y: 20 } });
   await expect(page.getByTestId('timeline-moment-comp-g2')).toHaveAttribute('aria-selected', 'true');
   await expect.poll(async () => (await saved(page)).layout.groupings.activeId).toBe('g2');
