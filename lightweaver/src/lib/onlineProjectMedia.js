@@ -8,7 +8,7 @@ function requirePlaylistRecordings(project, available) {
   for (const item of controller(project)?.playlist || []) {
     if (item?.enabled === false || (item?.type !== 'sequence' && !item?.sequenceAssetId)) continue;
     if (!available(assets.get(item.sequenceAssetId || item.id))) {
-      throw new Error(`Playlist recording “${item.label || item.sequenceAssetId || item.id}” is missing its media. Import its original backup or record it again.`);
+      throw new Error(`Timeline recording “${item.label || item.sequenceAssetId || item.id}” is missing its media. Import its original backup or record it again.`);
     }
   }
 }

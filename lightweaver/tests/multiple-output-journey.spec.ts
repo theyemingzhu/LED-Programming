@@ -128,7 +128,7 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
     )?.id || '';
   });
   expect(savedLookId).toBeTruthy();
-  await page.getByRole('button', { name: 'Add Two-strip saved look to playlist' }).click();
+  await page.getByRole('button', { name: 'Add Two-strip saved look to timeline' }).click();
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser' }).click();
   const savedPlaylistId = await page.evaluate(({ lookId }) => {
@@ -138,12 +138,15 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
     )?.id || '';
   }, { lookId: savedLookId });
   expect(savedPlaylistId).toBeTruthy();
-  await openStudioPlace(page, 'Playlist');
-  await expect(page.locator('[data-testid^="playlist-row-"]').filter({ hasText: 'Two-strip saved look' }))
+  await openStudioPlace(page, 'Timeline');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await expect(page.locator('[data-testid^="timeline-moment-"], [data-testid^="timeline-row-"]').filter({ hasText: 'Two-strip saved look' }).first())
     .toBeVisible();
-  await page.getByTestId('playlist-enabled-toggle').click();
-  await page.getByRole('button', { name: 'Install playlist on card' }).click();
-  await expect(page.getByTestId('playlist-card-status')).toContainText('Playlist installed on card.');
+  await page.getByTestId('timeline-card').click();
+  await page.getByTestId('timeline-card-play-on').click();
+  await openStudioPlace(page, 'Patterns');
+  await page.getByTestId('pattern-install-on-card').click();
+  await expect.poll(() => card.savedConfig ? 1 : 0).toBe(1);
   const savedPatternReadback = await page.evaluate(async () => {
     const [status, patterns] = await Promise.all([
       fetch('http://lightweaver.local/api/status').then(response => response.json()),

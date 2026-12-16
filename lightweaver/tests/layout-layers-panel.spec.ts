@@ -167,20 +167,19 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   await expect(page.getByTestId('wire-live-lights-state')).toHaveText('Connect the card to see this on the strips.');
 });
 
-test('a playlist entry names its arrangement, and that arrangement tab counts it', async ({ page }) => {
+test('a Timeline Moment names its arrangement, and that arrangement tab counts it', async ({ page }) => {
   await openArrange(page);
   await addArrangement(page, 'Second');
   const firstName = await page.getByTestId('arrangement-tabs').locator('[role="tab"] .arr-tab-name').first().innerText();
 
   await page.evaluate(() => { window.location.hash = '#screen=playlist'; });
-  const tile = page.locator('.pl-pattern-tile:not(.is-added)').first();
-  await expect(tile).toBeVisible();
-  const label = await tile.locator('.pl-chip-nm').innerText();
-  await tile.click();
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-menu').locator('[data-testid^="timeline-add-pattern-"]').first().click();
 
-  // The new entry remembers the arrangement that was open.
-  const row = page.locator('.pl-row').filter({ hasText: label });
-  const picker = row.locator('select[data-testid^="playlist-arrangement-"]');
+  // The new Moment remembers the arrangement that was open.
+  await page.locator('[data-testid^="timeline-moment-"][data-moment-id], [data-testid^="timeline-row-"]').first().click();
+  const picker = page.getByTestId('timeline-arrangement');
   await expect(picker).toBeVisible();
   await expect(picker.locator('option:checked')).toHaveText('Second');
 
@@ -191,7 +190,7 @@ test('a playlist entry names its arrangement, and that arrangement tab counts it
   await expect(page.getByTestId('layers-panel')).toBeVisible();
   const counted = tab(page, firstName).locator('[data-testid^="grouping-uses-"]');
   await expect(counted).toHaveText('▸1');
-  await expect(counted).toHaveAttribute('title', 'Used by 1 playlist entry');
+  await expect(counted).toHaveAttribute('title', 'Used by 1 Moment');
   await expect(tab(page, 'Second').locator('[data-testid^="grouping-uses-"]')).toHaveCount(0);
 });
 

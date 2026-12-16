@@ -24,9 +24,9 @@ export function normalizeClientPlaylist(value, patterns, cardId) {
   const installed = new Set(patterns.map(pattern => pattern.id));
   if (value?.ok !== true || value.cardId !== cardId || typeof value.revision !== 'string' || !value.revision || typeof value.enabled !== 'boolean'
     || !Number.isInteger(value.fadeMs) || value.fadeMs < 0 || value.fadeMs > 10000
-    || !Array.isArray(value.entries) || value.entries.length > CLIENT_PLAYLIST_LIMIT) throw new Error('The card returned an invalid playlist.');
+    || !Array.isArray(value.entries) || value.entries.length > CLIENT_PLAYLIST_LIMIT) throw new Error('The card returned an invalid timeline.');
   if (value.entries.some(entry => !installed.has(entry.patternId) || !Number.isInteger(entry.dwellSeconds) || entry.dwellSeconds < 1 || entry.dwellSeconds > 3600)) {
-    throw new Error('The saved playlist contains an unavailable pattern or duration.');
+    throw new Error('The saved timeline contains an unavailable pattern or duration.');
   }
   return { ok: true, cardId, revision: value.revision, enabled: value.enabled, fadeMs: value.fadeMs,
     entries: value.entries.map(({ patternId, dwellSeconds }) => ({ patternId, dwellSeconds })) };

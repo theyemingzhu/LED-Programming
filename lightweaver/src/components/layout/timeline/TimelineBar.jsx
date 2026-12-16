@@ -94,10 +94,18 @@ export function TimelineBar({ state }) {
   const varySeed = useRef(0);
 
   // #screen=layout&time=open opens it tall.
+  // The Play entry asks again with `lw:timeline-open` when the route already names it.
   useEffect(() => {
-    if (new URLSearchParams(window.location.hash.slice(1)).get('time') !== 'open') return;
-    setOpen(true);
-    setHeight(current => Math.max(current, TALL_HEIGHT));
+    const openTall = () => { setOpen(true); setHeight(current => Math.max(current, TALL_HEIGHT)); };
+    const onRoute = () => {
+      const route = new URLSearchParams(window.location.hash.slice(1));
+      // The retired Playlist and Play addresses are read before the route settles on Layout.
+      if (route.get('time') === 'open' || ['playlist', 'play'].includes(route.get('screen'))) openTall();
+    };
+    onRoute();
+    const names = ['lw:timeline-open', 'hashchange'];
+    names.forEach(name => window.addEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
+    return () => names.forEach(name => window.removeEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
   }, []);
   useEffect(() => { remember(OPEN_KEY, open ? '1' : '0'); }, [open]);
 
@@ -295,7 +303,8 @@ export function TimelineBar({ state }) {
 
   // --- the card ---------------------------------------------------------------
   const installed = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
-  const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : null;
+  // Offline the chip still opens the menu, so Play on the card can be set before a card is connected.
+  const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : 'No card connected';
   const [cardMessage, setCardMessage] = useState('');
   const sendToCard = async verb => {
     try { await postPlaylistControlToCard(verb, cardConnectionOptionsFor(getCardLinkState(), card.host || undefined)); setCardMessage(''); }
@@ -353,7 +362,7 @@ export function TimelineBar({ state }) {
                               draft={draft} setDraft={setDraft}/>
                 </div>
               </div>
-              {selected && selectedRect && layersSentence && <NoLayersRow sentence={layersSentence}/>}
+              {selected && selectedRect && layersSentence && <NoLayersRow sentence={layersSentence} moment={selected}/>}
               {selected && selectedRect && hasLayerRows && (
                 <LayerRows moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} arrangements={arrangements} chips={chips}
                            selectedChangeId={selectedChangeId} onSelectChange={setSelectedChangeId} actions={layerActions}/>
@@ -396,6 +405,7 @@ export function TimelineBar({ state }) {
             <MenuItem testId="timeline-card-carry" onClick={() => { void sendToCard('play'); setMenu(null); }}>Carry on</MenuItem>
             <MenuItem testId="timeline-card-stay" onClick={() => { void sendToCard('pause'); setMenu(null); }}>Stay</MenuItem>
             <MenuItem testId="timeline-card-next" onClick={() => { void sendToCard('next'); setMenu(null); }}>Next</MenuItem>
+            <MenuItem testId="timeline-card-previous" onClick={() => { void sendToCard('previous'); setMenu(null); }}>Previous</MenuItem>
           </>}
           {cardMessage && <p className="tl-note">{cardMessage}</p>}
         </PopMenu>

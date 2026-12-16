@@ -113,29 +113,6 @@ async function mockPairedButMismatchedPatternsCard(page, project, cardId: string
   await expect(page.locator('.pm')).toBeVisible();
 }
 
-async function gotoPlaylist(page, project) {
-  await page.addInitScript((savedProject) => {
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(savedProject));
-  }, project);
-  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
-}
-
-function makePlaylistProject({ count = 2 } = {}) {
-  const project = createDefaultProject();
-  project.id = 'u2-compact-playlist';
-  project.name = 'U2 compact playlist fixture';
-  const patterns = CARD_PATTERN_BANK.slice(0, count);
-  project.devices.standaloneController.playlist = patterns.map((pattern, order) => ({
-    id: pattern.id,
-    label: pattern.label,
-    type: 'pattern',
-    patternId: pattern.id,
-    enabled: true,
-    order,
-  }));
-  return project;
-}
-
 const SHARED_SEND_STATUS_LABELS = [
   'Previewing in Studio',
   'Sending to Lightweaver',
@@ -166,61 +143,6 @@ test('Patterns preview status uses the shared send-status vocabulary', async ({ 
   for (const retired of RETIRED_SEND_STATUS_LITERALS) {
     await expect(page.locator('.pm-target')).not.toContainText(retired);
   }
-});
-
-test('Playlist Playing stat uses the shared send-status vocabulary, never its own boolean wording', async ({ page }) => {
-  const project = makePlaylistProject({ count: 2 });
-  await gotoPlaylist(page, project);
-
-  const playingNote = page.getByTestId('playlist-stat-playing').locator('.n');
-  await expect(playingNote).toHaveText('Previewing in Studio');
-  await expect(playingNote).not.toHaveText('no live look sent');
-  await expect(playingNote).not.toHaveText('live preview confirmed');
-});
-
-// ── Item 2: Playlist stays first on a phone ─────────────────────────────────
-
-test('at 390px Playlist keeps the order above the Saved looks / Patterns source picker', async ({ page }) => {
-  const project = makePlaylistProject({ count: 2 });
-  await gotoPlaylist(page, project);
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  const mainFirstChild = page.locator('.pm-main > *').first();
-  const savedLooksPanel = page.getByTestId('playlist-source-picker');
-  await expect(mainFirstChild).toBeVisible();
-  await expect(savedLooksPanel).toBeVisible();
-  await expect(savedLooksPanel).toContainText('Saved looks (0)');
-
-  const mainBox = await mainFirstChild.boundingBox();
-  const savedBox = await savedLooksPanel.boundingBox();
-  expect(mainBox).not.toBeNull();
-  expect(savedBox).not.toBeNull();
-  expect(mainBox!.y).toBeLessThan(savedBox!.y);
-});
-
-test('Pattern Pool keeps the canonical grid stable and marks patterns already in the playlist', async ({ page }) => {
-  const project = makePlaylistProject({ count: 2 });
-  await gotoPlaylist(page, project);
-
-  const tiles = page.locator('.pl-pattern-tile');
-  await expect(tiles).toHaveCount(CARD_PATTERN_BANK.length);
-  await expect(tiles.nth(0)).toContainText(CARD_PATTERN_BANK[0].label);
-  await expect(tiles.nth(1)).toContainText(CARD_PATTERN_BANK[1].label);
-  await expect(page.locator('.pl-pattern-tile .pl-chip-add')).toHaveCount(0);
-
-  const selected = page.getByRole('button', { name: /Aurora.*already in playlist/i });
-  await expect(selected).toHaveAttribute('aria-pressed', 'true');
-  await expect(selected).toContainText('Added');
-
-  const availablePattern = CARD_PATTERN_BANK[2];
-  const available = page.getByRole('button', { name: `Add ${availablePattern.label}`, exact: true });
-  await expect(available).toHaveAttribute('aria-pressed', 'false');
-  await available.click();
-
-  await expect(tiles).toHaveCount(CARD_PATTERN_BANK.length);
-  await expect(tiles.nth(0)).toContainText(CARD_PATTERN_BANK[0].label);
-  await expect(tiles.nth(1)).toContainText(CARD_PATTERN_BANK[1].label);
-  await expect(page.getByRole('button', { name: new RegExp(`${availablePattern.label}.*already in playlist`, 'i') })).toHaveAttribute('aria-pressed', 'true');
 });
 
 // ── Item 3: the header count can never exceed its own total ────────────────
@@ -306,12 +228,3 @@ test('Patterns no longer reuses "On the card now" as a per-tap confirmed label',
 
 // ── Item 8: no dead menu wrapper around a single button ─────────────────────
 
-test('Playlist "Copy card config" is a plain toolbar button, not a menu wrapper', async ({ page }) => {
-  const project = makePlaylistProject({ count: 2 });
-  await gotoPlaylist(page, project);
-
-  const copyButton = page.getByRole('button', { name: 'Copy card config' });
-  await expect(copyButton).toBeVisible();
-  const hasMenuAncestor = await copyButton.evaluate((el) => Boolean(el.closest('.pm-menu')));
-  expect(hasMenuAncestor).toBe(false);
-});

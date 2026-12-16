@@ -24,7 +24,7 @@ const RETURN_SCREENS = Object.freeze({
   pattern: 'Patterns',
   patterns: 'Patterns',
   'pattern-lab': 'Lab',
-  playlist: 'Playlist',
+  playlist: 'Timeline',
   layout: 'Layout',
   show: 'Show',
 });

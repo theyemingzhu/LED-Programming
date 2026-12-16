@@ -7,7 +7,6 @@ import './styles/v3-layout-extra.css';
 import './styles/v3-layout-modes.css';
 import './styles/v3-settings-extra.css';
 import './styles/v3-patterns-extra.css';
-import './styles/v3-playlist-extra.css';
 import App from './v3/app.jsx';
 import { authorizeCardLocalProject, bootstrapCardLocalAuthority } from './lib/cardLocalBootstrap.js';
 import { detectRuntimeMode, installCardSecureToolHandback } from './lib/runtimeMode.js';

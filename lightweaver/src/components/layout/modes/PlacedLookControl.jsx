@@ -178,7 +178,7 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
       if (recordedFor.current !== look) return;
       setRecording({
         state: 'saved', bytes: result.asset.byteLength,
-        text: `${replacing ? 'Updated' : 'Saved as'} “${result.asset.label}” in this project's recordings: ${checked.length.charAt(0).toLowerCase()}${checked.length.slice(1)}, ${megabytes(result.asset.byteLength)} MB. To play it on the card, add it to the Playlist.`,
+        text: `${replacing ? 'Updated' : 'Saved as'} “${result.asset.label}” in this project's recordings: ${checked.length.charAt(0).toLowerCase()}${checked.length.slice(1)}, ${megabytes(result.asset.byteLength)} MB. To play it on the card, add it to the Timeline.`,
       });
     } catch (error) {
       setRecording({ state: 'blocked', text: error?.message || 'This look could not be saved.' });
@@ -282,7 +282,7 @@ export function PlacedLookControl({ strips, hidden = {}, symmetry = null, compil
                     onClick={() => { void save(); }}>{savedAs ? 'Save changes' : 'Save as a look'}</button>
             <p className="la-symmetry-note la-placed-record-note" role="status" data-testid="placed-look-record-note"
                data-state={recording?.state || 'idle'} data-bytes={recording?.bytes ?? undefined}>
-              {recording?.text || 'The card cannot work this out itself, so Studio records it once as a loop and keeps it with the project. Nothing is sent to the card until you add it to the Playlist.'}
+              {recording?.text || 'The card cannot work this out itself, so Studio records it once as a loop and keeps it with the project. Nothing is sent to the card until you add it to the Timeline.'}
             </p>
           </div>
         </div>

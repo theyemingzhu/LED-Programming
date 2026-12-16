@@ -106,7 +106,7 @@ export function buildCardRuntimePackageFromProject({
     if (item?.enabled === false || (item?.type !== 'sequence' && !item?.sequenceAssetId)) continue;
     const asset = sequenceAssets.find(candidate => candidate.id === item.sequenceAssetId);
     if (!asset?.mediaRef || asset.mediaRef.sha256 !== asset.manifest.lwseqSha256) {
-      throw new Error(`Playlist recording “${item.label || item.sequenceAssetId}” has missing media. Restore the original project backup or record it again.`);
+      throw new Error(`Timeline recording “${item.label || item.sequenceAssetId}” has missing media. Restore the original project backup or record it again.`);
     }
   }
   const zones = compiled?.zones || (patchBoard ? patchBoardToZones(patchBoard, strips) : []);
@@ -243,7 +243,7 @@ export function buildCardRuntimePackageFromProject({
       // they are; on another set they carry appearance only.
       if (!zoneSetPlan && zonesGeometryKey(runtimeZones) !== zonesGeometryKey(compArranged.get(compGroupingOf.get(look.id)))) {
         throw new CardArrangementError(
-          'This playlist plays more than one arrangement, and this card has not been updated to hold them. Update the card, or keep the playlist to one arrangement.',
+          'This timeline plays more than one arrangement, and this card has not been updated to hold them. Update the card, or keep the timeline to one arrangement.',
           'arrangement-set-unsupported',
         );
       }
@@ -282,7 +282,7 @@ export function buildCardRuntimePackageFromProject({
   if ((hasIndependentLooks || ((hasAuthoredSectionLook || arrangement) && plainStartupWouldChangeSections))
     && !playlistTiming.enabled && looks[0]?.mode !== 'combo') {
     if (looks.length >= (cardTableLimits?.looks ?? CARD_PLAYLIST_LIMIT)) {
-      throw new RangeError('The card has no room for a combined startup look. Remove one playlist look and try again.');
+      throw new RangeError('The card has no room for a combined startup look. Remove one timeline look and try again.');
     }
     if (sectionLooks.some(zone => isShapePatternId(zone.patternId))) throw shapeSectionError();
     const usedIds = new Set(looks.map(look => look.id));
@@ -529,7 +529,7 @@ function buildRuntimeLooksFromPlaylist({
       if (item.type === 'comp') {
         const arranged = compiled ? compZonesFor(item.groupingId) : null;
         if (!arranged) {
-          throw new Error(`The comp "${item.label}" needs the project wiring and its arrangement. Set up the wiring, or take the comp out of the playlist.`);
+          throw new Error(`The comp "${item.label}" needs the project wiring and its arrangement. Set up the wiring, or take the comp out of the timeline.`);
         }
         if (arranged.some(zone => zone.sourceOnly !== true && isShapePatternId(zone.patternId))) throw shapeSectionError();
         const drawn = arranged.find(zone => zone.sourceOnly !== true);

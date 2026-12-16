@@ -48,7 +48,7 @@ export function LookKeep({ model, fold, centre = null }) {
       const result = await createRecordedSequenceAsset({ kind: 'designed-look', bakeResult, controller, label: kept.name, replaceId: existing?.id || '' });
       setStandaloneController(await applyRecordedSequenceAsset(controller, result));
       const { seconds, pixelCount } = bakeResult.estimate;
-      say(`${verb} "${kept.name}": a ${Math.round(seconds)} second loop for these ${pixelCount} lights, ${megabytes(result.asset.byteLength)} MB, in this project's recordings. To play it on the card, add it to the Playlist.`);
+      say(`${verb} "${kept.name}": a ${Math.round(seconds)} second loop for these ${pixelCount} lights, ${megabytes(result.asset.byteLength)} MB, in this project's recordings. To play it on the card, add it to the Timeline.`);
     } catch (error) {
       say(`${verb} "${kept.name}" in Studio, but it could not be recorded for the card: ${error?.message || 'unknown error'}`);
     } finally {
@@ -83,7 +83,7 @@ export function LookKeep({ model, fold, centre = null }) {
         )}
       </div>
       <p className={`la-symmetry-note ld-keep-say${state.keepSay ? ' is-said' : ''}`} role="status" data-testid="look-designer-keep-say">
-        {state.keepSay || 'Saving keeps the look in this project and records it as a loop the card can play. Nothing is sent to the card until you add it to the Playlist.'}
+        {state.keepSay || 'Saving keeps the look in this project and records it as a loop the card can play. Nothing is sent to the card until you add it to the Timeline.'}
       </p>
     </div>
   );

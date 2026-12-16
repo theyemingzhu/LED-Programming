@@ -30,20 +30,16 @@ async function seedWings(page: Page) {
   });
 }
 
-test('a Layout comp shows in Play Saved looks with count 1 and adds a Comp row', async ({ page }) => {
+test('a Layout comp is offered by the Timeline plus menu and adds a Comp Moment', async ({ page }) => {
   await seedWings(page);
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const picker = page.getByTestId('playlist-source-picker');
-  await picker.getByRole('tab', { name: /Saved looks/ }).click();
-  await expect(picker.getByRole('tab', { name: /Saved looks \(1\)/ })).toBeVisible();
-  await expect(picker.getByText('No saved looks yet')).toHaveCount(0);
-  const card = picker.getByTestId('playlist-comp-card');
-  await expect(card).toHaveCount(1);
-  await expect(card).toContainText('Wings');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
   expect(await compEntries(page)).toHaveLength(0);
-  await card.getByTestId('playlist-comp-add').click();
+  await page.getByTestId('timeline-add').click();
+  const menu = page.getByTestId('timeline-add-menu');
+  await expect(menu.getByTestId('timeline-add-comp-g1')).toContainText('Wings');
+  await menu.getByTestId('timeline-add-comp-g1').click();
   await expect.poll(async () => (await compEntries(page)).map((entry: any) => entry.groupingId)).toEqual(['g1']);
-  await expect(card.getByTestId('playlist-comp-in-playlist')).toBeDisabled();
-  await expect(page.locator('.mixtag', { hasText: 'Comp' }).first()).toBeVisible();
+  await expect(page.locator('[data-testid^="timeline-moment-"][data-kind="comp"], [data-testid^="timeline-row-"]')).toHaveCount(1);
 });

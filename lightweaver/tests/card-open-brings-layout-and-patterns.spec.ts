@@ -160,9 +160,10 @@ test('signed-in owner on a new computer: Open brings the library project, artwor
   await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('project-stack-card').filter({ hasText: LOOK_LABEL })).toBeVisible();
 
-  // Playlist: the project's entries.
-  await goTo(page, 'playlist');
-  for (const label of PLAYLIST_LABELS) await expect(page.getByText(label).first()).toBeVisible();
+  // Timeline: the project's entries.
+  await page.evaluate(() => { window.location.hash = '#screen=layout&time=open'; });
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
 });
 
 test('signed out: the card has only its own copy, so everything but the artwork arrives', async ({ page }) => {
@@ -196,9 +197,10 @@ test('signed out: the card has only its own copy, so everything but the artwork 
   await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('project-stack-card').filter({ hasText: LOOK_LABEL })).toBeVisible();
 
-  // Playlist: the entries came with the copy.
-  await goTo(page, 'playlist');
-  for (const label of PLAYLIST_LABELS) await expect(page.getByText(label).first()).toBeVisible();
+  // Timeline: the entries came with the copy.
+  await page.evaluate(() => { window.location.hash = '#screen=layout&time=open'; });
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  for (const label of PLAYLIST_LABELS) await expect(page.getByTestId('timeline').getByText(label).first()).toBeVisible();
 });
 
 // A browser holding only the untouched starter project picks the card's

@@ -62,25 +62,6 @@ test('the demo track drives frames to the card, and Stop gives the card its own 
   expect(card.frames.length, 'no frame after Stop').toBe(after);
 });
 
-test('a Playlist preview makes Live sound let go with the existing sentence', async ({ page }) => {
-  const { card, status } = await openShowWithCard(page);
-  await playDemoOnLights(page);
-  await expect.poll(() => card.frames.length, { timeout: 20_000 }).toBeGreaterThan(3);
-
-  await page.getByTestId('room-tab-playlist').click();
-  await expect(page).toHaveURL(/#screen=playlist/);
-  await page.getByRole('button', { name: /Reset live/ }).click();
-  await page.getByTestId('room-tab-live-sound').click();
-
-  await expect(page.getByText('Live sound stopped: the playlist took over the lights.')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('button', { name: 'Play on the lights' })).toBeVisible();
-  const after = card.frames.length;
-  await page.waitForTimeout(1500);
-  expect(card.frames.length, 'Live sound sends nothing after the playlist took over').toBe(after);
-  expect((await status()).streaming).toBe(false);
-  expect(await director(page)).toMatchObject({ driver: null, claimState: 'restored' });
-});
-
 test('a card restart while Live sound plays reconnects by itself, with no click', async ({ page }) => {
   const { card, timing, status } = await openShowWithCard(page);
   await playDemoOnLights(page);

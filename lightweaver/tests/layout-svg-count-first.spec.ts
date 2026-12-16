@@ -188,30 +188,19 @@ test('imported strips can be named, wired, and sequenced as individual section c
     await expect(page.getByTestId(`gpio-group-${gpio}`).locator('.la-strip-row').filter({ hasText: name })).toBeVisible();
   }
 
-  await openStudioPlace(page, 'Playlist');
-  const picker = page.getByLabel('Section', { exact: true });
-  for (const { name } of sections.slice().reverse()) {
-    await picker.selectOption({ label: name });
-    await page.getByRole('button', { name: 'Add section cue', exact: true }).click();
+  // The Timeline's Section button adds a Moment that lights one section and keeps the rest dark.
+  await openStudioPlace(page, 'Timeline');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  for (const { name } of sections) {
+    await page.getByTestId('timeline-section-cue').click();
+    await page.getByTestId('timeline-section-cue-menu').getByRole('menuitem', { name, exact: true }).click();
   }
-  const reorder = (name: string) => page.getByRole('button', { name: `Reorder ${name}`, exact: true });
-  await reorder('Bottom crystal').press('Home');
-  await reorder('Center crystal').press('Home');
-  const cueRows = page.locator('.pl-row').filter({ hasText: /Center crystal|Bottom crystal|Tree leaves/ });
-  await expect.poll(() => cueRows.locator('.pl-grip').evaluateAll(handles => handles.map(handle => handle.getAttribute('aria-label'))))
-    .toEqual(sections.map(({ name }) => `Reorder ${name}`));
-  const centerLength = page.getByRole('spinbutton', { name: 'Length in minutes for Center crystal' });
-  await centerLength.fill('0.25');
-  await centerLength.press('Enter');
-  await expect.poll(() => page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
-    return saved.devices?.standaloneController?.playlist?.find(item => item.label === 'Center crystal')?.dwellSeconds;
-  })).toBe(15);
+  const cueOrder = () => page.evaluate(() => (JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').devices?.standaloneController?.playlist || []).map((item: any) => item.label));
+  await expect.poll(cueOrder).toEqual(sections.map(({ name }) => name));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(centerLength).toHaveValue('0.25');
-  await expect.poll(() => cueRows.locator('.pl-grip').evaluateAll(handles => handles.map(handle => handle.getAttribute('aria-label'))))
-    .toEqual(sections.map(({ name }) => `Reorder ${name}`));
-  await page.getByTestId('playlist-enabled-toggle').click();
+  await expect.poll(cueOrder).toEqual(sections.map(({ name }) => name));
+  await page.getByTestId('timeline-card').click();
+  await page.getByTestId('timeline-card-play-on').click();
   const savedProject = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
   await expect.poll(async () => (await savedProject()).devices?.standaloneController?.controls?.playlist?.enabled).toBe(true);
   const project = await savedProject();
@@ -229,8 +218,5 @@ test('imported strips can be named, wired, and sequenced as individual section c
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const addCue = page.getByRole('button', { name: 'Add section cue', exact: true });
-  await addCue.scrollIntoViewIfNeeded();
-  await expect(picker).toBeInViewport({ ratio: 1 });
-  await expect(addCue).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('timeline-section-cue')).toBeInViewport({ ratio: 1 });
 });

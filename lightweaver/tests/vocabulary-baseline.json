@@ -46,7 +46,6 @@
     "src/lib/cardReturnIntent.js": 2,
     "src/v3/app.jsx": 1,
     "src/v3/lw-pattern.jsx": 1,
-    "src/v3/lw-playlist.jsx": 1,
     "src/v3/lw-setup.jsx": 1
   },
   "Pair": {
@@ -56,6 +55,9 @@
     "src/lib/cardProjectRepository.js": 3,
     "src/lib/cardTaskCopy.js": 1,
     "src/v3/lw-pattern.jsx": 2
+  },
+  "the playlist": {
+    "src/lib/controllerCompatibility.js": 1
   },
   "Scene": {
     "src/lib/sceneExpression.js": 25,

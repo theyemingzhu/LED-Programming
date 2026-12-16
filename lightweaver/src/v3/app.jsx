@@ -185,7 +185,6 @@ import { prepareCompOverlaysForSave, showCompSaveNotice } from './compOverlaySav
 const PatternScreen = lazy(() => import('./lw-pattern.jsx').then(module => ({ default: module.PatternScreen })));
 const PatternLabScreen = lazy(() => import('../pattern-lab/PatternLabScreen.jsx'));
 const LookDesignScreen = lazy(() => import('./lw-look-design.jsx'));
-const PlaylistScreen = lazy(() => import('./lw-playlist.jsx').then(module => ({ default: module.PlaylistScreen })));
 const ShowScreen = lazy(() => import('./lw-show.jsx').then(module => ({ default: module.ShowScreen })));
 const CardScreen = lazy(() => import('./lw-card.jsx').then(module => ({ default: module.CardScreen })));
 const CardSetupOverlay = lazy(() => import('../components/card/CardSetupOverlay.jsx'));
@@ -198,7 +197,6 @@ const STUDIO_SCREENS = [
   { id: 'layout', label: 'Layout', Component: LayoutScreen },
   { id: 'pattern', label: 'Patterns', Component: PatternScreen },
   { id: 'pattern-lab', label: 'Lab', Component: PatternLabScreen },
-  { id: 'playlist', label: 'Playlist', Component: PlaylistScreen },
   { id: 'show', label: 'Show', Component: ShowScreen },
 ];
 // Routable, but deliberately not in the rail:
@@ -210,7 +208,7 @@ const STUDIO_SCREENS = [
 //  behind a button on another screen meant most people never found it.)
 const SCREEN_KEYS = [...STUDIO_SCREENS.map(screen => screen.id), 'discovery', 'pattern-lab', 'look-design'];
 // Screens that actually render a light preview the short-strip control changes.
-const PREVIEW_SCREENS = new Set(['layout', 'pattern', 'pattern-lab', 'playlist', 'show']);
+const PREVIEW_SCREENS = new Set(['layout', 'pattern', 'pattern-lab', 'show']);
 // Transports that are on their way to an answer, not out of ideas. A card
 // reboots on purpose during a wiring light test; through all of it the footer
 // used to report its firmware as unknown.
@@ -606,7 +604,7 @@ const ROOM_TABS = {
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
   ],
   play: [
-    { id: 'playlist', label: 'Playlist', view: 'playlist', tab: '' },
+    { id: 'timeline', label: 'Timeline', view: 'playlist', tab: '' },
     { id: 'scenes', label: 'Scenes', view: 'show', tab: 'scenes' },
     { id: 'live-sound', label: 'Live sound', view: 'show', tab: '' },
   ],
@@ -1365,13 +1363,26 @@ function Shell({ offlineUpdateController = null }) {
     if (requested === 'setup') { openCardSection('setup'); return; }
     if (requested === 'card') { openCardSection(); return; }
     flushProjectAutosave();
+    // The Play entry and every old Playlist link open Layout with the Timeline up.
+    if (requested === 'play' || requested === 'playlist') {
+      const next = canonicalStudioHash('#screen=playlist', 'layout');
+      const current = routeStore.read();
+      if (current !== next) {
+        if (studioViewFromHash(current, viewOpts()) !== 'layout') routeStore.push(next);
+        else routeStore.replace(next);
+      }
+      // A Timeline the owner closed while the route already named it opens again.
+      window.dispatchEvent(new Event('lw:timeline-open'));
+      return;
+    }
     navigateToView(requested);
-  }, [flushProjectAutosave, navigateToView, openCardSection]);
+  }, [flushProjectAutosave, navigateToView, openCardSection, routeStore]);
   // A room tab is a route: the same screen with a different `tab`, or the
   // room's other screen. Same screen → replace (Back skips tab flips); another
   // screen → push, like a rail move. Blocked while a card write holds the route.
   const navigateRoomTab = useCallback((nextView, nextTab = '') => {
     if (installActiveRef.current) return;
+    if (nextView === 'playlist') { navigateStudio('playlist'); return; }
     const target = normalizeStudioView(nextView, viewOpts());
     const current = routeStore.read();
     const sameView = studioViewFromHash(current, viewOpts()) === target;
@@ -1381,7 +1392,7 @@ function Shell({ offlineUpdateController = null }) {
     const next = canonicalStudioHash(`#${params.toString()}`, target);
     if (sameView) routeStore.replace(next);
     else { flushProjectAutosave(); routeStore.push(next); }
-  }, [flushProjectAutosave, routeStore]);
+  }, [flushProjectAutosave, navigateStudio, routeStore]);
   const roomTab = studioTabFromHash(routeHash, view);
   const onRoomTabChange = useCallback(nextTab => navigateRoomTab(view, nextTab), [navigateRoomTab, view]);
 
@@ -2594,7 +2605,7 @@ function Shell({ offlineUpdateController = null }) {
 
     const replacement = plan.replacementSummary;
     const replacementCopy = replacement
-      ? `This installs ${replacement.nextStepCount} scene step${replacement.nextStepCount === 1 ? '' : 's'} as the card playlist. Your ${replacement.previousLookCount} saved library look${replacement.previousLookCount === 1 ? '' : 's'} ${replacement.previousLookCount === 1 ? 'remains' : 'remain'} in the editable project.`
+      ? `This installs ${replacement.nextStepCount} scene step${replacement.nextStepCount === 1 ? '' : 's'} as the card timeline. Your ${replacement.previousLookCount} saved library look${replacement.previousLookCount === 1 ? '' : 's'} ${replacement.previousLookCount === 1 ? 'remains' : 'remain'} in the editable project.`
       : 'This installs the current project playback on the card.';
     const confirmed = window.confirm(
       cardNeedsTouch({ readiness: cardLink.readiness, evidence: cardEvidence })
