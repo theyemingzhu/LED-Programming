@@ -4249,7 +4249,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                           type="button"
                           aria-pressed={cardInPlaylist}
                           aria-label={cardInPlaylist ? `Remove ${p.label} from playlist` : `Add ${p.label} to playlist`}
-                          title={cardInPlaylist ? "In playlist \u2014 tap to remove" : "Add to playlist"}
+                          title={cardInPlaylist ? "In playlist, tap to remove" : "Add to playlist"}
                           className={"pmcard-pl" + (cardInPlaylist ? " on" : "")}
                           onClick={(e) => togglePl(p, e)}
                         >
