@@ -70,7 +70,7 @@ export function readCardTableLimits(evidence = {}) {
   // brightness points it holds (docs/timeline.md, section 4); 96 and 64 when
   // it does not say. Other cards carry no such keys.
   const timeline = Number(evidence?.capabilities?.timeline) >= 1
-    ? { timelineCues: positiveInt(evidence?.limits?.timelineCues) ?? 96, timelinePoints: positiveInt(evidence?.limits?.timelinePoints) ?? 64 }
+    ? { timelineCues: positiveInt(evidence?.limits?.timelineCues) ?? 96, timelinePoints: positiveInt(evidence?.limits?.timelinePoints) ?? 64, timelineSpeedPoints: positiveInt(evidence?.limits?.timelineSpeedPoints) ?? 64 }
     : {};
   if (!large) return Object.freeze({ ...CARD_LEGACY_TABLE_LIMITS, large: false, ...timeline });
   const reported = evidence?.limits || {};
