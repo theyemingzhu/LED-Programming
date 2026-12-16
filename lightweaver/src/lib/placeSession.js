@@ -156,6 +156,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     mixedBrightness,
     ceiling,
     playing: status?.playlist?.playing === true,
+    // The card's own playlist block, so the piece view can say what is playing and for how long.
+    playlist: status?.playlist && typeof status.playlist === 'object' ? status.playlist : null,
   };
 }
 
