@@ -22,8 +22,8 @@
 .tl-resize:hover { background: color-mix(in oklch, var(--accent-hi) 50%, transparent); }
 
 /* ---- title bar: the bright band the dock panels use ---- */
-.tl-bar {
-  --tl-band: color-mix(in oklch, var(--action-edge) 56%, var(--bg-panel));
+.tl .tl-bar {
+  --tl-band: var(--panel-band); /* panel-dock.css: the same band as the dock panels */
   box-sizing: border-box;
   height: var(--tl-bar-h);
   gap: var(--space-1);
@@ -34,7 +34,8 @@
   box-shadow: inset 0 1px 0 color-mix(in oklch, var(--text-hi) 22%, transparent);
   overflow: hidden;
 }
-:root[data-theme="daylight"] .tl-bar { --tl-band: color-mix(in oklch, var(--action-edge) 38%, var(--bg-panel)); }
+.tl .tl-title { color: var(--text-hi); }
+:root:not([data-theme="daylight"]) .tl .tl-title { color: color-mix(in oklch, var(--text-hi) 70%, white); }
 .tl-bar[data-engaged] { box-shadow: inset 0 2px 0 var(--accent-hi); }
 .tl-title { padding: 0 var(--space-1); }
 .tl-btn {

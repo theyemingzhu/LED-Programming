@@ -32,6 +32,7 @@ import { OverlaySettings, overlayTargetChoices } from './OverlaySettings.jsx';
 import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
+import { layerChipFor } from './layerChip.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold } from './usePointerDrag.js';
@@ -1644,9 +1645,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const open = !closed.has(layer.id);
     const ids = stripIdsIn(layer);
     const allHidden = ids.length > 0 && ids.every(id => hidden?.[id]);
-    const pins = new Set(ids.map(id => pinOf.get(id)));
-    const firstStrip = stripById.get(ids[0]);
-    const onePin = ids.length > 0 && pins.size === 1 && pinOf.has(ids[0]) && firstStrip;
+    const chip = layerChipFor(layer, { stripById, pinOf, outputNumberOf, gpioColors });
     const pixels = ids.reduce((sum, id) => sum + (Number(stripById.get(id)?.pixelCount) || 0), 0);
     const source = layer.mirrorOf ? findLayer(grouping, layer.mirrorOf) : null;
     // Both ends of a mirror link are marked, and selecting one lights up the other.
@@ -1668,11 +1667,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           <span className="lyr-colorbar" style={{ background: tints.layerTints.get(layer.id) }} aria-hidden="true"/>
           {eyeButton(ref, layer.id, layer.name, allHidden, 'Show everything in this layer', 'Hide everything in this layer')}
           {lockButton(ref, layer.id, layer.name)}
-          {!ids.length
-            ? <span className="lyr-tab is-empty" title="No strips yet" aria-hidden="true"/>
-            : onePin
-              ? <span className="lyr-tab" style={{ background: schematicStripColor(firstStrip, gpioColors) }} title={`GPIO ${pinOf.get(ids[0])}`} aria-hidden="true">{outputNumberOf.get(pinOf.get(ids[0])) ?? pinOf.get(ids[0])}</span>
-              : <span className="lyr-tab is-mix" title="Strips on several GPIOs" aria-hidden="true">mix</span>}
+          {chip.kind === 'empty'
+            ? <span className="lyr-tab is-empty" title={chip.title} aria-hidden="true"/>
+            : chip.kind === 'pin'
+              ? <span className="lyr-tab" style={{ background: chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
+              : <span className="lyr-tab is-mix" title={chip.title} aria-hidden="true">mix</span>}
           <span className="lyr-indent" aria-hidden="true"/>
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
                   aria-label={`${open ? 'Close' : 'Open'} ${layer.name}`} title={open ? 'Close this layer' : 'Open this layer'}

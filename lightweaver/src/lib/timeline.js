@@ -219,6 +219,17 @@ export function layerTargetAt(moment, layerId, localMs) {
   return target;
 }
 
+// When the active transition of a layer began, in ms into the Moment: the
+// start (0) or its latest change at or before `localMs` (a change at 0 is part
+// of the start). The card holds the outgoing picture of that layer from then.
+export function layerTransitionStartMs(moment, layerId, localMs) {
+  let start = 0;
+  for (const change of moment.changes) {
+    if (change.layerId === layerId && change.atMs > 0 && change.atMs <= localMs && change.atMs >= start) start = change.atMs;
+  }
+  return start;
+}
+
 function layerStates(moment, outgoing, { fadeMs, useFrom }, localMs) {
   const timelines = momentLayerTimeline(moment, outgoing, { fadeMs, useFrom });
   const layers = {};

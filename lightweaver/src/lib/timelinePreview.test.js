@@ -108,3 +108,13 @@ test('the resolved grouping carries the swatch of each layer; strips map to laye
   assert.equal(stripLayerMap(resolved).get('s2'), 'l2');
   assert.notEqual(planSourcesKey({ a: null, b: { kind: 'plain' } }), planSourcesKey({ a: null, b: { kind: 'comp' } }));
 });
+
+test('a layer mix holds the outgoing layer still at the instant the change began', () => {
+  const g = setup();
+  const { moments } = timelineMoments([entry('a', { changes: [{ id: 'c1', at: 20, layerId: 'l1', swatchId: 'gold', fadeMs: 4000 }] })], { fadeMs: 0 }, { groupings: g });
+  const plan = timelinePreviewPlan(moments, timelineStateAt(moments, 4000), 4000);
+  assert.equal(plan.tA, 2);
+  assert.equal(plan.tB, 4);
+  const later = timelinePreviewPlan(moments, timelineStateAt(moments, 5000), 5000);
+  assert.equal(later.tA, 2);
+});

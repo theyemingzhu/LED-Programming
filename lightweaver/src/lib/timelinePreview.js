@@ -7,13 +7,14 @@
 //     a   the outgoing picture, or null when nothing mixes
 //     mix { kind: 'none' } | { kind: 'picture', amount } | { kind: 'layers', amounts: { [layerId]: amount } }
 //     scale  0..1, the brightness level and a dark fade's scale
-//     tA, tB seconds to render each picture at
+//     tA, tB seconds to render each picture at (A is held still: where the
+//        transition began, never the present)
 //   A source is { kind: 'comp', groupingId, swatches: { [layerId]: swatchId } },
 //   { kind: 'pattern', patternId, groupingId } or { kind: 'plain' } (a saved
 //   look or a recording, which Studio cannot draw itself: the open arrangement).
 
 import { groupingLines, normalizeGroupings, resolveGrouping, setLayerLook } from './groupings.js';
-import { momentState } from './timeline.js';
+import { layerTransitionStartMs, momentState } from './timeline.js';
 
 const swatchMap = (layers, pick) => Object.fromEntries(
   Object.entries(layers || {}).map(([layerId, layer]) => [layerId, pick(layer)]).filter(([, swatchId]) => swatchId),
@@ -40,6 +41,11 @@ export function timelinePreviewPlan(moments, state, tMs) {
     && Object.values(state.layers).some(layer => layer.fromSwatchId);
   if (layerMixing) {
     plan.a = momentSource(moment, swatchMap(state.layers, layer => layer.fromSwatchId || layer.swatchId));
+    // The card mixes from a still copy of the old layer: picture A is held at
+    // the instant the layer's transition began. Layers that mix together share
+    // the one A picture, so it is held at the latest of their starts.
+    const mixing = Object.entries(state.layers).filter(([, layer]) => layer.fromSwatchId).map(([layerId]) => layerTransitionStartMs(moment, layerId, state.localMs));
+    plan.tA = (tMs - state.localMs + Math.max(...mixing)) / 1000;
     plan.mix = { kind: 'layers', amounts: Object.fromEntries(Object.entries(state.layers).map(([id, layer]) => [id, layer.amount])) };
   } else if (state.mode === 'held' && out && state.pictureAmount < 255) {
     const ending = momentState(moments, state.outgoingIndex, out.lengthMs);
