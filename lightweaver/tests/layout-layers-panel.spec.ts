@@ -191,7 +191,7 @@ test('a playlist entry names its arrangement, and that arrangement tab counts it
   await expect(page.getByTestId('layers-panel')).toBeVisible();
   const counted = tab(page, firstName).locator('[data-testid^="grouping-uses-"]');
   await expect(counted).toHaveText('▸1');
-  await expect(counted).toHaveAttribute('title', 'Used by 1 playlist entry');
+  await expect(counted).toHaveAttribute('title', 'Used by 1 Moment');
   await expect(tab(page, 'Second').locator('[data-testid^="grouping-uses-"]')).toHaveCount(0);
 });
 

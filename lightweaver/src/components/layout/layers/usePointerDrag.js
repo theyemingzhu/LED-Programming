@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 
 const DRAG_START_PX = 6;
-const HOVER_OPEN_MS = 600;
+export const HOVER_OPEN_MS = 600;
 const EDGE_PX = 24;
 const SCROLL_MAX_PX = 14;
 const HOLD_MS = 350;

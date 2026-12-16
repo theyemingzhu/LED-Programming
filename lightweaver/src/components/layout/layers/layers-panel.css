@@ -1000,3 +1000,14 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 /* The Pattern panel's title bar when tabbed: the tabs take the width; the layer name is the tablist's hover title. */
 .pnl-fill { flex: 1; min-width: 0; }
 .ptn-none { position: absolute; left: var(--space-2); top: 50%; transform: translateY(-50%); color: var(--text-lo); font-size: var(--text-caption); pointer-events: none; }
+
+/* Drag hub: where a carried swatch, comp, overlay or Explore tile would land, or that it cannot. */
+.ptn-ghost-target { max-width: 100%; padding: 0 var(--space-1); overflow: hidden; border-radius: var(--r-md); background: var(--bg-sel); color: var(--text-hi); font-size: var(--text-caption); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.ptn-ghost.is-blocked { opacity: 0.8; cursor: not-allowed; }
+.ptn-ghost.is-blocked .ptn-ghost-chip { border-style: dashed; }
+.ptn-ghost.is-blocked .ptn-ghost-target { background: transparent; color: var(--warn); }
+.lyr-fx.is-carry { cursor: grab; touch-action: none; }
+.lyr-fx[data-uses-swatch] { outline: 1px solid var(--accent-hi); }
+.arr-tab[data-uses-swatch]::after { content: ''; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-1); height: var(--space-1); border-radius: 50%; background: var(--accent-hi); pointer-events: none; }
+.arr-tab-uses { cursor: pointer; }
+.arr-ask { max-width: 100%; margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-hi); font-size: var(--text-small); white-space: normal; }
