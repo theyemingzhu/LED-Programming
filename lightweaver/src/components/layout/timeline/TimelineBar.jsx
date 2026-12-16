@@ -63,7 +63,12 @@ const noLayersSentence = (moment, arrangements) => {
 export function TimelineBar({ state }) {
   const store = useTimelineStore();
   const { timeline, arrangements, timing } = store;
-  const { projectLifecycle, strips } = useProject();
+  const { projectLifecycle, strips, compiledWiring } = useProject();
+  // Every strip in the card's logical (wiring) order: the line a held picture wipes along.
+  const wiringOrder = useMemo(() => {
+    const ids = (compiledWiring?.runs || []).map(run => run.source?.stripId).filter(Boolean);
+    return ids.length ? [...new Set(ids)] : null;
+  }, [compiledWiring]);
   const card = useCardStatus({ enabled: true });
   const moments = timeline.moments;
   const hasMoments = moments.length > 0;
@@ -132,7 +137,7 @@ export function TimelineBar({ state }) {
   const disengage = useCallback(() => { setEngaged(false); clock.pause(); }, [clock]);
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
   const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
-  const frame = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments });
+  const frame = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder });
   useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame }); }, [engaged, hasMoments, frame]);
   useEffect(() => () => publishTimelineFrame({ engaged: false, frame: null }), []);
   // The Layers panel follows the Moment under the playhead.
