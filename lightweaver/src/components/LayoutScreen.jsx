@@ -6,6 +6,9 @@ import { planStarterShapes, distributeLedCounts } from '../lib/primitiveStarters
 import { visibleRectFromView } from '../lib/primitiveFit.js';
 import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
+import { CanvasToolButtons } from './layout/canvas/CanvasTools.jsx';
+import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
+import { tip } from '../lib/shortcuts.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
@@ -359,6 +362,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     drawMode, setDrawMode, waypoints, ghostPt, setGhostPt,
     ghostD,
     zoom, zoomByFactor, isPanning, spaceRef, resetView,
+    tool, setTool, spaceHeld, altHeld, guides, note, dismissNote, panelsHidden,
+    smartGuides, toggleSmartGuides, togglePanels, showEverything,
+    fitAllGlide, zoomActual, zoomToSelection,
     computedViewBox, vbScale, rubberBand, cursorSvgPt,
     startStripMove, movingStripIds, stripDragSuppressClickRef,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
@@ -677,6 +683,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
   }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
+  // The View menu on the zoom percentage holds the canvas switches, so none of
+  // them needs a key the browser already uses.
+  const viewOptions = {
+    smartGuides, onToggleGuides: toggleSmartGuides,
+    panelsHidden, onTogglePanels: togglePanels,
+    anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
+  };
   const canvasProps = {
     liveFrameRef,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
@@ -752,6 +765,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     interaction: {
       isEditingGesture, isPanning, rubberBand, movingStripIds,
       dragOver, cursorSvgPt, zoom, hoveredSubPathId,
+      tool, spaceHeld, altHeld, guides, note,
     },
     interactionHandlers: {
       handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
@@ -760,6 +774,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       startStripMove, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
       onFitBoard: resetView,
+      onFitGlide: fitAllGlide,
+      onZoomActual: zoomActual,
+      onZoomSelection: zoomToSelection,
+      viewOptions,
+      onNoteUndo: () => { doUndo(); dismissNote(); },
     },
   };
 
@@ -906,7 +925,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}`}
+      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}`}
            style={!phone && sideWidth ? { '--la-side-w': `${sideWidth}px` } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
@@ -975,23 +994,23 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             </button>}
           </div>
           <div className="la-view-tools">
+            <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
             <div className="tb-group" role="group" aria-label="Edit history">
               <button type="button" className="tb-btn icon" onClick={doUndo} disabled={layoutHistLen === 0}
-                      aria-label="Undo" title={`Undo (⌘Z) · ${layoutHistLen} step(s)`}>
+                      aria-label="Undo" title={`${tip('undo', 'Undo')} · ${layoutHistLen} step(s)`}>
                 {TbIcon.undo}
               </button>
               <button type="button" className="tb-btn icon" onClick={doRedo} disabled={layoutFutLen === 0}
-                      aria-label="Redo" title={`Redo (⌘⇧Z) · ${layoutFutLen} step(s)`}>
+                      aria-label="Redo" title={`${tip('redo', 'Redo')} · ${layoutFutLen} step(s)`}>
                 {TbIcon.redo}
               </button>
             </div>
             <div className="la-zoom" role="group" aria-label="View">
-              <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title="Zoom out (-)">−</button>
-              <span className="zv" aria-label={`Zoom ${Math.round(zoom * 100)}%`} data-testid="layout-zoom-percentage">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title="Zoom in (+)">+</button>
-              <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title="Fit all (F, Cmd/Ctrl+0)">
+              <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title={tip('zoom-out', 'Zoom out')}>−</button>
+              <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage"
+                        onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection} view={viewOptions}/>
+              <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title={tip('zoom-in', 'Zoom in')}>+</button>
+              <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title={tip('zoom-fit', 'Fit all')}>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
               </button>
             </div>

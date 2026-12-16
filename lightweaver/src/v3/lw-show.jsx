@@ -4,7 +4,6 @@
    radial-halo look, and optionally streamed to the card's LEDs through
    the bridge frame protocol (v1). Compute lives in lib/mandalaEngine.js;
    transport in lib/cardFrameStream.js — this file is UI + wiring only. */
-import { cardReportsNoTouch } from '../lib/cardNeedsTouch.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../state/ProjectContext.jsx';
 import {
@@ -44,10 +43,6 @@ import { canPushDirectlyToCard, readStoredCardHost } from '../lib/cardConnection
 import { createLiveControlAuthorityGate } from '../lib/cardLiveControl.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { handBackToOnlineStudio } from '../lib/runtimeMode.js';
-import SceneExpressionEditor from '../scene-expression/SceneExpressionEditor.jsx';
-import { verifySceneExpressionFlowBake } from '../lib/sceneExpressionRecording.js';
-import { createRecordedSequenceAsset, applyRecordedSequenceAsset } from '../lib/recordedSequenceAsset.js';
-import ShowSceneLibrary from './ShowSceneLibrary.jsx';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 
 const SLOW_MODES = MODE_LIBRARY.filter((m) => m.tier === 'slow');
@@ -210,7 +205,6 @@ const chipStyle = (on) => ({
 
 // Why the lights were let go (the reason strings suspendLights is called with), in plain words.
 const LIGHTS_LET_GO_TEXT = {
-  playlist: 'Live sound stopped: the playlist took over the lights.',
   stop: 'Live sound stopped: the lights were stopped.',
   recover: 'Live sound stopped: the card was recovering its lights.',
 };
@@ -247,10 +241,7 @@ function BandMeter({ label, value }) {
 
 function ShowScreen({
   connected, cardLink, currentProject, go,
-  onSaveProject, onInstallExpressionScene, expressionInstallationReceipt,
-  onStartExpressionScenePreview, onStopExpressionScenePreview,
-  onExpressionSceneEditorOpenChange, expressionPreviewContextKey,
-  active = true, roomTab = '',
+  active = true,
 }) {
   const project = useProject();
   // Play keeps Show loaded behind its Playlist tab. Hidden and not streaming,
@@ -260,32 +251,7 @@ function ShowScreen({
   // A hidden stage measures 0x0; measure it again the moment it shows.
   const resizeStageRef = useRef(null);
   useEffect(() => { if (active) resizeStageRef.current?.(); }, [active]);
-  const { strips, hidden, patchBoard, layerGroups, expressionScenes, setExpressionScenes } = project;
-  const recordFlowInProject = useCallback(async ({ scene, bakeResult, sourceSnapshot }) => {
-    const currentSource = {
-      ...sourceSnapshot,
-      scene,
-      strips: project.strips,
-      patchBoard: project.patchBoard,
-      wiring: project.wiring,
-      compiledWiring: project.compiledWiring,
-      sectionFamilies: project.sectionFamilies,
-      layoutLayerGroups: project.layoutLayerGroups,
-      symmetry: project.layoutSymmetry,
-      sidesMirrored: project.sidesMirrored,
-      palette: project.palette,
-      hidden: project.hidden,
-    };
-    const verified = await verifySceneExpressionFlowBake(bakeResult, currentSource);
-    if (!verified.ok) throw new Error(`The Flow recording is stale (${verified.reason}). Record the current layout again.`);
-    const result = await createRecordedSequenceAsset({
-      kind: 'expression-scene', bakeResult, controller: project.standaloneController,
-      label: scene.name, sourceSnapshot: currentSource,
-    });
-    const nextController = await applyRecordedSequenceAsset(project.standaloneController, result);
-    project.setStandaloneController(nextController);
-    return { ok: true, message: 'Fixed-motion recording saved in the project. Add it to Playlist, then install it on the card.', asset: result.asset };
-  }, [project]);
+  const { strips, hidden, patchBoard, layerGroups } = project;
   const mandalaTemplate = useMemo(() => createMandalaSpatialTemplate(), []);
   const connectedTemplate = useMemo(
     () => createConnectedSpatialTemplate({ strips, hidden, patchBoard }),
@@ -393,11 +359,6 @@ function ShowScreen({
   const [knobs, setKnobs] = useState(KNOB_DEFAULTS);
   const [tuneOpen, setTuneOpen] = useState(false);
   const [tuneStatus, setTuneStatus] = useState('');
-  const [sceneEditorOpen, setSceneEditorOpen] = useState(false);
-  const [sceneEditorBusy, setSceneEditorBusy] = useState(false);
-  const [sceneEditorCloseError, setSceneEditorCloseError] = useState('');
-  const sceneEditorOpenChangeRef = useRef(onExpressionSceneEditorOpenChange);
-  sceneEditorOpenChangeRef.current = onExpressionSceneEditorOpenChange;
 
   // ── the ensemble ("Voices") ───────────────────────────────────────────────
   // Two ways for the same piece to listen, switchable while the music plays:
@@ -1146,83 +1107,10 @@ function ShowScreen({
     : listening ? `hearing ${hearing} · ${engineMode === 'voices' ? `${voiceCards.length} voices` : modeInfo.name.toLowerCase()}`
       : 'quiet · choose a sound source';
 
-  const selectScene = useCallback((sceneId) => {
-    setExpressionScenes(current => ({ ...current, activeSceneId: sceneId }));
-  }, [setExpressionScenes]);
-
-  const openSceneEditor = useCallback(async (sceneId) => {
-    if (sceneEditorBusy) return;
-    if (sceneId) selectScene(sceneId);
-    setSceneEditorBusy(true);
-    goQuiet();
-    await stopLights();
-    setSceneEditorCloseError('');
-    setSceneEditorOpen(true);
-    onExpressionSceneEditorOpenChange?.(true);
-    setSceneEditorBusy(false);
-  }, [goQuiet, onExpressionSceneEditorOpenChange, sceneEditorBusy, selectScene, stopLights]);
-
-  const closeSceneEditor = useCallback(async () => {
-    if (sceneEditorBusy) return;
-    setSceneEditorBusy(true);
-    let stopped;
-    try {
-      stopped = onStopExpressionScenePreview
-        ? await onStopExpressionScenePreview('show-editor-close')
-        : { restored: true };
-    } catch (error) {
-      stopped = { restored: false, error };
-    }
-    if (stopped?.restored !== true) {
-      setSceneEditorCloseError(stopped?.error?.message || 'The previous card playback could not be restored, so Show is keeping the scene editor open.');
-      setSceneEditorBusy(false);
-      return;
-    }
-    setSceneEditorOpen(false);
-    onExpressionSceneEditorOpenChange?.(false);
-    setSceneEditorBusy(false);
-  }, [onExpressionSceneEditorOpenChange, onStopExpressionScenePreview, sceneEditorBusy]);
-
-  useEffect(() => () => sceneEditorOpenChangeRef.current?.(false), []);
-
-  // The scene editor opens inside the Scenes tab. The Live sound stage below
-  // stays mounted (only hidden), so its animation loop keeps the same canvas.
-  const sceneEditor = sceneEditorOpen ? <div className="show-scene-editor-host">
-    {sceneEditorCloseError && <div className="show-scene-close-error" role="alert">{sceneEditorCloseError}</div>}
-    <p className="show-scene-execution">
-      Compatible scenes run on the card after installation. Flow recordings play fixed motion from Playlist.
-    </p>
-    <SceneExpressionEditor
-      cardNoTouch={cardReportsNoTouch(cardLink?.readiness)}
-      hostName="Show"
-      project={project}
-      onSaveProject={onSaveProject}
-      onRecordFlow={recordFlowInProject}
-      onInstallScene={onInstallExpressionScene}
-      installationReceipt={expressionInstallationReceipt}
-      onStartPhysicalPreview={onStartExpressionScenePreview}
-      physicalPreviewContextKey={expressionPreviewContextKey}
-      onClose={closeSceneEditor}
-    />
-  </div> : null;
-  const scenesTab = roomTab === 'scenes';
 
   return (
     <>
-    {sceneEditor}
-    {scenesTab && !sceneEditor && (
-      <div className="screen show-scenes-screen" data-testid="show-scenes-tab">
-        <div className="show-scenes-body">
-          <ShowSceneLibrary
-            expressionScenes={expressionScenes}
-            onSelectScene={selectScene}
-            onOpenScene={openSceneEditor}
-            busy={sceneEditorBusy}
-          />
-        </div>
-      </div>
-    )}
-    <div className="screen" hidden={Boolean(sceneEditor) || scenesTab}>
+    <div className="screen">
       <div className="sh">
         {/* top bar */}
         <div className="transport">
@@ -1233,7 +1121,7 @@ function ShowScreen({
             </span>
           </div>
           <div className="tp-spring" />
-          <RoomSlot name="primary" active={active && roomTab !== 'scenes' && !sceneEditorOpen}>
+          <RoomSlot name="primary" active={active}>
           <span className="show-stream-execution">
             {onLights ? 'Streaming from Studio · keep this tab visible' : 'Keep this Studio tab visible during playback'}
           </span>

@@ -107,10 +107,10 @@ const SettingsFieldContext = createContext(null);
 
   const FPS_LABELS = ['15', '25', '30', '40'];
 
-  const RUNTIME_LABELS = ['Playlist', 'Single', 'Sequence'];
+  const RUNTIME_LABELS = ['Timeline', 'Single', 'Sequence'];
   // real STANDALONE_RUNTIME_MODES = ['sequence','procedural','preset']
-  const RUNTIME_VALUE = { Playlist: 'sequence', Single: 'procedural', Sequence: 'preset' };
-  const RUNTIME_LABEL = { sequence: 'Playlist', procedural: 'Single', preset: 'Sequence' };
+  const RUNTIME_VALUE = { Timeline: 'sequence', Single: 'procedural', Sequence: 'preset' };
+  const RUNTIME_LABEL = { sequence: 'Timeline', procedural: 'Single', preset: 'Sequence' };
 
 
   // ── Ring hardware summary (live RingSummary visual) ──────────────────
@@ -358,7 +358,7 @@ const SettingsFieldContext = createContext(null);
     const smoothLabel = SMOOTH_LABEL[motionSmoothing] || 'Soft';
     const resLabel = RES_LABEL(tweaks.dpr || 1);
     const fpsLabel = FPS_LABELS.includes(String(tweaks.wledFps)) ? String(tweaks.wledFps) : '25';
-    const runtimeLabel = RUNTIME_LABEL[standaloneController?.runtimeMode] || 'Playlist';
+    const runtimeLabel = RUNTIME_LABEL[standaloneController?.runtimeMode] || 'Timeline';
     const addPaletteColor = () => {
       // pick the next wheel swatch not already in the palette, else the first
       const next = SWATCHES.find(s => !palette.includes(s)) || SWATCHES[palette.length % SWATCHES.length];

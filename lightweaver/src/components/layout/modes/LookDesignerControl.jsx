@@ -274,7 +274,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
             Changes here are a try-out until you save the look.
           </p>
           <p className="la-symmetry-note" data-testid="look-designer-card-note">
-            Saving records it as a loop the card plays: add it to the Playlist to send it.
+            Saving records it as a loop the card plays: add it to the Timeline to send it.
           </p>
 
           <div className="ld-field">

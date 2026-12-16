@@ -100,7 +100,7 @@ function lifecycleConnectionAction(lifecycle, flowAction) {
     return {
       id: 'save-project',
       title: lifecycle.label,
-      explanation: 'Studio has changes that are not on the card yet — playlist, looks, or layout. Save writes them.',
+      explanation: 'Studio has changes that are not on the card yet — timeline, looks, or layout. Save writes them.',
       primaryLabel: 'Save to card',
     };
   }

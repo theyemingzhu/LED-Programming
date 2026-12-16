@@ -176,7 +176,7 @@ test('the card validator refuses a timeline that names what is not there', () =>
   const bad = [
     [{ ...good.timeline, end: 'loop' }, /repeat, shuffle or hold/],
     [{ ...good.timeline, v: 2 }, /version 1/],
-    [{ ...good.timeline, fades: [{ id: 'nope', ms: 1, kind: 'blend' }] }, /not a Moment in the playlist/],
+    [{ ...good.timeline, fades: [{ id: 'nope', ms: 1, kind: 'blend' }] }, /not a Moment in the timeline/],
     [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'ghost' }] }, /blend, wipe, dissolve, dark or cut/],
     [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'blend', dir: 'out' }] }, /Only a wipe has a direction/],
     [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'wipe', dir: 'sideways' }] }, /back, out or in/],
@@ -191,7 +191,7 @@ test('the card validator refuses a timeline that names what is not there', () =>
     [{ ...good.timeline, bright: [{ id: cue.id, at: 99999999, level: 50 }] }, /past the end/],
   ];
   for (const [timeline, pattern] of bad) assert.throws(() => retry(timeline), pattern);
-  assert.throws(() => normalizeCardRuntimeConfig({ ...good, playlist: undefined, timeline: good.timeline }), /needs the timed playlist/);
+  assert.throws(() => normalizeCardRuntimeConfig({ ...good, playlist: undefined, timeline: good.timeline }), /needs Play on the card/);
 });
 
 test('buildCardTimelineConfig is undefined for a card without the capability or with the playlist off', () => {

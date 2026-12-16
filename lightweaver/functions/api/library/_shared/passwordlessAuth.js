@@ -2,8 +2,8 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
 import {
-  keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader, registryKeeperReader,
-  registryPersonReader,
+  googleSubjectsForPerson, keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader,
+  registryGoogleSubjectsReader, registryKeeperReader, registryPersonReader,
 } from './registryKeepers.js';
 import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
@@ -11,6 +11,10 @@ const CODE_TTL_MS = 10 * 60_000;
 const RESEND_DELAY_MS = 60_000;
 const GOOGLE_TTL_MS = 10 * 60_000;
 const MAX_CODE_ATTEMPTS = 5;
+const HOUR_MS = 60 * 60_000;
+// Per mailbox, from any network address: [window name, most allowed, window length].
+const EMAIL_VERIFY_WINDOWS = [['hour', 10, HOUR_MS], ['day', 30, 24 * HOUR_MS]];
+const EMAIL_SEND_WINDOWS = [['hour', 6, HOUR_MS], ['day', 20, 24 * HOUR_MS]];
 const GOOGLE_STATE_COOKIE = '__Host-lightweaver_oauth';
 const GOOGLE_CALLBACK = '/api/account/google/callback';
 const MANDALA_PROVIDER = 'https://mandalacodes.com/api/auth/lightweaver/';
@@ -187,9 +191,26 @@ function createPasswordlessAuth(env, options) {
     return encodeBase64Url(new Uint8Array(await crypto.subtle.sign('HMAC', await key, encoder.encode(value))));
   }
 
-  async function limit(request, action, maxCount, width) {
+  function limit(request, action, maxCount, width) {
     const ip = request.headers.get('cf-connecting-ip') || 'unidentified-client';
-    const id = await keyedDigest(JSON.stringify(['rate', action, ip]));
+    return limitKey(['rate', action, ip], maxCount, width);
+  }
+
+  // The limits above are per network address. A six-digit code is only safe if
+  // one mailbox cannot be guessed at from many addresses, or by asking for a
+  // fresh code (and five fresh tries) every minute. These count per mailbox,
+  // whoever is asking. All of one action's windows must have room, and a full
+  // one does not spend the others. A full window answers exactly as a wrong
+  // code or an unknown email does.
+  async function limitEmail(action, email, windows) {
+    for (const [name, maxCount, width] of windows) {
+      if (!await limitKey(['rate', action, name, email], maxCount, width)) return false;
+    }
+    return true;
+  }
+
+  async function limitKey(parts, maxCount, width) {
+    const id = await keyedDigest(JSON.stringify(parts));
     const current = now();
     // Trim a fixed-size batch so sporadic login requests cannot grow the table indefinitely.
     await db.prepare(`
@@ -210,6 +231,7 @@ function createPasswordlessAuth(env, options) {
 
   async function requestEmailCode(request, email, waitUntil) {
     if (!await limit(request, 'email-send', 15, 10 * 60_000)) return;
+    if (!await limitEmail('email-send-address', email, EMAIL_SEND_WINDOWS)) return;
     await createKeeperCustomerByEmail(request, email);
     const code = randomCode();
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
@@ -253,10 +275,21 @@ function createPasswordlessAuth(env, options) {
     try {
       const known = await db.prepare('SELECT 1 AS found FROM account_sign_in_emails WHERE email = ?').bind(email).first();
       if (known) return;
+      // Staff accounts come from a Google sign-in as workers. A listed email
+      // must not become a customer here first, or that sign-in would find it.
+      if (await isStaffListed(registryStaffReader(env, options.staffList), email)) return;
       const person = await personIdForEmail(registryEmailPersonReader(env, options.registryEmailPeople), email);
       if (!person) return;
       const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [person]);
       if (!codes.length) return;
+      // One person, one account. The person may already hold an account here
+      // under another email, through a Google sign-in whose row has no person
+      // on it yet. The registry says which Google subjects are this person's;
+      // when it cannot say, nothing is made.
+      const googleSubjects = await googleSubjectsForPerson(
+        registryGoogleSubjectsReader(env, options.registryGoogleSubjects), person);
+      if (!googleSubjects) return;
+      if (await linkPersonToGoogleAccount(person, googleSubjects)) return;
       if (!await limit(request, 'keeper-email-account', 10, 10 * 60_000)) return;
       const id = crypto.randomUUID();
       const createdAt = new Date(now()).toISOString();
@@ -269,8 +302,10 @@ function createPasswordlessAuth(env, options) {
             password_hash, must_change_password, created_at, updated_at)
           SELECT ?, ?, ?, ?, 'customer', 'active', 'passwordless', 0, ?, ?
           WHERE EXISTS (SELECT 1 FROM artworks WHERE registry_code IN (SELECT value FROM json_each(?)))
-            AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR mandala_subject = ?)
-        `).bind(id, username, username, displayName, createdAt, createdAt, JSON.stringify(codes), email, person),
+            AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR mandala_subject = ?
+              OR google_subject IN (SELECT value FROM json_each(?)))
+        `).bind(id, username, username, displayName, createdAt, createdAt, JSON.stringify(codes), email, person,
+          JSON.stringify(googleSubjects)),
         db.prepare(`
           INSERT INTO account_sign_in_emails (email, account_id, mandala_subject)
           SELECT ?, id, ? FROM accounts WHERE id = ?
@@ -281,8 +316,39 @@ function createPasswordlessAuth(env, options) {
     }
   }
 
+  // True when an account here already signs in with one of this person's
+  // Google subjects, so no second account may be made. The person is written
+  // onto that account's sign-in row only where nothing is stored yet, only when
+  // exactly one account matches, and only when no row anywhere names the
+  // person already. A value already stored is never replaced.
+  async function linkPersonToGoogleAccount(person, googleSubjects) {
+    if (!googleSubjects.length) return false;
+    const subjects = JSON.stringify(googleSubjects);
+    const { results } = await db.prepare(`
+      SELECT account_id FROM account_sign_in_emails
+      WHERE google_subject IN (SELECT value FROM json_each(?))
+    `).bind(subjects).all();
+    const accounts = new Set((results || []).map(row => row.account_id));
+    if (!accounts.size) return false;
+    if (accounts.size === 1) {
+      const [accountId] = accounts;
+      await db.prepare(`
+        UPDATE account_sign_in_emails SET mandala_subject = ?
+        WHERE email = (
+          SELECT email FROM account_sign_in_emails
+          WHERE account_id = ? AND google_subject IN (SELECT value FROM json_each(?)) AND mandala_subject IS NULL
+          ORDER BY email LIMIT 1
+        )
+          AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE mandala_subject = ?)
+          AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE account_id = ? AND mandala_subject IS NOT NULL)
+      `).bind(person, accountId, subjects, person, accountId).run();
+    }
+    return true;
+  }
+
   async function consumeEmailCode(request, email, code) {
     if (!await limit(request, 'email-verify', 30, 10 * 60_000)) return null;
+    if (!await limitEmail('email-verify-address', email, EMAIL_VERIFY_WINDOWS)) return null;
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
     const codeHash = await keyedDigest(JSON.stringify(['code', email, code]));
     const accepted = await db.prepare(`
@@ -660,7 +726,13 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   if (!email) return errorResponse(400, 'invalid_email', 'Enter a valid email address.');
   const auth = createPasswordlessAuth(env, options);
   if (path === 'email/start') {
-    await auth.requestEmailCode(request, email, context.waitUntil?.bind(context));
+    // The answer must not wait on anything that depends on the email. An email
+    // with no account here reads the art registry first, so awaiting the work
+    // would make a known email answer measurably faster than an unknown one.
+    // Where the platform can finish work after the answer, all of it runs there.
+    const waitUntil = context.waitUntil?.bind(context);
+    if (waitUntil) waitUntil(auth.requestEmailCode(request, email).catch(() => {}));
+    else await auth.requestEmailCode(request, email);
     return jsonResponse({ accepted: true }, 202);
   }
   if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {

@@ -24,7 +24,7 @@ const RETURN_SCREENS = Object.freeze({
   pattern: 'Patterns',
   patterns: 'Patterns',
   'pattern-lab': 'Lab',
-  playlist: 'Playlist',
+  playlist: 'Timeline',
   layout: 'Layout',
   show: 'Show',
 });
@@ -40,7 +40,10 @@ export function isCardReturnHash(hash) {
 }
 
 export function cardReturnHashLabel(hash) {
-  return RETURN_SCREENS[hashScreen(hash)] || '';
+  const screen = hashScreen(hash);
+  // The Timeline lives under Layout now (#screen=layout&time=open); that is where the owner was.
+  if (screen === 'layout' && new URLSearchParams(String(hash || '').replace(/^#/, '')).get('time') === 'open') return 'Timeline';
+  return RETURN_SCREENS[screen] || '';
 }
 
 function store() {

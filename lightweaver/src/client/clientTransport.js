@@ -24,7 +24,7 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
       }
       if (path === '/api/client-playlist') {
         const gap = cardBridgeFeatureGap('client-playlist');
-        if (gap) throw new Error('Your lights need an update before playlists can be edited here.');
+        if (gap) throw new Error('Your lights need an update before timelines can be edited here.');
         return sendCardBridgeRequest('client-playlist', { method: options.method || 'GET', ...(options.body ? { body: options.body } : {}) }, { host });
       }
       // The one project write. The card page relays it only when the card advertises clientProjectLoad.

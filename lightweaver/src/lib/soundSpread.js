@@ -10,6 +10,7 @@ import {
   allLayers, duplicateSwatch, playsOwnLook, setLayerLook, swatchOf, swatchUsage, updateSwatch,
 } from './groupings.js';
 import { normalizeReact, sameReact } from './soundReaction.js';
+import { getCardPatternById } from './cardPatternBank.js';
 
 const BANDS = ['bass', 'mid', 'high'];
 const none = () => ({ to: 'none', amount: 0 });
@@ -26,6 +27,21 @@ export function spreadBands(count) {
   const sizes = [base + (extra > 0 ? 1 : 0), base + (extra > 1 ? 1 : 0), base];
   return sizes.flatMap((size, at) => Array.from({ length: size }, () => BANDS[at]));
 }
+
+// The one band a reaction answers, 'bass' | 'mid' | 'high', or null when it
+// answers none or more than one (a ready-made Swell, Sparkle or Full, or a
+// custom mix). Pulse is the bass. Pure; used for the chip's "answers the bass".
+export function bandOfReact(react) {
+  const value = normalizeReact(react);
+  if (!value) return null;
+  if (value === 'pulse') return 'bass';
+  if (typeof value === 'string') return null;
+  const lit = BANDS.filter(band => value[band] && value[band].to !== 'none' && Number(value[band].amount) > 0);
+  return lit.length === 1 ? lit[0] : null;
+}
+
+// The name a copy is made from: the swatch's own name, else its pattern's label (not its id).
+const baseName = swatch => (swatch.custom ? swatch.name : (getCardPatternById(swatch.patternId)?.label || swatch.patternId));
 
 // The reaction where only `band` glows. The bass one is the ready-made Pulse.
 export function bandReaction(band) {
@@ -69,7 +85,7 @@ export function spreadSoundAcrossLayers(state, groupingId = state?.activeId) {
     if (!current || sameReact(current.react, wanted)) return;
     const reuse = findLike(next, current, wanted);
     if (reuse) { next = repoint(next, grouping.id, layer.id, reuse); return; }
-    const copy = duplicateSwatch(next, current.id, `${current.custom ? current.name : current.patternId} ${bands[at]}`);
+    const copy = duplicateSwatch(next, current.id, `${baseName(current)} ${bands[at]}`);
     if (!copy.swatchId) return;
     next = updateSwatch(copy.state, copy.swatchId, { react: wanted });
     next = repoint(next, grouping.id, layer.id, copy.swatchId);
@@ -97,7 +113,7 @@ export function soundOffForLayers(state, groupingId = state?.activeId) {
     }
     let target = findLike(next, swatch, null);
     if (!target) {
-      const copy = duplicateSwatch(next, id, `${swatch.custom ? swatch.name : swatch.patternId} still`);
+      const copy = duplicateSwatch(next, id, `${baseName(swatch)} still`);
       if (!copy.swatchId) continue;
       next = updateSwatch(copy.state, copy.swatchId, { react: null });
       target = copy.swatchId;

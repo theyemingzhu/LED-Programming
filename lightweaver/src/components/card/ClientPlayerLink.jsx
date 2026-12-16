@@ -9,7 +9,7 @@ export function ClientPlayerLink({ host, cardId, name, disabled = false }) {
     setMessage('');
     try {
       if (navigator.share) {
-        await navigator.share({ title: name || 'Lightweaver player', text: 'Your lights, patterns and playlist.', url });
+        await navigator.share({ title: name || 'Lightweaver player', text: 'Your lights, patterns and timeline.', url });
         setMessage('Player link shared.');
       } else {
         await navigator.clipboard.writeText(url);

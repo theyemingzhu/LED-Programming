@@ -6,6 +6,7 @@ import {
   DOCKED_MIN_H, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W,
   clampFloating, dockedOrder, floatPanel, insertionIndex, moveDocked, readDock, resetDock, setHeight, writeDock,
  DOCKED_DEFAULT_H } from './panelDock.js';
+import { handleMenuKey } from '../../../../lib/menuNav.js';
 
 // An Illustrator-style dock for the Layout side panel. Panels reorder by their
 // title bars, tear off to float over the canvas, and fold and resize. The
@@ -166,6 +167,7 @@ export function DockPanel({ id, title, resize = true, children }) {
       overlay.set(null);
       try { bar.releasePointerCapture(pointerId); } catch { /* Already released. */ }
       suppressClick.current = true;
+      lastDragEnd.current = Date.now();
       setTimeout(() => { suppressClick.current = false; }, 60);
     };
     const restore = () => {
@@ -313,6 +315,11 @@ export function DockPanel({ id, title, resize = true, children }) {
     event.stopPropagation();
     event.preventDefault();
   };
+  // A double-click on the bar folds the panel once. One that comes right after a drag is not a fold.
+  const lastDragEnd = useRef(0);
+  const swallowDouble = event => {
+    if (Date.now() - lastDragEnd.current < 450) { event.stopPropagation(); event.preventDefault(); }
+  };
 
   // A panel that was left sized beyond what the dock can now hold gives way.
   useLayoutEffect(() => {
@@ -321,13 +328,32 @@ export function DockPanel({ id, title, resize = true, children }) {
     if (height > max) commit(current => setHeight(current, id, max));
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Folding and unfolding glide in height. The panel's own content comes and goes with its fold,
+  // so the height before and after a render is compared and the difference is animated.
+  const foldMemo = useRef({ folded: null, height: 0 });
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const folded = wrap.querySelector('.pnl-fold')?.getAttribute('aria-expanded') === 'false';
+    const now = wrap.getBoundingClientRect().height;
+    const before = foldMemo.current;
+    foldMemo.current = { folded, height: now };
+    if (before.folded === null || before.folded === folded || floating || Math.abs(before.height - now) < 4) return;
+    if (typeof wrap.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // Opening grows from the bar and clips the content; folding holds the old height and lets it go.
+    const frames = folded
+      ? [{ minHeight: `${before.height}px` }, { minHeight: `${now}px` }]
+      : [{ maxHeight: `${before.height}px`, overflow: 'hidden' }, { maxHeight: `${now}px`, overflow: 'hidden' }];
+    wrap.animate(frames, { duration: 160, easing: 'ease-out' });
+  });
+
   const panelValue = useMemo(() => ({ id, title, floating, wrapRef }), [id, title, floating]);
 
   return (
     <PanelContext.Provider value={panelValue}>
       <div ref={wrapRef} className="dock-panel" data-dock-panel={id} data-testid={`dock-panel-${id}`}
            data-floating={floating ? 'true' : undefined} data-sized={sized ? 'true' : undefined}
-           style={style} onPointerDown={onPointerDown} onClickCapture={swallowClick}>
+           style={style} onPointerDown={onPointerDown} onClickCapture={swallowClick} onDoubleClickCapture={swallowDouble}>
         {children}
         {showHandle && <div className="dock-resize" data-edge={edge} data-testid={`dock-resize-${id}`} role="separator" aria-orientation="horizontal" tabIndex={0}
                             aria-label={`Resize the ${title} panel`} title="Drag to resize. Double-click to reset."
@@ -348,6 +374,7 @@ export function DockBarTools() {
   const [menu, setMenu] = useState(null); // { left, top } while open
   const buttonRef = useRef(null);
   const listRef = useRef(null);
+  const typeAhead = useRef({});
   const close = useCallback((refocus = false) => {
     setMenu(null);
     if (refocus) buttonRef.current?.focus();
@@ -388,13 +415,7 @@ export function DockBarTools() {
 
   const onKeyDown = event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const buttons = [...listRef.current.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')];
-    if (!buttons.length) return;
-    const now = buttons.indexOf(document.activeElement);
-    const next = event.key === 'ArrowDown' ? (now + 1) % buttons.length : (now - 1 + buttons.length) % buttons.length;
-    buttons[next].focus();
+    handleMenuKey(event, listRef.current, typeAhead.current);
   };
 
   return (

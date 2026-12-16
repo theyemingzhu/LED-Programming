@@ -207,8 +207,8 @@ export default function SceneExpressionEditor({
   }
   const status = hasFlow && previewAvailability.ok && recordEstimate && onRecordFlow
     ? { tone: recordState.status === 'ready' ? 'ready' : 'preview',
-      title: recordState.status === 'ready' ? 'Flow recorded for Playlist' : 'Flow ready to record',
-      body: 'Record the complete scene as exact LED frames, then add the recording in Playlist. The card needs a writable microSD card.' }
+      title: recordState.status === 'ready' ? 'Flow recorded for the Timeline' : 'Flow ready to record',
+      body: 'Record the complete scene as exact LED frames, then add the recording in the Timeline. The card needs a writable microSD card.' }
     : statusCopy(compilation);
   const recordSize = recordEstimate
     ? recordEstimate.totalBytes < 1024 * 1024
@@ -508,11 +508,11 @@ export default function SceneExpressionEditor({
       {saveState === 'saved' && <em>Project saved</em>}
       {saveState === 'error' && <em>Save failed. Your edits remain open.</em>}
       {hasFlow && <em data-testid="scene-record-status">{recordState.message || recordUnavailable || (recordEstimate ? `Record one complete loop · ${recordEstimate.durationSeconds.toFixed(1)}s · ${recordSize} · microSD required on card.` : !onRecordFlow ? 'Flow recording needs the sequence library.' : '')}</em>}
-      {recordState.status === 'ready' && <a href="#screen=playlist">Open Playlist</a>}
+      {recordState.status === 'ready' && <a href="#screen=layout&time=open">Open Timeline</a>}
     </div>
     <div className="sexp-delivery" data-state={deliveryState} data-reason={installState.reason || undefined} data-current-draft-retained={installState.currentDraftRetained ? 'true' : undefined} data-receipt-verified={installationReceipt?.verified ? 'true' : 'false'}>
-      <strong>{hasFlow && !compilation.ok ? 'Record this Flow to use it in Playlist.' : `${scene.steps.length} scene step${scene.steps.length === 1 ? '' : 's'} will replace the card playlist.`}</strong>
-      <span>{hasFlow && !compilation.ok ? 'The editable scene stays in Studio. Playlist installation checks the recording and card media before changing playback.' : `Your ${project.standaloneController?.looks?.length || 0} saved library look${project.standaloneController?.looks?.length === 1 ? '' : 's'} ${project.standaloneController?.looks?.length === 1 ? 'remains' : 'remain'} in the editable project source.`}</span>
+      <strong>{hasFlow && !compilation.ok ? 'Record this Flow to use it in the Timeline.' : `${scene.steps.length} scene step${scene.steps.length === 1 ? '' : 's'} will replace the Timeline on the card.`}</strong>
+      <span>{hasFlow && !compilation.ok ? 'The editable scene stays in Studio. Saving to the card checks the recording and card media before changing playback.' : `Your ${project.standaloneController?.looks?.length || 0} saved library look${project.standaloneController?.looks?.length === 1 ? '' : 's'} ${project.standaloneController?.looks?.length === 1 ? 'remains' : 'remain'} in the editable project source.`}</span>
       {(installState.message || exactOnCard) && <em>{installedSnapshotOnly ? 'An earlier snapshot is verified on the card. This project has newer edits or a different card is connected.' : installState.message || 'Scene source and playback were verified on the card.'}</em>}
     </div>
     <div className="sexp-grid">

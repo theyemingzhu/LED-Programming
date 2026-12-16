@@ -18,6 +18,7 @@
   .ptn-flow-choice { width: var(--space-12); height: var(--control-h); }
   .ptn-flow-repeats input { height: var(--control-h); }
 }
+.ptn-flow-note { margin: 0; padding: var(--space-1) 0 0; color: var(--text-mid); font-size: var(--text-caption); }
 .ptn-feel-bare { padding-top: var(--space-1); }
 
 /* The Sound row: the same row as Feel, with Listen and Test sound at the right end. */
@@ -62,3 +63,22 @@
 /* On a narrow phone the seven choices plus Listen and Test sound are wider than the screen
    (Test sound sat past the edge at 360 px). Let the two tools drop to their own line only when they do not fit. */
 .ptn-flow-row:has(> .ptn-sound-tools) { flex-wrap: wrap; row-gap: var(--space-1); }
+
+/* A quiet line under a row when the connected card cannot play it live. */
+.ptn-card-note { margin: 0; padding-top: var(--space-1); color: var(--text-lo); font-size: var(--text-caption); }
+
+/* A sound mark that answers one band shows only that bar. */
+.ptn-sound-mark i[data-lit="off"] { opacity: 0.25; }
+
+/* Swatch options: where a swatch is used, as names that can be pressed. */
+.swopt-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); }
+.swopt-where-name { padding: 0; border: 0; background: none; color: var(--accent-hi); font: inherit; text-decoration: underline; cursor: pointer; }
+.swopt-where-name:hover { color: var(--text-hi); }
+.swopt-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.swopt-ask p { margin: 0; flex: 1 1 100%; color: var(--text-mid); font-size: var(--text-caption); }
+
+/* Layer options: the swatch chip beside the pattern choice. */
+.lopt-pattern-pick { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.lopt-pattern-pick .lopt-input { flex: 1; min-width: 0; }
+.lopt-swatch-chip { position: relative; flex: none; width: var(--space-6); height: var(--space-4); padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); cursor: pointer; }
+.lopt-swatch-chip.is-empty { background: none; cursor: default; }

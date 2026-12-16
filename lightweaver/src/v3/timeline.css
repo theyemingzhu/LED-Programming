@@ -184,8 +184,6 @@
 /* ---- narrow: the list stands in for the rows ---- */
 .tl.is-narrow .tl-zoom { display: none; }
 @media (prefers-reduced-motion: reduce) { .tl-disclose svg { transition: none; } }
-.pl-timeline-link { align-self: center; color: var(--text-mid); font-size: var(--text-small); text-decoration: underline; text-underline-offset: 2px; }
-.pl-timeline-link:hover { color: var(--text-hi); }
 
 /* ---- Make a timeline for me ---- */
 .tl-make { position: fixed; z-index: 1000; left: 50%; top: 18vh; transform: translateX(-50%); width: min(640px, calc(100vw - var(--space-4) * 2)); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-mid); box-shadow: 0 12px 32px color-mix(in oklch, black 55%, transparent); overflow: hidden; }
@@ -206,3 +204,14 @@
 .tl-make-btn:hover { background: var(--bg-sel); }
 .tl-make-btn.is-main { border-color: var(--accent-hi); }
 @media (max-width: 560px) { .tl-make-cards { grid-template-columns: 1fr; } }
+
+/* Scenes from the retired Show › Scenes tab, waiting to become recordings. */
+.tl-scenes { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-panel); position: sticky; left: 0; max-inline-size: calc(100vw - var(--space-4)); }
+.tl-scenes-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
+.tl-scenes-text strong { color: var(--text-hi); font-weight: 600; }
+.tl-scenes .btn { flex: none; }
+/* ---- carried things: where they land, what uses a swatch, notices ---- */
+.tl-drop-notice { position: absolute; z-index: 5; left: var(--space-2); bottom: calc(100% + var(--space-1)); margin: 0; max-width: calc(100% - var(--space-4)); padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-hi); font-size: var(--text-small); box-shadow: 0 6px 18px color-mix(in oklch, black 45%, transparent); pointer-events: none; }
+.tl .is-drop-over { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.tl-moment[data-uses-swatch], .tl-mini-cell[data-uses-swatch] { outline: 1px solid var(--accent-hi); outline-offset: -1px; }
+.tl-card-mark { display: inline-grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--warn); color: var(--bg-panel); font-size: var(--text-micro); line-height: normal; }

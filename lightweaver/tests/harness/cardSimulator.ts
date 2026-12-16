@@ -648,7 +648,7 @@ function statusBody(state: CardSimulator['state']) {
     ...(project ? { piece: { id: state.projectId, name: state.projectName, hostname: 'lightweaver' } } : {}),
     led: {
       pixels: state.pixels,
-      type: 'WS2812B',
+      type: (state as { ledType?: string }).ledType || 'WS2812B',
       // A live colour-order try (/api/control {colorOrder}) changes what the
       // card reports, exactly as firmware's runtimeGetLedColorOrder does.
       colorOrder: (state as { liveColorOrder?: string }).liveColorOrder || 'GRB',
@@ -1258,6 +1258,9 @@ export function createCardSimulator(
     state.projectFingerprint = String(payload.projectFingerprint ?? state.projectFingerprint);
     state.provisionalSetup = payload.provisional === true;
     if (Number.isSafeInteger(Number(led.maxMilliamps))) (state as { maxMilliamps?: number }).maxMilliamps = Number(led.maxMilliamps);
+    // The card keeps the chipset it was given and reports it back, as firmware
+    // does; a fixed WS2812B read every later save of a WS2815 project as a rewire.
+    if (typeof led.type === 'string' && led.type) (state as { ledType?: string }).ledType = led.type;
     // What a card that holds zone sets reports back: the sets it was given.
     (state as { installedZoneSets?: unknown }).installedZoneSets = state.lookZoneSets && Array.isArray(payload.zoneSets) ? payload.zoneSets : null;
     if (state.outputTopology) {
@@ -1680,6 +1683,7 @@ export function createCardSimulator(
         state.provisionalSetup = false;
         state.pixels = 0;
         state.explicitOutputs = null;
+        (state as { ledType?: string }).ledType = undefined;
         state.patterns = [];
         state.installedLooks = null;
         state.installedZones = null;

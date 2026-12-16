@@ -1381,8 +1381,8 @@ export function SetupScreen({
           : null;
         const openFirmware = () => go('#screen=card&section=install');
         const playbackText = rememberedInstalled ? 'Last seen installation · waiting for fresh card state'
-          : session.playback.state === 'playing' ? `Playing: ${session.playback.patternId || 'card playlist'}`
-            : session.playback.state === 'paused' ? 'Playlist paused'
+          : session.playback.state === 'playing' ? `Playing: ${session.playback.patternId || 'the timeline'}`
+            : session.playback.state === 'paused' ? 'Timeline paused'
               : session.playback.state === 'externally-driven' ? 'Playing from an external source'
                 : 'Installed playback available';
         const connectChip = pairingInDialog ? (

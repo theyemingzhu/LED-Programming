@@ -20,7 +20,12 @@ import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
 import { guidePointer } from '../../lib/guidePointer.js';
+import {
+  GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, markGuideSeen, readGuideSeen,
+} from '../../lib/ownerGuide.js';
 import { GuidePointer } from './GuidePointer.jsx';
+import { GuideArt } from './guideArt.jsx';
+import { OwnerGuide } from './OwnerGuide.jsx';
 import { nowLineFromStatus } from '../../client/playingModel.js';
 import PatternShapeTile from '../../v3/PatternShapeTile.jsx';
 import { adaptPattern } from '../../v3/v3-data.js';
@@ -46,7 +51,10 @@ const probingBlocked = () => (TEST_SERVER && typeof globalThis.__lwProbingBlocke
 
 const paletteOf = id => adaptPattern(id).pal;
 
-export default function PieceRemote({ secure = window.location.protocol === 'https:', permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
+// Tests run on http; they say the page is secure so the browser's permission question is reachable.
+const pageIsSecure = () => (TEST_SERVER && typeof globalThis.__lwSecure === 'boolean' ? globalThis.__lwSecure : window.location.protocol === 'https:');
+
+export default function PieceRemote({ secure = pageIsSecure(), permissions = globalThis.navigator?.permissions, blocked = probingBlocked() }) {
   const library = useCloudLibrary();
   const readOnly = useReadOnlyArtwork();
   const { strips } = useProject();
@@ -60,6 +68,14 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
   const [finding, setFinding] = useState(true);
   const [sending, setSending] = useState(false);
   const [sentence, setSentence] = useState('');
+  // The browser's own question about reaching devices on the network has not been
+  // asked yet: one drawn card first, then the real request.
+  const [prePrompt, setPrePrompt] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const allowedRef = useRef(false);
+  // The first light of a first visit, and the guide cards opened from the player.
+  const [firstLight, setFirstLight] = useState(() => (readGuideSeen(library.session) ? 'done' : 'intro'));
+  const [guideView, setGuideView] = useState('');
   const [slider, setSlider] = useState(null);
   const sliderRef = useRef(null);
   const generation = useRef(0);
@@ -80,6 +96,17 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
     if (!quiet) { setFinding(true); setSentence(''); }
     const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
     if (!live.current || mine !== generation.current) return;
+    if (asked === 'prompt' && !allowedRef.current) {
+      setPrePrompt(true); setDenied(false); setPiece(null); setFinding(false); setSentence('');
+      return;
+    }
+    setPrePrompt(false);
+    if (asked === 'denied') {
+      // The browser will refuse every request: do not wait for it.
+      setDenied(true); setPiece(null); setFinding(false); setSentence('');
+      return;
+    }
+    setDenied(false);
     if (asked === 'prompt' && !quiet) setSentence(BROWSER_ASK_SENTENCE);
     const found = await findPiece(current, asked === 'prompt'
       ? { timeoutMs: PLACE_ASK_TIMEOUT_MS, ...optionsRef.current }
@@ -108,14 +135,14 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
   const reachable = Boolean(piece?.reachable);
   useEffect(() => { if (blocked) guidePointer.end(['look', 'brightness']); }, [blocked]);
   const send = async action => {
-    if (sending || !piece?.reachable) return;
+    if (sending || !piece?.reachable) return false;
     setSending(true);
     const result = await sendToOne(piece, action, optionsRef.current);
-    if (!live.current) return;
+    if (!live.current) return false;
     setSending(false);
     if (result.status !== 'changed') {
       setSentence('Your piece did not answer. Try again.');
-      return;
+      return false;
     }
     setSentence('');
     setPiece(current => {
@@ -126,6 +153,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
       return current;
     });
     void find({ quiet: true });
+    return true;
   };
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -154,8 +182,29 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
     const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
     return { href: `http://${host}/`, known: host !== FALLBACK_HOST };
   }, [artwork, library.cards]);
-  const missing = !finding && !reachable;
+  const missing = !finding && !reachable && !prePrompt;
   const heading = blocked ? `On this phone, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
+
+  // The first light: play the piece's first look at once, never touching brightness.
+  // Once it is playing, the guide counts as seen and a small card offers the rest.
+  const firstLook = tiles[0] || null;
+  const turnOnLights = async () => {
+    if (!firstLook) return;
+    if (await send({ kind: 'look-id', lookId: firstLook.id })) {
+      markGuideSeen(library.session);
+      setFirstLight('played');
+    }
+  };
+  const chooseTile = choice => {
+    setGuideView('');
+    if (choice === 'wifi') { setGuideView('wifi'); return; }
+    if (choice === 'updates' && blocked) { setGuideView('computer'); return; }
+    if (choice === 'look') { guidePointer.start('look'); return; }
+    if (choice === 'updates') { guidePointer.start('check'); window.location.hash = '#screen=card&section=overview'; return; }
+    if (choice === 'together') { guidePointer.start('together'); window.location.hash = '#screen=pieces'; }
+  };
+  const guideChoices = [...(library.artworks || [])].filter(item => item?.cardId);
+  const intro = reachable && firstLight === 'intro' && Boolean(firstLook);
 
   if (!artwork) {
     return (
@@ -188,7 +237,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
               points={shape.points} geometryHash={shape.hash} live={reachable} />
           </span>
         ) : <span className="piece-stage-empty" aria-hidden="true" />}
-        {!missing && (
+        {!missing && !prePrompt && (
           <p className="piece-remote-status" role="status" data-testid="piece-status">
             <span>{status}</span>
             {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
@@ -196,27 +245,54 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
         )}
       </section>
 
-      {missing && (
-        <section className="piece-remote-missing" role="status" data-testid="piece-status" data-blocked={blocked ? 'yes' : 'no'}>
-          <h2>{heading}</h2>
-          <p>{blocked ? (ownPage.known ? 'Its own page lets you change the looks from this phone.' : 'Join the piece\'s Wi-Fi first.') : (sentence || status)}</p>
-          <div className="piece-missing-actions">
-            {blocked ? (
-              <a className="piece-cta" data-primary="yes" data-testid="piece-open-card" href={ownPage.href}
-                target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
-            ) : (
-              <>
-                <button type="button" className="piece-cta" data-primary="yes" onClick={() => void find()}>Try again</button>
-                <a className="piece-cta" data-testid="piece-open-card" href={ownPage.href}
-                  target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
-              </>
-            )}
+      {prePrompt && (
+        <section className="guide-card guide-inline piece-card" data-testid="piece-find" data-state="find">
+          <div className="guide-card-art"><GuideArt id={GUIDE_FIND.art} /></div>
+          <div className="guide-card-copy">
+            <h2>{GUIDE_FIND.headline}</h2>
+            <p>{GUIDE_FIND.line}</p>
           </div>
-          {!ownPage.known && !blocked && <p className="piece-missing-hint">Join the piece's Wi-Fi first.</p>}
+          <div className="guide-card-actions">
+            <button type="button" className="btn primary" data-testid="piece-find-primary"
+              onClick={() => { allowedRef.current = true; void find(); }}>{GUIDE_FIND.button}</button>
+          </div>
         </section>
       )}
 
-      {tiles.length > 0 && (
+      {missing && blocked && (
+        <section className="piece-remote-missing" role="status" data-testid="piece-status" data-blocked="yes">
+          <h2>{heading}</h2>
+          <p>{ownPage.known ? 'Its own page lets you change the looks from this phone.' : 'Join the piece\'s Wi-Fi first.'}</p>
+          <div className="piece-missing-actions">
+            <a className="piece-cta" data-primary="yes" data-testid="piece-open-card" href={ownPage.href}
+              target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
+          </div>
+        </section>
+      )}
+
+      {missing && !blocked && (
+        <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-status" data-blocked="no"
+          data-state={denied ? 'denied' : 'silent'}>
+          <div className="guide-card-art"><GuideArt id={GUIDE_SAME_WIFI.art} /></div>
+          <div className="guide-card-copy">
+            <h2>{GUIDE_SAME_WIFI.headline}</h2>
+            <p>{denied ? GUIDE_SAME_WIFI.lineDenied : GUIDE_SAME_WIFI.line}</p>
+          </div>
+          <div className="guide-card-actions">
+            <button type="button" className="btn primary" data-testid="piece-try-again" onClick={() => { allowedRef.current = true; void find(); }}>{GUIDE_SAME_WIFI.button}</button>
+            <button type="button" className="guide-quiet" data-testid="piece-new-wifi" onClick={() => setGuideView('wifi')}>{GUIDE_SAME_WIFI.quiet}</button>
+          </div>
+        </section>
+      )}
+
+      {intro && (
+        <section className="piece-first-light" data-testid="piece-first-light-card">
+          <button type="button" className="btn primary piece-hero" data-testid="piece-first-light" disabled={sending}
+            onClick={() => void turnOnLights()}>{GUIDE_FIRST_LIGHT.button}</button>
+        </section>
+      )}
+
+      {tiles.length > 0 && !intro && (
       <ul className="piece-look-grid" data-testid="piece-look-grid" aria-label="Looks">
         {tiles.map(tile => (
           <li key={tile.id}>
@@ -234,7 +310,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
       </ul>
       )}
 
-      {reachable && (
+      {reachable && !intro && (
       <div className="piece-remote-dock" role="group" aria-label="Brightness and playing">
         <input ref={sliderRef} type="range" className="lw piece-brightness" min="0" max="100" step="1"
           data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
@@ -248,6 +324,13 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
         </button>
       </div>
       )}
+      {firstLight === 'played' && (
+        <section className="piece-more" data-testid="piece-more">
+          <button type="button" className="btn" data-testid="piece-more-button" onClick={() => setGuideView('menu')}>{GUIDE_MORE.button}</button>
+          <button type="button" className="guide-quiet" data-testid="piece-more-close" onClick={() => setFirstLight('done')}>Not now</button>
+        </section>
+      )}
+      {guideView && <OwnerGuide view={guideView} pieces={guideChoices} blocked={blocked} onClose={() => setGuideView('')} onChoose={chooseTile} />}
       {/* The guide's pointer: on the looks, then on brightness. This browser cannot reach a piece: that page has its one button already. */}
       <GuidePointer steps={['look', 'brightness']} enabled={reachable && !blocked} />
     </main>

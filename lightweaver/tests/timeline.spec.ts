@@ -64,14 +64,20 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   await expect(page.getByTestId('timeline-body')).toHaveCount(0);
 
   await page.getByTestId('timeline-toggle').click();
-  await expect(page.getByTestId('timeline-empty')).toContainText('Drag a comp or a pattern here to start a timeline.');
+  await expect(page.getByTestId('timeline-empty')).toContainText('Drag a comp or a swatch here to start a timeline.');
 
   // Two Moments from comps: one from the plus menu, one dragged from the Comps panel.
   await page.getByTestId('timeline-add').click();
   await page.getByTestId('timeline-add-comp-g1').click();
   await expect(page.getByTestId('timeline-moment-comp-g1')).toBeVisible();
   const lane = (await page.getByTestId('timeline-moments').boundingBox())!;
-  await page.getByTestId('grouping-g2').dragTo(page.getByTestId('timeline-moments'), { targetPosition: { x: lane.width - 8, y: 15 }, timeout: 5000 });
+  // A comp tab is lifted with the pointer (like a swatch) and the Timeline hears lw:timeline-comp-drop.
+  const tabBox = (await page.getByTestId('grouping-g2').boundingBox())!;
+  await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tabBox.x + tabBox.width / 2 + 12, tabBox.y + tabBox.height / 2 + 12, { steps: 3 });
+  await page.mouse.move(lane.x + lane.width - 8, lane.y + 15, { steps: 10 });
+  await page.mouse.up();
   await expect(page.getByTestId('timeline-moment-comp-g2')).toBeVisible();
   await expect.poll(async () => (await playlist(page)).map((e: any) => e.id)).toEqual(['comp-g1', 'comp-g2']);
 
@@ -129,10 +135,12 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   expect(after[0].brightness).toEqual(stored[0].brightness);
   expect(after[1].fade).toEqual({ ms: fadeMs, kind: 'blend' });
 
-  // The Playlist screen shows the same Moments.
+  // The old Playlist address opens this same Timeline, tall, with the same Moments.
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('[data-testid^="playlist-dwell-comp-"]')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await expect(page.locator('[data-testid^="timeline-moment-comp-"]')).toHaveCount(2);
 });
 
 test('Make a timeline for me: pick Slow drift, use it, and the Moments with changes survive a reload', async ({ page }) => {

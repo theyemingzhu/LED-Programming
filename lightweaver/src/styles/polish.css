@@ -1,0 +1,42 @@
+/* Fit and finish: one focus ring, hover that eases in, a slight press, and
+   the pointer for scrubbing a field's label. Every rule here is written with
+   :where() so it has no weight of its own: a component that already has a good
+   style for the same thing keeps it, and nothing here removes an outline. */
+
+/* ---- one focus ring: keyboard focus only, never a mouse click ---- */
+:where(a[href], summary, [tabindex]:not([tabindex="-1"]), [role="tab"], [role="menuitem"], [role="menuitemradio"],
+       [role="treeitem"], [role="switch"], [role="slider"], [role="separator"][tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A programmatic focus (a heading the screen moved to) with the keyboard shows the same ring. */
+:where([tabindex="-1"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(button, a, input, select, textarea, summary, [tabindex]):focus:not(:focus-visible) { outline: none; }
+
+/* ---- hover eases in over about 120 ms ---- */
+:where(button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], .lyr-row, .arr-item, .tl-menu-item, .tb-btn, .ptn-swatch) {
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out;
+}
+/* Row actions that only matter on hover or focus fade in, and keep their room. */
+.lyr-row .lyr-lock svg { transition: opacity 120ms ease-out; }
+.lyr-row:focus-within .lyr-lock svg { opacity: 0.7; }
+.lyr-row .lyr-lock.is-locked svg { opacity: 1; }
+.arr-tab .arr-tab-x { transition: opacity 120ms ease-out; }
+
+/* ---- a slight press on buttons ---- */
+.tb-btn:active:not(:disabled), .lyr-icon:active:not(:disabled), .sadv-icon:active:not(:disabled),
+.arr-btn-bar:active:not(:disabled), .dock-menu-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* ---- scrubbing a number by its label ---- */
+label[data-scrub="true"], [data-scrub-for] { cursor: ew-resize; }
+body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; user-select: none; }
+
+/* ---- the one rule for people who ask for less motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], .lyr-row, .arr-item, .tl-menu-item, .tb-btn, .ptn-swatch) { transition: none; }
+  .lyr-row .lyr-lock svg, .arr-tab .arr-tab-x { transition: none; }
+  .tb-btn:active:not(:disabled), .lyr-icon:active:not(:disabled), .sadv-icon:active:not(:disabled),
+  .arr-btn-bar:active:not(:disabled), .dock-menu-btn:active:not(:disabled) { transform: none; }
+}

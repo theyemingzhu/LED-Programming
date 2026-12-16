@@ -303,7 +303,7 @@ test.describe('[G2] Back stays in Studio', () => {
     await rail('Patterns').tap();
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=pattern');
     await rail('Playlist').tap();
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/^#screen=playlist/);
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
     await page.goBack();
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=pattern');
     await expect(page.locator('.pm')).toBeVisible();

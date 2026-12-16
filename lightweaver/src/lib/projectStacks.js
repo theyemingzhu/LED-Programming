@@ -44,7 +44,7 @@ export function repairProjectStack(look, targets = []) {
 }
 export function getProjectStackCompatibility(look) {
   if (!look) return { ok: false, reason: 'This stack is missing.' };
-  if (look.projectOnly === true) return { ok: false, reason: 'Prepare this design for the card before adding it to the playlist.' };
+  if (look.projectOnly === true) return { ok: false, reason: 'Prepare this design for the card before adding it to the timeline.' };
   let nativePatternId = '';
   if (look.patternLabRecipe?.base?.kind === 'color-journey' && look.nativeRecipe) {
     try { nativePatternId = normalizeStoredNativeColorJourney(look.nativeRecipe).id; } catch { /* Invalid native data never grants an unknown pattern compatibility. */ }
@@ -64,7 +64,7 @@ export function addProjectStacksToPlaylist(controller = {}, lookIds = [], { play
     if (!compatibility.ok) throw new Error(compatibility.reason);
     if (!playlist.some(item => item.lookId === id || item.comboId === id)) additions.push(makeComboPlaylistItem(look));
   }
-  if (playlist.length + additions.length > playlistEntryLimit) throw new RangeError(`The playlist supports ${playlistEntryLimit} entries. Nothing was added; remove entries and try again.`);
+  if (playlist.length + additions.length > playlistEntryLimit) throw new RangeError(`The timeline supports ${playlistEntryLimit} entries. Nothing was added; remove entries and try again.`);
   return { ...controller, playlist: [...playlist, ...additions] };
 }
 export function renameProjectStack(controller, id, label) {

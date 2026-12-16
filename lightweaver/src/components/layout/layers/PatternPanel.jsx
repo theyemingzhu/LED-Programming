@@ -10,6 +10,7 @@ import {
 import { DockBarTools } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { bandOfReact } from '../../../lib/soundSpread.js';
 import { SoundMark, SoundRow, reactsToSound } from './SoundRow.jsx';
 
 // The Pattern panel, laid out like Illustrator's Color panel. The swatches are
@@ -157,6 +158,8 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
+  // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
+  const [focusId, setFocusId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
   const [tabState, setTabState] = useState(readTab);
   const tabbed = Boolean(placed);
@@ -258,10 +261,15 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // A hover left behind by a swatch that went away must not stick.
   const hoverKey = layer?.id || stripId || '';
   useEffect(() => { setHoverId(null); }, [hoverKey]);
+  // A selection takes over from a focused swatch; the focus is not kept for later.
+  useEffect(() => { if (target.kind !== 'none') setFocusId(null); }, [target.kind]);
 
   // The swatch id goes to the layer, or to the strip's own look.
   const choose = swatchId => {
-    if (!canPick) return;
+    if (!canPick) {
+      if (target.kind === 'none') setFocusId(current => (current === swatchId ? null : swatchId));
+      return;
+    }
     if (layer) update(current => setLayerLook(current, groupingId, layer.id, swatchId));
     else if (stripId) update(current => setStripLook(current, groupingId, stripId, swatchId));
     onPicked?.(swatchId);
@@ -305,8 +313,22 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     return found && pattern ? { ...found, pattern, label: found.custom ? found.name : pattern.label } : null;
   };
   const own = look ? entryOf(look.swatchId) : null;
-  const hovered = canPick && hoverId ? entryOf(hoverId) : null;
-  const shown = hovered || own;
+  const hovered = (canPick || target.kind === 'none') && hoverId ? entryOf(hoverId) : null;
+  const focused = target.kind === 'none' && focusId ? entryOf(focusId) : null;
+  // What Feel and Sound edit: the selected layer's or strip's swatch, else the focused one.
+  const editing = canPick ? own : focused;
+  const shown = hovered || own || focused;
+  // Tell the Layers panel and the Timeline which swatch is hovered or focused, so they mark where it is used.
+  const announced = hoverId || (target.kind === 'none' ? focusId : null) || null;
+  const lastAnnounced = useRef(null);
+  useEffect(() => {
+    if (lastAnnounced.current === announced) return;
+    lastAnnounced.current = announced;
+    window.dispatchEvent(new CustomEvent('lw:swatch-focus', { detail: { swatchId: announced } }));
+  }, [announced]);
+  useEffect(() => () => {
+    if (lastAnnounced.current) window.dispatchEvent(new CustomEvent('lw:swatch-focus', { detail: { swatchId: null } }));
+  }, []);
   const clearOwn = () => {
     if (!canPick) return;
     if (layer) update(current => setLayerLook(current, groupingId, layer.id, null));
@@ -318,6 +340,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   if (hovered) nameLine = hovered.label;
   else if (layer && own) nameLine = layer.lookOn === false ? `${own.label} (effect off)` : own.label;
   else if (own) nameLine = own.label;
+  else if (focused) nameLine = focused.label;
 
   const duration = Math.min(40, Math.max(0.6, 8 / Math.max(0.05, shown?.speed ?? 1)));
   const degrees = ((shown?.hueShift ?? 0) / 255) * 360;
@@ -325,9 +348,9 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // for a drag when nothing is selected, so it is marked, not disabled.
   const swatchProps = entry => ({
     type: 'button',
-    'aria-disabled': canPick ? undefined : true,
-    title: canPick ? entry.label : `${entry.label}. Drag it onto a layer or a strip.`,
-    'aria-pressed': look?.swatchId === entry.id,
+    'aria-disabled': canPick || target.kind === 'none' ? undefined : true,
+    title: canPick ? entry.label : `${entry.label}. Drag it onto a layer, a strip or the Timeline.`,
+    'aria-pressed': canPick ? look?.swatchId === entry.id : focused?.id === entry.id,
     'data-dragging': swatchDrag?.draggingId === entry.id ? 'true' : undefined,
     'data-swatch-id': entry.id,
     draggable: false,
@@ -343,7 +366,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const marks = entry => <>
     {entry.custom && <i className="ptn-mark" aria-hidden="true"/>}
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
-    {reactsToSound(entry) && <SoundMark/>}
+    {reactsToSound(entry) && <SoundMark band={bandOfReact(entry.react)}/>}
   </>;
   const swatch = pattern => {
     const entry = entryOf(pattern.id);
@@ -435,7 +458,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               {REAL_PATTERNS.map(swatch)}
               {customSwatches(groupings).map(customSwatch)}
             </div>
-            {canPick && (
+            {(canPick || focused) && (
               <div className="ptn-preview" data-testid="pattern-preview-strip">
                 {!shown && <span className="ptn-none" data-testid="pattern-preview-none">No pattern</span>}
                 {shown && (
@@ -451,9 +474,10 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             {/* Flow: only for one selected layer that plays (not a mirror or a Kaleidoscope). */}
             {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
             {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
-            {canPick && own && <FeelRow swatch={own} update={update}/>}
+            {focused && !canPick && <p className="ptn-card-note" data-testid="pattern-focus-hint">Drag it onto a layer, a strip or the Timeline</p>}
+            {editing && <FeelRow swatch={editing} update={update}/>}
             {/* Sound: how the selected swatch answers the room; Listen and Test sound feed the preview. */}
-            {canPick && own && <SoundRow swatch={own} update={update} onOpenOptions={onEditSwatch}/>}
+            {editing && <SoundRow swatch={editing} update={update} onOpenOptions={onEditSwatch}/>}
           </div>
           {tabbed && (
             <div className="ptn-tabpanel" role="tabpanel" id="ptn-panel-overlays" aria-labelledby="ptn-tab-overlays" hidden={tab !== 'overlays'}>

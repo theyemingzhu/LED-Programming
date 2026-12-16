@@ -4,6 +4,8 @@ import {
 } from '../../../lib/timelineLayout.js';
 import { momentGradient, momentName } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
+import { SoundMark } from '../layers/SoundRow.jsx';
+import { groupingReactsToSound } from '../../../lib/soundSpread.js';
 
 const fadeWord = kind => ({ wipe: 'Wipe', dissolve: 'Dissolve', dark: 'Through dark' }[kind] || 'Fade');
 const COMP_DRAG = 'application/x-lightweaver-comp';
@@ -150,12 +152,12 @@ export function MomentsRow({
                        onFocus={event => event.currentTarget.select()}
                        onKeyDown={event => {
                          event.stopPropagation();
-                         if (event.key === 'Enter') { actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }
-                         else if (event.key === 'Escape') onRenameDone();
+                         if (event.key === 'Enter') { event.currentTarget.dataset.done = 'true'; actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }
+                         else if (event.key === 'Escape') { event.currentTarget.dataset.done = 'true'; onRenameDone(); }
                        }}
-                       onBlur={event => { actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }}/>
+                       onBlur={event => { if (event.currentTarget.dataset.done) return; actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }}/>
               ) : (
-                <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}</span>
+                <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}{moment.type === 'comp' && groupingReactsToSound(arrangements, moment.groupingId) && <SoundMark inline/>}</span>
               )}
               <span className="tl-moment-len">{formatClock(moment.lengthMs)}</span>
             </span>

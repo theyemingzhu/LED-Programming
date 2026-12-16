@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { MAX_MOMENT_SPEED, MAX_MOMENT_SPEED_POINTS, MIN_MOMENT_SPEED } from '../../../lib/cardPlaylist.js';
-import { changeTenthsFromX, timeToX, formatFade } from '../../../lib/timelineLayout.js';
+import { changeTenthsFromX, movePoint, timeToX, formatFade } from '../../../lib/timelineLayout.js';
 import { trackPointer } from './trackPointer.js';
 
 const MIN_Y = 8;
@@ -67,7 +67,9 @@ export function SpeedRow({ moment, rect, pxPerSecond, actions }) {
         // Dragged well off the row: the point goes.
         if (y < -height || y > height * 2) { remove(index); return; }
         const point = pointFrom(next);
-        actions.setSpeed(points.map((item, i) => (i === index ? point : item)));
+        // The list is re-sorted, so the old index may name another point now.
+        setSelected(null);
+        actions.setSpeed(movePoint(points, index, point));
       },
     });
   };

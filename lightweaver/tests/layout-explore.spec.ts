@@ -25,7 +25,10 @@ test('a tile that is tried and starred stays as a swatch the layer uses, in one 
   const before = await undoTitle(page);
   await page.getByTestId('pattern-explore').click();
   await expect(page.getByTestId('explore')).toBeVisible();
-  await expect(page.getByTestId('explore-scope')).toHaveText('GPIO 16');
+  await expect(page.getByTestId('explore-scope')).toHaveText('Trying on GPIO 16');
+  await expect(page.getByTestId('explore-scope')).toHaveAttribute('title', 'Close Explore and select a layer to try somewhere else.');
+  await expect(page.getByTestId('explore-kept')).toHaveCount(0);
+  await expect(page.getByTestId('explore-recording-note')).toHaveCount(0);
   await expect(page.getByTestId('explore-tile')).toHaveCount(15);
 
   const tile = page.getByTestId('explore-tile').nth(3);
@@ -126,4 +129,52 @@ test('Edit in Builder keeps the tile as a swatch, closes the wall, and one Undo 
   await page.getByTestId('swatch-done').click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('[data-testid^="swatch-s"]')).toHaveCount(0);
+});
+
+test('a double-click on a tile picture edits it, like the pencil', async ({ page }) => {
+  await openExplore(page);
+  await page.getByTestId('pattern-explore').click();
+  const tile = page.getByTestId('explore-tile').nth(1);
+  const name = (await tile.getByTestId('explore-name').innerText()).trim();
+  await tile.getByTestId('explore-try').dblclick();
+  await expect(page.getByTestId('explore')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-builder')).toBeVisible();
+  await expect(page.locator('[data-testid^="swatch-s"]')).toHaveAttribute('aria-label', name);
+});
+
+test('kept tiles stay in the bar: click tries one, the star removes it', async ({ page }) => {
+  await openExplore(page);
+  await page.getByTestId('pattern-explore').click();
+  const first = page.getByTestId('explore-tile').nth(0);
+  const second = page.getByTestId('explore-tile').nth(1);
+  const firstName = (await first.getByTestId('explore-name').innerText()).trim();
+  const secondName = (await second.getByTestId('explore-name').innerText()).trim();
+  await first.getByTestId('explore-star').click();
+  await second.getByTestId('explore-star').click();
+  const chips = page.getByTestId('explore-kept-chip');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(0)).toContainText(firstName);
+  await expect(chips.nth(1)).toContainText(secondName);
+
+  await chips.nth(1).getByTestId('explore-kept-try').click();
+  await expect(second).toHaveAttribute('data-tried', 'true');
+  await chips.nth(0).getByTestId('explore-kept-star').click();
+  await expect(chips).toHaveCount(1);
+  await expect(first.getByTestId('explore-star')).toHaveAttribute('aria-pressed', 'false');
+  await chips.nth(0).getByTestId('explore-kept-star').click();
+  await expect(page.getByTestId('explore-kept')).toHaveCount(0);
+});
+
+test('a press that moves far is a drag and does not try the tile', async ({ page }) => {
+  await openExplore(page);
+  await page.getByTestId('pattern-explore').click();
+  const pic = page.getByTestId('explore-tile').nth(2).getByTestId('explore-try');
+  const box = (await pic.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 10, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('explore-tile').nth(2)).not.toHaveAttribute('data-tried', 'true');
+  await pic.click();
+  await expect(page.getByTestId('explore-tile').nth(2)).toHaveAttribute('data-tried', 'true');
 });

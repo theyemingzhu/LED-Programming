@@ -18,7 +18,7 @@ import {
   studioViewFromHash,
 } from './studioRoute.js';
 
-const SCREEN_KEYS = ['card', 'layout', 'pattern', 'pattern-lab', 'playlist', 'show', 'discovery'];
+const SCREEN_KEYS = ['card', 'layout', 'pattern', 'pattern-lab', 'show', 'discovery'];
 const options = { screenKeys: SCREEN_KEYS, fallbackView: 'layout' };
 
 function reconcile(hash) {
@@ -273,7 +273,7 @@ test('four rooms are derived from the view, and every view belongs to exactly on
   assert.deepEqual(STUDIO_ROOMS.map(room => room.id), ['card', 'layout', 'looks', 'play']);
   assert.equal(roomForView('pattern').id, 'looks');
   assert.equal(roomForView('pattern-lab').id, 'looks');
-  assert.equal(roomForView('playlist').id, 'play');
+  assert.equal(roomForView('playlist'), null);
   assert.equal(roomForView('show').id, 'play');
   assert.equal(roomForView('card').id, 'card');
   assert.equal(roomForView('layout').id, 'layout');
@@ -287,16 +287,28 @@ test('four rooms are derived from the view, and every view belongs to exactly on
 
 test('room names work as screen aliases, and old screen links keep their own screen', () => {
   assert.equal(normalizeStudioView('looks', options), 'pattern');
-  assert.equal(normalizeStudioView('play', options), 'playlist');
+  assert.equal(normalizeStudioView('play', options), 'layout');
+  assert.equal(normalizeStudioView('playlist', options), 'layout');
   assert.equal(studioViewFromHash('#screen=pattern-lab&patternId=aurora', options), 'pattern-lab');
   assert.equal(studioViewFromHash('#screen=show&tool=microphone', options), 'show');
 });
 
+test('the retired Playlist and Play routes open the Timeline under Layout', () => {
+  for (const hash of ['#screen=playlist', '#screen=play', '#screen=playlist&tab=stacks']) {
+    assert.equal(studioViewFromHash(hash, options), 'layout', hash);
+    assert.equal(canonicalStudioHash(hash, 'layout'), '#screen=layout&time=open', hash);
+  }
+  const once = canonicalStudioHash('#screen=playlist', 'layout');
+  assert.equal(canonicalStudioHash(once, 'layout'), once);
+  // An ordinary Layout route does not open the Timeline by itself.
+  assert.equal(canonicalStudioHash('#screen=layout', 'layout'), '#screen=layout');
+  // A customer's strict route still refuses a maker screen under the old name.
+  assert.equal(normalizeStudioView('playlist', { screenKeys: ['your-pieces'], fallbackView: 'your-pieces', strict: true }), 'your-pieces');
+});
+
 test('the tab key survives only where it names a real tab of that screen', () => {
   assert.equal(canonicalStudioHash('#screen=pattern&tab=stacks', 'pattern'), '#screen=pattern&tab=stacks');
-  assert.equal(canonicalStudioHash('#screen=show&tab=scenes', 'show'), '#screen=show&tab=scenes');
   assert.equal(canonicalStudioHash('#screen=pattern&tab=scenes', 'pattern'), '#screen=pattern');
-  assert.equal(canonicalStudioHash('#screen=playlist&tab=stacks', 'playlist'), '#screen=playlist');
   assert.equal(canonicalStudioHash('#screen=card&section=overview&tab=stacks', 'card'), '#screen=card&section=overview');
   assert.equal(canonicalStudioHash('#screen=show&tool=microphone', 'show'), '#screen=show&tool=microphone');
   const once = canonicalStudioHash('#screen=pattern&tab=stacks&editStack=s1', 'pattern');
@@ -304,6 +316,14 @@ test('the tab key survives only where it names a real tab of that screen', () =>
   assert.equal(studioTabFromHash('#screen=pattern&tab=stacks', 'pattern'), 'stacks');
   assert.equal(studioTabFromHash('#screen=pattern&tab=scenes', 'pattern'), '');
   assert.equal(studioTabFromHash('#screen=show', 'show'), '');
+});
+
+test('the retired Show Scenes tab opens the Timeline under Layout', () => {
+  const options = { screenKeys: ['card', 'layout', 'pattern', 'show'], fallbackView: 'card' };
+  assert.equal(studioViewFromHash('#screen=show&tab=scenes', options), 'layout');
+  assert.equal(studioViewFromHash('#screen=show', options), 'show');
+  assert.equal(canonicalStudioHash('#screen=show&tab=scenes', 'layout'), '#screen=layout&time=open');
+  assert.equal(studioTabFromHash('#screen=show&tab=scenes', 'show'), '');
 });
 
 test('the retired Mapper address opens Layout', () => {

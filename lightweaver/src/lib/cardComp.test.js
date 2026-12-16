@@ -79,7 +79,7 @@ test('two comps for one arrangement get distinct ids', () => {
 
 test('comps count against the same card limits as any entry', () => {
   const many = Array.from({ length: CARD_PLAYLIST_ENTRY_LIMIT + 1 }, (_, i) => comp('g1', { id: `comp-g1-${i}` }));
-  assert.throws(() => buildCardPlaylistConfig(many, [], { enabled: true }), /timed playlist supports 16 entries/);
+  assert.throws(() => buildCardPlaylistConfig(many, [], { enabled: true }), /timeline supports 16 entries/);
   assert.equal(buildCardPlaylistConfig(many, [], { enabled: false }).entries.length, 17);
 });
 

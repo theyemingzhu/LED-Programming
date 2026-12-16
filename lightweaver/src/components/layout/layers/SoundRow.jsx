@@ -48,10 +48,21 @@ export function SoundMeter() {
 }
 
 // A tiny three-bar glyph on a chip whose swatch reacts to sound.
-export const SoundMark = ({ inline = false }) => <span className={`ptn-sound-mark${inline ? ' is-inline' : ''}`} data-testid="sound-mark" role="img" aria-label="Reacts to sound"><i/><i/><i/></span>;
+// `band` ('bass' | 'mid' | 'high') lights the one bar the swatch answers; without it all three show.
+const BAND_BAR = { bass: 0, mid: 1, high: 2 };
+export const SoundMark = ({ inline = false, band = null }) => {
+  const lit = Object.hasOwn(BAND_BAR, band) ? BAND_BAR[band] : null;
+  return (
+    <span className={`ptn-sound-mark${inline ? ' is-inline' : ''}`} data-testid="sound-mark" data-band={lit === null ? undefined : band}
+          role="img" aria-label={lit === null ? 'Reacts to sound' : `Answers the ${band === 'high' ? 'highs' : band === 'mid' ? 'mids' : 'bass'}`}>
+      {[0, 1, 2].map(bar => <i key={bar} data-lit={lit === null || lit === bar ? undefined : 'off'}/>)}
+    </span>
+  );
+};
 export const reactsToSound = look => normalizeReact(look?.react) !== null;
 
-export function SoundRow({ swatch, update, bare = false, onOpenOptions = null }) {
+// `tools` shows Listen and Test sound in a bare row too (the options windows).
+export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOptions = null }) {
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (!swatch) return null;
@@ -91,7 +102,7 @@ export function SoundRow({ swatch, update, bare = false, onOpenOptions = null })
             </button>
           )}
         </div>
-        {!bare && (
+        {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter/>}
             <button type="button" className="ptn-sound-tool" aria-pressed={listening} data-testid="sound-listen"

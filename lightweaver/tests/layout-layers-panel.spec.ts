@@ -65,14 +65,15 @@ test('tabs carry no X; Delete in the arrangement menu asks first, and the last a
   await addArrangement(page, 'Second');
   await expect(page.locator('[data-testid^="grouping-close-"]')).toHaveCount(0);
 
-  page.once('dialog', dialog => dialog.dismiss());
   await page.getByTestId('grouping-menu').click();
   await page.getByTestId('grouping-remove').click();
+  await expect(page.getByTestId('comp-delete-ask')).toContainText('Delete the comp "Second"?');
+  await page.getByTestId('comp-delete-keep').click();
   await expect(tab(page, 'Second')).toBeVisible();
 
-  page.once('dialog', dialog => dialog.accept());
   await page.getByTestId('grouping-menu').click();
   await page.getByTestId('grouping-remove').click();
+  await page.getByTestId('comp-delete-confirm').click();
   await expect(tab(page, 'Second')).toHaveCount(0);
 
   await page.getByTestId('grouping-menu').click();
@@ -167,20 +168,19 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   await expect(page.getByTestId('wire-live-lights-state')).toHaveText('Connect the card to see this on the strips.');
 });
 
-test('a playlist entry names its arrangement, and that arrangement tab counts it', async ({ page }) => {
+test('a Timeline Moment names its arrangement, and that arrangement tab counts it', async ({ page }) => {
   await openArrange(page);
   await addArrangement(page, 'Second');
   const firstName = await page.getByTestId('arrangement-tabs').locator('[role="tab"] .arr-tab-name').first().innerText();
 
   await page.evaluate(() => { window.location.hash = '#screen=playlist'; });
-  const tile = page.locator('.pl-pattern-tile:not(.is-added)').first();
-  await expect(tile).toBeVisible();
-  const label = await tile.locator('.pl-chip-nm').innerText();
-  await tile.click();
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-menu').locator('[data-testid^="timeline-add-pattern-"]').first().click();
 
-  // The new entry remembers the arrangement that was open.
-  const row = page.locator('.pl-row').filter({ hasText: label });
-  const picker = row.locator('select[data-testid^="playlist-arrangement-"]');
+  // The new Moment remembers the arrangement that was open.
+  await page.locator('[data-testid^="timeline-moment-"][data-moment-id], [data-testid^="timeline-row-"]').first().click();
+  const picker = page.getByTestId('timeline-arrangement');
   await expect(picker).toBeVisible();
   await expect(picker.locator('option:checked')).toHaveText('Second');
 
@@ -191,7 +191,7 @@ test('a playlist entry names its arrangement, and that arrangement tab counts it
   await expect(page.getByTestId('layers-panel')).toBeVisible();
   const counted = tab(page, firstName).locator('[data-testid^="grouping-uses-"]');
   await expect(counted).toHaveText('▸1');
-  await expect(counted).toHaveAttribute('title', 'Used by 1 playlist entry');
+  await expect(counted).toHaveAttribute('title', 'Used by 1 Moment');
   await expect(tab(page, 'Second').locator('[data-testid^="grouping-uses-"]')).toHaveCount(0);
 });
 
@@ -692,8 +692,8 @@ test('Cmd+G groups strips selected on the artwork into a layer, inside a layer i
 test('a right-click on a strip in the artwork opens the row menu with Group and Ungroup', async ({ page }) => {
   await arrangeFourLayers(page);
   await page.locator('[data-strip-hit]').first().dispatchEvent('contextmenu', { clientX: 400, clientY: 300, bubbles: true });
-  await expect(page.getByTestId('layer-menu-new-layer')).toHaveText('Group');
-  await expect(page.getByTestId('layer-menu-release')).toHaveText('Ungroup');
+  await expect(page.getByTestId('layer-menu-new-layer')).toHaveText(/^Group/);
+  await expect(page.getByTestId('layer-menu-release')).toHaveText(/^Ungroup/);
 });
 
 // A project rebuilt from a card has straight placeholder strips and no link to the

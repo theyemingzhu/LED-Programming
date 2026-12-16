@@ -116,7 +116,7 @@ export function assertCardSymmetrySupport(runtimePackage, evidence) {
   // older firmware would ignore `zoneSets` and play every look on the live zones.
   if (runtimeConfigUsesZoneSets(runtimePackage?.config || runtimePackage)
     && !(Number(evidence?.capabilities?.lookZoneSets) >= 1)) {
-    throw new CardPushError('arrangement-unsupported', 'Update this card to play a different arrangement for each look in the playlist.');
+    throw new CardPushError('arrangement-unsupported', 'Update this card to play a different arrangement for each look in the timeline.');
   }
   // Flow and Explore patterns the card plays itself need firmware that says so.
   if (runtimeConfigUsesFlows(runtimePackage?.config || runtimePackage)
@@ -207,7 +207,7 @@ export function cardConfigRefusalMessage(status, text = '') {
   let said = '';
   try { said = String(JSON.parse(text)?.error || ''); } catch { said = ''; }
   if (/nvs write failed|too large for card storage|exceed storage limit/i.test(said || text)) {
-    return 'The card has no room to store this project, so it kept the one it already had. Remove a look from the playlist, then save again.';
+    return 'The card has no room to store this project, so it kept the one it already had. Remove a look from the timeline, then save again.';
   }
   if (said) return `The card did not accept this project. It said: ${said}`;
   return `The card did not accept this project (code ${status}). Nothing on the card was changed by Studio; try again.`;
@@ -756,7 +756,7 @@ async function readCardLooksForGuard(host, { useBridge, options }) {
 export async function pushConfigToCard(runtimePackage, options = {}) {
   if (runtimePackage?.mediaAssets?.length && options.mediaVerified !== true) {
     throw new CardPushError('recording-media-required',
-      'Recordings must be verified on the card before the Playlist configuration is installed. Use Install playlist on card.');
+      'Recordings must be verified on the card before the timeline is saved to the card. Use Save to card.');
   }
   // Prepare before discovery, bridge messaging, or direct HTTP so an
   // over-capacity configuration never causes an external side effect.

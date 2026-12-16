@@ -13,7 +13,7 @@
   --pm-gap: var(--space-3);
   --pm-row: 30px;
   --pm-cell: 44px;
-  --pm-stage-ink: oklch(0.105 0.008 250);
+  --pm-stage-ink: oklch(0.105 0.010 60);
   max-width: none;
   padding: var(--space-2) var(--space-4) var(--space-3);
 }

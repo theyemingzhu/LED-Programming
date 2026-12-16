@@ -55,17 +55,3 @@ test('every layout mode deep link in the app points at a mode that exists', () =
   assert.deepEqual(offenders, [], `dead layout deep links (valid modes: ${modes.join(', ')})`);
 });
 
-test('the Playlist "Adjust LED count" jump lands on the panel that owns LED counts', () => {
-  const playlist = readFileSync(join(SRC, 'v3/lw-playlist.jsx'), 'utf8');
-  const match = playlist.match(/const adjustLedCounts = \(\) => \{ window\.location\.hash = '([^']+)'; \};/);
-  assert.ok(match, 'the Adjust LED count handler must still be a single hash assignment');
-
-  const mode = new URLSearchParams(match[1]).get('mode');
-  assert.ok(declaredLayoutModes().includes(mode), `mode=${mode} is not a real layout mode`);
-
-  // 'draw' is the Wire drawing workspace: it carries the per-strip LED count
-  // inputs. Old `mode=wire` is Card install, not a Layout mode.
-  assert.equal(mode, 'draw');
-  const drawPanel = readFileSync(join(SRC, 'components/layout/modes/DrawModePanel.jsx'), 'utf8');
-  assert.match(drawPanel, /aria-label="New strip LEDs"/);
-});
