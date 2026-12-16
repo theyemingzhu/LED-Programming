@@ -681,7 +681,7 @@ String studioBridgeScript() {
                   "if(ev.origin==='https://light.mandalacodes.com'&&!lwClientLoad){"
                     "if(ev.source!==window.opener||ev.origin!==lwReadyOrigin)throw lwBridgeError('forbidden','client opener mismatch');"
                     "if(!['status','ping','patterns','zones','control','client-playlist','client-pattern','firmware-info','levels'].includes(m.type))throw lwBridgeError('forbidden','client operation unavailable');"
-                    "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
+                    "if(m.type==='control'){const p=m.payload||{};const allowed=['on','blackout','syncZones','brightness','patternId','playlist','playlistGoto','zone','speed','hueShift','hue','saturation','expectedCardId','expectedRevision','lookTuning'];if(Object.keys(p).some(k=>!allowed.includes(k)))throw lwBridgeError('forbidden','client control unavailable')}"
                   "}"
                   "if(m.type==='client-pattern'){const p=m.payload||{};if(p.method==='GET'&&typeof p.patternId==='string')response=await get('/api/client-pattern?patternId='+encodeURIComponent(p.patternId));else if(p.method==='POST')response=await post('/api/client-pattern',p.body||{});else throw lwBridgeError('invalid-payload','pattern method and id required')}"
                   "else if(m.type==='client-playlist'){const p=m.payload||{};if(p.method==='GET')response=await get('/api/client-playlist');else if(p.method==='POST')response=await post('/api/client-playlist',p.body||{});else throw lwBridgeError('invalid-payload','playlist method required')}"
@@ -2656,6 +2656,7 @@ void appendTargetedZoneControlAcknowledgement(JsonDocument& out, const String& z
 // patternId/next/previous. It lives outside handleControlPost so the control
 // handler's own contract (reject before any revision advance) stays readable
 // as one function; the caller has already passed the playback gate.
+static void sendPlaylistControlReply();
 static void handlePlaylistControl(JsonDocument& doc) {
   String verb = controlString(doc, "playlist");
   bool ok;
@@ -2671,6 +2672,46 @@ static void handlePlaylistControl(JsonDocument& doc) {
     server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
     return;
   }
+  sendPlaylistControlReply();
+}
+
+// playlistGoto: a whole number, the Moment's place in the playing order
+// (0 first). It plays from its beginning with a 1000 ms blend and keeps the
+// timer's running state, like the card button and the phone.
+static void handlePlaylistGotoControl(JsonDocument& doc) {
+  long position = -1;
+  JsonVariantConst value = doc["playlistGoto"];
+  if (!value.isNull()) {
+    if (value.is<long>()) position = value.as<long>();
+  } else {
+    const String text = server.arg("playlistGoto");
+    bool digits = text.length() > 0 && text.length() <= 3;
+    for (size_t i = 0; i < text.length(); i++) {
+      if (text[i] < '0' || text[i] > '9') digits = false;
+    }
+    if (digits) position = text.toInt();
+  }
+  const uint8_t count = runtimePlaylistConfigured() ? runtimePlaylistMomentCount() : 0;
+  if (count == 0) {
+    server.send(422, "application/json", "{\"ok\":false,\"error\":\"The playlist has no Moment to play.\"}");
+    return;
+  }
+  if (position < 0 || position >= static_cast<long>(count)) {
+    char body[160];
+    snprintf(body, sizeof(body),
+             "{\"ok\":false,\"error\":\"playlistGoto must be a Moment's place in the playing order, a whole number from 0 to %u.\"}",
+             static_cast<unsigned>(count - 1));
+    server.send(400, "application/json", body);
+    return;
+  }
+  if (!runtimePlaylistGoto(static_cast<uint8_t>(position))) {
+    server.send(422, "application/json", "{\"ok\":false,\"error\":\"playlist not configured or unavailable\"}");
+    return;
+  }
+  sendPlaylistControlReply();
+}
+
+static void sendPlaylistControlReply() {
   JsonDocument out;
   out["ok"] = true;
   out["cardId"] = runtimeCardId();
@@ -2685,7 +2726,6 @@ static void handlePlaylistControl(JsonDocument& doc) {
     body = body.substring(0, lastBrace) + ",\"playlist\":" + runtimePlaylistStatusJson() + "}";
   }
   server.send(200, "application/json", body);
-  return;
 }
 
 bool matchesLookTuningSession(JsonObjectConst target, const String& patternId) {
@@ -2804,7 +2844,7 @@ void handleControlPost() {
     for (JsonPair field : doc.as<JsonObject>()) {
       const String key = field.key().c_str();
       if (key != "on" && key != "blackout" && key != "syncZones" && key != "brightness" && key != "patternId" && key != "playlist" &&
-          key != "zone" && key != "speed" && key != "hueShift" && key != "hue" &&
+          key != "playlistGoto" && key != "zone" && key != "speed" && key != "hueShift" && key != "hue" &&
           key != "saturation" && key != "expectedCardId" && key != "expectedRevision" &&
           key != "lookTuning") valid = false;
     }
@@ -2865,6 +2905,10 @@ void handleControlPost() {
     String body;
     serializeJson(out, body);
     server.send(200, "application/json", body);
+    return;
+  }
+  if (hasControlField(doc, "playlistGoto")) {
+    handlePlaylistGotoControl(doc);
     return;
   }
   if (hasControlField(doc, "playlist")) {
@@ -3590,6 +3634,9 @@ void handleClientPlaylistPost() {
   // Saving a schedule pauses playback. A separate explicit Play starts at a
   // fresh dwell; no old index or deadline is applied to the reordered entries.
   playlistPauseForManualChange();
+  // The Moments follow the saved playlist (timeline data is looked up by
+  // Moment id, so it follows each Moment to its new place).
+  runtimeTimelineRebuild();
   runtimeAdvanceStateRevision();
   handleClientPlaylistGet();
 }

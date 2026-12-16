@@ -1,15 +1,4 @@
 {
   "note": "Changes that are finished but are waiting for the next card update, because sending one costs a signed update to every card in a customer's home. Run \"npm run firmware:waiting\" to read this, and \"npm run firmware:release\" to carry it all at once.",
-  "waiting": [
-    {
-      "id": "timeline-fw",
-      "what": "The card plays the Timeline: real fades that keep moving, a layer changing by itself, the brightness line, and starting to play at power on.",
-      "why": "It has not been compiled for the card or run on the bench card yet, so it waits for a bench run before it becomes card update 1.6.0.",
-      "added": "2026-12-16",
-      "source": {
-        "kind": "branch",
-        "branch": "claude/timeline-fw"
-      }
-    }
-  ]
+  "waiting": []
 }

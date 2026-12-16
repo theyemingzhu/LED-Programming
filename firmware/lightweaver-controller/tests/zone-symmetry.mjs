@@ -89,7 +89,22 @@ assert.match(renderZone, /zone\.symmetryFlags & LW_ZONE_FLAG_CONTINUOUS[\s\S]*co
 
 // Internal rendering only: streams write leds[] directly and never mirror.
 const mirrorCallers = main.match(/renderMirrorZone\(/g) || [];
-assert.equal(mirrorCallers.length, 3, 'renderMirrorZone: one declaration, one definition, one call (renderCurrentLook)');
+assert.equal(mirrorCallers.length, 4,
+  'renderMirrorZone: one declaration, one definition, two calls (renderCurrentLook, timelineCopySweptMirrors)');
+// The second call copies a wiping zone's mirrors again after its Timeline
+// mix, and that runs only on a canvas renderCurrentLook() drew: after a
+// frame's mix, or when a Moment change settles the canvas it drew (never
+// while a stream owns it).
+assert.match(slice(main, 'static void timelineCopySweptMirrors(uint32_t sweeps) {', '\n}\n'),
+  /renderMirrorZone\(runtimeConfig\.zones\[z\], z\);/);
+assert.equal((main.match(/timelineCopySweptMirrors\(/g) || []).length, 3,
+  'timelineCopySweptMirrors: one definition, called by timelineApplyLayerMixes and timelineSettleCanvas');
+assert.match(slice(main, 'void timelineApplyLayerMixes(uint32_t now) {', '\n}\n'), /timelineCopySweptMirrors\(sweeps\);/);
+const settleCanvas = slice(main, 'static void timelineSettleCanvas() {', '\n}\n');
+assert.match(settleCanvas, /if \(frameSourceIsStreaming\(\)\) return;/, 'settling never touches a streamed frame');
+assert.match(settleCanvas, /timelineCopySweptMirrors\(sweeps\);/);
+assert.match(main, /\} else if \(renderCurrentLook\(\)\) \{\s*timelineApplyLayerMixes\(millis\(\)\);/,
+  'the Timeline layer mix (and its mirror copies) follows an internal render only');
 for (const file of ['src/LightweaverArtnet.cpp', 'src/LightweaverWledRealtime.cpp',
   'src/LightweaverHttpFrameStream.cpp', 'src/LightweaverWledWebSocket.cpp', 'src/LightweaverFrameSource.cpp']) {
   assert.doesNotMatch(read(file), /renderMirrorZone|lwCopyMirroredZone|activeZoneMirror|renderCurrentLook/,
