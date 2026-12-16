@@ -9,6 +9,7 @@ import { stampArrangement } from '../../../lib/playlistArrangements.js';
 import { normalizeSavedLooks } from '../../../lib/sectionLookModel.js';
 import { controllerWithPlaylist, controllerWithPlaylistControls } from '../../../lib/playlistWrite.js';
 import { timelineMoments } from '../../../lib/timeline.js';
+import { varyMoment } from '../../../lib/timelineGenerator.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
 
 // The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
@@ -115,6 +116,19 @@ export function useTimelineStore() {
     const tuning = patch ? normalizePlaylistTuning({ speed: 1, hueShift: 0, brightness: 1, ...(entry.tuning || {}), ...patch }) : null;
     return tuning ? { ...rest, tuning } : rest;
   })), [edit]);
+  /** Replace the timeline with a generated one ({ playlist, timing }). Looks and patterns take the open arrangement, as the plus menu does. */
+  const useGenerated = useCallback(({ playlist: made, timing: madeTiming }) => {
+    if (!made?.length) return false;
+    const stamped = made.map(entry => (entry.type === 'comp' ? entry : stampArrangement(entry, arrangements, layoutGroupings)));
+    // One controller update for both: two queued updates would each start from the same previous controller.
+    const normalized = latest.current.normalize(stamped);
+    const result = setStandaloneController(prev => controllerWithPlaylistControls(controllerWithPlaylist(prev, normalized), { end: madeTiming?.end || 'repeat' }));
+    if (result?.ok === false) return false;
+    savePending.current = true;
+    return true;
+  }, [setStandaloneController, arrangements, layoutGroupings]);
+  /** Give a comp Moment two or three new layer changes (replacing its own). */
+  const varyOne = useCallback((id, options) => edit(list => varyMoment(list, id, options)), [edit]);
   /** Open the arrangement a Moment plays on, so the Layers panel follows. */
   const openArrangement = useCallback(groupingId => {
     if (groupingId && groupingId !== arrangements.activeId && groupingIds.includes(groupingId)) {
@@ -124,7 +138,7 @@ export function useTimelineStore() {
 
   return {
     projectId, arrangements, playlist, timing, timeline, library, savedLooks,
-    edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement,
+    edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement, useGenerated, varyOne, implicit,
     setEnd: end => setControls({ end }),
     setPlayOnCard: enabled => setControls({ enabled: Boolean(enabled) }),
   };

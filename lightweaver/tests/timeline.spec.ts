@@ -134,3 +134,38 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('[data-testid^="playlist-dwell-comp-"]')).toHaveCount(2);
 });
+
+test('Make a timeline for me: pick Slow drift, use it, and the Moments with changes survive a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-make').click();
+  await expect(page.getByTestId('timeline-make-panel')).toBeVisible();
+  await expect(page.getByTestId('timeline-make-calm')).toBeVisible();
+  await page.getByTestId('timeline-make-drift').click();
+  await page.getByTestId('timeline-make-use').click();
+  await expect(page.getByTestId('timeline-make-panel')).toHaveCount(0);
+  await expect.poll(async () => (await playlist(page)).length).toBeGreaterThanOrEqual(3);
+  const made = await playlist(page);
+  expect(made.every((entry: any) => entry.type === 'comp' && entry.groupingId === 'g1')).toBe(true);
+  expect(made.every((entry: any) => (entry.changes || []).length >= 2)).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId(`timeline-moment-${made[0].id}`)).toBeVisible();
+  expect(await playlist(page)).toEqual(made);
+
+  // With Moments already there, "Use this" asks first, in the same panel.
+  await page.getByTestId('timeline-make').click();
+  await page.getByTestId('timeline-make-use').click();
+  await expect(page.getByTestId('timeline-make-confirm')).toHaveText(`Replace the ${made.length} Moments you have?`);
+  await page.getByTestId('timeline-make-cancel').click();
+  await expect(page.getByTestId('timeline-make-panel')).toBeVisible();
+  expect(await playlist(page)).toEqual(made);
+
+  // Vary this Moment: asks before replacing its changes, then gives it 2 or 3 new ones.
+  await page.getByTestId('timeline-make-close').click();
+  await page.getByTestId(`timeline-moment-${made[0].id}`).click({ button: 'right', position: { x: 30, y: 12 } });
+  await page.getByTestId('timeline-menu-vary').click();
+  await expect(page.getByTestId('timeline-vary-confirm')).toContainText(`Replace the ${made[0].changes.length} layer changes`);
+  await page.getByTestId('timeline-vary-replace').click();
+  await expect.poll(async () => JSON.stringify((await playlist(page))[0].changes)).not.toBe(JSON.stringify(made[0].changes));
+  expect((await playlist(page))[0].changes.length).toBeGreaterThanOrEqual(2);
+});

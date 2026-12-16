@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 // A small popup menu at a point (or under a button). Closes on Escape, on an outside press, and after a choice.
 export function PopMenu({ at, label, onClose, children, testId }) {
@@ -11,6 +11,13 @@ export function PopMenu({ at, label, onClose, children, testId }) {
     ref.current?.querySelector('button:not([disabled])')?.focus();
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key, true); };
   }, [onClose]);
+  // Keep the whole menu on screen, whatever its height.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const box = node.getBoundingClientRect();
+    if (box.bottom > window.innerHeight - 4) node.style.top = `${Math.max(4, window.innerHeight - 4 - box.height)}px`;
+  });
   const left = Math.max(4, Math.min(at.x, window.innerWidth - 200));
   const top = Math.max(4, Math.min(at.y, window.innerHeight - 240));
   return (
@@ -50,14 +57,15 @@ export function AddMenu({ at, library, onAdd, onClose }) {
   );
 }
 
-/** A Moment's menu: Rename, Duplicate, Split here, Fade, Tune, Remove. */
-export function MomentMenu({ at, name, fadeKind, canSplit, onChoose, onClose }) {
-  const go = (action, value) => () => { onChoose(action, value); onClose(); };
+/** A Moment's menu: Rename, Duplicate, Split here, Vary (comps), Fade, Tune, Remove. */
+export function MomentMenu({ at, name, fadeKind, canSplit, canVary, onChoose, onClose }) {
+  const go = (action, value) => () => { onClose(); onChoose(action, value); };
   return (
     <PopMenu at={at} label={`${name} actions`} onClose={onClose} testId="timeline-moment-menu">
       <MenuItem testId="timeline-menu-rename" onClick={go('rename')}>Rename</MenuItem>
       <MenuItem testId="timeline-menu-duplicate" onClick={go('duplicate')}>Duplicate</MenuItem>
       <MenuItem testId="timeline-menu-split" disabled={!canSplit} onClick={go('split')}>Split here</MenuItem>
+      {canVary && <MenuItem testId="timeline-menu-vary" onClick={go('vary')}>Vary this Moment</MenuItem>}
       <MenuRule/>
       <MenuHead>Fade</MenuHead>
       <MenuItem testId="timeline-menu-fade-blend" checked={fadeKind === 'blend'} onClick={go('fade', 'blend')}>Blend</MenuItem>
@@ -93,6 +101,17 @@ export function TunePopover({ at, name, tuning, onChange, onClose }) {
           <output>{Math.round(value.brightness * 100)}%</output></label>
         <button type="button" role="menuitem" className="tl-menu-item" disabled={!tuning} onClick={() => onChange(null)}>Reset</button>
       </div>
+    </PopMenu>
+  );
+}
+
+/** Asks before "Vary this Moment" replaces the layer changes a Moment already has. */
+export function VaryConfirm({ at, name, count, onReplace, onClose }) {
+  return (
+    <PopMenu at={at} label={`Vary ${name}`} onClose={onClose} testId="timeline-vary-confirm">
+      <p className="tl-note">Replace the {count} layer {count === 1 ? 'change' : 'changes'} in {name}?</p>
+      <MenuItem testId="timeline-vary-replace" onClick={() => { onReplace(); onClose(); }}>Replace</MenuItem>
+      <MenuItem testId="timeline-vary-cancel" onClick={onClose}>Cancel</MenuItem>
     </PopMenu>
   );
 }

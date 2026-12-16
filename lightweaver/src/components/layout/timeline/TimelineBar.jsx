@@ -10,7 +10,7 @@ import {
   splitMoment, updateMomentChange,
 } from '../../../lib/cardPlaylist.js';
 import { compRecordingReason } from '../../../lib/compOverlayRecording.js';
-import { findLayer, resolveGrouping, swatchOf } from '../../../lib/groupings.js';
+import { resolveGrouping, swatchOf } from '../../../lib/groupings.js';
 import { timelineStateAt } from '../../../lib/timeline.js';
 import { timelinePreviewPlan } from '../../../lib/timelinePreview.js';
 import { displayTime, nextMomentTime, previousMomentTime } from '../../../lib/timelineClock.js';
@@ -23,12 +23,15 @@ import { MomentsRow } from './MomentsRow.jsx';
 import { LayerRows, NoLayersRow } from './LayerRows.jsx';
 import { BrightnessRow } from './BrightnessRow.jsx';
 import { MomentList } from './MomentList.jsx';
-import { AddMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover } from './TimelineMenus.jsx';
+import { AddMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
+import { MakeTimeline } from './MakeTimeline.jsx';
+import { generatorInputs } from './generatorInputs.js';
+import { hueOfColours } from '../../../lib/timelineGenerator.js';
 import { useTimelineStore } from './useTimelineStore.js';
 import { useTimelineClock } from './useTimelineClock.js';
 import { useTimelineFrame } from './useTimelineFrame.js';
 import { publishTimelineFrame } from './timelineEngagement.js';
-import { momentName } from './timelineColours.js';
+import { momentName, momentColourStops } from './timelineColours.js';
 import { layerChips } from './layerChips.js';
 import { trackPointer } from './trackPointer.js';
 
@@ -73,7 +76,6 @@ export function TimelineBar({ state }) {
   const [height, setHeight] = useState(readHeight);
   const [width, setWidth] = useState(0);
   const [zoomStep, setZoomStep] = useState(0);
-  const [scrollLeft, setScrollLeft] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedChangeId, setSelectedChangeId] = useState(null);
   const [renamingId, setRenamingId] = useState(null);
@@ -82,6 +84,8 @@ export function TimelineBar({ state }) {
   const [dropIndex, setDropIndex] = useState(null);
   const [engaged, setEngaged] = useState(false);
   const [loopOne, setLoopOne] = useState(false);
+  const [making, setMaking] = useState(false);
+  const varySeed = useRef(0);
 
   // #screen=layout&time=open opens it tall.
   useEffect(() => {
@@ -160,8 +164,8 @@ export function TimelineBar({ state }) {
   // Escape leaves; Space plays while the Timeline is in use.
   useEffect(() => {
     const key = event => {
-      if (event.key === 'Escape' && engaged && !menu && !typing(event.target)) { disengage(); return; }
-      if (event.key === ' ' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === 'Escape' && engaged && !menu && !making && !typing(event.target)) { disengage(); return; }
+      if (event.key === ' ' && !event.defaultPrevented && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const inUse = engaged || rootRef.current?.contains(document.activeElement);
         if (!inUse || typing(event.target) || event.target.closest?.('button, [role="menuitem"], [role="slider"], a')) return;
         event.preventDefault();
@@ -191,6 +195,21 @@ export function TimelineBar({ state }) {
     setBrightness: points => store.edit(list => setMomentBrightnessPoints(list, momentId, points)),
   }), [store, momentId]);
 
+  const inputs = useMemo(() => (making || menu?.kind === 'moment' || menu?.kind === 'vary' ? generatorInputs({ arrangements, savedLooks: store.savedLooks }) : null), [making, menu?.kind, arrangements, store.savedLooks]);
+  const vary = id => {
+    const moment = moments.find(item => item.id === id);
+    if (!moment || !inputs) return;
+    varySeed.current += 1;
+    store.varyOne(id, { layers: moment.layers, swatches: inputs.swatches, hue: hueOfColours(momentColourStops(moment, arrangements)), seed: varySeed.current + moment.changes.length });
+    select(id);
+  };
+  const useMade = made => {
+    if (!store.useGenerated(made)) return;
+    setMaking(false);
+    setOpen(true);
+    setSelectedId(made.playlist[0].id);
+  };
+
   const chooseFromMenu = (action, value) => {
     const id = menu?.id;
     const moment = moments.find(item => item.id === id);
@@ -199,7 +218,10 @@ export function TimelineBar({ state }) {
     else if (action === 'duplicate') store.edit(list => duplicateMoment(list, id));
     else if (action === 'split') store.edit(list => splitMoment(list, id, Math.round((shownMs - moment.startMs) / 1000)));
     else if (action === 'fade') store.edit(list => setMomentFade(list, id, { kind: value, ms: value === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? 1500 : moment.fadeMs) }));
-    else if (action === 'tune') setMenu({ kind: 'tune', id, x: menu.x, y: menu.y });
+    else if (action === 'vary') {
+      if (moment.changes.length) setMenu({ kind: 'vary', id, x: menu.x, y: menu.y });
+      else vary(id);
+    } else if (action === 'tune') setMenu({ kind: 'tune', id, x: menu.x, y: menu.y });
     else if (action === 'remove') store.removeMoment(id);
   };
 
@@ -270,8 +292,7 @@ export function TimelineBar({ state }) {
   }, [selected, arrangements, strips, state.gpioColors]);
 
   const menuMoment = menu?.id ? moments.find(item => item.id === menu.id) : null;
-  const layersSentence = selected && selected.type !== 'comp' ? noLayersSentence(selected, arrangements)
-    : selected ? noLayersSentence(selected, arrangements) : '';
+  const layersSentence = selected ? noLayersSentence(selected, arrangements) : '';
   const hasLayerRows = selected?.type === 'comp' && selected.layers.length > 0 && !layersSentence;
 
   const bodyHeightVar = open ? { '--tl-h': `${height}px` } : undefined;
@@ -292,9 +313,10 @@ export function TimelineBar({ state }) {
         zoom={zoomStep} onZoom={setZoomStep}
         moments={moments} arrangements={arrangements} cardLabel={cardLabel} hasMoments={hasMoments}
         onCardMenu={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'card', x: box.left - 120, y: box.bottom }); }}
+        onMake={() => setMaking(value => !value)} makeOpen={making}
         onOpen={() => setOpen(true)}/>
       {open && (
-        <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body" onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}>
+        <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body">
           {!hasMoments && (
             <div className="tl-empty" data-testid="timeline-empty" data-timeline-drop="moments"
                  onDragOver={event => { if (Array.from(event.dataTransfer.types).includes('application/x-lightweaver-comp')) event.preventDefault(); }}
@@ -330,8 +352,15 @@ export function TimelineBar({ state }) {
       {menu?.kind === 'add' && <AddMenu at={menu} library={store.library} onAdd={source => { store.addMoment(source, null); }} onClose={() => setMenu(null)}/>}
       {menu?.kind === 'moment' && menuMoment && (
         <MomentMenu at={menu} name={momentName(menuMoment, arrangements)} fadeKind={menuMoment.fadeKind}
+                    canVary={menuMoment.type === 'comp' && menuMoment.layers.length > 0}
                     canSplit={shownMs - menuMoment.startMs >= 1000 && menuMoment.startMs + menuMoment.lengthMs - shownMs >= 1000 && shownMs >= menuMoment.startMs && shownMs < menuMoment.startMs + menuMoment.lengthMs}
                     onChoose={chooseFromMenu} onClose={() => setMenu(null)}/>
+      )}
+      {menu?.kind === 'vary' && menuMoment && (
+        <VaryConfirm at={menu} name={momentName(menuMoment, arrangements)} count={menuMoment.changes.length} onReplace={() => vary(menu.id)} onClose={() => setMenu(null)}/>
+      )}
+      {making && inputs && (
+        <MakeTimeline inputs={inputs} existing={store.implicit ? 0 : moments.length} onUse={useMade} onClose={() => setMaking(false)}/>
       )}
       {menu?.kind === 'tune' && menuMoment && (
         <TunePopover at={menu} name={momentName(menuMoment, arrangements)} tuning={menuMoment.entry?.tuning} onChange={patch => store.tuneMoment(menu.id, patch)} onClose={() => setMenu(null)}/>

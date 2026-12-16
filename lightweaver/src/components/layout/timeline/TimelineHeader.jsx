@@ -10,6 +10,7 @@ const Icon = {
   loop: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2.5 6a3.5 3.5 0 0 1 6-2.4L9.5 4.5M9.5 2v2.5H7M9.5 6a3.5 3.5 0 0 1-6 2.4L2.5 7.5M2.5 10V7.5H5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   end: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M2 3.5h6.5a1.7 1.7 0 0 1 0 3.4H3.5M5 4.5 3.2 6.2 5 8M10 9H2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   plus: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 2v8M2 6h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>,
+  sparkle: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M6 1.2 7.3 4.7 10.8 6 7.3 7.3 6 10.8 4.7 7.3 1.2 6 4.7 4.7z" fill="currentColor"/></svg>,
   close: <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="m3 3 6 6M9 3 3 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>,
 };
 
@@ -36,7 +37,7 @@ function MiniStrip({ moments, arrangements, onOpen }) {
 // The title bar: the one row that stays when the Timeline is closed.
 export function TimelineHeader({
   open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
-  onAdd, zoom, onZoom, moments, arrangements, cardLabel, onCardMenu, hasMoments, onOpen,
+  onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, onCardMenu, hasMoments, onOpen,
 }) {
   const button = (props, children) => <button type="button" className="tl-btn" {...props}>{children}</button>;
   return (
@@ -47,6 +48,7 @@ export function TimelineHeader({
       {button({ 'aria-label': playing ? 'Pause' : 'Play', title: playing ? 'Pause (Space)' : 'Play (Space)', 'data-testid': 'timeline-play', 'aria-pressed': playing, onClick: onPlay, disabled: !hasMoments }, playing ? Icon.pause : Icon.play)}
       {button({ 'aria-label': 'Next Moment', title: 'Next Moment', 'data-testid': 'timeline-next', onClick: onNext, disabled: !hasMoments }, Icon.next)}
       <span className="tl-time" data-testid="timeline-time" aria-label="Playhead time">{formatClock(displayMs)} / {formatClock(totalMs)}</span>
+      {button({ 'aria-label': 'Make a timeline for me', title: 'Make a timeline for me', 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(makeOpen), 'data-testid': 'timeline-make', onClick: onMake }, Icon.sparkle)}
       {open && <>
         {button({ 'aria-label': 'Loop this Moment', title: loopOne ? 'Looping the selected Moment. Press to play on through.' : 'Loop the selected Moment', 'aria-pressed': loopOne, 'data-testid': 'timeline-loop', onClick: onLoop, className: `tl-btn${loopOne ? ' is-on' : ''}` }, Icon.loop)}
         {button({ 'aria-label': `At the end: ${END_STATES[end].label}`, title: `${END_STATES[end].hint}. Press to change.`, 'data-testid': 'timeline-end', 'data-end': end, onClick: onEnd }, Icon.end)}

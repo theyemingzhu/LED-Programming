@@ -35,7 +35,17 @@ export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu
           <div key={moment.id} className={`tl-list-row${selected ? ' is-selected' : ''}${hint?.to === index ? ' is-before' : ''}${hint?.id === moment.id ? ' is-dragging' : ''}`}
                data-moment-row role="option" aria-selected={selected} tabIndex={0} data-testid={`timeline-row-${moment.id}`}
                onClick={() => onSelect(moment.id, moment.startMs)}
-               onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(moment.id, moment.startMs); } }}
+               onKeyDown={event => {
+                 if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(moment.id, moment.startMs); }
+                 else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.altKey) {
+                   event.preventDefault();
+                   const to = index + (event.key === 'ArrowDown' ? 1 : -1);
+                   if (to >= 0 && to < moments.length) actions.move(moment.id, to);
+                 } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                   event.preventDefault();
+                   event.currentTarget.parentElement.querySelectorAll('[data-moment-row]')[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                 } else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); actions.remove(moment.id); }
+               }}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}>
             <span className="tl-chip" style={{ background: momentGradient(moment, arrangements) }} aria-hidden="true"/>
             <span className="tl-list-name">{name}</span>
