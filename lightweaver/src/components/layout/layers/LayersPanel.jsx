@@ -1,3 +1,4 @@
+import { publishLockedStripIds } from '../../../lib/layerLocks.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -524,6 +525,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // A row is locked by its own lock or by any layer around it.
   const isLocked = ref => locks.has(ref) || ancestorLayerIds(ref).some(id => locks.has(layerRef(id)));
+  // The canvas leaves locked strips out of a rotate or flip, so it needs to know which they are.
+  const lockedKey = strips.filter(strip => isLocked(stripRef(strip.id))).map(strip => strip.id).join('\n');
+  useEffect(() => { publishLockedStripIds(lockedKey ? lockedKey.split('\n') : []); }, [lockedKey]);
   const stripIdsOfRef = ref => (isLayerRef(ref) ? stripIdsIn(findLayer(grouping, idOfRef(ref))) : [idOfRef(ref)]);
   // The rows with no row above them that is also in the list.
   const topRefs = refs => refs.filter(ref => !ancestorLayerIds(ref).some(id => refs.includes(layerRef(id))));
@@ -1086,6 +1090,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const key = id => { const combo = shortcutFor(id)?.combos?.[0]; return combo ? formatCombo(combo) : null; };
     const allHidden = refs.length > 0 && refs.every(rowHidden);
     const anyHidden = strips.some(strip => hidden?.[strip.id]);
+    // The strips a turn or flip may move: not hidden, not locked.
+    const turnable = [...new Set(refs.flatMap(stripIdsOfRef))].filter(id => !hidden?.[id] && !isLocked(stripRef(id)));
     return [
       { id: 'options', label: 'Options...', keys: key('options'), disabled: lockedRow, run: () => openOptions(ctx.ref) },
       { id: 'rename', label: 'Rename', keys: key('rename'), disabled: lockedRow, run: () => startRename(ctx.ref) },
@@ -1097,6 +1103,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       { id: 'new-layer', label: 'Group', keys: key('group'), disabled: !unlocked.length, run: () => newLayer(unlocked) },
       { id: 'new-sublayer', label: 'New sublayer', disabled: !onlyOneLayer, run: () => newSublayer() },
       { id: 'release', label: 'Ungroup', keys: key('ungroup'), disabled: !releasable.length, run: () => releaseRows(releasable) },
+      { id: 'rotate-right', label: 'Rotate 90° right', disabled: !turnable.length, run: () => state.transformSelection?.(turnable, 'rotate-right') },
+      { id: 'rotate-left', label: 'Rotate 90° left', disabled: !turnable.length, run: () => state.transformSelection?.(turnable, 'rotate-left') },
+      { id: 'flip-horizontal', label: 'Flip horizontal', disabled: !turnable.length, run: () => state.transformSelection?.(turnable, 'flip-horizontal') },
+      { id: 'flip-vertical', label: 'Flip vertical', disabled: !turnable.length, run: () => state.transformSelection?.(turnable, 'flip-vertical') },
       { id: 'lock', label: allLocked ? 'Unlock' : 'Lock', disabled: !lockable.length, run: () => setRowsLocked(lockable, !allLocked) },
       { id: 'delete', label: 'Delete', keys: key('delete'), disabled: !layerRefs.some(ref => !isLocked(ref)), run: () => deleteRows(refs) },
     ];
@@ -2408,7 +2418,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
       {menu === 'ctx' && ctx && (
         <div className="arr-menu lyr-ctx" ref={menuListRef} role="menu" data-arr-menu data-testid="layer-menu" aria-label="Row actions"
-             style={{ left: Math.max(4, Math.min(ctx.x, window.innerWidth - 190)), top: Math.max(4, Math.min(ctx.y, window.innerHeight - 270)) }}
+             style={{ left: Math.max(4, Math.min(ctx.x, window.innerWidth - 190)), top: Math.max(4, Math.min(ctx.y, window.innerHeight - 30 * ctxItems().length - 12)), maxHeight: window.innerHeight - 8, overflowY: 'auto' }}
              onKeyDown={menuKeyDown}>
           {ctxItems().map(item => (
             <button key={item.id} type="button" role="menuitem" className="arr-item" data-testid={`layer-menu-${item.id}`}
