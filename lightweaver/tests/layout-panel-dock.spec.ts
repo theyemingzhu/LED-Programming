@@ -198,7 +198,7 @@ test('the Comps bar holds the comp actions, and a new comp is numbered with a co
   await bar.getByTestId('grouping-comp').click();
   await expect(bar.getByTestId('grouping-comp')).toHaveAttribute('aria-pressed', 'false');
   await bar.getByTestId('grouping-menu').click();
-  await expect(page.getByTestId('grouping-menu-list').getByRole('menuitem')).toHaveText(['New empty comp', 'New from GPIO pins', 'Symmetry', 'Delete']);
+  await expect(page.getByTestId('grouping-menu-list').getByRole('menuitem')).toHaveText(['New empty comp', 'New from GPIO pins', 'Symmetry', 'Sound across layers', 'Sound off for all layers', 'Delete']);
   await page.keyboard.press('Escape');
   const tabs = page.getByTestId('arrangement-tabs');
   await expect(tabs.getByTestId('grouping-comp')).toHaveCount(0);

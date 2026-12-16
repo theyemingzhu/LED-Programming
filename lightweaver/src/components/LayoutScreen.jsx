@@ -11,6 +11,7 @@ import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
+import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
@@ -683,11 +684,22 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
   }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
+  // The side panel's width, dragged from its left edge like an Illustrator dock.
+  const [sideWidth, setSideWidth] = useState(() => {
+    try { const v = Number(window.localStorage.getItem('lw_layout_side_w')); return v >= 280 && v <= 720 ? v : 0; } catch { return 0; }
+  });
+  const saveSideWidth = value => {
+    setSideWidth(value);
+    try { value ? window.localStorage.setItem('lw_layout_side_w', String(value)) : window.localStorage.removeItem('lw_layout_side_w'); } catch { /* Kept for this visit. */ }
+  };
+  // The side panel can collapse to a strip of icons (desktop, never while Specs is open).
+  const sideRail = useSideRail({ available: !phone && !installerSetup && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
   // The View menu on the zoom percentage holds the canvas switches, so none of
   // them needs a key the browser already uses.
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
     panelsHidden, onTogglePanels: togglePanels,
+    railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
   };
   const canvasProps = {
@@ -895,14 +907,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     </>
   ));
 
-  // The side panel's width, dragged from its left edge like an Illustrator dock.
-  const [sideWidth, setSideWidth] = useState(() => {
-    try { const v = Number(window.localStorage.getItem('lw_layout_side_w')); return v >= 280 && v <= 720 ? v : 0; } catch { return 0; }
-  });
-  const saveSideWidth = value => {
-    setSideWidth(value);
-    try { value ? window.localStorage.setItem('lw_layout_side_w', String(value)) : window.localStorage.removeItem('lw_layout_side_w'); } catch { /* Kept for this visit. */ }
-  };
   const startSideResize = event => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -925,8 +929,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}`}
-           style={!phone && sideWidth ? { '--la-side-w': `${sideWidth}px` } : undefined}>
+      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}`}
+           data-fly={sideRail.flyId || undefined}
+           style={!phone && (sideWidth || sideRail.on) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
@@ -1079,6 +1084,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {!phone && <div className="la-side-resize" data-testid="layout-side-resize" role="separator" aria-orientation="vertical"
              aria-label="Resize the side panel" title="Drag to resize. Double-click to reset."
              onPointerDown={startSideResize} onDoubleClick={() => saveSideWidth(0)}/>}
+        {!phone && sideRail.rail}
         {!phone && sideSwitch}
         {!phone && layersAvailable && detailsPressed && (
           <div className="pnl-bar la-details-bar" data-testid="layout-details-bar">
@@ -1125,6 +1131,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
+                                                 sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
                                                  onMode={chooseLayersMode}
                                                  onLockWiring={() => changeLayersMode(layersMode, true)}
                                                  onUnlockWiring={() => changeLayersMode(layersMode, false)}

@@ -36,6 +36,7 @@ export function FeelRow({ swatch, update, bare = false }) {
             </button>
           ))}
         </div>
+        <span className="ptn-flow-now" data-testid="feel-now">{FEELS.find(feel => feel.id === current)?.name || ''}</span>
       </div>
     </div>
   );

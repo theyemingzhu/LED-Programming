@@ -1,0 +1,91 @@
+/* Layout · the side panel collapsed to an icon rail, with one panel pulled out beside it. */
+
+.side-collapse {
+  display: none;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(var(--space-1) * 7);
+  height: calc(var(--space-1) * 7);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-mid);
+  cursor: pointer;
+}
+.side-collapse svg, .side-rail-btn svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.side-collapse:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+.side-collapse:focus-visible, .side-rail-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.lyr-modes .side-collapse { margin-inline: var(--space-1); align-self: center; }
+
+.side-rail { display: none; }
+
+@media (min-width: 901px) {
+  .lyr-modes .side-collapse { display: inline-grid; }
+
+  .la--rail .side-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    box-sizing: border-box;
+    width: 100%;
+    padding: var(--space-1) 0;
+  }
+  .la--rail .side-rail .side-collapse { display: inline-grid; }
+  .side-rail-modes { display: flex; flex-direction: column; gap: var(--space-1); }
+  .side-rail-sep { width: calc(var(--space-1) * 5); height: 0; border-top: 1px solid var(--border-soft); }
+  .side-rail-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    box-sizing: border-box;
+    width: calc(var(--space-1) * 8);
+    height: calc(var(--space-1) * 8);
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--text-mid);
+    cursor: pointer;
+  }
+  .side-rail-btn:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+  .side-rail-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
+
+  /* Everything else in the side column steps aside. The panels stay mounted. */
+  .la--rail:not(.specs-open) .side > :not(.side-rail):not(.la-mode-content) { display: none; }
+  .la--rail:not(.specs-open) .la-mode-content { flex: none; height: 0; min-height: 0; overflow: visible; background-image: none; }
+  .la--rail:not(.specs-open) .lyr:not(.lyr-shell) { flex: none; height: 0; min-height: 0; }
+  .la--rail:not(.specs-open) .lyr-modes { display: none; }
+  .la--rail:not(.specs-open) .dock { flex: none; height: 0; min-height: 0; overflow: visible; }
+  .la--rail:not(.specs-open) .dock-panel:not([data-floating]) { display: none; }
+  .la--rail:not(.specs-open) .lyr-shell { display: none; }
+
+  /* The one pulled out is the same element, shown beside the rail like a floating panel. */
+  .la--rail[data-fly="layers"] .dock-panel[data-dock-panel="layers"]:not([data-floating]),
+  .la--rail[data-fly="comps"] .dock-panel[data-dock-panel="comps"]:not([data-floating]),
+  .la--rail[data-fly="patterns"] .dock-panel[data-dock-panel="patterns"]:not([data-floating]),
+  .la--rail[data-fly="advanced"] .dock-panel[data-dock-panel="advanced"]:not([data-floating]),
+  .la--rail[data-fly="wiring"]:not(.specs-open) .lyr-shell {
+    position: fixed;
+    z-index: 36;
+    left: var(--fly-left);
+    top: var(--fly-top);
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--fly-w);
+    height: var(--fly-h, auto);
+    max-height: var(--fly-max-h);
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-lg);
+    background: var(--bg-panel);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-canvas) 70%, transparent);
+  }
+  .la--rail[data-fly="layers"] .dock-panel[data-dock-panel="layers"]:not([data-floating]),
+  .la--rail[data-fly="wiring"] .lyr-shell { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .la--rail .dock-panel:not([data-floating]) > .dock-resize { display: none; }
+}

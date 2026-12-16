@@ -102,6 +102,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
             </button>
           )}
         </div>
+        <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now">{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter/>}
