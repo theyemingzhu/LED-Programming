@@ -3,17 +3,20 @@
 
 .dock { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .dock-panel { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-panel); }
-/* Layers takes what the others leave and scrolls inside itself. The others hold
-   one height each (the owner's, or the default), so a click that fills a panel
-   moves nothing. Only on a very short side does the dock itself scroll. */
-/* Layers grows to what it holds (the Selection section included), but the tree
-   alone may not push the panels below off screen: past about eleven rows it
-   scrolls inside. Before this an 18-strip import grew Layers to ~680 px. */
-.dock-panel[data-dock-panel="layers"]:not([data-floating]) { flex: 1 1 0; min-height: auto; }
-/* The tree keeps room for six rows; what Layers holds besides (the Selection list) adds to that. */
-.dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); max-height: calc(var(--space-1) * 70); }
-/* A folded panel is only its bar. */
-.dock-panel:has(.pnl-fold[aria-expanded="false"]):not([data-floating]) { flex: none !important; min-height: 0; height: auto !important; }
+/* The column stacks from the top. Every open frame holds a height (the owner's, or its default), so a
+   fold or a resize moves only the frames below it. The last open resizable frame is the filler: it takes
+   what is left and scrolls inside itself. Only on a very short side does the dock itself scroll. */
+/* Layers as the filler grows to what it holds (the Selection section included) and keeps room for six tree rows. */
+.dock-panel[data-dock-panel="layers"][data-filler]:not([data-floating]) { min-height: auto; }
+/* Layers with a height of its own is exactly that tall; the tree scrolls inside and what is left is clipped. */
+.dock-panel[data-dock-panel="layers"][data-sized]:not([data-filler]):not([data-floating]) { min-height: 0; overflow: hidden; }
+.dock-panel[data-dock-panel="layers"]:not([data-floating]) > .lyr-scroll { min-height: calc(var(--space-1) * 40); }
+/* Layers with no height at all (a phone) may not let the tree push the panels below off screen: past about eleven rows it scrolls inside. */
+.dock-panel[data-dock-panel="layers"]:not([data-floating]):not([data-sized]) > .lyr-scroll { max-height: calc(var(--space-1) * 70); }
+/* A folded frame is only its bar, docked or floating. A floating one gets its height back when it opens. */
+.dock-panel:has(.pnl-fold[aria-expanded="false"]):not([data-floating]),
+.dock-panel[data-folded]:not([data-floating]) { flex: none !important; min-height: 0 !important; height: auto !important; }
+.dock-panel[data-folded][data-floating] { height: auto !important; min-height: 0; }
 .dock-panel:has(.pnl-fold[aria-expanded="false"]) > .dock-resize { display: none; }
 .dock-panel[data-dragging] { opacity: 0.45; }
 .dock-panel[data-dragging][data-floating] { opacity: 0.85; }
@@ -155,8 +158,9 @@
 
 /* ---- the resize handle on a docked panel's edge ---- */
 .dock-resize { position: absolute; left: 0; right: 0; z-index: 3; height: calc(var(--space-1) * 1.25); cursor: row-resize; touch-action: none; }
-.dock-resize[data-edge="bottom"] { bottom: -2px; }
-.dock-resize[data-edge="top"] { top: -2px; }
+.dock-resize { bottom: -2px; }
+/* A frame that clips its own content keeps the handle inside it. */
+.dock-panel[data-dock-panel="layers"] > .dock-resize { bottom: 0; }
 .dock-resize > span { position: absolute; left: 50%; top: 50%; width: 26px; height: calc(var(--space-1) * 0.75); transform: translate(-50%, -50%); border-radius: 2px; background: var(--text-lo); opacity: 0.55; transition: background 0.12s, opacity 0.12s, width 0.12s; }
 .dock-resize:hover > span, .dock-resize[data-active] > span, .dock-resize:focus-visible > span { width: 40px; background: var(--accent-hi); opacity: 1; }
 .dock-resize:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }

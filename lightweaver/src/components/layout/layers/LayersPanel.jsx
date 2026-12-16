@@ -48,9 +48,8 @@ import { SelectionSection } from './SelectionSection.jsx';
 import { SwatchOptions } from './SwatchOptions.jsx';
 import { OverlayOptions } from './OverlayOptions.jsx';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
-import { DockBarTools, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
+import { DockBarTools, DockFold, DockFoldReport, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
-import { useCompsCollapsed } from './dock/useCompsCollapsed.js';
 import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
@@ -102,13 +101,6 @@ function writeClosed(key, set) {
   try { window.localStorage.setItem(key, JSON.stringify([...set])); } catch { /* Kept in memory for this visit. */ }
 }
 
-const LAYERS_COLLAPSED_KEY = 'lw_layout_layers_panel_collapsed';
-function readLayersCollapsed() {
-  try { return window.localStorage.getItem(LAYERS_COLLAPSED_KEY) === '1'; } catch { return false; }
-}
-function writeLayersCollapsed(value) {
-  try { window.localStorage.setItem(LAYERS_COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-}
 
 // Arrangement tabs: each keeps at least this width, and the overflow button has a fixed width (see layers-panel.css).
 const TAB_MIN_PX = 44;
@@ -227,11 +219,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const anchorRef = useRef(null); // the row a Shift-click range grows from
   const swipeRef = useRef(null); // a held swipe down the eye or lock column
   const [ctx, setCtx] = useState(null); // { x, y, ref, refs } while the right-click menu is open
-  const [treeCollapsed, setTreeCollapsedState] = useState(readLayersCollapsed);
-  const setTreeCollapsed = value => { setTreeCollapsedState(value); writeLayersCollapsed(value); };
-  const [compsCollapsed, setCompsCollapsed] = useCompsCollapsed();
-  // Comps folds only in Arrange: in Wiring its tabs are the way back to an arrangement.
-  const compsFolded = compsCollapsed && mode === 'arrange';
+  // Each bar's fold lives in the dock. Comps reports its fold up here, only to refit its tab row.
+  const [compsFoldSeen, setCompsFoldSeen] = useState(false);
   const [ledError, showLedError] = useTimedMessage();
 
   // "On the lights": the real strips show the frame the artwork is drawing, live,
@@ -385,7 +374,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return openIndex < keep ? all.slice(0, keep) : [...all.slice(0, keep - 1), openIndex];
   }, [arrangements, arrangementCount, hiddenN, openIndex]);
   const hiddenArrangements = arrangements.filter((_item, index) => !shownIndexes.includes(index));
-  const tabsKey = `${arrangements.map(item => `${item.id}:${item.name}`).join('|')}#${grouping.id}#${mode}#${compsFolded}#${usesKey}`;
+  const tabsKey = `${arrangements.map(item => `${item.id}:${item.name}`).join('|')}#${grouping.id}#${mode}#${compsFoldSeen}#${usesKey}`;
   fitRef.current = () => {
     const row = tabsRef.current;
     if (!row) return;
@@ -410,7 +399,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const observer = new ResizeObserver(() => fitRef.current?.());
     observer.observe(row);
     return () => observer.disconnect();
-  }, [mode, compsFolded]);
+  }, [mode, compsFoldSeen]);
   useEffect(() => {
     const id = tabFocusRef.current;
     if (!id) return;
@@ -2064,12 +2053,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     </div>
   );
   // The Comps bar (Arrange only): its fold, the open comp's name and the comp actions.
-  const compsBar = (
-      <div className="pnl-bar" data-testid="comps-titlebar" title="Double-click to fold or unfold"
-           onDoubleClick={() => setCompsCollapsed(!compsCollapsed)}>
+  const compsBar = (compsFolded, setCompsFolded) => (
+      <div className="pnl-bar" data-testid="comps-titlebar" title="Double-click to fold or unfold">
         <button type="button" className="pnl-fold" data-testid="comps-fold" aria-expanded={!compsFolded} aria-controls="arr-tabs-wrap"
                 aria-label={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'} title={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'}
-                onClick={() => setCompsCollapsed(!compsCollapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
+                onClick={() => setCompsFolded(!compsFolded)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Comps"/>
         <span className="pnl-sub" title={grouping.name}>{grouping.name}</span>
         {!compsFolded && <>
@@ -2250,13 +2238,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       </DockPanel>
 
       <DockPanel id="comps" title="Comps" resize={false}>
-      {compsBar}
-      {!compsFolded && tabRow}
+      <DockFold>{([folded, setFolded]) => (<>
+        <DockFoldReport onChange={setCompsFoldSeen}/>
+        {compsBar(folded, setFolded)}
+        {!folded && tabRow}
+      </>)}</DockFold>
       </DockPanel>
 
       <DockPanel id="layers" title="Layers">
-      <div className="pnl-bar" data-testid="layers-titlebar" title="Double-click to fold or unfold"
-           onDoubleClick={() => setTreeCollapsed(!treeCollapsed)}>
+      <DockFold>{([treeCollapsed, setTreeCollapsed]) => <>
+      <div className="pnl-bar" data-testid="layers-titlebar" title="Double-click to fold or unfold">
         <button type="button" className="pnl-fold" data-testid="layers-fold" aria-expanded={!treeCollapsed} aria-controls="lyr-scroll"
                 aria-label={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'} title={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'}
                 onClick={() => setTreeCollapsed(!treeCollapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
@@ -2344,6 +2335,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 title={!liveLayerSel.length && selectedOverlay ? 'Remove the selected overlay' : 'Delete the selected layers. Their strips go back to Loose strips.'}
                 onClick={() => (!liveLayerSel.length && selectedOverlay ? removeSelectedOverlay() : deleteLayers(liveLayerSel))}>{Icon.trash}</button>
       </div>
+      </>}</DockFold>
       </DockPanel>
 
       <DockPanel id="advanced" title="Advanced">
