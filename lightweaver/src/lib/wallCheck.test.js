@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareStructure, checkMirrorPixels, checkStaticColours, parseCardFrame, runWallCheck, wallWiringLine } from './wallCheck.js';
+import { compareStructure, checkMirrorPixels, checkStaticColours, parseCardFrame, runWallCheck, timelineFadeLeftMs, wallWiringLine } from './wallCheck.js';
 import { mirrorSource } from './groupings.js';
 
 const TOTAL = 12;
@@ -147,4 +147,36 @@ test('the wall check leads with the wiring, and a wiring difference wins over th
   const bad = await runWallCheck({ ...readers({ statuses: [status({ outputs: earlier, capabilities: {} })], zones: config.zones.slice(0, 2) }), expectedConfig: wiredConfig });
   assert.equal(bad.ok, false);
   assert.equal(bad.sentence, 'The card still has the earlier wiring: GPIO 16 has 6 LEDs on the card and 8 here. Save to card to send this wiring.');
+});
+
+test('a Timeline fade or layer change in progress is waited out, then read again', async () => {
+  const timed = { ...config, playlist: { fadeMs: 1500 }, timeline: { v: 1, fades: [{ id: 'comp-a', ms: 3000, kind: 'wipe' }, { id: 'comp-c', ms: 9000, kind: 'cut' }], cues: [{ id: 'comp-a', at: 20000, zone: 'z1', fadeMs: 4000 }] } };
+  const at = (momentId, elapsedMs, capabilities = { frameReadback: 1, timeline: 1 }) => status({ capabilities, playlist: { momentId, elapsedMs } });
+
+  assert.equal(timelineFadeLeftMs(at('comp-a', 1000), timed), 2000);
+  assert.equal(timelineFadeLeftMs(at('comp-a', 3000), timed), 0);
+  assert.equal(timelineFadeLeftMs(at('comp-a', 21000), timed), 3000, 'inside a layer change');
+  assert.equal(timelineFadeLeftMs(at('comp-a', 24000), timed), 0);
+  assert.equal(timelineFadeLeftMs(at('comp-b', 500), timed), 1000, 'no fade of its own: the playlist fade');
+  assert.equal(timelineFadeLeftMs(at('comp-c', 10), timed), 0, 'a cut has no fade');
+  assert.equal(timelineFadeLeftMs(at('comp-a', 1000, { frameReadback: 1 }), timed), 0, 'an older card has no Timeline fades');
+  assert.equal(timelineFadeLeftMs(status(), timed), 0);
+
+  // Mid-fade on the first try, settled on the second: it waits, then passes.
+  const waits = [];
+  const wait = async ms => { waits.push(ms); };
+  const settles = await runWallCheck({ ...readers({ statuses: [at('comp-a', 2500), at('comp-a', 2600), at('comp-a', 5000), at('comp-a', 5100)] }), expectedConfig: timed, wait });
+  assert.equal(settles.ok, true);
+  assert.equal(settles.tries, 2);
+  assert.deepEqual(waits, [550]);
+
+  // A fade longer than the check: it gives up with a sentence, and never calls the wall wrong.
+  const long = await runWallCheck({ ...readers({ pixels: pixelsWithMirror(1), statuses: [at('comp-a', 100)] }), expectedConfig: timed, wait });
+  assert.equal(long.ok, false);
+  assert.match(long.sentence, /could not be checked because the Timeline was in the middle of a fade; try again in a moment/);
+
+  // The Moment changed under the read: that try is thrown away, the next one counts.
+  const moved = await runWallCheck({ ...readers({ statuses: [at('comp-a', 29000), at('comp-c', 10)] }), expectedConfig: timed, wait });
+  assert.equal(moved.ok, true);
+  assert.equal(moved.tries, 2);
 });
