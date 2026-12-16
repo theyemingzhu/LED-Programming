@@ -4161,6 +4161,160 @@
         "layers": {},
         "brightnessLevel": 69
       }
+    },
+    {
+      "name": "goto: a second skip during a fade starts from the level the lights were at",
+      "moments": [
+        {
+          "id": "b0",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "b1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        },
+        {
+          "id": "b2",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 40
+            }
+          ]
+        }
+      ],
+      "goto": {
+        "to": 2,
+        "from": {
+          "index": 1,
+          "localMs": 400,
+          "level": 70
+        },
+        "elapsedMs": 0
+      },
+      "expected": {
+        "index": 2,
+        "localMs": 0,
+        "moment": "b2",
+        "outgoingIndex": 1,
+        "outgoingLocalMs": 400,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 0,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 70
+      }
+    },
+    {
+      "name": "goto: a second skip during a fade reaches the new level",
+      "moments": [
+        {
+          "id": "b0",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            },
+            {
+              "atMs": 10000,
+              "level": 40
+            }
+          ]
+        },
+        {
+          "id": "b1",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 100
+            }
+          ]
+        },
+        {
+          "id": "b2",
+          "type": "pattern",
+          "lengthMs": 10000,
+          "fadeMs": 1000,
+          "fadeKind": "blend",
+          "layers": [],
+          "changes": [],
+          "brightness": [
+            {
+              "atMs": 0,
+              "level": 40
+            }
+          ]
+        }
+      ],
+      "goto": {
+        "to": 2,
+        "from": {
+          "index": 1,
+          "localMs": 400,
+          "level": 70
+        },
+        "elapsedMs": 500
+      },
+      "expected": {
+        "index": 2,
+        "localMs": 500,
+        "moment": "b2",
+        "outgoingIndex": 1,
+        "outgoingLocalMs": 400,
+        "mode": "held",
+        "showing": "in",
+        "pictureAmount": 126,
+        "darkScale": 255,
+        "sameComp": false,
+        "layers": {},
+        "brightnessLevel": 56
+      }
     }
   ]
 }

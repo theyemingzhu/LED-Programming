@@ -297,7 +297,7 @@ void selectLookTuning(const String& patternId) {
 // Three ways to change, all frame-by-frame:
 //  - layers: the same arrangement with layer looks on both sides. Only the
 //    layers whose look changes mix, over a copy of their last frame; the
-//    others keep drawing, untouched (timelineZoneMix*).
+//    others keep drawing, untouched (timelineLayerMixes).
 //  - held picture: anything else. The last frame sent to the strip is kept
 //    and the new look mixes in over it (timelineHeld*).
 //  - dark: fadeScale goes down, the look swaps at the bottom, fadeScale comes
@@ -329,11 +329,9 @@ uint32_t timelineHeldStartedAtMs = 0;
 uint32_t timelineHeldMs = 0;
 // Layer mixes: a copy of each mixing layer's last logical pixels.
 CRGB* timelineLayerFrame = nullptr;    // allocatedPixels, PSRAM first
-uint32_t timelineZoneMixMask = 0;      // one bit per runtime zone (LW_MAX_ZONES == 32)
-uint32_t timelineZoneMixStartedAtMs[LW_MAX_ZONES] = {};
-uint32_t timelineZoneMixMs[LW_MAX_ZONES] = {};
+LwTimelineLayerMixes timelineLayerMixes;  // one mix per runtime zone
 uint32_t timelineZoneAppearance[LW_MAX_ZONES] = {};
-static_assert(LW_MAX_ZONES <= 32, "timelineZoneMixMask holds one bit per zone");
+static_assert(LW_MAX_ZONES <= LW_TIMELINE_MAX_LAYERS, "timelineLayerMixes holds one mix per zone");
 // Frame-rate guard for layer mixes: too slow for a second, and every layer
 // mix finishes at once (the held picture takes over).
 LwTimelineFpsGuard timelineFpsGuard;
@@ -3808,6 +3806,13 @@ static void forTimelineZoneRanges(uint8_t zoneIndex, Fn fn) {
   }
 }
 
+// The zone ranges in the shape LightweaverTimeline.h's layer helpers take.
+struct TimelineZoneRanges {
+  template <class Fn>
+  void operator()(uint8_t zoneIndex, Fn fn) const { forTimelineZoneRanges(zoneIndex, fn); }
+};
+static_assert(sizeof(CRGB) == 3, "the layer mix helpers read three bytes a pixel");
+
 // Starts (or restarts) a layer mix on one zone from what it shows right now.
 // A newer change on a mixing layer starts from the picture the older mix had
 // reached, so it never jumps.
@@ -3815,19 +3820,12 @@ static void forTimelineZoneRanges(uint8_t zoneIndex, Fn fn) {
 // it before the new look's first render overwrites the canvas).
 static void timelineStartZoneMix(uint8_t zoneIndex, uint32_t startedAtMs, uint32_t fadeMs, bool copyNow) {
   if (zoneIndex >= LW_MAX_ZONES || timelineLayerFrame == nullptr || leds == nullptr) return;
-  if (fadeMs == 0) {
-    timelineZoneMixMask &= ~(1u << zoneIndex);
-    return;
+  if (copyNow && fadeMs > 0) {
+    lwTimelineKeepLayer(zoneIndex, reinterpret_cast<const uint8_t*>(leds),
+                        reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges());
   }
-  if (copyNow) {
-    forTimelineZoneRanges(zoneIndex, [&](uint16_t start, uint16_t count) {
-      memcpy(timelineLayerFrame + start, leds + start, size_t(count) * sizeof(CRGB));
-    });
-  }
-  timelineZoneMixStartedAtMs[zoneIndex] = startedAtMs;
-  timelineZoneMixMs[zoneIndex] = fadeMs;
-  if (timelineZoneMixMask == 0) lwTimelineFpsGuardReset(timelineFpsGuard);
-  timelineZoneMixMask |= (1u << zoneIndex);
+  if (timelineLayerMixes.mask == 0) lwTimelineFpsGuardReset(timelineFpsGuard);
+  lwTimelineLayerMixBegin(timelineLayerMixes, zoneIndex, startedAtMs, fadeMs);
 }
 
 static void timelineStartHeldMix(uint32_t startedAtMs, uint32_t fadeMs) {
@@ -3845,7 +3843,7 @@ static void timelineStartHeldMix(uint32_t startedAtMs, uint32_t fadeMs) {
 
 static void timelineCancelMixes() {
   timelineHeldActive = false;
-  timelineZoneMixMask = 0;
+  timelineLayerMixes.mask = 0;
   timelineDarkSwapPending = false;
   timelineLookMixAmount = 255;
   if (timelineFadeOwnsScale) {
@@ -3984,42 +3982,52 @@ static float timelineCurrentLookBrightness() {
   return (lookCount ? runtimeLookBrightness[currentLookIndex] : 0.35f) * liveLookTuning.brightnessScale;
 }
 
-// Shows the Moment the player now names, starting the mix its state asks for.
-static void timelineSwapToMoment(const LwTimelineState& state) {
-  const uint8_t entry = timelineMomentEntry[state.index];
-  const String patternId = runtimeConfig.playlist.entries[entry].patternId;
-  timelineLookBrightnessFrom = timelineCurrentLookBrightness();
-  const bool layers = state.mode == LW_TIMELINE_LAYERS && timelineLayerFrame != nullptr;
-  const bool held = (state.mode == LW_TIMELINE_HELD) ||
-      (state.mode == LW_TIMELINE_LAYERS && timelineLayerFrame == nullptr);
-  if (held) {
-    // The held picture is taken BEFORE the select: a new arrangement blanks
-    // the canvas and restarts its clocks (swapRuntimeZoneSet).
-    timelineZoneMixMask = 0;
-    timelineStartHeldMix(timelinePlayer.fadeStartedAtMs, state.fadeMs);
-  }
-  if (layers && leds != nullptr) {
-    // Keep the picture now: starting the new look renders over the canvas.
-    // A layer still mixing keeps the copy its own mix started from.
-    for (uint8_t z = 0; z < runtimeConfig.zoneCount && z < LW_MAX_ZONES; z++) {
-      timelineZoneAppearance[z] = timelineZoneFingerprint(runtimeConfig.zones[z]);
-      if (timelineZoneMixMask & (1u << z)) continue;
-      forTimelineZoneRanges(z, [&](uint16_t start, uint16_t count) {
-        memcpy(timelineLayerFrame + start, leds + start, size_t(count) * sizeof(CRGB));
-      });
-    }
-  }
+// Selects the Moment's look (it draws the first frame).
+static void timelineShowMoment(const String& patternId) {
   if (!timelineSelectPatternById(patternId) && Serial) {
     Serial.print("Timeline: could not show ");
     Serial.println(patternId);
   }
-  if (layers) {
-    // Only the layers whose look changed mix; the others keep drawing.
-    for (uint8_t z = 0; z < runtimeConfig.zoneCount && z < LW_MAX_ZONES; z++) {
-      if (timelineZoneFingerprint(runtimeConfig.zones[z]) == timelineZoneAppearance[z]) continue;
-      timelineStartZoneMix(z, timelinePlayer.fadeStartedAtMs, state.fadeMs, false);
-    }
+}
+
+// Shows the Moment the player now names, starting the mix its state asks for.
+// Every mix starts from what the lights show at this instant, so a change
+// that arrives while an older one is still under way never jumps: the look
+// brightness and a dark fade's scale carry over as the outgoing brightness,
+// the held picture is the strip as last shown, and a layer still mixing
+// mixes again from the picture it had reached (lwTimelineSwapLayers).
+// `showingOlder`: the first half of a dark fade was still showing the Moment
+// before, whose arrangement may differ, so only a held picture can carry it.
+static void timelineSwapToMoment(const LwTimelineState& state, bool showingOlder = false) {
+  const uint8_t entry = timelineMomentEntry[state.index];
+  const String patternId = runtimeConfig.playlist.entries[entry].patternId;
+  const float shownScale = (timelineFadeOwnsScale && state.mode != LW_TIMELINE_DARK) ? fadeScale : 1.0f;
+  timelineLookBrightnessFrom = timelineMixedLookBrightness(timelineCurrentLookBrightness()) * shownScale;
+  const bool layers = state.mode == LW_TIMELINE_LAYERS && !showingOlder && timelineLayerFrame != nullptr &&
+      leds != nullptr;
+  const bool held = (state.mode == LW_TIMELINE_HELD) ||
+      (state.mode == LW_TIMELINE_LAYERS && !layers);
+  if (held) {
+    // The held picture is taken BEFORE the select: a new arrangement blanks
+    // the canvas and restarts its clocks (swapRuntimeZoneSet).
+    timelineLayerMixes.mask = 0;
+    timelineStartHeldMix(timelinePlayer.fadeStartedAtMs, state.fadeMs);
   }
+  if (!layers) {
+    timelineShowMoment(patternId);
+    return;
+  }
+  // Only the layers whose look changed, or that were still mixing, mix; the
+  // others keep drawing. The pictures are kept before the select, which
+  // renders over the canvas.
+  if (timelineLayerMixes.mask == 0) lwTimelineFpsGuardReset(timelineFpsGuard);
+  const uint8_t zoneCount = runtimeConfig.zoneCount < LW_MAX_ZONES ? runtimeConfig.zoneCount : LW_MAX_ZONES;
+  lwTimelineSwapLayers(
+      timelineLayerMixes, zoneCount, millis(), timelinePlayer.fadeStartedAtMs, state.fadeMs,
+      reinterpret_cast<const uint8_t*>(leds), reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
+      [](uint8_t z) { timelineZoneAppearance[z] = timelineZoneFingerprint(runtimeConfig.zones[z]); },
+      [&patternId]() { timelineShowMoment(patternId); },
+      [](uint8_t z) { return timelineZoneFingerprint(runtimeConfig.zones[z]) != timelineZoneAppearance[z]; });
 }
 
 // A Moment just began (the player's generation moved). A dark fade keeps the
@@ -4027,19 +4035,22 @@ static void timelineSwapToMoment(const LwTimelineState& state) {
 static void timelineEnterMoment(uint32_t now) {
   const LwTimelineState state = lwTimelinePlayerState(timelinePlayer, timelineMoments, timelinePoints, now);
   timelineCuesApplied = 0;
+  const bool showingOlder = timelineDarkSwapPending;  // a skip in a dark fade's first half
   timelineDarkSwapPending = false;
   if (state.mode == LW_TIMELINE_DARK) {
-    timelineHeldActive = false;
-    timelineZoneMixMask = 0;
     timelineFadeOwnsScale = true;
     if (state.showingOut) {
+      // Mixes still running finish under the outgoing look as it darkens;
+      // the swap at the bottom ends them while nothing shows.
       timelineDarkSwapPending = true;
       return;
     }
+    timelineHeldActive = false;
+    timelineLayerMixes.mask = 0;
   } else if (state.mode != LW_TIMELINE_LAYERS) {
-    timelineZoneMixMask = 0;
+    timelineLayerMixes.mask = 0;
   }
-  timelineSwapToMoment(state);
+  timelineSwapToMoment(state, showingOlder);
 }
 
 // Applies the Moment's layer changes that are due at its timer's reading.
@@ -4089,6 +4100,8 @@ void runtimeServicePlaylist() {
   if (timelineDarkSwapPending && !(state.mode == LW_TIMELINE_DARK && state.showingOut)) {
     // The bottom of the dark fade: the new look goes in while nothing shows.
     timelineDarkSwapPending = false;
+    timelineHeldActive = false;
+    timelineLayerMixes.mask = 0;
     timelineSwapToMoment(state);
   }
   if (state.mode == LW_TIMELINE_DARK) {
@@ -4108,33 +4121,23 @@ void runtimeServicePlaylist() {
 // kept copy toward what was just drawn. Mirror copies were drawn after their
 // source, so they mix with it. Called only for the card's own looks.
 void timelineApplyLayerMixes(uint32_t now) {
-  if (timelineZoneMixMask == 0 || timelineLayerFrame == nullptr || leds == nullptr) return;
+  if (timelineLayerMixes.mask == 0 || timelineLayerFrame == nullptr || leds == nullptr) return;
   if (lwTimelineFpsGuardFrame(timelineFpsGuard, now)) {
     // Too slow to keep mixing layers: finish every layer change as one held
     // picture over the longest time still left.
     uint32_t left = 0;
     for (uint8_t z = 0; z < LW_MAX_ZONES; z++) {
-      if (!(timelineZoneMixMask & (1u << z))) continue;
-      const uint32_t elapsed = now - timelineZoneMixStartedAtMs[z];
-      if (elapsed < timelineZoneMixMs[z] && timelineZoneMixMs[z] - elapsed > left) left = timelineZoneMixMs[z] - elapsed;
+      if (!(timelineLayerMixes.mask & (1u << z))) continue;
+      const uint32_t elapsed = now - timelineLayerMixes.startedAtMs[z];
+      const uint32_t fade = timelineLayerMixes.fadeMs[z];
+      if (elapsed < fade && fade - elapsed > left) left = fade - elapsed;
     }
-    timelineZoneMixMask = 0;
+    timelineLayerMixes.mask = 0;
     timelineStartHeldMix(now, left);
     return;
   }
-  for (uint8_t z = 0; z < LW_MAX_ZONES; z++) {
-    if (!(timelineZoneMixMask & (1u << z))) continue;
-    const uint8_t amount = lwTimelineEase8(now - timelineZoneMixStartedAtMs[z], timelineZoneMixMs[z]);
-    if (amount >= 255 || z >= runtimeConfig.zoneCount) {
-      timelineZoneMixMask &= ~(1u << z);
-      continue;
-    }
-    forTimelineZoneRanges(z, [&](uint16_t start, uint16_t count) {
-      lwTimelineMixBytes(reinterpret_cast<uint8_t*>(leds + start),
-                         reinterpret_cast<const uint8_t*>(timelineLayerFrame + start),
-                         size_t(count) * sizeof(CRGB), amount);
-    });
-  }
+  lwTimelineApplyLayerMixes(timelineLayerMixes, runtimeConfig.zoneCount, now, reinterpret_cast<uint8_t*>(leds),
+                            reinterpret_cast<const uint8_t*>(timelineLayerFrame), TimelineZoneRanges());
 }
 
 // In pushPhysicalLeds, after the colour order: the held picture under the new
@@ -4230,10 +4233,13 @@ static bool timelineMoveTo(int8_t direction, int16_t position) {
   if (!runtimePlaylistConfigured() || timelineMomentCount == 0) return false;
   const uint32_t now = millis();
   const bool foreign = !timelineOwned || !timelinePlayer.started;
+  // The level the lights are at now, so a skip during a fade moves on from
+  // where the fade had reached (a foreign look has no level: 100).
+  const int16_t shown = foreign ? -1 : static_cast<int16_t>(timelineBrightnessLevel);
   timelineOwned = true;
-  if (direction > 0) lwTimelineNext(timelinePlayer, timelineMoments, now, foreign);
-  else if (direction < 0) lwTimelinePrevious(timelinePlayer, timelineMoments, now, foreign);
-  else lwTimelineGoto(timelinePlayer, timelineMoments, static_cast<uint8_t>(position), now, foreign);
+  if (direction > 0) lwTimelineNext(timelinePlayer, timelineMoments, now, foreign, shown);
+  else if (direction < 0) lwTimelinePrevious(timelinePlayer, timelineMoments, now, foreign, shown);
+  else lwTimelineGoto(timelinePlayer, timelineMoments, static_cast<uint8_t>(position), now, foreign, shown);
   return true;
 }
 

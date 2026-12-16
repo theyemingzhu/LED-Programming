@@ -101,7 +101,10 @@ level multiplies the owner's brightness and never raises it.
 
 **Going to a Moment** (phone, card button, Studio): it starts from its
 beginning, with the outgoing Moment being whatever was playing and a fade of
-1000 ms, kind `blend`, in place of its own.
+1000 ms, kind `blend`, in place of its own. When the press comes during a
+fade, the outgoing level is the level the lights were at (`from.level` in
+`gotoStateAt`), not the outgoing Moment's own line, so a second skip never
+steps the brightness.
 
 **Stay** stops the Moment's timer and nothing else. **Carry on** restarts the
 timer where it stopped. Choosing a single look outside the timeline is a Stay
@@ -178,6 +181,8 @@ What the card does:
 ### Where the card departs from this
 
 - A layer mix starts from a copy of the layer's last frame, not from the outgoing zone look rendered live on its own clock. Layers whose look does not change are still left alone.
+- A Moment change that comes while a layer is still mixing (two skips within a second, or a layer change whose fade runs past its Moment's end) starts that layer's new mix from what it shows at that instant, the old mix included, over the new Moment's fade. This holds even when the layer's look does not change, so its older mix finishes over the new fade instead of its own. Studio's evaluator counts the older mix as finished (rule 7) and the preview has no second skip to draw.
+- The look brightness and a dark fade's scale carry into a change the same way: the new mix starts from the brightness the lights were at.
 - A layer change also mixes from a copy of the layer's last frame. Its look's `react` is read and checked but not played; the layer keeps the reaction its Moment gave it.
 - Because no second picture is drawn, a layer mix seldom costs frames. If one still runs under 20 frames a second for a second, every layer mix finishes as one held-picture mix over the longest time left.
 - A playlist entry whose look the card cannot play when the project is applied is not a Moment at all; it used to be skipped at play time.
@@ -185,7 +190,7 @@ What the card does:
 - Status also reports `ended`, `position` and `momentCount`.
 - `playlist.fadeMs` now goes up to 60000 ms, like the per-Moment fades.
 - A layer change at 0 during a held-picture change takes effect under the held picture, with no mix of its own.
-- A dark fade cancels any mix still running; the outgoing look keeps playing until the halfway point.
+- A mix still running when a dark fade begins finishes under the outgoing look as it darkens; the swap at the bottom ends it while nothing shows. The outgoing look keeps playing until the halfway point.
 - A blacked-out card stays dark while its timer runs and comes back on whichever Moment is playing by then.
 - The blend into a different arrangement, a recording or a compiled pattern is mixed in the strip's colour order, after the output mapping.
 
@@ -236,3 +241,7 @@ second through every step and note any reply slower than 0.2 s.
     allocated once at boot.
 13. Save the largest project the card holds, with 96 layer changes and 64
     brightness points: the save succeeds and reads back the same.
+14. Skip twice within a second between Moments of the same arrangement (and
+    once more during a blend to another arrangement, and once during a dark
+    fade): no layer may jump more than 2 levels in one frame beyond the
+    fade's own step, and the brightness does not step.

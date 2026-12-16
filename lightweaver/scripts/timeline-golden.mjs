@@ -197,6 +197,12 @@ jump('goto: the same comp mixes layers from what each layer had reached', gotoMo
 jump('goto: a layer that had not changed yet is not mixed', gotoMoments.slice(0, 1).concat([comp('g3', { layers: [['top', 'red'], ['bottom', 'blue']], fadeMs: 9000 })]), 1, { index: 0, localMs: 1000 }, 500,
   { layers: { top: { swatchId: 'red', fromSwatchId: null, amount: 255 } } });
 jump('goto: brightness mixes from the level it was at', [moment('b0', { brightness: [[0, 100], [10000, 40]] }), moment('b1', { brightness: [[0, 100]] })], 1, { index: 0, localMs: 10000 }, 500, { brightnessLevel: 69 });
+// A second skip while the first fade still runs: the lights were at 70 (half
+// way from b0's 40 to b1's 100), so the next fade moves on from 70, not from
+// b1's own 100. 70 + trunc((40 - 70) * e(0) / 255) = 70 at the press.
+const skipTwice = [moment('b0', { brightness: [[0, 100], [10000, 40]] }), moment('b1', { brightness: [[0, 100]] }), moment('b2', { brightness: [[0, 40]] })];
+jump('goto: a second skip during a fade starts from the level the lights were at', skipTwice, 2, { index: 1, localMs: 400, level: 70 }, 0, { brightnessLevel: 70 });
+jump('goto: a second skip during a fade reaches the new level', skipTwice, 2, { index: 1, localMs: 400, level: 70 }, 500, { brightnessLevel: 70 + Math.trunc(((40 - 70) * 126) / 255) });
 
 const evaluated = states.map(({ check, ...input }) => {
   const expected = input.goto ? gotoStateAt(input.moments, input.goto.to, input.goto.from, input.goto.elapsedMs) : timelineStateAt(input.moments, input.tMs, { end: input.end, seed: input.seed });

@@ -8,16 +8,19 @@
 //   momentsFromPlaylist            lwTimelinePlayedFadeMs, lengths and starts
 //   states with tMs                a player started at 0 and ticked once at tMs
 //   states with goto               a player started on `from`, sent to `to`
+//   skipTwiceOnOneArrangement      the layer mixes, frame by frame, through two skips
 // For every state the card checks index, localMs, outgoingIndex,
 // outgoingLocalMs, mode, showing, pictureAmount, darkScale, sameComp,
 // brightnessLevel, pass, position and every layer's swatch, from and amount.
 // "Same comp" is Studio's groupingId here; on the card it is "zone-look looks
 // on the same zone set", which the main firmware computes into compKey.
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -312,7 +315,10 @@ static void stateCases(JsonArrayConst cases, int& covered) {
       // Moment `from.index` has played `from.localMs`, then the owner goes to `to`.
       const uint32_t pressAt = go["from"]["localMs"].as<uint32_t>();
       lwTimelineStart(player, go["from"]["index"].as<uint8_t>(), 0);
-      lwTimelineGoto(player, t.moments.data(), go["to"].as<uint8_t>(), pressAt);
+      // `from.level`, when given, is the level the lights were at (a skip
+      // during a fade); the card passes what it last showed.
+      const int16_t shownLevel = go["from"]["level"].isNull() ? -1 : go["from"]["level"].as<int16_t>();
+      lwTimelineGoto(player, t.moments.data(), go["to"].as<uint8_t>(), pressAt, false, shownLevel);
       checkState(t, player, pressAt + go["elapsedMs"].as<uint32_t>(), c["expected"].as<JsonObjectConst>(), false);
     } else {
       const uint32_t tMs = c["tMs"].as<uint32_t>();
@@ -468,6 +474,100 @@ static void playerBehaviour() {
   CHECK_EQ(lwTimelineMix8(255, 0, 126), 129);
   CHECK_EQ(lwTimelineMix8(10, 20, 0), 10);
   CHECK_EQ(lwTimelineMix8(10, 20, 255), 20);
+}
+
+// ---- skipping twice on one arrangement: the lights never jump -------------------
+//
+// The card's layer mixing as main.cpp drives it: the real player, the real
+// lwTimelineSwapLayers / lwTimelineApplyLayerMixes, frames every millisecond.
+// Two zones of two pixels; every Moment is one comp, each zone one plain
+// colour per Moment. Zone 0 changes on both skips; zone 1 changes on the
+// first and keeps its look on the second while its mix still runs. At one
+// frame a millisecond a 1000 ms fade moves at most 2 levels a frame, so any
+// larger step is a jump. (Measured on the real card: up to 36 levels.)
+
+static void skipTwiceOnOneArrangement() {
+  static const uint8_t colour[3][2][3] = {
+      {{0, 0, 0}, {0, 0, 255}},        // Moment 0
+      {{255, 255, 255}, {255, 0, 0}},  // Moment 1: both zones change
+      {{0, 0, 255}, {255, 0, 0}},      // Moment 2: zone 0 changes, zone 1 keeps its look
+  };
+  struct Ranges {
+    void operator()(uint8_t zone, const std::function<void(uint32_t, uint32_t)>& fn) const { fn(zone * 2u, 2u); }
+  };
+  LwTimelineMoment moments[3];
+  for (LwTimelineMoment& m : moments) {
+    m.lengthMs = 10000;
+    m.fadeMs = 2000;
+    m.compKey = 0;
+  }
+  uint8_t live[12] = {};
+  uint8_t kept[12] = {};
+  uint8_t shown[12] = {};
+  uint8_t showing = 0;  // the Moment whose look is selected
+  uint8_t appearance[2] = {};
+  auto render = [&]() {
+    for (uint8_t z = 0; z < 2; z++)
+      for (uint8_t p = 0; p < 2; p++) std::memcpy(live + 3 * (2 * z + p), colour[showing][z], 3);
+  };
+
+  for (const uint32_t secondSkipAt : {150u, 400u, 700u, 990u}) {
+    current = "two skips " + std::to_string(secondSkipAt - 100) + " ms apart on one arrangement never jump";
+    LwTimelinePlayer player;
+    LwTimelineLayerMixes mixes;
+    lwTimelineReset(player, 3, LW_TIMELINE_END_REPEAT);
+    lwTimelineStart(player, 0, 0);
+    uint32_t applied = player.generation;
+    showing = 0;
+    render();
+    std::memcpy(shown, live, sizeof(live));
+    int worst = 0;
+    uint32_t worstAt = 0;
+    for (uint32_t now = 1; now <= 3000; now++) {
+      if (now == 100 || now == secondSkipAt) lwTimelineNext(player, moments, now);
+      lwTimelineTick(player, moments, now);
+      if (player.generation != applied) {
+        applied = player.generation;
+        const LwTimelineState state = lwTimelinePlayerState(player, moments, nullptr, now);
+        CHECK_EQ(state.mode, LW_TIMELINE_LAYERS);
+        lwTimelineSwapLayers(
+            mixes, 2, now, player.fadeStartedAtMs, state.fadeMs, live, kept, Ranges(),
+            [&](uint8_t z) { appearance[z] = showing; },
+            [&]() { showing = state.index; render(); },  // like startLook, it draws
+            [&](uint8_t z) {
+              return std::memcmp(colour[showing][z], colour[appearance[z]][z], 3) != 0;
+            });
+      }
+      render();
+      lwTimelineApplyLayerMixes(mixes, 2, now, live, kept, Ranges());
+      for (size_t i = 0; i < sizeof(live); i++) {
+        const int step = std::abs(static_cast<int>(live[i]) - static_cast<int>(shown[i]));
+        if (step > worst) {
+          worst = step;
+          worstAt = now;
+        }
+      }
+      std::memcpy(shown, live, sizeof(live));
+    }
+    if (worst > 2) std::fprintf(stderr, "  [%s] worst step %d at %u ms\n", current.c_str(), worst, worstAt);
+    CHECK_EQ(worst <= 2, 1);
+    // Every mix finished on Moment 2's colours.
+    CHECK_EQ(mixes.mask, 0);
+    CHECK_EQ(lwTimelineCurrent(player), 2);
+    CHECK_EQ(std::memcmp(live, colour[2][0], 3), 0);
+    CHECK_EQ(std::memcmp(live + 6, colour[2][1], 3), 0);
+  }
+
+  current = "a layer that is not mixing and keeps its look is left alone";
+  {
+    LwTimelineLayerMixes mixes;
+    uint8_t frame[12] = {9, 9, 9, 9, 9, 9, 7, 7, 7, 7, 7, 7};
+    uint8_t copy[12] = {};
+    lwTimelineSwapLayers(mixes, 2, 0, 0, 1000, frame, copy, Ranges(), [](uint8_t) {}, []() {},
+                         [](uint8_t z) { return z == 0; });
+    CHECK_EQ(mixes.mask, 1);
+    CHECK_EQ(copy[0], 9);
+  }
 }
 
 // ---- the root "timeline" key: decode and every refusal -------------------------
@@ -655,6 +755,7 @@ int main(int argc, char** argv) {
   stateCases(golden["states"].as<JsonArrayConst>(), covered);
   playerBehaviour();
   playbackHelpers();
+  skipTwiceOnOneArrangement();
   decodeCases();
 
   const size_t total = golden["ease"].size() + golden["brightness"].size() + golden["shuffle"].size() +

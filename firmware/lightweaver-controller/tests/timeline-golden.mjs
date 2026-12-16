@@ -84,8 +84,19 @@ assert.match(loop, /renderCurrentLook\(\)\) \{\s*timelineApplyLayerMixes\(millis
 assert.match(functionBody(main, 'void pushPhysicalLeds(', 'main.cpp'),
   /copyLogicalToPhysicalLeds\(sourceClass\);\s*if \(timelineRenderPass && sourceClass == OUTPUT_LOCAL\) timelineMixPhysicalFrame\(\);/);
 const swap = functionBody(main, 'static void timelineSwapToMoment(', 'main.cpp');
-assert.ok(swap.indexOf('timelineStartHeldMix(') < swap.indexOf('timelineSelectPatternById('),
+assert.match(functionBody(main, 'static void timelineShowMoment(', 'main.cpp'), /timelineSelectPatternById\(patternId\)/);
+assert.ok(swap.indexOf('timelineStartHeldMix(') >= 0 && swap.indexOf('timelineStartHeldMix(') < swap.indexOf('timelineShowMoment('),
   'the held picture is kept before a new arrangement blanks the canvas');
+// A change during a change starts from what the lights show: the layers go
+// through the tested lwTimelineSwapLayers, the look brightness carries the mix
+// and a dark fade's scale, and a skip passes the level the lights were at.
+assert.match(swap, /lwTimelineSwapLayers\(/);
+assert.match(swap, /timelineLookBrightnessFrom = timelineMixedLookBrightness\(timelineCurrentLookBrightness\(\)\) \* shownScale;/);
+assert.match(functionBody(main, 'void timelineApplyLayerMixes(', 'main.cpp'), /lwTimelineApplyLayerMixes\(/);
+const moveTo = functionBody(main, 'static bool timelineMoveTo(', 'main.cpp');
+assert.match(moveTo, /lwTimelineNext\([^;]*, shown\);/);
+assert.match(moveTo, /lwTimelinePrevious\([^;]*, shown\);/);
+assert.match(moveTo, /lwTimelineGoto\([^;]*, shown\);/);
 assert.match(functionBody(main, 'uint8_t computeBrightnessByte(', 'main.cpp'), /input\.timelineLevel = timelineOutputLevel\(\);/);
 
 // The card button: next Moment while one plays, next look otherwise.

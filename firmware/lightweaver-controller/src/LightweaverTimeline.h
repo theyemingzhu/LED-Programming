@@ -220,6 +220,10 @@ struct LwTimelineOutgoing {
   bool foreign = false;
   uint8_t index = 0;
   uint32_t localMs = 0;
+  // The brightness level (5..100) the lights were at when this Moment began,
+  // or -1 for the outgoing Moment's own line at localMs. Set on a skip, so a
+  // skip during a fade moves on from the level the fade had reached.
+  int16_t shownLevel = -1;
 };
 
 // What one zone ("layer") shows. A reference names the look a zone plays:
@@ -389,8 +393,8 @@ inline LwTimelineState lwTimelineMomentState(const LwTimelineMoment* moments, co
   const uint8_t own = lwTimelineBrightnessLevelAt(lwTimelineMomentPoints(moment, points), moment.pointCount, localMs);
   state.brightnessLevel = own;
   if (hasOut) {
-    const uint8_t outLevel = out
-        ? lwTimelineBrightnessLevelAt(lwTimelineMomentPoints(*out, points), out->pointCount, outgoing.localMs)
+    const uint8_t outLevel = outgoing.shownLevel >= 0 ? static_cast<uint8_t>(outgoing.shownLevel)
+        : out ? lwTimelineBrightnessLevelAt(lwTimelineMomentPoints(*out, points), out->pointCount, outgoing.localMs)
         : 100;
     if (state.fadeKind == LW_FADE_CUT || fadeElapsedMs >= state.fadeMs) {
       state.brightnessLevel = own;
@@ -492,8 +496,9 @@ inline void lwTimelineStart(LwTimelinePlayer& player, uint8_t position, uint32_t
 // whatever was playing as the outgoing Moment and a 1000 ms blend. The timer
 // keeps its running state; a player that never started starts running.
 // `foreignOutgoing`: what is showing is a look picked outside the timeline.
+// `shownLevel`: the brightness level the lights are at now (-1: unknown).
 inline void lwTimelineGoto(LwTimelinePlayer& player, const LwTimelineMoment* moments, uint8_t position,
-                           uint32_t nowMs, bool foreignOutgoing = false) {
+                           uint32_t nowMs, bool foreignOutgoing = false, int16_t shownLevel = -1) {
   if (player.count == 0) return;
   const bool wasStarted = player.started;
   LwTimelineOutgoing out;
@@ -505,6 +510,7 @@ inline void lwTimelineGoto(LwTimelinePlayer& player, const LwTimelineMoment* mom
     out.index = lwTimelineCurrent(player);
     out.localMs = lwTimelineElapsed(player, moments, nowMs);
   }
+  out.shownLevel = shownLevel;
   player.outgoing = out;
   player.hasFadeOverride = true;
   player.fadeOverride.ms = LW_TIMELINE_GOTO_FADE_MS;
@@ -525,10 +531,10 @@ inline uint8_t lwTimelineAdvancePosition(LwTimelinePlayer& player) {
 }
 
 inline void lwTimelineNext(LwTimelinePlayer& player, const LwTimelineMoment* moments, uint32_t nowMs,
-                           bool foreignOutgoing = false) {
+                           bool foreignOutgoing = false, int16_t shownLevel = -1) {
   if (player.count == 0) return;
   if (!player.started) {
-    lwTimelineGoto(player, moments, 0, nowMs, foreignOutgoing);
+    lwTimelineGoto(player, moments, 0, nowMs, foreignOutgoing, shownLevel);
     return;
   }
   // The outgoing Moment is read before the order may change for a new pass.
@@ -537,18 +543,19 @@ inline void lwTimelineNext(LwTimelinePlayer& player, const LwTimelineMoment* mom
   out.foreign = foreignOutgoing;
   out.index = lwTimelineCurrent(player);
   out.localMs = lwTimelineElapsed(player, moments, nowMs);
+  out.shownLevel = shownLevel;
   const uint8_t position = lwTimelineAdvancePosition(player);
-  lwTimelineGoto(player, moments, position, nowMs, foreignOutgoing);
+  lwTimelineGoto(player, moments, position, nowMs, foreignOutgoing, shownLevel);
   if (!foreignOutgoing) player.outgoing = out;
 }
 
 inline void lwTimelinePrevious(LwTimelinePlayer& player, const LwTimelineMoment* moments, uint32_t nowMs,
-                               bool foreignOutgoing = false) {
+                               bool foreignOutgoing = false, int16_t shownLevel = -1) {
   if (player.count == 0) return;
   const uint8_t position = player.started
       ? static_cast<uint8_t>(player.position == 0 ? player.count - 1 : player.position - 1)
       : 0;
-  lwTimelineGoto(player, moments, position, nowMs, foreignOutgoing);
+  lwTimelineGoto(player, moments, position, nowMs, foreignOutgoing, shownLevel);
 }
 
 // Stay: the timer stops and nothing else does.
@@ -610,6 +617,94 @@ inline LwTimelineState lwTimelinePlayerState(const LwTimelinePlayer& player, con
   return lwTimelineMomentState(moments, points, index, lwTimelineElapsed(player, moments, nowMs),
                                lwTimelineFadeElapsed(player, nowMs), player.outgoing,
                                player.hasFadeOverride ? &player.fadeOverride : nullptr);
+}
+
+// ---- layer mixes on the card --------------------------------------------------
+//
+// Same comp: each runtime zone ("layer") whose look changes mixes on its own,
+// from a still copy of what it showed (its kept picture) into what it draws
+// now. One mix per zone; LW_TIMELINE_MAX_LAYERS == LW_MAX_ZONES (main.cpp
+// static_asserts it). The pixel bytes live in the caller's frame buffers;
+// `ranges(zone, fn)` calls fn(firstPixel, pixelCount) for every pixel range
+// the zone draws (its mirror copies included). Three bytes a pixel.
+
+constexpr uint8_t LW_TIMELINE_MAX_LAYERS = 32;
+
+struct LwTimelineLayerMixes {
+  uint32_t mask = 0;  // one bit per zone with a mix running
+  uint32_t startedAtMs[LW_TIMELINE_MAX_LAYERS] = {};
+  uint32_t fadeMs[LW_TIMELINE_MAX_LAYERS] = {};
+};
+
+// How much of what the zone draws now shows (255 = all of it, no mix).
+inline uint8_t lwTimelineLayerMixAmount(const LwTimelineLayerMixes& mixes, uint8_t zone, uint32_t nowMs) {
+  if (zone >= LW_TIMELINE_MAX_LAYERS || !(mixes.mask & (1u << zone))) return 255;
+  return lwTimelineEase8(nowMs - mixes.startedAtMs[zone], mixes.fadeMs[zone]);
+}
+
+// Starts (or restarts) zone `zone`'s mix; no fade ends it at once.
+inline void lwTimelineLayerMixBegin(LwTimelineLayerMixes& mixes, uint8_t zone, uint32_t startedAtMs, uint32_t fadeMs) {
+  if (zone >= LW_TIMELINE_MAX_LAYERS) return;
+  if (fadeMs == 0) {
+    mixes.mask &= ~(1u << zone);
+    return;
+  }
+  mixes.startedAtMs[zone] = startedAtMs;
+  mixes.fadeMs[zone] = fadeMs;
+  mixes.mask |= (1u << zone);
+}
+
+// Copies what zone `zone` shows now on `live` into `kept`.
+template <class Ranges>
+inline void lwTimelineKeepLayer(uint8_t zone, const uint8_t* live, uint8_t* kept, Ranges ranges) {
+  ranges(zone, [&](uint32_t start, uint32_t count) {
+    std::memcpy(kept + 3u * start, live + 3u * start, 3u * static_cast<size_t>(count));
+  });
+}
+
+// After a render, before the frame goes out: each mixing zone moves from its
+// kept picture toward what was just drawn, in place on `live`. A finished
+// mix is dropped.
+template <class Ranges>
+inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint32_t nowMs,
+                                      uint8_t* live, const uint8_t* kept, Ranges ranges) {
+  for (uint8_t z = 0; z < LW_TIMELINE_MAX_LAYERS; z++) {
+    if (!(mixes.mask & (1u << z))) continue;
+    const uint8_t amount = lwTimelineLayerMixAmount(mixes, z, nowMs);
+    if (amount >= 255 || z >= zoneCount) {
+      mixes.mask &= ~(1u << z);
+      continue;
+    }
+    ranges(z, [&](uint32_t start, uint32_t count) {
+      lwTimelineMixBytes(live + 3u * start, kept + 3u * start, 3u * static_cast<size_t>(count), amount);
+    });
+  }
+}
+
+// A Moment change on the same comp, layer by layer:
+//   remember(zone)  notes the zone's look before the change
+//   select()        starts the new look (it draws over `live`)
+//   changed(zone)   whether the zone's look differs from what remember() saw
+// Before select(), every zone's picture as the lights show it is kept: `live`
+// holds every running mix as it was last drawn. A zone mixes from that copy
+// when its look changed, and also when a mix of its own was still running,
+// so a mix cut short by a second change starts from the picture it had
+// reached, never from where the old mix began. Other zones keep drawing.
+template <class Ranges, class Remember, class Select, class Changed>
+inline void lwTimelineSwapLayers(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint32_t nowMs,
+                                 uint32_t startedAtMs, uint32_t fadeMs, const uint8_t* live, uint8_t* kept,
+                                 Ranges ranges, Remember remember, Select select, Changed changed) {
+  uint32_t wasMixing = 0;
+  for (uint8_t z = 0; z < zoneCount && z < LW_TIMELINE_MAX_LAYERS; z++) {
+    remember(z);
+    if (lwTimelineLayerMixAmount(mixes, z, nowMs) < 255) wasMixing |= (1u << z);
+    lwTimelineKeepLayer(z, live, kept, ranges);
+  }
+  select();
+  mixes.mask = 0;
+  for (uint8_t z = 0; z < zoneCount && z < LW_TIMELINE_MAX_LAYERS; z++) {
+    if ((wasMixing & (1u << z)) || changed(z)) lwTimelineLayerMixBegin(mixes, z, startedAtMs, fadeMs);
+  }
 }
 
 // ---- the frame-rate guard -----------------------------------------------------
