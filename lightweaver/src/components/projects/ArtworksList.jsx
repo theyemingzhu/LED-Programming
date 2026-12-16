@@ -317,6 +317,9 @@ export function ArtworksList({ onProjectOpened }) {
   const [busy, setBusy] = useState('');
   // The place whose "All together" panel is open, if any.
   const [together, setTogether] = useState(null);
+  // The place that was just filled from found cards, offered "Try them together".
+  const [justMade, setJustMade] = useState(null);
+  const openTogether = placeId => { setTogether(placeId); setJustMade(null); };
   const [notice, setNotice] = useState('');
   const [attachId, setAttachId] = useState('');
   const addRequest = useSyncExternalStore(subscribeAddCardRequest, getAddCardRequest, getAddCardRequest);
@@ -490,7 +493,7 @@ export function ArtworksList({ onProjectOpened }) {
       into = made.value?.id;
     }
     const ok = await finishPieces(into, projectId, pieces);
-    if (ok) clearAddCardRequest();
+    if (ok) { clearAddCardRequest(); setJustMade(into); }
   };
 
   const attachCard = async () => {
@@ -584,7 +587,7 @@ export function ArtworksList({ onProjectOpened }) {
               <strong>{place.name}</strong>
               {inPlace.filter(artwork => artwork.cardId).length >= (isCustomer ? 1 : 2) && (
                 <button type="button" className="btn ghost-sm artworks-icon" aria-label="All together" title="All together"
-                  onClick={() => setTogether(place.id)}>
+                  onClick={() => openTogether(place.id)}>
                   <IconTogether size={14} />
                 </button>
               )}
@@ -601,6 +604,13 @@ export function ArtworksList({ onProjectOpened }) {
                   )}
                 </span>
               )}
+            </div>
+          )}
+          {justMade === place.id && inPlace.filter(artwork => artwork.cardId).length >= 2 && (
+            <div className="artworks-together-line" data-testid="try-together">
+              <span>{place.name} has {inPlace.filter(artwork => artwork.cardId).length} pieces.</span>
+              <button type="button" className="btn primary ghost-sm" onClick={() => openTogether(place.id)}>Try them together</button>
+              <button type="button" className="btn ghost-sm" onClick={() => setJustMade(null)}>Dismiss</button>
             </div>
           )}
           {form?.kind === 'add' && form.id === place.id && (

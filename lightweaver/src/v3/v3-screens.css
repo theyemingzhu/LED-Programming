@@ -2019,6 +2019,18 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-panel .artworks-found-pick { display: flex; flex: 1 1 8rem; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-hi); font-size: var(--text-small); }
 .projects-panel .artworks-found-row .pm-input { flex: 1 1 8rem; }
 .projects-panel .artworks-found > .pm-input { flex: none; width: 100%; }
+.projects-panel .artworks-found-tiles { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.projects-panel .artworks-found-tile { display: flex; flex: 1 1 7rem; flex-direction: column; gap: var(--space-1); min-width: 0; max-width: 16rem; padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.projects-panel .artworks-found-tile .pm-input { flex: none; width: 100%; }
+.projects-panel .artworks-found-tile-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); }
+.projects-panel .artworks-found-tile-top .artworks-found-pick { flex: 1 1 auto; }
+.projects-panel .artworks-found-short { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
+.projects-panel .artworks-found-number { flex: none; color: var(--text-hi); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+.projects-panel .artworks-found-handle { cursor: grab; padding: 0 var(--space-1); color: var(--text-faint); }
+.projects-panel .artworks-found-tile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); min-height: var(--control-h-sm); }
+.projects-panel .artworks-found-start { color: var(--text-lo); font-size: var(--text-caption); }
+.projects-panel .artworks-together-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.projects-panel .artworks-together-line span { color: var(--text-hi); font-size: var(--text-small); }
 .place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }
 .place-scene-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .place-scene { display: inline-flex; align-items: center; }

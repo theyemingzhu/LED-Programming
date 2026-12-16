@@ -451,6 +451,55 @@ test('a worker finds new cards on the Wi-Fi and makes a new place with pieces fr
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
 });
 
+test('an owner puts found cards in the order they hang, makes the place, and is offered to try them together', async ({ page }) => {
+  const fixture = new LibraryFixture('owner');
+  fixture.seed('Lotus piece');
+  for (const entry of FOUND) fixture.seedAccountCard({ cardId: entry.id, hostname: entry.host, address: entry.address });
+  await fixture.install(page);
+  await installFound(page, FOUND);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  await list.getByRole('button', { name: 'Find cards on this Wi-Fi' }).click();
+
+  const found = list.getByTestId('found-card');
+  await expect(found).toHaveCount(3, { timeout: 60000 });
+  await expect(list).toContainText('Drag the pieces into the order they hang. Press Glow to see which is which.');
+  // The middle of three is where a ripple starts.
+  await expect(found.nth(1)).toContainText('Ripple starts here');
+  await expect(list.getByText('Ripple starts here')).toHaveCount(1);
+
+  // The first card goes to the end with the keyboard.
+  await found.nth(0).getByRole('button', { name: /^Move card/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(list.getByText('Piece 3 of 3')).toBeAttached();
+  await expect(found.nth(2).getByLabel(/Piece name for card/)).toHaveValue('Lotus');
+  await expect(found.nth(0).getByLabel(/Piece name for card/)).toHaveValue('Piece 1');
+
+  // Glow answers in one line and leaves the card as it was.
+  await found.nth(0).getByRole('button', { name: /^Glow card/ }).click();
+  await expect(list.getByTestId('found-glow-status')).toContainText(/Card [0-9A-F]+ (dipped and came back|did not answer|has its lights off)/, { timeout: 30000 });
+
+  await list.getByLabel('Place for these pieces').selectOption({ label: 'New place' });
+  await list.getByLabel('New place name').fill('Austin');
+  await list.getByLabel('Project for the pieces').selectOption({ label: 'Lotus piece' });
+  await list.getByRole('button', { name: 'Make these pieces' }).click();
+
+  await expect.poll(() => fixture.artworks.size).toBe(3);
+  const made = [...fixture.artworks.values()].sort((a: any, b: any) => a.position - b.position) as any[];
+  expect(made.map(item => [item.name, item.position, item.cardId])).toEqual([
+    ['Piece 1', 0, FOUND[1].id], ['Piece 2', 1, FOUND[2].id], ['Lotus', 2, FOUND[0].id],
+  ]);
+
+  const line = list.getByTestId('try-together');
+  await expect(line).toContainText('Austin has 3 pieces.');
+  await line.getByRole('button', { name: 'Try them together' }).click();
+  await expect(line).toHaveCount(0);
+  await expect(page.getByTestId('place-panel')).toBeVisible();
+});
+
 test('finding cards with every card already a piece says so in one line and offers nothing to make', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Lotus piece');
