@@ -943,12 +943,27 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     </>
   ));
 
+  // The width the side panel may take: 280 to 720, and never so wide the canvas is squeezed under 360.
+  const sideWidthLimit = () => Math.max(280, Math.min(720, window.innerWidth - 360));
+  const SIDE_KEY_STEP = 16;
+  const sideEl = handle => handle.closest('.la').querySelector(':scope > .side');
+  const onSideResizeKey = event => {
+    // The handle is on the panel's left edge: left grows the panel, right shrinks it.
+    const delta = event.key === 'ArrowLeft' ? SIDE_KEY_STEP : event.key === 'ArrowRight' ? -SIDE_KEY_STEP : 0;
+    if (!delta) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const current = Math.round(sideEl(event.currentTarget).getBoundingClientRect().width);
+    saveSideWidth(Math.max(280, Math.min(sideWidthLimit(), current + delta)));
+  };
   const startSideResize = event => {
     if (event.button !== 0) return;
+    // A press here is never a canvas gesture.
     event.preventDefault();
+    event.stopPropagation();
     const handle = event.currentTarget;
-    const right = handle.parentElement.getBoundingClientRect().right;
-    const limit = Math.max(280, Math.min(720, window.innerWidth - 360));
+    const right = sideEl(handle).getBoundingClientRect().right;
+    const limit = sideWidthLimit();
     handle.setPointerCapture?.(event.pointerId);
     let latest = 0;
     const move = e => { latest = Math.round(Math.max(280, Math.min(limit, right - e.clientX))); setSideWidth(latest); };
@@ -1187,10 +1202,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         <TimelineBar state={state}/>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
+      {/* On the panel's left edge, beside the panel and not in it, which clips. The rail has one fixed width and Specs
+            sets its own, so the handle is only there with the full panel. */}
+        {!phone && !sideRail.on && !specsOpen && <div className="la-side-resize" data-testid="layout-side-resize" role="separator" aria-orientation="vertical"
+             aria-label="Resize the side panel" title="Drag to resize. Double-click to reset." tabIndex={0}
+             aria-valuemin={280} aria-valuemax={sideWidthLimit()} aria-valuenow={sideWidth || 320}
+             onPointerDown={startSideResize} onKeyDown={onSideResizeKey}
+             onMouseDown={event => event.stopPropagation()} onDoubleClick={() => saveSideWidth(0)}/>}
       <aside className={`side${inspectorCollapsed ? ' is-collapsed' : ''}`}>
-        {!phone && <div className="la-side-resize" data-testid="layout-side-resize" role="separator" aria-orientation="vertical"
-             aria-label="Resize the side panel" title="Drag to resize. Double-click to reset."
-             onPointerDown={startSideResize} onDoubleClick={() => saveSideWidth(0)}/>}
         {!phone && sideRail.rail}
         {!phone && sideSwitch}
         {!phone && layersAvailable && detailsPressed && (

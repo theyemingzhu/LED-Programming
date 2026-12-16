@@ -360,7 +360,9 @@ export function DockPanel({ id, title, resize = true, children }) {
       const currentIndex = wasFloating || tabDrag ? -1 : dockedOrder(stateRef.current).indexOf(host);
       const noChange = !wasFloating && !tabDrag && index === currentIndex;
       let lineTop = null;
-      if (others.length) lineTop = index < others.length ? others[index].getBoundingClientRect().top : others[others.length - 1].getBoundingClientRect().bottom;
+      // Frames sit a gap apart; the line goes in the middle of that gap.
+      const halfGap = (parseFloat(window.getComputedStyle(dockEl).rowGap) || 0) / 2;
+      if (others.length) lineTop = index < others.length ? others[index].getBoundingClientRect().top - halfGap : others[others.length - 1].getBoundingClientRect().bottom + halfGap;
       else lineTop = dockBox.top;
       return { inDock: true, index, noChange, dockBox, line: noChange ? null : { left: dockBox.left, width: dockBox.width, top: lineTop } };
     };

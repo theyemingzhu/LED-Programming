@@ -76,6 +76,28 @@ export function viewsEqual(a, b, epsilon = 1e-6) {
     && Math.abs(a.panY - b.panY) <= 1e-3;
 }
 
+// The camera after the canvas box changes size or place, when the view is not
+// a fit. Screen pixels per artwork unit stay the same and every artwork point
+// stays at the same place on the screen, so a panel opening or closing beside
+// the canvas (on either side) never moves or rescales the drawing, like an
+// Illustrator artboard. The SVG shows its view box with "meet", so pixels per
+// unit is zoom times the smaller of width/base width and height/base height,
+// and the view box centre sits at the middle of the box. Boxes are
+// { left, top, width, height } in screen pixels.
+export function viewForResize(view, base, from, to) {
+  const fromFit = Math.min(from.width / base.w, from.height / base.h);
+  const toFit = Math.min(to.width / base.w, to.height / base.h);
+  if (!(fromFit > 0) || !(toFit > 0)) return view;
+  const scale = view.zoom * fromFit;
+  const shiftX = (to.left + to.width / 2) - (from.left + from.width / 2);
+  const shiftY = (to.top + to.height / 2) - (from.top + from.height / 2);
+  return {
+    zoom: scale / toFit,
+    panX: view.panX + shiftX / scale,
+    panY: view.panY + shiftY / scale,
+  };
+}
+
 // Shift while dragging keeps a move to horizontal, vertical or 45 degrees.
 export function constrainMove(dx, dy) {
   const ax = Math.abs(dx);

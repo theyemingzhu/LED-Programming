@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import {
   buildGammaLut,
@@ -35,6 +36,7 @@ import {
   nextZoomStep,
   snapFeatures,
   snapMove,
+  viewForResize,
   viewZoomedAt,
   viewsEqual,
   wheelDeltaScale,
@@ -403,14 +405,45 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     return !svgText && bounds ? fitViewToContent(viewBox, bounds) : fitViewToBounds(viewBox, bounds);
   };
 
+  // The camera a fit last put on screen. While the view still equals it, the
+  // canvas is "in fit" and a resize refits (the SVG's meet scaling does that);
+  // any pan or zoom moves the view off it, and a resize then keeps the drawing
+  // exactly where it is on screen. Nothing else needs to clear it.
+  const fitViewRef = useRef({ zoom: 1, panX: 0, panY: 0 });
   useLayoutEffect(() => {
     if (!fitRequest) return;
     const fit = measureFitAll();
+    fitViewRef.current = fit;
     const glide = fitGlideRef.current;
     fitGlideRef.current = false;
     if (glide) glideTo(fit);
     else { cancelGlide(); applyView(fit); }
   }, [fitRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The canvas box changes size when the dock collapses, the side panel is
+  // dragged or the tool strip opens. Off fit, the drawing keeps its screen
+  // scale and place; the change is applied before paint so nothing jumps.
+  const canvasSizeRef = useRef(null);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      const box = svg.getBoundingClientRect();
+      const next = { left: box.left, top: box.top, width: box.width, height: box.height };
+      const prev = canvasSizeRef.current;
+      canvasSizeRef.current = next;
+      if (!prev || !next.width || !next.height || !prev.width || !prev.height) return;
+      if (prev.width === next.width && prev.height === next.height && prev.left === next.left && prev.top === next.top) return;
+      const view = viewRef.current;
+      if (viewsEqual(view, fitViewRef.current)) return;
+      const adjusted = viewForResize(view, parsedVb(viewBoxRef.current), prev, next);
+      if (viewsEqual(view, adjusted)) return;
+      cancelGlide();
+      flushSync(() => applyView(adjusted));
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [svgRef, cancelGlide, applyView]);
 
   const zoomByFactor = useCallback((factor, anchorClientPoint = null) => {
     const nextZoom = zoomBy(zoom, factor);
