@@ -58,3 +58,12 @@
 .xp-name { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; color: var(--text-hi); font-size: var(--text-small); }
 @media (prefers-reduced-motion: no-preference) { .xp { animation: xp-in 0.12s ease-out; } }
 @keyframes xp-in { from { opacity: 0; } to { opacity: 1; } }
+
+.xp-kept { display: flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.xp-keep { display: inline-flex; align-items: center; flex: none; max-width: 160px; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--control-fill); }
+.xp-keep.is-tried { border-color: var(--accent-hi); }
+.xp-keep-try { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; height: var(--control-h-sm); padding: 0 0 0 var(--space-1); border: 0; background: transparent; color: var(--text-mid); font-size: var(--text-small); cursor: grab; touch-action: none; }
+.xp-keep-try:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.xp-keep-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-note { margin: 0; flex: none; padding: var(--space-1) var(--space-3); color: var(--text-lo); font-size: var(--text-small); border-bottom: 1px solid var(--border-hair); }
+.xp-pic { user-select: none; -webkit-user-select: none; }
