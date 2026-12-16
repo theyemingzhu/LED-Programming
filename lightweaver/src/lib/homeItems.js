@@ -13,16 +13,17 @@ function hasSvg(project) {
 }
 
 function onlineItem(project, archived) {
+  const summary = readProjectSummary(project.summary);
   return {
     key: `online:${project.id}`,
     source: 'online',
     id: String(project.id),
     title: String(project.title || project.name || 'Untitled Project'),
-    summary: readProjectSummary(project.summary),
+    summary,
     updatedAt: toMs(project.updatedAt),
     archived: archived || project.archived === true,
     boundCardId: String(project.boundCardId || ''),
-    hasArtwork: project.hasArtwork === true,
+    hasArtwork: project.hasArtwork === true || summary?.art === true,
     raw: project,
   };
 }
@@ -45,16 +46,17 @@ function deviceItem(record) {
 }
 
 function fileItem(entry) {
+  const summary = readProjectSummary(entry.summary);
   return {
     key: `file:${entry.key}`,
     source: 'file',
     id: String(entry.key),
     title: String(entry.projectName || entry.fileName || 'Untitled Project'),
-    summary: readProjectSummary(entry.summary),
+    summary,
     updatedAt: toMs(entry.updatedAt ?? entry.savedAt ?? entry.openedAt),
     archived: false,
     boundCardId: '',
-    hasArtwork: entry.hasArtwork === true,
+    hasArtwork: entry.hasArtwork === true || summary?.art === true,
     raw: entry,
   };
 }

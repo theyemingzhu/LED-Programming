@@ -63,7 +63,9 @@ export function projectSummary(document) {
     }
   }
 
-  const summary = { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips: strips.length, preview: null };
+  // `art`: the project carries its artwork drawing (Home's "Has artwork" filter).
+  const art = typeof layout?.svgText === 'string' && layout.svgText.trim().length > 0;
+  const summary = { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips: strips.length, art, preview: null };
   if (!points.length) return summary;
 
   // Fit the lights (not the artboard) so a small piece still fills the tile.
@@ -125,7 +127,8 @@ export function readProjectSummary(value) {
         .map(group => ({ pin: Number.isInteger(group.pin) ? group.pin : -1, pts: group.pts })),
     }
     : null;
-  return { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips, preview };
+  // Summaries saved before `art` existed read as "no artwork known".
+  return { v: PROJECT_SUMMARY_VERSION, leds, gpios, strips, art: summary.art === true, preview };
 }
 
 // "41 LEDs · 1 output" or "192 LEDs · 3 outputs" (an output is one wired

@@ -682,9 +682,6 @@
 /* The Projects panel is a viewport sheet rather than a .set container. Keep
    its standalone actions compact when the form becomes one column. */
 @media (max-width: 430px) {
-  .projects-panel .topbar-project-secondary { flex-wrap: wrap; gap: var(--space-2); }
-  .projects-panel .cloud-create-row > .btn { justify-self: start; max-width: 100%; }
-  .projects-panel .set-actions .btn,
   .cloud-library-dialog .set-actions .btn {
     flex: 0 1 auto;
     min-width: 0;
