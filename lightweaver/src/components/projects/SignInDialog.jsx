@@ -31,12 +31,12 @@ function SignInArt() {
     <svg className="sign-in-art-svg" viewBox="0 0 320 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="sign-in-wood" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="oklch(0.235 0.030 60)" />
-          <stop offset="1" stopColor="oklch(0.135 0.016 62)" />
+          <stop offset="0" style={{ stopColor: 'var(--sign-in-wood-hi)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--sign-in-wood-lo)' }} />
         </linearGradient>
         <radialGradient id="sign-in-glow" cx="0.5" cy="0.42" r="0.6">
-          <stop offset="0" stopColor="oklch(0.780 0.120 70 / 0.30)" />
-          <stop offset="1" stopColor="oklch(0.780 0.120 70 / 0)" />
+          <stop offset="0" style={{ stopColor: 'var(--sign-in-glow)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--sign-in-glow-none)' }} />
         </radialGradient>
         <filter id="sign-in-bloom" x="-20%" y="-20%" width="140%" height="140%">
           <feGaussianBlur stdDeviation="3.2" result="blur" />
@@ -73,8 +73,8 @@ function SignInArt() {
 function BrandMark() {
   return (
     <svg className="sign-in-brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="8" fill="oklch(0.190 0.018 62)" />
-      <path d="M7.5 23 13 9h3.2L10.7 23zm8.3 0 4.4-9.6h2.9L18.7 23z" fill="oklch(0.800 0.120 72)" />
+      <rect width="32" height="32" rx="8" style={{ fill: 'var(--sign-in-mark)' }} />
+      <path d="M7.5 23 13 9h3.2L10.7 23zm8.3 0 4.4-9.6h2.9L18.7 23z" style={{ fill: 'var(--sign-in-mark-ink)' }} />
     </svg>
   );
 }

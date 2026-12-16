@@ -98,6 +98,28 @@
   --text-micro: 11px;  /* functional text never below 11px (was 10px) */
 
   /* --- type --- */
+  /* Sign-in window art: walnut, moss and ember (sign-in-dialog.css). */
+  --sign-in-ember: oklch(0.800 0.130 70);
+  --sign-in-leaf: oklch(0.760 0.110 128);
+  --sign-in-moss: oklch(0.620 0.070 140);
+  --sign-in-wood-hi: oklch(0.235 0.030 60);
+  --sign-in-wood-lo: oklch(0.135 0.016 62);
+  --sign-in-wood: oklch(0.140 0.016 62);
+  --sign-in-glow: oklch(0.780 0.120 70 / 0.30);
+  --sign-in-glow-none: oklch(0.780 0.120 70 / 0);
+  --sign-in-grain: oklch(0.300 0.030 60 / 0.55);
+  --sign-in-post: oklch(0.320 0.028 62 / 0.9);
+  --sign-in-led: oklch(0.930 0.060 85);
+  --sign-in-mark: oklch(0.190 0.018 62);
+  --sign-in-mark-ink: oklch(0.800 0.120 72);
+  --sign-in-shade: oklch(0.08 0.01 60 / 0.9);
+  --sign-in-scrim: oklch(0.100 0.010 62);
+  --sign-in-scrim-day: oklch(0.300 0.020 62);
+  --sign-in-drop: oklch(0.05 0.01 60 / 0.6);
+  --sign-in-edge-light: oklch(1 0 0 / 0.03);
+  --sign-in-min-h: 440px;
+  --sign-in-band-h: 132px;
+  --sign-in-leading: 1.45;
   --font-ui: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
 

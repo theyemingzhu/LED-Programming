@@ -1,9 +1,6 @@
 /* The centred sign-in window. Warm: walnut, moss and ember, never blue. */
 .sign-in-backdrop {
-  --sign-in-ember: oklch(0.800 0.130 70);
-  --sign-in-leaf: oklch(0.760 0.110 128);
-  --sign-in-moss: oklch(0.620 0.070 140);
-  background: color-mix(in oklab, oklch(0.100 0.010 62) 72%, transparent);
+  background: color-mix(in oklab, var(--sign-in-scrim) 72%, transparent);
   backdrop-filter: blur(8px) saturate(0.9);
 }
 
@@ -12,35 +9,35 @@
   display: grid;
   grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
   width: min(760px, 100%);
-  min-height: 440px;
+  min-height: var(--sign-in-min-h);
   max-height: calc(100dvh - 2 * var(--space-6));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-panel);
-  box-shadow: 0 30px 80px oklch(0.05 0.01 60 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.03) inset;
+  box-shadow: 0 30px 80px var(--sign-in-drop), 0 0 0 1px var(--sign-in-edge-light) inset;
   animation: sign-in-rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.sign-in-art { position: relative; min-height: 0; overflow: hidden; background: oklch(0.140 0.016 62); }
-.sign-in-art-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.sign-in-grain path { fill: none; stroke: oklch(0.300 0.030 60 / 0.55); stroke-width: 1; }
-.sign-in-warp line { stroke: oklch(0.320 0.028 62 / 0.9); stroke-width: 6; stroke-linecap: round; }
+.sign-in-art { position: relative; min-height: 0; overflow: hidden; background: var(--sign-in-wood); }
+.sign-in-art-svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; display: block; }
+.sign-in-grain path { fill: none; stroke: var(--sign-in-grain); stroke-width: 1; }
+.sign-in-warp line { stroke: var(--sign-in-post); stroke-width: 6; stroke-linecap: round; }
 .sign-in-thread {
   fill: none;
   stroke-linecap: round;
   stroke-dasharray: 60 22;
   animation: sign-in-flow 7s linear infinite;
 }
-.sign-in-led { fill: oklch(0.930 0.060 85); animation: sign-in-twinkle 3.2s ease-in-out infinite; }
+.sign-in-led { fill: var(--sign-in-led); animation: sign-in-twinkle 3.2s ease-in-out infinite; }
 .sign-in-art-caption {
   position: absolute; left: var(--space-6); bottom: var(--space-6);
   display: flex; align-items: center; gap: var(--space-3);
   color: var(--text-hi); font-size: var(--text-section); font-weight: 600; letter-spacing: 0.01em;
-  text-shadow: 0 1px 12px oklch(0.08 0.01 60 / 0.9);
+  text-shadow: 0 1px 12px var(--sign-in-shade);
 }
 .sign-in-art-caption em { font-style: normal; font-weight: 400; color: var(--text-mid); }
-.sign-in-brand-mark { width: 32px; height: 32px; flex: none; filter: drop-shadow(0 2px 8px oklch(0.05 0.01 60 / 0.6)); }
+.sign-in-brand-mark { width: var(--space-8); height: var(--space-8); flex: none; filter: drop-shadow(0 2px 8px var(--sign-in-drop)); }
 
 .sign-in-side {
   display: grid;
@@ -58,7 +55,7 @@
   letter-spacing: -0.005em;
   outline: none;
 }
-.sign-in-head p { margin: var(--space-2) 0 0; color: var(--text-mid); font-size: var(--text-body); line-height: 1.5; max-width: 34ch; }
+.sign-in-head p { margin: var(--space-2) 0 0; color: var(--text-mid); font-size: var(--text-body); line-height: var(--sign-in-leading); max-width: 34ch; }
 .sign-in-body { align-self: start; display: grid; gap: var(--space-3); min-width: 0; }
 
 /* The ways in: two full-width boxes, Google first, an "or" rule between. */
@@ -66,7 +63,7 @@
 .studio-sign-in-dialog > .btn,
 .studio-sign-in-dialog .studio-sign-in-google { justify-self: stretch; width: 100%; }
 .studio-sign-in-dialog .studio-sign-in-google {
-  min-height: 44px;
+  min-height: var(--control-h-touch);
   border-radius: 8px;
   font-size: var(--text-control);
   font-weight: 600;
@@ -75,7 +72,7 @@
 .studio-sign-in-dialog label { color: var(--text-mid); font-size: var(--text-small); }
 .studio-sign-in-dialog .studio-sign-in-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .studio-sign-in-dialog .pm-input {
-  min-height: 44px;
+  min-height: var(--control-h-touch);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-edge);
   border-radius: 8px;
@@ -84,12 +81,12 @@
   font-size: var(--text-control);
 }
 .studio-sign-in-dialog .pm-input:focus-visible { border-color: var(--action-edge); outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.studio-sign-in-dialog .studio-sign-in-row .btn { width: 100%; min-height: 44px; border-radius: 8px; }
+.studio-sign-in-dialog .studio-sign-in-row .btn { width: 100%; min-height: var(--control-h-touch); border-radius: 8px; }
 .studio-sign-in-or {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3);
   color: var(--text-lo); font-size: var(--text-caption); text-transform: uppercase; letter-spacing: 0.08em;
 }
-.studio-sign-in-or::before, .studio-sign-in-or::after { content: ''; height: 1px; background: var(--border-soft); }
+.studio-sign-in-or::before, .studio-sign-in-or::after { content: ''; border-top: 1px solid var(--border-soft); }
 .sign-in-body .cloud-account-session { padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-elev); }
 .sign-in-body .cloud-identity { justify-items: start; gap: 2px; }
 .sign-in-body .cloud-identity strong { max-width: 100%; font-size: var(--text-section); }
@@ -100,12 +97,12 @@
 .sign-in-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .sign-in-stay {
   display: flex; align-items: center; gap: var(--space-2); margin: 0;
-  color: var(--text-lo); font-size: var(--text-small); line-height: 1.4; max-width: 34ch;
+  color: var(--text-lo); font-size: var(--text-small); line-height: var(--sign-in-leading); max-width: 34ch;
 }
-.sign-in-stay svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.4; }
+.sign-in-stay svg { width: var(--space-3); height: var(--space-3); flex: none; fill: none; stroke: var(--accent); stroke-width: 1.4; }
 .sign-in-later {
   margin-left: auto;
-  min-height: var(--lw-tap, 32px);
+  min-height: var(--lw-tap);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
   border-radius: 6px;
@@ -123,11 +120,11 @@
 .top-account .top-account-mark svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .top-account-initial {
   display: inline-grid; place-items: center;
-  width: 20px; height: 20px; border-radius: 50%;
+  width: 20px; aspect-ratio: 1; border-radius: 50%;
   background: var(--action-fill);
   box-shadow: 0 0 0 1.5px var(--action-edge);
   color: var(--action-ink);
-  font-size: var(--text-caption); font-weight: 700; line-height: 1;
+  font-size: var(--text-caption); font-weight: 700;
 }
 
 /* Projects panel, signed out: one short card that opens the window. */
@@ -140,7 +137,7 @@
 }
 .cloud-sign-in-prompt strong { color: var(--text-hi); font-size: var(--text-card-title); }
 .cloud-sign-in-prompt p { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
-.cloud-sign-in-prompt .btn { justify-self: start; min-height: var(--lw-tap, 32px); }
+.cloud-sign-in-prompt .btn { justify-self: start; min-height: var(--lw-tap); }
 
 @keyframes sign-in-flow { to { stroke-dashoffset: -164; } }
 @keyframes sign-in-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
@@ -153,9 +150,9 @@
 /* Phone: the art becomes a band across the top. */
 @media (max-width: 640px) {
   .sign-in-backdrop { padding: var(--space-3); }
-  .sign-in-window { grid-template-columns: minmax(0, 1fr); grid-template-rows: 132px minmax(0, 1fr); min-height: 0; }
+  .sign-in-window { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--sign-in-band-h) minmax(0, 1fr); min-height: 0; }
   .sign-in-art-caption { left: var(--space-4); bottom: var(--space-3); }
   .sign-in-side { padding: var(--space-6) var(--space-4) var(--space-4); gap: var(--space-4); }
 }
 
-:root[data-theme="daylight"] .sign-in-backdrop { background: color-mix(in oklab, oklch(0.300 0.020 62) 40%, transparent); }
+:root[data-theme="daylight"] .sign-in-backdrop { background: color-mix(in oklab, var(--sign-in-scrim-day) 40%, transparent); }
