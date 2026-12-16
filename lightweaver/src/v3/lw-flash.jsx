@@ -1482,7 +1482,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         )}
         {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && !confirming && ['idle', 'reconnected', 'rolled-back'].includes(phase) && (
-          <button type="button" className="btn" onClick={onFactoryReset}>Factory reset and reinstall</button>
+          <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
         )}
       </section>
     );
@@ -2999,7 +2999,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                   <details className="preserving-update-details preserving-update-alternative">
                     <summary>Need another way?</summary>
                     <button className="btn" type="button" onClick={switchToPreservingUsb}>Reinstall this build over USB while keeping card data</button>
-                    <button className="btn" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
+                    <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
                   </details>
                 )}
               </div>
@@ -3109,7 +3109,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card' : 'Find connected card'}
             </button>
             {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
-              <button className="btn" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
+              <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
             )}
             {cardState.state === 'ready' && (
               <div className="install-check-ok" data-testid="install-card-identity">

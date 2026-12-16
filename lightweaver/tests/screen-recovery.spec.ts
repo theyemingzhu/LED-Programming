@@ -21,7 +21,7 @@ test('a transient screen load failure recovers automatically', async ({ page }) 
   await page.goto('/#screen=layout');
   await openStudioPlace(page, 'Patterns');
 
-  await expect(page.getByRole('heading', { name: 'Patterns & Looks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Looks', level: 1, exact: true })).toBeVisible();
   await expect(page.getByTestId('screen-error-fallback')).toHaveCount(0);
   expect(attempts).toBeGreaterThanOrEqual(2);
 });

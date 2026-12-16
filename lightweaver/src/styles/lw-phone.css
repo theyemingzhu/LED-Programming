@@ -277,3 +277,25 @@
   :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod-status .lw-mod-head { padding-block: var(--space-1); }
   :is(.app > .screen, .room-pane > .screen) .card-workspace-screen .lw-mod { padding: var(--space-2); }
 }
+
+/* ── One top row (Impeccable pass 2026-12-16) ────────────────
+   The brand row and the breadcrumb row cost 64px above the status
+   line on every screen. The mark stands for the brand on a phone,
+   and the project name moves up beside it: one 44px row. The crumb's
+   "Projects /" prefix goes (the Projects button is right there), and
+   the status words give way to the name. */
+@media (max-width: 640px) {
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 44px;
+    grid-template-areas: "brand crumb actions";
+    align-items: center;
+  }
+  .topbar:has(.crumb:empty) { grid-template-rows: 44px; }
+  .topbar .brand .name { display: none; }
+  .topbar .crumb { min-width: 0; overflow: hidden; flex-wrap: nowrap; gap: var(--space-1); }
+  .topbar .crumb > span:first-child,
+  .topbar .crumb > .sep { display: none; }
+  .topbar .crumb .proj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+  .topbar .crumb .proj-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; color: var(--text-lo); }
+}

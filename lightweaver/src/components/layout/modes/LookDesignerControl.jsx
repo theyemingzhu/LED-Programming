@@ -136,7 +136,7 @@ function LookThumbs({ tiles, chosen, model, onPick }) {
 // The look designer sits beside Placed look in the strip list: one more way to
 // try a look on the artwork, never a screen of its own. Four depths: pick,
 // bend, touch (on the canvas), and "Tune it yourself". Nothing here is saved.
-export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artworkCentre = null }) {
+export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artworkCentre = null, startRequest = 0 }) {
   const state = useLookDesigner();
   const placed = usePlacedLookPreview();
   const { look, model, tiles, chosen } = state;
@@ -177,6 +177,8 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
     setPlacedLookPreview(null);
     setLookDesigner({ look: offers[0].look, model: first, tiles: offers, chosen: 0, selected: first.derived.areas[0]?.id ?? null, tuneOpen: false, say: '' });
   };
+  // The Design stage's own "Start designing" button asks for the same start.
+  useEffect(() => { if (startRequest > 0) turnOn(); }, [startRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const edit = next => setLookDesigner({ look: next, chosen: -1 });
   // Open a kept look on the piece as it is now. Areas that no longer match start plain, and it says so.
   const openKept = record => {
@@ -264,7 +266,7 @@ export function LookDesignerControl({ strips, hidden = {}, symmetry = null, artw
                 onClick={() => setLookDesigner(null)}>None</button>
         <button type="button" className="btn" aria-pressed={on} data-testid="look-designer-on" onClick={turnOn}>Design a look</button>
       </div>
-      {!on && <p className="la-symmetry-note">Six living versions of your own piece to pick from, then bend, then touch. Save one as a look to play it on the card.</p>}
+      {!on && <p className="la-symmetry-note">Studio makes six versions of a look for your piece. Pick one, change it, then save it as a look to play on the card.</p>}
       <KeptLooks onOpen={openKept}/>
       {on && model && (
         <div className="ld-body">

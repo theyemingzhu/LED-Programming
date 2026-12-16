@@ -3657,6 +3657,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       </>
     );
 
+    // Card tools stays open while the card is busy or its wiring needs fixing:
+    // "Open card page" is a way out of exactly those states. Only the items
+    // that send or export the card setup wait.
+    const cardToolsBusy = cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue);
     return (
       <div className="screen">
         <div className="screen-scroll" ref={workspaceScrollRef}>
@@ -3667,7 +3671,9 @@ function writeSectionDisplayOrder(projectId, ids) {
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
                 <strong className="pm-artwork-name" data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
-                <h1 tabIndex={-1}>Patterns &amp; Looks</h1>
+                {/* The room tab already says where you are; the h1 stays for screen
+                    readers and is named with the room's own word (GLOSSARY.md). */}
+                <h1 tabIndex={-1} className="sr-only">Looks</h1>
                 {/* F18: while the pattern-gate notice is up, it already
                     carries this exact verdict as its own alert with the
                     actionable next step ("Verify project in Card status") —
@@ -3744,7 +3750,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <button className="btn" onClick={openCardPage}>{I.open}Open card page</button>
                 </div>
                 <div className="pm-menu">
-                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue)} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
+                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
                   {menuOpen &&
                   <>
                       <div className="pm-menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
@@ -3756,10 +3762,10 @@ function writeSectionDisplayOrder(projectId, ids) {
                             "Recover lights" button (now rendered whenever a
                             card is paired, see above) — one job, one name,
                             one control. */}
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); sendSplitPreview(); }}>{I.target}Send split preview</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); sendSplitPreview(); }}>{I.target}Send split preview</button>
                         <div className="pm-menu-sep" />
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); copyConfig(); }}>{I.copy}Copy setup</button>
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); downloadConfig(); }}>{I.download}Download setup</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); copyConfig(); }}>{I.copy}Copy setup</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); downloadConfig(); }}>{I.download}Download setup</button>
                       </div>
                     </>
                   }

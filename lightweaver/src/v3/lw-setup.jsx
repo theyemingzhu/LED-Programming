@@ -178,6 +178,8 @@ export function SetupScreen({
   const reconstructionRunTokenRef = useRef(0);
   useEffect(() => () => { reconstructionRunTokenRef.current += 1; }, []);
   const [resolution, setResolution] = useState({ kind: 'unknown' });
+  // True while the card is behind the open project and its row offers Save.
+  const [cardSavePending, setCardSavePending] = useState(false);
   const [recheckTick, setRecheckTick] = useState(0);
   const [adoptionError, setAdoptionError] = useState('');
   const [draftSave, setDraftSave] = useState({ pending: false, message: '' });
@@ -1442,7 +1444,7 @@ export function SetupScreen({
                 <div className="lw-status-control">
                   <button
                     type="button"
-                    className="btn primary"
+                    className={cardSavePending ? 'btn' : 'btn primary'}
                     data-testid="installed-control-open"
                     title="Opening controls keeps your draft."
                     disabled={!session.capabilities.installedControl}
@@ -1526,7 +1528,7 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            <CardProjectLinkRow />
+            <CardProjectLinkRow onChangesPending={setCardSavePending} />
             <CheckForNewVersion />
             <AddCardToPlace />
             {installedHome

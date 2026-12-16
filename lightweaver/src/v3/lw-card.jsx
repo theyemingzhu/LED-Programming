@@ -1247,22 +1247,37 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   const fromRoute = fromHash ? cardRouteFromHash(fromHash) : null;
   const backToSupport = fromRoute?.section === 'support'
     || (!fromRoute && route.supportTool && route.supportTool !== 'recovery');
-  const showToolBack = route.section === 'settings' || route.section === 'support' || workshop;
+  // Every page under Card has the same way out, in the same place: a back
+  // control on the title line. Install and Preferences used to have none, and
+  // Workshop's said "Back to Hardware" while it landed on Card Home.
+  const boards = route.section === 'boards';
+  const showToolBack = !home && !boards;
   const toolsHeader = showToolBack && !workshop;
   const toolBackLabel = route.section === 'settings' && fromRoute?.supportTool === 'guide'
     ? 'Back to install guide'
-    : backToSupport ? 'Back to Support' : workshop ? 'Back to Hardware' : 'Back to Card';
+    : backToSupport ? 'Back to Support' : 'Back to Card';
   const toolBackSection = backToSupport ? 'support' : workshop ? 'overview' : 'setup';
   return (
     <div className="screen card-workspace-screen">
       <div className="card-workspace">
         <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body' : ''}`}>
-          <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${route.section === 'boards' ? ' lw-board-page-header' : ''}${home ? ' is-home' : ''}`}>
+          <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
             {/* Home has no kicker: the status module beneath the heading is
                 the card's own name-plate now, and "Lightweaver hardware" above
                 a 34px "Your Lightweaver" was two lines of orientation before
                 a single fact. Workshop keeps its mode label. */}
-            {workshop && <span className="card-workspace-kicker">Manufacturing mode</span>}
+            {showToolBack && (
+              <button type="button" className="btn card-workspace-back" onClick={() => onReturnFromTool(toolBackSection)}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {toolBackLabel}
+              </button>
+            )}
+            {boards && (
+              <button type="button" className="btn card-workspace-back" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {boardSetupEntry ? 'Back to Connect' : 'Back to Card'}
+              </button>
+            )}
             <h1 ref={headingRef} tabIndex={-1} data-testid="card-workspace-heading" data-home={home ? 'true' : undefined}>{heading}</h1>
             {home && !showPublicWorkerStart && homeName.title && homeName.project && (
               <span className="card-workspace-playing" data-testid="card-workspace-playing">Playing: {homeName.project}</span>
@@ -1279,14 +1294,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
                 />
               </nav>
             )}
-            {showToolBack && (
-              <button type="button" className="btn" onClick={() => onReturnFromTool(toolBackSection)}>{toolBackLabel}</button>
-            )}
-            {route.section === 'boards' && (
-              <button type="button" className="btn" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
-                {boardSetupEntry ? 'Back to Connect' : 'Back to Card'}
-              </button>
-            )}
+            {workshop && <span className="card-workspace-mode">Manufacturing mode</span>}
           </header>
           {content}
         </main>

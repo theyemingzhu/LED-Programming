@@ -2,15 +2,20 @@
 // project relates to the project the card plays. Shown only when they differ
 // (a matching card already has its status in the identity row, and a blank
 // card has its own first-install flow). All wording is lib/cardProjectLink.js.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useCardProjectLink } from './useCardProjectLink.js';
 
 const QUIET_STATES = new Set(['matches', 'blank']);
 
-export function CardProjectLinkRow() {
+export function CardProjectLinkRow({ onChangesPending = null }) {
   const { link, run } = useCardProjectLink();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  // When the card is behind the open project, saving is what the page is
+  // asking for: this row's button becomes the page's one main action, and
+  // Card Home steps its own Control button down (Impeccable pass 2026-12-16).
+  const savePending = Boolean(link?.changesNotOnCard && link.primary?.id === 'save-changes');
+  useEffect(() => { onChangesPending?.(savePending); }, [onChangesPending, savePending]);
   // A matching card stays quiet, except to offer the online save and to say it worked.
   const quiet = !link || (QUIET_STATES.has(link.state) && !link.notInLibrary && !link.changesNotOnCard);
   if (quiet && !message) return null;
@@ -42,7 +47,7 @@ export function CardProjectLinkRow() {
       <p data-testid="card-project-link-line">{link.line}</p>
       {link.hint && <p data-testid="card-project-link-hint">{link.hint}</p>}
       {link.primary && (
-        <button type="button" className="btn" data-testid="card-project-link-primary" disabled={busy} onClick={() => act(link.primary)}>
+        <button type="button" className={savePending ? 'btn primary' : 'btn'} data-testid="card-project-link-primary" disabled={busy} onClick={() => act(link.primary)}>
           {link.primary.label}
         </button>
       )}

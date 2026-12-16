@@ -404,7 +404,8 @@ test('Shift colors applies one exact-authorized correction then requires project
   });
   await gotoSavedProjectPatterns(page, project);
 
-  const trigger = page.getByRole('button', { name: 'Shift colors' });
+  await page.getByRole('button', { name: 'Card tools' }).click();
+  const trigger = page.getByRole('menuitem', { name: 'Shift colors' });
   await trigger.click();
 
   const popover = page.getByRole('dialog', { name: 'Shift colors' });
@@ -452,7 +453,8 @@ test('a failed quick color shift keeps the last card-confirmed order', async ({ 
   await page.route('**/api/control', route => route.fulfill({ status: 503, json: { ok: false } }));
   await gotoSavedProjectPatterns(page, project);
 
-  await page.getByRole('button', { name: 'Shift colors' }).click();
+  await page.getByRole('button', { name: 'Card tools' }).click();
+  await page.getByRole('menuitem', { name: 'Shift colors' }).click();
   const popover = page.getByRole('dialog', { name: 'Shift colors' });
   await expect(popover.getByRole('alert')).toBeVisible();
   await expect(popover.getByTestId('strip-color-order')).toHaveText('RGB');
@@ -1485,7 +1487,8 @@ test('Patterns reports a blocked card-page popup with a recovery action', async 
   });
   await gotoFreshPatterns(page);
 
-  await page.getByRole('button', { name: 'Open card page' }).click();
+  await page.getByRole('button', { name: 'Card tools' }).click();
+  await page.getByRole('menuitem', { name: 'Open card page' }).click();
 
   const alert = page.getByRole('alert').filter({ hasText: 'browser blocked the card window' });
   await expect(alert).toBeVisible();
@@ -1762,7 +1765,8 @@ test('blank and checking Pattern tools cannot acquire a card page or mutate hard
 
   await expect(page.getByRole('button', { name: 'Save project to card', exact: true })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Open card page' }).click();
+  await page.getByRole('button', { name: 'Card tools' }).click();
+  await page.getByRole('menuitem', { name: 'Open card page' }).click();
   // U2-build item 5: "Repair LED" is gone from Card tools — Recover lights
   // (toolbar) is the one remaining control for this job. It renders
   // whenever a card is paired (this fixture persists a card identity) but
@@ -1774,7 +1778,8 @@ test('blank and checking Pattern tools cannot acquire a card page or mutate hard
 
   expect(await page.evaluate(() => (window as any).__blankWorkflowOpenCalls)).toHaveLength(0);
   expect(hardwareRequests).toHaveLength(0);
-  await expect(page.getByRole('button', { name: 'Shift colors' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Card tools' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Shift colors' })).toBeDisabled();
 });
 
 test('checking evidence keeps a pattern tap local with no late card-page acquisition', async ({ page }) => {
