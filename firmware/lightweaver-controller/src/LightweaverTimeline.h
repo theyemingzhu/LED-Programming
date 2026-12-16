@@ -1031,6 +1031,12 @@ struct LwTimelineLayerMixes {
   uint32_t fadeMs[LW_TIMELINE_MAX_LAYERS] = {};
   uint8_t kind[LW_TIMELINE_MAX_LAYERS] = {};  // blend, wipe or dissolve
   uint8_t dir[LW_TIMELINE_MAX_LAYERS] = {};
+  // What the lights last showed, so a picture is only ever kept from that
+  // (lwTimelineSettleLayers). A Moment change draws the new look onto the
+  // canvas at once, unmixed, and the next frame may be 36 ms away.
+  uint32_t unshown = 0;      // mixes begun since the last frame: none of them has shown yet
+  uint32_t shownAtMs = 0;    // when the last frame was mixed (it went out straight after)
+  bool canvasDrawn = false;  // the caller drew on the canvas since then: the mixes are not on it
 };
 
 // How much of what the zone draws now shows (255 = all of it, no mix).
@@ -1052,6 +1058,16 @@ inline void lwTimelineLayerMixBegin(LwTimelineLayerMixes& mixes, uint8_t zone, u
   mixes.kind[zone] = lwTimelineMixKind(kind);
   mixes.dir[zone] = mixes.kind[zone] == LW_FADE_WIPE ? dir : static_cast<uint8_t>(LW_WIPE_FORWARD);
   mixes.mask |= (1u << zone);
+  mixes.unshown |= (1u << zone);
+}
+
+// A frame was mixed and goes out now: every running mix has shown, and the
+// canvas holds what the lights show. lwTimelineApplyLayerMixes calls this;
+// a caller that sends a frame without it (no mix running) calls it itself.
+inline void lwTimelineLayersShown(LwTimelineLayerMixes& mixes, uint32_t nowMs) {
+  mixes.unshown = 0;
+  mixes.shownAtMs = nowMs;
+  mixes.canvasDrawn = false;
 }
 
 // The zones whose running mix spreads per light (wipe or dissolve).
@@ -1068,6 +1084,29 @@ template <class Ranges>
 inline void lwTimelineKeepLayer(uint8_t zone, const uint8_t* live, uint8_t* kept, Ranges ranges) {
   ranges(zone, [&](uint32_t start, uint32_t count) {
     std::memcpy(kept + 3u * start, live + 3u * start, 3u * static_cast<size_t>(count));
+  });
+}
+
+// Zone `z`'s mix at `amount`, in place on `live`, as lwTimelineApplyLayerMixes
+// below describes.
+template <class Ranges, class Line>
+inline void lwTimelineMixLayer(const LwTimelineLayerMixes& mixes, uint8_t z, uint8_t amount, uint8_t* live,
+                               const uint8_t* kept, Ranges ranges, Line line) {
+  if (amount >= 255) return;
+  if (mixes.kind[z] == LW_FADE_BLEND) {
+    ranges(z, [&](uint32_t start, uint32_t count) {
+      lwTimelineMixBytes(live + 3u * start, kept + 3u * start, 3u * static_cast<size_t>(count), amount);
+    });
+    return;
+  }
+  uint32_t n = 0;
+  line(z, [&](uint32_t, uint32_t count) { n += count; });
+  uint32_t first = 0;
+  const uint8_t kind = mixes.kind[z];
+  const uint8_t dir = mixes.dir[z];
+  line(z, [&](uint32_t start, uint32_t count) {
+    lwTimelineSweepMixRun(live + 3u * start, kept + 3u * start, count, kind, dir, amount, first, n);
+    first += count;
   });
 }
 
@@ -1089,22 +1128,9 @@ inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneC
       mixes.mask &= ~(1u << z);
       continue;
     }
-    if (mixes.kind[z] == LW_FADE_BLEND) {
-      ranges(z, [&](uint32_t start, uint32_t count) {
-        lwTimelineMixBytes(live + 3u * start, kept + 3u * start, 3u * static_cast<size_t>(count), amount);
-      });
-      continue;
-    }
-    uint32_t n = 0;
-    line(z, [&](uint32_t, uint32_t count) { n += count; });
-    uint32_t first = 0;
-    const uint8_t kind = mixes.kind[z];
-    const uint8_t dir = mixes.dir[z];
-    line(z, [&](uint32_t start, uint32_t count) {
-      lwTimelineSweepMixRun(live + 3u * start, kept + 3u * start, count, kind, dir, amount, first, n);
-      first += count;
-    });
+    lwTimelineMixLayer(mixes, z, amount, live, kept, ranges, line);
   }
+  lwTimelineLayersShown(mixes, nowMs);
 }
 
 template <class Ranges>
@@ -1113,13 +1139,47 @@ inline void lwTimelineApplyLayerMixes(LwTimelineLayerMixes& mixes, uint8_t zoneC
   lwTimelineApplyLayerMixes(mixes, zoneCount, nowMs, live, kept, ranges, ranges);
 }
 
+// Before a picture is kept from the canvas: if a look was drawn on it since
+// the last frame (a Moment change draws its first frame at once, and the next
+// frame may be 36 ms away), every running mix is put back on it as the lights
+// showed it. A mix begun since that frame has shown nothing, so its zone
+// shows its kept picture again; an older one is mixed at the amount it went
+// out with. Afterwards the canvas holds what the lights show, so a second
+// change before the next frame starts from there and never jumps. Returns
+// true when it changed the canvas (a wipe or dissolve mixed only each zone's
+// own line: the caller copies those zones' mirrors again, as after a frame).
+// Nothing is drawn and no frame is counted; the canvas stays settled until
+// the caller draws again.
+template <class Ranges, class Line>
+inline bool lwTimelineSettleLayers(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint8_t* live,
+                                   const uint8_t* kept, Ranges ranges, Line line) {
+  if (!mixes.canvasDrawn) return false;
+  mixes.canvasDrawn = false;
+  bool changed = false;
+  for (uint8_t z = 0; z < LW_TIMELINE_MAX_LAYERS && z < zoneCount; z++) {
+    if (!(mixes.mask & (1u << z))) continue;
+    const uint8_t amount = (mixes.unshown & (1u << z)) ? 0 : lwTimelineLayerMixAmount(mixes, z, mixes.shownAtMs);
+    if (amount >= 255) continue;
+    lwTimelineMixLayer(mixes, z, amount, live, kept, ranges, line);
+    changed = true;
+  }
+  return changed;
+}
+
+template <class Ranges>
+inline bool lwTimelineSettleLayers(LwTimelineLayerMixes& mixes, uint8_t zoneCount, uint8_t* live,
+                                   const uint8_t* kept, Ranges ranges) {
+  return lwTimelineSettleLayers(mixes, zoneCount, live, kept, ranges, ranges);
+}
+
 // A Moment change on the same comp, layer by layer:
 //   remember(zone)  notes the zone's look before the change
 //   select()        starts the new look (it draws over `live`)
 //   changed(zone)   whether the zone's look differs from what remember() saw
 // Before select(), every zone's picture as the lights show it is kept: `live`
-// holds every running mix as it was last drawn. A zone mixes from that copy
-// when its look changed, and also when a mix of its own was still running,
+// holds every running mix as it was last shown (the caller settles it first
+// with lwTimelineSettleLayers when it drew since the last frame). A zone
+// mixes from that copy when its look changed, and also when a mix of its own was still running,
 // so a mix cut short by a second change starts from the picture it had
 // reached, never from where the old mix began. Other zones keep drawing.
 // Every mix started here spreads as `kind`/`dir` (the Moment's fade as played).

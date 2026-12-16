@@ -2207,6 +2207,10 @@ bool renderCurrentLook(bool force) {
     if (activeZoneMirrorSource[i] == LW_ZONE_NO_MIRROR) continue;
     if (renderMirrorZone(runtimeConfig.zones[i], i)) anyRendered = true;
   }
+  // The canvas now holds the look unmixed. In the loop the layer mixes go on
+  // straight after; a Moment change (startLook) draws here outside a frame,
+  // and a picture kept before the next frame settles the canvas first.
+  if (anyRendered) timelineLayerMixes.canvasDrawn = true;
   return anyRendered;
 }
 
@@ -3848,6 +3852,38 @@ struct TimelineZoneLine {
 };
 static_assert(sizeof(CRGB) == 3, "the layer mix helpers read three bytes a pixel");
 
+// After a wipe or dissolve mixed only its zones' own lines: each mirror copy
+// of such a zone is copied again from the mixed source, so it shows what its
+// source light shows (renderMirrorZone, as the render pass did).
+static void timelineCopySweptMirrors(uint32_t sweeps) {
+  if (sweeps == 0) return;
+  for (uint8_t z = 0; z < runtimeConfig.zoneCount && z < LW_MAX_ZONES; z++) {
+    const uint8_t source = activeZoneMirrorSource[z];
+    if (source == LW_ZONE_NO_MIRROR || source >= LW_TIMELINE_MAX_LAYERS || !(sweeps & (1u << source))) continue;
+    renderMirrorZone(runtimeConfig.zones[z], z);
+  }
+}
+
+// Before any picture is kept from `leds`: a Moment change draws its new look
+// onto the canvas at once (startLook), unmixed, and the next frame can be
+// 36 ms away. A second change, a layer change or an automatic Moment change
+// in that gap would keep the unmixed look and jump (measured: 76 levels).
+// This puts the running layer mixes back on the canvas as the lights last
+// showed them, so whatever is kept is the picture on the lights. Does
+// nothing when the canvas was not drawn since the last frame.
+static void timelineSettleCanvas() {
+  if (timelineLayerFrame == nullptr || leds == nullptr) return;
+  // A stream owns leds[]: nothing of the card's own look is on it to settle.
+  if (frameSourceIsStreaming()) return;
+  const uint32_t sweeps = lwTimelineSweepMask(timelineLayerMixes);
+  const uint8_t zoneCount = runtimeConfig.zoneCount < LW_MAX_ZONES ? runtimeConfig.zoneCount : LW_MAX_ZONES;
+  if (lwTimelineSettleLayers(timelineLayerMixes, zoneCount, reinterpret_cast<uint8_t*>(leds),
+                             reinterpret_cast<const uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
+                             TimelineZoneLine())) {
+    timelineCopySweptMirrors(sweeps);
+  }
+}
+
 // Starts (or restarts) a layer mix on one zone from what it shows right now.
 // A newer change on a mixing layer starts from the picture the older mix had
 // reached, so it never jumps.
@@ -3857,6 +3893,7 @@ static void timelineStartZoneMix(uint8_t zoneIndex, uint32_t startedAtMs, uint32
                                  uint8_t kind, uint8_t dir) {
   if (zoneIndex >= LW_MAX_ZONES || timelineLayerFrame == nullptr || leds == nullptr) return;
   if (copyNow && fadeMs > 0) {
+    timelineSettleCanvas();
     lwTimelineKeepLayer(zoneIndex, reinterpret_cast<const uint8_t*>(leds),
                         reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges());
   }
@@ -4092,6 +4129,9 @@ static void timelineSwapToMoment(const LwTimelineState& state, bool showingOlder
   // renders over the canvas.
   if (timelineLayerMixes.mask == 0) lwTimelineFpsGuardReset(timelineFpsGuard);
   const uint8_t zoneCount = runtimeConfig.zoneCount < LW_MAX_ZONES ? runtimeConfig.zoneCount : LW_MAX_ZONES;
+  // The canvas may still hold an earlier change's look unmixed (no frame
+  // since): put it back to what the lights show before keeping it.
+  timelineSettleCanvas();
   lwTimelineSwapLayers(
       timelineLayerMixes, zoneCount, millis(), timelinePlayer.fadeStartedAtMs, state.fadeMs,
       reinterpret_cast<const uint8_t*>(leds), reinterpret_cast<uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
@@ -4226,7 +4266,11 @@ void runtimeServicePlaylist() {
 // kept copy toward what was just drawn. Mirror copies were drawn after their
 // source, so they mix with it. Called only for the card's own looks.
 void timelineApplyLayerMixes(uint32_t now) {
-  if (timelineLayerMixes.mask == 0 || timelineLayerFrame == nullptr || leds == nullptr) return;
+  if (timelineLayerMixes.mask == 0 || timelineLayerFrame == nullptr || leds == nullptr) {
+    // No layer mix: the frame about to go out is the canvas as drawn.
+    lwTimelineLayersShown(timelineLayerMixes, now);
+    return;
+  }
   if (lwTimelineFpsGuardFrame(timelineFpsGuard, now)) {
     // Too slow to keep mixing layers: finish every layer change as one held
     // picture over the longest time still left.
@@ -4238,6 +4282,7 @@ void timelineApplyLayerMixes(uint32_t now) {
       if (elapsed < fade && fade - elapsed > left) left = fade - elapsed;
     }
     timelineLayerMixes.mask = 0;
+    lwTimelineLayersShown(timelineLayerMixes, now);
     timelineStartHeldMix(now, left);
     return;
   }
@@ -4245,15 +4290,7 @@ void timelineApplyLayerMixes(uint32_t now) {
   lwTimelineApplyLayerMixes(timelineLayerMixes, runtimeConfig.zoneCount, now, reinterpret_cast<uint8_t*>(leds),
                             reinterpret_cast<const uint8_t*>(timelineLayerFrame), TimelineZoneRanges(),
                             TimelineZoneLine());
-  if (sweeps == 0) return;
-  // A wipe or dissolve mixed only its zone's own line: each mirror copy of
-  // such a zone is copied again from the mixed source, so it shows what its
-  // source light shows (renderMirrorZone, as the render pass did).
-  for (uint8_t z = 0; z < runtimeConfig.zoneCount && z < LW_MAX_ZONES; z++) {
-    const uint8_t source = activeZoneMirrorSource[z];
-    if (source == LW_ZONE_NO_MIRROR || source >= LW_TIMELINE_MAX_LAYERS || !(sweeps & (1u << source))) continue;
-    renderMirrorZone(runtimeConfig.zones[z], z);
-  }
+  timelineCopySweptMirrors(sweeps);
 }
 
 // A wipe or dissolve over the held picture. The line is every light of the

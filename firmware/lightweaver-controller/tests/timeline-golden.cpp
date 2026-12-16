@@ -8,13 +8,15 @@
 //   momentsFromPlaylist            lwTimelinePlayedFadeMs, lengths and starts
 //   states with tMs                a player started at 0 and ticked once at tMs
 //   states with goto               a player started on `from`, sent to `to`
-//   skipTwiceOnOneArrangement      the layer mixes, frame by frame, through two skips
+//   skipTwiceOnOneArrangement      the layer mixes, frame by frame, through two skips,
+//                                  also at the card's pace (a frame every 36 ms)
 // For every state the card checks index, localMs, outgoingIndex,
 // outgoingLocalMs, mode, showing, pictureAmount, darkScale, sameComp,
 // brightnessLevel, pass, position and every layer's swatch, from and amount.
 // "Same comp" is Studio's groupingId here; on the card it is "zone-look looks
 // on the same zone set", which the main firmware computes into compKey.
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstdint>
 #include <cstdio>
@@ -514,6 +516,374 @@ static void playerBehaviour() {
   CHECK_EQ(lwTimelineMix8(10, 20, 255), 20);
 }
 
+// ---- the card's own pace: a frame every 36 ms, changes at any millisecond --------
+//
+// main.cpp's Timeline service and frame, step for step, on a two-zone canvas
+// of 16 lights (8 a zone) with the logical and physical frames the same. The
+// real player and the real header mixes; what main.cpp adds (which mix a
+// change starts, the held picture, the dark fade's scale and the look
+// brightness carried across a change) is copied here function by function.
+// A frame goes out only every 36 ms, as measured on the card, and a Moment
+// change draws its look on the canvas at once (startLook renders, which also
+// puts the next frame 36 ms out). So changes can land with no frame between
+// them, which a frame every millisecond never shows.
+
+namespace cardpace {
+
+constexpr uint8_t kZones = 2;
+constexpr uint8_t kPerZone = 8;
+constexpr uint8_t kLights = kZones * kPerZone;
+constexpr uint32_t kFrameMs = 36;
+constexpr uint8_t kColour[4][3] = {{0, 0, 0}, {255, 255, 255}, {0, 0, 255}, {255, 0, 0}};
+
+struct Ranges {
+  void operator()(uint8_t zone, const std::function<void(uint32_t, uint32_t)>& fn) const {
+    if (zone < kZones) fn(static_cast<uint32_t>(zone) * kPerZone, kPerZone);
+  }
+};
+
+struct Card {
+  bool settle = true;  // false: the canvas as it was before the fix
+  LwTimelinePlayer player;
+  LwTimelineMoment moments[3];
+  uint8_t momentLook[3][kZones] = {};
+  LwTimelineCue cues[3];
+  uint8_t cueLook[3] = {};
+  uint32_t applied = 0;
+  uint8_t cuesApplied = 0;
+  LwTimelineLayerMixes mixes;
+  uint8_t zoneLook[kZones] = {};
+  uint8_t appearance[kZones] = {};
+  uint8_t live[3 * kLights] = {};
+  uint8_t kept[3 * kLights] = {};
+  uint8_t physical[3 * kLights] = {};
+  uint8_t held[3 * kLights] = {};
+  bool heldActive = false;
+  uint32_t heldStartedAtMs = 0;
+  uint32_t heldMs = 0;
+  uint8_t heldKind = LW_FADE_BLEND;
+  uint8_t heldDir = LW_WIPE_FORWARD;
+  bool darkSwapPending = false;
+  bool fadeOwnsScale = false;
+  float fadeScale = 1.0f;
+  float lookFrom = 1.0f;
+  uint8_t lookMix = 255;
+  uint32_t nextFrameAt = 0;
+  float output[3 * kLights] = {};
+
+  // renderCurrentLook: every zone in its look; the canvas is now unmixed.
+  void render() {
+    for (uint8_t z = 0; z < kZones; z++)
+      for (uint8_t p = 0; p < kPerZone; p++) std::memcpy(live + 3 * (z * kPerZone + p), kColour[zoneLook[z]], 3);
+    mixes.canvasDrawn = true;
+  }
+  // startLook: the Moment's zone looks, drawn at once (renderCurrentLook(true)).
+  void select(uint8_t index, uint32_t now) {
+    std::memcpy(zoneLook, momentLook[index], kZones);
+    render();
+    nextFrameAt = now + kFrameMs;
+  }
+  void settleCanvas() {
+    if (settle) lwTimelineSettleLayers(mixes, kZones, live, kept, Ranges());
+  }
+  float mixedLookBrightness() const {
+    return lookMix >= 255 ? 1.0f : lookFrom + (1.0f - lookFrom) * (static_cast<float>(lookMix) / 255.0f);
+  }
+  void startHeld(uint32_t startedAt, uint32_t fadeMs, uint8_t kind, uint8_t dir) {
+    if (fadeMs == 0) {
+      heldActive = false;
+      return;
+    }
+    std::memcpy(held, physical, sizeof(held));
+    heldStartedAtMs = startedAt;
+    heldMs = fadeMs;
+    heldKind = lwTimelineMixKind(kind);
+    heldDir = heldKind == LW_FADE_WIPE ? dir : static_cast<uint8_t>(LW_WIPE_FORWARD);
+    heldActive = true;
+  }
+  // timelineSwapToMoment
+  void swapTo(const LwTimelineState& state, uint32_t now, bool showingOlder = false) {
+    const float shownScale = (fadeOwnsScale && state.mode != LW_TIMELINE_DARK) ? fadeScale : 1.0f;
+    lookFrom = mixedLookBrightness() * shownScale;
+    const bool layers = state.mode == LW_TIMELINE_LAYERS && !showingOlder;
+    const bool isHeld = state.mode == LW_TIMELINE_HELD || (state.mode == LW_TIMELINE_LAYERS && !layers);
+    if (isHeld) {
+      mixes.mask = 0;
+      startHeld(player.fadeStartedAtMs, state.fadeMs, state.fadeKind, state.fadeDir);
+    }
+    if (!layers) {
+      select(state.index, now);
+      return;
+    }
+    settleCanvas();
+    lwTimelineSwapLayers(
+        mixes, kZones, now, player.fadeStartedAtMs, state.fadeMs, live, kept, Ranges(),
+        [&](uint8_t z) { appearance[z] = zoneLook[z]; }, [&]() { select(state.index, now); },
+        [&](uint8_t z) { return zoneLook[z] != appearance[z]; }, state.fadeKind, state.fadeDir);
+  }
+  // timelineEnterMoment
+  void enter(uint32_t now) {
+    const LwTimelineState state = lwTimelinePlayerState(player, moments, nullptr, now);
+    cuesApplied = 0;
+    const bool showingOlder = darkSwapPending;
+    darkSwapPending = false;
+    if (state.mode == LW_TIMELINE_DARK) {
+      fadeOwnsScale = true;
+      if (state.showingOut) {
+        darkSwapPending = true;
+        return;
+      }
+      heldActive = false;
+      mixes.mask = 0;
+    } else if (state.mode != LW_TIMELINE_LAYERS) {
+      mixes.mask = 0;
+    }
+    swapTo(state, now, showingOlder);
+  }
+  // timelineApplyDueCues (timelineStartZoneMix keeps after settling)
+  void applyDueCues(const LwTimelineState& state, uint32_t now) {
+    const LwTimelineMoment& moment = moments[state.index];
+    if (moment.cueCount == 0) return;
+    const uint8_t due = lwTimelineCuesDue(&cues[moment.cueStart], moment.cueCount, cuesApplied, state.localMs);
+    for (uint8_t k = cuesApplied; k < due; k++) {
+      const uint8_t slot = static_cast<uint8_t>(moment.cueStart + k);
+      const LwTimelineCue& cue = cues[slot];
+      uint32_t startedAt = now - (state.localMs - cue.atMs);
+      uint32_t fadeMs = cue.fadeMs;
+      uint8_t kind = cue.kind;
+      uint8_t dir = cue.dir;
+      if (cue.atMs == 0) {
+        startedAt = player.fadeStartedAtMs;
+        fadeMs = state.mode == LW_TIMELINE_LAYERS ? state.fadeMs : 0;
+        kind = state.fadeKind;
+        dir = state.fadeDir;
+      }
+      if (!heldActive) {
+        if (cue.atMs != 0 && fadeMs > 0) {
+          settleCanvas();
+          lwTimelineKeepLayer(cue.zone, live, kept, Ranges());
+        }
+        lwTimelineLayerMixBegin(mixes, cue.zone, startedAt, fadeMs, kind, dir);
+      }
+      zoneLook[cue.zone] = cueLook[slot];
+    }
+    cuesApplied = due;
+  }
+  // runtimeServicePlaylist
+  void service(uint32_t now) {
+    lwTimelineTick(player, moments, now);
+    if (player.generation != applied) {
+      applied = player.generation;
+      enter(now);
+    }
+    const LwTimelineState state = lwTimelinePlayerState(player, moments, nullptr, now);
+    if (darkSwapPending && !(state.mode == LW_TIMELINE_DARK && state.showingOut)) {
+      darkSwapPending = false;
+      heldActive = false;
+      mixes.mask = 0;
+      swapTo(state, now);
+    }
+    if (state.mode == LW_TIMELINE_DARK) {
+      fadeScale = static_cast<float>(state.darkScale) / 255.0f;
+      fadeOwnsScale = true;
+    } else if (fadeOwnsScale) {
+      fadeScale = 1.0f;
+      fadeOwnsScale = false;
+    }
+    lookMix = (state.mode == LW_TIMELINE_HELD || state.mode == LW_TIMELINE_LAYERS)
+        ? lwTimelineEase8(lwTimelineFadeElapsed(player, now), state.fadeMs) : 255;
+    if (!darkSwapPending) applyDueCues(state, now);
+  }
+  // The loop's render pass: draw, layer mixes, held picture, brightness.
+  bool frame(uint32_t now) {
+    if (now < nextFrameAt) return false;
+    nextFrameAt = now + kFrameMs;
+    render();
+    if (mixes.mask == 0) lwTimelineLayersShown(mixes, now);
+    else lwTimelineApplyLayerMixes(mixes, kZones, now, live, kept, Ranges());
+    std::memcpy(physical, live, sizeof(physical));
+    if (heldActive) {
+      const uint8_t amount = lwTimelineEase8(now - heldStartedAtMs, heldMs);
+      if (amount >= 255) heldActive = false;
+      else if (heldKind == LW_FADE_BLEND) lwTimelineMixBytes(physical, held, sizeof(physical), amount);
+      else lwTimelineSweepMixRun(physical, held, kLights, heldKind, heldDir, amount, 0, kLights);
+    }
+    const float brightness = mixedLookBrightness() * fadeScale;
+    for (size_t i = 0; i < sizeof(physical); i++) output[i] = physical[i] * brightness;
+    return true;
+  }
+};
+
+struct Plan {
+  const char* name;
+  int16_t comp[3];
+  uint32_t length[3];
+  uint8_t kind[3];  // the fade each Moment comes in with on its own (the timer's)
+  uint32_t fadeMs[3];
+  uint32_t skipAt[2];  // 0: no skip
+  bool cueAtZero;      // Moment 1 changes zone 1 at 0 (applied in the pass it begins)
+  uint32_t cueAtMs;    // Moment 1 changes zone 0 at this time (0: none)
+  bool firstSkipBeforePass = false;  // the first skip reaches the card before its millisecond's pass
+};
+
+// Runs one plan; returns the largest step any light took from one frame that
+// went out to the next. Changes land after the loop pass of their
+// millisecond, each in a pass of its own (the web server answers between
+// passes), so two changes in one millisecond have no frame between them.
+static float run(const Plan& plan, bool settle, uint32_t& worstAt, bool& finished) {
+  Card card;
+  card.settle = settle;
+  static const uint8_t looks[3][kZones] = {{0, 2}, {1, 3}, {2, 3}};  // zone 1 keeps its look into Moment 2
+  uint8_t cueCount = 0;
+  for (uint8_t m = 0; m < 3; m++) {
+    LwTimelineMoment& moment = card.moments[m];
+    moment.lengthMs = plan.length[m];
+    moment.fadeMs = lwTimelinePlayedFadeMs(plan.fadeMs[m], plan.kind[m], plan.length[m]);
+    moment.fadeKind = plan.kind[m];
+    moment.fadeDir = LW_WIPE_BACK;
+    moment.compKey = plan.comp[m];
+    moment.cueStart = cueCount;
+    std::memcpy(card.momentLook[m], looks[m], kZones);
+    if (m == 1 && plan.cueAtZero) {
+      card.cues[cueCount].atMs = 0;
+      card.cues[cueCount].zone = 1;
+      card.cueLook[cueCount] = 1;
+      cueCount++;
+      moment.cueCount++;
+    }
+    if (m == 1 && plan.cueAtMs) {
+      card.cues[cueCount].atMs = plan.cueAtMs;
+      card.cues[cueCount].fadeMs = 4000;
+      card.cues[cueCount].kind = plan.kind[1];
+      card.cues[cueCount].dir = LW_WIPE_BACK;
+      card.cues[cueCount].zone = 0;
+      card.cueLook[cueCount] = 3;
+      cueCount++;
+      moment.cueCount++;
+    }
+  }
+  lwTimelineReset(card.player, 3, LW_TIMELINE_END_HOLD);
+  lwTimelineStart(card.player, 0, 0);
+  card.applied = card.player.generation;
+  card.select(0, 0);
+  card.nextFrameAt = 0;
+  card.frame(0);
+  float shown[3 * kLights];
+  std::memcpy(shown, card.output, sizeof(shown));
+  float worst = 0;
+  worstAt = 0;
+  for (uint32_t now = 1; now <= 9000; now++) {
+    if (plan.firstSkipBeforePass && plan.skipAt[0] == now) lwTimelineNext(card.player, card.moments, now, false, 100);
+    card.service(now);
+    for (uint8_t s = 0; s < 2; s++) {
+      const uint32_t at = plan.skipAt[s];
+      if (at == 0 || at != now || (s == 0 && plan.firstSkipBeforePass)) continue;
+      lwTimelineNext(card.player, card.moments, now, false, 100);
+      card.service(now);
+    }
+    if (!card.frame(now)) continue;
+    for (size_t i = 0; i < sizeof(shown) / sizeof(shown[0]); i++) {
+      const float step = std::abs(card.output[i] - shown[i]);
+      if (step > worst) {
+        worst = step;
+        worstAt = now;
+      }
+    }
+    std::memcpy(shown, card.output, sizeof(shown));
+  }
+  // Everything finished: no mix left, the lights show the last Moment's looks.
+  finished = card.mixes.mask == 0 && !card.heldActive && card.fadeScale == 1.0f &&
+             std::memcmp(card.physical, card.live, sizeof(card.live)) == 0 &&
+             card.output[0] == kColour[card.zoneLook[0]][0];
+  return worst;
+}
+
+}  // namespace cardpace
+
+static void skipsAtTheCardsPace() {
+  using cardpace::Plan;
+  // The largest step a fade makes on its own between two frames 36 ms apart:
+  // a 1000 ms blend moves e by at most 1.5 * 255 * 36 / 1000 < 14, so a light
+  // going all the way from 0 to 255 moves under 16 levels a frame. A wipe or
+  // dissolve over 4000 ms moves its front up to 7 a frame, and a light under
+  // the soft edge 255 / 64 for each: under 30. Two fades on one light (a held
+  // picture over a layer mix, or a dark fade's scale) add up: under 48.
+  // The fault this guards against moved a light 76 levels on the real card
+  // and up to the whole 255 here.
+  int failedBefore = 0;
+  float worstBefore = 0;
+  std::string worstBeforeName;
+  for (const uint8_t kind : {static_cast<uint8_t>(LW_FADE_BLEND), static_cast<uint8_t>(LW_FADE_WIPE),
+                             static_cast<uint8_t>(LW_FADE_DISSOLVE)}) {
+    const bool sweep = kind != LW_FADE_BLEND;
+    for (const uint32_t gap : {0u, 1u, 10u, 20u, 35u}) {
+      const uint32_t B = LW_FADE_BLEND;
+      const Plan plans[] = {
+          // Two skips on one arrangement (the fault as measured).
+          {"two skips", {0, 0, 0}, {10000, 10000, 10000}, {B, kind, kind}, {4000, 4000, 4000},
+           {500, 500 + gap}, false, 0},
+          // The timer's own change (in `kind`), then a skip.
+          {"a timed change then a skip", {0, 0, 0}, {500, 10000, 10000}, {B, kind, kind}, {4000, 4000, 4000},
+           {500 + gap, 0}, false, 0},
+          // A skip that reaches the card in the millisecond the timer ends
+          // Moment 0, before that pass, then a second skip. (A skip followed
+          // by a timed change within a frame needs a Moment shorter than a
+          // frame, whose own fade is then shorter than a frame: a cut.)
+          {"a skip as the timer ends a Moment, then a skip", {0, 0, 0}, {500, 10000, 10000}, {B, kind, kind},
+           {4000, 4000, 4000}, {500, 500 + gap}, false, 0, true},
+          // A skip whose Moment changes a layer at 0 in the same pass, then a skip.
+          {"a skip with a layer change at 0, then a skip", {0, 0, 0}, {10000, 10000, 10000}, {B, kind, kind},
+           {4000, 4000, 4000}, {500, 500 + gap}, true, 0},
+          // A skip, then a layer change (in `kind`) due before the next frame.
+          {"a skip then a layer change", {0, 0, 0}, {10000, 10000, 10000}, {B, kind, kind}, {4000, 4000, 4000},
+           {500, 0}, false, gap ? gap : 1u},
+          // A layer change, then a skip in the next pass of the same millisecond.
+          {"a layer change then a skip", {0, 0, 0}, {10000, 10000, 10000}, {B, kind, kind}, {4000, 4000, 4000},
+           {500, 500 + 100 + gap}, false, 100},
+          // Held picture: into another arrangement in `kind`, then a skip on it.
+          {"held picture, then a skip on its arrangement", {0, 1, 1}, {500, 10000, 10000}, {B, kind, kind},
+           {4000, 4000, 4000}, {500 + gap, 0}, false, 0},
+          {"held picture, then a skip to a third arrangement", {0, 1, 2}, {500, 10000, 10000}, {B, kind, kind},
+           {4000, 4000, 4000}, {500 + gap, 0}, false, 0},
+          // Dark fade: a skip in its first half, and one just after the swap at the bottom.
+          {"dark fade, a skip in its first half", {0, 0, 0}, {500, 10000, 10000}, {B, LW_FADE_DARK, kind},
+           {4000, 2000, 4000}, {500 + gap, 0}, false, 0},
+          {"dark fade, a skip just after the bottom", {0, 0, 0}, {500, 10000, 10000}, {B, LW_FADE_DARK, kind},
+           {4000, 2000, 4000}, {1500 + gap, 0}, false, 0},
+      };
+      for (const Plan& plan : plans) {
+        current = std::string(kindName(kind)) + ", " + plan.name + ", " + std::to_string(gap) +
+                  " ms apart, a frame every 36 ms";
+        const bool layered = plan.comp[1] == plan.comp[0] && plan.comp[2] == plan.comp[1] &&
+                             plan.kind[1] != LW_FADE_DARK;
+        const float allowed = layered && !sweep ? 16.0f : layered ? 30.0f : 48.0f;
+        uint32_t worstAt = 0;
+        bool finished = false;
+        const float worst = cardpace::run(plan, true, worstAt, finished);
+        if (worst > allowed)
+          std::fprintf(stderr, "  [%s] worst step %.1f at %u ms (allowed %.0f)\n", current.c_str(), worst, worstAt,
+                       allowed);
+        CHECK_EQ(worst <= allowed, 1);
+        CHECK_EQ(finished, 1);
+        // The same plan on the canvas as it was before the fix, for the record.
+        uint32_t beforeAt = 0;
+        bool unusedFinished = false;
+        const float before = cardpace::run(plan, false, beforeAt, unusedFinished);
+        if (before > allowed) failedBefore++;
+        if (before > worstBefore) {
+          worstBefore = before;
+          worstBeforeName = current + " at " + std::to_string(beforeAt) + " ms";
+        }
+      }
+    }
+  }
+  std::printf("timeline golden: at the card's pace, without settling the canvas %d plans would jump "
+              "(worst %.0f levels: %s)\n",
+              failedBefore, worstBefore, worstBeforeName.c_str());
+  current = "at the card's pace, the canvas as it was before the fix jumps";
+  CHECK_EQ(failedBefore > 0, 1);
+}
+
 // ---- skipping twice on one arrangement: the lights never jump -------------------
 //
 // The card's layer mixing as main.cpp drives it: the real player, the real
@@ -623,6 +993,8 @@ static void skipTwiceOnOneArrangement() {
     CHECK_EQ(mixes.mask, 1);
     CHECK_EQ(copy[0], 9);
   }
+
+  skipsAtTheCardsPace();
 }
 
 // ---- the root "timeline" key: decode and every refusal -------------------------

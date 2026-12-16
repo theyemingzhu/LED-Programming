@@ -353,6 +353,7 @@ What the card does:
 - A layer mix starts from a copy of the layer's last frame, not from the outgoing zone look rendered live on its own clock. Layers whose look does not change are still left alone.
 - A Moment change that comes while a layer is still mixing (two skips within a second, or a layer change whose fade runs past its Moment's end) starts that layer's new mix from what it shows at that instant, the old mix included, over the new Moment's fade. This holds even when the layer's look does not change, so its older mix finishes over the new fade instead of its own. Studio's evaluator counts the older mix as finished (rule 7) and the preview has no second skip to draw.
 - The look brightness and a dark fade's scale carry into a change the same way: the new mix starts from the brightness the lights were at.
+- A Moment change draws its new look on the canvas at once, and the card sends a frame only about every 36 ms. A second change, a layer change or the timer's change that lands before that frame first puts the running layer mixes back on the canvas as the lights last showed them (a mix that has not shown a frame yet shows its kept picture), so every picture the card keeps is the one on the lights (`lwTimelineSettleLayers`). The held picture is always the last frame sent, so it needs no such step.
 - A layer change also mixes from a copy of the layer's last frame. Its look's `react` is read and checked but not played; the layer keeps the reaction its Moment gave it.
 - Because no second picture is drawn, a layer mix seldom costs frames. If one still runs under 20 frames a second for a second, every layer mix finishes as one held-picture mix over the longest time left.
 - A playlist entry whose look the card cannot play when the project is applied is not a Moment at all; it used to be skipped at play time.
@@ -415,7 +416,10 @@ second through every step and note any reply slower than 0.2 s.
 14. Skip twice within a second between Moments of the same arrangement (and
     once more during a blend to another arrangement, and once during a dark
     fade): no layer may jump more than 2 levels in one frame beyond the
-    fade's own step, and the brightness does not step.
+    fade's own step, and the brightness does not step. Then 60 double skips
+    10 to 60 ms apart (the second often lands before the first Moment has
+    sent a frame): no jump. Also a skip within a frame of a timed Moment
+    change and of a layer change: no jump.
 
 Round 2 (Wipe, Dissolve, speed line), on the physical test card:
 

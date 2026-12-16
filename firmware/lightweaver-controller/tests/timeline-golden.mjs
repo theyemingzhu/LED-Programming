@@ -100,8 +100,23 @@ assert.match(swap, /timelineLookBrightnessFrom = timelineMixedLookBrightness\(ti
 const applyMixes = functionBody(main, 'void timelineApplyLayerMixes(', 'main.cpp');
 assert.match(applyMixes, /lwTimelineApplyLayerMixes\([^;]*TimelineZoneRanges\(\),\s*TimelineZoneLine\(\)\);/,
   'a wipe or dissolve runs along the zone\'s own line');
-assert.ok(applyMixes.indexOf('lwTimelineApplyLayerMixes(') < applyMixes.indexOf('renderMirrorZone('),
+assert.ok(applyMixes.indexOf('lwTimelineApplyLayerMixes(') < applyMixes.indexOf('timelineCopySweptMirrors('),
   'mirror copies of a wiping zone are copied again after the mix');
+assert.match(functionBody(main, 'static void timelineCopySweptMirrors(', 'main.cpp'), /renderMirrorZone\(/);
+// A picture is only ever kept from the canvas as the lights show it: a look
+// drawn outside a frame (startLook) marks the canvas, and every keep settles
+// it first (skipTwiceOnOneArrangement runs the same steps at the card's pace).
+assert.match(functionBody(main, 'bool renderCurrentLook(', 'main.cpp'), /timelineLayerMixes\.canvasDrawn = true;/,
+  'a look drawn on the canvas marks it unmixed');
+assert.match(applyMixes, /lwTimelineLayersShown\(timelineLayerMixes, now\);/, 'a frame with no layer mix still counts as shown');
+const settle = functionBody(main, 'static void timelineSettleCanvas(', 'main.cpp');
+assert.match(settle, /lwTimelineSettleLayers\([^;]*TimelineZoneRanges\(\),\s*TimelineZoneLine\(\)\)/);
+assert.match(settle, /timelineCopySweptMirrors\(sweeps\)/);
+assert.ok(swap.indexOf('timelineSettleCanvas();') >= 0 && swap.indexOf('timelineSettleCanvas();') < swap.indexOf('lwTimelineSwapLayers('),
+  'the canvas is settled before a Moment change keeps the layers');
+const zoneMix = functionBody(main, 'static void timelineStartZoneMix(', 'main.cpp');
+assert.ok(zoneMix.indexOf('timelineSettleCanvas();') >= 0 && zoneMix.indexOf('timelineSettleCanvas();') < zoneMix.indexOf('lwTimelineKeepLayer('),
+  'the canvas is settled before a layer change keeps its picture');
 
 // Wipe and Dissolve: the Moment's fade spreads the layer mixes and the held
 // picture; a change at 0 spreads as the Moment's fade, a later one as its own.
