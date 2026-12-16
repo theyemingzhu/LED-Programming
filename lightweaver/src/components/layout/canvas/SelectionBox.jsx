@@ -10,7 +10,7 @@ const ZONE_GAP_PX = 4;
 const ZONE_PX = 16;
 
 const ROTATE_CURSOR = `url("data:image/svg+xml;utf8,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9a8 8 0 0 1 14 0M19 4v5h-5M19 15a8 8 0 0 1-14 0M5 20v-5h5"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9a8 8 0 0 1 14 0M19 4v5h-5M19 15a8 8 0 0 1-14 0M5 20v-5h5"/></svg>',
 )}") 12 12, crosshair`;
 export const ROTATE_CURSOR_VALUE = ROTATE_CURSOR;
 
@@ -42,7 +42,7 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
         {corners.map(corner => (
           <rect key={`h-${corner.id}`} data-testid={`selection-handle-${corner.id}`}
                 x={corner.x - handle / 2} y={corner.y - handle / 2} width={handle} height={handle}
-                fill="var(--bg-panel, #111)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+                fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
         ))}
         {corners.map(corner => (
           <rect key={`r-${corner.id}`} data-testid={`selection-rotate-${corner.id}`}
@@ -57,7 +57,7 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
       {turning && rotateDrag.pointer && (
         <g data-testid="selection-rotate-readout" pointerEvents="none">
           <rect x={rotateDrag.pointer.x + 14 * unit} y={rotateDrag.pointer.y - 30 * unit} width={54 * unit} height={20 * unit} rx={4 * unit}
-                fill="oklch(0.18 0.018 60 / 0.92)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
           <text x={rotateDrag.pointer.x + 41 * unit} y={rotateDrag.pointer.y - 16 * unit} textAnchor="middle"
                 fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{readout}</text>
         </g>
