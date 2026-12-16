@@ -355,7 +355,8 @@ test('arrow keys nudge every selected strip and quick presses are one undo step'
 
 test('the View menu hides the panels, and Tab is always the way through the page', async ({ page }) => {
   await openTwoLines(page);
-  const la = page.locator('.la');
+  // The header also carries the class `la` (its controls reuse the Layout styles).
+  const la = page.locator('.la:not(.la--header)');
   const point = await emptyCanvasPoint(page);
   await page.mouse.click(point.x, point.y);
   await page.keyboard.press('Tab');

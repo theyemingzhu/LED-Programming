@@ -526,6 +526,8 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
+      {/* The Layout screen puts its view, preview and save controls here (a portal). */}
+      {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right" /> : <div className="top-right">
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'New, open, save and export projects', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
