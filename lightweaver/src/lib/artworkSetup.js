@@ -156,12 +156,12 @@ export function foundKnownSentence(known) {
 }
 
 // ---- The Card Home line ----------------------------------------------------
-// Owner-only, one row, "Not now" remembered per card in this browser.
+// Owner or worker, one row, "Not now" remembered per card in this browser.
 
 export const CARD_NOT_NOW_PREFIX = 'lightweaver.addCardNotNow.v1:';
 
 export function cardHomeAddOffer({ role, signedIn = true, connectedCardId, artworks, dismissed = false }) {
-  if (!signedIn || role !== 'owner' || dismissed || !connectedCardId) return false;
+  if (!signedIn || (role !== 'owner' && role !== 'worker') || dismissed || !connectedCardId) return false;
   const id = String(connectedCardId).toLowerCase();
   return CARD_ID.test(id) && !artworks.some(artwork => artwork.cardId === id);
 }

@@ -158,6 +158,13 @@ export function createMemoryLibraryStore(seed = {}) {
     }
   }
 
+  // A worker may add places and artworks. Changing or removing them stays owner only.
+  function requireCanAdd(identity) {
+    if (role(identity) !== 'owner' && role(identity) !== 'worker') {
+      throw new LibraryStoreError('forbidden', 'Only an owner or a worker may add places and artworks.', 403);
+    }
+  }
+
   function requireOwner(identity, { native = false } = {}) {
     if (role(identity) !== 'owner' || (native && typeof identity?.accountId !== 'string')) {
       throw new LibraryStoreError('forbidden', 'Only a native owner may perform this operation.', 403);
@@ -1001,7 +1008,7 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function createPlace({ place, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireCanAdd(actor);
     requireUnusedKey(idempotencyKey);
     const at = timestamp();
     const record = { id: crypto.randomUUID(), name: place.name, createdAt: at, updatedAt: at };
@@ -1039,7 +1046,7 @@ export function createMemoryLibraryStore(seed = {}) {
   }
 
   async function createArtwork({ artwork, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireCanAdd(actor);
     requireUnusedKey(idempotencyKey);
     if (!places.has(artwork.placeId)) throw notFound();
     requireOfficialProject(artwork.projectId);

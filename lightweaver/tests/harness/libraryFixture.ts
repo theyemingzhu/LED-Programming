@@ -1217,7 +1217,7 @@ export class LibraryFixture {
       if (segments[0] === 'artworks' || segments[0] === 'places') {
         const account = this.username ? this.accounts.get(this.username) : null;
         const owner = (account?.role ?? this.role) === 'owner';
-        const refuse = () => json(route, { error: { code: 'forbidden', message: 'Only an owner may change places and artworks.' } }, 403);
+        const refuse = () => json(route, { error: { code: 'forbidden', message: method === 'POST' && segments.length === 1 ? 'Only an owner or a worker may add places and artworks.' : 'Only an owner may change places and artworks.' } }, 403);
         if (segments[0] === 'artworks' && segments.length === 1 && method === 'GET') {
           const visible = this.visibleArtworks(account);
           const shownPlaces = [...this.places.values()].filter(place => (
@@ -1290,7 +1290,8 @@ export class LibraryFixture {
             return;
           }
         }
-        if (!owner) {
+        const mayAdd = owner || (account?.role ?? this.role) === 'worker';
+        if (!owner && !(mayAdd && method === 'POST' && segments.length === 1)) {
           await refuse();
           return;
         }

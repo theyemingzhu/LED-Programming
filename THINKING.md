@@ -1015,3 +1015,26 @@ module.
 modules so the player's everyday path imports only what it uses, which touches
 files every Studio screen depends on. Worth doing only together with a wider
 trim of what `cardRuntimeContract.js` pulls in.
+
+## 2026-12-16 - A worker on site may add pieces; only an owner changes or removes them
+
+**Topic:** The three Austin cards have no ids yet and Adrian is not there. The
+person who flashes them has a worker account, and until now only an owner could
+create a place or a piece, so that person could not register what they flashed.
+
+**Decision:** A worker may add (create a place, create a piece, with the card id
+and where it was seen). Only an owner changes, moves, re-cards, renames or
+removes a place or piece, or changes who sees it. Server: the two create routes
+and both stores accept a worker through a separate helper, so update and delete
+still refuse one with 403. Studio: the Artworks list and the Card Home row
+"This card is not one of your pieces yet" show for a worker, with no Edit
+control. Nothing else about roles moves; customers are unchanged.
+
+**Rejected, with reasons:**
+- **Lending the owner sign-in to the helper.** It hands over everything,
+  including who sees what and the ability to remove pieces.
+- **A one-time setup link with no account.** A new unauthenticated write
+  surface for something an existing role already covers.
+
+**Open:** A worker can add a wrong card as a piece, and only the owner can remove
+it. Nothing here has run against a real card.
