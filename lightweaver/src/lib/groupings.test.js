@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   activeGrouping, addGrouping, addLayer, canMirror, canMoveNodes, compileGroupingMap, findLayer, flattenGrouping, groupingLines,
   insertStripAfter, layerRef, mirrorChoices, mirrorSource, moveNodes, normalizeGroupings, releaseNodes, parentOf, parseRef, removeGrouping,
-  removeLayer, renameLayer, seedGrouping, selectGrouping, setLayerLook, setLayerMirror, setLayerMirrorFlip, setStripLook, stripIdsIn, stripLookOf, stripRef, unsortedStripIds,
+  removeLayer, renameLayer, renameStripLayers, seedGrouping, selectGrouping, setLayerLook, setLayerMirror, setLayerMirrorFlip, setStripLook, stripIdsIn, stripLookOf, stripRef, unsortedStripIds,
   addBlankGrouping, addEmptyGrouping, setLayerFlow, groupingHasFlows, effectiveFlow, layerCanFlow, mirrorLayerHalves, customSwatches, duplicateLayer, duplicateSwatch, groupingsAreEmpty, removeSwatch, resolveGrouping, resolveLook, resolvedActiveGrouping, swatchOf, swatchUsage, updateSwatch,
 } from './groupings.js';
 import { applyGroupingToPreviewSegments } from './groupingPreview.js';
@@ -1423,4 +1423,19 @@ test('resolveLook hands the reaction on as 11 card bytes, and only when it react
   assert.equal('react' in resolveLook(fresh(), 'plasma'), false);
   const state = updateSwatch(fresh(), 'plasma', { react: 'pulse' });
   assert.deepEqual(resolveLook(state, 'plasma').react, [140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+test('renaming a strip renames the layer seeded for it alone, and nothing else', () => {
+  const record = { activeId: 'g1', groupings: [{ id: 'g1', name: 'By GPIO', layers: [
+    { id: 'l1', name: 'Inner halo', children: [{ stripId: 's1' }] },
+    { id: 'l2', name: 'Inner halo', children: [{ stripId: 's1' }, { stripId: 's2' }] },
+    { id: 'l3', name: 'Own name', children: [{ stripId: 's1' }] },
+    { id: 'l4', name: 'Outer', children: [{ id: 'l5', name: 'Inner halo', children: [{ stripId: 's1' }] }] },
+  ] }] };
+  const next = renameStripLayers(record, 's1', 'Inner halo', 'Center crystal');
+  const names = next.groupings[0].layers.map(layer => layer.name);
+  assert.deepEqual(names, ['Center crystal', 'Inner halo', 'Own name', 'Outer']);
+  assert.equal(next.groupings[0].layers[3].children[0].name, 'Center crystal');
+  assert.equal(renameStripLayers(record, 's9', 'Inner halo', 'X'), record);
+  assert.equal(renameStripLayers(null, 's1', 'Inner halo', 'X'), null);
 });
