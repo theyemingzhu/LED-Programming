@@ -68,7 +68,7 @@ test('installed patterns, persisted playlist and sliders work at phone and deskt
   await expect(page.getByRole('button', { name: 'Moon garden', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Card address')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Studio|Card page/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Owner tools' })).toHaveAttribute('href', 'https://led.mandalacodes.com/api/owner/studio');
+  await expect(page.getByRole('link', { name: 'Owner tools' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Lightweaver player' })).toHaveAttribute('href', '/client.html');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_client_pairing_v1') || '{}').cardId)).toBe(CARD);
   await expect(page.locator('.cl-pattern')).toHaveCount(4);

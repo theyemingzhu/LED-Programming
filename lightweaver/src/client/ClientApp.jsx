@@ -511,6 +511,6 @@ export default function ClientApp() {
         </div>
         {playing && <span className="cl-playing-detail">{view?.kind === 'playing' ? nowLine(view) : `Moment ${Number(data.status.playlist.entryIndex || 0) + 1} of ${data.status.playlist.entryCount}`}</span>}
     </div>}
-    <footer className="cl-footer"><div><a href="https://led.mandalacodes.com/api/owner/studio">Owner tools</a>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
+    <footer className="cl-footer"><div>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
   </div>;
 }

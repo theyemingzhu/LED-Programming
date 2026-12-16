@@ -166,6 +166,8 @@ export class LibraryFixture {
   revokedShares = new Set<string>();
   shareCreates: string[] = [];
   redeemRequests: string[] = [];
+  // Each number answers one artwork-list request with that failure status, then the list works again.
+  artworkListFailures: number[] = [];
   // When set, /api/account/methods offers Google and the Google start signs this customer in.
   googleSignInAs: string | null = null;
   googleStarts: string[] = [];
@@ -1228,6 +1230,11 @@ export class LibraryFixture {
         const owner = (account?.role ?? this.role) === 'owner';
         const refuse = () => json(route, { error: { code: 'forbidden', message: method === 'POST' && segments.length === 1 ? 'Only an owner or a worker may add places and artworks.' : 'Only an owner may change places and artworks.' } }, 403);
         if (segments[0] === 'artworks' && segments.length === 1 && method === 'GET') {
+          const listFailure = this.artworkListFailures.shift();
+          if (listFailure) {
+            await json(route, { error: { code: `fixture_artwork_list_${listFailure}`, message: `Fixture artwork list failure ${listFailure}.` } }, listFailure);
+            return;
+          }
           const visible = this.visibleArtworks(account);
           const shownPlaces = [...this.places.values()].filter(place => (
             owner || !account || account.role === 'worker' || visible.some(artwork => artwork.placeId === place.id)

@@ -9,6 +9,7 @@ import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pi
 import { PlacePanel } from './PlacePanel.jsx';
 import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
+import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
 import { directProbingBlocked } from '../../lib/cardPicker.js';
 import { guidePointer } from '../../lib/guidePointer.js';
 import { firstPieceWithCard, ownerGuideSeenKey } from '../../lib/ownerGuide.js';
@@ -113,10 +114,21 @@ export default function YourPieces() {
             <button type="button" className="btn ghost-sm" onClick={() => void library.logout()}>Sign out</button>
           </span>
         </header>
-        {groups.length === 0 && !library.artworksLoaded ? null : groups.length === 0 ? (
-          <p className="your-pieces-empty" data-testid="your-pieces-empty">
-            Your piece will appear here once it is linked to your account.
-          </p>
+        {groups.length === 0 && !library.artworksLoaded ? (
+          library.artworksFailed ? (
+            <section className="owner-card" data-testid="your-pieces-load-failed">
+              <p role="alert">Couldn’t load your pieces.</p>
+              <button type="button" className="btn" onClick={() => void library.refreshArtworks()}>Try again</button>
+              <OwnerHelpLine />
+            </section>
+          ) : null
+        ) : groups.length === 0 ? (
+          <>
+            <p className="your-pieces-empty" data-testid="your-pieces-empty">
+              Your piece will appear here once it is linked to your account.
+            </p>
+            <OwnerHelpLine />
+          </>
         ) : groups.map(({ place, artworks: inPlace }) => (
           <section className="your-pieces-place" key={place.id} data-testid="your-pieces-place">
             {(groups.length > 1 || canTogether(inPlace)) && (
@@ -164,6 +176,13 @@ export default function YourPieces() {
             })}
           </section>
         ))}
+        {library.artworksLoaded && named.plate && !named.artworkId && !artworks.some(isNamed) && (
+          <section className="owner-card" data-testid="your-pieces-plate-not-yours">
+            <p>This piece isn’t on this account. Sign in with the account your piece is registered to.</p>
+            <button type="button" className="btn" onClick={() => void library.logout()}>Sign out</button>
+            <OwnerHelpLine />
+          </section>
+        )}
         {together && (() => {
           const place = places.find(item => item.id === together);
           const inPlace = groups.find(group => group.place.id === together)?.artworks.filter(artwork => artwork.cardId) || [];

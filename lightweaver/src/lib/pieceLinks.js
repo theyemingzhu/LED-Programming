@@ -19,6 +19,14 @@ export function isPlateCode(code) {
   return typeof code === 'string' && PLATE_CODE.test(code);
 }
 
+// True when a hash names Your pieces or an opened piece (#screen=pieces,
+// #screen=piece...), the addresses a plate's door link and Your pieces use.
+export function namesPieces(hash) {
+  const body = String(hash || '').replace(/^#/, '');
+  if (!body.includes('=')) return false;
+  return new URLSearchParams(body).get('screen')?.toLowerCase().startsWith('piece') === true;
+}
+
 // The hash for Your pieces. A piece wins over a plate when both are given.
 export function yourPiecesHash({ artworkId, plate } = {}) {
   const params = new URLSearchParams({ screen: CUSTOMER_HOME_VIEW });

@@ -966,11 +966,16 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
 
 // Someone who lives with a piece gets their own small home, not the maker's
 // setup workspace (its doors lead to screens a customer's address may not name).
-// The card update (section 'install') and the install task that "Load version N"
+// The card update (section 'install' with intent=update-card) and the install task that "Load version N"
 // starts (it runs the light check) are the maker screens they keep, while they run.
 export function CardScreen(props) {
-  const task = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.hash.slice(1)).get('task');
-  if (props.customerHome && props.route?.section !== 'install' && task !== 'install-project') return <CustomerPieceHome onOpenCardControl={props.onOpenCardControl} />;
+  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.hash.slice(1));
+  // The installer is the maker's whole workshop (USB, erase, factory reset). A customer reaches it
+  // only through the Update card action (intent=update-card) or the install task; a bare
+  // #section=install sends them back to their piece.
+  const installAllowed = (props.route?.section === 'install' && params.get('intent') === 'update-card')
+    || params.get('task') === 'install-project';
+  if (props.customerHome && !installAllowed) return <CustomerPieceHome onOpenCardControl={props.onOpenCardControl} />;
   return <MakerCardScreen {...props} />;
 }
 

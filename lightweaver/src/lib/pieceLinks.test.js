@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isPlateCode, pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash, yourPiecesHash } from './pieceLinks.js';
+import { isPlateCode, namesPieces, pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash, yourPiecesHash } from './pieceLinks.js';
 import { canonicalStudioHash, normalizeStudioView, studioViewFromHash } from './studioRoute.js';
 import { customerScreenKeys } from './customerHome.js';
 import { beginStudioGoogleSignIn, clearStudioGoogleSignInReturn } from './studioPasswordlessClient.js';
@@ -85,4 +85,9 @@ test('the player link comes from the known card address and never carries a toke
   // Falls back to the address, and refuses anything that is not local.
   assert.match(pieceOpenPlayerUrl({ ...base, cardAddress: '192.168.1.20' }), /host=192\.168\.1\.20/);
   assert.equal(pieceOpenPlayerUrl({ ...base, cardHostname: 'example.com' }), '');
+});
+
+test('namesPieces is true for the pieces screens and nothing else', () => {
+  for (const hash of ['#screen=pieces', '#screen=pieces&plate=AR-ABCD2345', '#screen=piece', '#screen=Piece&x=1']) assert.equal(namesPieces(hash), true, hash);
+  for (const hash of ['', '#', '#screen=card', '#screen=layout&plate=AR-ABCD2345', '#v3', '#plate=AR-ABCD2345', undefined]) assert.equal(namesPieces(hash), false, String(hash));
 });

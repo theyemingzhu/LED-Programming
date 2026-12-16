@@ -16,6 +16,8 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
+import OpenYourLights, { OpenYourLightsLoading } from '../components/pieces/OpenYourLights.jsx';
+import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
@@ -28,7 +30,7 @@ import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
 import { OPEN_PROJECTS_PANEL_EVENT, ProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
-import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { getCardBridgeState, releaseCardBridge, releaseInheritedBridgeWindowName } from '../lib/cardBridge.js';
@@ -399,9 +401,9 @@ function viewOptions(artworkReadOnly = false, customerHome = false) {
 // ProjectContext.jsx and cardIdentity.js make at their own boot — keeps this
 // a pure function of the same evidence the journey later re-derives from a
 // live connection; nothing here is a second store of that verdict.
-function bootstrapFirstRunSetupRoute() {
+function bootstrapFirstRunSetupRoute(force = false) {
   try {
-    if (window.location.hash) return;
+    if (window.location.hash && !force) return;
     const rememberedCard = readPersistedCardIdentity();
     const startupCopy = readPreferredStartupProject(PROJECT_AUTOSAVE_KEY, PROJECT_AUTOSAVE_BACKUP_KEY);
     const savedProjectRaw = startupCopy.payload;
@@ -3406,11 +3408,45 @@ function Shell({ offlineUpdateController = null }) {
   );
 }
 
+// The door link of a piece (#screen=pieces&plate=AR-...) opened by someone who
+// is not signed in. The maker's Studio would greet them with its Card setup, so
+// until the account is known they see a quiet wait, and when it is known to be
+// signed out, the one sign-in. The hash is left exactly as it came: it is what
+// lands them on Your pieces afterward. Every other address, and every other
+// session state, goes straight to the Studio as before.
+function StudioDoor({ offlineUpdateController }) {
+  const library = useCloudLibrary();
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
+  const [googleOutcome] = useState(studioGoogleSignInOutcome);
+  const [makerChosen, setMakerChosen] = useState(false);
+  // Google brings a person back to a bare address; the screen they left is kept aside.
+  const wantsDoor = !makerChosen && !readPendingShareToken()
+    && (namesPieces(hash) || (Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash())));
+  const status = library.session.status;
+  const showDoor = wantsDoor && status === 'unauthenticated';
+  useEffect(() => {
+    // Back from Google without an account: put the door link back and clear the outcome.
+    if (!showDoor || !googleOutcome || !studioGoogleSignInOutcome()) return;
+    routeStore.replace(clearStudioGoogleSignInReturn());
+  }, [showDoor, googleOutcome, routeStore]);
+  if (wantsDoor && status === 'loading') return <OpenYourLightsLoading />;
+  if (showDoor) {
+    return (
+      <OpenYourLights googleOutcome={googleOutcome} onOpenStudio={() => {
+        bootstrapFirstRunSetupRoute(true);
+        setMakerChosen(true);
+      }} />
+    );
+  }
+  return <Shell offlineUpdateController={offlineUpdateController} />;
+}
+
 function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null }) {
   return (
     <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope}>
       <CloudLibraryProvider>
-        <Shell offlineUpdateController={offlineUpdateController} />
+        <StudioDoor offlineUpdateController={offlineUpdateController} />
       </CloudLibraryProvider>
     </ProjectProvider>
   );

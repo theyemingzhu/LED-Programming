@@ -82,6 +82,12 @@ function googleReturnState() {
   }
 }
 
+// The screen a person was on when they left for Google, read without clearing it.
+export function studioGoogleSignInReturnHash() {
+  const { hash = '' } = googleReturnState();
+  return typeof hash === 'string' && hash.startsWith('#screen=') ? hash : '';
+}
+
 export function studioGoogleSignInSaveProject() {
   return googleReturnState().saveProjectId || '';
 }

@@ -1,0 +1,7 @@
+/* The "Need help?" line, and a card for a notice on Your pieces. */
+.owner-help { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
+.owner-help a { color: var(--text-hi); }
+/* A card for a notice on Your pieces. */
+.owner-card { display: grid; gap: var(--space-2); margin: var(--space-4) 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); }
+.owner-card p { margin: 0; color: var(--text-hi); font-size: var(--text-small); line-height: var(--lh-body, 1.5); }
+.owner-card .btn { justify-self: start; }

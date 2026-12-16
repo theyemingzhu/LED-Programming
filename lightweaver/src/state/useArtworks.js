@@ -25,7 +25,7 @@ function writeCurrentArtworkId(id) {
 // run(action) is the context's accountAction: it answers { ok, value } or
 // { ok: false, error } and drops answers that belong to an older sign-in.
 export function useArtworks({ client, session, run }) {
-  const [data, setData] = useState({ places: [], artworks: [], loaded: false });
+  const [data, setData] = useState({ places: [], artworks: [], loaded: false, failed: false });
   const [currentId, setCurrentId] = useState(readCurrentArtworkId);
   const epochRef = useRef(0);
   const signedIn = session?.status === 'authenticated' && !session.mustChangePassword;
@@ -36,14 +36,17 @@ export function useArtworks({ client, session, run }) {
     const epoch = epochRef.current;
     const result = await run(() => client.listArtworks());
     if (result.ok && epoch === epochRef.current) {
-      setData({ places: result.value.places, artworks: result.value.artworks, loaded: true });
+      setData({ places: result.value.places, artworks: result.value.artworks, loaded: true, failed: false });
+    } else if (!result.ok && result.error && epoch === epochRef.current) {
+      // A real failure, not a stale or signed-out answer: say so, so the screen can offer another go.
+      setData(current => (current.loaded ? current : { ...current, failed: true }));
     }
     return result;
   }, [client, run, signedIn]);
 
   useEffect(() => {
     epochRef.current += 1;
-    setData({ places: [], artworks: [], loaded: false });
+    setData({ places: [], artworks: [], loaded: false, failed: false });
     if (!signedIn) return undefined;
     refreshArtworks();
     return () => { epochRef.current += 1; };
@@ -104,6 +107,7 @@ export function useArtworks({ client, session, run }) {
     places: data.places,
     artworks: data.artworks,
     artworksLoaded: data.loaded,
+    artworksFailed: data.failed,
     currentArtwork,
     selectArtwork,
     refreshArtworks,

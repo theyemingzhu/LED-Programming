@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
+import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
 import {
   beginStudioGoogleSignIn, requestStudioEmailCode, verifyStudioEmailCode,
 } from '../../lib/studioPasswordlessClient.js';
@@ -98,6 +99,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
     <section className="cloud-library-guidance studio-sign-in" aria-labelledby={`${baseId}-title`}>
       <strong id={`${baseId}-title`}>Sign in to open your projects on any computer</strong>
       {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
+      {googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
       {methods.google && !recipient && (
         <button type="button" className="btn primary studio-sign-in-google" disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google

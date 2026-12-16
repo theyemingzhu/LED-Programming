@@ -10,6 +10,8 @@ import { MATRIX_PROJECT_ID, cardState } from './harness/cardStates';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 
+test.use({ deviceScaleFactor: 2 });
+
 const MAKER_WORDS = /keeper|grant|publish|customer|account role/i;
 
 async function customerWithTwoPlaces(email = 'client@example.test') {
@@ -197,8 +199,9 @@ test('the hash names a piece or a plate and that row is marked; an unknown one l
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(rows.first()).not.toHaveAttribute('aria-current', 'true');
 
-  // Unknown plate, unknown piece, malformed plate: a plain list, no error, no hint.
-  for (const hash of ['#screen=pieces&plate=AR-ZZZZ2222', '#screen=pieces&piece=nope', '#screen=pieces&plate=junk']) {
+  // Unknown piece, malformed plate: a plain list, no error, no hint. (A well-formed plate that
+  // is not on this account has its own card, tested below.)
+  for (const hash of ['#screen=pieces&piece=nope', '#screen=pieces&plate=junk']) {
     await page.evaluate(next => { window.location.hash = next; }, hash);
     await expect(rows).toHaveCount(2);
     await expect(page.locator('[data-named="true"]')).toHaveCount(0);
@@ -702,5 +705,115 @@ test.describe('the control drawer', () => {
     await drawer.getByRole('button', { name: 'Manage cards' }).click();
     await expect(drawer).toHaveCount(0);
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Find cards' })).toBeVisible();
+  });
+});
+
+test('a plate that is not on this account says so, with a way to sign out', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
+  const card = page.getByTestId('your-pieces-plate-not-yours');
+  await expect(card).toContainText('This piece isn’t on this account. Sign in with the account your piece is registered to.');
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(page.locator('[data-named="true"]')).toHaveCount(0);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+  await card.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+});
+
+test('a plate that is on this account shows no not-yours card', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  await fixture.install(page);
+  await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(page.getByTestId('your-pieces-plate-not-yours')).toHaveCount(0);
+});
+
+test('a list that will not load says so and Try again loads it', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  fixture.artworkListFailures.push(500);
+  await fixture.install(page);
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const failed = page.getByTestId('your-pieces-load-failed');
+  await expect(failed).toContainText('Couldn’t load your pieces.');
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(0);
+  if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  await expect(failed).toHaveCount(0);
+});
+
+test('with no help address set, no Need help line shows anywhere on Your pieces', async ({ page }) => {
+  const { fixture } = await piecesWithLoopLinks();
+  fixture.artworkListFailures.push(500);
+  await fixture.install(page);
+  await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('your-pieces-load-failed')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Need help?');
+});
+
+test.describe('the door link while signed out', () => {
+  async function signedOutDoor(page: Page, hash: string) {
+    const fixture = new LibraryFixture(null, 'nobody@example.test');
+    fixture.addAccount('client', 'customer', { displayName: 'client@example.test', mustChangePassword: false });
+    const project = fixture.seed('Shared piece');
+    const austin = fixture.seedPlace('Austin');
+    fixture.seedArtwork({ name: 'Lotus', placeId: austin.id, projectId: project.id, position: 0, registryCode: PLATE, publishedRevision: 1 });
+    fixture.grantArtworks('client', { placeId: austin.id });
+    fixture.googleSignInAs = 'client';
+    await fixture.install(page);
+    await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
+    return fixture;
+  }
+
+  test('a signed-out owner sees Open your lights, not the maker Studio, and the link survives Google', async ({ page }) => {
+    const fixture = await signedOutDoor(page, `#screen=pieces&plate=${PLATE}`);
+    const door = page.getByTestId('open-lights');
+    await expect(door.getByRole('heading', { name: 'Open your lights' })).toBeVisible();
+    await expect(door).toContainText('Sign in with the account your piece is registered to.');
+    await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.locator('aside.rail')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Card setup/i);
+    expect(await page.evaluate(() => window.location.hash)).toBe(`#screen=pieces&plate=${PLATE}`);
+    if (process.env.LW_SHOT) await page.screenshot({ path: process.env.LW_SHOT });
+
+    await door.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page.getByTestId('your-pieces')).toBeVisible();
+    expect(fixture.googleStarts.length).toBe(1);
+    await expect(page.getByTestId('your-pieces-row').first()).toHaveAttribute('data-named', 'true');
+    expect(await page.evaluate(() => window.location.hash)).toContain(`plate=${PLATE}`);
+  });
+
+  test('the link survives an email code too', async ({ page }) => {
+    const fixture = await signedOutDoor(page, '#screen=pieces');
+    await page.route('**/api/account/methods', route => route.fulfill({ json: { enabled: true, google: false, email: true } }));
+    await page.route('**/api/account/email/start', route => route.fulfill({ json: { accepted: true } }));
+    await page.route('**/api/account/email/verify', route => {
+      fixture.username = 'client';
+      fixture.role = 'customer';
+      return route.fulfill({ json: { session: { username: 'client', displayName: 'client@example.test', role: 'customer', mustChangePassword: false } } });
+    });
+    await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
+    const door = page.getByTestId('open-lights');
+    await door.getByLabel('Email address').fill('client@example.test');
+    await door.getByRole('button', { name: 'Email me a code' }).click();
+    await door.getByLabel('Sign-in code').fill('123456');
+    await door.getByRole('button', { name: 'Verify code' }).click();
+    await expect(page.getByTestId('your-pieces')).toBeVisible();
+    await expect(page.getByTestId('your-pieces-row').first()).toHaveAttribute('data-named', 'true');
+  });
+
+  test('the maker link opens the normal Studio', async ({ page }) => {
+    await signedOutDoor(page, '#screen=pieces');
+    await page.getByTestId('open-lights-maker').click();
+    await expect(page.getByTestId('open-lights')).toHaveCount(0);
+    await expect(page.locator('aside.rail')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card/);
+  });
+
+  test('a bare address is the Studio as before, with no door', async ({ page }) => {
+    await signedOutDoor(page, '');
+    await expect(page.locator('aside.rail')).toBeVisible();
+    await expect(page.getByTestId('open-lights')).toHaveCount(0);
   });
 });
