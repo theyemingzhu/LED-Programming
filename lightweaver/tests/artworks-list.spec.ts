@@ -419,6 +419,38 @@ test('an owner finds two new cards on the Wi-Fi and makes a new place with two p
   await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
 });
 
+test('a worker finds new cards on the Wi-Fi and makes a new place with pieces from them, and sees no Edit control', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  fixture.seed('Lotus piece');
+  for (const entry of FOUND) fixture.seedAccountCard({ cardId: entry.id, hostname: entry.host, address: entry.address });
+  await fixture.install(page);
+  await installFound(page, FOUND);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+
+  const dialog = await openProjects(page);
+  const list = dialog.getByTestId('artworks-list');
+  // A worker adds; nothing here edits or removes.
+  await expect(list.getByRole('button', { name: 'New place' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await list.getByRole('button', { name: 'Find cards on this Wi-Fi' }).click();
+
+  const found = list.getByTestId('found-card');
+  await expect(found).toHaveCount(3, { timeout: 60000 });
+  await list.getByLabel('Place for these pieces').selectOption({ label: 'New place' });
+  await list.getByLabel('New place name').fill('Austin');
+  await list.getByLabel('Project for the pieces').selectOption({ label: 'Lotus piece' });
+  await list.getByRole('button', { name: 'Make these pieces' }).click();
+
+  await expect(list.getByTestId('found-card')).toHaveCount(0);
+  await expect.poll(() => fixture.artworks.size).toBe(3);
+  expect([...fixture.places.values()].map(place => place.name)).toEqual(['Austin']);
+  expect([...fixture.artworks.values()].map((item: any) => item.cardId).sort()).toEqual(FOUND.map(entry => entry.id).sort());
+  await expect(list.getByTestId('artwork-row')).toHaveCount(3);
+  await expect(list.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(list.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/keeper|grant|publish|token|customer draft/i);
+});
+
 test('finding cards with every card already a piece says so in one line and offers nothing to make', async ({ page }) => {
   const fixture = new LibraryFixture('owner');
   const project = fixture.seed('Lotus piece');

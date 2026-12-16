@@ -10,7 +10,7 @@ const NEW_PLACE = '__new-place';
 export const NO_CARDS_SENTENCE = 'No cards replied. Check that you are on the cards\' Wi-Fi and that this browser may use the local network.';
 export const BLOCKED_SENTENCE = 'This browser cannot look for cards by itself. Try Chrome or Edge on a computer on the cards\' Wi-Fi.';
 
-// Where the owner's library already remembers cards, so the search tries them first.
+// Where the library already remembers cards, so the search tries them first.
 function rememberedHosts(artworks) {
   return artworks.flatMap(artwork => [artwork.cardAddress, artwork.cardHostname]).filter(Boolean);
 }
@@ -157,7 +157,7 @@ export function FindCards({
   );
 }
 
-// The prepared form for one card the owner is connected to: a place, a piece
+// The prepared form for one card the signed-in person is connected to: a place, a piece
 // name, a project, and "Add". Opened from Card Home or from the attach line.
 export function AddCardForm({ request, places, artworks, projects, defaultProjectId, busy, onAdd, onClose }) {
   const [placeChoice, setPlaceChoice] = useState(places.length === 1 ? places[0].id : places.length ? '' : NEW_PLACE);

@@ -445,8 +445,8 @@ export async function handleLibraryRequest({
     if (segments[0] === 'places') {
       if (segments.length === 1) {
         if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
-        if (identity.role !== 'owner') {
-          return errorResponse(403, 'forbidden', 'Only an owner may change places and artworks.', requestId);
+        if (identity.role !== 'owner' && identity.role !== 'worker') {
+          return errorResponse(403, 'forbidden', 'Only an owner or a worker may add places and artworks.', requestId);
         }
         const place = validatePlaceBody(await readJson(request, 4096));
         return jsonResponse({ place: await store.createPlace({ place, ...mutationContext(identity, requestId) }) }, 201);
@@ -514,8 +514,8 @@ export async function handleLibraryRequest({
       if (segments.length === 1) {
         if (method === 'GET') return jsonResponse(await store.listArtworks({ identity }));
         if (method === 'POST') {
-          if (identity.role !== 'owner') {
-            return errorResponse(403, 'forbidden', 'Only an owner may change places and artworks.', requestId);
+          if (identity.role !== 'owner' && identity.role !== 'worker') {
+            return errorResponse(403, 'forbidden', 'Only an owner or a worker may add places and artworks.', requestId);
           }
           const artwork = validateArtworkCreate(await readJson(request, 4096));
           return jsonResponse({
