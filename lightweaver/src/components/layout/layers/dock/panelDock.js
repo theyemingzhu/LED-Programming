@@ -12,7 +12,7 @@ export const NOT_GROUPABLE = ['layers', 'comps'];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
 // These are the heights before the owner drags one. Comps is only its tab row. Patterns fits Recent, two swatch rows, the name bar, Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { patterns: 264, advanced: 196 };
+export const DOCKED_DEFAULT_H = { patterns: 288, advanced: 196 };
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;
