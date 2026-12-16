@@ -307,13 +307,13 @@ function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
   );
 }
 
-export function ArtworksList({ onProjectOpened }) {
+export function ArtworksList({ onProjectOpened, startForm = null }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
   const [editing, setEditing] = useState(false);
   // One open form at a time: { kind: 'place' | 'rename-place' | 'add' | 'artwork', id }
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState(() => (startForm === 'find' ? { kind: 'find' } : null));
   const [busy, setBusy] = useState('');
   // The place whose "All together" panel is open, if any.
   const [together, setTogether] = useState(null);

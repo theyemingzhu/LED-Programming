@@ -6,7 +6,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
 import { cardHomeAddOffer, seenWhere } from '../lib/artworkSetup.js';
 import { readCardNotNow, requestAddCard, writeCardNotNow } from '../lib/artworkAddRequest.js';
-import { requestProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
+import { requestProjectsPanel } from '../components/home/homeEvents.js';
 import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 
 export function AddCardToPlace() {
@@ -31,7 +31,7 @@ export function AddCardToPlace() {
       name: readiness?.cardNameSupported === true ? String(readiness.cardName || '').trim() : '',
       ...seenWhere({ host: cardLink?.host, hostname: cardLink?.card?.hostname, address: cardLink?.card?.address }),
     });
-    requestProjectsPanel();
+    requestProjectsPanel({ page: 'artworks' });
   };
 
   return (

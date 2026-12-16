@@ -308,8 +308,10 @@ async function importSeededProjectFileThroughTopBar(page: any, recordId: string)
   }, recordId);
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const loadDialog = page.getByRole('dialog', { name: 'Projects' });
+  // Headless Chromium has the open picker it cannot answer; use the file input path.
+  await page.evaluate(() => { (window as any).showOpenFilePicker = undefined; });
   const chooserPromise = page.waitForEvent('filechooser');
-  await loadDialog.getByRole('button', { name: 'Import from computer' }).click();
+  await loadDialog.getByRole('button', { name: 'Open file…' }).click();
   const chooser = await chooserPromise;
   await chooser.setFiles({
     name: `${recordId}.lw.json`,

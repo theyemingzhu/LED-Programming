@@ -224,7 +224,7 @@ test('a storage-quota write does not claim the edit as saved, offers export, and
   await page.getByTestId('topbar-projects').click();
   await expect(page.getByTestId('projects-panel')).toBeVisible();
   await expect(page.getByTestId('project-save-limited')).toBeVisible();
-  await expect(page.getByTestId('project-save-limited')).toContainText('Export to computer');
+  await expect(page.getByTestId('project-save-limited')).toContainText('Save a copy to computer');
 
   // The previous good copy — primary AND backup slot — is exactly what it
   // was before the failed write attempt; the failed edit never reached

@@ -31,7 +31,20 @@ import { useSetupJourney } from '../hooks/useSetupJourney.js';
 import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.js';
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
-import { OPEN_PROJECTS_PANEL_EVENT, ProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
+import { HomeScreen } from '../components/home/HomeScreen.jsx';
+import { ProjectSwitcher } from '../components/home/ProjectSwitcher.jsx';
+import { OPEN_PROJECTS_PANEL_EVENT } from '../components/home/homeEvents.js';
+import { homePageFromHash, withHomePage, withoutHome } from '../lib/homeRoute.js';
+import {
+  fileAccessSupported,
+  pickAndWriteNewProjectFile,
+  pickProjectFileToOpen,
+  rememberProjectFile,
+  writeRememberedProjectFile,
+  readRememberedProjectFile,
+} from '../lib/projectFileHandles.js';
+import { downloadJsonFile } from '../lib/downloadFile.js';
+import { projectSummary } from '../lib/projectSummary.js';
 import { clearStudioGoogleSignInReturn, studioGoogleSignInFrom, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
 import { AccountButton, OPEN_SIGN_IN_EVENT, SignInDialog } from '../components/projects/SignInDialog.jsx';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
@@ -63,7 +76,7 @@ import {
   resumeCardLink,
   subscribeCardLink,
 } from '../lib/cardLink.js';
-import { exportProjectToFile, importProjectFromPickedFile } from '../lib/projectTransfer.js';
+import { exportProjectToFile, importProjectFromPickedFile, makePortableProject } from '../lib/projectTransfer.js';
 import { onLaunchFiles } from '../lib/installApp.js';
 import { useInstallApp } from '../hooks/useInstallApp.js';
 import { projectCopyKind } from '../lib/projectCopyLabel.js';
@@ -453,7 +466,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onPreferences, onAccount, showProject = true, customerHome = false }) {
+function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -498,11 +511,19 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
     : null;
   return (
     <header className="topbar">
-      <div className="brand" role="img" aria-label="Lightweaver"><span className="glyph" /><span className="name">Lightweaver</span></div>
+      {customerHome ? (
+        <div className="brand" role="img" aria-label="Lightweaver"><span className="glyph" /><span className="name">Lightweaver</span></div>
+      ) : (
+        // The logo is the way Home: files and accounts, like a design app's start screen.
+        <button type="button" className="brand brand-home" data-testid="topbar-brand" title="Projects and files" onClick={() => onOpenHome('recent')}>
+          <span className="glyph" aria-hidden="true" /><span className="name">Lightweaver</span>
+          <span className="sr-only">Open Projects</span>
+        </button>
+      )}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>
-        <span>Projects</span><span className="sep">/</span>
+        <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} /><span className="sep">/</span>
         {nameDraft !== null ? (
           <input
             className="proj proj-edit"
@@ -542,7 +563,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
         {installButton}
         {/* One Projects button: new, open, save and export all live in its panel. */}
-        {action({ label: 'Projects', title: 'New, open, save and export projects', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
+        {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
         {/* Like a desktop design app: who is signed in sits at the far right. */}
         <AccountButton onOpen={onAccount} />
@@ -1069,7 +1090,8 @@ function Shell({ offlineUpdateController = null }) {
   // on its own, so nothing can leave the two disagreeing.
   const navigateToView = useCallback(nextView => {
     const target = normalizeStudioView(nextView, viewOpts());
-    const current = routeStore.read();
+    // Going to a screen leaves Home, so the param is not carried over.
+    const current = withoutHome(routeStore.read());
     const next = canonicalStudioHash(current, target);
     // A different screen is a step Back can return to (studioRoute push).
     if (studioViewFromHash(current, viewOpts()) !== target) routeStore.push(next);
@@ -1127,13 +1149,11 @@ function Shell({ offlineUpdateController = null }) {
   };
   const [googleOutcome, setGoogleOutcome] = useState(studioGoogleSignInOutcome);
   const [googleSaveProjectId] = useState(() => googleOutcome ? studioGoogleSignInSaveProject() : '');
-  const [projectsView, setProjectsView] = useState(() => googleOutcome ? 'online' : 'device');
   // Where a Google sign-in started: the Projects panel reopens for one begun
   // there; one begun from the top bar just lands back on the same screen.
   const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
   const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
   // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
-  const [projectsPanelOpen, setProjectsPanelOpen] = useState(() => googleReturnsHere && googleFrom === 'projects');
   // The centred sign-in window. A Google return that did not sign in reopens
   // it with the reason, so the next try is one press away.
   const [signIn, setSignIn] = useState(() => googleReturnsHere && googleOutcome !== 'success'
@@ -1142,8 +1162,9 @@ function Shell({ offlineUpdateController = null }) {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
     const returnHash = clearStudioGoogleSignInReturn();
     resumeUserNavigated.current = true;
-    routeStore.replace(returnHash);
-  }, [googleOutcome, routeStore]);
+    // A sign-in begun from Projects comes back to Home's Online library.
+    routeStore.replace(googleReturnsHere && googleFrom === 'projects' ? withHomePage(returnHash, 'online') : withoutHome(returnHash));
+  }, [googleOutcome, routeStore]); // eslint-disable-line react-hooks/exhaustive-deps
   const [saveDialogMode, setSaveDialogMode] = useState(() => googleSaveProjectId ? 'google-return' : null);
   const [projectAssociationSaveBlocked, setProjectAssociationSaveBlockedState] = useState(isProjectLibrarySaveBlocked);
   const setProjectAssociationSaveBlocked = useCallback(blocked => {
@@ -1362,7 +1383,8 @@ function Shell({ offlineUpdateController = null }) {
     // The rail can select the Card route already on screen. Record the
     // choice even when there is no URL change for the resume effect to see.
     resumeUserNavigated.current = true;
-    const currentHash = routeStore.read();
+    const rawHash = routeStore.read();
+    const currentHash = withoutHome(rawHash);
     const params = new URLSearchParams(currentHash.slice(1));
     const fromOtherScreen = studioViewFromHash(currentHash, viewOpts()) !== 'card';
     params.set('screen', 'card');
@@ -1374,7 +1396,7 @@ function Shell({ offlineUpdateController = null }) {
     if (tool) params.set('tool', tool);
     const nextHash = `#${params.toString()}`;
     flushProjectAutosave();
-    if (currentHash === nextHash) return;
+    if (rawHash === nextHash) return;
     markCardSectionNavigation();
     if (keepBack) routeStore.push(nextHash, { cardToolFrom: currentHash });
     else if (fromOtherScreen) routeStore.push(nextHash);
@@ -1402,8 +1424,8 @@ function Shell({ offlineUpdateController = null }) {
     // The Play entry and every old Playlist link open Layout with the Timeline up.
     if (requested === 'play' || requested === 'playlist') {
       const next = canonicalStudioHash('#screen=playlist', 'layout');
-      const current = routeStore.read();
-      if (current !== next) {
+      const current = withoutHome(routeStore.read());
+      if (routeStore.read() !== next) {
         if (studioViewFromHash(current, viewOpts()) !== 'layout') routeStore.push(next);
         else routeStore.replace(next);
       }
@@ -1420,7 +1442,7 @@ function Shell({ offlineUpdateController = null }) {
     if (installActiveRef.current) return;
     if (nextView === 'playlist') { navigateStudio('playlist'); return; }
     const target = normalizeStudioView(nextView, viewOpts());
-    const current = routeStore.read();
+    const current = withoutHome(routeStore.read());
     const sameView = studioViewFromHash(current, viewOpts()) === target;
     const params = new URLSearchParams(sameView ? current.replace(/^#/, '') : '');
     params.set('screen', target);
@@ -2801,16 +2823,44 @@ function Shell({ offlineUpdateController = null }) {
       },
     });
   }, [markProjectPersisted, projectLifecycle.editedRevision, projectLifecycle.generation, saveProjectToBrowserGuarded, serializeProject]);
-  const onDownload = useCallback(async () => {
-    const { project, marker } = latestProjectSaveStateRef.current;
+  // Save a copy to the computer. Where the browser can remember a file, the
+  // owner picks it once and Home remembers it, so the next save can go straight
+  // back to the same file. Elsewhere this is the plain download it always was.
+  // `copyOf` saves another project (a browser copy chosen in Home) and leaves
+  // the open project's saved state alone.
+  const saveCopyToComputer = useCallback(async (copyOf = null) => {
+    const state = latestProjectSaveStateRef.current;
+    const project = copyOf || state.project;
+    const marker = copyOf ? null : state.marker;
     const partialCardCopy = projectCopyKind(project) === 'card-partial';
+    const remember = async text => pickAndWriteNewProjectFile({
+      suggestedName: canonicalProjectFileName(project.name),
+      text,
+      meta: {
+        projectId: project.id,
+        projectName: project.name,
+        summary: (() => { try { return projectSummary(project); } catch { return null; } })(),
+        savedAt: Date.now(),
+      },
+    });
     try {
-      const ok = await exportProjectToFile({ serializeProject: () => project, projectName: project.name });
+      const ok = await exportProjectToFile({
+        serializeProject: () => project,
+        projectName: project.name,
+        download: fileAccessSupported()
+          ? async (filename, payload) => {
+            const picked = await remember(JSON.stringify(payload, null, 2));
+            if (picked.ok) return true;
+            if (picked.reason === 'cancelled') return false;
+            return downloadJsonFile(filename, payload);
+          }
+          : downloadJsonFile,
+      });
       if (!ok) {
         showWorkspaceEvent('No backup file was saved.', { kind: 'info' });
         return;
       }
-      if (isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
+      if (marker && isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
       const filename = canonicalProjectFileName(project.name);
       showWorkspaceEvent(partialCardCopy
         ? `Partial card copy saved: ${filename} (no artwork)`
@@ -2820,16 +2870,61 @@ function Shell({ offlineUpdateController = null }) {
       showWorkspaceEvent(`Could not save the project backup. ${reason}`, { kind: 'error', persistent: true });
     }
   }, [isProjectLifecycleMarkerCurrent, markProjectPersisted, showWorkspaceEvent]);
-  // A signed-in owner's work lives in the online library, so Open lands there.
-  const cloudSignedIn = cloudLibrary.session.status === 'authenticated';
-  const onLoad = useCallback(() => {
-    setProjectsView(cloudSignedIn ? 'online' : 'device');
-    setProjectsPanelOpen(true);
-  }, [cloudSignedIn]);
-  const openOnlineProjects = useCallback(() => {
-    setProjectsView('online');
-    setProjectsPanelOpen(true);
-  }, []);
+
+  // Save the open project back to the file Home remembers for it.
+  const saveToRememberedFile = useCallback(async entry => {
+    const { project, marker } = latestProjectSaveStateRef.current;
+    try {
+      const text = JSON.stringify(await makePortableProject(project), null, 2);
+      const result = await writeRememberedProjectFile(entry.key, text);
+      if (result.ok) {
+        if (isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
+        showWorkspaceEvent(`Saved to ${entry.fileName}`);
+        return;
+      }
+      if (result.reason === 'missing') {
+        showWorkspaceEvent(`${entry.fileName} is no longer there. Choose where to save it.`, { kind: 'info' });
+        await saveCopyToComputer();
+        return;
+      }
+      showWorkspaceEvent(result.reason === 'denied'
+        ? `The browser did not allow saving to ${entry.fileName}. Try again and allow it.`
+        : `Could not save to ${entry.fileName}. Try again.`, { kind: 'error', persistent: true });
+    } catch (error) {
+      showWorkspaceEvent(`Could not save to ${entry.fileName}. ${error?.message || 'Try again.'}`, { kind: 'error', persistent: true });
+    }
+  }, [isProjectLifecycleMarkerCurrent, markProjectPersisted, saveCopyToComputer, showWorkspaceEvent]);
+
+  // Home is part of the URL: `home=<page>` on top of the current screen.
+  // Opening is a step Back can undo; closing from the screen takes that step
+  // back, and closing because a project opened just removes the param.
+  const homePage = customerHome ? '' : homePageFromHash(routeHash);
+  const homePushedRef = useRef(false);
+  useEffect(() => { if (!homePage) homePushedRef.current = false; }, [homePage]);
+  const openHome = useCallback((page = 'recent') => {
+    if (customerHomeRef.current) return;
+    const current = routeStore.read();
+    if (homePageFromHash(current)) { routeStore.replace(withHomePage(current, page)); return; }
+    homePushedRef.current = routeStore.push(withHomePage(current, page));
+  }, [routeStore]);
+  const closeHome = useCallback(() => {
+    const current = routeStore.read();
+    if (!homePageFromHash(current)) return;
+    if (homePushedRef.current && window.history.length > 1) {
+      homePushedRef.current = false;
+      window.history.back();
+    } else routeStore.replace(withoutHome(current));
+  }, [routeStore]);
+  const closeHomeInPlace = useCallback(() => {
+    const current = routeStore.read();
+    if (homePageFromHash(current)) routeStore.replace(withoutHome(current));
+  }, [routeStore]);
+  const setHomePage = useCallback(page => {
+    routeStore.replace(withHomePage(routeStore.read(), page));
+  }, [routeStore]);
+  const onDownload = useCallback(() => saveCopyToComputer(), [saveCopyToComputer]);
+  const onLoad = useCallback(() => openHome('recent'), [openHome]);
+  const openOnlineProjects = useCallback(() => openHome('online'), [openHome]);
   useEffect(() => {
     const open = event => setSignIn({ from: event.detail?.from === 'projects' ? 'projects' : 'studio', outcome: null });
     window.addEventListener(OPEN_SIGN_IN_EVENT, open);
@@ -2847,9 +2942,10 @@ function Shell({ offlineUpdateController = null }) {
   // Preferences' "Manage projects" button (and any other surface) opens the
   // panel through this event, the same pattern as the Connect panel.
   useEffect(() => {
-    window.addEventListener(OPEN_PROJECTS_PANEL_EVENT, onLoad);
-    return () => window.removeEventListener(OPEN_PROJECTS_PANEL_EVENT, onLoad);
-  }, [onLoad]);
+    const open = event => openHome(typeof event?.detail?.page === 'string' ? event.detail.page : 'recent');
+    window.addEventListener(OPEN_PROJECTS_PANEL_EVENT, open);
+    return () => window.removeEventListener(OPEN_PROJECTS_PANEL_EVENT, open);
+  }, [openHome]);
   // Retry for the association save block: re-run the exact handoff the current
   // workspace needs; success lifts the block (the banner disappears).
   const retryAssociationSaveBlock = useCallback(async () => {
@@ -2936,9 +3032,6 @@ function Shell({ offlineUpdateController = null }) {
     });
     return association.ok ? replacement : { ...association, replacementCommitted: true };
   }, [onMatchedCardProjectLoaded, replaceProject]);
-  const onImport = useCallback(() => {
-    if (!projectFileOpeningRef.current) fileInputRef.current?.click();
-  }, []);
   const onNew = useCallback(async () => {
     const result = await replaceWithNewProject();
     if (result.ok) clearAllProjectAssociations(associationIo);
@@ -2958,14 +3051,30 @@ function Shell({ offlineUpdateController = null }) {
     () => createImportAssociationCleanup(associationIo),
     [associationIo],
   );
-  const openProjectFile = useCallback(async (file) => {
-    if (!file || projectFileOpeningRef.current) return;
+  // `handle` is the file's handle when the browser gave one (the file picker,
+  // an installed-app launch); Home remembers it so the file can be saved to
+  // again without asking where it is.
+  const openProjectFile = useCallback(async (file, handle = null) => {
+    if (!file || projectFileOpeningRef.current) return { ok: false, reason: 'busy' };
     projectFileOpeningRef.current = true;
     setProjectFileOpening(true);
+    let outcome = { ok: false };
     try {
       const result = await importProjectFromPickedFile(file, { replaceProject, ...projectImportCleanup });
+      outcome = result;
       if (result.ok) {
-        setProjectsPanelOpen(false);
+        closeHomeInPlace();
+        if (handle) {
+          const opened = result.project;
+          try {
+            await rememberProjectFile(handle, {
+              projectId: opened?.id,
+              projectName: opened?.name,
+              summary: (() => { try { return projectSummary(opened); } catch { return null; } })(),
+              openedAt: Date.now(),
+            });
+          } catch { /* the project is open; only the shortcut to its file is missing */ }
+        }
         if (result.missingRecordingNotice) {
           showWorkspaceEvent(result.missingRecordingNotice, { kind: 'info', persistent: true });
         } else {
@@ -2977,11 +3086,13 @@ function Shell({ offlineUpdateController = null }) {
     } catch (error) {
       const reason = error instanceof SyntaxError ? 'Choose a valid Lightweaver project backup.' : error?.message || 'Try opening the file again.';
       showWorkspaceEvent(`Could not open this project file. ${reason}`, { kind: 'error', persistent: true });
+      outcome = { ok: false, error };
     } finally {
       projectFileOpeningRef.current = false;
       setProjectFileOpening(false);
     }
-  }, [projectImportCleanup, replaceProject, showWorkspaceEvent]);
+    return outcome;
+  }, [closeHomeInPlace, projectImportCleanup, replaceProject, showWorkspaceEvent]);
   const onFile = useCallback(async (event) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -2989,9 +3100,71 @@ function Shell({ offlineUpdateController = null }) {
     input.value = '';
     await openProjectFile(file);
   }, [openProjectFile]);
+  // Open file…: the browser's file picker where it has one (so the file can be
+  // remembered), else the plain file input.
+  const onOpenFile = useCallback(async () => {
+    if (projectFileOpeningRef.current) return;
+    if (fileAccessSupported()) {
+      const picked = await pickProjectFileToOpen();
+      if (picked.ok) { await openProjectFile(picked.file, picked.handle); return; }
+      if (picked.reason === 'cancelled') return;
+    }
+    fileInputRef.current?.click();
+  }, [openProjectFile]);
+  // A remembered file: the browser asks permission, then it opens like any file.
+  const openFileEntry = useCallback(async entry => {
+    const read = await readRememberedProjectFile(entry.key);
+    if (!read.ok) {
+      showWorkspaceEvent(read.reason === 'missing'
+        ? `${entry.fileName} is no longer there. Remove it from the list or open it again.`
+        : read.reason === 'denied'
+          ? `The browser did not allow reading ${entry.fileName}. Try again and allow it.`
+          : `Could not open ${entry.fileName}.`, { kind: 'error', persistent: true });
+      return { ok: false, reason: read.reason };
+    }
+    return openProjectFile(read.file, read.handle);
+  }, [openProjectFile, showWorkspaceEvent]);
   // A project file opened from Finder ("Open with Lightweaver Studio") in the
-  // installed app takes the same path as one picked with Projects > Open.
-  useEffect(() => onLaunchFiles(files => openProjectFile(files[files.length - 1])), [openProjectFile]);
+  // installed app takes the same path as one picked with Open file.
+  useEffect(() => onLaunchFiles((files, handles) => openProjectFile(files[files.length - 1], handles?.[files.length - 1] || null)), [openProjectFile]);
+  const reportOpenFailure = useCallback(result => showWorkspaceEvent(
+    result?.error?.message || (result?.reason === 'stale-session'
+      ? 'Your session changed. Sign in again from Projects.'
+      : 'The project could not be opened.'),
+    { kind: 'error', persistent: true, review: true },
+  ), [showWorkspaceEvent]);
+  const onOnlineProjectOpened = useCallback(result => {
+    closeHomeInPlace();
+    setGoogleOutcome(null);
+    if (result?.project?.missingRecordingNotice) {
+      showWorkspaceEvent(result.project.missingRecordingNotice, { kind: 'info', persistent: true });
+    }
+  }, [closeHomeInPlace, showWorkspaceEvent]);
+  // One way to open any project Home lists, wherever it lives.
+  const openHomeItem = useCallback(async (item, { inline = false } = {}) => {
+    try {
+      if (item.source === 'device') {
+        const result = await openBrowserProject(item.raw);
+        if (result?.ok) closeHomeInPlace();
+        else if (!['cancelled', 'superseded'].includes(result?.reason)) reportOpenFailure(result);
+        return result;
+      }
+      if (item.source === 'online') {
+        const result = await cloudLibraryRef.current.openProject(item.raw);
+        if (result?.ok) onOnlineProjectOpened(result);
+        else if (!inline && !['cancelled', 'superseded'].includes(result?.reason)) reportOpenFailure(result);
+        return result;
+      }
+      return await openFileEntry(item.raw);
+    } catch (error) {
+      reportOpenFailure({ error });
+      return { ok: false, error };
+    }
+  }, [closeHomeInPlace, onOnlineProjectOpened, openBrowserProject, openFileEntry, reportOpenFailure]);
+  const openCardHomeFromHome = useCallback(() => {
+    resumeUserNavigated.current = true;
+    routeStore.push('#screen=card&section=overview');
+  }, [routeStore]);
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
   const underlyingView = view === 'discovery'
@@ -3242,6 +3415,9 @@ function Shell({ offlineUpdateController = null }) {
         hasUnsavedChanges={projectHasUnsavedChanges}
         onRenameProject={setProjectName}
         onLoad={onLoad}
+        onOpenHome={openHome}
+        onOpenSwitcherItem={openHomeItem}
+        onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
         onAccount={() => setSignIn({ from: 'studio', outcome: null })}
         customerHome={customerHome || inviteGate}
@@ -3434,33 +3610,26 @@ function Shell({ offlineUpdateController = null }) {
         onReconnect={reconnectFromCardControl}
         onManageCards={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome ? manageCardsFromCardControl : undefined}
       />
-      <ProjectsPanel
-        open={projectsPanelOpen}
-        view={projectsView}
-        onChangeView={setProjectsView}
-        onClose={() => { setProjectsPanelOpen(false); setGoogleOutcome(null); }}
-        onImport={onImport}
-        onExport={onDownload}
-        onNew={onNew}
-        onSave={() => onSave('choose')}
-        openingFile={projectFileOpening}
-        googleOutcome={googleOutcome}
-        onOpenBrowserProject={openBrowserProject}
-        onOpenOnlineProject={result => {
-          setProjectsPanelOpen(false);
-          setGoogleOutcome(null);
-          if (result.project?.missingRecordingNotice) {
-            showWorkspaceEvent(result.project.missingRecordingNotice, { kind: 'info', persistent: true });
-          }
-        }}
-        onOpenFailure={result => showWorkspaceEvent(
-          result?.error?.message || (result?.reason === 'stale-session'
-            ? 'Your session changed. Sign in again from Projects.'
-            : 'The project could not be opened.'),
-          { kind: 'error', persistent: true, review: true },
-        )}
-        onLibraryMutated={refreshBrowserAssociationSnapshot}
-      />
+      {homePage && !customerHome && (
+        <HomeScreen
+          page={homePage}
+          onChangePage={setHomePage}
+          onClose={closeHome}
+          backLabel={roomForView(underlyingView)?.label || 'Studio'}
+          onNew={async () => { const result = await onNew(); if (result?.ok) closeHomeInPlace(); return result; }}
+          onSave={() => { closeHomeInPlace(); return onSave('choose'); }}
+          onSaveToFile={saveToRememberedFile}
+          onSaveCopyToComputer={() => saveCopyToComputer()}
+          onSaveRecordCopy={project => saveCopyToComputer(project)}
+          onOpenFile={onOpenFile}
+          onOpenItem={openHomeItem}
+          onOpenOnlineProject={onOnlineProjectOpened}
+          onOpenCardHome={openCardHomeFromHome}
+          onLibraryMutated={refreshBrowserAssociationSnapshot}
+          openingFile={projectFileOpening}
+          googleOutcome={googleOutcome}
+        />
+      )}
       {saveDialogMode && !projectAssociationSaveBlocked
         && (saveDialogMode !== 'google-return' || googleSaveProjectId === latestProjectSaveStateRef.current.project.id) && (
         <ProjectSaveDialog

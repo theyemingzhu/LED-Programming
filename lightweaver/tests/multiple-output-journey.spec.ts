@@ -133,9 +133,8 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
   await page.getByRole('button', { name: 'Add Two-strip saved look to timeline' }).click();
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser' }).click();
-  // The Projects panel is non-modal and stays open after a save; close it so
-  // it does not sit over the Playlist controls below.
-  await page.getByRole('button', { name: 'Close Projects' }).click();
+  // Saving from the Projects screen closes it, so the Playlist controls below are reachable.
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0);
   const savedPlaylistId = await page.evaluate(({ lookId }) => {
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return saved.devices?.standaloneController?.playlist?.find(

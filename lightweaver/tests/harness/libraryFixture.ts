@@ -4,6 +4,7 @@
 import { type Page, type Route } from '@playwright/test';
 import { handleLibraryRequest } from '../../functions/api/library/_shared/router.js';
 import { createDefaultProject } from '../../src/lib/projectModel.js';
+import { projectSummary } from '../../src/lib/projectSummary.js';
 import { ownerGuideSeenKey } from '../../src/lib/ownerGuide.js';
 import { FRONT_DOOR_SEEN_KEY } from '../../src/lib/frontDoor.js';
 
@@ -67,6 +68,8 @@ function metadata(project: StoredProject) {
   return {
     id: project.id,
     embeddedProjectId: project.document.id,
+    // The server keeps a small summary with every revision; Home draws its picture from it.
+    summary: projectSummary(project.document),
     title: project.title,
     archived: project.archived,
     revision: project.revision,

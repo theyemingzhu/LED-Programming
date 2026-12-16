@@ -67,3 +67,26 @@ test('a project file opened from Finder waits for Studio, then opens', async () 
   assert.equal(opened.length, 1, 'a folder is not a project file');
   stop();
 });
+
+test('a Finder launch passes the file handles along with the files', async () => {
+  resetInstallAppForTests();
+  const win = fakeWindow();
+  let consumer = null;
+  win.launchQueue = { setConsumer: fn => { consumer = fn; } };
+  startInstallApp(win);
+  const file = { name: 'a.lw.json' };
+  const handle = { kind: 'file', getFile: async () => file };
+  const seen = [];
+  const stop = onLaunchFiles((files, handles) => { seen.push({ files, handles }); });
+  consumer({ files: [handle, { kind: 'directory' }] });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(seen, [{ files: [file], handles: [handle] }]);
+  stop();
+  // A launch that waits keeps its handles too.
+  consumer({ files: [handle] });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const late = [];
+  const stop2 = onLaunchFiles((files, handles) => { late.push({ files, handles }); });
+  assert.deepEqual(late, [{ files: [file], handles: [handle] }]);
+  stop2();
+});

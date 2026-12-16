@@ -194,7 +194,7 @@ test('imports SVG, creates strips, saves, reloads, and previews on the Show scre
 
   await page.getByTestId('topbar-projects').click();
   const projectFile = page.getByRole('dialog', { name: 'Projects' }).getByRole('region', { name: 'Project file' });
-  const downloadBackup = projectFile.getByRole('button', { name: 'Download backup', exact: true });
+  const downloadBackup = projectFile.getByRole('button', { name: 'Save a copy to computer…', exact: true });
   await expect(downloadBackup).toBeVisible();
   const [savedProject] = await Promise.all([
     page.waitForEvent('download'),
@@ -223,7 +223,7 @@ test('imports SVG, creates strips, saves, reloads, and previews on the Show scre
   await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
   await page.getByTestId('topbar-projects').click();
   const fileChooser = page.waitForEvent('filechooser');
-  await projectFile.getByRole('button', { name: 'Import from computer', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Open file…', exact: true }).click();
   await (await fileChooser).setFiles(projectPath);
   await expect(page.getByRole('dialog', { name: 'Replace current project?' })).toHaveCount(0);
   await expect(page.locator('.la-strip-row')).toHaveCount(3);
