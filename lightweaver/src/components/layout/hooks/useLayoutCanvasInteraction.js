@@ -25,6 +25,22 @@ import {
   stripContentBounds,
   pathIntersectsRect,
 } from '../../../lib/layoutGeometry.js';
+import {
+  GLIDE_MS,
+  constrainMove,
+  cloneStripsForCopy,
+  deletedNote,
+  guidesEqual,
+  interpolateView,
+  nextZoomStep,
+  snapFeatures,
+  snapMove,
+  viewZoomedAt,
+  viewsEqual,
+  wheelDeltaScale,
+  wheelIntent,
+} from '../../../lib/canvasNavigation.js';
+import { hasMod, isTypingTarget } from '../../../lib/shortcuts.js';
 import { isClosedPathData } from '../../../lib/pathClosure.js';
 import { flattenPenPath, penPathCurves, polylinePathData } from '../../../lib/penCurve.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -65,6 +81,15 @@ function mergeModeIntoHash(nextMode) {
   if (window.location.hash !== nextHash) {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
   }
+}
+
+const SMART_GUIDES_KEY = 'lw_smart_guides_v1';
+const SNAP_SCREEN_PX = 6;
+const NUDGE_MERGE_MS = 800;
+const PASTE_STEP = 10;
+
+function readSmartGuides() {
+  try { return window.localStorage.getItem(SMART_GUIDES_KEY) !== 'off'; } catch { return true; }
 }
 
 function prefersReducedMotion() {
@@ -247,6 +272,25 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const stripDragSuppressClickRef = useRef(false);
   const [movingStripIds, setMovingStripIds] = useState([]);
 
+  // ── Tools, held keys and small notes ───────────────────────────────────────
+  // V is Selection, H the Hand (drag pans), Z the Zoom tool. Space is a Hand
+  // that lasts only while it is held, so its state lives here to show the grab
+  // cursor straight away.
+  const [tool, setToolState] = useState('select');
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
+  const [panelsHidden, setPanelsHidden] = useState(null); // null | 'all' | 'side'
+  const [guides, setGuides] = useState([]);
+  const [smartGuides, setSmartGuidesState] = useState(readSmartGuides);
+  const smartGuidesRef = useRef(smartGuides);
+  smartGuidesRef.current = smartGuides;
+  const [note, setNote] = useState(null); // { id, text, undo }
+  const noteTimerRef = useRef(0);
+  const noteIdRef = useRef(0);
+  const clipboardRef = useRef({ strips: [], pastes: 0 });
+  const nudgeAtRef = useRef(0);
+  const panMovedRef = useRef(false);
+
   // ── Canvas cursor + hover state ────────────────────────────────────────────
   const [cursorSvgPt, setCursorSvgPt] = useState(null);
   const [hoveredLayerId, setHoveredLayerId] = useState(null);
@@ -299,24 +343,78 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // artwork, reading `svgText`, `strips` and `viewBox` as rendered rather than
   // through refs that lag a commit behind.
   const [fitRequest, setFitRequest] = useState(0);
+  const fitGlideRef = useRef(false);
   const resetView = useCallback(() => setFitRequest(request => request + 1), []);
+  // Keyboard and menu fits glide; the toolbar's Fit button and a project load
+  // jump, as they always have.
+  const fitAllGlide = useCallback(() => {
+    fitGlideRef.current = true;
+    setFitRequest(request => request + 1);
+  }, []);
 
-  useLayoutEffect(() => {
-    if (!fitRequest) return;
+  // Where the camera is, and where a glide in progress is heading.
+  const viewRef = useRef({ zoom, panX, panY });
+  viewRef.current = { zoom, panX, panY };
+  const glideRef = useRef({ frame: 0, target: null });
+  const cancelGlide = useCallback(() => {
+    if (glideRef.current.frame) window.cancelAnimationFrame(glideRef.current.frame);
+    glideRef.current = { frame: 0, target: null };
+  }, []);
+  const applyView = useCallback(next => {
+    setZoom(next.zoom);
+    setPanX(next.panX);
+    setPanY(next.panY);
+  }, []);
+  // Zoom and fit ease out over a moment (a jump when the viewer asked the
+  // system for less motion). Wheel, pinch and drag never glide: they follow
+  // the fingers directly.
+  const glideTo = useCallback(target => {
+    cancelGlide();
+    const from = viewRef.current;
+    if (prefersReducedMotion() || viewsEqual(from, target)) {
+      applyView(target);
+      return;
+    }
+    glideRef.current.target = target;
+    const startedAt = window.performance.now();
+    const tick = now => {
+      const t = (now - startedAt) / GLIDE_MS;
+      if (t >= 1) {
+        glideRef.current = { frame: 0, target: null };
+        applyView(target);
+        return;
+      }
+      applyView(interpolateView(from, target, t));
+      glideRef.current.frame = window.requestAnimationFrame(tick);
+    };
+    glideRef.current.frame = window.requestAnimationFrame(tick);
+  }, [cancelGlide, applyView]);
+  useEffect(() => cancelGlide, [cancelGlide]);
+  // Repeated presses build on where the last glide is going, not where it is.
+  const headingView = () => glideRef.current.target || viewRef.current;
+
+  const measureFitAll = () => {
     // Keep the artboard in frame when there is artwork. Otherwise frame the
     // strip pixels alone, with the artboard as a fallback for an empty project.
     const bounds = svgText
       ? artworkContentBounds(artworkRef.current, svgRef.current?.querySelectorAll('path[data-strip-path]') || [], strips)
       : stripContentBounds(strips);
-    const fit = !svgText && bounds ? fitViewToContent(viewBox, bounds) : fitViewToBounds(viewBox, bounds);
-    setZoom(fit.zoom);
-    setPanX(fit.panX);
-    setPanY(fit.panY);
+    return !svgText && bounds ? fitViewToContent(viewBox, bounds) : fitViewToBounds(viewBox, bounds);
+  };
+
+  useLayoutEffect(() => {
+    if (!fitRequest) return;
+    const fit = measureFitAll();
+    const glide = fitGlideRef.current;
+    fitGlideRef.current = false;
+    if (glide) glideTo(fit);
+    else { cancelGlide(); applyView(fit); }
   }, [fitRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomByFactor = useCallback((factor, anchorClientPoint = null) => {
     const nextZoom = zoomBy(zoom, factor);
     if (nextZoom === zoom) return;
+    cancelGlide();
     if (anchorClientPoint && svgRef.current) {
       const point = svgPt(svgRef.current, anchorClientPoint.clientX, anchorClientPoint.clientY);
       const vb = parsedVb(viewBox);
@@ -327,7 +425,81 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       setPanY(panY + (point.y - currentCenterY) * anchorRatio);
     }
     setZoom(nextZoom);
-  }, [zoom, panX, panY, viewBox, svgRef]);
+  }, [zoom, panX, panY, viewBox, svgRef, cancelGlide]);
+
+  // Keyboard zoom: Illustrator's steps, around the middle of the canvas.
+  const zoomStep = useCallback(direction => {
+    const base = headingView();
+    glideTo({ ...base, zoom: nextZoomStep(base.zoom, direction) });
+  }, [glideTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const zoomActual = useCallback(() => {
+    const base = headingView();
+    glideTo({ ...base, zoom: 1 });
+  }, [glideTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Zoom tool: a click doubles (Alt halves) around the point clicked.
+  const zoomToolAt = useCallback((clientX, clientY, zoomOut) => {
+    if (!svgRef.current) return;
+    const base = headingView();
+    const point = svgPt(svgRef.current, clientX, clientY);
+    const next = zoomOut ? base.zoom / 2 : base.zoom * 2;
+    glideTo(viewZoomedAt(base, parsedVb(viewBox), zoomBy(base.zoom, next / base.zoom), point));
+  }, [glideTo, viewBox, svgRef]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The camera that frames these strips, or null when none have lights to show.
+  const viewForStrips = useCallback((list, { maxZoom = 8 } = {}) => {
+    const points = list.flatMap(strip => strip.pixels || []);
+    if (!points.length) return null;
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const point of points) {
+      if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
+      minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+    }
+    if (!(minX <= maxX)) return null;
+    return fitViewToBounds(viewBox, { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+      { paddingRatio: 0.2, includeBase: false, maxZoom });
+  }, [viewBox]);
+  const zoomToSelection = useCallback(() => {
+    const ids = new Set(selectedStripIds);
+    const chosen = stripsRef.current.filter(strip => ids.has(strip.id) && !hidden[strip.id]);
+    const target = chosen.length ? viewForStrips(chosen) : null;
+    if (target) glideTo(target);
+    else fitAllGlide();
+  }, [selectedStripIds, hidden, viewForStrips, glideTo, fitAllGlide, stripsRef]);
+
+  // A plain wheel moves the artwork; the caller decides what a zoom wheel is.
+  const panByClient = useCallback((dxPx, dyPx) => {
+    if (!svgRef.current) return;
+    cancelGlide();
+    const matrix = svgRef.current.getScreenCTM();
+    const scale = matrix && matrix.a ? matrix.a : 1;
+    setPanX(value => value + dxPx / scale);
+    setPanY(value => value + dyPx / scale);
+  }, [svgRef, cancelGlide]);
+
+  const setTool = useCallback(next => {
+    setToolState(next);
+    if (next !== 'select') {
+      // A tool that is not Selection cannot also be placing waypoints.
+      setDrawMode(false); setWaypoints([]); setGhostPt(null);
+    }
+  }, []);
+
+  const showNote = useCallback((text, { undo = false, ms = 5000 } = {}) => {
+    window.clearTimeout(noteTimerRef.current);
+    noteIdRef.current += 1;
+    setNote({ id: noteIdRef.current, text, undo });
+    noteTimerRef.current = window.setTimeout(() => setNote(null), ms);
+  }, []);
+  const dismissNote = useCallback(() => {
+    window.clearTimeout(noteTimerRef.current);
+    setNote(null);
+  }, []);
+  useEffect(() => () => window.clearTimeout(noteTimerRef.current), []);
+
+  const setSmartGuides = useCallback(next => {
+    setSmartGuidesState(next);
+    try { window.localStorage.setItem(SMART_GUIDES_KEY, next ? 'on' : 'off'); } catch { /* Kept for this visit. */ }
+  }, []);
 
   // Loading a project resets only EPHEMERAL view state.
   useEffect(() => {
@@ -337,6 +509,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // ── Strip move (drag on canvas) ────────────────────────────────────────────
   const startStripMove = useCallback((event, strip) => {
     if (event.button !== 0 || drawMode || !svgRef.current) return;
+    // The Hand, the Zoom tool and a held Space take the press for the canvas,
+    // even over a strip: let it travel up to the canvas handler.
+    if (spaceRef.current || tool !== 'select') return;
     if (event.shiftKey || event.metaKey || event.ctrlKey) {
       // The following click owns additive selection. Toggling here as well
       // makes a normal modified click toggle twice and appear to do nothing.
@@ -368,29 +543,80 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     setMovingStripIds(ids);
     stripDragSuppressClickRef.current = false;
     stripDragPointRef.current = null;
+    // Smart guides: what the moving strips offer, and what they may snap to.
+    // A dragged copy may snap to the original it came from, so for Alt every
+    // strip is a target.
+    const altCopy = event.altKey;
+    const snapTargets = strips
+      .filter(other => !hidden[other.id] && (altCopy || !idSet.has(other.id)))
+      .map(other => snapFeatures([other]))
+      .filter(Boolean);
     stripDragRef.current = {
       ids,
       startPoint,
       startStrips,
       startMap: new Map(startStrips.map(s => [s.id, s])),
       historyPushed: false,
+      altCopy,
+      copied: false,
+      moving: snapFeatures(startStrips),
+      snapTargets,
     };
 
-    const applyStripDragPoint = (clientX, clientY, commitPixels = false) => {
+    const applyStripDragPoint = (clientX, clientY, commitPixels = false, modifiers = {}) => {
       const drag = stripDragRef.current;
       if (!drag || !svgRef.current) return stripsRef.current;
       const pt = svgPt(svgRef.current, clientX, clientY);
-      const dx = pt.x - drag.startPoint.x;
-      const dy = pt.y - drag.startPoint.y;
+      let dx = pt.x - drag.startPoint.x;
+      let dy = pt.y - drag.startPoint.y;
       // Ignore a click-sized motion only until a drag begins. Afterward a
       // return to the origin must restore the starting geometry.
       if (!drag.historyPushed && Math.hypot(dx, dy) <= 1.5) return stripsRef.current;
       stripDragSuppressClickRef.current = true;
+      // Alt drags a copy: the originals stay where they were and the copies,
+      // made on the first real movement, are what follows the pointer. One
+      // history step covers the copy and the move.
+      if (drag.altCopy && !drag.copied) {
+        drag.copied = true;
+        pushLayoutHistory();
+        drag.historyPushed = true;
+        const copies = cloneStripsForCopy(stripsRef.current, drag.startStrips, {
+          nextId: nextStripId, translate: translateStripFromStart,
+        });
+        const withCopies = [...stripsRef.current, ...copies];
+        stripsRef.current = withCopies;
+        setStrips(withCopies);
+        drag.ids = copies.map(copy => copy.id);
+        drag.startStrips = copies;
+        drag.startMap = new Map(copies.map(copy => [copy.id, copy]));
+        setMovingStripIds(drag.ids);
+        selectStrips(drag.ids);
+      }
       if (!drag.historyPushed) {
         pushLayoutHistory();
         drag.historyPushed = true;
       }
+      // Shift keeps the move straight; smart guides then snap what is left.
+      let lockX = false;
+      let lockY = false;
+      if (modifiers.shiftKey) {
+        const straight = constrainMove(dx, dy);
+        dx = straight.dx; dy = straight.dy; lockX = straight.lockX; lockY = straight.lockY;
+      }
+      let nextGuides = [];
+      if (smartGuidesRef.current && drag.moving && drag.snapTargets.length) {
+        const matrix = svgRef.current.getScreenCTM();
+        const unitsPerPx = matrix && matrix.a ? 1 / Math.abs(matrix.a) : 1;
+        const snapped = snapMove({
+          moving: drag.moving, others: drag.snapTargets, dx, dy,
+          tolerance: SNAP_SCREEN_PX * unitsPerPx, lockX, lockY,
+        });
+        dx = snapped.dx; dy = snapped.dy; nextGuides = snapped.guides;
+      }
+      setGuides(current => (guidesEqual(current, nextGuides) ? current : nextGuides));
+      const idsNow = new Set(drag.ids);
       const next = stripsRef.current.map(s => {
+        if (!idsNow.has(s.id)) return s;
         const start = drag.startMap.get(s.id);
         if (!start) return s;
         return commitPixels
@@ -402,13 +628,14 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       return next;
     };
 
+    const pointOf = ev => ({ clientX: ev.clientX, clientY: ev.clientY, shiftKey: ev.shiftKey });
     const onMove = (moveEvent) => {
-      stripDragPointRef.current = { clientX: moveEvent.clientX, clientY: moveEvent.clientY };
+      stripDragPointRef.current = pointOf(moveEvent);
       if (stripDragFrameRef.current) return;
       stripDragFrameRef.current = requestAnimationFrame(() => {
         stripDragFrameRef.current = 0;
         const point = stripDragPointRef.current;
-        if (point) applyStripDragPoint(point.clientX, point.clientY, false);
+        if (point) applyStripDragPoint(point.clientX, point.clientY, false, point);
       });
     };
 
@@ -419,18 +646,19 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         cancelAnimationFrame(stripDragFrameRef.current);
         stripDragFrameRef.current = 0;
       }
-      const finalPoint = stripDragPointRef.current ?? { clientX: upEvent.clientX, clientY: upEvent.clientY };
-      applyStripDragPoint(finalPoint.clientX, finalPoint.clientY, true);
+      const finalPoint = stripDragPointRef.current ?? pointOf(upEvent);
+      applyStripDragPoint(finalPoint.clientX, finalPoint.clientY, true, finalPoint);
       stripDragPointRef.current = null;
       stripDragRef.current = null;
       setMovingStripIds([]);
+      setGuides(current => (current.length ? [] : current));
       setTimeout(() => { stripDragSuppressClickRef.current = false; }, 0);
     };
 
     event.currentTarget?.setPointerCapture?.(event.pointerId);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-  }, [mode, drawMode, selectedStripIds, strips, layers, editCounts, hidden, svgText, viewBox, density, pushLayoutHistory, toggleStripSel, selectStrip]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, tool, drawMode, selectedStripIds, strips, layers, editCounts, hidden, svgText, viewBox, density, pushLayoutHistory, toggleStripSel, selectStrip, selectStrips]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Per-layer artwork opacity ──────────────────────────────────────────────
   useEffect(() => {
@@ -548,29 +776,124 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const cancelDraw = () => { setPendingDraw(null); };
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
-  useEffect(() => {
-    const onKeyDown = (e) => {
+  // The canvas follows Illustrator: V Selection, H Hand, Z Zoom, P pen, Space
+  // for a Hand while held, Cmd +/- and 1 and 0 and F and Shift+F to move the
+  // camera, Cmd+A/C/V/D on strips, Cmd+3 to hide. The register that the
+  // shortcuts sheet and the tooltips read is src/lib/shortcuts.js.
+
+  // The Timeline plays on Space while it is engaged or has focus. Space must
+  // never both play it and arm the Hand, so in that case the canvas keeps out.
+  const timelineOwnsSpace = () => {
+    const timeline = document.querySelector('[data-testid="timeline"]');
+    return Boolean(timeline && (timeline.dataset.engaged === 'true' || timeline.contains(document.activeElement)));
+  };
+  const selectedStripList = () => {
+    const ids = new Set(selectedStripIds);
+    return stripsRef.current.filter(strip => ids.has(strip.id));
+  };
+  const copySelectedStrips = () => {
+    const chosen = selectedStripList();
+    if (!chosen.length) return false;
+    clipboardRef.current = { strips: chosen.map(strip => ({ ...strip })), pastes: 0 };
+    return true;
+  };
+  const addCopies = (sources, offset) => {
+    if (!sources.length) return;
+    const copies = cloneStripsForCopy(stripsRef.current, sources, {
+      dx: offset, dy: offset, nextId: nextStripId, translate: translateStripFromStart,
+    });
+    const next = [...stripsRef.current, ...copies];
+    pushLayoutHistory();
+    stripsRef.current = next;
+    setStrips(next);
+    selectStrips(copies.map(copy => copy.id));
+    scrollToStrip(copies[0].id);
+  };
+  const pasteStrips = () => {
+    const board = clipboardRef.current;
+    if (!board.strips.length) return false;
+    board.pastes += 1;
+    addCopies(board.strips, PASTE_STEP * board.pastes);
+    return true;
+  };
+  const nudgeSelected = (dx, dy) => {
+    const ids = new Set(selectedStripIds);
+    if (!ids.size) return false;
+    const now = Date.now();
+    // Keys pressed one after another make a single undo step.
+    if (now - nudgeAtRef.current > NUDGE_MERGE_MS) pushLayoutHistory();
+    nudgeAtRef.current = now;
+    const next = stripsRef.current.map(strip => (ids.has(strip.id) ? translateStripFromStart(strip, dx, dy) : strip));
+    stripsRef.current = next;
+    setStrips(next);
+    return true;
+  };
+  const hideSelection = () => {
+    if (selectedStripIds.length) {
+      setHidden(current => ({ ...current, ...Object.fromEntries(selectedStripIds.map(id => [id, true])) }));
+      clearLayoutSelection();
+    } else if (selLayerId) {
+      setHidden(current => ({ ...current, [selLayerId]: true }));
+      clearLayoutSelection();
+    }
+  };
+  // Delete with a way back: the note offers Undo for a few seconds.
+  const deleteWithNote = (names, remove, noun = 'strip') => {
+    remove();
+    const text = deletedNote(names, noun);
+    if (text) showNote(text, { undo: true });
+  };
+  const penTool = () => {
+    setToolState('select');
+    setDrawMode(on => !on); setWaypoints([]); setGhostPt(null);
+  };
+  const togglePanels = (sideOnly) => {
+    if (panelsHidden) { setPanelsHidden(null); return; }
+    setPanelsHidden(sideOnly ? 'side' : 'all');
+    showNote('Panels hidden. Press Tab to show them.', { ms: 2500 });
+  };
+
+  const keyHandlerRef = useRef(null);
+  keyHandlerRef.current = {
+    down(e) {
+      const key = e.key;
+      const lower = typeof key === 'string' && key.length === 1 ? key.toLowerCase() : key;
+      const mod = hasMod(e);
+      if (key === 'Alt') setAltHeld(true);
+
       // Fit is a viewport command, so it remains available while editing a field
-      // and must win over the browser's own page-zoom reset.
-      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+      // and must win over the browser's own page-zoom reset (Cmd+0, Cmd+Alt+0).
+      if (mod && (key === '0' || e.code === 'Digit0')) {
         e.preventDefault();
-        resetView();
+        fitAllGlide();
         return;
       }
       const isTextEditingTarget = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
         || e.target.isContentEditable;
+      const onViewport = e.target === vpRef.current;
       const isInteractiveTarget = isTextEditingTarget
         || Boolean(e.target.closest?.('button, a, [role="button"], [tabindex]'));
       if (e.code === 'Space') {
-        if (isInteractiveTarget) return;
+        if (isInteractiveTarget && !onViewport) return;
+        if (timelineOwnsSpace()) return;
         spaceRef.current = true;
+        setSpaceHeld(true);
         e.preventDefault();
         return;
       }
-      if (isTextEditingTarget) return;
+      if (isTextEditingTarget || isTypingTarget(e.target)) return;
+      const dialogOpen = Boolean(document.querySelector('[role="dialog"]'));
+
+      // Tab hides the panels, but only from the canvas itself: anywhere else it
+      // is still the way through the page.
+      if (key === 'Tab' && !mod && !e.altKey && onViewport && !dialogOpen) {
+        e.preventDefault();
+        togglePanels(e.shiftKey);
+        return;
+      }
 
       // Draw mode: backspace removes last waypoint
-      if (drawMode && e.key === 'Backspace') {
+      if (drawMode && key === 'Backspace') {
         e.preventDefault();
         setWaypoints(prev => prev.slice(0, -1));
         return;
@@ -580,84 +903,127 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       // double-click / the Finish path button. Never fires while the naming
       // panel's input is focused (input targets bail out above), and once the
       // panel is open drawMode is already false.
-      if (drawMode && e.key === 'Enter') {
+      if (drawMode && key === 'Enter') {
         e.preventDefault();
         if (waypoints.length >= 2) completeDraw();
         return;
       }
 
-      if (e.key === 'Escape') {
-        if (drawMode) { cancelActiveTool(); }
+      // Escape steps back one level: a tool, then the pen, then the selection.
+      if (key === 'Escape') {
+        if (tool !== 'select') setToolState('select');
+        else if (drawMode) { cancelActiveTool(); }
         else if (pendingDraw) { cancelDraw(); }
         else if (!cancelSvgWire()) { clearLayoutSelection(); }
         return;
       }
 
-      if (e.ctrlKey || e.metaKey) {
-        if (!e.shiftKey && e.key === 'z') { e.preventDefault(); doUndo(); return; }
-        if ((e.shiftKey && e.key === 'z') || (!e.shiftKey && e.key === 'y')) { e.preventDefault(); doRedo(); return; }
+      const aroundCanvas = !e.target.closest?.('.side, .tl, [role="menu"], [role="listbox"]');
+      if (mod) {
+        if (!e.shiftKey && lower === 'z') { e.preventDefault(); doUndo(); return; }
+        if ((e.shiftKey && lower === 'z') || (!e.shiftKey && lower === 'y')) { e.preventDefault(); doRedo(); return; }
+        if (dialogOpen) return;
+        // Zoom in and out by Illustrator's steps, keeping the browser's own page zoom out of it.
+        if (key === '=' || key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') { e.preventDefault(); zoomStep(1); return; }
+        if (key === '-' || key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') { e.preventDefault(); zoomStep(-1); return; }
+        if (key === '1' || e.code === 'Digit1') { e.preventDefault(); zoomActual(); return; }
+        if (key === '3' || e.code === 'Digit3') {
+          e.preventDefault();
+          if (e.altKey) setHidden({});
+          else hideSelection();
+          return;
+        }
+        if (lower === 'u') {
+          e.preventDefault();
+          const next = !smartGuidesRef.current;
+          setSmartGuides(next);
+          showNote(next ? 'Smart guides on' : 'Smart guides off', { ms: 2000 });
+          return;
+        }
+        if (!aroundCanvas || e.altKey) return;
+        if (lower === 'a') {
+          e.preventDefault();
+          if (e.shiftKey) clearLayoutSelection();
+          else selectStrips(stripsRef.current.filter(strip => !hidden[strip.id]).map(strip => strip.id));
+          return;
+        }
+        const hasTextSelection = Boolean(window.getSelection?.()?.toString());
+        if (lower === 'c' && !hasTextSelection) {
+          if (copySelectedStrips()) e.preventDefault();
+          return;
+        }
+        if (lower === 'v' && !hasTextSelection) {
+          if (pasteStrips()) e.preventDefault();
+          return;
+        }
+        if (lower === 'd' && !e.shiftKey) {
+          const chosen = selectedStripList();
+          if (chosen.length) { e.preventDefault(); addCopies(chosen.map(strip => ({ ...strip })), PASTE_STEP * 2); }
+          return;
+        }
         return;
       }
 
-      // Arrow keys nudge the selected strip one pixel (Shift = ×10) — Draw only
+      // Arrow keys nudge every selected strip one pixel (Shift = ×10) — Draw only
       // (canvas behavior matrix, docs/layout-redesign-plan.md step 11).
-      if (mode === 'draw' && selStripId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        const strip = strips.find(s => s.id === selStripId);
-        if (strip) {
-          e.preventDefault();
-          const step = e.shiftKey ? 10 : 1;
-          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-          setStripOffset(strip.id, (strip.x || 0) + dx, (strip.y || 0) + dy, true);
-          return;
-        }
+      if (mode === 'draw' && selectedStripIds.length && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
+        const step = e.shiftKey ? 10 : 1;
+        const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+        const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+        if (nudgeSelected(dx, dy)) { e.preventDefault(); return; }
       }
 
       // Delete/Backspace is mode-specific (canvas behavior matrix, step 11):
       // Wire deletes the selected cut (or does nothing); Size does nothing;
       // Draw deletes the selected path/strip/layer.
-      if (e.key === 'Backspace' || e.key === 'Delete') {
+      if (key === 'Backspace' || key === 'Delete') {
         e.preventDefault();
         if (mode === 'wire') {
           if (selectedWireCut) deleteSelectedWireCut();
           return;
         }
         if (mode !== 'draw') return;   // Size: nothing to delete on canvas
-        if (pathSel.length > 0) deleteSelectedVectorPaths();
-        else if (selectedStripIds.length > 1) removeSelectedStrips();
-        else if (selStripId) {
+        if (pathSel.length > 0) {
+          deleteWithNote(pathSel.length === 1 ? [pathSel[0].name || 'path'] : pathSel.map(path => path.name || 'path'), deleteSelectedVectorPaths, 'path');
+        } else if (selectedStripIds.length > 1) {
+          deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips);
+        } else if (selStripId) {
           // Deleting a whole-layer-backed strip deletes its source layer (and
           // with it the strip); any other strip is just removed.
           const selStrip = strips.find(s => s.id === selStripId);
           const sourceLayer = selStrip && layers.some(layer => layer.layerId === stripSourceKey(selStrip))
             ? stripSourceKey(selStrip) : null;
-          if (sourceLayer) deleteLayer(sourceLayer);
-          else removeStrip(selStripId);
+          deleteWithNote([selStrip?.name || 'strip'], () => (sourceLayer ? deleteLayer(sourceLayer) : removeStrip(selStripId)));
+        } else if (selLayerId) {
+          deleteWithNote([layers.find(layer => layer.layerId === selLayerId)?.name || 'layer'], () => deleteLayer(selLayerId));
         }
-        else if (selLayerId) deleteLayer(selLayerId);
         return;
       }
 
-      // Global shortcuts: stay on Wire drawing; keyboard 2 must not open a
-      // second Layout mode. Reset view is unchanged.
-      switch (e.key) {
+      if (e.altKey || dialogOpen) return;
+      // Tools and the camera.
+      switch (lower) {
         case '1': setMode('draw'); return;
-        case 'f': resetView(); return;
+        case 'v': setToolState('select'); cancelActiveTool(); return;
+        case 'h': setTool('hand'); return;
+        case 'z': setTool('zoom'); return;
+        case 'p': penTool(); return;
+        case 'f': if (e.shiftKey) zoomToSelection(); else fitAllGlide(); return;
         default: break;
       }
 
-      // Draw-mode-only editing shortcuts (matrix: g/m/h/a/d gated to Draw; the
+      // Draw-mode-only editing shortcuts (matrix: g/m/a/d gated to Draw; the
       // draw-tool keys d/s only mean anything while drawing).
       if (mode !== 'draw') return;
-      switch (e.key) {
+      switch (lower) {
         case 's': setDrawMode(false); setWaypoints([]); setGhostPt(null); break;
-        case 'd': setDrawMode(m => !m); setWaypoints([]); setGhostPt(null); break;
+        case 'd': penTool(); break;
         case 'x':
           e.preventDefault();
-          if (selectedStripIds.length > 1) removeSelectedStrips();
-          else if (selStripId) removeStrip(selStripId);
-          else if (pathSel.length > 0) deleteSelectedVectorPaths();
-          else if (selLayerId) deleteLayer(selLayerId);
+          if (selectedStripIds.length > 1) deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips);
+          else if (selStripId) deleteWithNote([strips.find(strip => strip.id === selStripId)?.name || 'strip'], () => removeStrip(selStripId));
+          else if (pathSel.length > 0) deleteWithNote(pathSel.map(path => path.name || 'path'), deleteSelectedVectorPaths, 'path');
+          else if (selLayerId) deleteWithNote([layers.find(layer => layer.layerId === selLayerId)?.name || 'layer'], () => deleteLayer(selLayerId));
           break;
         case 'g':
           if (selectedStripIds.length > 1) groupSelectedStrips();
@@ -666,30 +1032,76 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         case 'm':
           if (selectedStripIds.length > 1) mergeSelectedStrips();
           break;
-        case 'h':
-          if (selStripId) setHidden(h => ({ ...h, [selStripId]: !h[selStripId] }));
-          else if (selLayerId) setHidden(h => ({ ...h, [selLayerId]: !h[selLayerId] }));
-          break;
         case 'a':
           if (layers.length > 0) addAllStrips();
           break;
         default: break;
       }
-    };
-    const onKeyUp = (e) => {
+    },
+    up(e) {
+      if (e.key === 'Alt') setAltHeld(false);
       if (e.code === 'Space') {
         spaceRef.current = false;
+        setSpaceHeld(false);
         setIsPanning(false);
         isPanningRef.current = false;
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    },
+    blur() {
+      setAltHeld(false);
+      if (spaceRef.current) {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+        setIsPanning(false);
+        isPanningRef.current = false;
+      }
+    },
+  };
+  useEffect(() => {
+    const down = e => keyHandlerRef.current.down(e);
+    const up = e => keyHandlerRef.current.up(e);
+    const blur = () => keyHandlerRef.current.blur();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
     };
-  }, [mode, drawMode, waypoints, completeDraw, pendingDraw, selection, selectedWireCut, deleteSelectedWireCut, removeStrip, removeSelectedStrips, deleteSelectedVectorPaths, deleteLayer, groupSelectedStrips, mergeSelectedStrips, createLayerGroup, clearLayoutSelection, doUndo, doRedo, layers, addAllStrips, strips, setStripOffset, setHidden, cancelActiveTool, cancelSvgWire, setMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The Layers panel's "show me" sends `lw:reveal` with a strip or layer ref.
+  // If that strip is out of view, the canvas glides to bring it in at the zoom
+  // it already has.
+  useEffect(() => {
+    const onReveal = event => {
+      const ref = event.detail?.ref;
+      if (typeof ref !== 'string') return;
+      const [kind, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)];
+      const targets = kind === 'strip'
+        ? stripsRef.current.filter(strip => strip.id === id)
+        : kind === 'layer' ? stripsRef.current.filter(strip => stripSourceKey(strip) === id) : [];
+      const points = targets.flatMap(strip => strip.pixels || []);
+      if (!points.length) return;
+      const xs = points.map(point => point.x);
+      const ys = points.map(point => point.y);
+      const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+      const current = viewRef.current;
+      const vb = parsedVb(viewBoxRef.current);
+      const visible = layoutViewBox(viewBoxRef.current, current);
+      const inside = box.minX >= visible.x && box.maxX <= visible.x + visible.width
+        && box.minY >= visible.y && box.maxY <= visible.y + visible.height;
+      if (inside) return;
+      glideTo({
+        zoom: current.zoom,
+        panX: (box.minX + box.maxX) / 2 - (vb.x + vb.w / 2),
+        panY: (box.minY + box.maxY) / 2 - (vb.y + vb.h / 2),
+      });
+    };
+    window.addEventListener('lw:reveal', onReveal);
+    return () => window.removeEventListener('lw:reveal', onReveal);
+  }, [glideTo, stripsRef]);
 
   // ── Memoised visualisation data ────────────────────────────────────────────
   const isEditingGesture = movingStripIds.length > 0 || !!rubberBand;
@@ -890,9 +1302,19 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
   // ── Draw mode SVG events ───────────────────────────────────────────────────
   const handleSvgMouseDown = (e) => {
+    panMovedRef.current = false;
     e.currentTarget?.setPointerCapture?.(e.pointerId);
-    if (spaceRef.current) {
+    // The Zoom tool: a click zooms in at the pointer, Alt-click zooms out.
+    if (tool === 'zoom' && e.button === 0 && !spaceRef.current) {
+      e.preventDefault();
+      zoomToolAt(e.clientX, e.clientY, e.altKey);
+      return;
+    }
+    // Space held, or the Hand tool: a drag moves the artwork.
+    if (spaceRef.current || tool === 'hand') {
+      cancelGlide();
       isPanningRef.current = true;
+      panMovedRef.current = false;
       setIsPanning(true);
       panAnchorRef.current = { clientX: e.clientX, clientY: e.clientY, panX, panY };
       e.preventDefault();
@@ -932,6 +1354,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
   const handleSvgClick = (e) => {
     if (isPanningRef.current) return;
+    // A drag with the Hand, or a press of the Zoom tool, never changes the selection.
+    if (panMovedRef.current) { panMovedRef.current = false; return; }
+    if (tool !== 'select' || spaceRef.current) return;
     if (e.detail > 1) return;
     if (drawMode) {
       const pt = svgPt(svgRef.current, e.clientX, e.clientY);
@@ -966,6 +1391,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       const vbH = vb.h / zoom;
       const dx = (e.clientX - panAnchorRef.current.clientX) * (vbW / rect.width);
       const dy = (e.clientY - panAnchorRef.current.clientY) * (vbH / rect.height);
+      if (Math.abs(dx) + Math.abs(dy) > 0) panMovedRef.current = true;
       setPanX(panAnchorRef.current.panX - dx);
       setPanY(panAnchorRef.current.panY - dy);
       return;
@@ -999,11 +1425,18 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     }
   };
 
+  // Scrolling moves the artwork. Pinch, Cmd/Ctrl+scroll and Alt+scroll zoom at
+  // the pointer, which stays fixed under the fingers.
   const handleWheel = (e) => {
-    e.preventDefault();
+    e.preventDefault?.();
     if (!svgRef.current) return;
-    const factor = wheelZoomFactor(e.deltaY, e.deltaMode);
-    zoomByFactor(factor, { clientX: e.clientX, clientY: e.clientY });
+    const intent = wheelIntent(e);
+    if (intent.kind === 'zoom') {
+      zoomByFactor(wheelZoomFactor(e.deltaY, e.deltaMode), { clientX: e.clientX, clientY: e.clientY });
+      return;
+    }
+    const unit = wheelDeltaScale(e.deltaMode);
+    panByClient(intent.dx * unit, intent.dy * unit);
   };
 
   // Ghost path for draw mode
@@ -1058,10 +1491,16 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     selectedPathDecorations,
     // pan/zoom
     zoom, zoomByFactor,
+    zoomStep, zoomActual, zoomToSelection, fitAllGlide,
     panX, panY,
     isPanning,
-    spaceRef,
+    spaceRef, spaceHeld, altHeld,
     resetView,
+    // tools, guides, notes, panels
+    tool, setTool,
+    guides, smartGuides,
+    note, dismissNote,
+    panelsHidden,
     computedViewBox, vbScale,
     // lasso
     rubberBand,

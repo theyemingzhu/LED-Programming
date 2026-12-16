@@ -1,0 +1,65 @@
+import { useEffect, useRef, useState } from 'react';
+import './canvas-polish.css';
+import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
+
+// The zoom percentage as a small button. It opens a short menu of the three
+// views people go back to, each with its key written beside it.
+const ITEMS = [
+  { id: 'fit', label: 'Fit all', register: 'zoom-fit' },
+  { id: 'actual', label: '100%', register: 'zoom-100' },
+  { id: 'selection', label: 'Zoom to selection', register: 'zoom-selection' },
+];
+
+export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', testId, above = false }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const percent = Math.round(zoom * 100);
+  const run = { fit: onFit, actual: onActual, selection: onSelection };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    rootRef.current?.querySelector('[role="menuitem"]')?.focus();
+    const away = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [open]);
+
+  const close = (returnFocus = true) => {
+    setOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+  const onMenuKey = event => {
+    const items = [...rootRef.current.querySelectorAll('[role="menuitem"]')];
+    const at = items.indexOf(document.activeElement);
+    const move = index => { event.preventDefault(); items[(index + items.length) % items.length]?.focus(); };
+    if (event.key === 'ArrowDown') move(at + 1);
+    else if (event.key === 'ArrowUp') move(at - 1);
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(items.length - 1);
+    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (event.key === 'Tab') close(false);
+  };
+
+  return (
+    <span className={`lw-zoom-menu${above ? ' is-above' : ''}`} ref={rootRef}>
+      <button type="button" ref={triggerRef} className={`lw-zoom-readout ${className}`.trim()} data-testid={testId}
+              aria-haspopup="menu" aria-expanded={open} aria-label={`Zoom ${percent}%`} title="Zoom"
+              onClick={() => setOpen(value => !value)}
+              onKeyDown={event => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}>
+        {percent}%
+      </button>
+      {open && (
+        <div className="lw-zoom-menu-list" role="menu" aria-label="Zoom" onKeyDown={onMenuKey}>
+          {ITEMS.map(item => (
+            <button key={item.id} type="button" role="menuitem" tabIndex={-1} data-testid={`zoom-menu-${item.id}`}
+                    onClick={() => { close(false); run[item.id]?.(); }}>
+              <span>{item.label}</span>
+              <kbd>{formatCombo(shortcutFor(item.register).combos[0])}</kbd>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}

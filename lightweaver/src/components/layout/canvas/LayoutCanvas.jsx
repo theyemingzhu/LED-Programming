@@ -33,6 +33,9 @@ import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
 import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
 import { AddStripReadout } from './AddStripTray.jsx';
 import './symmetry-offer.css';
+import './canvas-polish.css';
+import { tip } from '../../../lib/shortcuts.js';
+import { ZoomMenu } from './ZoomMenu.jsx';
 import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -287,6 +290,7 @@ export function LayoutCanvas({
   const {
     isEditingGesture, isPanning, rubberBand, movingStripIds,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
+    tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
   const {
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
@@ -294,8 +298,15 @@ export function LayoutCanvas({
     handleDragOver, handleDragLeave, handleDrop,
     startStripMove, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
-    onFitBoard,
+    onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo,
   } = interactionHandlers;
+  // The cursor the tool or held key asks for, over everything on the canvas.
+  // Null leaves each element its usual one (a strip's grab, a path's pointer).
+  const toolCursor = isPanning ? 'grabbing'
+    : spaceHeld || tool === 'hand' ? 'grab'
+      : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
+        : null;
+  const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -327,7 +338,7 @@ export function LayoutCanvas({
       // Same shape as a wheel event so the anchor follows the fingers.
       wheelHandlerRef.current?.({
         preventDefault() {}, clientX: event.clientX, clientY: event.clientY,
-        deltaY: -Math.log(step) / 0.0008, deltaMode: 0,
+        ctrlKey: true, deltaX: 0, deltaY: -Math.log(step) / 0.0008, deltaMode: 0,
       });
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
@@ -510,6 +521,8 @@ export function LayoutCanvas({
   };
   const pulseStripIds = focusActive && pulseSide !== null ? new Set(symmetry.sides[pulseSide]?.stripIds || []) : null;
   const polyline = points => points.map(point => `${point.x},${point.y}`).join(' ');
+  // With the Hand or Zoom tool a click is never a pick: it must not reach a strip.
+  const stopToolClick = event => { event.stopPropagation(); event.preventDefault(); };
   const handleCanvasPointerDown = event => {
     if (!firstLedPicker) {
       handleSvgMouseDown(event);
@@ -550,7 +563,16 @@ export function LayoutCanvas({
         <div
           ref={vpRef}
           className={`lw-viewport${dragOver ? ' lw-viewport--drop' : ''}`}
-          style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: isPanning ? 'grabbing' : 'default' }}
+          tabIndex={-1}
+          style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: toolCursor || 'default', outline: 'none' }}
+          onMouseDown={event => {
+            // The canvas is where Tab, Space and the tool keys are meant for, so a
+            // press on it takes focus. Fields, buttons and links keep their own.
+            if (event.target.closest?.('input, textarea, select, button, a, [contenteditable="true"], [role="slider"]')) return;
+            if (event.button !== 0) return;
+            event.preventDefault();
+            vpRef.current?.focus({ preventScroll: true });
+          }}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
@@ -575,10 +597,10 @@ export function LayoutCanvas({
               maxWidth: '100%', maxHeight: '100%',
               aspectRatio: `${parsedVb(viewBox).w} / ${parsedVb(viewBox).h}`,
               objectFit: 'contain',
-              cursor: firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : isPanning ? 'grabbing' : spaceRef.current ? 'grab' : 'default',
+              cursor: firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
             onClick={handleSvgClick}
-            onClickCapture={addStrip?.open ? addStrip.onClickCapture : undefined}
+            onClickCapture={tool !== 'select' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
             onDoubleClick={handleSvgDblClick}
             onPointerMove={handleSvgMouseMove}
             onPointerDown={firstLedPicker ? undefined : handleCanvasPointerDown}
@@ -819,7 +841,7 @@ export function LayoutCanvas({
                         strokeWidth={stripHitStrokeWidth}
                         strokeLinecap="round"
                         pointerEvents="visibleStroke"
-                        style={{ cursor: isMoving ? 'grabbing' : isSel && mode === 'draw' ? 'grab' : 'pointer' }}
+                        style={{ cursor: toolCursor || (isMoving ? 'grabbing' : copyCursor || (isSel && mode === 'draw' ? 'grab' : 'pointer')) }}
                         onPointerDown={e => {
                           if (wireOverlayMode === 'chop') {
                             e.preventDefault();
@@ -1484,6 +1506,10 @@ export function LayoutCanvas({
                       r={vbScale * 5} fill="none" stroke="oklch(0.615 0.112 57)" strokeWidth={vbScale * 1.5}
                       pointerEvents="none"/>
             )}
+            {/* Smart guides: thin lines while a dragged strip is snapped to another */}
+            {guides.map(guide => (guide.axis === 'x'
+              ? <line key={`x${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" x1={guide.pos} x2={guide.pos} y1={guide.from} y2={guide.to}/>
+              : <line key={`y${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" y1={guide.pos} y2={guide.pos} x1={guide.from} x2={guide.to}/>))}
             {/* Draw cursor dot before first waypoint */}
             {drawMode && ghostPt && waypoints.length === 0 && (
               <circle cx={ghostPt.x} cy={ghostPt.y} r={vbScale * 3}
@@ -1554,6 +1580,14 @@ export function LayoutCanvas({
                              onRecentre={() => { setSymmetryFocus({ centre: null }); placeSidesAbout(null); }}/>
         )}
 
+        {/* A quiet note after something is deleted, with the way back. */}
+        {note && (
+          <div key={note.id} className={`la-canvas-note${note.undo ? '' : ' is-brief'}`} role="status" data-testid="canvas-note">
+            <span>{note.text}</span>
+            {note.undo && <button type="button" onClick={onNoteUndo}>Undo</button>}
+          </div>
+        )}
+
         {/* ── Canvas corner readouts (mockup .la-overlay) ── */}
         <div className="la-overlay tl">
           <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
@@ -1566,13 +1600,13 @@ export function LayoutCanvas({
           {cursorSvgPt && (
             <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
           )}
-          <div><span className="k">zoom</span><span className="v">{Math.round(zoom * 100)}%</span></div>
+          <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection}/></span></div>
           <div className="la-canvas-view-actions">
             <button
               type="button"
               className="la-fit-board"
               aria-label="Fit board"
-              title="Fit board (F, Cmd/Ctrl+0)"
+              title={tip('zoom-fit', 'Fit board')}
               onClick={onFitBoard}>
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>
