@@ -157,6 +157,13 @@ export function createD1R2LibraryStore(env, options = {}) {
     }
   }
 
+  // A worker may add places and artworks. Changing or removing them stays owner only.
+  function requireCanAdd(identity) {
+    if (identity?.role !== 'owner' && identity?.role !== 'worker') {
+      fail('forbidden', 'Only an owner or a worker may add places and artworks.', 403);
+    }
+  }
+
   function requireOwner(identity, { native = false } = {}) {
     if (identity?.role !== 'owner' || (native && typeof identity?.accountId !== 'string')) {
       fail('forbidden', 'Only a native owner may perform this operation.', 403);
@@ -1795,7 +1802,7 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function createPlace({ place, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireCanAdd(actor);
     await unusedKey(idempotencyKey);
     const id = crypto.randomUUID();
     const createdAt = timestamp();
@@ -1867,7 +1874,7 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function createArtwork({ artwork, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireCanAdd(actor);
     await unusedKey(idempotencyKey);
     await requirePlaceExists(artwork.placeId);
     await officialProjectRow(artwork.projectId);

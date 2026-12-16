@@ -4,13 +4,15 @@ import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js
 import {
   defaultFoundNames, foundKnownSentence, newFoundCards, planFoundPieces, shortCardId,
 } from '../../lib/artworkSetup.js';
+import { BROWSER_ASK_SENTENCE, localNetworkAnswer } from '../../lib/placeSession.js';
+import { glowFoundCard, glowFoundSentence, moveCard, orderedFresh, rippleStartId } from '../../lib/linkPieces.js';
 
 const NEW_PLACE = '__new-place';
 
 export const NO_CARDS_SENTENCE = 'No cards replied. Check that you are on the cards\' Wi-Fi and that this browser may use the local network.';
 export const BLOCKED_SENTENCE = 'This browser cannot look for cards by itself. Try Chrome or Edge on a computer on the cards\' Wi-Fi.';
 
-// Where the owner's library already remembers cards, so the search tries them first.
+// Where the library already remembers cards, so the search tries them first.
 function rememberedHosts(artworks) {
   return artworks.flatMap(artwork => [artwork.cardAddress, artwork.cardHostname]).filter(Boolean);
 }
@@ -24,9 +26,12 @@ function foundTitle(card) {
 // `search` is the real card search unless a test hands in another.
 export function FindCards({
   places, artworks, projects, defaultProjectId, accountCards, busy, onMake, onClose, search = searchPickerCards,
+  glow = glowFoundCard,
 }) {
   // phase: 'searching' | 'done'
   const [phase, setPhase] = useState('searching');
+  // True while the browser may be showing its own question about the local network.
+  const [asking, setAsking] = useState(false);
   const [count, setCount] = useState(0);
   const [found, setFound] = useState([]);
   const [problem, setProblem] = useState('');
@@ -35,10 +40,22 @@ export function FindCards({
   const [placeChoice, setPlaceChoice] = useState(NEW_PLACE);
   const [placeName, setPlaceName] = useState('');
   const [projectId, setProjectId] = useState(defaultProjectId);
+  // The cards in the order they hang, left to right, by id.
+  const [order, setOrder] = useState([]);
+  const [announce, setAnnounce] = useState('');
+  const [glowing, setGlowing] = useState('');
+  const [glowSentence, setGlowSentence] = useState('');
   const controller = useRef(null);
+  const glowController = useRef(null);
+  const dragId = useRef('');
+
+  const stopGlow = () => { glowController.current?.abort(); glowController.current = null; };
 
   const run = async () => {
     controller.current?.abort();
+    stopGlow();
+    setGlowing('');
+    setGlowSentence('');
     const mine = new AbortController();
     controller.current = mine;
     setPhase('searching');
@@ -50,6 +67,10 @@ export function FindCards({
       return;
     }
     const seen = new Set();
+    setAsking(false);
+    if (globalThis.isSecureContext) {
+      void localNetworkAnswer().then(answer => { if (!mine.signal.aborted && answer === 'prompt') setAsking(true); }, () => {});
+    }
     try {
       const result = await search({
         sweep: true,
@@ -62,6 +83,7 @@ export function FindCards({
       const { fresh, known } = newFoundCards(result.cards, artworks);
       setFound(result.cards);
       setChecked({});
+      setOrder(fresh.map(card => card.id));
       setNames(defaultFoundNames(fresh));
       setPhase('done');
       if (!result.cards.length) setProblem(NO_CARDS_SENTENCE);
@@ -76,12 +98,13 @@ export function FindCards({
   // The search starts because the button was pressed, which mounted this form.
   useEffect(() => {
     void run();
-    return () => controller.current?.abort();
+    return () => { controller.current?.abort(); glowController.current?.abort(); };
     // Once per press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { fresh, known } = newFoundCards(found, artworks);
+  const { fresh: unordered, known } = newFoundCards(found, artworks);
+  const fresh = orderedFresh(unordered, order);
   const target = placeChoice === NEW_PLACE ? null : places.find(place => place.id === placeChoice) || null;
   const inPlace = target ? artworks.filter(artwork => artwork.placeId === target.id) : [];
   const placeCount = inPlace.length ? Math.max(inPlace.length, ...inPlace.map(artwork => artwork.position + 1)) : 0;
@@ -90,11 +113,33 @@ export function FindCards({
   const ready = plan.pieces.length > 0 && !plan.problem && Boolean(chosenProject)
     && (target ? true : Boolean(placeName.trim()) && placeName.trim().length <= 80);
   const ids = fresh.map(card => card.id);
+  const included = fresh.filter(card => checked[card.id] !== false).map(card => card.id);
+  const startId = rippleStartId(included);
+
+  const move = (id, delta) => {
+    const next = moveCard(ids, id, delta);
+    setOrder(next);
+    setAnnounce(`Piece ${next.indexOf(id) + 1} of ${next.length}`);
+  };
+  const glowCard = async (card, short) => {
+    if (glowing) return;
+    stopGlow();
+    const mine = new AbortController();
+    glowController.current = mine;
+    setGlowing(card.id);
+    setGlowSentence('');
+    let status = 'no-answer';
+    try { status = (await glow(card, { signal: mine.signal })).status; } catch { status = 'no-answer'; }
+    if (glowController.current !== mine || mine.signal.aborted) return;
+    glowController.current = null;
+    setGlowing('');
+    setGlowSentence(glowFoundSentence(short, status));
+  };
 
   if (phase === 'searching') {
     return (
       <div className="artworks-edit artworks-edit-inline" data-testid="find-cards" aria-live="polite">
-        <span className="artworks-hint" role="status">{count ? `Looking for cards. ${count} found so far.` : 'Looking for cards on this Wi-Fi.'}</span>
+        <span className="artworks-hint" role="status">{count ? `Looking for cards. ${count} found so far.` : asking ? BROWSER_ASK_SENTENCE : 'Looking for cards on this Wi-Fi.'}</span>
         <button type="button" className="btn ghost-sm" onClick={() => { controller.current?.abort(); onClose(); }}>Stop</button>
       </div>
     );
@@ -116,21 +161,55 @@ export function FindCards({
           <p className="artworks-hint" role="status">
             {fresh.length === 1 ? '1 new card found.' : `${fresh.length} new cards found.`}
           </p>
-          {fresh.map(card => {
-            const own = foundTitle(card);
-            const short = shortCardId(card.id, ids);
-            return (
-              <div className="artworks-found-row" key={card.id} data-testid="found-card">
-                <label className="artworks-found-pick">
-                  <input type="checkbox" checked={checked[card.id] !== false}
-                    onChange={event => setChecked(value => ({ ...value, [card.id]: event.target.checked }))} />
-                  <span>{own ? `${own} (${short})` : `Card ${short}`}</span>
-                </label>
-                <input className="pm-input" aria-label={`Piece name for card ${short}`} maxLength={80}
-                  value={names[card.id] ?? ''} onChange={event => setNames(value => ({ ...value, [card.id]: event.target.value }))} />
-              </div>
-            );
-          })}
+          <p className="artworks-hint">Drag the pieces into the order they hang. Press Glow to see which is which.</p>
+          <div className="artworks-found-tiles">
+            {fresh.map((card, index) => {
+              const own = foundTitle(card);
+              const place = included.indexOf(card.id);
+              const short = shortCardId(card.id, ids);
+              return (
+                <div className="artworks-found-tile" key={card.id} data-testid="found-card"
+                  onDragOver={event => { if (dragId.current) event.preventDefault(); }}
+                  onDrop={event => {
+                    event.preventDefault();
+                    const from = ids.indexOf(dragId.current);
+                    dragId.current = '';
+                    if (from >= 0 && from !== index) move(ids[from], index - from);
+                  }}>
+                  <div className="artworks-found-tile-top">
+                    <label className="artworks-found-pick">
+                      <input type="checkbox" aria-label={own ? `Include ${own} (${short})` : `Include card ${short}`} checked={checked[card.id] !== false}
+                        onChange={event => setChecked(value => ({ ...value, [card.id]: event.target.checked }))} />
+                      {place >= 0 && <span className="artworks-found-number" aria-hidden="true">{place + 1}</span>}
+                      <span className="artworks-found-short" title={own ? `${own} (${short})` : short}>{own ? `${own} (${short})` : short}</span>
+                    </label>
+                    <button type="button" className="btn ghost-sm artworks-found-handle" draggable aria-label={`Move card ${short}`}
+                      title="Drag, or press the left and right arrow keys"
+                      onDragStart={event => { dragId.current = card.id; event.dataTransfer?.setData('text/plain', card.id); }}
+                      onDragEnd={() => { dragId.current = ''; }}
+                      onKeyDown={event => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        event.preventDefault();
+                        move(card.id, event.key === 'ArrowLeft' ? -1 : 1);
+                      }}>
+                      <span aria-hidden="true">{'\u2194'}</span>
+                    </button>
+                  </div>
+                  <input className="pm-input" aria-label={`Piece name for card ${short}`} maxLength={80}
+                    value={names[card.id] ?? ''} onChange={event => setNames(value => ({ ...value, [card.id]: event.target.value }))} />
+                  <div className="artworks-found-tile-foot">
+                    <button type="button" className="btn ghost-sm" aria-label={`Glow card ${short}`}
+                      disabled={Boolean(glowing)} onClick={() => void glowCard(card, short)}>
+                      {glowing === card.id ? 'Glowing' : 'Glow'}
+                    </button>
+                    {startId === card.id && <span className="artworks-found-start">Ripple starts here</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <span className="sr-only" aria-live="polite">{announce}</span>
+          {glowSentence && <p className="artworks-hint" role="status" data-testid="found-glow-status">{glowSentence}</p>}
           <select className="pm-input" aria-label="Place for these pieces" value={placeChoice} onChange={event => setPlaceChoice(event.target.value)}>
             {places.map(place => <option key={place.id} value={place.id}>{place.name}</option>)}
             <option value={NEW_PLACE}>New place</option>
@@ -143,6 +222,7 @@ export function FindCards({
             <option value="">Choose a project</option>
             {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
           </select>
+          {!projects.length && <p className="artworks-hint" role="status">Save a project to the online library first. Each piece plays a project.</p>}
           {plan.problem && <p className="artworks-hint" role="status">{plan.problem}</p>}
         </>
       )}
@@ -151,13 +231,13 @@ export function FindCards({
       <div className="artworks-edit-actions">
         {fresh.length > 0 && <button type="submit" className="btn primary ghost-sm" disabled={busy || !ready}>Make these pieces</button>}
         <button type="button" className="btn ghost-sm" disabled={busy} onClick={() => void run()}>Look again</button>
-        <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn ghost-sm" onClick={() => { stopGlow(); onClose(); }}>Cancel</button>
       </div>
     </form>
   );
 }
 
-// The prepared form for one card the owner is connected to: a place, a piece
+// The prepared form for one card the signed-in person is connected to: a place, a piece
 // name, a project, and "Add". Opened from Card Home or from the attach line.
 export function AddCardForm({ request, places, artworks, projects, defaultProjectId, busy, onAdd, onClose }) {
   const [placeChoice, setPlaceChoice] = useState(places.length === 1 ? places[0].id : places.length ? '' : NEW_PLACE);
