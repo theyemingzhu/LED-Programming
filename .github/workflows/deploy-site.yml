@@ -362,7 +362,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           LIGHTWEAVER_NATIVE_AUTH_READY: ${{ vars.LIGHTWEAVER_NATIVE_AUTH_READY }}
-          STUDIO_MANDALA_SIGN_IN_ENABLED: ${{ vars.STUDIO_MANDALA_SIGN_IN_ENABLED }}
+          # Lightweaver signs people in with its own Google app (Adrian,
+          # 2026-12-16). The repository variable of the same name is no longer
+          # read; to go back through mandalacodes.com, restore
+          # `${{ vars.STUDIO_MANDALA_SIGN_IN_ENABLED }}` here.
+          STUDIO_MANDALA_SIGN_IN_ENABLED: 'false'
           STUDIO_PASSWORDLESS_AUTH_ENABLED: ${{ vars.STUDIO_PASSWORDLESS_AUTH_ENABLED }}
           LIGHTWEAVER_PRODUCTION_LIBRARY_READY: ${{ vars.LIGHTWEAVER_PRODUCTION_LIBRARY_READY }}
           PROJECTS_DB_DATABASE_ID: ${{ secrets.PROJECTS_DB_DATABASE_ID }}
@@ -387,7 +391,11 @@ jobs:
         working-directory: lightweaver
         env:
           LIGHTWEAVER_NATIVE_AUTH_READY: ${{ vars.LIGHTWEAVER_NATIVE_AUTH_READY }}
-          STUDIO_MANDALA_SIGN_IN_ENABLED: ${{ vars.STUDIO_MANDALA_SIGN_IN_ENABLED }}
+          # Lightweaver signs people in with its own Google app (Adrian,
+          # 2026-12-16). The repository variable of the same name is no longer
+          # read; to go back through mandalacodes.com, restore
+          # `${{ vars.STUDIO_MANDALA_SIGN_IN_ENABLED }}` here.
+          STUDIO_MANDALA_SIGN_IN_ENABLED: 'false'
           STUDIO_PASSWORDLESS_AUTH_ENABLED: ${{ vars.STUDIO_PASSWORDLESS_AUTH_ENABLED }}
           PROD_CHECK_REQUIRED: '1'
         run: |
