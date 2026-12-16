@@ -1,3 +1,4 @@
+import { playheadTarget } from './timelineKeys.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
@@ -192,6 +193,20 @@ export function TimelineBar({ state }) {
       if (!inUse || typing(event.target) || event.target.closest?.('button, [role="menuitem"], [role="slider"], a')) return;
       event.preventDefault();
       play();
+      return;
+    }
+    // Home, End and the arrows move the playhead while the Timeline is in use.
+    // A control that already uses the key (a Moment, a slider, a menu, a field) keeps it.
+    if ((event.key === 'Home' || event.key === 'End' || event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+        && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && hasMoments) {
+      const inUse = engaged || rootRef.current?.contains(document.activeElement);
+      if (!inUse || menu || making || typing(event.target)) return;
+      const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      if (event.target.closest?.('[role="slider"], [role="menuitem"], [role="menu"], select') || (arrow && event.target.closest?.('[data-moment-id]'))) return;
+      const to = playheadTarget(moments, clock.tMs, event.key);
+      if (to === null) return;
+      event.preventDefault();
+      scrub(to);
     }
   };
   useEffect(() => {

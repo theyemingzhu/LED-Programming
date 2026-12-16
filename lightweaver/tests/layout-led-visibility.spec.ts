@@ -41,7 +41,7 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
 
   const zoom = page.getByTestId('layout-zoom-percentage');
   for (let index = 0; index < 20 && Number((await zoom.textContent())?.replace('%', '')) > 17; index += 1) {
-    await page.getByTitle('Zoom out (-)').click();
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   }
   expect(Number((await zoom.textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
   await expectLegibleDots();
@@ -65,7 +65,7 @@ test('an LED remains easy to select and drag beside its center at 17% zoom', asy
   const stripId = await page.locator('.la-strip-item').nth(1).getAttribute('data-strip-id');
   const secondPath = page.locator(`[data-strip-path="${stripId}"]`);
   for (let index = 0; index < 30 && Number((await page.getByTestId('layout-zoom-percentage').textContent())?.replace('%', '')) > 17; index += 1) {
-    await page.getByTitle('Zoom out (-)').click();
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   }
   expect(Number((await page.getByTestId('layout-zoom-percentage').textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
   await page.screenshot({ path: '/tmp/lightweaver-led-targets-17-percent.png', fullPage: true });

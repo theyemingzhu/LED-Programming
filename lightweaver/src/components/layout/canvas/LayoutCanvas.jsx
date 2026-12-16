@@ -33,6 +33,9 @@ import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
 import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
 import { AddStripReadout } from './AddStripTray.jsx';
 import './symmetry-offer.css';
+import './canvas-polish.css';
+import { tip } from '../../../lib/shortcuts.js';
+import { ZoomMenu } from './ZoomMenu.jsx';
 import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -174,6 +177,14 @@ export function LayoutCanvas({
   }, [landedToken]);
   const landedNow = patternLanded && patternLanded.token !== spentLandToken ? patternLanded : null;
   const dropHoverIds = useMemo(() => new Set(patternDrop?.hoverStripIds || []), [patternDrop]);
+  // Hovering a row in the Layers panel lights its strips softly here, so the
+  // list and the artwork read as one thing.
+  const [rowHoverIds, setRowHoverIds] = useState(() => new Set());
+  useEffect(() => {
+    const onRowHover = event => setRowHoverIds(new Set(event.detail?.stripIds || []));
+    window.addEventListener('lw:row-hover', onRowHover);
+    return () => window.removeEventListener('lw:row-hover', onRowHover);
+  }, []);
   // A placed look being tried on the artwork takes over the LED colours: each
   // dot shows the colour under it in the frame (lib/placedLook.js).
   // The older inspector's try-out (a build switch) still takes over every LED.
@@ -287,6 +298,7 @@ export function LayoutCanvas({
   const {
     isEditingGesture, isPanning, rubberBand, movingStripIds,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
+    tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
   const {
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
@@ -294,8 +306,15 @@ export function LayoutCanvas({
     handleDragOver, handleDragLeave, handleDrop,
     startStripMove, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
-    onFitBoard,
+    onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
+  // The cursor the tool or held key asks for, over everything on the canvas.
+  // Null leaves each element its usual one (a strip's grab, a path's pointer).
+  const toolCursor = isPanning ? 'grabbing'
+    : spaceHeld || tool === 'hand' ? 'grab'
+      : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
+        : null;
+  const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -327,7 +346,7 @@ export function LayoutCanvas({
       // Same shape as a wheel event so the anchor follows the fingers.
       wheelHandlerRef.current?.({
         preventDefault() {}, clientX: event.clientX, clientY: event.clientY,
-        deltaY: -Math.log(step) / 0.0008, deltaMode: 0,
+        ctrlKey: true, deltaX: 0, deltaY: -Math.log(step) / 0.0008, deltaMode: 0,
       });
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
@@ -510,6 +529,16 @@ export function LayoutCanvas({
   };
   const pulseStripIds = focusActive && pulseSide !== null ? new Set(symmetry.sides[pulseSide]?.stripIds || []) : null;
   const polyline = points => points.map(point => `${point.x},${point.y}`).join(' ');
+  // The canvas is where Tab, Space and the tool keys are meant for, so a press
+  // on it takes focus. Fields, buttons and links keep their own. This runs on
+  // the capture phase because a strip press stops the event further down.
+  const FIELD_SELECTOR = 'input, textarea, select, button, a, [contenteditable="true"], [role="slider"]';
+  const focusViewport = event => {
+    if (event.button !== 0 || event.target.closest?.(FIELD_SELECTOR)) return;
+    vpRef.current?.focus({ preventScroll: true });
+  };
+  // With the Hand or Zoom tool a click is never a pick: it must not reach a strip.
+  const stopToolClick = event => { event.stopPropagation(); event.preventDefault(); };
   const handleCanvasPointerDown = event => {
     if (!firstLedPicker) {
       handleSvgMouseDown(event);
@@ -550,7 +579,14 @@ export function LayoutCanvas({
         <div
           ref={vpRef}
           className={`lw-viewport${dragOver ? ' lw-viewport--drop' : ''}`}
-          style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: isPanning ? 'grabbing' : 'default' }}
+          tabIndex={-1}
+          style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: toolCursor || 'default', outline: 'none' }}
+          onPointerDownCapture={focusViewport}
+          onMouseDown={event => {
+            // Keep that focus: the browser would move it to the strip or path pressed.
+            if (event.button !== 0 || event.target.closest?.(FIELD_SELECTOR)) return;
+            event.preventDefault();
+          }}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
@@ -575,10 +611,10 @@ export function LayoutCanvas({
               maxWidth: '100%', maxHeight: '100%',
               aspectRatio: `${parsedVb(viewBox).w} / ${parsedVb(viewBox).h}`,
               objectFit: 'contain',
-              cursor: firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : isPanning ? 'grabbing' : spaceRef.current ? 'grab' : 'default',
+              cursor: firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
             onClick={handleSvgClick}
-            onClickCapture={addStrip?.open ? addStrip.onClickCapture : undefined}
+            onClickCapture={tool !== 'select' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
             onDoubleClick={handleSvgDblClick}
             onPointerMove={handleSvgMouseMove}
             onPointerDown={firstLedPicker ? undefined : handleCanvasPointerDown}
@@ -785,6 +821,7 @@ export function LayoutCanvas({
                 above neighbouring strips while it is being dragged. */}
             {[...strips].sort((a, b) => Number(a.id === selStripId) - Number(b.id === selStripId)).map(s => {
               const isSel = s.id === selStripId;
+              const inSelection = selectedStripIdSet.has(s.id);
               const isHid = !!hidden[s.id];
               const isMoving = movingStripIds.includes(s.id);
               const stripFrame = layoutPatternFrame.get(s.id);
@@ -819,7 +856,7 @@ export function LayoutCanvas({
                         strokeWidth={stripHitStrokeWidth}
                         strokeLinecap="round"
                         pointerEvents="visibleStroke"
-                        style={{ cursor: isMoving ? 'grabbing' : isSel && mode === 'draw' ? 'grab' : 'pointer' }}
+                        style={{ cursor: toolCursor || (isMoving ? 'grabbing' : copyCursor || (isSel && mode === 'draw' ? 'grab' : 'pointer')) }}
                         onPointerDown={e => {
                           if (wireOverlayMode === 'chop') {
                             e.preventDefault();
@@ -847,11 +884,17 @@ export function LayoutCanvas({
                         pointerEvents="none"/>
                   <path d={s.pathData}
                         data-strip-identity={s.id}
+                        data-selected={inSelection || undefined}
                         stroke={railColor}
-                        strokeWidth={annotationScale * (isSel ? 2 : 1.6)} fill="none"
+                        strokeWidth={annotationScale * (inSelection ? 2 : 1.6)} fill="none"
                         pointerEvents="none"
-                        opacity={isHid ? 0.25 : isMoving ? 0.95 : isSel ? 0.95 : 0.85}
+                        opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
                         style={{ filter: isSel && !isEditingGesture ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
+                  {!isHid && rowHoverIds.has(s.id) && !dropHoverIds.has(s.id) && (
+                    <path className="lw-row-hover-halo" data-testid={`row-hover-halo-${s.id}`}
+                          d={s.pathData} fill="none" strokeWidth={annotationScale * 6}
+                          strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" aria-hidden="true"/>
+                  )}
                   {!isHid && dropHoverIds.has(s.id) && (
                     <path className="lw-pattern-drop-halo" data-testid={`pattern-drop-halo-${s.id}`}
                           d={s.pathData} fill="none" strokeWidth={annotationScale * 7}
@@ -1484,6 +1527,10 @@ export function LayoutCanvas({
                       r={vbScale * 5} fill="none" stroke="oklch(0.615 0.112 57)" strokeWidth={vbScale * 1.5}
                       pointerEvents="none"/>
             )}
+            {/* Smart guides: thin lines while a dragged strip is snapped to another */}
+            {guides.map(guide => (guide.axis === 'x'
+              ? <line key={`x${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" x1={guide.pos} x2={guide.pos} y1={guide.from} y2={guide.to}/>
+              : <line key={`y${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" y1={guide.pos} y2={guide.pos} x1={guide.from} x2={guide.to}/>))}
             {/* Draw cursor dot before first waypoint */}
             {drawMode && ghostPt && waypoints.length === 0 && (
               <circle cx={ghostPt.x} cy={ghostPt.y} r={vbScale * 3}
@@ -1554,6 +1601,20 @@ export function LayoutCanvas({
                              onRecentre={() => { setSymmetryFocus({ centre: null }); placeSidesAbout(null); }}/>
         )}
 
+        {/* With the panels hidden, one quiet way to bring them back. */}
+        {viewOptions?.panelsHidden && (
+          <button type="button" className="la-show-panels" data-testid="layout-show-panels"
+                  onClick={viewOptions.onTogglePanels}>Show panels</button>
+        )}
+
+        {/* A quiet note after something is deleted, with the way back. */}
+        {note && (
+          <div key={note.id} className={`la-canvas-note${note.undo ? '' : ' is-brief'}`} role="status" data-testid="canvas-note">
+            <span>{note.text}</span>
+            {note.undo && <button type="button" onClick={onNoteUndo}>Undo</button>}
+          </div>
+        )}
+
         {/* ── Canvas corner readouts (mockup .la-overlay) ── */}
         <div className="la-overlay tl">
           <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
@@ -1566,13 +1627,13 @@ export function LayoutCanvas({
           {cursorSvgPt && (
             <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
           )}
-          <div><span className="k">zoom</span><span className="v">{Math.round(zoom * 100)}%</span></div>
+          <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span></div>
           <div className="la-canvas-view-actions">
             <button
               type="button"
               className="la-fit-board"
               aria-label="Fit board"
-              title="Fit board (F, Cmd/Ctrl+0)"
+              title={tip('zoom-fit', 'Fit board')}
               onClick={onFitBoard}>
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>

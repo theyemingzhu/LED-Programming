@@ -36,6 +36,8 @@ import { layerChipFor } from './layerChip.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './usePointerDrag.js';
+import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
+import { handleMenuKey } from '../../../lib/menuNav.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
@@ -766,7 +768,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (event.metaKey || event.ctrlKey) {
       const current = topRefs(selectionRefs());
       applySelection(current.includes(ref) ? current.filter(item => item !== ref) : [...current, ref]);
-    } else selectOnly(ref);
+    } else {
+      selectOnly(ref);
+      // Tells the canvas to glide to this row's lights if they are off screen. No groupingId: the panel's own reveal listener ignores it.
+      window.dispatchEvent(new CustomEvent('lw:reveal', { detail: { ref, source: 'layers' } }));
+    }
     anchorRef.current = ref;
   };
   const clearSelection = () => {
@@ -965,6 +971,19 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
     if (made.length) applySelection(made.map(layerRef));
   };
+  // Strips are copied by the layout (the copy sits right after its original); the layers they were in take the copy in.
+  const duplicateStripRows = refs => {
+    const ids = topRefs(refs).filter(ref => !isLayerRef(ref)).map(idOfRef);
+    let last = null;
+    for (const id of ids) {
+      const made = actionsRef?.current?.duplicate?.(id);
+      if (!made) continue;
+      update(current => insertStripAfter(current, id, made), { history: false });
+      last = made;
+    }
+    if (!last) window.dispatchEvent(new CustomEvent('lw:duplicate-strips', { detail: { ids } }));
+  };
+  const showEverything = () => setHidden(() => Object.fromEntries(strips.map(strip => [strip.id, false])));
   // Out of the layer they are in, one level up, right after it.
   const releaseRows = refs => {
     const rows = topRefs(refs).filter(ref => !isLocked(ref) && info.get(ref)?.parentId);
@@ -1068,28 +1087,30 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const allLocked = lockable.length > 0 && lockable.every(ref => locks.has(ref));
     const releasable = unlocked.filter(ref => info.get(ref)?.parentId);
     const kalAction = kaleidoscopeActionFor(refs);
+    // A shortcut is written in the menu only when the register has one for it.
+    const key = id => { const combo = shortcutFor(id)?.combos?.[0]; return combo ? formatCombo(combo) : null; };
+    const allHidden = refs.length > 0 && refs.every(rowHidden);
+    const anyHidden = strips.some(strip => hidden?.[strip.id]);
     return [
-      { id: 'options', label: 'Options...', disabled: lockedRow, run: () => openOptions(ctx.ref) },
-      { id: 'rename', label: 'Rename', disabled: lockedRow, run: () => startRename(ctx.ref) },
-      { id: 'duplicate', label: 'Duplicate', disabled: !layerRefs.length, run: () => duplicateLayers(layerRefs) },
+      { id: 'options', label: 'Options...', keys: key('options'), disabled: lockedRow, run: () => openOptions(ctx.ref) },
+      { id: 'rename', label: 'Rename', keys: key('rename'), disabled: lockedRow, run: () => startRename(ctx.ref) },
+      { id: 'duplicate', label: 'Duplicate', disabled: !refs.length, run: () => { duplicateLayers(layerRefs); duplicateStripRows(refs); } },
+      { id: 'hide', label: allHidden ? 'Show' : 'Hide', run: () => refs.forEach(ref => setRowHidden(ref, !allHidden)) },
+      { id: 'show-only', label: 'Show only this', run: () => soloRows(refs) },
+      { id: 'show-all', label: 'Show everything', disabled: !anyHidden, run: showEverything },
       { id: 'kaleidoscope', label: kalAction?.kind === 'remove' ? 'Remove Kaleidoscope' : 'Make Kaleidoscope', disabled: !kalAction, run: () => runKaleidoscope(kalAction) },
-      { id: 'new-layer', label: 'Group', disabled: !unlocked.length, run: () => newLayer(unlocked) },
+      { id: 'new-layer', label: 'Group', keys: key('group'), disabled: !unlocked.length, run: () => newLayer(unlocked) },
       { id: 'new-sublayer', label: 'New sublayer', disabled: !onlyOneLayer, run: () => newSublayer() },
-      { id: 'release', label: 'Ungroup', disabled: !releasable.length, run: () => releaseRows(releasable) },
-      { id: 'hide-others', label: 'Hide others', disabled: false, run: () => soloRows(refs) },
+      { id: 'release', label: 'Ungroup', keys: key('ungroup'), disabled: !releasable.length, run: () => releaseRows(releasable) },
       { id: 'lock', label: allLocked ? 'Unlock' : 'Lock', disabled: !lockable.length, run: () => setRowsLocked(lockable, !allLocked) },
-      { id: 'delete', label: 'Delete', disabled: !layerRefs.some(ref => !isLocked(ref)), run: () => deleteRows(refs) },
+      { id: 'delete', label: 'Delete', keys: key('delete'), disabled: !layerRefs.some(ref => !isLocked(ref)), run: () => deleteRows(refs) },
     ];
   };
   // The same arrow, Home, End and Tab behaviour as the arrangement menus.
+  const typeAhead = useRef({});
   const menuKeyDown = event => {
-    const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]')];
-    const at = items.indexOf(document.activeElement);
-    if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length]?.focus(); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length]?.focus(); }
-    else if (event.key === 'Home') { event.preventDefault(); items[0]?.focus(); }
-    else if (event.key === 'End') { event.preventDefault(); items[items.length - 1]?.focus(); }
-    else if (event.key === 'Tab') setMenu(null);
+    if (event.key === 'Tab') { setMenu(null); return; }
+    handleMenuKey(event, event.currentTarget, typeAhead.current);
   };
 
   // ---- keyboard, with focus on a row (never while typing in a field)
@@ -1129,6 +1150,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return {
       className: `lyr-row${selected ? ' is-selected' : ''}${isHidden ? ' is-hidden' : ''}${lifted ? ' is-lifted' : ''}${locked ? ' is-locked' : ''}`,
       onContextMenu: event => openContext(event, ref),
+      // The canvas lights the strips of the row under the pointer softly.
+      onMouseEnter: () => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref, stripIds: stripIdsOfRef(ref) } })),
+      onMouseLeave: () => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref: null, stripIds: [] } })),
       role: 'treeitem', 'aria-level': depth + 1, 'aria-selected': selected, 'aria-expanded': expanded,
       tabIndex: 0, 'data-layer-ref': ref, 'data-drop': mark,
       'data-pattern-drop': pointedAt ? 'true' : undefined,
@@ -2374,7 +2398,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           {ctxItems().map(item => (
             <button key={item.id} type="button" role="menuitem" className="arr-item" data-testid={`layer-menu-${item.id}`}
                     aria-disabled={item.disabled || undefined}
-                    onClick={() => { if (item.disabled) return; closeMenu(true); item.run(); }}>{item.label}</button>
+                    onClick={() => { if (item.disabled) return; closeMenu(true); item.run(); }}>
+              <span>{item.label}</span>{item.keys && <kbd className="arr-keys">{item.keys}</kbd>}
+            </button>
           ))}
         </div>
       )}

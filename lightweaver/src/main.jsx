@@ -63,6 +63,8 @@ import './styles/approved-ui-refinements.css';
 // The phone shell (≤ 640px): tab bar, status line on top, notices that never
 // cover a control. Last, so it wins; public Studio only, like the line above.
 import './styles/lw-phone.css';
+// Fit and finish: one focus ring, eased hovers, field feel (steps, scrub, Enter and Escape).
+import './polish.js';
 import App from './v3/app.jsx';
 import { createOfflineUpdateController } from './lib/offlineUpdate.js';
 import { detectRuntimeMode } from './lib/runtimeMode.js';

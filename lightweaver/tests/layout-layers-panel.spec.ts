@@ -692,8 +692,8 @@ test('Cmd+G groups strips selected on the artwork into a layer, inside a layer i
 test('a right-click on a strip in the artwork opens the row menu with Group and Ungroup', async ({ page }) => {
   await arrangeFourLayers(page);
   await page.locator('[data-strip-hit]').first().dispatchEvent('contextmenu', { clientX: 400, clientY: 300, bubbles: true });
-  await expect(page.getByTestId('layer-menu-new-layer')).toHaveText('Group');
-  await expect(page.getByTestId('layer-menu-release')).toHaveText('Ungroup');
+  await expect(page.getByTestId('layer-menu-new-layer')).toHaveText(/^Group/);
+  await expect(page.getByTestId('layer-menu-release')).toHaveText(/^Ungroup/);
 });
 
 // A project rebuilt from a card has straight placeholder strips and no link to the

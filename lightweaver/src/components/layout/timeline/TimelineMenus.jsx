@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { handleMenuKey } from '../../../lib/menuNav.js';
 
 // A small popup menu at a point (or under a button). Closes on Escape, on an outside press, and after a choice.
 export function PopMenu({ at, label, onClose, children, testId }) {
   const ref = useRef(null);
+  const typeAhead = useRef({});
+  // Escape and a choice hand focus back to whatever had it when the menu opened.
+  const opener = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  useEffect(() => () => {
+    const back = opener.current;
+    window.requestAnimationFrame(() => { if (back?.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus(); });
+  }, []);
   useEffect(() => {
     const away = event => { if (!ref.current?.contains(event.target)) onClose(); };
     const key = event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } };
@@ -22,13 +30,7 @@ export function PopMenu({ at, label, onClose, children, testId }) {
   const top = Math.max(4, Math.min(at.y, window.innerHeight - 240));
   return (
     <div ref={ref} className="tl-menu" role="menu" aria-label={label} data-testid={testId} style={{ left, top }}
-         onKeyDown={event => {
-           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-           event.preventDefault();
-           const items = [...ref.current.querySelectorAll('[role^="menuitem"]:not([disabled])')];
-           const at2 = items.indexOf(document.activeElement);
-           items[(at2 + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
-         }}>
+         onKeyDown={event => { handleMenuKey(event, ref.current, typeAhead.current); }}>
       {children}
     </div>
   );

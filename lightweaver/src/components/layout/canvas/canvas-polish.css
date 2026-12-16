@@ -1,0 +1,148 @@
+/* Canvas fit and finish: the zoom menu, the small note at the bottom of the
+   canvas, smart guides, held-key cursors and the Tab that hides the panels. */
+
+/* ── Zoom readout and its menu ─────────────────────────────────────────── */
+.lw-zoom-menu { position: relative; display: inline-flex; }
+.la .lw-zoom-readout {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--text-mid);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.la .lw-zoom-readout:hover { color: var(--text-hi); }
+.la .lw-zoom-readout:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 1px; }
+.lw-zoom-menu-list {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 40;
+  min-width: 12rem;
+  display: grid;
+  padding: var(--space-1);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--lw-lift);
+  text-align: left;
+}
+.lw-zoom-menu.is-above .lw-zoom-menu-list { top: auto; bottom: calc(100% + var(--space-1)); }
+.lw-zoom-menu-list [role^="menuitem"] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-mid);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: var(--text-body);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lw-zoom-menu-list [role^="menuitem"]:disabled { color: var(--text-faint); cursor: default; }
+.lw-zoom-menu-list [role^="menuitem"]:not(:disabled):hover,
+.lw-zoom-menu-list [role^="menuitem"]:focus-visible { background: var(--control-hover); color: var(--text-hi); outline: none; }
+.lw-zoom-menu-sep { margin: var(--space-1) var(--space-2); border-top: 1px solid var(--border); }
+.lw-zoom-check { text-align: right; color: var(--accent); }
+.la-show-panels {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 30;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-mid);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.la-show-panels:hover { color: var(--text-hi); background: var(--control-hover); }
+.lw-zoom-menu-list kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--text-faint);
+}
+
+/* ── The note at the bottom of the canvas ─────────────────────────────── */
+.la-canvas-note {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  z-index: 14;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  max-width: calc(100% - 2 * var(--space-6));
+  color: var(--text-mid);
+  background: color-mix(in oklab, var(--bg-panel) 88%, transparent);
+  border-radius: var(--r-md);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+  animation: la-note-in 140ms ease-out, la-note-out 400ms ease-in 4.600s forwards;
+}
+.la-canvas-note.is-brief { animation: la-note-in 140ms ease-out, la-note-out 300ms ease-in 1.700s forwards; }
+.la-canvas-note button {
+  color: var(--accent-hi);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+@keyframes la-note-in { from { opacity: 0; transform: translate(-50%, var(--space-1)); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes la-note-out { to { opacity: 0; } }
+
+/* ── Smart guides ─────────────────────────────────────────────────────── */
+.la-smart-guide { stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
+
+/* ── The tools ────────────────────────────────────────────────────────── */
+.la-tool-group .tb-btn.icon svg { display: block; }
+
+/* ── Tab hides the panels ─────────────────────────────────────────────── */
+.la .side,
+.la .tl {
+  transition: opacity 160ms ease-out, visibility 0s linear 0s;
+}
+.la.la--side-hidden .side,
+.la.la--panels-hidden .side {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease-out, visibility 0s linear 160ms;
+}
+.la.la--panels-hidden .tl {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease-out, visibility 0s linear 160ms;
+}
+@media (min-width: 901px) {
+  .la { transition: grid-template-columns 160ms ease-out; }
+  .la.la--side-hidden:not(.specs-open),
+  .la.la--panels-hidden:not(.specs-open) { grid-template-columns: minmax(0, 1fr) 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .la,
+  .la .side,
+  .la .tl,
+  .la.la--side-hidden .side,
+  .la.la--panels-hidden .side,
+  .la.la--panels-hidden .tl { transition: none; }
+  .la-canvas-note { animation: none; }
+}
+
+/* A row hovered in the Layers panel: its strips glow softly on the artwork. */
+.lw-row-hover-halo { stroke: var(--accent); opacity: 0.3; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .lw-row-hover-halo { animation: lw-row-hover-in 120ms ease-out; }
+}
+@keyframes lw-row-hover-in { from { opacity: 0; } to { opacity: 0.3; } }

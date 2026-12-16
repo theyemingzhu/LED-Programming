@@ -38,7 +38,10 @@ test('wheel zoom keeps the artwork point beneath an off-center cursor fixed', as
   const initialViewBox = await svg.getAttribute('viewBox');
 
   await page.mouse.move(cursor.x, cursor.y);
+  // A plain wheel moves the artwork; Control (a pinch, on a trackpad) zooms.
+  await page.keyboard.down('Control');
   await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(initialViewBox);
 
   const after = await svgPointAtClient(svg, cursor.x, cursor.y);
@@ -53,7 +56,7 @@ test('toolbar zoom travels below the former 15% limit', async ({ page }) => {
   await useOwnerLayout(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  const zoomOut = page.getByTitle('Zoom out (-)');
+  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
   for (let index = 0; index < 12; index += 1) await zoomOut.click();
 
   const visibleWidth = Number((await page.locator('.lw-viewport svg').getAttribute('viewBox'))?.split(/\s+/)[2]);
@@ -72,7 +75,7 @@ test('toolbar shows an accessible non-live zoom percentage', async ({ page }) =>
   await expect(percentage).toHaveAttribute('aria-label', /^Zoom \d+%$/);
   const before = Number((await percentage.textContent())?.replace('%', ''));
 
-  await page.getByTitle('Zoom out (-)').click();
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   await expect.poll(async () => Number((await percentage.textContent())?.replace('%', ''))).toBeLessThan(before);
 });
 
@@ -84,12 +87,12 @@ test('a subtle canvas control fits the complete board', async ({ page }) => {
   const svg = page.locator('.lw-viewport svg');
   const fitBoard = page.locator('.body').getByRole('button', { name: 'Fit board' });
   await expect(fitBoard).toBeVisible();
-  await expect(fitBoard).toHaveAttribute('title', 'Fit board (F, Cmd/Ctrl+0)');
+  await expect(fitBoard).toHaveAttribute('title', /^Fit board \(.*(Ctrl|⌘).*F.*\)$/);
   await expect(fitBoard).toHaveCSS('opacity', '1');
 
   await page.getByRole('button', { name: 'Fit all' }).click();
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByTitle('Zoom in (+)').click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await fitBoard.click();
@@ -105,7 +108,7 @@ test('the canvas Fit board control remains keyboard-operable', async ({ page }) 
   const fitBoard = page.locator('.body').getByRole('button', { name: 'Fit board' });
   await page.getByRole('button', { name: 'Fit all' }).click();
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByTitle('Zoom in (+)').click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await fitBoard.focus();
@@ -189,7 +192,7 @@ test('Cmd/Ctrl+0 prevents browser zoom and fits all content', async ({ page }) =
   const svg = page.locator('.lw-viewport svg');
   await page.getByRole('button', { name: 'Fit all' }).click();
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByTitle('Zoom in (+)').click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await page.evaluate(() => {
@@ -219,7 +222,7 @@ test('F remains a Fit all shortcut', async ({ page }) => {
   const svg = page.locator('.lw-viewport svg');
   await page.getByRole('button', { name: 'Fit all' }).click();
   const fittedViewBox = await svg.getAttribute('viewBox');
-  await page.getByTitle('Zoom in (+)').click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect.poll(() => svg.getAttribute('viewBox')).not.toBe(fittedViewBox);
 
   await page.keyboard.press('f');
