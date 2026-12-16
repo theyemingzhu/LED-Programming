@@ -119,6 +119,7 @@ import {
   fitPreviewViewBox,
   readPatternPreviewUiState,
   writePatternPreviewUiState,
+  segmentsReactToSound,
 } from '../lib/patternPiecePreview.js';
 import {
   CARD_BRIDGE_CHANGED_EVENT,
@@ -1307,12 +1308,15 @@ function writeSectionDisplayOrder(projectId, ids) {
       [compId, patternPreviewSegments, arrangements, compPreviewOptions],
     );
     // The open comp has a swatch that reacts: Listen shows, and the preview hears it.
-    const compReacts = Boolean(compId) && groupingReactsToSound(arrangements, compId);
     const visiblePatternPreviewSegments = comp
       ? comp
       : previewMode === 'piece'
       ? patternPreviewSegments
       : patternPreviewSegments.filter(segment => segment.id === lastPreviewTargetId);
+    // A section whose own look reacts (a swatch with a reaction placed on it in
+    // Layout) is heard too, not only an open comp.
+    const sectionsReact = segmentsReactToSound(visiblePatternPreviewSegments);
+    const compReacts = (Boolean(compId) && groupingReactsToSound(arrangements, compId)) || sectionsReact;
     const patternPreviewViewBox = fitPreviewViewBox(visiblePatternPreviewSegments, viewBox);
     const previewFocusId = previewMode === 'piece' && !handoffInvalid && selectedTarget?.kind === 'section'
       ? selectedTarget.id : '';
@@ -3901,7 +3905,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                           dotSize={3}
                           motionSmoothing="soft"
                           targetFps={30}
-                          reactToSound={Boolean(comp)}
+                          reactToSound={Boolean(comp) || sectionsReact}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         />
                       ) : (

@@ -1,6 +1,7 @@
 import { PALETTE_DEFAULT } from '../data.js';
 import { expandPatchBoard, normalizePatchBoard } from './patchBoard.js';
 import { applyLookColorModifiers } from './previewColorModifiers.js';
+import { normalizeReact } from './soundReaction.js';
 import { compileWiring, playbackSourceIndices } from './wiringCompiler.js';
 import { applyPreviewMirrors, sideFlippedByRule } from './mirrorFrame.js';
 import { getCardPatternById } from './cardPatternBank.js';
@@ -218,6 +219,11 @@ export function applySectionPlaybackOrder(leds, order) {
 
 // `sound` (a sound state) is given only by a live on-screen preview. Recordings and
 // card saves call this without it, so they never contain a reaction.
+// True when any segment's look answers to sound, so a live preview should hear
+// the shared sound source.
+export const segmentsReactToSound = (segments = []) => (segments || [])
+  .some(segment => normalizeReact(segment?.visualLook?.react) !== null);
+
 export function applyPatternPreviewSegmentLooks(pixels = [], segments = [], tMs = 0, { symmetry = null, sidesMirrored = true, sound = null } = {}) {
   let offset = 0;
   for (const segment of segments || []) {
