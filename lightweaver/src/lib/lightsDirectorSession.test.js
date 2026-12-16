@@ -103,7 +103,7 @@ test('a failure that clears again keeps the session live and delivered', async (
   streams[0].options.onHealth({ delivered: true });
   streams[0].stats = { consecutiveFailures: 2, failingForMs: 300, lastError: new Error('blip') };
   streams[0].options.onHealth({ delivered: false });
-  assert.equal(session.status().delivered, false);
+  assert.equal(session.status().delivered, true, 'a brief miss stays on the lights until the stall watch says otherwise');
   streams[0].options.onHealth({ delivered: true });
   assert.equal(session.status().state, 'live');
   assert.equal(session.status().delivered, true);
@@ -321,4 +321,17 @@ test('a refusal the transport already traced to another window ends the stream a
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(session.status().state, 'superseded');
   assert.equal(session.status().otherWindow, true);
+});
+
+test('a brief miss on a stream that was on the lights never reads as starting: it stays on until 1.5 s, then says stalled', async () => {
+  const { session, states, streams, clock } = setup();
+  await session.start(['#111111']);
+  streams[0].options.onHealth({ delivered: true });
+  clock.tick(400);
+  streams[0].options.onHealth({ delivered: false, consecutiveFailures: 1, failingForMs: 0 });
+  assert.equal(session.status().delivered, true, 'one missed frame does not take the stream off the lights');
+  assert.equal(states.at(-1).delivered, true);
+  clock.tick(1200);
+  assert.equal(session.status().delivered, false);
+  assert.ok(session.status().stalledMs > 1500, 'past 1.5 s it says stalled, so the line says Reconnecting');
 });

@@ -169,7 +169,11 @@ export function createLeanLightsSession({
       }
       checkCardOwner();
     }
-    if (delivered) { delivered = false; stalledMs = measureStall(); setState('live'); }
+    // A stream that was on the lights keeps saying so through a brief miss; the
+    // stall watch turns it to Reconnecting once no frame has landed for
+    // stallMs. Flipping here would show 'Starting' for a stream that started
+    // long ago (seen on the bench card around a restart).
+    if (delivered && measureStall() > 0) { delivered = false; stalledMs = measureStall(); setState('live'); }
     // A refused permission ends the session on its first refusal so the director
     // can ask for a new one, instead of sending refused frames for the grace.
     const refused = failing > 0 && isPermissionRefusal(lastError);
