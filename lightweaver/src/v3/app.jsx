@@ -17,6 +17,9 @@ import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
 import OpenYourLights, { OpenYourLightsLoading } from '../components/pieces/OpenYourLights.jsx';
+import FrontDoor, { FrontDoorLoading } from '../components/pieces/FrontDoor.jsx';
+import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
+import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
@@ -3414,15 +3417,27 @@ function Shell({ offlineUpdateController = null }) {
 // signed out, the one sign-in. The hash is left exactly as it came: it is what
 // lands them on Your pieces afterward. Every other address, and every other
 // session state, goes straight to the Studio as before.
+function safeLocalStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
 function StudioDoor({ offlineUpdateController }) {
   const library = useCloudLibrary();
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const [googleOutcome] = useState(studioGoogleSignInOutcome);
   const [makerChosen, setMakerChosen] = useState(false);
+  // The first-visit door belongs to the bare address of a browser that has never
+  // used the Studio. It is decided once, when the page opens, so that what the
+  // Studio writes later cannot take it away from under a visitor.
+  const [firstVisit] = useState(() => wantsFrontDoor({
+    entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window,
+  }));
   // Google brings a person back to a bare address; the screen they left is kept aside.
-  const wantsDoor = !makerChosen && !readPendingShareToken()
+  const wantsPiecesDoor = !makerChosen && !readPendingShareToken()
     && (namesPieces(hash) || (Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash())));
+  const wantsFirstDoor = firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash);
+  const wantsDoor = wantsPiecesDoor || wantsFirstDoor;
   const status = library.session.status;
   const showDoor = wantsDoor && status === 'unauthenticated';
   useEffect(() => {
@@ -3430,11 +3445,26 @@ function StudioDoor({ offlineUpdateController }) {
     if (!showDoor || !googleOutcome || !studioGoogleSignInOutcome()) return;
     routeStore.replace(clearStudioGoogleSignInReturn());
   }, [showDoor, googleOutcome, routeStore]);
-  if (wantsDoor && status === 'loading') return <OpenYourLightsLoading />;
-  if (showDoor) {
+  // Privacy and help is open to everyone, signed in or not, and needs no Studio.
+  if (namesAbout(hash)) {
+    return <PrivacyHelp onBack={() => {
+      if (window.history.length > 1) window.history.back();
+      else window.location.assign(`${window.location.pathname}${window.location.search}`);
+    }} />;
+  }
+  if (wantsDoor && status === 'loading') return wantsPiecesDoor ? <OpenYourLightsLoading /> : <FrontDoorLoading />;
+  if (showDoor && wantsPiecesDoor) {
     return (
       <OpenYourLights googleOutcome={googleOutcome} onOpenStudio={() => {
         bootstrapFirstRunSetupRoute(true);
+        setMakerChosen(true);
+      }} />
+    );
+  }
+  if (showDoor) {
+    return (
+      <FrontDoor googleOutcome={googleOutcome} onOpenStudio={() => {
+        markFrontDoorSeen(safeLocalStorage());
         setMakerChosen(true);
       }} />
     );

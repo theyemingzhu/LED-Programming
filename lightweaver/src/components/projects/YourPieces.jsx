@@ -13,6 +13,7 @@ import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
 import { directProbingBlocked } from '../../lib/cardPicker.js';
 import { guidePointer } from '../../lib/guidePointer.js';
 import { firstPieceWithCard, ownerGuideSeenKey } from '../../lib/ownerGuide.js';
+import { PrivacyHelpLink } from '../pieces/PrivacyHelpLink.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './pieces-phone.css';
 
@@ -112,6 +113,7 @@ export default function YourPieces() {
             {who && <span title={who}>{who}</span>}
             <button type="button" className="btn ghost-sm" data-testid="your-pieces-guide" onClick={() => setGuide('menu')}>Guide</button>
             <button type="button" className="btn ghost-sm" onClick={() => void library.logout()}>Sign out</button>
+            <PrivacyHelpLink newTab />
           </span>
         </header>
         {groups.length === 0 && !library.artworksLoaded ? (

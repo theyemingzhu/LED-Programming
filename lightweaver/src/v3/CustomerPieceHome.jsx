@@ -44,7 +44,7 @@ export function CustomerPieceHome({ onOpenCardControl = null }) {
                 </button>
               ) : (
                 <>
-                  <p data-testid="customer-not-connected">Join the same Wi-Fi as your piece, and it connects by itself.</p>
+                  <p data-testid="customer-not-connected">Your piece connects by itself once this browser can reach it.</p>
                   <p data-testid="customer-not-connected-hint">{NOT_REACHED_SENTENCE} {BROWSER_ASK_SENTENCE}</p>
                 </>
               )}

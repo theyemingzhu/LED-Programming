@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { PasswordlessSignIn } from '../projects/PasswordlessSignIn.jsx';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { OwnerHelpLine } from './OwnerHelpLine.jsx';
+import { PrivacyHelpLink } from './PrivacyHelpLink.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './open-your-lights.css';
 
@@ -42,6 +43,7 @@ export default function OpenYourLights({ googleOutcome = null, onOpenStudio }) {
         <button type="button" className="open-lights-maker" data-testid="open-lights-maker" onClick={onOpenStudio}>
           I make pieces: open the Studio
         </button>
+        <PrivacyHelpLink />
       </section>
     </main>
   );

@@ -38,6 +38,7 @@ import { saveProjectToCardFromGesture } from '../lib/cardProjectSave.js';
 import { createProjectEnvelope } from '../lib/projectRepository.js';
 import { StripColorOrderCheck } from '../components/layout/wire/StripColorOrderCheck.jsx';
 import { StackSectionLink } from '../components/patterns/StackSectionLink.jsx';
+import { PrivacyHelpLink } from '../components/pieces/PrivacyHelpLink.jsx';
 
 const SettingsFieldContext = createContext(null);
 
@@ -566,6 +567,7 @@ const SettingsFieldContext = createContext(null);
                       <button className="btn" data-testid="manage-projects" onClick={() => requestProjectsPanel()}>{I.doc}Manage projects</button>
                     </div>
                   </Row>
+                  <PrivacyHelpLink newTab />
                 </section>}
               </div>
 

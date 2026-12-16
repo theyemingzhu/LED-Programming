@@ -5,6 +5,7 @@ import { type Page, type Route } from '@playwright/test';
 import { handleLibraryRequest } from '../../functions/api/library/_shared/router.js';
 import { createDefaultProject } from '../../src/lib/projectModel.js';
 import { ownerGuideSeenKey } from '../../src/lib/ownerGuide.js';
+import { FRONT_DOOR_SEEN_KEY } from '../../src/lib/frontDoor.js';
 
 export type Role = 'owner' | 'worker' | 'customer' | null;
 export type PortableProject = ReturnType<typeof createDefaultProject>;
@@ -204,6 +205,8 @@ export class LibraryFixture {
   // piece. Almost every spec is about something else, so install() marks it seen for each
   // account in the fixture. A spec about the guide sets this to false before install().
   markOwnerGuideSeen = true;
+  // The first-visit door on the bare address is for strangers; specs are not.
+  markFrontDoorSeen = true;
   private delayedCreateGate: Promise<void> | null = null;
   private releaseDelayedCreate: (() => void) | null = null;
   delayedReadStarted: Promise<void> | null = null;
@@ -504,6 +507,9 @@ export class LibraryFixture {
   }
 
   async install(page: Page) {
+    if (this.markFrontDoorSeen) {
+      await page.addInitScript(key => { try { window.localStorage.setItem(key, '1'); } catch { /* no storage */ } }, FRONT_DOOR_SEEN_KEY);
+    }
     if (this.markOwnerGuideSeen) {
       const keys = [...this.accounts.keys()].map(username => ownerGuideSeenKey({ username })).filter(Boolean);
       await page.addInitScript(seen => { for (const key of seen) window.localStorage.setItem(key, '1'); }, keys);

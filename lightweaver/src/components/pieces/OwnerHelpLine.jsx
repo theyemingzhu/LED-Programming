@@ -1,5 +1,5 @@
-// "Need help? Write to <address>", or nothing while the address is not set.
-// The address lives in lib/ownerHelp.js (a marked placeholder until it is named).
+// "Need help? Write to <address>", or nothing while the address is empty.
+// The address lives in lib/ownerHelp.js.
 import { OWNER_HELP_CONTACT } from '../../lib/ownerHelp.js';
 import './owner-help.css';
 

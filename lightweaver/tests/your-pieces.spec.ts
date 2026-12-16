@@ -743,13 +743,13 @@ test('a list that will not load says so and Try again loads it', async ({ page }
   await expect(failed).toHaveCount(0);
 });
 
-test('with no help address set, no Need help line shows anywhere on Your pieces', async ({ page }) => {
+test('the Need help line names the help address on the load-failed card', async ({ page }) => {
   const { fixture } = await piecesWithLoopLinks();
   fixture.artworkListFailures.push(500);
   await fixture.install(page);
   await page.goto('/#screen=pieces&plate=AR-ZZZZ2222', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('your-pieces-load-failed')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('Need help?');
+  await expect(page.getByTestId('your-pieces-load-failed').getByTestId('owner-help')).toContainText('Write to hello@mandalacodes.com');
 });
 
 test.describe('the door link while signed out', () => {
