@@ -68,6 +68,104 @@ export function brightnessLevelAt(points, tMs) {
   return a.level + Math.trunc(((b.level - a.level) * (tMs - a.atMs)) / (b.atMs - a.atMs));
 }
 
+// --- per-light amount (Wipe and Dissolve) ------------------------------------
+
+export const TRANSITION_KINDS = Object.freeze(['blend', 'wipe', 'dissolve']);
+export const WIPE_DIRS = Object.freeze(['forward', 'back', 'out', 'in']);
+// How many 0..255 steps a wipe edge is soft over.
+export const WIPE_SOFT = 64;
+
+/**
+ * How much of the incoming picture light `i` of a line of `n` lights shows,
+ * 0..255, `e` (0..255, the eased amount of the whole transition) into a
+ * transition of `kind` (blend | wipe | dissolve) and wipe direction `dir`
+ * (forward | back | out | in). Blend is `e` for every light.
+ *   front = floor(e * (255 + S) / 255), S = 64
+ *   u = n > 1 ? floor(i * 255 / (n - 1)) : 0
+ *   wipe k: forward u, back 255 - u, out abs(2u - 255), in 255 - abs(2u - 255)
+ *   dissolve k = ((i + 1) * 2654435761 mod 2^32) >>> 24
+ *   w = floor(clamp(front - k, 0, S) * 255 / S)
+ */
+export function lightAmount({ kind = 'blend', dir = 'forward', e, i, n }) {
+  const eased = Math.max(0, Math.min(255, Math.floor(e)));
+  if (kind !== 'wipe' && kind !== 'dissolve') return eased;
+  const front = Math.floor((eased * (255 + WIPE_SOFT)) / 255);
+  let k;
+  if (kind === 'dissolve') {
+    k = Math.imul(i + 1, 2654435761) >>> 24;
+  } else {
+    const u = n > 1 ? Math.floor((i * 255) / (n - 1)) : 0;
+    if (dir === 'back') k = 255 - u;
+    else if (dir === 'out') k = Math.abs(2 * u - 255);
+    else if (dir === 'in') k = 255 - Math.abs(2 * u - 255);
+    else k = u;
+  }
+  return Math.floor((Math.max(0, Math.min(WIPE_SOFT, front - k)) * 255) / WIPE_SOFT);
+}
+
+// --- speed line ------------------------------------------------------------
+
+export const SPEED_MIN = 25;
+export const SPEED_MAX = 400;
+
+// The rate (percent) `tMs` into a Moment on a line of points [{ atMs, rate }]
+// sorted by atMs: the straight line between the points either side,
+// `r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0))`; before the first point the
+// first rate, after the last the last, with no points 100.
+export function speedRateAt(points, tMs) {
+  const list = Array.isArray(points) ? points : [];
+  if (!list.length) return 100;
+  if (tMs <= list[0].atMs) return list[0].rate;
+  const last = list[list.length - 1];
+  if (tMs >= last.atMs) return last.rate;
+  let index = 0;
+  while (index + 1 < list.length && list[index + 1].atMs <= tMs) index += 1;
+  const a = list[index];
+  const b = list[index + 1];
+  if (b.atMs === a.atMs) return b.rate;
+  return a.rate + Math.trunc(((b.rate - a.rate) * (tMs - a.atMs)) / (b.atMs - a.atMs));
+}
+
+/**
+ * The pattern time (ms) a Moment has advanced after `tMs` of wall time, on a
+ * line of points [{ atMs, rate }] sorted by atMs, with no two at one atMs:
+ *   - a flat stretch of d ms at rate r (before the first point, after the
+ *     last) adds floor(d * r / 100);
+ *   - a completed piece (t0, r0) -> (t1, r1) adds floor((t1 - t0) * (r0 + r1) / 200);
+ *   - the partial piece from t0 to t, with x = t - t0 and L = t1 - t0, adds
+ *     floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L)), the exact integral
+ *     of the straight line, floored. At x = L it equals the completed piece,
+ *     so pattern time never goes backwards.
+ * With no points it is `tMs`. The partial piece needs 64 bits (x * 2 * r0 * L
+ * reaches about 1e16 on an hour-long Moment), past 2^53, so it uses BigInt.
+ */
+export function warpedMs(points, tMs) {
+  const t = Math.max(0, Math.floor(tMs));
+  const list = Array.isArray(points) ? points : [];
+  if (!list.length) return t;
+  const first = list[0];
+  if (t <= first.atMs) return Math.floor((t * first.rate) / 100);
+  let total = Math.floor((first.atMs * first.rate) / 100);
+  for (let index = 0; index + 1 < list.length; index += 1) {
+    const a = list[index];
+    const b = list[index + 1];
+    const L = b.atMs - a.atMs;
+    if (L <= 0) continue;
+    if (t >= b.atMs) {
+      total += Math.floor((L * (a.rate + b.rate)) / 200);
+      continue;
+    }
+    const x = BigInt(t - a.atMs);
+    const big = BigInt(L);
+    const r0 = BigInt(a.rate);
+    // Never negative (rates are positive and x <= L), so BigInt's truncating
+    // division is the floor.
+    return total + Number((x * (2n * r0 * big + (BigInt(b.rate) - r0) * x)) / (200n * big));
+  }
+  const last = list[list.length - 1];
+  return total + Math.floor(((t - last.atMs) * last.rate) / 100);
+}
+
 // --- shuffle ----------------------------------------------------------------
 
 // The order Moments play in for one pass of a shuffled timeline.
@@ -140,7 +238,8 @@ export function timelineMoments(playlist, timing = {}, { groupings = null } = {}
   const moments = entries.map(entry => {
     const seconds = wholeSeconds(entry.dwellSeconds);
     const lengthMs = seconds * 1000;
-    const kind = entry.fade?.kind === 'dark' || entry.fade?.kind === 'cut' ? entry.fade.kind : 'blend';
+    const kind = ['dark', 'cut', 'wipe', 'dissolve'].includes(entry.fade?.kind) ? entry.fade.kind : 'blend';
+    const fadeDir = kind === 'wipe' && WIPE_DIRS.includes(entry.fade?.dir) ? entry.fade.dir : 'forward';
     const wanted = entry.fade ? Math.max(0, Math.round(Number(entry.fade.ms) || 0)) : playlistFade;
     const isComp = entry.type === 'comp';
     const moment = {
@@ -154,13 +253,17 @@ export function timelineMoments(playlist, timing = {}, { groupings = null } = {}
       lengthMs,
       fadeMs: kind === 'cut' ? 0 : Math.min(wanted, lengthMs),
       fadeKind: kind,
+      fadeDir,
       layers: isComp ? compPlayerLayers(groupings, entry.groupingId) : [],
       changes: isComp
         ? (Array.isArray(entry.changes) ? entry.changes : []).map(change => ({
           id: change.id, atMs: change.at * 100, layerId: change.layerId, swatchId: change.swatchId, fadeMs: change.fadeMs,
+          kind: change.kind === 'wipe' || change.kind === 'dissolve' ? change.kind : 'blend',
+          dir: change.kind === 'wipe' && WIPE_DIRS.includes(change.dir) ? change.dir : 'forward',
         }))
         : [],
       brightness: (Array.isArray(entry.brightness) ? entry.brightness : []).map(point => ({ atMs: point.at * 100, level: point.level })),
+      speed: (Array.isArray(entry.speed) ? entry.speed : []).map(point => ({ atMs: point.at * 100, rate: point.rate })),
       entry,
     };
     startMs += lengthMs;
@@ -178,28 +281,30 @@ const sameComp = (a, b) => Boolean(a && b && a.type === 'comp' && b.type === 'co
 
 /**
  * One layer's transitions in time order, for a Moment that follows `outgoing`
- * ({ moment, localMs } or null). Each is { atMs, fadeMs, from, target }.
- *   1. The start: target is the layer's own swatch in the comp; fadeMs is
- *      `fadeMs` (the Moment's fade as played); from is the layer's swatch in
+ * ({ moment, localMs } or null). Each is { atMs, fadeMs, kind, dir, from, target }.
+ *   1. The start: target is the layer's own swatch in the comp; fadeMs, kind
+ *      and dir are the Moment's fade as played; from is the layer's swatch in
  *      the outgoing Moment at its `localMs` when `useFrom` and both are the
  *      same comp, else null.
  *   2. Each change for the layer: its own fade; from is the target before it.
  * A change at 0 replaces the target of the first transition instead of adding
  * a second one.
  */
-export function momentLayerTimeline(moment, outgoing = null, { fadeMs = moment.fadeMs, useFrom = true } = {}) {
+export function momentLayerTimeline(moment, outgoing = null, { fadeMs = moment.fadeMs, useFrom = true, kind = 'blend', dir = 'forward' } = {}) {
   const out = {};
   for (const { layerId, swatchId } of moment.layers) {
     const first = {
       atMs: 0,
       fadeMs,
+      kind,
+      dir,
       from: useFrom && outgoing && sameComp(outgoing.moment, moment) ? layerTargetAt(outgoing.moment, layerId, outgoing.localMs) : null,
       target: swatchId,
     };
     const list = [first];
     moment.changes.filter(change => change.layerId === layerId).forEach(change => {
       if (change.atMs <= 0) { first.target = change.swatchId; return; }
-      list.push({ atMs: change.atMs, fadeMs: change.fadeMs, from: list[list.length - 1].target, target: change.swatchId });
+      list.push({ atMs: change.atMs, fadeMs: change.fadeMs, kind: change.kind || 'blend', dir: change.dir || 'forward', from: list[list.length - 1].target, target: change.swatchId });
     });
     out[layerId] = list;
   }
@@ -230,15 +335,15 @@ export function layerTransitionStartMs(moment, layerId, localMs) {
   return start;
 }
 
-function layerStates(moment, outgoing, { fadeMs, useFrom }, localMs) {
-  const timelines = momentLayerTimeline(moment, outgoing, { fadeMs, useFrom });
+function layerStates(moment, outgoing, { fadeMs, useFrom, kind, dir }, localMs) {
+  const timelines = momentLayerTimeline(moment, outgoing, { fadeMs, useFrom, kind, dir });
   const layers = {};
   for (const [layerId, list] of Object.entries(timelines)) {
     let active = list[0];
     for (const transition of list) if (transition.atMs <= localMs) active = transition;
     const amount = ease8(localMs - active.atMs, active.fadeMs);
     const mixing = active.from !== null && active.from !== undefined && active.from !== active.target && amount < 255;
-    layers[layerId] = { swatchId: active.target, fromSwatchId: mixing ? active.from : null, amount: mixing ? amount : 255 };
+    layers[layerId] = { swatchId: active.target, fromSwatchId: mixing ? active.from : null, amount: mixing ? amount : 255, kind: active.kind, dir: active.dir };
   }
   return layers;
 }
@@ -247,7 +352,7 @@ function layerStates(moment, outgoing, { fadeMs, useFrom }, localMs) {
 function levelFor(moment, outgoing, localMs, fade, dark) {
   const own = brightnessLevelAt(moment.brightness, localMs);
   if (!outgoing) return own;
-  const out = brightnessLevelAt(outgoing.moment.brightness, outgoing.localMs);
+  const out = Number.isInteger(outgoing.level) ? outgoing.level : brightnessLevelAt(outgoing.moment.brightness, outgoing.localMs);
   if (fade.kind === 'cut' || localMs >= fade.ms) return own;
   if (fade.kind === 'dark') return dark.half === 'out' ? out : own;
   const e = ease8(localMs, fade.ms);
@@ -257,7 +362,9 @@ function levelFor(moment, outgoing, localMs, fade, dark) {
 /**
  * The state of Moment `index` at `localMs` into it, entered from `outgoing`
  * ({ index, localMs }: the Moment that was playing and how far into it, at the
- * instant this one began) or from nothing. `fade` is { ms, kind } as played;
+ * instant this one began; optional `level`, the brightness level the lights
+ * were at then, when it differs from the outgoing Moment's own line because a
+ * skip came during a fade) or from nothing. `fade` is { ms, kind } as played;
  * left out it is the Moment's own. Returns
  *   index, localMs, moment (id), outgoingIndex (-1 for none), outgoingLocalMs
  *     (how far into the outgoing Moment the picture to mix is: its end when it
@@ -269,16 +376,24 @@ function levelFor(moment, outgoing, localMs, fade, dark) {
  *   showing 'out' (dark, first half: the outgoing look plays) or 'in'
  *   pictureAmount  0..255, how much of the incoming picture ('held' mode)
  *   darkScale      0..255, how much of the showing look is let through
- *   layers         { [layerId]: { swatchId, fromSwatchId|null, amount } }
+ *   kind, dir      the fade as played (blend | wipe | dissolve | dark | cut;
+ *                  forward | back | out | in). The mix amount of light i of n
+ *                  is lightAmount({ kind, dir, e: pictureAmount, i, n }).
+ *   layers         { [layerId]: { swatchId, fromSwatchId|null, amount, kind, dir } }
+ *                  (amount is e; kind and dir are the active transition's)
+ *   rate           the Moment's speed line at localMs (percent)
+ *   clockMs        pattern time this Moment has advanced (warpedMs)
+ *   outgoingClockMs the outgoing Moment's pattern time
  *   brightnessLevel integer 5..100
  *   sameComp
  */
 export function momentState(moments, index, localMs, outgoing = null, fade = null) {
   const moment = moments[index];
-  const out = outgoing && moments[outgoing.index] ? { moment: moments[outgoing.index], localMs: outgoing.localMs, index: outgoing.index } : null;
+  const out = outgoing && moments[outgoing.index] ? { moment: moments[outgoing.index], localMs: outgoing.localMs, index: outgoing.index, level: outgoing.level } : null;
   const played = fade
-    ? { ms: fade.kind === 'cut' ? 0 : Math.min(fade.ms, moment.lengthMs), kind: fade.kind }
-    : { ms: moment.fadeMs, kind: moment.fadeKind };
+    ? { ms: fade.kind === 'cut' ? 0 : Math.min(fade.ms, moment.lengthMs), kind: fade.kind, dir: fade.dir || 'forward' }
+    : { ms: moment.fadeMs, kind: moment.fadeKind, dir: moment.fadeDir || 'forward' };
+  const mixKind = played.kind === 'wipe' || played.kind === 'dissolve' ? played.kind : 'blend';
   const same = Boolean(out && sameComp(out.moment, moment));
   const fading = Boolean(out) && played.ms > 0 && localMs < played.ms && played.kind !== 'cut';
   const state = {
@@ -287,10 +402,11 @@ export function momentState(moments, index, localMs, outgoing = null, fade = nul
     outgoingLocalMs: out ? out.localMs : 0,
     mode: 'steady', showing: 'in', pictureAmount: 255, darkScale: 255,
     sameComp: same,
+    kind: played.kind, dir: played.dir,
   };
   let dark = { half: 'in' };
   let useFrom = false;
-  if (fading && played.kind === 'blend') {
+  if (fading && mixKind === played.kind) {
     if (same) { state.mode = 'layers'; useFrom = true; } else { state.mode = 'held'; state.pictureAmount = ease8(localMs, played.ms); }
   } else if (fading && played.kind === 'dark') {
     state.mode = 'dark';
@@ -305,8 +421,14 @@ export function momentState(moments, index, localMs, outgoing = null, fade = nul
   }
   // A same-comp blend carries each layer's own mix; the fade itself is the
   // first transition of every layer, so `fadeMs` there is the fade as played.
-  state.layers = moment.layers.length ? layerStates(moment, out, { fadeMs: played.ms, useFrom }, localMs) : {};
+  state.layers = moment.layers.length ? layerStates(moment, out, { fadeMs: played.ms, useFrom, kind: mixKind, dir: played.dir }, localMs) : {};
   state.brightnessLevel = levelFor(moment, out, localMs, played, dark);
+  state.rate = speedRateAt(moment.speed, localMs);
+  state.clockMs = warpedMs(moment.speed, localMs);
+  // The outgoing Moment's pattern time: it stopped at its end, and in the
+  // first half of a dark fade it keeps playing at the rate it ended on.
+  state.outgoingClockMs = out ? warpedMs(out.moment.speed, out.localMs) + (state.showing === 'out' && state.mode === 'dark'
+    ? Math.floor((localMs * speedRateAt(out.moment.speed, out.localMs)) / 100) : 0) : 0;
   return state;
 }
 

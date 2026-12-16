@@ -717,7 +717,7 @@ export default function PatternLabPreview({
                   ? 'Previous card look restored'
                   : physicalPreview.active && !physicalPreview.delivered
                     ? 'Sending the first frame · waiting for the card…'
-                    : liveEnabled ? live.caption : 'Live preview off · turn on to follow your selections.';
+                    : liveEnabled ? live.caption : 'Shows your edits on the lights as you make them.';
         const label = liveEnabled ? 'Stop preview' : 'Live preview';
         const liveKey = physicalPreview.state === 'native-look' ? 'native-look' : live.key;
         return (
@@ -726,29 +726,34 @@ export default function PatternLabPreview({
             data-state={physicalPreview.state}
             data-live-state={liveKey}
             data-preview-error={physicalPreview.error?.message || undefined}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 4,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              padding: '16px',
-              background: 'linear-gradient(to top, rgba(0,0,0,0.7), rgba(0,0,0,0))',
-            }}
           >
-            <div className="plab-strip-calibration" data-testid="pattern-lab-strip-calibration">
+            {/* One transport row: send to the lights, and whether the preview is
+                matched to this strip. The gain sliders only matter while frames
+                stream, so they appear only then. */}
+            <div className="plab-live-preview-row">
               <button
                 type="button"
-                className="plab-strip-calibration-action"
-                onClick={() => writeStudioStripProfile(previewCalibration.green < 1 || previewCalibration.blue < 1 ? NEUTRAL_PATTERN_LAB_CALIBRATION : DEFAULT_STUDIO_STRIP_PROFILE)}
-                aria-pressed={previewCalibration.green < 1 || previewCalibration.blue < 1}
+                className="plab-live-preview-action"
+                aria-pressed={liveEnabled}
+                disabled={physicalPreview.state === 'stopping' || (!liveEnabled && (!cardStatus.connected || !readyForPhysical))}
+                onClick={togglePhysicalPreview}
               >
-                {previewCalibration.green < 1 || previewCalibration.blue < 1 ? 'Strip match on' : 'Match my strip'}
+                {label}
               </button>
-              {(previewCalibration.green < 1 || previewCalibration.blue < 1) && (
+              <div className="plab-strip-calibration" data-testid="pattern-lab-strip-calibration">
+                <button
+                  type="button"
+                  className="plab-strip-calibration-action"
+                  title="Dims green and blue in what Studio sends, so this strip shows the colours you see here"
+                  onClick={() => writeStudioStripProfile(previewCalibration.green < 1 || previewCalibration.blue < 1 ? NEUTRAL_PATTERN_LAB_CALIBRATION : DEFAULT_STUDIO_STRIP_PROFILE)}
+                  aria-pressed={previewCalibration.green < 1 || previewCalibration.blue < 1}
+                >
+                  {previewCalibration.green < 1 || previewCalibration.blue < 1 ? 'Strip match on' : 'Match my strip'}
+                </button>
+              </div>
+            </div>
+            {liveEnabled && (previewCalibration.green < 1 || previewCalibration.blue < 1) && (
+              <div className="plab-strip-calibration plab-strip-gains">
                 <>
                   <label htmlFor="plab-green-gain">Green {Math.round(previewCalibration.green * 100)}%</label>
                   <input
@@ -778,26 +783,11 @@ export default function PatternLabPreview({
                     onClick={() => writeStudioStripProfile({ red: 1, green: 1, blue: 1 })}
                   >Reset</button>
                 </>
-              )}
-            </div>
-            <button
-              type="button"
-              className="plab-live-preview-action"
-              aria-pressed={liveEnabled}
-              disabled={physicalPreview.state === 'stopping' || (!liveEnabled && (!cardStatus.connected || !readyForPhysical))}
-              onClick={togglePhysicalPreview}
-              style={{
-                width: '100%',
-                minHeight: '52px',
-                fontSize: '16px',
-                fontWeight: 700,
-              }}
-            >
-              {label}
-            </button>
+              </div>
+            )}
             <span role="status" aria-live="polite">
               {statusText}
-              {!usesNativeLook && ' Keep Studio open and this screen awake for streamed playback.'}
+              {liveEnabled && !usesNativeLook && ' Keep Studio open and this screen awake while it plays.'}
             </span>
           </div>
         );

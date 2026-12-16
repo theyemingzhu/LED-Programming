@@ -431,9 +431,9 @@ input[type=number]::-webkit-outer-spin-button {
   cursor: text;
 }
 .crumb .proj-name:hover,
-.crumb .proj-name:focus-visible { background: var(--bg-inset, rgba(128, 128, 128, 0.12)); }
+.crumb .proj-name:focus-visible { background: var(--bg-elev); }
 .crumb .proj-edit {
-  background: var(--bg-inset, rgba(128, 128, 128, 0.12));
+  background: var(--bg-elev);
   border: 1px solid var(--border-hair);
   border-radius: var(--r-sm);
   padding: 1px 4px;
@@ -648,7 +648,7 @@ input[type=number]::-webkit-outer-spin-button {
 }
 .dotgrid {
   position: absolute; inset: 0;
-  background-image: radial-gradient(circle, oklch(0.30 0.006 75 / 0.55) 1px, transparent 1.4px);
+  background-image: radial-gradient(circle, var(--border-soft) 1px, transparent 1.4px);
   background-size: 26px 26px;
   background-position: -1px -1px;
   pointer-events: none;
@@ -707,7 +707,7 @@ input[type=number]::-webkit-outer-spin-button {
 }
 .layer-row:hover { background: var(--bg-elev); }
 .layer-row.sel { background: var(--bg-sel); border-color: var(--accent-line); }
-.layer-swatch { width: 11px; height: 11px; border-radius: var(--r-md); flex-shrink: 0; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.08) inset; }
+.layer-swatch { width: 11px; height: 11px; border-radius: var(--r-md); flex-shrink: 0; box-shadow: 0 0 0 1px var(--border-hair) inset; }
 .layer-name { font-size: var(--text-body); font-weight: 500; color: var(--text-hi); flex: 1; }
 .layer-row:not(.sel) .layer-name { color: var(--text-mid); }
 .layer-len { font-family: var(--font-mono); font-size: var(--text-caption); color: var(--text-lo); }
@@ -1382,8 +1382,9 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .prod-file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .prod-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prod-inline-warn { color: var(--warn); }
-.prod-shell .btn.primary { background: oklch(0.68 0.11 57); color: oklch(0.19 0.018 52); }
-.prod-shell .btn.primary:hover { background: oklch(0.72 0.10 57); }
+/* Workshop primaries use the system's deep-olive action fill; the
+   "Manufacturing mode" tag in the header marks the mode, not a second
+   button colour. */
 .prod-error { margin-top: var(--space-2); padding: var(--space-2) var(--space-2); border: 1px solid color-mix(in srgb, var(--danger) 70%, var(--border)); border-radius: var(--r-sm); background: color-mix(in srgb, var(--danger) 12%, var(--bg-panel)); color: var(--text-hi); }
 .prod-recovery { display: grid; gap: var(--space-3); margin-top: var(--space-3); padding: var(--space-3) !important; border-color: color-mix(in srgb, var(--warn) 60%, var(--border-soft)) !important; background: color-mix(in srgb, var(--warn) 5%, var(--bg-panel)) !important; }
 .prod-recovery-head { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }

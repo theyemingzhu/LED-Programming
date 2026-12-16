@@ -141,7 +141,6 @@ export default function PatternLabControls({
             aria-expanded={activeWorkflowStep === 0}
             onClick={() => onOpenStep?.(0)}
           />
-          <span className="plab-section-index">01</span>
           <h2 id="plab-source-heading">Choose</h2>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-choose">{chooseSummary}</span>
         </div>
@@ -179,7 +178,6 @@ export default function PatternLabControls({
             aria-expanded={activeWorkflowStep === 1}
             onClick={() => onOpenStep?.(1)}
           />
-          <span className="plab-section-index">02</span>
           <h2 id="plab-sculpt-heading" tabIndex="-1">Edit</h2>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-sculpt">{sculptSummary}</span>
         </div>

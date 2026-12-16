@@ -5,8 +5,12 @@
 // one root `timeline` key, keyed by the Moment's id (its look id, the entry's
 // own id), so it follows a Moment when the keeper reorders on the phone:
 //
-//   { v: 1, end, fades: [{ id, ms, kind }], cues: [{ id, at, zone, fadeMs, look }],
-//     bright: [{ id, at, level }] }
+//   { v: 1, end, fades: [{ id, ms, kind, dir? }], cues: [{ id, at, zone, fadeMs, kind?, dir?, look }],
+//     bright: [{ id, at, level }], speed: [{ id, at, rate }] }
+//
+// `kind` on a fade is blend, wipe, dissolve, dark or cut; on a cue wipe or
+// dissolve (absent is blend). `dir` (back, out, in) is present only for a wipe
+// that is not forward. A speed point's `at` is in milliseconds.
 //
 // A layer change becomes a cue: the comp is compiled with that layer's swatch
 // swapped in, and the zone look the compile gives that layer's zone is what the
@@ -20,6 +24,7 @@ import { sanitizeProjectId } from './projectIdentity.js';
 
 export const CARD_TIMELINE_CUE_LIMIT = 96;
 export const CARD_TIMELINE_POINT_LIMIT = 64;
+export const CARD_TIMELINE_SPEED_LIMIT = 64;
 const LEGACY_MAX_FADE_MS = 10000;
 
 export const cardPlaysTimeline = capabilities => Number(capabilities?.timeline) >= 1;
@@ -47,7 +52,7 @@ const cueLookOf = zoneLook => {
 /**
  * The root `timeline` object for a card, or undefined when the card does not
  * advertise `timeline` >= 1, the timed playlist is off, or there is nothing to
- * say (no per-Moment fades, cues or brightness points, and the end is repeat).
+ * say (no per-Moment fades, cues, brightness or speed points, and the end is repeat).
  *
  * playlist       the normalised playlist (cardPlaylist.js), entry ids = look ids
  * timing         { enabled, end }
@@ -55,7 +60,7 @@ const cueLookOf = zoneLook => {
  * zones, compiled   the section zones and compileWiring result the comps compile from
  * native         cardNativeContext(...), so a comp that must be a recording gets no cues
  * zoneCapabilities  forwarded to compLookZones (the card's zone and range room)
- * limits         the card's reported limits ({ timelineCues, timelinePoints })
+ * limits         the card's reported limits ({ timelineCues, timelinePoints, timelineSpeedPoints })
  *
  * Throws a RangeError sentence when the cues or points are over the card's room.
  * A cue's look carries the zone's appearance only: a flow or an Explore
@@ -73,7 +78,9 @@ export function buildCardTimelineConfig({
 
   const fades = entries.filter(entry => entry.fade).map(entry => ({
     id: entry.id, ms: entry.fade.kind === 'cut' ? 0 : entry.fade.ms, kind: entry.fade.kind,
+    ...(entry.fade.kind === 'wipe' && entry.fade.dir && entry.fade.dir !== 'forward' ? { dir: entry.fade.dir } : {}),
   }));
+  const speed = entries.flatMap(entry => (entry.speed || []).map(point => ({ id: entry.id, at: point.at * 100, rate: point.rate })));
   const bright = entries.flatMap(entry => (entry.brightness || []).map(point => ({ id: entry.id, at: point.at * 100, level: point.level })));
 
   const cues = [];
@@ -95,22 +102,32 @@ export function buildCardTimelineConfig({
     if (!grouping || compNeedsRecording(resolveGrouping(state, grouping), native)) continue;
     for (const change of entry.changes) {
       const built = compile(entry.groupingId, change.layerId, change.swatchId);
-      if (built) cues.push({ id: entry.id, at: change.at * 100, zone: built.zone, fadeMs: change.fadeMs, look: built.look });
+      if (built) {
+        cues.push({
+          id: entry.id, at: change.at * 100, zone: built.zone, fadeMs: change.fadeMs,
+          ...(change.kind === 'wipe' || change.kind === 'dissolve' ? { kind: change.kind } : {}),
+          ...(change.kind === 'wipe' && change.dir && change.dir !== 'forward' ? { dir: change.dir } : {}),
+          look: built.look,
+        });
+      }
     }
   }
 
   const cueRoom = Number.isSafeInteger(limits?.timelineCues) && limits.timelineCues > 0 ? limits.timelineCues : CARD_TIMELINE_CUE_LIMIT;
   const pointRoom = Number.isSafeInteger(limits?.timelinePoints) && limits.timelinePoints > 0 ? limits.timelinePoints : CARD_TIMELINE_POINT_LIMIT;
   if (cues.length > cueRoom) throw timelineRefusal(cues.length, cues.length === 1 ? 'layer change' : 'layer changes', cueRoom);
+  const speedRoom = Number.isSafeInteger(limits?.timelineSpeedPoints) && limits.timelineSpeedPoints > 0 ? limits.timelineSpeedPoints : CARD_TIMELINE_SPEED_LIMIT;
+  if (speed.length > speedRoom) throw timelineRefusal(speed.length, speed.length === 1 ? 'speed point' : 'speed points', speedRoom);
   if (bright.length > pointRoom) throw timelineRefusal(bright.length, bright.length === 1 ? 'brightness point' : 'brightness points', pointRoom);
 
-  if (!fades.length && !cues.length && !bright.length && end === 'repeat') return undefined;
+  if (!fades.length && !cues.length && !bright.length && !speed.length && end === 'repeat') return undefined;
   return {
     v: 1,
     end,
     ...(fades.length ? { fades } : {}),
     ...(cues.length ? { cues } : {}),
     ...(bright.length ? { bright } : {}),
+    ...(speed.length ? { speed } : {}),
   };
 }
 
@@ -147,11 +164,22 @@ export function timelineCardSentences({ playlist = [], timing = {}, capabilities
   if (withBrightness.length) {
     sentences.push(`The brightness line in ${joinNames(withBrightness.map(nameOf))} waits for the card update.`);
   }
+  // A Wipe or a Dissolve is a blend with a pattern to it; an older card plays
+  // the blend. The speed line is not played at all.
+  const withMix = entries.filter(entry => entry.fade?.kind === 'wipe' || entry.fade?.kind === 'dissolve');
+  if (withMix.length) {
+    sentences.push(`The Wipe or Dissolve in ${joinNames(withMix.map(nameOf))} plays as the card's ordinary fade until the card is updated.`);
+  }
+  const withSpeed = entries.filter(entry => entry.speed?.length);
+  if (withSpeed.length) {
+    sentences.push(`The speed line in ${joinNames(withSpeed.map(nameOf))} is not played until the card is updated.`);
+  }
   // An older card has one blend for the whole playlist: the first Moment's.
   if (entries.length) {
-    const first = entries[0].fade || { ms: timing?.fadeMs, kind: 'blend' };
+    const plainKind = kind => (kind === 'wipe' || kind === 'dissolve' ? 'blend' : kind);
+    const first = entries[0].fade ? { ...entries[0].fade, kind: plainKind(entries[0].fade.kind) } : { ms: timing?.fadeMs, kind: 'blend' };
     const firstMs = first.kind === 'cut' ? 0 : Number.isFinite(Number(first.ms)) ? Number(first.ms) : 1500;
-    const fadesDiffer = entries.some(entry => entry.fade && (entry.fade.kind !== 'blend' || entry.fade.ms !== firstMs));
+    const fadesDiffer = entries.some(entry => entry.fade && (plainKind(entry.fade.kind) !== 'blend' || entry.fade.ms !== firstMs));
     const tooLong = firstMs > LEGACY_MAX_FADE_MS;
     if (fadesDiffer || first.kind !== 'blend' || tooLong) {
       sentences.push(`Each Moment's own fade waits for the card update. Until then every Moment uses the fade of the first one, up to ${seconds(LEGACY_MAX_FADE_MS)} seconds.`);
