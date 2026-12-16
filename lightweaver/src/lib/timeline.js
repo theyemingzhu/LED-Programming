@@ -247,7 +247,7 @@ function layerStates(moment, outgoing, { fadeMs, useFrom }, localMs) {
 function levelFor(moment, outgoing, localMs, fade, dark) {
   const own = brightnessLevelAt(moment.brightness, localMs);
   if (!outgoing) return own;
-  const out = brightnessLevelAt(outgoing.moment.brightness, outgoing.localMs);
+  const out = Number.isInteger(outgoing.level) ? outgoing.level : brightnessLevelAt(outgoing.moment.brightness, outgoing.localMs);
   if (fade.kind === 'cut' || localMs >= fade.ms) return own;
   if (fade.kind === 'dark') return dark.half === 'out' ? out : own;
   const e = ease8(localMs, fade.ms);
@@ -257,7 +257,9 @@ function levelFor(moment, outgoing, localMs, fade, dark) {
 /**
  * The state of Moment `index` at `localMs` into it, entered from `outgoing`
  * ({ index, localMs }: the Moment that was playing and how far into it, at the
- * instant this one began) or from nothing. `fade` is { ms, kind } as played;
+ * instant this one began; optional `level`, the brightness level the lights
+ * were at then, when it differs from the outgoing Moment's own line because a
+ * skip came during a fade) or from nothing. `fade` is { ms, kind } as played;
  * left out it is the Moment's own. Returns
  *   index, localMs, moment (id), outgoingIndex (-1 for none), outgoingLocalMs
  *     (how far into the outgoing Moment the picture to mix is: its end when it
@@ -275,7 +277,7 @@ function levelFor(moment, outgoing, localMs, fade, dark) {
  */
 export function momentState(moments, index, localMs, outgoing = null, fade = null) {
   const moment = moments[index];
-  const out = outgoing && moments[outgoing.index] ? { moment: moments[outgoing.index], localMs: outgoing.localMs, index: outgoing.index } : null;
+  const out = outgoing && moments[outgoing.index] ? { moment: moments[outgoing.index], localMs: outgoing.localMs, index: outgoing.index, level: outgoing.level } : null;
   const played = fade
     ? { ms: fade.kind === 'cut' ? 0 : Math.min(fade.ms, moment.lengthMs), kind: fade.kind }
     : { ms: moment.fadeMs, kind: moment.fadeKind };
