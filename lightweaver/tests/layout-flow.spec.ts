@@ -112,3 +112,34 @@ test('Flow: dragging the centre dot moves the centre, and the arrow head turns a
   await page.mouse.up();
   await expect.poll(async () => (await layerFlow(page, 'l1'))?.angle).toBe(90);
 });
+
+test('Flow: Drawn path takes one stroke on the artwork, shows the line, and the pencil clears it to draw again', async ({ page }) => {
+  await openFence(page);
+  await page.getByTestId('layer-row-l1').click();
+  await page.getByTestId('flow-path').click();
+  await expect(page.getByTestId('flow-path')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => layerFlow(page, 'l1')).toEqual({ kind: 'path' });
+  await expect(page.getByTestId('flow-draw-note')).toBeVisible();
+  await expect(page.getByTestId('flow-path-draw')).toHaveCount(1);
+  await expect(page.getByTestId('layer-flow-mark-l1')).toBeVisible();
+
+  // Draw a stroke across the canvas, in the middle of the canvas area.
+  const canvas = (await page.locator('svg').filter({ has: page.getByTestId('flow-path-draw') }).boundingBox())!;
+  const x0 = canvas.x + canvas.width * 0.3; const y0 = canvas.y + canvas.height * 0.3;
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x0 + 120, y0 + 20, { steps: 8 });
+  await page.mouse.move(x0 + 200, y0 + 140, { steps: 8 });
+  await page.mouse.up();
+
+  await expect.poll(async () => (await layerFlow(page, 'l1'))?.path?.length ?? 0).toBeGreaterThan(3);
+  await expect(page.getByTestId('flow-path-guide')).toBeVisible();
+  await expect(page.getByTestId('flow-draw-note')).toHaveCount(0);
+  // The first point is where the stroke started: left of the last.
+  const path = (await layerFlow(page, 'l1')).path;
+  expect(path[0].x).toBeLessThan(path[path.length - 1].x);
+
+  await page.getByTestId('flow-redraw').click();
+  await expect.poll(() => layerFlow(page, 'l1')).toEqual({ kind: 'path' });
+  await expect(page.getByTestId('flow-path-draw')).toHaveCount(1);
+});

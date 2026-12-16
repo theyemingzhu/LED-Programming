@@ -22,6 +22,7 @@ export const FLOW_CHOICES = [
   { kind: 'straight', name: 'Straight', note: 'Light sweeps across the artwork in one direction.' },
   { kind: 'centre', name: 'From the centre', note: 'Light moves outward in rings from a point.' },
   { kind: 'around', name: 'Around', note: 'Light circles a point.' },
+  { kind: 'path', name: 'Drawn path', note: 'Light follows a line you draw on the artwork.' },
 ];
 
 const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
@@ -30,6 +31,8 @@ const FlowIcon = {
   straight: angle => svg(<g transform={`rotate(${angle} 8 8)`}><path d="M2.500 8h10M9.500 5l3 3-3 3"/></g>),
   centre: svg(<><circle cx="8" cy="8" r="1.200"/><circle cx="8" cy="8" r="3.600"/><circle cx="8" cy="8" r="6.200"/></>),
   around: svg(<path d="M8 2.200a5.800 5.800 0 1 1-5.800 5.800M8 2.200 6 4.200M8 2.200l-2 2"/>),
+  path: svg(<path d="M2.500 12.500c1.500-4.500 4-1.500 5.500-5s2.500-3 4.500-3.500M10.500 2.800l2 1.200-1.200 2"/>),
+  redraw: svg(<path d="M3 13l.600-2.600L10.400 3.600a1.300 1.300 0 0 1 1.900 0l.100.100a1.300 1.300 0 0 1 0 1.900L5.600 12.400zM9.400 4.600l2 2"/>),
   reverse: svg(<path d="M2.500 5.500h10m-2.500-2.500 2.500 2.500-2.500 2.500M13.500 10.500h-10m2.500-2.500-2.500 2.500 2.500 2.500"/>),
 };
 
@@ -48,8 +51,10 @@ export function FlowRow({ layer, groupingId, update }) {
       return;
     }
     if (flow?.kind === kind) return;
+    if (kind === 'path') { write({ kind, ...carry }); return; }
     write({ kind, ...(flow?.centre && flow.kind !== 'straight' ? { centre: flow.centre } : {}), ...carry });
   };
+  const drawing = flow?.kind === 'path' && !(Array.isArray(flow.path) && flow.path.length >= 2);
   const angle = flow?.kind === 'straight' ? flow.angle || 0 : 0;
   const repeats = flow?.repeats || 1;
   const setRepeats = value => {
@@ -79,6 +84,13 @@ export function FlowRow({ layer, groupingId, update }) {
         </div>
         {flow && (
           <>
+            {flow.kind === 'path' && !drawing && (
+              <button type="button" className="ptn-flow-choice ptn-flow-reverse" data-testid="flow-redraw"
+                      title="Draw the path again on the artwork" aria-label="Draw the path again"
+                      onClick={() => { const { path: _drop, ...rest } = flow; write(rest); }}>
+                {FlowIcon.redraw}
+              </button>
+            )}
             <label className="ptn-flow-repeats" title="How many times the pattern repeats along the flow">
               <span aria-hidden="true">×</span>
               <input type="number" min={MIN_FLOW_REPEATS} max={MAX_FLOW_REPEATS} step={1} value={repeats} data-testid="flow-repeats"
@@ -92,6 +104,7 @@ export function FlowRow({ layer, groupingId, update }) {
           </>
         )}
       </div>
+      {drawing && <p className="ptn-flow-note" data-testid="flow-draw-note">Draw a line across the artwork. Light travels along it from where you start.</p>}
     </div>
   );
 }

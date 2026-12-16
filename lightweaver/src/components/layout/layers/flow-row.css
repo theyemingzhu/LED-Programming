@@ -18,6 +18,7 @@
   .ptn-flow-choice { width: var(--space-12); height: var(--control-h); }
   .ptn-flow-repeats input { height: var(--control-h); }
 }
+.ptn-flow-note { margin: 0; padding: var(--space-1) 0 0; color: var(--text-mid); font-size: var(--text-caption); }
 .ptn-feel-bare { padding-top: var(--space-1); }
 
 /* The Sound row: the same row as Feel, with Listen and Test sound at the right end. */
