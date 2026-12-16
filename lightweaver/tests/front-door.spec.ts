@@ -64,7 +64,6 @@ test('a pieces address shows the owner sign-in, not the door', async ({ page }) 
   const gate = page.getByTestId('owner-sign-in');
   await expect(gate).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
-  await expect(gate.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
   await expect(gate.getByTestId('privacy-help-link')).toBeVisible();
 });
 

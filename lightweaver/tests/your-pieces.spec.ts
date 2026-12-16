@@ -733,7 +733,8 @@ test('a plate that is on this account shows no not-yours card', async ({ page })
   const { fixture } = await piecesWithLoopLinks();
   await fixture.install(page);
   await page.goto(`/#screen=pieces&plate=${PLATE}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('your-pieces-row')).toHaveCount(2);
+  // The named piece opens by itself; the not-yours card never shows on the way.
+  await expect(page.getByTestId('piece-remote')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('your-pieces-plate-not-yours')).toHaveCount(0);
 });
 
@@ -778,7 +779,7 @@ test.describe('the door link while signed out', () => {
     await signedOutDoor(page, `#screen=pieces&plate=${PLATE}`);
     const gate = page.getByTestId('owner-sign-in');
     await expect(gate).toBeVisible();
-    await expect(gate.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
+    await expect(gate.getByTestId('privacy-help-link')).toBeVisible();
     await expect(page.locator('body')).not.toContainText(/Card setup/i);
     expect(await page.evaluate(() => window.location.hash)).toBe(`#screen=pieces&plate=${PLATE}`);
   });

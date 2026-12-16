@@ -17,7 +17,6 @@ import { useProject } from '../../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { GuideArt } from './guideArt.jsx';
-import { OwnerHelpLine } from './OwnerHelpLine.jsx';
 import { PrivacyHelpLink } from './PrivacyHelpLink.jsx';
 import './guide.css';
 
@@ -109,7 +108,6 @@ export default function OwnerSignIn() {
             )}
           </form>
         )}
-        <OwnerHelpLine />
         <PrivacyHelpLink newTab />
       </section>
     </main>
