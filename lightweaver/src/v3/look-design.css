@@ -61,3 +61,13 @@
   .look-design > .look-design-status { display: none; }
   .look-design .look-design-side { border-left: 0; border-top: 1px solid var(--border-soft); }
 }
+
+/* Before a look is chosen: one way in, on the stage itself. */
+.look-design-stage { position: relative; }
+.look-design-start {
+  position: absolute; inset: 0; margin: auto; height: fit-content; width: fit-content; max-width: 32ch;
+  display: grid; gap: var(--space-3); justify-items: center; padding: var(--space-4) var(--space-6);
+  text-align: center; color: var(--text-mid); font-size: var(--text-body);
+  background: color-mix(in srgb, var(--bg-canvas) 82%, transparent); border-radius: var(--r-lg);
+}
+.look-design-start p { margin: 0; }

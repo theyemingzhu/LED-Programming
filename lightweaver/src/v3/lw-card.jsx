@@ -73,13 +73,20 @@ const SECTION_HEADINGS = Object.freeze({
 });
 
 const SUPPORT_TOOLS = [
-  ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
-  ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
-  ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
   ['recovery', 'Recovery', 'Reconnect and inspect the card.'],
-  ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
   ['connection-log', 'Connection log', 'Read and copy recorded connection changes.'],
+  ['guide', 'GPIO & install guide', 'Wiring pins, installation steps, and bench signoff.'],
+  ['technician', 'Technician firmware & logs', 'Manual firmware, offsets, erase controls, and serial output.'],
+  ['json', 'Designer JSON', 'Inspect the exact configuration Studio would write.'],
+  ['deployment', 'Deployment check', 'Verify this site’s signed release from the browser.'],
   ['workshop', 'Batch production', 'Signed jobs, card identity, and pass records.'],
+];
+// Support reads in the order of the question that brought you here: first
+// the tools that fix this card, then the maker's own tools (Impeccable pass
+// 2026-12-16; it was one grid of seven equal tiles).
+const SUPPORT_GROUPS = [
+  ['Fix this card', ['recovery', 'connection-log', 'guide', 'technician']],
+  ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
 function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard }) {
@@ -931,19 +938,26 @@ function CardSupport({ tool, cardProps, onOpenConnectionCenter, onOpenSection })
       return <ConnectionLogPanel />;
     default:
       return (
-        <nav className="card-support-grid" aria-label="Support tools">
-          {SUPPORT_TOOLS.map(([id, label, description]) => (
-            <button
-              type="button"
-              key={id}
-              className="btn"
-              aria-label={label}
-              onClick={() => id === 'workshop'
-                ? onOpenSection('workshop', { keepBack: true })
-                : onOpenSection('support', { tool: id, keepBack: true })}
-            >
-              <strong>{label}</strong><span>{description}</span>
-            </button>
+        <nav className="card-support-groups" aria-label="Support tools">
+          {SUPPORT_GROUPS.map(([title, ids]) => (
+            <section key={title} className="card-support-group" aria-label={title}>
+              <h2>{title}</h2>
+              <div className="card-support-grid">
+                {ids.map(id => SUPPORT_TOOLS.find(tool => tool[0] === id)).map(([id, label, description]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className="btn"
+                    aria-label={label}
+                    onClick={() => id === 'workshop'
+                      ? onOpenSection('workshop', { keepBack: true })
+                      : onOpenSection('support', { tool: id, keepBack: true })}
+                  >
+                    <strong>{label}</strong><span>{description}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
         </nav>
       );
@@ -1247,22 +1261,37 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   const fromRoute = fromHash ? cardRouteFromHash(fromHash) : null;
   const backToSupport = fromRoute?.section === 'support'
     || (!fromRoute && route.supportTool && route.supportTool !== 'recovery');
-  const showToolBack = route.section === 'settings' || route.section === 'support' || workshop;
+  // Every page under Card has the same way out, in the same place: a back
+  // control on the title line. Install and Preferences used to have none, and
+  // Workshop's said "Back to Hardware" while it landed on Card Home.
+  const boards = route.section === 'boards';
+  const showToolBack = !home && !boards;
   const toolsHeader = showToolBack && !workshop;
   const toolBackLabel = route.section === 'settings' && fromRoute?.supportTool === 'guide'
     ? 'Back to install guide'
-    : backToSupport ? 'Back to Support' : workshop ? 'Back to Hardware' : 'Back to Card';
+    : backToSupport ? 'Back to Support' : 'Back to Card';
   const toolBackSection = backToSupport ? 'support' : workshop ? 'overview' : 'setup';
   return (
     <div className="screen card-workspace-screen">
       <div className="card-workspace">
         <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body' : ''}`}>
-          <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${route.section === 'boards' ? ' lw-board-page-header' : ''}${home ? ' is-home' : ''}`}>
+          <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
             {/* Home has no kicker: the status module beneath the heading is
                 the card's own name-plate now, and "Lightweaver hardware" above
                 a 34px "Your Lightweaver" was two lines of orientation before
                 a single fact. Workshop keeps its mode label. */}
-            {workshop && <span className="card-workspace-kicker">Manufacturing mode</span>}
+            {showToolBack && (
+              <button type="button" className="btn card-workspace-back" onClick={() => onReturnFromTool(toolBackSection)}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {toolBackLabel}
+              </button>
+            )}
+            {boards && (
+              <button type="button" className="btn card-workspace-back" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {boardSetupEntry ? 'Back to Connect' : 'Back to Card'}
+              </button>
+            )}
             <h1 ref={headingRef} tabIndex={-1} data-testid="card-workspace-heading" data-home={home ? 'true' : undefined}>{heading}</h1>
             {home && !showPublicWorkerStart && homeName.title && homeName.project && (
               <span className="card-workspace-playing" data-testid="card-workspace-playing">Playing: {homeName.project}</span>
@@ -1279,14 +1308,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
                 />
               </nav>
             )}
-            {showToolBack && (
-              <button type="button" className="btn" onClick={() => onReturnFromTool(toolBackSection)}>{toolBackLabel}</button>
-            )}
-            {route.section === 'boards' && (
-              <button type="button" className="btn" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
-                {boardSetupEntry ? 'Back to Connect' : 'Back to Card'}
-              </button>
-            )}
+            {workshop && <span className="card-workspace-mode">Manufacturing mode</span>}
           </header>
           {content}
         </main>

@@ -123,7 +123,7 @@ const PROMOTED_ACTION_HINTS = {
 
 function compatibilityBadge(compatibility, recipe = null) {
   if (!compatibility) return null;
-  if (recipe?.base?.kind === 'color-journey' && compatibility.classification === 'live-on-card') return 'Standalone ready';
+  if (recipe?.base?.kind === 'color-journey' && compatibility.classification === 'live-on-card') return 'Plays on the card on its own, with Studio closed';
   return COMPATIBILITY_BADGES[compatibility.classification] || null;
 }
 
@@ -2107,7 +2107,7 @@ export default function PatternLabScreen({
             data-testid="pattern-lab-build-scene"
             onClick={() => setSceneEditorOpen(true)}
           >
-            Build scene
+            Build a look
           </button>
           <nav className="plab-workflow" aria-label="Pattern Lab workflow">
             {WORKFLOW.map(([title, description, tooltip, icon], index) => (
@@ -2143,7 +2143,7 @@ export default function PatternLabScreen({
           >
             <span className="plab-verdict-tag">
               {draft.base?.kind === 'color-journey'
-                ? (compatibility.classification === 'live-on-card' ? 'Standalone ready' : 'Studio only')
+                ? (compatibility.classification === 'live-on-card' ? 'Live on card' : 'Studio only')
                 : (COMPATIBILITY_OUTCOMES.find(([id]) => id === compatibility.classification) || [null, 'Checking'])[1]}
             </span>
             <p>{draft.base?.kind === 'color-journey'

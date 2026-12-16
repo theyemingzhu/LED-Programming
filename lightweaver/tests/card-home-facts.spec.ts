@@ -71,7 +71,7 @@ test('Card Home recommends a power supply range instead of a limit', async ({ pa
   await expect(power).toContainText('all white 2.05 A');
   await expect(power).toContainText('the card never dims for power');
   await expect(power).not.toContainText('mA');
-  await expect(facts.getByTestId('fact-brightness')).toContainText('115');
+  await expect(facts.getByTestId('fact-brightness')).toContainText('45%');
   await expect(page.getByTestId('setup-todo')).toHaveCount(0);
 
   if (process.env.LW_ARRIVAL_SCREENSHOTS) {
@@ -247,9 +247,9 @@ test('the brightness fader in the row writes the limit', async ({ page }) => {
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const row = page.getByTestId('fact-brightness');
-  await expect(row).toContainText('115');
+  await expect(row).toContainText('45%');
   await row.getByLabel('Brightness limit').fill('200');
-  await expect(row).toContainText('200');
+  await expect(row).toContainText('78%');
   await expect.poll(async () => {
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
     return Math.round((stored.devices?.standaloneController?.led?.brightnessLimit || 0) * 255);

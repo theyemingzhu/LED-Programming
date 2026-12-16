@@ -1482,7 +1482,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         )}
         {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && !confirming && ['idle', 'reconnected', 'rolled-back'].includes(phase) && (
-          <button type="button" className="btn" onClick={onFactoryReset}>Factory reset and reinstall</button>
+          <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
         )}
       </section>
     );
@@ -2999,7 +2999,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                   <details className="preserving-update-details preserving-update-alternative">
                     <summary>Need another way?</summary>
                     <button className="btn" type="button" onClick={switchToPreservingUsb}>Reinstall this build over USB while keeping card data</button>
-                    <button className="btn" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
+                    <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
                   </details>
                 )}
               </div>
@@ -3009,11 +3009,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       );
     }
     const releaseReady = releaseState.state === 'ready';
+    // A card Studio already reaches (an update that keeps card data) is past
+    // "Connect card": the screen below is the install step, so the stepper
+    // says so instead of asking the owner to connect a card that answers.
+    const stepperStage = selectedStage === 'connect-card' && preservingMode ? 'install-safely' : selectedStage;
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
         <div className="install-task">
           <CardCommissioningSteps
-            stage={selectedStage}
+            stage={stepperStage}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
               || installState === 'installing' || installState === 'observing'}
             onSelect={stage => { void openStage(stage); }}
@@ -3109,7 +3113,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card' : 'Find connected card'}
             </button>
             {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
-              <button className="btn" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
+              <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
             )}
             {cardState.state === 'ready' && (
               <div className="install-check-ok" data-testid="install-card-identity">
