@@ -64,7 +64,7 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   await expect(page.getByTestId('timeline-body')).toHaveCount(0);
 
   await page.getByTestId('timeline-toggle').click();
-  await expect(page.getByTestId('timeline-empty')).toContainText('Drag a comp or a pattern here to start a timeline.');
+  await expect(page.getByTestId('timeline-empty')).toContainText('Drag a comp or a swatch here to start a timeline.');
 
   // Two Moments from comps: one from the plus menu, one dragged from the Comps panel.
   await page.getByTestId('timeline-add').click();

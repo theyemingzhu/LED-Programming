@@ -52,7 +52,7 @@ export function AddMenu({ at, library, onAdd, onClose }) {
       {group('Comps', 'comp', library.comps)}
       {group('Saved looks', 'look', library.looks)}
       {group('Recordings', 'recording', library.recordings)}
-      {group('Looks from the card', 'pattern', library.patterns)}
+      {group('Patterns', 'pattern', library.patterns)}
     </PopMenu>
   );
 }
@@ -80,7 +80,7 @@ export function MomentMenu({ at, name, fadeKind, canSplit, canVary, onChoose, on
 
 import { PLAYLIST_TUNING_LIMITS, normalizePlaylistTuning } from '../../../lib/cardPlaylist.js';
 
-/** Speed, colour shift and brightness for one Moment: the same three the Playlist's Tune offers. */
+/** Speed, hue and brightness for one Moment: the same three the Playlist's Tune offers. */
 export function TunePopover({ at, name, tuning, onChange, onClose }) {
   const limits = PLAYLIST_TUNING_LIMITS;
   const value = normalizePlaylistTuning({ speed: 1, hueShift: 0, brightness: 1, ...(tuning || {}) }) || { speed: 1, hueShift: 0, brightness: 1 };
@@ -91,14 +91,15 @@ export function TunePopover({ at, name, tuning, onChange, onClose }) {
           <input type="range" min={Math.log2(limits.speedMin)} max={Math.log2(limits.speedMax)} step="0.05" value={Math.log2(value.speed)}
                  aria-label={`Speed for ${name}`} onChange={event => onChange({ speed: 2 ** Number(event.target.value) })}/>
           <output>{value.speed.toFixed(2)}x</output></label>
-        <label><span>Colour shift</span>
+        <label><span>Hue</span>
           <input type="range" min={limits.hueMin} max={limits.hueMax} step="5" value={value.hueShift}
-                 aria-label={`Colour shift for ${name}`} onChange={event => onChange({ hueShift: Number(event.target.value) })}/>
+                 aria-label={`Hue for ${name}`} onChange={event => onChange({ hueShift: Number(event.target.value) })}/>
           <output>{value.hueShift}&deg;</output></label>
         <label><span>Brightness</span>
           <input type="range" min={limits.brightnessMin * 100} max={limits.brightnessMax * 100} step="1" value={Math.round(value.brightness * 100)}
                  aria-label={`Brightness for ${name}`} onChange={event => onChange({ brightness: Number(event.target.value) / 100 })}/>
           <output>{Math.round(value.brightness * 100)}%</output></label>
+        <p className="tl-note" data-testid="timeline-tune-note">Shows on the card, not in this preview.</p>
         <button type="button" role="menuitem" className="tl-menu-item" disabled={!tuning} onClick={() => onChange(null)}>Reset</button>
       </div>
     </PopMenu>
