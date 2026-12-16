@@ -4,8 +4,8 @@ import {
 import './panel-dock.css';
 import {
   DOCKED_MIN_H, DOCK_ACTIVATE_EVENT, FLOAT_MAX_W, FLOAT_MIN_H, FLOAT_MIN_W,
-  clampFloating, dockedOrder, floatPanel, frameHeight, frameIds, groupOf, hostOf, insertionIndex, isGroupable, joinGroup, moveDocked,
-  readDock, resetDock, setActiveTab, setHeight, takeOut, writeDock } from './panelDock.js';
+  clampDivider, clampFloating, dockedOrder, fillerHost, floatPanel, frameHeight, frameIds, groupOf, hostOf, insertionIndex, isFolded, isGroupable, joinGroup, moveDocked,
+  neighbourBelow, readDock, resetDock, setActiveTab, setFolded, setHeight, takeOut, writeDock } from './panelDock.js';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
 
 // An Illustrator-style dock for the Layout side panel. Panels reorder by their
@@ -17,6 +17,10 @@ import { handleMenuKey } from '../../../../lib/menuNav.js';
 
 const NARROW_QUERY = '(max-width: 600px)';
 const NO_DRAG = 'button, input, select, textarea, [role="button"], [data-dock-nodrag]';
+// A double-click folds from anywhere in the bar except these. The tabs (a button each) do fold.
+const NO_FOLD = `${NO_DRAG}, .pnl-fold, .dock-resize`;
+const FOLD_TAB = '[data-dock-tab], .ptn-tab';
+const DOUBLE_CLICK_MS = 600;
 const DRAG_START_PX = 5;
 const KEY_STEP = 16;
 const GHOST_MAX_W = 280;
@@ -156,6 +160,47 @@ export function DockTitle({ title: fallback }) {
   );
 }
 
+// The panel's fold, as `[folded, setFolded]`. In a dock the fold lives in the dock state under the
+// panel's frame, so it survives floating, docking and tab changes. Outside a dock (Wiring, a phone
+// view) the panel keeps its own, remembered under `fallbackKey`. A third value is the bar's
+// double-click handler for that case; inside a dock the frame handles double-clicks, so it is undefined.
+function readOwnFold(key) {
+  if (!key) return false;
+  try { return window.localStorage.getItem(key) === '1'; } catch { return false; }
+}
+export function useDockFold(fallbackKey = null) {
+  const panel = useContext(PanelContext);
+  const dock = useContext(DockContext);
+  const [own, setOwn] = useState(() => readOwnFold(fallbackKey));
+  const inDock = Boolean(panel && dock);
+  const host = panel?.host;
+  const commit = dock?.commit;
+  const set = useCallback(value => {
+    if (inDock) { commit(current => setFolded(current, host, value)); return; }
+    setOwn(value);
+    if (!fallbackKey) return;
+    try { window.localStorage.setItem(fallbackKey, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
+  }, [inDock, commit, host, fallbackKey]);
+  const folded = inDock ? isFolded(dock.state, host) : own;
+  const onDoubleClick = inDock ? undefined : event => {
+    if (event.target.closest?.(NO_FOLD) && !event.target.closest?.(FOLD_TAB)) return;
+    set(!own);
+  };
+  return [folded, set, onDoubleClick];
+}
+
+// For a panel whose own component renders the dock: it hands its children the fold, since a hook
+// there would sit above the dock. `children` gets `[folded, setFolded, barDouble]`.
+export function DockFold({ fallbackKey = null, children }) {
+  return children(useDockFold(fallbackKey));
+}
+// Tells a parent (which sits above the dock) when this frame's fold changes. Draws nothing.
+export function DockFoldReport({ onChange }) {
+  const [folded] = useDockFold();
+  useLayoutEffect(() => { onChange(folded); }, [folded]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
 // True when the panel shares its frame with others.
 export function useDockGrouped() {
   return Boolean(useContext(PanelContext)?.grouped);
@@ -176,17 +221,18 @@ export function DockPanel({ id, title, resize = true, children }) {
   const floating = Boolean(rect);
   // Unsized frames still hold one height (the default), so a click that fills one moves nothing.
   const height = narrow ? (state.heights[host] ?? null) : frameHeight(state, id);
-  const layersDocked = !state.floating.layers;
-  const layersAt = state.order.indexOf('layers');
-  const myAt = state.order.indexOf(host);
-  const edge = layersDocked && myAt > layersAt ? 'top' : 'bottom';
-  const isFiller = id === 'layers' && !floating;
-  const sized = floating ? rect.h != null : (!isFiller && height != null);
-  const showHandle = !floating && !narrow && resize !== false && !isFiller;
+  const folded = isFolded(state, id);
+  // The column stacks from the top. Every open frame holds a height; the last open one stretches to the
+  // dock's bottom and is the only filler, so a fold or a resize moves only what is below it.
+  const isFiller = !floating && fillerHost(state) === host;
+  const sized = floating ? rect.h != null : (isFiller || height != null);
+  const showHandle = !floating && !narrow && resize !== false && !isFiller && !folded && !hidden;
 
   const style = floating
     ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h ?? undefined }
-    : (!isFiller && height != null ? { flex: `0 0 ${height}px` } : undefined);
+    : (isFiller
+      ? { flex: '1 1 0', minHeight: id === 'layers' ? undefined : DOCKED_MIN_H }
+      : (height != null ? { flex: `0 0 ${height}px` } : undefined));
 
   // The panel's slot among the docked ones, for the insertion line and release.
   const dropAt = (clientY, others) => insertionIndex(clientY, others.map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; }));
@@ -323,28 +369,50 @@ export function DockPanel({ id, title, resize = true, children }) {
     window.addEventListener('keydown', key, true);
   };
 
-  // Resizing a docked panel with its edge handle. The live size is written
-  // straight to the element; the state takes it when the drag ends.
+  // Resizing a docked frame with the divider on its bottom edge. The divider trades space between the
+  // frame and the open one below it, so no other frame's bar moves. When the one below is the filler it
+  // simply gives up the room. The live sizes are written straight to the elements; the state takes them
+  // when the drag ends.
   const resizeBounds = () => {
     const dockHeight = dockRef.current?.getBoundingClientRect().height || 600;
     return { min: DOCKED_MIN_H, max: Math.max(DOCKED_MIN_H, dockHeight - 120) };
   };
-  const applyHeight = (wrap, px) => { wrap.style.flex = `0 0 ${px}px`; };
-  const sizeFromHandle = (startHeight, delta) => {
-    const { min, max } = resizeBounds();
-    return Math.round(Math.min(max, Math.max(min, startHeight + (edge === 'top' ? -delta : delta))));
+  const applyHeight = (el, px) => { el.style.flex = `0 0 ${px}px`; };
+  // Who is on each side of the divider right now, and how tall each is.
+  const dividerSides = () => {
+    const current = stateRef.current;
+    const below = neighbourBelow(current, id);
+    const belowEl = below ? dockRef.current?.querySelector(`[data-frame="${below}"]:not([data-tab-hidden])`) : null;
+    return {
+      below, belowEl, belowIsFiller: below != null && below === fillerHost(current),
+      above: wrapRef.current.getBoundingClientRect().height,
+      room: belowEl ? belowEl.getBoundingClientRect().height : 0,
+    };
+  };
+  const dividerDelta = (sides, delta) => clampDivider({ above: sides.above, below: sides.room, delta, min: resizeBounds().min, max: resizeBounds().max });
+  const commitDivider = (sides, delta) => {
+    if (!delta) return;
+    commit(current => {
+      const grown = setHeight(current, id, sides.above + delta);
+      return sides.below && !sides.belowIsFiller ? setHeight(grown, sides.below, sides.room - delta) : grown;
+    });
   };
   const handleDown = event => {
     if (event.button !== 0) return;
     const wrap = wrapRef.current;
     const handle = event.currentTarget;
     const startY = event.clientY;
-    const startHeight = wrap.getBoundingClientRect().height;
-    let latest = startHeight;
+    const sides = dividerSides();
+    let latest = 0;
     try { handle.setPointerCapture(event.pointerId); } catch { /* The pointer is already gone. */ }
     handle.dataset.active = 'true';
     document.body.classList.add('is-dock-resizing');
-    const move = ev => { latest = sizeFromHandle(startHeight, ev.clientY - startY); applyHeight(wrap, latest); wrap.dataset.sized = 'true'; };
+    const move = ev => {
+      latest = dividerDelta(sides, ev.clientY - startY);
+      applyHeight(wrap, sides.above + latest);
+      wrap.dataset.sized = 'true';
+      if (sides.belowEl && !sides.belowIsFiller) applyHeight(sides.belowEl, sides.room - latest);
+    };
     const done = ev => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', done);
@@ -352,7 +420,7 @@ export function DockPanel({ id, title, resize = true, children }) {
       delete handle.dataset.active;
       document.body.classList.remove('is-dock-resizing');
       try { handle.releasePointerCapture(ev.pointerId); } catch { /* Already released. */ }
-      if (latest !== startHeight) commit(current => setHeight(current, id, latest));
+      commitDivider(sides, latest);
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', done);
@@ -361,10 +429,19 @@ export function DockPanel({ id, title, resize = true, children }) {
   const handleKey = event => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const current = wrapRef.current.getBoundingClientRect().height;
-    const growing = edge === 'top' ? event.key === 'ArrowUp' : event.key === 'ArrowDown';
-    const { min, max } = resizeBounds();
-    commit(s => setHeight(s, id, Math.min(max, Math.max(min, current + (growing ? KEY_STEP : -KEY_STEP)))));
+    const sides = dividerSides();
+    commitDivider(sides, dividerDelta(sides, event.key === 'ArrowDown' ? KEY_STEP : -KEY_STEP));
+  };
+  // Back to the frame's default height; the frame below gives or takes the difference like a drag would.
+  const handleReset = () => {
+    const sides = dividerSides();
+    const base = frameHeight(setHeight(stateRef.current, id, null), id);
+    if (base == null) { commit(current => setHeight(current, id, null)); return; }
+    const delta = dividerDelta(sides, base - sides.above);
+    commit(current => {
+      const cleared = setHeight(current, id, null);
+      return sides.below && !sides.belowIsFiller ? setHeight(cleared, sides.below, sides.room - delta) : cleared;
+    });
   };
 
   const cornerDown = event => {
@@ -414,10 +491,27 @@ export function DockPanel({ id, title, resize = true, children }) {
   const swallowDouble = event => {
     if (Date.now() - lastDragEnd.current < 450) { event.stopPropagation(); event.preventDefault(); }
   };
+  // A double-click anywhere in the frame's bar folds the whole frame, once: on empty bar, the title, a
+  // dock tab or Pattern's own tabs, but never on a button, a field or the resize handle. A click on a
+  // Pattern tab opens a folded panel, so the fold seen when the double-click began is what flips.
+  const pressed = useRef({ at: 0, folded: false });
+  const notePress = event => {
+    if (event.detail === 1) pressed.current = { at: Date.now(), folded: isFolded(stateRef.current, id) };
+  };
+  const foldOnDouble = event => {
+    const target = event.target;
+    const bar = target.closest?.('.pnl-bar');
+    if (hidden || !bar || !wrapRef.current?.contains(bar)) return;
+    if (!target.closest(FOLD_TAB) && target.closest(NO_FOLD)) return;
+    const press = pressed.current;
+    const was = Date.now() - press.at < DOUBLE_CLICK_MS ? press.folded : isFolded(stateRef.current, id);
+    pressed.current = { at: 0, folded: false };
+    commit(current => setFolded(current, id, !was));
+  };
 
   // A panel that was left sized beyond what the dock can now hold gives way.
   useLayoutEffect(() => {
-    if (hidden || floating || isFiller || height == null) return;
+    if (hidden || floating || isFiller || folded || height == null) return;
     const { max } = resizeBounds();
     if (height > max) commit(current => setHeight(current, id, max));
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -451,13 +545,15 @@ export function DockPanel({ id, title, resize = true, children }) {
       <div ref={wrapRef} className="dock-panel" data-dock-panel={id} data-testid={`dock-panel-${id}`}
            data-floating={floating ? 'true' : undefined} data-tab-hidden={hidden ? 'true' : undefined}
            data-groupable={isGroupable(id) ? 'true' : undefined} data-sized={sized ? 'true' : undefined}
-           style={style} onPointerDown={onPointerDown} onClickCapture={swallowClick} onDoubleClickCapture={swallowDouble}>
+           data-frame={host} data-folded={folded ? 'true' : undefined} data-filler={isFiller ? 'true' : undefined}
+           style={style} onPointerDown={onPointerDown} onMouseDownCapture={notePress} onClickCapture={swallowClick}
+           onDoubleClickCapture={swallowDouble} onDoubleClick={foldOnDouble}>
         {children}
-        {showHandle && <div className="dock-resize" data-edge={edge} data-testid={`dock-resize-${id}`} role="separator" aria-orientation="horizontal" tabIndex={0}
+        {showHandle && <div className="dock-resize" data-testid={`dock-resize-${id}`} role="separator" aria-orientation="horizontal" tabIndex={0}
                             aria-label={`Resize the ${title} panel`} title="Drag to resize. Double-click to reset."
                             onPointerDown={handleDown} onKeyDown={handleKey}
-                            onDoubleClick={() => commit(current => setHeight(current, id, null))}><span aria-hidden="true"/></div>}
-        {floating && <div className="dock-corner" data-testid={`dock-corner-${id}`} role="separator" tabIndex={0} aria-label={`Resize the floating ${title} panel`}
+                            onDoubleClick={handleReset}><span aria-hidden="true"/></div>}
+        {floating && !folded && <div className="dock-corner" data-testid={`dock-corner-${id}`} role="separator" tabIndex={0} aria-label={`Resize the floating ${title} panel`}
                           title="Drag to resize" onPointerDown={cornerDown} onKeyDown={cornerKey}/>}
       </div>
     </PanelContext.Provider>
