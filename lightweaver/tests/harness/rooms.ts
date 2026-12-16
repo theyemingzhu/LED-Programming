@@ -18,7 +18,6 @@ const PLACES: Record<string, Place> = {
   Play: { room: 'Play' },
   Playlist: { room: 'Play' },
   Timeline: { room: 'Play' },
-  Scenes: { room: 'Play', tab: 'scenes', route: '#screen=show&tab=scenes' },
   Show: { room: 'Play', tab: 'live-sound', route: '#screen=show' },
   'Live sound': { room: 'Play', tab: 'live-sound', route: '#screen=show' },
 };

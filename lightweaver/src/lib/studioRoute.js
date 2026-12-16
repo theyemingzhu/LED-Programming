@@ -54,11 +54,16 @@ export function roomForView(view) {
   return STUDIO_ROOMS.find(room => room.views.includes(view)) || null;
 }
 
-// One extra route key, `tab`, for the two rooms whose tabs split one screen:
-// Looks › Stacks lives on the Patterns screen, Play › Scenes on the Show
-// screen. Absent tab means the screen's first tab (Choose, Live sound), so
-// existing links such as #screen=show&tool=microphone are unchanged.
-const ROUTE_TABS = Object.freeze({ pattern: 'stacks', show: 'scenes' });
+// One extra route key, `tab`, for a room whose tabs split one screen:
+// Looks › Stacks lives on the Patterns screen. Absent tab means the screen's
+// first tab (Choose), so existing links are unchanged.
+const ROUTE_TABS = Object.freeze({ pattern: 'stacks' });
+
+// The Show › Scenes tab was retired on 16 Dec 2026: its scenes become
+// recordings in the Timeline, so an old #screen=show&tab=scenes opens it.
+function isRetiredScenesRoute(params) {
+  return String(params.get('screen') || '').toLowerCase() === 'show' && params.get('tab') === 'scenes';
+}
 
 export function studioTabFromHash(hash, view) {
   const tab = routeParams(hash).get('tab');
@@ -171,6 +176,8 @@ export function studioViewFromHash(hash, options = {}) {
   if (String(screen || '').toLowerCase() === 'layout' && params.get('mode') === 'wire') {
     return 'card';
   }
+  // Retired Show › Scenes tab: scenes play in the Timeline as recordings now.
+  if (isRetiredScenesRoute(params)) return normalizeStudioView('layout', options);
   return normalizeStudioView(screen || options.fallbackView, options);
 }
 
@@ -181,6 +188,7 @@ export function canonicalStudioHash(hash, view) {
   const params = routeParams(hash);
   const screen = String(params.get('screen') || '').toLowerCase();
   const incomingWireInstall = screen === 'layout' && params.get('mode') === 'wire';
+  const retiredScenes = isRetiredScenesRoute(params);
   // Leave a legacy card entrance exactly as the owner arrived on it.
   if (view === 'card' && LEGACY_CARD_SCREENS.has(screen)) return String(hash || '');
   params.set('screen', view);
@@ -206,7 +214,7 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || params.get('mode') !== 'draw' || params.get('panel') !== 'specs') params.delete('panel');
   // `time=open` is the Layout screen's Timeline, opened tall (#screen=layout&time=open).
   // The retired Playlist and Play routes arrive here, so they open it too.
-  const legacyTimeline = view === 'layout' && (screen === 'playlist' || screen === 'play');
+  const legacyTimeline = view === 'layout' && (screen === 'playlist' || screen === 'play' || retiredScenes);
   if (legacyTimeline) params.set('time', 'open');
   else if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
   // The Card Home update door is a view selection for one visit to Install.
