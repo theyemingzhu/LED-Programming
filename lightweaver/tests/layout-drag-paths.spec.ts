@@ -153,7 +153,7 @@ test('Alt with the arrow keys no longer moves a layer row', async ({ page }) => 
 
 test('an overlay carried over the Timeline is refused with a notice, and nothing is sent', async ({ page }) => {
   await openLine(page);
-  await page.getByTestId('pattern-tab-overlays').click();
+  await page.getByTestId('dock-tab-overlays').click();
   await page.getByTestId('placed-swatch-rings-tide').click();
   await expect(page.getByTestId('overlays-section')).toHaveAttribute('data-count', '1');
   await addTimelineStandIn(page);

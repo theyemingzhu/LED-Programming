@@ -59,13 +59,14 @@
   .la--rail:not(.specs-open) .lyr:not(.lyr-shell) { flex: none; height: 0; min-height: 0; }
   .la--rail:not(.specs-open) .lyr-modes { display: none; }
   .la--rail:not(.specs-open) .dock { flex: none; height: 0; min-height: 0; overflow: visible; }
-  .la--rail:not(.specs-open) .dock-panel:not([data-floating]) { display: none; }
+  .la--rail:not(.specs-open) .dock-panel:not([data-floating]):not([data-stacked]) { display: none; }
   .la--rail:not(.specs-open) .lyr-shell { display: none; }
 
   /* The one pulled out is the same element, shown beside the rail like a floating panel. */
   .la--rail[data-fly="layers"] .dock-panel[data-dock-panel="layers"]:not([data-floating]),
   .la--rail[data-fly="comps"] .dock-panel[data-dock-panel="comps"]:not([data-floating]),
-  .la--rail[data-fly="patterns"] .dock-panel[data-dock-panel="patterns"]:not([data-floating]),
+  .la--rail[data-fly="swatches"] .dock-panel[data-dock-panel="swatches"]:not([data-floating]),
+  .la--rail[data-fly="overlays"] .dock-panel[data-dock-panel="overlays"]:not([data-floating]),
   .la--rail[data-fly="advanced"] .dock-panel[data-dock-panel="advanced"]:not([data-floating]),
   .la--rail[data-fly="wiring"]:not(.specs-open) .lyr-shell {
     position: fixed;

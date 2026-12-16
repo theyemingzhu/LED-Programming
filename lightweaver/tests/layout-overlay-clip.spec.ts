@@ -43,7 +43,7 @@ async function openOptions(page: any) {
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
   await page.getByTestId('mode-arrange').click();
   await expect(page.getByTestId('layers-panel')).toBeVisible();
-  await page.getByTestId('pattern-tab-overlays').click();
+  await page.getByTestId('dock-tab-overlays').click();
   await page.getByTestId('placed-swatch-rings-tide').click();
   await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
   await page.getByTestId('overlay-row-o1').dblclick();

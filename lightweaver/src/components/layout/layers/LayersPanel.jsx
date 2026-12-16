@@ -19,7 +19,7 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
-import { isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches } from '../../../lib/placedSwatches.js';
+import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
 import { addOverlay, overlayDefaultName, removeOverlay, setOverlayHidden, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
@@ -39,7 +39,7 @@ import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './us
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
-import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
+import { OverlaysPanel, PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
@@ -50,6 +50,7 @@ import { OverlayOptions } from './OverlayOptions.jsx';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockFold, DockFoldReport, DockPanel, DockTitle, PanelDock } from './dock/PanelDock.jsx';
 import { SideCollapseButton } from './dock/SideRail.jsx';
+import { WindowMenu } from './dock/WindowMenu.jsx';
 import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { hasArtworkPaths, isCardPlaceholderStrip } from '../../../lib/cardPlaceholderStrip.js';
@@ -134,7 +135,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
     strips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -1399,6 +1400,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     selectOverlay(null);
     update(current => removeOverlay(current, grouping.id, selectedOverlay.id));
   };
+  // The Overlays panel's New: a fresh overlay with the first picture, on what is selected (or everywhere), never a change to the selected one.
+  const newOverlay = () => placePlaced(PLACED_SWATCHES[0], { fresh: true });
   const placedToggled = swatch => {
     if (isPlacedSwatchOn(placedLook, swatch)) removeSelectedOverlay();
     else placePlaced(swatch);
@@ -2049,6 +2052,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               }}>
         <span className="arr-tab-name">Arrange</span>
       </button>
+      <WindowMenu toolsAvailable={toolsAvailable}/>
       {sideCollapse && <SideCollapseButton collapsed={false} onToggle={sideCollapse.onToggle}/>}
     </div>
   );
@@ -2059,18 +2063,24 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 aria-label={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'} title={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'}
                 onClick={() => setCompsFolded(!compsFolded)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Comps"/>
-        <span className="pnl-sub" title={grouping.name}>{grouping.name}</span>
-        {!compsFolded && <>
-        <button type="button" className="arr-btn arr-btn-bar" data-testid="grouping-comp"
-                data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
-                aria-label={inPlaylist ? 'Take this comp out of the Timeline' : 'Add this comp to the Timeline'} title={inPlaylist ? 'In the Timeline. Press to take it out.' : 'Add this comp to the Timeline'}
-                onClick={toggleComp}>{Icon.comp}</button>
-        <button type="button" className="arr-btn arr-btn-bar" data-arr-menu data-arr-menu-button="more" data-testid="grouping-menu"
-                aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label="Comp actions" title="Comp actions"
-                onClick={() => setMenu(menu === 'more' ? null : 'more')}>{Icon.more}</button>
-        </>}
+        <span className="pnl-fill"/>
         <DockBarTools/>
       </div>
+  );
+  // The foot of Comps: the same quiet bar as Layers'. New comp, the Timeline, and the comp's other actions.
+  const compsFoot = (
+    <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Comp tools" data-testid="comps-foot">
+      <span className="lyr-foot-count" title={grouping.name}>{grouping.name}</span>
+      <button type="button" className="lyr-icon" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="New comp, a copy of this one"
+              onClick={duplicateArrangement}>{Icon.plus}</button>
+      <button type="button" className="lyr-icon" data-testid="grouping-comp"
+              data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
+              aria-label={inPlaylist ? 'Take this comp out of the Timeline' : 'Add this comp to the Timeline'} title={inPlaylist ? 'In the Timeline. Press to take it out.' : 'Add this comp to the Timeline'}
+              onClick={toggleComp}>{Icon.comp}</button>
+      <button type="button" className="lyr-icon" data-arr-menu data-arr-menu-button="more" data-testid="grouping-menu"
+              aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label="Comp actions" title="Comp actions"
+              onClick={() => setMenu(menu === 'more' ? null : 'more')}>{Icon.more}</button>
+    </div>
   );
   const tabRow = (
 <div className="arr-wrap is-top" id="arr-tabs-wrap" data-testid="layers-tabs">
@@ -2128,10 +2138,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             {hiddenN > 0 && <button type="button" className="arr-btn arr-overflow" data-testid="grouping-overflow" data-arr-menu data-arr-menu-button="overflow"
                                     aria-haspopup="menu" aria-expanded={menu === 'overflow'} aria-label={`${hiddenN} more comps`} title={`${hiddenN} more comps`}
                                     onClick={() => setMenu(menu === 'overflow' ? null : 'overflow')}>{'»'}{hiddenN}</button>}
-            <button type="button" className="arr-btn" data-arr-fixed data-testid="grouping-add" aria-label="New comp"
-                    title="New comp, a copy of this one" onClick={duplicateArrangement}>{Icon.plus}</button>
           </div>
         </div>
+        {compsFoot}
         {menu && menu !== 'ctx' && <div className="arr-menu" ref={menuListRef} role="menu" data-arr-menu
                       data-testid={menu === 'more' ? 'grouping-menu-list' : menu === 'takeout' ? 'comp-takeout-ask' : menu === 'delete' ? 'comp-delete-ask' : 'grouping-overflow-list'}
                       aria-label={menu === 'more' ? 'Comp actions' : menu === 'takeout' ? 'Take this comp out of the Timeline' : menu === 'delete' ? 'Delete this comp' : 'More comps'}
@@ -2225,16 +2234,21 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
              onContextMenu={event => { if (!event.defaultPrevented && !event.target.closest?.('input, textarea, [contenteditable="true"]')) event.preventDefault(); }}>
       {modeRow}
       <PanelDock>
-      <DockPanel id="patterns" title="Pattern">
+      <DockPanel id="swatches" title="Swatches">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu} swatchActions={swatchActions}
                     onExplore={strips.length ? openExplore : null} beforeNew={() => exploreCloseRef.current?.()}
-                    swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
-                    placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay,
-                              settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
-                                                                            onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
-                              presets: presetSwatches(savedOverlayPresets(groupings)),
-                              handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
+                    swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}/>
+      </DockPanel>
+
+      <DockPanel id="overlays" title="Overlays">
+      <OverlaysPanel target={patternTarget}
+                     swatchDrag={{ suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
+                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay, onNew: newOverlay,
+                               settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
+                                                                             onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
+                               presets: presetSwatches(savedOverlayPresets(groupings)),
+                               handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
       </DockPanel>
 
       <DockPanel id="comps" title="Comps" resize={false}>
@@ -2256,7 +2270,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
                 title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
         </span>
-        <DockBarTools/>
+        <DockBarTools extra={[
+          { key: 'collapse-all', label: 'Collapse all layers', run: () => setClosedIds(() => new Set(allLayers(grouping.layers).map(layer => layer.id))) },
+          { key: 'expand-all', label: 'Expand all layers', run: () => setClosedIds(() => new Set()) },
+        ]}/>
       </div>
 
       {!treeCollapsed && <OverlaysSection grouping={grouping} rowProps={overlayRowProps}/>}

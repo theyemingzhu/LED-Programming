@@ -143,9 +143,15 @@ test.describe('phone width', () => {
   });
 });
 
-test('the strip closes from its own control and opens again from the View menu', async ({ page }) => {
+test('the strip closes from its own control and opens again from the Window menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#screen=layout');
+  // The Window menu is on the side panel, which a piece with artwork has.
+  await page.setInputFiles('input[accept^=".svg"]', {
+    name: 'line.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300mm" viewBox="0 0 300 100"><path d="M 20 50 H 280" fill="none" stroke="white"/></svg>'),
+  });
+  await expect(page.getByTestId('dock-window-menu')).toBeVisible();
   const strip = page.getByTestId('layout-tool-strip');
   await expect(strip).toBeVisible();
   const before = (await page.locator('.la:not(.la--header) .body').boundingBox())!;
@@ -154,13 +160,20 @@ test('the strip closes from its own control and opens again from the View menu',
   const closed = (await page.locator('.la:not(.la--header) .body').boundingBox())!;
   expect(closed.x).toBeLessThan(before.x);
   expect(Math.abs(closed.y - before.y)).toBeLessThan(1);
-  // It stays closed after a reload, and the View menu brings it back.
+  // It stays closed after a reload, and the Window menu brings it back. The View menu no longer lists it.
+  await page.waitForTimeout(900);
   await page.reload();
   await expect(page.getByTestId('layout-tool-strip')).toHaveCount(0);
   await page.getByTestId('layout-zoom-percentage').click();
-  await expect(page.getByTestId('view-menu-tools')).toHaveAttribute('aria-checked', 'false');
-  await page.getByTestId('view-menu-tools').click();
+  await expect(page.getByTestId('view-menu-tools')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('dock-window-menu').click();
+  await expect(page.getByTestId('dock-window-tools')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('dock-window-tools').click();
   await expect(page.getByTestId('layout-tool-strip')).toBeVisible();
+  await page.getByTestId('dock-window-menu').click();
+  await expect(page.getByTestId('dock-window-tools')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
   // Another menu can ask for it by its event.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:tools-strip', { detail: { open: false } })));
   await expect(page.getByTestId('layout-tool-strip')).toHaveCount(0);
