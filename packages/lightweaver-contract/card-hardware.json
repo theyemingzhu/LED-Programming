@@ -11,7 +11,10 @@
     "configFileCapacityBytes": 65536,
     "maxPlaylistEntries": 32,
     "maxLooks": 64,
-    "maxZoneSets": 8
+    "maxZoneSets": 8,
+    "maxTimelineCues": 96,
+    "maxTimelinePoints": 64,
+    "maxTimelineSpeedPoints": 64
   },
   "legacyLimits": {
     "maxZones": 12,

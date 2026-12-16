@@ -40,6 +40,7 @@ const LIMITS = [
 const HEAVY_TYPES = [
   'RuntimeConfig', 'LookConfig', 'ZoneSetConfig', 'ZoneSetZone', 'PlaylistConfig',
   'PlaylistRecord', 'LiveLookRecord', 'KaleidoscopeMappingConfig', 'NativeRecipe',
+  'TimelineConfig', 'LwTimelinePlayer',
 ];
 // Element types of one byte: a flag or index per zone (32 bytes at most).
 const BYTE_TYPES = new Set(['uint8_t', 'int8_t', 'bool', 'char']);
