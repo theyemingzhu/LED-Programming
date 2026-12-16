@@ -61,8 +61,13 @@ its grants. Nothing here deletes a project.
 | Read the published project of an artwork | yes | yes | granted only | no (404) |
 | Report what a card holds | yes | yes | granted only | no (404) |
 | Publish a version | yes | yes | no (403) | no |
-| Create, change, delete places and artworks | yes | no (403) | no | no |
+| Add places and artworks | yes | yes | no (403) | no |
+| Change, move, rename, remove places and artworks | yes | no (403) | no | no |
 | Manage grants | native owner only | no | no | no |
+
+A worker may add a place or an artwork, so a helper on site can register fresh
+cards. Only an owner changes, moves, re-cards, renames or removes one, or
+changes who sees it.
 
 An artwork a caller may not see answers 404, never 403, so ids cannot be probed.
 A grant on a place covers every artwork in it, including ones added later.
@@ -191,14 +196,17 @@ be saved on a piece.
 When an owner has the Artworks list open while connected to a card that no
 piece holds, one line at the top offers to attach it: choose a piece with no
 card, press Attach. This writes to the library only, never to the card. Workers
-do not see the line, because only an owner may change an artwork.
+do not see the Attach line, because only an owner may change an artwork; they
+can still add a new piece for the card.
 
 ### From fresh cards
 
 Nobody types a card id. For a new home with several pieces: flash each card,
 join them all to the home's Wi-Fi, then open Studio on a computer on that Wi-Fi
 (Chrome or Edge; Safari and phones cannot look for cards by themselves). In the
-Artworks list, press Edit, then "Find cards on this Wi-Fi". The press runs the
+Artworks list, press Edit (an owner) then "Find cards on this Wi-Fi". A worker
+account on site can do the finding and adding too: it has no Edit button, and
+"New place" and "Find cards on this Wi-Fi" are always shown. The press runs the
 existing card search once, with its network sweep. It never runs by itself or
 on a timer. One line shows progress, then each card that answered and is on no
 piece is listed with a checkbox (on by default), its own name if it has one
@@ -217,11 +225,11 @@ a card. The search needs one card it already knows to learn the network: connect
 to one card first, or have one on the account. Cards that cannot be reached are
 simply not listed.
 
-On Card Home, an owner connected to a card that is on no piece sees one row: "This
+On Card Home, an owner or a worker connected to a card that is on no piece sees one row: "This
 card is not one of your pieces yet." with "Add it to a place" and "Not now".
 "Add it to a place" opens the Projects panel on a small form: place (existing or
 new), piece name (the card's own name if it has one), project, Add. "Not now"
-hides the row for that card in this browser only. Customers, workers and signed
+hides the row for that card in this browser only. Customers and signed
 out people never see it.
 
 ## 6. Running a place together (design, built in stage 2)

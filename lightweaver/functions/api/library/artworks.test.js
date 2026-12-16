@@ -106,7 +106,7 @@ async function withArtwork(ctx, { cardId = CARD_A, name = 'Hall' } = {}) {
   return { place, artwork };
 }
 
-test('places: owners create, rename and delete; everyone else gets 403 and the list is sorted', async () => {
+test('places: owners and workers add; only owners rename and delete; a customer gets 403 and the list is sorted', async () => {
   const ctx = await setup();
   for (const identity of [ctx.who.owner, ctx.who.accessOwner]) {
     const made = await ctx.call(identity, 'POST', '/places', { name: 'Zurich' });
@@ -114,16 +114,22 @@ test('places: owners create, rename and delete; everyone else gets 403 and the l
     assert.deepEqual(Object.keys(made.body.place).sort(), ['id', 'name']);
   }
   const austin = (await ctx.call(ctx.who.owner, 'POST', '/places', { name: 'austin' })).body.place;
-  for (const identity of [ctx.who.worker, ctx.who.accessWorker, ctx.who.keeper]) {
-    assert.equal((await ctx.call(identity, 'POST', '/places', { name: 'No' })).status, 403);
+  for (const identity of [ctx.who.worker, ctx.who.accessWorker]) {
+    const added = await ctx.call(identity, 'POST', '/places', { name: 'Zurich' });
+    assert.equal(added.status, 201);
+    assert.equal((await ctx.call(identity, 'PUT', `/places/${added.body.place.id}`, { name: 'No' })).status, 403);
+    assert.equal((await ctx.call(identity, 'DELETE', `/places/${added.body.place.id}`)).status, 403);
   }
+  const customerPlace = await ctx.call(ctx.who.keeper, 'POST', '/places', { name: 'No' });
+  assert.equal(customerPlace.status, 403);
+  assert.equal(customerPlace.body.error.message, 'Only an owner or a worker may add places and artworks.');
   assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/places/${austin.id}`, { name: 'No' })).status, 403);
   assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `/places/${austin.id}`)).status, 403);
   const renamed = await ctx.call(ctx.who.owner, 'PUT', `/places/${austin.id}`, { name: 'Boston' });
   assert.equal(renamed.status, 200);
   assert.deepEqual(renamed.body.place, { id: austin.id, name: 'Boston' });
   const listed = await ctx.call(ctx.who.worker, 'GET', '/artworks');
-  assert.deepEqual(listed.body.places.map(place => place.name), ['Boston', 'Zurich', 'Zurich']);
+  assert.deepEqual(listed.body.places.map(place => place.name), ['Boston', 'Zurich', 'Zurich', 'Zurich', 'Zurich']);
   assert.deepEqual(await ctx.call(ctx.who.owner, 'DELETE', `/places/${austin.id}`), { status: 200, body: { deleted: true } });
   assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/places/${austin.id}`)).status, 404);
   assert.equal((await ctx.call(ctx.who.owner, 'PUT', '/places/missing', { name: 'x' })).status, 404);
@@ -184,9 +190,20 @@ test('artworks: create returns the full shape and refuses a card another artwork
     name: 'No card either', placeId: place.id, projectId: ctx.project.id, cardId: null,
   });
   assert.equal(second.status, 201);
-  for (const identity of [ctx.who.worker, ctx.who.accessWorker, ctx.who.keeper]) {
-    const denied = await ctx.call(identity, 'POST', '/artworks', { name: 'No', placeId: place.id, projectId: ctx.project.id });
-    assert.equal(denied.status, 403);
+  const denied = await ctx.call(ctx.who.keeper, 'POST', '/artworks', { name: 'No', placeId: place.id, projectId: ctx.project.id });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error.message, 'Only an owner or a worker may add places and artworks.');
+  const cards = [CARD_B, 'lw-bbbbbbbbbbbb'];
+  for (const [index, identity] of [ctx.who.worker, ctx.who.accessWorker].entries()) {
+    const added = await ctx.call(identity, 'POST', '/artworks', {
+      name: `Found ${index}`, placeId: place.id, projectId: ctx.project.id, cardId: cards[index],
+      cardHostname: `lw-found${index}.local`, cardAddress: `192.168.1.${30 + index}`,
+    });
+    assert.equal(added.status, 201);
+    assert.equal(added.body.artwork.cardId, cards[index]);
+    assert.equal(added.body.artwork.cardAddress, `192.168.1.${30 + index}`);
+    assert.equal((await ctx.call(identity, 'PUT', `/artworks/${added.body.artwork.id}`, { name: 'No' })).status, 403);
+    assert.equal((await ctx.call(identity, 'DELETE', `/artworks/${added.body.artwork.id}`)).status, 403);
   }
 });
 
@@ -1170,7 +1187,7 @@ test('the plate reader selects with bound parameters, escapes wildcards, labels 
   assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/i);
 });
 
-test('create and update remember where the card was seen, only for an owner and only valid local places', async () => {
+test('create and update remember where the card was seen, only when added by an owner or worker, changed by an owner, and only valid local places', async () => {
   const ctx = await setup();
   const { place, artwork } = await withArtwork(ctx);
   const body = { name: 'Right', placeId: place.id, projectId: artwork.projectId, cardId: CARD_B, position: 1 };
@@ -1207,5 +1224,5 @@ test('create and update remember where the card was seen, only for an owner and 
   assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${id}`, { cardId: null, cardAddress: '10.0.0.5' })).status, 400);
   // Only an owner may send them.
   assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${id}`, { cardAddress: '10.0.0.9' })).status, 403);
-  assert.equal((await ctx.call(ctx.who.worker, 'POST', '/artworks', { ...body, name: 'W', cardId: null })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', '/artworks', { ...body, name: 'W', cardId: null })).status, 403);
 });

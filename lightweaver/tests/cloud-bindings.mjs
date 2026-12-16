@@ -1605,7 +1605,18 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   });
 
   const place = await store.createPlace({ place: { name: 'Austin' }, actor: owner, idempotencyKey: key() });
-  await assert.rejects(store.createPlace({ place: { name: 'No' }, actor: worker, idempotencyKey: key() }), e => e.code === 'forbidden');
+  // A worker may add a place; a customer may not, and a worker may not change one.
+  await assert.rejects(store.createPlace({ place: { name: 'No' }, actor: keeper, idempotencyKey: key() }), e => e.code === 'forbidden');
+  await assert.rejects(store.updatePlace({ id: place.id, place: { name: 'No' }, actor: worker, idempotencyKey: key() }), e => e.code === 'forbidden');
+  const helperPlace = await store.createPlace({ place: { name: 'Helper made' }, actor: worker, idempotencyKey: key() });
+  const helperPiece = await store.createArtwork({
+    artwork: { name: 'Found', placeId: helperPlace.id, projectId: project.id, cardId: 'lw-0123456789ab', cardAddress: '192.168.1.40' },
+    actor: worker, idempotencyKey: key(),
+  });
+  assert.equal(helperPiece.cardAddress, '192.168.1.40');
+  await assert.rejects(store.deleteArtwork({ id: helperPiece.id, actor: worker, idempotencyKey: key() }), e => e.code === 'forbidden');
+  await store.deleteArtwork({ id: helperPiece.id, actor: owner, idempotencyKey: key() });
+  await store.deletePlace({ id: helperPlace.id, actor: owner, idempotencyKey: key() });
   const artwork = await store.createArtwork({
     artwork: { name: 'Hall', placeId: place.id, projectId: project.id, cardId: 'lw-b0fe81f61b44' },
     actor: owner, idempotencyKey: key(),

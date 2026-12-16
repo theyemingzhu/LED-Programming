@@ -106,13 +106,14 @@ test('short ids grow until they differ', () => {
   assert.equal(shortCardId('lw-b0fe81f61b44', ['lw-b0fe81f61b44', 'lw-000000f61b44']), '1F61B44');
 });
 
-test('the Card Home line is for a signed in owner on a card no artwork holds, until Not now', () => {
+test('the Card Home line is for a signed in owner or worker on a card no artwork holds, until Not now', () => {
   const base = { role: 'owner', signedIn: true, connectedCardId: A, artworks: [{ cardId: B }] };
   assert.equal(cardHomeAddOffer(base), true);
   assert.equal(cardHomeAddOffer({ ...base, connectedCardId: A.toUpperCase() }), true);
   assert.equal(cardHomeAddOffer({ ...base, artworks: [{ cardId: A }] }), false);
   assert.equal(cardHomeAddOffer({ ...base, dismissed: true }), false);
-  for (const role of ['customer', 'worker', null, undefined]) assert.equal(cardHomeAddOffer({ ...base, role }), false);
+  assert.equal(cardHomeAddOffer({ ...base, role: 'worker' }), true);
+  for (const role of ['customer', null, undefined]) assert.equal(cardHomeAddOffer({ ...base, role }), false);
   assert.equal(cardHomeAddOffer({ ...base, signedIn: false }), false);
   assert.equal(cardHomeAddOffer({ ...base, connectedCardId: '' }), false);
   assert.equal(cardHomeAddOffer({ ...base, connectedCardId: 'lw-practice-7101' }), false);

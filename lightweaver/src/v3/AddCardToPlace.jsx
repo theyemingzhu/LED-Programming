@@ -1,4 +1,4 @@
-// One row on Card Home for a signed-in owner connected to a card that is on no
+// One row on Card Home for a signed-in owner or worker connected to a card that is on no
 // artwork: "This card is not one of your pieces yet." with a button that opens
 // the Artworks list on a ready form, and "Not now", remembered for this card in
 // this browser. It writes nothing itself and runs nothing on a timer.
