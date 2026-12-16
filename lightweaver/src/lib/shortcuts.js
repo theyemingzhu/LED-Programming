@@ -122,7 +122,7 @@ export const SHORTCUT_GROUPS = [
       { id: 'ungroup', label: 'Ungroup', combos: ['Mod+Shift+G'] },
       { id: 'rename', label: 'Rename', combos: ['F2'] },
       { id: 'options', label: 'Options', combos: ['Enter'] },
-      { id: 'fold-panel', label: 'Fold a panel', combos: ['Double-click its title'] },
+      { id: 'fold-panel', label: 'Fold a panel: double-click its title', combos: ['Double-click'] },
     ],
   },
   {

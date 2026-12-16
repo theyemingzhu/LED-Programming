@@ -74,6 +74,11 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, clas
                     disabled={!view.anyHidden} onClick={() => { close(false); view.onShowAll?.(); }}>
               <span>Show everything</span>
             </button>
+            <span className="lw-zoom-menu-sep" role="separator"/>
+            <button type="button" role="menuitem" tabIndex={-1} data-testid="view-menu-shortcuts"
+                    onClick={() => { close(false); window.dispatchEvent(new CustomEvent('lw:shortcuts-sheet')); }}>
+              <span>Keyboard shortcuts</span><kbd>?</kbd>
+            </button>
           </>}
         </div>
       )}

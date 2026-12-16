@@ -177,6 +177,14 @@ export function LayoutCanvas({
   }, [landedToken]);
   const landedNow = patternLanded && patternLanded.token !== spentLandToken ? patternLanded : null;
   const dropHoverIds = useMemo(() => new Set(patternDrop?.hoverStripIds || []), [patternDrop]);
+  // Hovering a row in the Layers panel lights its strips softly here, so the
+  // list and the artwork read as one thing.
+  const [rowHoverIds, setRowHoverIds] = useState(() => new Set());
+  useEffect(() => {
+    const onRowHover = event => setRowHoverIds(new Set(event.detail?.stripIds || []));
+    window.addEventListener('lw:row-hover', onRowHover);
+    return () => window.removeEventListener('lw:row-hover', onRowHover);
+  }, []);
   // A placed look being tried on the artwork takes over the LED colours: each
   // dot shows the colour under it in the frame (lib/placedLook.js).
   // The older inspector's try-out (a build switch) still takes over every LED.
@@ -882,6 +890,11 @@ export function LayoutCanvas({
                         pointerEvents="none"
                         opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
                         style={{ filter: isSel && !isEditingGesture ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
+                  {!isHid && rowHoverIds.has(s.id) && !dropHoverIds.has(s.id) && (
+                    <path className="lw-row-hover-halo" data-testid={`row-hover-halo-${s.id}`}
+                          d={s.pathData} fill="none" strokeWidth={annotationScale * 6}
+                          strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" aria-hidden="true"/>
+                  )}
                   {!isHid && dropHoverIds.has(s.id) && (
                     <path className="lw-pattern-drop-halo" data-testid={`pattern-drop-halo-${s.id}`}
                           d={s.pathData} fill="none" strokeWidth={annotationScale * 7}

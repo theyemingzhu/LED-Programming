@@ -139,3 +139,10 @@
   .la.la--panels-hidden .tl { transition: none; }
   .la-canvas-note { animation: none; }
 }
+
+/* A row hovered in the Layers panel: its strips glow softly on the artwork. */
+.lw-row-hover-halo { stroke: var(--accent); opacity: 0.3; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .lw-row-hover-halo { animation: lw-row-hover-in 120ms ease-out; }
+}
+@keyframes lw-row-hover-in { from { opacity: 0; } to { opacity: 0.3; } }

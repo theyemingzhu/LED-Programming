@@ -205,7 +205,7 @@ test('the zoom percentage opens a menu of Fit all, 100% and Zoom to selection', 
   const menu = page.getByRole('menu', { name: 'Zoom' }).first();
   await expect(menu).toBeVisible();
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveCount(4);
+  await expect(items).toHaveCount(5);
   await expect(items.nth(0)).toContainText('Fit all');
   await expect(items.nth(0).locator('kbd')).toHaveText('F');
   await expect(items.nth(1).locator('kbd')).toHaveCount(0);
@@ -214,7 +214,7 @@ test('the zoom percentage opens a menu of Fit all, 100% and Zoom to selection', 
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByTestId('view-menu-panels')).toBeFocused();
+  await expect(page.getByTestId('view-menu-shortcuts')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -436,4 +436,22 @@ test('the Layers panel asking to reveal an off-screen strip glides the canvas to
   const canvas = (await svgOf(page).boundingBox())!;
   expect(strip!.y).toBeGreaterThanOrEqual(canvas.y);
   expect(strip!.y + strip!.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+});
+
+test('hovering a row in the Layers panel lights its strip on the artwork', async ({ page }) => {
+  await openTwoLines(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref: 'strip:strip-1', stripIds: ['strip-1'] } })));
+  await expect(page.getByTestId('row-hover-halo-strip-1')).toBeAttached();
+  await expect(page.getByTestId('row-hover-halo-strip-2')).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:row-hover', { detail: { ref: null, stripIds: [] } })));
+  await expect(page.getByTestId('row-hover-halo-strip-1')).toHaveCount(0);
+});
+
+test('the View menu opens the keyboard shortcuts sheet', async ({ page }) => {
+  await openTwoLines(page);
+  await page.getByTestId('layout-zoom-percentage').click();
+  await page.getByTestId('view-menu-shortcuts').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
