@@ -16,25 +16,25 @@
 .la .lw-zoom-readout:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 1px; }
 .lw-zoom-menu-list {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--space-1));
   right: 0;
   z-index: 40;
-  min-width: 190px;
+  min-width: 12rem;
   display: grid;
   padding: var(--space-1);
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  box-shadow: 0 8px 22px oklch(0.05 0.005 60 / 0.45);
+  box-shadow: var(--lw-lift);
   text-align: left;
 }
-.lw-zoom-menu.is-above .lw-zoom-menu-list { top: auto; bottom: calc(100% + 4px); }
+.lw-zoom-menu.is-above .lw-zoom-menu-list { top: auto; bottom: calc(100% + var(--space-1)); }
 .lw-zoom-menu-list [role="menuitem"] {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-4);
-  padding: 6px var(--space-2);
+  padding: var(--space-1) var(--space-2);
   color: var(--text-mid);
   background: transparent;
   border: 0;
@@ -55,14 +55,14 @@
 .la-canvas-note {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: var(--space-4);
   transform: translateX(-50%);
   z-index: 14;
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-3);
-  padding: 4px var(--space-3);
-  max-width: calc(100% - 28px);
+  padding: var(--space-1) var(--space-3);
+  max-width: calc(100% - 2 * var(--space-6));
   color: var(--text-mid);
   background: color-mix(in oklab, var(--bg-panel) 88%, transparent);
   border-radius: var(--r-md);
@@ -81,7 +81,7 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
-@keyframes la-note-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes la-note-in { from { opacity: 0; transform: translate(-50%, var(--space-1)); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes la-note-out { to { opacity: 0; } }
 
 /* ── Smart guides ─────────────────────────────────────────────────────── */
@@ -111,7 +111,7 @@
 @media (min-width: 901px) {
   .la { transition: grid-template-columns 160ms ease-out; }
   .la.la--side-hidden:not(.specs-open),
-  .la.la--panels-hidden:not(.specs-open) { grid-template-columns: minmax(0, 1fr) 0px; }
+  .la.la--panels-hidden:not(.specs-open) { grid-template-columns: minmax(0, 1fr) 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .la,

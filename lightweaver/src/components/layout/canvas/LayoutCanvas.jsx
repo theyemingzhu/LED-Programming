@@ -521,6 +521,14 @@ export function LayoutCanvas({
   };
   const pulseStripIds = focusActive && pulseSide !== null ? new Set(symmetry.sides[pulseSide]?.stripIds || []) : null;
   const polyline = points => points.map(point => `${point.x},${point.y}`).join(' ');
+  // The canvas is where Tab, Space and the tool keys are meant for, so a press
+  // on it takes focus. Fields, buttons and links keep their own. This runs on
+  // the capture phase because a strip press stops the event further down.
+  const FIELD_SELECTOR = 'input, textarea, select, button, a, [contenteditable="true"], [role="slider"]';
+  const focusViewport = event => {
+    if (event.button !== 0 || event.target.closest?.(FIELD_SELECTOR)) return;
+    vpRef.current?.focus({ preventScroll: true });
+  };
   // With the Hand or Zoom tool a click is never a pick: it must not reach a strip.
   const stopToolClick = event => { event.stopPropagation(); event.preventDefault(); };
   const handleCanvasPointerDown = event => {
@@ -565,13 +573,11 @@ export function LayoutCanvas({
           className={`lw-viewport${dragOver ? ' lw-viewport--drop' : ''}`}
           tabIndex={-1}
           style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: toolCursor || 'default', outline: 'none' }}
+          onPointerDownCapture={focusViewport}
           onMouseDown={event => {
-            // The canvas is where Tab, Space and the tool keys are meant for, so a
-            // press on it takes focus. Fields, buttons and links keep their own.
-            if (event.target.closest?.('input, textarea, select, button, a, [contenteditable="true"], [role="slider"]')) return;
-            if (event.button !== 0) return;
+            // Keep that focus: the browser would move it to the strip or path pressed.
+            if (event.button !== 0 || event.target.closest?.(FIELD_SELECTOR)) return;
             event.preventDefault();
-            vpRef.current?.focus({ preventScroll: true });
           }}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -807,6 +813,7 @@ export function LayoutCanvas({
                 above neighbouring strips while it is being dragged. */}
             {[...strips].sort((a, b) => Number(a.id === selStripId) - Number(b.id === selStripId)).map(s => {
               const isSel = s.id === selStripId;
+              const inSelection = selectedStripIdSet.has(s.id);
               const isHid = !!hidden[s.id];
               const isMoving = movingStripIds.includes(s.id);
               const stripFrame = layoutPatternFrame.get(s.id);
@@ -869,10 +876,11 @@ export function LayoutCanvas({
                         pointerEvents="none"/>
                   <path d={s.pathData}
                         data-strip-identity={s.id}
+                        data-selected={inSelection || undefined}
                         stroke={railColor}
-                        strokeWidth={annotationScale * (isSel ? 2 : 1.6)} fill="none"
+                        strokeWidth={annotationScale * (inSelection ? 2 : 1.6)} fill="none"
                         pointerEvents="none"
-                        opacity={isHid ? 0.25 : isMoving ? 0.95 : isSel ? 0.95 : 0.85}
+                        opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
                         style={{ filter: isSel && !isEditingGesture ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
                   {!isHid && dropHoverIds.has(s.id) && (
                     <path className="lw-pattern-drop-halo" data-testid={`pattern-drop-halo-${s.id}`}
