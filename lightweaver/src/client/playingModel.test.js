@@ -90,6 +90,33 @@ test('held, never started and ended on a timeline card', () => {
   assert.equal(ended.next, null);
 });
 
+// Firmware 1.6.0 as first built: a Stay reports remainingSeconds 0, and a timeline that holds at its end
+// keeps playing: true with ended: true. Cards after the fix report remainingSeconds null for both.
+test('a Stay or a finished hold never shows a countdown, whatever remainingSeconds says', () => {
+  for (const remainingSeconds of [0, null, undefined]) {
+    const stay = newer({ playing: false, held: true, ended: false, momentId: 'tide', position: 1, elapsedMs: 40000, remainingSeconds });
+    const stayView = playingView({ status: stay, moments });
+    assert.equal(stayView.kind, 'held');
+    assert.equal(stayView.left, null);
+    assert.equal(leftLine(stayView), '');
+    assert.equal(nowLine(stayView), 'Staying on Tide');
+    assert.equal(nowLineFromStatus(stay.playlist, id => ({ tide: 'Tide' })[id]), 'Staying on Tide');
+
+    const end = newer({ playing: true, held: false, ended: true, momentId: 'moss', position: 2, elapsedMs: 120000, remainingSeconds });
+    const endView = playingView({ status: end, moments });
+    assert.equal(endView.kind, 'ended');
+    assert.equal(endView.left, null);
+    assert.equal(endView.next, null);
+    assert.equal(leftLine(endView), '');
+    assert.equal(playingHeading(endView), 'The timeline has finished');
+    assert.equal(nowLineFromStatus(end.playlist, id => ({ moss: 'Moss walk' })[id]), 'Staying on Moss walk');
+  }
+  // A running timer still counts down.
+  const running = newer({ playing: true, held: false, ended: false, momentId: 'tide', position: 1, elapsedMs: 108000, remainingSeconds: 132 });
+  assert.equal(leftLine(playingView({ status: running, moments })), '2:12 left, then Moss walk');
+  assert.equal(nowLineFromStatus(running.playlist, id => ({ tide: 'Tide' })[id]), 'Tide, 2:12 left');
+});
+
 test('controls: Stay, Carry on, Next, and going to a Moment', () => {
   const oldView = playingView({ status: old({ playing: true, entryIndex: 0, remainingSeconds: 10 }), moments });
   const newView = playingView({ status: newer({ playing: true, held: false, momentId: 'ember', position: 0, elapsedMs: 1000 }), moments });

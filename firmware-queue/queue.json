@@ -10,6 +10,16 @@
         "kind": "branch",
         "branch": "claude/timeline-fw"
       }
+    },
+    {
+      "id": "timeline-remaining-null",
+      "what": "During a Stay, or once a timeline that holds at its end has finished, the card reports no time left (null) instead of 0 seconds.",
+      "why": "It is a patch on the Timeline firmware (card update 1.6.0, pull request 720, not merged yet), so it applies only after that lands and rides the next card update.",
+      "added": "2026-12-16",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/timeline-remaining-null.patch"
+      }
     }
   ]
 }
