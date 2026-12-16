@@ -13,10 +13,17 @@ const FIRST_STEPS = [
   'Choose a look.',
 ];
 
+// What the card does when it loses its Wi-Fi, read from the firmware
+// (LightweaverConnectivityPolicy.h: about a minute, then its own open network;
+// LightweaverWeb.cpp apSsid: "Lightweaver-" and four hex digits; the page it
+// opens by itself offers "Change network", "Network", "Password" and
+// "Save and join Wi-Fi"). The player has no Wi-Fi control, and on the card's
+// own network the code cannot load, so the steps use the card's own page.
 const WIFI_STEPS = [
-  'Wait a minute. If the piece cannot find its Wi-Fi, it opens its own network, named Lightweaver and some letters.',
-  'Join that network on your phone and scan the code again.',
-  `Choose Wi-Fi in the player and pick the new network. Help: ${HANDOFF_SUPPORT}`,
+  'Wait a minute. If the piece cannot find its Wi-Fi, it opens its own network, named Lightweaver- and four letters or numbers. It has no password.',
+  'Join that network on your phone. The piece’s page opens by itself.',
+  `On that page press Change network, pick the new Wi-Fi, type its password and press Save and join Wi-Fi. Help: ${HANDOFF_SUPPORT}`,
+  'When the piece has joined, join your home Wi-Fi on your phone again, then scan the code.',
 ];
 
 // One module matrix as an SVG path, a quiet zone of four modules around it.

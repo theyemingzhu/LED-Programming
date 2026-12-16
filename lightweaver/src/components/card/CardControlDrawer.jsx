@@ -242,7 +242,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
           {activePattern?.savedControlsRevision && <section aria-label="Saved pattern settings"><h3>Saved pattern settings</h3><p>{Object.entries(activePattern.savedControls || {}).map(([key, value]) => key === 'brightness' ? `Brightness ${Math.round(value * 100)}%` : key === 'speed' ? `Speed ${value}×` : `Hue shift ${value}`).join(' · ') || 'Original pattern settings'}</p><button type="button" className="btn" disabled={mutationDisabled} onClick={() => setReloadKey(key => key + 1)}>Refresh saved settings</button></section>}
           {safeControlsReady && <ClientPlayerLink disabled={mutationDisabled} host={host} cardId={link.card?.id} name={link.card?.name} />}
           <footer className="card-control-actions">
-            <button type="button" className="btn" disabled={mutationDisabled} onClick={() => onAdvanced(activePattern)}>Advanced editing</button>
+            {onAdvanced && <button type="button" className="btn" disabled={mutationDisabled} onClick={() => onAdvanced(activePattern)}>Advanced editing</button>}
             <button type="button" className={view.blackout ? 'btn primary' : 'btn'} aria-pressed={view.blackout} onClick={() => runControl({ blackout: !view.blackout })} disabled={mutationDisabled}>{view.blackout ? 'Restore' : 'Blackout'}</button>
           </footer>
         </div> : null}
