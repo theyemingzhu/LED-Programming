@@ -25,7 +25,7 @@ export function StackLibraryTabs({ scope, label, value, onChange, lookCount, pat
       id={stackLibraryTabId(scope, tab)} aria-controls={stackLibraryPanelId(scope, tab)}
       aria-selected={value === tab} tabIndex={value === tab ? 0 : -1}
       onClick={() => onChange(tab)} onKeyDown={event => handleKey(event, index)}>
-      {tab === 'stacks' ? `Project stacks (${lookCount})` : patternsLabel}
+      {tab === 'stacks' ? `Saved looks (${lookCount})` : patternsLabel}
     </button>)}
   </div>;
 }

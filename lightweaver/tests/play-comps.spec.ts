@@ -1,4 +1,4 @@
-// A Layout comp shows in Play's Project stacks and can be added from there.
+// A Layout comp shows in Play's Saved looks and can be added from there.
 // It writes the same { type: 'comp', groupingId } entry Layout and Looks write.
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -30,13 +30,13 @@ async function seedWings(page: Page) {
   });
 }
 
-test('a Layout comp shows in Play Project stacks with count 1 and adds a Comp row', async ({ page }) => {
+test('a Layout comp shows in Play Saved looks with count 1 and adds a Comp row', async ({ page }) => {
   await seedWings(page);
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   const picker = page.getByTestId('playlist-source-picker');
-  await picker.getByRole('tab', { name: /Project stacks/ }).click();
-  await expect(picker.getByRole('tab', { name: /Project stacks \(1\)/ })).toBeVisible();
+  await picker.getByRole('tab', { name: /Saved looks/ }).click();
+  await expect(picker.getByRole('tab', { name: /Saved looks \(1\)/ })).toBeVisible();
   await expect(picker.getByText('No saved looks yet')).toHaveCount(0);
   const card = picker.getByTestId('playlist-comp-card');
   await expect(card).toHaveCount(1);

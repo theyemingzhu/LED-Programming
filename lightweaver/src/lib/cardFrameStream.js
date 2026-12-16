@@ -58,6 +58,10 @@ export const FRAME_KEEPALIVE_MS = 850;
 // Direct-WS congestion guard: past this many unsent bytes we skip the tick and
 // let the next one carry the (newer) frame instead of queueing stale ones.
 const WS_CONGESTION_BYTES = 8192;
+// Direct websocket liveness: ask the card at most once a second while frames
+// flow, and count it gone after this long without any answer.
+export const WS_LIVENESS_PROBE_MS = 1000;
+export const WS_LIVENESS_SILENCE_MS = 2500;
 export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // Bridge protocol version whose relay forwards the per-segment 'start' offset.
 // v≤2 relays build {i, id} only and keep ONE pending frame slot, so a second
@@ -195,6 +199,32 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   let backoffMs = 0;
   let retryAt = 0;
   let physicalSupportVerified = false;
+  // A websocket to a card that has gone away keeps taking sends for seconds
+  // (the browser hands them to the network and never hears back), so a send
+  // alone says nothing about the card. While frames flow, ask the card a small
+  // question once a second; when it has been silent too long, the frame is
+  // reported undelivered and the socket is dropped so the next one reconnects.
+  let lastHeardAt = 0;
+  let liveness = null;
+  function noteHeard() { lastHeardAt = nowFn(); }
+  function askCardIsThere() {
+    if (liveness || nowFn() - lastHeardAt < WS_LIVENESS_PROBE_MS) return;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), WS_LIVENESS_SILENCE_MS) : null;
+    liveness = Promise.resolve()
+      .then(() => doFetch(`${cardHostToUrl(resolvedHost)}/api/status`, {
+        method: 'GET', cache: 'no-store', credentials: 'omit', signal: controller?.signal,
+      }))
+      .then(response => { if (response?.ok) noteHeard(); })
+      .catch(() => {})
+      .finally(() => { if (timer) clearTimeout(timer); liveness = null; });
+  }
+  function dropSilentSocket() {
+    const socket = ws;
+    ws = null;
+    physicalSupportVerified = false;
+    try { socket?.close(); } catch { /* already gone */ }
+  }
 
   async function verifyPhysicalSupport(identity = null) {
     if (physicalSupportVerified) return;
@@ -271,7 +301,8 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
         reject(error);
         return;
       }
-      socket.onopen = () => { ws = socket; opening = null; backoffMs = 0; retryAt = 0; resolve(socket); };
+      socket.onopen = () => { ws = socket; opening = null; backoffMs = 0; retryAt = 0; noteHeard(); resolve(socket); };
+      socket.onmessage = () => { if (ws === socket) noteHeard(); };
       socket.onerror = () => {
         // Never keep using a socket after an error. Its replacement must pass
         // the exact-host identity check again before construction.
@@ -300,6 +331,11 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       const socket = await openSocket(physicalOrder);
       requireLegacyFrameTarget();
       if (!isCurrent()) return { ok: true, fenced: true };
+      if (nowFn() - lastHeardAt > WS_LIVENESS_SILENCE_MS) {
+        dropSilentSocket();
+        return { ok: false, delivered: false, reason: 'ws-card-silent', error: 'The card has not answered for a moment.' };
+      }
+      askCardIsThere();
       // Congestion is judged ONCE per frame, before chunk 0 — never between
       // chunks. A frame that has begun must finish, or the card would render
       // the head of one frame spliced onto the tail of another.

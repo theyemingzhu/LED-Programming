@@ -1331,7 +1331,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       : standaloneController?.playlist;
     const playlist = normalizeCardPlaylist(rawPlaylist, { savedLooks, allowEmpty: true, groupingIds: arrangementIds });
 
-    // Saved arrangements are browsed in Project stacks; this bank is reusable patterns.
+    // Saved arrangements are browsed in Saved looks; this bank is reusable patterns.
     // Opening a project can restore custom patterns this browser lacked; the
     // bank has to follow that without leaving the screen.
     const [customPatternsTick, setCustomPatternsTick] = useState(0);
@@ -4071,7 +4071,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
                   {libraryTab === 'patterns' && expandedStackId !== null && <div className="project-stack-howto"><button type="button" className="wordlink" data-testid="stack-return-save" onClick={() => setLibraryTab('stacks')}>Back to look</button></div>}
-                  {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Project stacks">
+                  {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Saved looks">
                     <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
