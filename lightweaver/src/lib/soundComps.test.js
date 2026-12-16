@@ -170,3 +170,28 @@ test('Listen and the Sound row share one microphone and the bands reach a subscr
   engines[1].options.onBands({ bass: 1, mid: 1, hi: 1, energy: 1 });
   assert.equal(seen.length, count, 'an unsubscribed listener hears nothing');
 });
+
+// Part C: every preview and every card write path hears the reactions.
+test('segmentsReactToSound is true only when a segment look reacts', async () => {
+  const { segmentsReactToSound } = await import('./patternPiecePreview.js');
+  assert.equal(segmentsReactToSound([]), false);
+  assert.equal(segmentsReactToSound(null), false);
+  assert.equal(segmentsReactToSound([{ visualLook: {} }, { visualLook: { react: 'off' } }]), false);
+  assert.equal(segmentsReactToSound([{ visualLook: {} }, { visualLook: { react: 'pulse' } }]), true);
+});
+
+test('an LED count save keeps the reactions when the project carries its arrangements', async () => {
+  const { projectForTypedLedCount } = await import('./applyLedCountToCard.js');
+  const { buildCardRuntimePackageFromProject } = await import('./cardRuntimeProject.js');
+  const state = comp('pulse');
+  const base = snapshot(state);
+  const project = {
+    projectId: base.id, projectName: base.name, strips, patchBoard: base.layout.patchBoard,
+    wiring: base.layout.wiring, standaloneController: base.devices.standaloneController,
+    cardCapabilities: { soundReactions: 1 },
+  };
+  const withArrangements = buildCardRuntimePackageFromProject(projectForTypedLedCount({ ...project, groupings: state })).config;
+  assert.deepEqual(withArrangements.reactions, [reactBytes('pulse')]);
+  const without = buildCardRuntimePackageFromProject(projectForTypedLedCount(project)).config;
+  assert.equal(JSON.stringify(without).includes('react'), false);
+});

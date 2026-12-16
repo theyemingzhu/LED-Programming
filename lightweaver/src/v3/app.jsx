@@ -1925,6 +1925,12 @@ function Shell({ offlineUpdateController = null }) {
             strips: snapshot.layout?.strips || [],
             patchBoard: snapshot.layout?.patchBoard,
             wiring: snapshot.layout?.wiring,
+            // Layout's arrangements carry the swatches' sound reactions: without
+            // them a count change would write a config that drops them.
+            groupings: snapshot.layout?.groupings || null,
+            symmetry: snapshot.layout?.symmetry || null,
+            sidesMirrored: snapshot.pattern?.sidesMirrored !== false,
+            symSettings: snapshot.pattern?.symSettings || null,
             standaloneController: snapshot.devices?.standaloneController,
             // The fingerprint above was built for this card's capabilities, so
             // the config it labels must be too.
