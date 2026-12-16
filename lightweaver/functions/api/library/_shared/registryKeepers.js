@@ -103,3 +103,40 @@ export async function personIdForGoogle(reader, googleSubject) {
     return null;
   }
 }
+
+// Which shared person owns a mailbox? Only an email the registry's own sign-in
+// has verified counts, so a code sent to that mailbox proves the same thing the
+// art site's own email sign-in proves. SELECT only; any failure answers null.
+const PERSON_BY_EMAIL_SQL = `
+  SELECT id FROM user WHERE lower(email) = ? AND emailVerified = 1 LIMIT 1
+`;
+
+// Returns an async function (email) => person id or null, or null when the
+// optional REGISTRY_DB binding is not there.
+export function createRegistryEmailPersonReader(env) {
+  const db = env?.REGISTRY_DB;
+  if (!db || typeof db.prepare !== 'function') return null;
+  return async email => {
+    if (typeof email !== 'string' || !email.trim() || email.length > 254) return null;
+    try {
+      const row = await db.prepare(PERSON_BY_EMAIL_SQL).bind(email.toLowerCase()).first();
+      return cleanPersonId(row?.id);
+    } catch {
+      return null;
+    }
+  };
+}
+
+export function registryEmailPersonReader(env, injected) {
+  return typeof injected === 'function' ? injected : createRegistryEmailPersonReader(env);
+}
+
+// Never throws and never returns anything but a valid person id or null.
+export async function personIdForEmail(reader, email) {
+  if (typeof reader !== 'function') return null;
+  try {
+    return cleanPersonId(await reader(email));
+  } catch {
+    return null;
+  }
+}

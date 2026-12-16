@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  GUIDE_ART_IDS, GUIDE_COMPUTER, GUIDE_TILES, GUIDE_WELCOME, GUIDE_WIFI_STEPS, MAX_CARD_WORDS, allGuideCards, firstPieceWithCard, guideTiles,
+  hasTogetherPlace, ownerGuideSeenKey, welcomeButton,
+} from './ownerGuide.js';
+
+const glossary = readFileSync(fileURLToPath(new URL('../../../docs/journeys/GLOSSARY.md', import.meta.url)), 'utf8');
+const glossaryBanned = glossary.split('\n')
+  .filter(line => line.startsWith('|') && !/^\|\s*-/.test(line)).slice(1)
+  .flatMap(row => [...(row.split('|')[3] || '').matchAll(/`([^`]+)`/g)].map(match => match[1]))
+  .filter(phrase => !phrase.startsWith('='));
+const BANNED_WORDS = [/\bpair/i, /\binstall/i, /\bsync/i, /\btoken/i, /\bscenes?\b/i, /\bkeeper/i, /\bpublish/i, /\bpoll/i, /\bgrant/i];
+const words = text => text.trim().split(/\s+/).filter(Boolean).length;
+
+test('no card is a document: headline and line together stay within the word limit', () => {
+  for (const card of allGuideCards()) {
+    assert.ok(words(`${card.headline} ${card.line}`) <= MAX_CARD_WORDS, card.headline);
+  }
+  assert.equal(MAX_CARD_WORDS, 16);
+});
+
+test('the guide uses no rejected word and no dash that is not a hyphen', () => {
+  const text = allGuideCards().map(card => `${card.headline}\n${card.line}`).join('\n')
+    + `\n${GUIDE_WELCOME.quiet}\n${GUIDE_COMPUTER.button}\n${welcomeButton({ name: 'Lotus' })}`;
+  assert.ok(!/—|–/.test(text));
+  for (const phrase of glossaryBanned) assert.ok(!text.includes(phrase), phrase);
+  for (const word of BANNED_WORDS) assert.ok(!word.test(text), String(word));
+});
+
+test('the Wi-Fi walk is five cards in the order of the real steps, each with a drawing', () => {
+  assert.deepEqual(GUIDE_WIFI_STEPS.map(step => step.id), ['wait', 'join', 'page', 'choose', 'save']);
+  for (const step of GUIDE_WIFI_STEPS) {
+    assert.ok(GUIDE_ART_IDS.includes(step.art), step.id);
+    assert.ok(step.headline && step.line);
+  }
+  const text = GUIDE_WIFI_STEPS.map(step => `${step.headline} ${step.line}`).join('\n');
+  for (const fact of ['Lightweaver-', 'No password', 'Change network', '2.4 GHz', 'Save and join Wi-Fi']) assert.ok(text.includes(fact), fact);
+});
+
+test('every drawing a card names exists', () => {
+  for (const art of [GUIDE_WELCOME.art, GUIDE_COMPUTER.art, ...GUIDE_TILES.map(tile => tile.art)]) assert.ok(GUIDE_ART_IDS.includes(art), art);
+});
+
+test('the welcome button names the first piece with a card, or reads Got it', () => {
+  const pieces = [{ name: 'Tree' }, { name: 'Lotus', cardId: 'lw-1', placeId: 'a' }, { name: 'Moss', cardId: 'lw-2', placeId: 'a' }];
+  assert.equal(firstPieceWithCard(pieces).name, 'Lotus');
+  assert.equal(welcomeButton(firstPieceWithCard(pieces)), 'Open Lotus');
+  assert.equal(welcomeButton(firstPieceWithCard([{ name: 'Tree' }])), 'Got it');
+  assert.equal(welcomeButton(null), 'Got it');
+});
+
+test('the tiles that apply follow the pieces and the browser', () => {
+  const one = [{ name: 'Lotus', cardId: 'lw-1', placeId: 'a' }];
+  const two = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'a' }];
+  const apart = [...one, { name: 'Moss', cardId: 'lw-2', placeId: 'b' }];
+  const ids = options => guideTiles(options).map(tile => tile.id);
+  assert.deepEqual(ids({ pieces: one }), ['look', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: two }), ['look', 'together', 'updates', 'wifi']);
+  assert.deepEqual(ids({ pieces: apart }), ['look', 'updates', 'wifi']);
+  assert.equal(hasTogetherPlace(two), true);
+  assert.equal(hasTogetherPlace(apart), false);
+  // Nothing with a card: only the Wi-Fi walk, or also the computer card where this browser cannot reach a piece.
+  assert.deepEqual(ids({ pieces: [{ name: 'Tree' }] }), ['wifi']);
+  assert.deepEqual(ids({ pieces: [{ name: 'Tree' }], blocked: true }), ['updates', 'wifi']);
+  assert.deepEqual(ids({}), ['wifi']);
+});
+
+test('the seen key names a hash of the account, never the email', () => {
+  const key = ownerGuideSeenKey({ username: 'client', email: 'client@example.test' });
+  assert.match(key, /^lightweaver\.ownerGuideSeen\.v1:[a-z0-9]+$/);
+  assert.ok(!key.includes('client'));
+  assert.equal(ownerGuideSeenKey({ username: 'Client' }), key);
+  assert.notEqual(ownerGuideSeenKey({ username: 'someone-else' }), key);
+  assert.equal(ownerGuideSeenKey({ email: 'a@b.test' }).includes('@'), false);
+  assert.equal(ownerGuideSeenKey({}), '');
+  assert.equal(ownerGuideSeenKey(null), '');
+});

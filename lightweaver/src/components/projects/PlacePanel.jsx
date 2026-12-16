@@ -17,6 +17,7 @@ import './pieces-phone.css';
 import { clockPlan, clockSentence, sendClock } from '../../lib/placeClock.js';
 import { RIPPLE_STEP_MS, glowSentence, middlePiece, recallRipple, sendGlow, sendRipple } from '../../lib/placeRipple.js';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
+import { GuidePointer } from '../pieces/GuidePointer.jsx';
 
 const percent = value => Math.round(value * 100);
 
@@ -377,7 +378,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
           </p>
           {pieces && !nobody && (
             <div className="place-controls" data-testid="place-controls">
-              <select className="pm-input" aria-label="Look on all" value={allLook} disabled={sending}
+              <select className="pm-input" aria-label="Look on all" data-testid="place-look-all" value={allLook} disabled={sending}
                 onChange={event => {
                   const name = event.target.value;
                   setAllLook(name);
@@ -443,6 +444,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
               <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>
             </div>
           )}
+          <GuidePointer steps={['together-look']} inline />
         </section>
       </div>
     </CloudLibraryDialogPortal>

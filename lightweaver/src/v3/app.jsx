@@ -3351,9 +3351,11 @@ function Shell({ offlineUpdateController = null }) {
         lifecycle={cardLifecycle}
         host={cardLink.host || cardStatus.host}
         onClose={closeCardControl}
-        onAdvanced={openAdvancedPattern}
+        // Someone who lives with a piece gets looks, brightness and blackout. Managing
+        // cards and advanced editing are the maker's tools and lead nowhere for them.
+        onAdvanced={customerHome ? undefined : openAdvancedPattern}
         onReconnect={reconnectFromCardControl}
-        onManageCards={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' ? manageCardsFromCardControl : undefined}
+        onManageCards={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && !customerHome ? manageCardsFromCardControl : undefined}
       />
       <ProjectsPanel
         open={projectsPanelOpen}

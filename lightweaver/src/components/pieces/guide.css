@@ -1,0 +1,112 @@
+/* The owner's guide: drawings, a few words, one button. Tokens only.
+   Drawings take their colour from the text tokens and one accent (--accent). */
+
+/* ---- drawings ---- */
+.guide-art { display: block; width: 100%; height: auto; color: var(--text-lo); overflow: visible; }
+.guide-art .ga-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.guide-art .ga-acc { stroke: var(--accent); }
+.guide-art .ga-faint { opacity: .45; }
+.guide-art .ga-dashed { stroke-dasharray: 2 7; }
+.guide-art .ga-led { fill: var(--accent); stroke: none; }
+.guide-art .ga-led-off { fill: currentColor; stroke: none; opacity: .5; }
+.guide-art .ga-halo { fill: var(--accent); stroke: none; opacity: .16; }
+.guide-art .ga-text { fill: currentColor; stroke: none; font-family: var(--font-ui); font-size: var(--text-small); }
+.guide-art .ga-text-hi { fill: var(--text-hi); }
+.guide-art .ga-text-sm { font-size: var(--text-caption); }
+.guide-art[data-crop="bottom"] { -webkit-mask-image: linear-gradient(to bottom, black 78%, transparent); mask-image: linear-gradient(to bottom, black 78%, transparent); }
+.guide-art .ga-glow { animation: ga-glow 3.2s ease-in-out infinite; }
+@keyframes ga-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .guide-art .ga-glow { animation: none; }
+}
+
+/* ---- the cards: welcome, computer, Wi-Fi walk ---- */
+.guide-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: min(26rem, 100%); }
+.guide-card-art { align-self: center; width: min(17rem, 100%); padding: var(--space-3) 0 var(--space-1); }
+.guide-card-copy { display: flex; flex-direction: column; gap: var(--space-1); text-align: center; }
+.guide-card-copy h2 { margin: 0; color: var(--text-hi); font-size: var(--text-title); font-weight: 600; letter-spacing: -.01em; }
+.guide-card-copy p { margin: 0; color: var(--text-mid); font-size: var(--text-body); }
+.guide-card-actions { display: flex; flex-direction: column; gap: var(--space-2); align-items: stretch; }
+.guide-card-actions .btn { justify-content: center; }
+.guide-quiet { border: 0; background: none; color: var(--text-lo); font: inherit; font-size: var(--text-small); cursor: pointer; border-radius: var(--r-sm); }
+.guide-quiet:hover { color: var(--text-hi); }
+.guide-quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.guide-quiet[hidden] { display: none; }
+
+/* ---- the menu ---- */
+.guide-menu { width: min(30rem, 100%); }
+.guide-menu-head { display: flex; align-items: center; gap: var(--space-2); }
+.guide-menu-head h2 { flex: 1 1 auto; margin: 0; }
+.guide-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.guide-tile {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text-hi);
+  font: inherit; font-size: var(--text-body); font-weight: 500; text-align: center; cursor: pointer;
+}
+.guide-tile:hover { background: var(--bg-elev-2); border-color: var(--border); }
+.guide-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.guide-tile > span[aria-hidden] { display: block; width: 100%; }
+
+/* ---- the Wi-Fi walk ---- */
+.guide-walk-stage { overflow: hidden; }
+.guide-slide { display: flex; flex-direction: column; gap: var(--space-3); animation: guide-slide-in .28s ease-out; }
+.guide-slide[data-dir="back"] { animation-name: guide-slide-in-back; }
+@keyframes guide-slide-in { from { opacity: 0; transform: translateX(var(--space-6)); } to { opacity: 1; transform: none; } }
+@keyframes guide-slide-in-back { from { opacity: 0; transform: translateX(calc(-1 * var(--space-6))); } to { opacity: 1; transform: none; } }
+.guide-dots { display: flex; justify-content: center; gap: var(--space-1); }
+.guide-dot {
+  display: grid; place-items: center; width: var(--lw-tap); padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--r-sm);
+}
+.guide-dot::before {
+  content: ""; display: block; width: var(--space-2); aspect-ratio: 1; border-radius: 50%; background: var(--text-faint); opacity: .5;
+}
+.guide-dot[aria-current="step"]::before { background: var(--accent); opacity: 1; width: var(--space-3); border-radius: var(--r-lg); aspect-ratio: auto; height: var(--space-2); }
+.guide-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.guide-walk-nav { display: flex; gap: var(--space-2); }
+.guide-walk-nav .btn { flex: 2 1 0; justify-content: center; }
+.guide-walk-nav .btn:first-child { flex: 1 1 0; }
+.guide-walk-nav .btn[disabled] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .guide-slide, .guide-slide[data-dir="back"] { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .cloud-library-backdrop:has(.guide-card), .cloud-library-backdrop:has(.guide-menu) { place-items: end stretch; padding: 0; }
+  .cloud-library-dialog.guide-card, .cloud-library-dialog.guide-menu {
+    width: 100%; max-width: none; max-height: 92dvh; overflow-y: auto; box-sizing: border-box;
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0;
+  }
+  .guide-card-actions .btn, .guide-walk-nav .btn { min-height: var(--control-h-touch); }
+  .guide-quiet { min-height: var(--control-h-touch); }
+}
+
+/* ---- the pointer ---- */
+.guide-pointer { position: fixed; inset: 0; z-index: 1300; pointer-events: none; }
+.guide-pointer[data-ready="no"] > * { visibility: hidden; }
+.guide-pointer-ring {
+  position: fixed; box-sizing: border-box;
+  top: calc(var(--gp-top) - var(--space-1)); left: calc(var(--gp-left) - var(--space-1));
+  width: calc(var(--gp-w) + var(--space-2)); height: calc(var(--gp-h) + var(--space-2));
+  border: 3px solid var(--accent-hi); border-radius: var(--r-lg);
+  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--accent) 30%, transparent), 0 0 var(--space-4) color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: guide-ring 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes guide-ring { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.guide-pointer-bubble {
+  position: fixed; top: var(--gp-bubble-top); left: var(--gp-bubble-left); box-sizing: border-box;
+  display: flex; align-items: center; gap: var(--space-2); width: max-content; max-width: min(18rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3); border: 1px solid var(--accent-line); border-radius: var(--r-lg);
+  background: var(--bg-elev-2); box-shadow: 0 10px 30px color-mix(in srgb, var(--bg-app) 70%, transparent); pointer-events: auto;
+}
+.guide-pointer-bubble p { margin: 0; color: var(--text-hi); font-size: var(--text-body); }
+.guide-pointer-got {
+  flex: none; padding: 0 var(--space-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-hi);
+  font: inherit; font-size: var(--text-caption); cursor: pointer;
+}
+.guide-pointer-got:hover { text-decoration: underline; }
+.guide-pointer-got:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .guide-pointer-ring { animation: none; }
+}

@@ -2,7 +2,8 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
 import {
-  keptPlateCodes, personIdForGoogle, registryKeeperReader, registryPersonReader,
+  keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader, registryKeeperReader,
+  registryPersonReader,
 } from './registryKeepers.js';
 import { isStaffListed, registryStaffReader } from './registryStaff.js';
 
@@ -209,6 +210,7 @@ function createPasswordlessAuth(env, options) {
 
   async function requestEmailCode(request, email, waitUntil) {
     if (!await limit(request, 'email-send', 15, 10 * 60_000)) return;
+    await createKeeperCustomerByEmail(request, email);
     const code = randomCode();
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
     const codeHash = await keyedDigest(JSON.stringify(['code', email, code]));
@@ -238,6 +240,44 @@ function createPasswordlessAuth(env, options) {
       const delivery = sendCode(env, email, code, fetchImpl).catch(() => {});
       if (waitUntil) waitUntil(delivery);
       else await delivery;
+    }
+  }
+
+  // The email-code twin of createKeeperCustomer. A mailbox the art registry has
+  // itself verified, whose person keeps a plate that an artwork here carries,
+  // gets a customer account when a code is asked for. The account is made
+  // before the code is proven, but nothing opens it except the code sent to
+  // that mailbox, and at most one can exist per registered holder. The registry
+  // is read, never copied: access still follows it on every request.
+  async function createKeeperCustomerByEmail(request, email) {
+    try {
+      const known = await db.prepare('SELECT 1 AS found FROM account_sign_in_emails WHERE email = ?').bind(email).first();
+      if (known) return;
+      const person = await personIdForEmail(registryEmailPersonReader(env, options.registryEmailPeople), email);
+      if (!person) return;
+      const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [person]);
+      if (!codes.length) return;
+      if (!await limit(request, 'keeper-email-account', 10, 10 * 60_000)) return;
+      const id = crypto.randomUUID();
+      const createdAt = new Date(now()).toISOString();
+      const handle = email.split('@')[0].replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 42);
+      const username = `${handle || 'studio-account'}-${id.slice(0, 13)}`;
+      const displayName = (email.split('@')[0] || 'Lightweaver visitor').slice(0, 80);
+      await db.batch([
+        db.prepare(`
+          INSERT INTO accounts (id, username, normalized_username, display_name, role, status,
+            password_hash, must_change_password, created_at, updated_at)
+          SELECT ?, ?, ?, ?, 'customer', 'active', 'passwordless', 0, ?, ?
+          WHERE EXISTS (SELECT 1 FROM artworks WHERE registry_code IN (SELECT value FROM json_each(?)))
+            AND NOT EXISTS (SELECT 1 FROM account_sign_in_emails WHERE email = ? OR mandala_subject = ?)
+        `).bind(id, username, username, displayName, createdAt, createdAt, JSON.stringify(codes), email, person),
+        db.prepare(`
+          INSERT INTO account_sign_in_emails (email, account_id, mandala_subject)
+          SELECT ?, id, ? FROM accounts WHERE id = ?
+        `).bind(email, person, id),
+      ]);
+    } catch {
+      // Nothing is created; the request answers exactly as it does for an unknown email.
     }
   }
 
