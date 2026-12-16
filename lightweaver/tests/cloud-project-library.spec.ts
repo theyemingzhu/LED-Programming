@@ -728,7 +728,8 @@ test('saves a browser draft online, syncs an offline edit, and reopens it after 
     await expect(onlineLibrary).toHaveAttribute('aria-pressed', 'true');
     const openProject = dialog.getByRole('button', { name: `Open ${draft.name}` });
     await expect(openProject).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Continue with Google' }).click();
+    await dialog.getByTestId('cloud-sign-in-prompt').getByRole('button', { name: 'Sign in' }).click();
+    await secondPage.getByRole('dialog', { name: 'Sign in' }).getByRole('button', { name: 'Continue with Google' }).click();
     await expect(onlineLibrary).toHaveAttribute('aria-pressed', 'true');
     await openProject.click();
     await expect(dialog).toHaveCount(0);

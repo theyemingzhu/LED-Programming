@@ -51,12 +51,15 @@ export async function verifyStudioEmailCode(email, code) {
   return { ok: true };
 }
 
-export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { shareToken = '' } = {}) {
+export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { shareToken = '', from = 'projects' } = {}) {
   if (!flushProjectAutosave()) return false;
   try {
     window.sessionStorage.setItem(GOOGLE_RETURN_KEY, JSON.stringify({
       hash: window.location.hash,
       saveProjectId,
+      // Where sign-in started, so the return lands there: the Projects panel
+      // reopens for a sign-in begun from it, anything else just carries on.
+      from: from === 'projects' ? 'projects' : 'studio',
     }));
   } catch {
     // The draft is already safe in the browser. The screen and save choice may reset.
@@ -86,6 +89,10 @@ function googleReturnState() {
 export function studioGoogleSignInReturnHash() {
   const { hash = '' } = googleReturnState();
   return typeof hash === 'string' && hash.startsWith('#screen=') ? hash : '';
+}
+
+export function studioGoogleSignInFrom() {
+  return googleReturnState().from === 'studio' ? 'studio' : 'projects';
 }
 
 export function studioGoogleSignInSaveProject() {
