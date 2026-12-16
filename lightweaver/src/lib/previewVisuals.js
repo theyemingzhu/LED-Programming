@@ -55,7 +55,7 @@ export function restingLedColor(led = {}) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function ledCssColor(led = {}, fallback = 'oklch(58% 0.035 240)') {
+export function ledCssColor(led = {}, fallback = 'oklch(58% 0.03 70)') {
   if (ledIntensity(led) <= 0.015) return fallback;
   const { r, g, b } = ledRgb(led);
   return `rgb(${r} ${g} ${b})`;

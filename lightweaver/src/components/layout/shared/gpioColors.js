@@ -1,14 +1,15 @@
 // GPIO colors are schematic only. Keep the hue tied to the physical pin
 // through reorder, import and reload, and vary lightness in wire order.
+// Warm palette (Adrian, 2026-12-16): no blue pins; greens, browns, clays, teal.
 // Deep, quieter tones (Adrian, 2026-12-02): every hue still tells pins apart,
 // but none glows as brightly as the lights themselves. One place sets them:
 export const PIN_CHROMA = 0.06;
 export const PIN_LIGHTNESS = 0.46;           // a pin, a layer, a lone strip
 const WIRE_RANGE = [0.52, 0.38];             // first to last strip along a pin
 const PIN_HUES = {
-  4: 12, 5: 168, 6: 324, 7: 78, 15: 257,
-  16: 146, 17: 302, 18: 235, 21: 55,
-  38: 190, 39: 346, 40: 101, 41: 279, 42: 34, 47: 213, 48: 124,
+  4: 12, 5: 168, 6: 324, 7: 78, 15: 24,
+  16: 112, 17: 302, 18: 140, 21: 55,
+  38: 190, 39: 346, 40: 101, 41: 290, 42: 34, 47: 90, 48: 124,
 };
 
 export function pinTone(pin, lightness) {

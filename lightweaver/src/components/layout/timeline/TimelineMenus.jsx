@@ -60,8 +60,19 @@ export function AddMenu({ at, library, onAdd, onClose }) {
 }
 
 /** A Moment's menu: Rename, Duplicate, Split here, Vary (comps), Fade, Tune, Remove. */
-export function MomentMenu({ at, name, fadeKind, canSplit, canVary, onChoose, onClose }) {
+const WIPE_DIRECTIONS = [['forward', 'Forward'], ['back', 'Backward'], ['out', 'From the middle'], ['in', 'From the ends']];
+
+// Wipe's four directions, shown under Wipe while it is the chosen kind.
+function WipeDirections({ dir, onPick, idPrefix }) {
+  return WIPE_DIRECTIONS.map(([value, label]) => (
+    <MenuItem key={value} testId={`${idPrefix}-dir-${value}`} checked={(dir || 'forward') === value} onClick={() => onPick(value)}>{label}</MenuItem>
+  ));
+}
+
+export function MomentMenu({ at, name, fadeKind, fadeDir, canSplit, canVary, onChoose, onClose }) {
   const go = (action, value) => () => { onClose(); onChoose(action, value); };
+  // Choosing Wipe keeps the menu open so its direction can be chosen next.
+  const stay = (action, value) => () => onChoose(action, value);
   return (
     <PopMenu at={at} label={`${name} actions`} onClose={onClose} testId="timeline-moment-menu">
       <MenuItem testId="timeline-menu-rename" onClick={go('rename')}>Rename</MenuItem>
@@ -71,11 +82,27 @@ export function MomentMenu({ at, name, fadeKind, canSplit, canVary, onChoose, on
       <MenuRule/>
       <MenuHead>Fade</MenuHead>
       <MenuItem testId="timeline-menu-fade-blend" checked={fadeKind === 'blend'} onClick={go('fade', 'blend')}>Blend</MenuItem>
+      <MenuItem testId="timeline-menu-fade-wipe" checked={fadeKind === 'wipe'} onClick={stay('fade', 'wipe')}>Wipe</MenuItem>
+      {fadeKind === 'wipe' && <WipeDirections dir={fadeDir} idPrefix="timeline-menu-fade-wipe" onPick={value => { onClose(); onChoose('fadeDir', value); }}/>}
+      <MenuItem testId="timeline-menu-fade-dissolve" checked={fadeKind === 'dissolve'} onClick={go('fade', 'dissolve')}>Dissolve</MenuItem>
       <MenuItem testId="timeline-menu-fade-dark" checked={fadeKind === 'dark'} onClick={go('fade', 'dark')}>Through dark</MenuItem>
       <MenuItem testId="timeline-menu-fade-cut" checked={fadeKind === 'cut'} onClick={go('fade', 'cut')}>Cut</MenuItem>
       <MenuRule/>
       <MenuItem testId="timeline-menu-tune" onClick={go('tune')}>Tune</MenuItem>
       <MenuItem testId="timeline-menu-remove" onClick={go('remove')}>Remove</MenuItem>
+    </PopMenu>
+  );
+}
+
+/** A layer change's menu: how its swatch takes over, Blend, Wipe (with a direction) or Dissolve. */
+export function ChangeMenu({ at, name, kind, dir, onChoose, onClose }) {
+  return (
+    <PopMenu at={at} label={`${name} change options`} onClose={onClose} testId="timeline-change-menu">
+      <MenuHead>Takes over as</MenuHead>
+      <MenuItem testId="timeline-change-mix-blend" checked={kind === 'blend'} onClick={() => { onClose(); onChoose({ kind: 'blend' }); }}>Blend</MenuItem>
+      <MenuItem testId="timeline-change-mix-wipe" checked={kind === 'wipe'} onClick={() => onChoose({ kind: 'wipe', dir })}>Wipe</MenuItem>
+      {kind === 'wipe' && <WipeDirections dir={dir} idPrefix="timeline-change-mix-wipe" onPick={value => { onClose(); onChoose({ kind: 'wipe', dir: value }); }}/>}
+      <MenuItem testId="timeline-change-mix-dissolve" checked={kind === 'dissolve'} onClick={() => { onClose(); onChoose({ kind: 'dissolve' }); }}>Dissolve</MenuItem>
     </PopMenu>
   );
 }

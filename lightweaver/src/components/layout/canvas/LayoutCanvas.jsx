@@ -56,7 +56,7 @@ const PLACED_DARK_LED = 'oklch(46% 0.008 75)';
 // How long the run along a strip stays mounted after a pattern lands on it.
 const LANDED_RUN_MS = 700;
 // The LED 1 badge shares the first LED's blue, so the two read as one mark.
-const FIRST_LED_MARK = 'oklch(72% 0.13 250)';
+const FIRST_LED_MARK = 'oklch(74% 0.14 145)';
 
 // "Left side" -> "the left side"; "Side 1" -> "side 1".
 const sideNoun = label => `${/^side\b/i.test(label) ? '' : 'the '}${label.charAt(0).toLowerCase()}${label.slice(1)}`;
@@ -928,7 +928,7 @@ export function LayoutCanvas({
                       data-focused="true"
                       d={s.pathData}
                       fill="none"
-                      stroke="oklch(64% 0.025 235)"
+                      stroke="oklch(66% 0.025 75)"
                       strokeWidth={annotationScale * 18}
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -943,7 +943,7 @@ export function LayoutCanvas({
                         data-testid="selected-strip-halo"
                         d={s.pathData}
                         fill="none"
-                        stroke="oklch(64% 0.025 235)"
+                        stroke="oklch(66% 0.025 75)"
                         strokeWidth={annotationScale * 4.5}
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -1080,7 +1080,7 @@ export function LayoutCanvas({
                       <circle cx={px.x} cy={px.y}
                               r={selected ? selectedDotRadius : annotationScale * 5}
                               fill={ledColor} opacity={shellOpacity}
-                              stroke="oklch(22% 0.03 235 / 0.9)"
+                              stroke="oklch(22% 0.025 60 / 0.9)"
                               strokeWidth={annotationScale * (selected ? 1.3 : 1)}/>
                       {coreOpacity > 0 && (
                         <circle cx={px.x} cy={px.y}
@@ -1130,7 +1130,7 @@ export function LayoutCanvas({
                   {s.pixels.map((px, i) => (
                     <circle key={i} cx={px.x} cy={px.y} r={annotationScale * 2.4}
                             fill={ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], litActive ? PLACED_DARK_LED : (s.color || 'oklch(58% 0.04 70)'))}
-                            stroke="oklch(16% 0.02 235 / 0.85)" strokeWidth={annotationScale * 0.7}/>
+                            stroke="oklch(16% 0.018 60 / 0.85)" strokeWidth={annotationScale * 0.7}/>
                   ))}
                 </g>}
                 </g>
@@ -1362,7 +1362,7 @@ export function LayoutCanvas({
                        transform={`translate(${chipX} ${chipY}) scale(${annotationScale})`}
                        pointerEvents="none">
                       <rect width={chipWidth} height="20" rx="4"
-                            fill="oklch(0.18 0.02 220 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.5 : 0.7}/>
+                            fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.5 : 0.7}/>
                       <text className="lw-strip-label-name" x="7" y="14" fontFamily="var(--font-ui, sans-serif)" fontSize="11"
                             fontWeight={s.id === selStripId ? 600 : 400} fill={tint}>{chipName}</text>
                     </g>
@@ -1371,7 +1371,7 @@ export function LayoutCanvas({
                      data-flow-position={place ? place.position : undefined}
                      pointerEvents={!place && stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
-                    <circle r="9" fill="oklch(0.18 0.02 220 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
+                    <circle r="9" fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
                           fill={tint} style={{ userSelect: 'none' }}>{number}</text>
                   </g>

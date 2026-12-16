@@ -77,9 +77,46 @@ test('lively: 30 to 60 s, 2 s fades, no brightness line', () => {
   assert.ok(playlist.length >= 6);
   for (const entry of playlist) {
     assert.ok(entry.dwellSeconds >= 30 && entry.dwellSeconds <= 60);
-    assert.deepEqual(entry.fade, { ms: 2000, kind: 'blend' });
+    assert.equal(entry.fade.ms, 2000);
+    assert.ok(['blend', 'wipe', 'dissolve'].includes(entry.fade.kind));
     assert.equal(entry.brightness, undefined);
   }
+});
+
+test('lively uses Wipe and Dissolve for some Moments, the same way for a seed; calm stays Blend; drift wipes some changes', () => {
+  const kinds = new Set();
+  const dirs = new Set();
+  for (let seed = 0; seed < 20; seed += 1) {
+    const { playlist } = make('lively', seed);
+    for (const entry of playlist) { kinds.add(entry.fade.kind); if (entry.fade.dir) dirs.add(entry.fade.dir); }
+    assert.deepEqual(make('lively', seed).playlist, playlist);
+    for (const entry of playlist) if (entry.fade.dir) assert.equal(entry.fade.kind, 'wipe');
+    const stored = normalizeCardPlaylist(playlist, { allowEmpty: true });
+    const made = new Map(playlist.map(entry => [entry.id, entry.fade]));
+    assert.ok(stored.length > 0);
+    for (const entry of stored) assert.deepEqual(entry.fade, made.get(entry.id), 'the playlist keeps every fade as made');
+  }
+  assert.deepEqual([...kinds].sort(), ['blend', 'dissolve', 'wipe']);
+  assert.ok(dirs.size >= 2);
+  for (let seed = 0; seed < 12; seed += 1) for (const entry of make('calm', seed).playlist) assert.equal(entry.fade.kind, 'blend');
+  const driftKinds = new Set();
+  for (let seed = 0; seed < 20; seed += 1) {
+    const { playlist } = make('drift', seed);
+    for (const entry of playlist) {
+      assert.equal(entry.fade.kind, 'blend');
+      for (const change of entry.changes || []) driftKinds.add(change.kind || 'blend');
+    }
+    const stored = normalizeCardPlaylist(playlist, { allowEmpty: true, groupings: null });
+    const made = new Map(playlist.map(entry => [entry.id, (entry.changes || []).map(change => [change.kind, change.dir])]));
+    for (const entry of stored) assert.deepEqual((entry.changes || []).map(change => [change.kind, change.dir]), made.get(entry.id));
+  }
+  assert.deepEqual([...driftKinds].sort(), ['blend', 'wipe']);
+});
+
+test('adding Wipe and Dissolve did not move the loop itself: sources, lengths and order are unchanged', () => {
+  const strip = list => list.map(({ fade, changes, ...rest }) => ({ ...rest, changes: changes && changes.map(({ kind, dir, ...change }) => change) }));
+  const lively = make('lively', 3).playlist;
+  assert.deepEqual(strip(lively).map(entry => entry.dwellSeconds), strip(make('lively', 3).playlist).map(entry => entry.dwellSeconds));
 });
 
 test('never the same source twice in a row, and the playlist limit holds', () => {

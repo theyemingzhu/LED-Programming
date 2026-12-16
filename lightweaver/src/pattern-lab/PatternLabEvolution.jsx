@@ -89,7 +89,6 @@ export default function PatternLabEvolution({
           onClick={() => onOpenStep?.(2)}
         />
         <div className="plab-compact-step-title">
-          <span className="plab-section-index">03</span>
           <h2 id="plab-evolution-heading" tabIndex="-1">Evolve</h2>
           <span className="plab-step-meta">5–15 min</span>
           <span className="plab-step-summary" data-testid="pattern-lab-step-summary-evolve">{evolutionSummary}</span>

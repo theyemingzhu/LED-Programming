@@ -177,7 +177,12 @@ test('the card validator refuses a timeline that names what is not there', () =>
     [{ ...good.timeline, end: 'loop' }, /repeat, shuffle or hold/],
     [{ ...good.timeline, v: 2 }, /version 1/],
     [{ ...good.timeline, fades: [{ id: 'nope', ms: 1, kind: 'blend' }] }, /not a Moment in the playlist/],
-    [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'wipe' }] }, /blend, dark or cut/],
+    [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'ghost' }] }, /blend, wipe, dissolve, dark or cut/],
+    [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'blend', dir: 'out' }] }, /Only a wipe has a direction/],
+    [{ ...good.timeline, fades: [{ id: cue.id, ms: 1, kind: 'wipe', dir: 'sideways' }] }, /back, out or in/],
+    [{ ...good.timeline, cues: [{ ...cue, kind: 'dark' }] }, /wipe or a dissolve/],
+    [{ ...good.timeline, speed: [{ id: cue.id, at: 0, rate: 24 }] }, /25 to 400/],
+    [{ ...good.timeline, speed: [{ id: cue.id, at: 99999999, rate: 100 }] }, /past the end/],
     [{ ...good.timeline, fades: [{ id: cue.id, ms: 70000, kind: 'blend' }] }, /0 to 60000/],
     [{ ...good.timeline, cues: [{ ...cue, zone: 'ghost' }] }, /does not have/],
     [{ ...good.timeline, cues: [{ ...cue, at: 99999999 }] }, /past the end/],
@@ -194,4 +199,56 @@ test('buildCardTimelineConfig is undefined for a card without the capability or 
   assert.equal(buildCardTimelineConfig({ playlist: list, timing: { enabled: true }, capabilities: {} }), undefined);
   assert.equal(buildCardTimelineConfig({ playlist: list, timing: { enabled: false }, capabilities: TIMELINE }), undefined);
   assert.deepEqual(buildCardTimelineConfig({ playlist: list, timing: { enabled: true }, capabilities: TIMELINE }).bright, [{ id: 'comp-g1', at: 0, level: 50 }]);
+});
+
+test('wipe and dissolve ride on fades and cues, and the speed line rides as milliseconds', () => {
+  const { state, one, left } = arrangement();
+  const playlist = [comp(one, {
+    dwellSeconds: 120,
+    fade: { ms: 3000, kind: 'wipe', dir: 'out' },
+    changes: [
+      { at: 100, layerId: left, swatchId: 'ocean', fadeMs: 4000, kind: 'wipe', dir: 'in' },
+      { at: 200, layerId: left, swatchId: 'aurora', fadeMs: 2000, kind: 'dissolve' },
+      { at: 300, layerId: left, swatchId: 'ocean', fadeMs: 2000 },
+    ],
+    speed: [{ at: 0, rate: 100 }, { at: 600, rate: 250 }],
+  })];
+  const limits = readCardTableLimits(evidence);
+  assert.equal(limits.timelineSpeedPoints, 64, 'default when the card does not say');
+  assert.equal(readCardTableLimits({ capabilities: TIMELINE, limits: { timelineSpeedPoints: 8 } }).timelineSpeedPoints, 8);
+  const config = build(state, playlist, { cardCapabilities: TIMELINE, cardTableLimits: limits });
+  const id = `comp-${one}`;
+  assert.deepEqual(config.timeline.fades, [{ id, ms: 3000, kind: 'wipe', dir: 'out' }]);
+  assert.deepEqual(config.timeline.cues.map(cue => [cue.kind, cue.dir]), [['wipe', 'in'], ['dissolve', undefined], [undefined, undefined]]);
+  assert.deepEqual(config.timeline.speed, [{ id, at: 0, rate: 100 }, { id, at: 60000, rate: 250 }]);
+  const forward = build(state, [comp(one, { fade: { ms: 3000, kind: 'wipe', dir: 'forward' } })], { cardCapabilities: TIMELINE, cardTableLimits: limits });
+  assert.deepEqual(forward.timeline.fades, [{ id, ms: 3000, kind: 'wipe' }], 'forward is the absence of a dir');
+  const normalized = normalizeCardRuntimeConfig({ ...config, timelineCapable: true }, { tableLimits: limits });
+  assert.deepEqual(normalized.timeline, config.timeline, 'the validator keeps what it is sent');
+});
+
+test('too many speed points stops the save with a sentence, and only the speed line is not a fade', () => {
+  const { state, one } = arrangement();
+  const speed = Array.from({ length: 4 }, (_, index) => ({ at: index * 10, rate: 100 + index }));
+  const small = readCardTableLimits({ capabilities: TIMELINE, limits: { timelineSpeedPoints: 2 } });
+  assert.throws(() => build(state, [comp(one, { speed })], { cardCapabilities: TIMELINE, cardTableLimits: small }), /uses 4 speed points\. This card holds 2 right now\./);
+  const only = build(state, [comp(one, { speed })], { cardCapabilities: TIMELINE, cardTableLimits: readCardTableLimits(evidence) });
+  assert.equal(only.timeline.speed.length, 4);
+  assert.equal(only.timeline.fades, undefined);
+});
+
+test('timelineCardSentences: Wipe, Dissolve and the speed line on a card without the Timeline', () => {
+  const list = normalizeCardPlaylist([
+    comp('g1', { id: 'rings', label: 'Rings', fade: { ms: 3000, kind: 'wipe', dir: 'out' }, speed: [{ at: 0, rate: 200 }] }),
+    comp('g2', { id: 'dusk', label: 'Dusk', fade: { ms: 3000, kind: 'dissolve' } }),
+  ], { allowEmpty: true });
+  const sentences = timelineCardSentences({ playlist: list, timing: { fadeMs: 3000 }, capabilities: {} });
+  assert.deepEqual(sentences, [
+    'The Wipe or Dissolve in Rings and Dusk plays as the card\'s ordinary fade until the card is updated.',
+    'The speed line in Rings is not played until the card is updated.',
+  ]);
+  for (const sentence of sentences) assert.equal(/[—–]/.test(sentence), false, 'no dashes');
+  assert.deepEqual(timelineCardSentences({ playlist: list, timing: {}, capabilities: TIMELINE }), [], 'a card with the Timeline plays them');
+  const rich = build(arrangement().state, [comp(arrangement().one, { fade: { ms: 3000, kind: 'wipe' }, speed: [{ at: 0, rate: 200 }] })]);
+  assert.equal('timeline' in rich, false, 'a card without the Timeline gets no timeline key');
 });

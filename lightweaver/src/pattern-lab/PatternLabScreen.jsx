@@ -2070,11 +2070,9 @@ export default function PatternLabScreen({
               <path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/>
               <path d="M7.8 15h8.4"/>
             </svg>
-            {/* The board leads with a kicker and a sentence saying what this
-                screen is: a private workspace that changes nothing until you
-                send a look back. Without it the Lab opened on a bare title and
-                never said the one thing that makes it safe to experiment in. */}
-            <span className="plab-kicker">Studio · Patterns · Lab</span>
+            {/* The room tabs and the breadcrumb already say where this is, so
+                the title stands alone; the private-workspace dot beside it
+                says the one thing that makes it safe to experiment in. */}
             <h1>Pattern Lab</h1>
             <span
               className="plab-private-status"
@@ -2593,10 +2591,14 @@ export default function PatternLabScreen({
                     aria-busy={projectActionBusy ? 'true' : undefined}
                     onClick={() => void useInProjectPrimary()}
                   >{projectActionBusy ? 'Adding…' : promotedActionLabel(compatibility, handoffIdentity?.updating)}</button>
+                  {/* The verdict pinned under the masthead already says this
+                      in the same words; the badge keeps its classification for
+                      the handoff logic and tests but is not shown twice. */}
                   <span
                     className="plab-compat-badge"
                     data-testid="pattern-lab-compat-badge"
                     data-classification={compatibility.classification}
+                    hidden
                   >{compatibilityBadge(compatibility, draft)}</span>
                   <details className="plab-footer-help">
                     <summary>What happens?</summary>
