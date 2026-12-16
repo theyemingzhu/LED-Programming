@@ -26,6 +26,7 @@ import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
 import { AddMenu, ChangeMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
 import { MakeTimeline } from './MakeTimeline.jsx';
+import { ScenesToRecordings } from './ScenesToRecordings.jsx';
 import { generatorInputs } from './generatorInputs.js';
 import { hueOfColours } from '../../../lib/timelineGenerator.js';
 import { useTimelineStore } from './useTimelineStore.js';
@@ -99,8 +100,9 @@ export function TimelineBar({ state }) {
     const openTall = () => { setOpen(true); setHeight(current => Math.max(current, TALL_HEIGHT)); };
     const onRoute = () => {
       const route = new URLSearchParams(window.location.hash.slice(1));
-      // The retired Playlist and Play addresses are read before the route settles on Layout.
-      if (route.get('time') === 'open' || ['playlist', 'play'].includes(route.get('screen'))) openTall();
+      // The retired Playlist, Play and Show › Scenes addresses are read before the route settles on Layout.
+      const retiredScenes = route.get('screen') === 'show' && route.get('tab') === 'scenes';
+      if (route.get('time') === 'open' || ['playlist', 'play'].includes(route.get('screen')) || retiredScenes) openTall();
     };
     onRoute();
     const names = ['lw:timeline-open', 'hashchange'];
@@ -342,6 +344,7 @@ export function TimelineBar({ state }) {
         onOpen={() => setOpen(true)}/>
       {open && (
         <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body">
+          <ScenesToRecordings onRecorded={store.addSceneRecordings}/>
           {!hasMoments && (
             <div className="tl-empty" data-testid="timeline-empty" data-timeline-drop="moments"
                  onDragOver={event => { if (Array.from(event.dataTransfer.types).includes('application/x-lightweaver-comp')) event.preventDefault(); }}

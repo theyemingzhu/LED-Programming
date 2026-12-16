@@ -204,3 +204,9 @@
 .tl-make-btn:hover { background: var(--bg-sel); }
 .tl-make-btn.is-main { border-color: var(--accent-hi); }
 @media (max-width: 560px) { .tl-make-cards { grid-template-columns: 1fr; } }
+
+/* Scenes from the retired Show › Scenes tab, waiting to become recordings. */
+.tl-scenes { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-panel); position: sticky; left: 0; max-inline-size: calc(100vw - var(--space-4)); }
+.tl-scenes-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; color: var(--text-lo); font-size: var(--text-caption); }
+.tl-scenes-text strong { color: var(--text-hi); font-weight: 600; }
+.tl-scenes .btn { flex: none; }

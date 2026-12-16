@@ -605,7 +605,6 @@ const ROOM_TABS = {
   ],
   play: [
     { id: 'timeline', label: 'Timeline', view: 'playlist', tab: '' },
-    { id: 'scenes', label: 'Scenes', view: 'show', tab: 'scenes' },
     { id: 'live-sound', label: 'Live sound', view: 'show', tab: '' },
   ],
 };

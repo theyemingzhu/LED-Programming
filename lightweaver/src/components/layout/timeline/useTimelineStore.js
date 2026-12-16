@@ -12,6 +12,7 @@ import { timelineMoments } from '../../../lib/timeline.js';
 import { varyMoment } from '../../../lib/timelineGenerator.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
 import { lookColours } from './timelineColours.js';
+import { mergeSceneRecordings } from '../../../lib/sceneRecordingConversion.js';
 
 // The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
 // read and written the way the Playlist screen does (lib/playlistWrite.js).
@@ -133,6 +134,22 @@ export function useTimelineStore() {
     savePending.current = true;
     return true;
   }, [setStandaloneController, arrangements, layoutGroupings]);
+  /** Take finished scene recordings into the project and give each a Moment at the end. Returns how many Moments were added. */
+  const addSceneRecordings = useCallback((recordedController, ids) => {
+    let added = 0;
+    const result = setStandaloneController(prev => {
+      const merged = mergeSceneRecordings(prev, recordedController, ids);
+      added = merged.added;
+      const normalized = normalizeCardPlaylist(merged.controller.playlist, {
+        savedLooks: normalizeSavedLooks(merged.controller.looks), sequenceAssets: merged.controller.sequenceAssets,
+        allowEmpty: true, groupingIds, groupings: arrangements,
+      });
+      return controllerWithPlaylist(merged.controller, normalized);
+    });
+    if (result?.ok === false) return 0;
+    savePending.current = true;
+    return added;
+  }, [setStandaloneController, groupingIds, arrangements]);
   /** Give a comp Moment two or three new layer changes (replacing its own). */
   const varyOne = useCallback((id, options) => edit(list => varyMoment(list, id, options)), [edit]);
   /** Open the arrangement a Moment plays on, so the Layers panel follows. */
@@ -144,7 +161,7 @@ export function useTimelineStore() {
 
   return {
     projectId, arrangements, playlist, timing, timeline, library, savedLooks,
-    edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement, useGenerated, varyOne, implicit,
+    edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement, useGenerated, varyOne, implicit, addSceneRecordings,
     setEnd: end => setControls({ end }),
     setPlayOnCard: enabled => setControls({ enabled: Boolean(enabled) }),
   };

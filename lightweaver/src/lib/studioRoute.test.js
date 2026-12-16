@@ -308,7 +308,6 @@ test('the retired Playlist and Play routes open the Timeline under Layout', () =
 
 test('the tab key survives only where it names a real tab of that screen', () => {
   assert.equal(canonicalStudioHash('#screen=pattern&tab=stacks', 'pattern'), '#screen=pattern&tab=stacks');
-  assert.equal(canonicalStudioHash('#screen=show&tab=scenes', 'show'), '#screen=show&tab=scenes');
   assert.equal(canonicalStudioHash('#screen=pattern&tab=scenes', 'pattern'), '#screen=pattern');
   assert.equal(canonicalStudioHash('#screen=card&section=overview&tab=stacks', 'card'), '#screen=card&section=overview');
   assert.equal(canonicalStudioHash('#screen=show&tool=microphone', 'show'), '#screen=show&tool=microphone');
@@ -317,6 +316,14 @@ test('the tab key survives only where it names a real tab of that screen', () =>
   assert.equal(studioTabFromHash('#screen=pattern&tab=stacks', 'pattern'), 'stacks');
   assert.equal(studioTabFromHash('#screen=pattern&tab=scenes', 'pattern'), '');
   assert.equal(studioTabFromHash('#screen=show', 'show'), '');
+});
+
+test('the retired Show Scenes tab opens the Timeline under Layout', () => {
+  const options = { screenKeys: ['card', 'layout', 'pattern', 'show'], fallbackView: 'card' };
+  assert.equal(studioViewFromHash('#screen=show&tab=scenes', options), 'layout');
+  assert.equal(studioViewFromHash('#screen=show', options), 'show');
+  assert.equal(canonicalStudioHash('#screen=show&tab=scenes', 'layout'), '#screen=layout&time=open');
+  assert.equal(studioTabFromHash('#screen=show&tab=scenes', 'show'), '');
 });
 
 test('the retired Mapper address opens Layout', () => {
