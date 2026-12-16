@@ -32,7 +32,8 @@ import { useFirmwareReleaseIdentity } from '../hooks/useFirmwareReleaseIdentity.
 import { ProjectSaveDialog } from '../components/projects/TopBarProjectDialogs.jsx';
 import { ShareLanding } from '../components/projects/ShareLanding.jsx';
 import { OPEN_PROJECTS_PANEL_EVENT, ProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
-import { clearStudioGoogleSignInReturn, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { clearStudioGoogleSignInReturn, studioGoogleSignInFrom, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { AccountButton, OPEN_SIGN_IN_EVENT, SignInDialog } from '../components/projects/SignInDialog.jsx';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 import { getCardBridgeState, releaseCardBridge, releaseInheritedBridgeWindowName } from '../lib/cardBridge.js';
@@ -452,7 +453,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onPreferences, showProject = true, customerHome = false }) {
+function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onPreferences, onAccount, showProject = true, customerHome = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -536,11 +537,13 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
-      {customerHome ? <div className="top-right">{installButton}</div> : <div className="top-right">
+      {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
         {installButton}
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'New, open, save and export projects', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
-        {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, tooltipAlign: 'end', onClick: onPreferences })}
+        {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
+        {/* Like a desktop design app: who is signed in sits at the far right. */}
+        <AccountButton onOpen={onAccount} />
       </div>}
     </header>
   );
@@ -1123,8 +1126,16 @@ function Shell({ offlineUpdateController = null }) {
   const [googleOutcome, setGoogleOutcome] = useState(studioGoogleSignInOutcome);
   const [googleSaveProjectId] = useState(() => googleOutcome ? studioGoogleSignInSaveProject() : '');
   const [projectsView, setProjectsView] = useState(() => googleOutcome ? 'online' : 'device');
+  // Where a Google sign-in started: the Projects panel reopens for one begun
+  // there; one begun from the top bar just lands back on the same screen.
+  const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
+  const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
   // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
-  const [projectsPanelOpen, setProjectsPanelOpen] = useState(() => Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken()));
+  const [projectsPanelOpen, setProjectsPanelOpen] = useState(() => googleReturnsHere && googleFrom === 'projects');
+  // The centred sign-in window. A Google return that did not sign in reopens
+  // it with the reason, so the next try is one press away.
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && googleOutcome !== 'success'
+    ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
     const returnHash = clearStudioGoogleSignInReturn();
@@ -2817,6 +2828,20 @@ function Shell({ offlineUpdateController = null }) {
     setProjectsView('online');
     setProjectsPanelOpen(true);
   }, []);
+  useEffect(() => {
+    const open = event => setSignIn({ from: event.detail?.from === 'projects' ? 'projects' : 'studio', outcome: null });
+    window.addEventListener(OPEN_SIGN_IN_EVENT, open);
+    return () => window.removeEventListener(OPEN_SIGN_IN_EVENT, open);
+  }, []);
+  const closeSignIn = useCallback(() => setSignIn(null), []);
+  // Back from Google, signed in: say so once, quietly, where they left off.
+  const googleWelcomePending = useRef(googleReturnsHere && googleOutcome === 'success' && googleFrom === 'studio');
+  useEffect(() => {
+    if (!googleWelcomePending.current || cloudLibrary.session.status !== 'authenticated') return;
+    googleWelcomePending.current = false;
+    const name = cloudLibrary.session.displayName;
+    showWorkspaceEvent(`Signed in${name ? ` as ${name}` : ''}`);
+  }, [cloudLibrary.session.displayName, cloudLibrary.session.status, showWorkspaceEvent]);
   // Preferences' "Manage projects" button (and any other surface) opens the
   // panel through this event, the same pattern as the Connect panel.
   useEffect(() => {
@@ -3216,6 +3241,7 @@ function Shell({ offlineUpdateController = null }) {
         onRenameProject={setProjectName}
         onLoad={onLoad}
         onPreferences={() => openCardSection('preferences')}
+        onAccount={() => setSignIn({ from: 'studio', outcome: null })}
         customerHome={customerHome || inviteGate}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
@@ -3449,6 +3475,9 @@ function Shell({ offlineUpdateController = null }) {
         />
       )}
       <ShareLanding onOpened={() => showWorkspaceEvent('Your copy is ready')} />
+      <SignInDialog open={Boolean(signIn)} from={signIn?.from} googleOutcome={signIn?.outcome || null}
+        onClose={closeSignIn}
+        onSignedIn={session => showWorkspaceEvent(`Signed in${session?.displayName ? ` as ${session.displayName}` : ''}`)} />
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>
     </CardActionsProvider>

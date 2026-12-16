@@ -21,7 +21,10 @@ function GoogleMark() {
   );
 }
 
-export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, saveProjectId }) {
+// `variant="dialog"` is the centred sign-in window: it brings its own heading,
+// and shows the email box beside Google instead of behind a link.
+export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, saveProjectId, variant = 'inline', origin = 'projects' }) {
+  const inDialog = variant === 'dialog';
   const { flushProjectAutosave } = useProject();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -32,7 +35,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
   // Google is the one way most owners sign in, so the email form waits behind
   // a link unless Google is unavailable or just failed.
-  const [emailOpen, setEmailOpen] = useState(() => !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
+  const [emailOpen, setEmailOpen] = useState(() => inDialog || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
   const codeField = useRef(null);
   const emailField = useRef(null);
   const baseId = useId();
@@ -42,7 +45,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   }, [recipient]);
 
   function startGoogle() {
-    if (!beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId)) {
+    if (!beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { from: origin })) {
       setNotice('Download a backup of your project before signing in. This browser couldn’t save your draft.');
     }
   }
@@ -96,14 +99,18 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   }
 
   return (
-    <section className="cloud-library-guidance studio-sign-in" aria-labelledby={`${baseId}-title`}>
-      <strong id={`${baseId}-title`}>Sign in to open your projects on any computer</strong>
+    <section className={inDialog ? 'studio-sign-in studio-sign-in-dialog' : 'cloud-library-guidance studio-sign-in'}
+      aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
+      {!inDialog && <strong id={`${baseId}-title`}>Sign in to open your projects on any computer</strong>}
       {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
       {googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
       {methods.google && !recipient && (
         <button type="button" className="btn primary studio-sign-in-google" disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google
         </button>
+      )}
+      {inDialog && methods.google && methods.email && !recipient && (
+        <div className="studio-sign-in-or" aria-hidden="true"><span>or</span></div>
       )}
       {methods.google && methods.email && !recipient && !emailOpen && (
         <button type="button" className="studio-sign-in-email-link" onClick={() => {

@@ -6,6 +6,7 @@ import { ProjectPreview } from './ProjectPreview.jsx';
 import { isLibraryBackup } from '../../lib/libraryBackup.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { AccountAccessPanel } from './AccountAccessPanel.jsx';
+import { requestSignIn } from './SignInDialog.jsx';
 import { CloudLibraryDialogPortal, ProjectHistoryDialog } from './ProjectHistoryDialog.jsx';
 
 const MAX_PROJECT_FILE_BYTES = 2 * 1024 * 1024;
@@ -264,8 +265,18 @@ export function ProjectLibraryPanel({ googleOutcome, methods, methodsError, retr
       {library.session.status !== 'authenticated' && (
         <>
           {!methods?.enabled && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
-          <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
-            retryMethods={retryMethods} />
+          {/* Signing in happens in the centred window, not squeezed into this panel. */}
+          {methods?.enabled && !methodsError && (methods.google || methods.email)
+            && !['loading', 'access-required'].includes(library.session.status) ? (
+            <div className="cloud-sign-in-prompt" data-testid="cloud-sign-in-prompt">
+              <strong>Your online projects</strong>
+              <p>Sign in once to open projects saved online on any computer.</p>
+              <button type="button" className="btn primary" onClick={() => requestSignIn('projects')}>Sign in</button>
+            </div>
+          ) : (
+            <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
+              retryMethods={retryMethods} />
+          )}
         </>
       )}
 
