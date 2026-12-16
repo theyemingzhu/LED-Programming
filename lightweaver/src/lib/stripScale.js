@@ -32,7 +32,7 @@ const fmt = n => Number.parseFloat(Number(n).toFixed(3)).toString();
 
 // Walk a path string, invoking visit(command, nums, isFirstMoveto) per
 // coordinate group (implicit repeats included, M→L promotion applied).
-function walkPath(d, visit) {
+export function walkPath(d, visit) {
   const tokens = tokenize(d);
   let i = 0;
   let command = '';

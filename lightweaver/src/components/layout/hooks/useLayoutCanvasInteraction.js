@@ -1,4 +1,6 @@
-import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback } from 'react';
+import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
+import { getLockedStripIds, subscribeLockedStripIds } from '../../../lib/layerLocks.js';
+import { movableSelection, rotateMatrix, snapAngleDeg, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
 import { flushSync } from 'react-dom';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import {
@@ -274,6 +276,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const stripDragPointRef = useRef(null);
   const stripDragSuppressClickRef = useRef(false);
   const [movingStripIds, setMovingStripIds] = useState([]);
+  // While the selection is being turned: { box, degrees, pointer } (box = the box when the turn began).
+  const [rotateDrag, setRotateDrag] = useState(null);
 
   // ── Tools, held keys and small notes ───────────────────────────────────────
   // V is Selection, H the Hand (drag pans), Z the Zoom tool. Space is a Hand
@@ -693,6 +697,69 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   }, [mode, tool, drawMode, selectedStripIds, strips, layers, editCounts, hidden, svgText, viewBox, density, pushLayoutHistory, toggleStripSel, selectStrip, selectStrips]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Selection box and rotate ───────────────────────────────────────────────
+  // The box around the selected strips, drawn only where strips are moved
+  // (Draw mode, Selection tool). Hidden and locked strips are not part of it.
+  const lockedStripIds = useSyncExternalStore(subscribeLockedStripIds, getLockedStripIds);
+  const selectionBox = useMemo(() => {
+    if (mode !== 'draw' || drawMode || tool !== 'select') return null;
+    const chosen = movableSelection(strips, selectedStripIds, { hidden, locked: lockedStripIds });
+    const bounds = chosen.length ? stripsBounds(chosen) : null;
+    return bounds ? { ...bounds, ids: chosen.map(strip => strip.id) } : null;
+  }, [mode, drawMode, tool, strips, selectedStripIds, hidden, lockedStripIds]);
+
+  // A press just outside a corner turns every strip in the box about its
+  // centre. Shift snaps to 15 degrees. The whole gesture is one undo step.
+  const startSelectionRotate = useCallback((event, box) => {
+    if (event.button !== 0 || !svgRef.current || spaceRef.current || tool !== 'select' || !box) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const centre = { x: box.cx, y: box.cy };
+    const idSet = new Set(box.ids);
+    const startMap = new Map(stripsRef.current.filter(strip => idSet.has(strip.id)).map(strip => [strip.id, strip]));
+    if (!startMap.size) return;
+    const angleAt = point => Math.atan2(point.y - centre.y, point.x - centre.x);
+    let last = angleAt(svgPt(svgRef.current, event.clientX, event.clientY));
+    let total = 0;
+    let pushed = false;
+    let latest = null;
+    setMovingStripIds(box.ids);
+    stripDragSuppressClickRef.current = true;
+    const apply = point => {
+      const here = angleAt(point);
+      let step = here - last;
+      if (step > Math.PI) step -= 2 * Math.PI;
+      if (step < -Math.PI) step += 2 * Math.PI;
+      total += step;
+      last = here;
+      let degrees = total * 180 / Math.PI;
+      if (latest?.shiftKey) degrees = snapAngleDeg(degrees);
+      const shown = ((degrees + 180) % 360 + 360) % 360 - 180;
+      setRotateDrag({ box, degrees: shown, pointer: point });
+      if (Math.abs(degrees) < 0.05 && !pushed) return;
+      if (!pushed) { pushLayoutHistory(); pushed = true; }
+      const matrix = rotateMatrix(degrees * Math.PI / 180, centre);
+      const next = stripsRef.current.map(strip => (startMap.has(strip.id) ? transformStrip(startMap.get(strip.id), matrix) : strip));
+      stripsRef.current = next;
+      setStrips(next);
+    };
+    const onMove = moveEvent => {
+      latest = { shiftKey: moveEvent.shiftKey, clientX: moveEvent.clientX, clientY: moveEvent.clientY };
+      apply(svgPt(svgRef.current, moveEvent.clientX, moveEvent.clientY));
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      setRotateDrag(null);
+      setMovingStripIds([]);
+      setTimeout(() => { stripDragSuppressClickRef.current = false; }, 0);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }, [tool, pushLayoutHistory, setStrips]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Per-layer artwork opacity ──────────────────────────────────────────────
   useEffect(() => {
@@ -1518,6 +1585,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     // strip move
     startStripMove,
     movingStripIds,
+    selectionBox, rotateDrag, startSelectionRotate,
     stripDragSuppressClickRef,
     // svg handlers
     handleSvgMouseDown,

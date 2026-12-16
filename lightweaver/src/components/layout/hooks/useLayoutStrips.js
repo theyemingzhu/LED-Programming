@@ -16,6 +16,8 @@ import {
 } from '../../../lib/layoutPrimitives.js';
 import { planStarterShapes, distributeLedCounts } from '../../../lib/primitiveStarters.js';
 import { scaleStripGeometry } from '../../../lib/stripScale.js';
+import { movableSelection, selectionMatrix, stripsBounds, transformStrips } from '../../../lib/stripTransform.js';
+import { getLockedStripIds } from '../../../lib/layerLocks.js';
 import { moveStripRowsInChain, normalizePatchBoard } from '../../../lib/patchBoard.js';
 import { reprojectStripKaleidoscope } from '../../../lib/kaleidoscope.js';
 import {
@@ -77,7 +79,7 @@ export function useLayoutStrips(ctx) {
     patchBoard, setPatchBoard, updatePatchBoard,
     selectedStripIds, orderedStrips, stripSelectionName,
     nextColor, scrollToStrip, stripGroupMember,
-    rebuildStrip, visibleRectRef,
+    rebuildStrip, visibleRectRef, stripsRef,
     setKaleidoscopeResetNotices,
   } = ctx;
   // Splitting rewrites the physical chain as well as the strip list, so this
@@ -155,6 +157,21 @@ export function useLayoutStrips(ctx) {
     setHidden(newHidden);
     // Selection pruning happens in the strips-change effect in the composer.
   }, [strips, layers, editCounts, hidden, svgText, viewBox, density, layerGroups, pushLayoutHistory]);
+
+  // Rotate or flip these strips about the centre of their box, as one undo
+  // step. Hidden and locked strips stay where they are. Returns whether
+  // anything moved.
+  const transformSelection = useCallback((ids, kind) => {
+    const chosen = movableSelection(stripsRef.current, ids, { hidden, locked: getLockedStripIds() });
+    const bounds = stripsBounds(chosen);
+    const matrix = bounds && selectionMatrix(kind, bounds);
+    if (!matrix) return false;
+    pushLayoutHistory();
+    const next = transformStrips(stripsRef.current, chosen.map(strip => strip.id), matrix);
+    stripsRef.current = next;
+    setStrips(next);
+    return true;
+  }, [hidden, pushLayoutHistory, setStrips, stripsRef]);
 
   const reverseStrip = (id) => {
     const newStrips = strips.map(s => s.id === id ? reverseStripPath(s) : s);
@@ -1002,6 +1019,7 @@ export function useLayoutStrips(ctx) {
     updateStripWithHistory,
     setStripOffset,
     removeStrip,
+    transformSelection,
     reverseStrip,
     renameStrip,
     duplicateStrip,
