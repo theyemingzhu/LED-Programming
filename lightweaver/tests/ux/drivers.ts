@@ -176,7 +176,7 @@ export async function driveFreshBrowserPickup(page: Page, j: Journey, card: { wa
   await j.land('opens led.mandalacodes.com/#screen=pattern');
   const linkState = async () => page.evaluate(async () => String((await import('/src/lib/cardLink.js')).getSharedCardLink().getState()?.state || ''));
   const connected = async () => /^connected-/.test(await linkState());
-  await j.press(page.getByTestId('card-link-status'), 'Footer chip: Found — pair');
+  await j.press(page.getByTestId('card-link-status'), 'Footer chip: Found, pair');
   // Whatever the screens still ask for to finish connecting: the dialog's own primary.
   const deadline = Date.now() + 20_000;
   while (!(await connected()) && Date.now() < deadline) {

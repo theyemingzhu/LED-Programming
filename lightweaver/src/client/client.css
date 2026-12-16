@@ -330,3 +330,6 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
 .cl-moment-time { flex: none; color: var(--cl-dim); font: .93em ui-monospace, monospace; }
 .cl-order { margin-top: 18px; }
 .cl-order summary { display: flex; align-items: center; min-height: var(--cl-tap); color: var(--cl-dim); font-size: .93em; cursor: pointer; }
+
+.cl-row-handle { display: grid; place-items: center; min-width: var(--lw-tap, 44px); min-height: var(--lw-tap, 44px); touch-action: pan-y; cursor: grab; user-select: none; }
+.cl-playlist-row[data-held="true"], .cl-row-handle[data-held="true"] { opacity: 0.7; }

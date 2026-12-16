@@ -1557,7 +1557,8 @@ export function LayoutCanvas({
         {/* ── Canvas corner readouts (mockup .la-overlay) ── */}
         <div className="la-overlay tl">
           <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
-          <div><span className="k">layers</span><span className="v">{layers.length} · {strips.length} {strips.length === 1 ? 'strip' : 'strips'}</span></div>
+          {layers.length > 0 && <div><span className="k">layers</span><span className="v">{layers.length}</span></div>}
+          <div><span className="k">strips</span><span className="v">{strips.length}</span></div>
           <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
         </div>
         <div className="la-overlay br">

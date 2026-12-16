@@ -57,7 +57,7 @@ const ROWS = [
   ['revalidating through a planned restart', { link: { state: 'revalidating', reason: 'card-restarting' } },
     { state: 'verifying', label: 'Restarting card', setupTaskId: 'reconnect-card' }],
   ['found but unpaired', { link: { state: 'disconnected', reason: 'found-unpaired' } },
-    { state: 'found-unpaired', label: 'Found — pair', setupTaskId: 'pair-card' }],
+    { state: 'found-unpaired', label: 'Found, pair', setupTaskId: 'pair-card' }],
   ['popup blocked', { link: { state: 'disconnected', reason: 'popup-blocked' } },
     { state: 'attention-required', label: 'Needs attention', setupTaskId: 'recover-operation' }],
   ['operation failed', { link: { state: 'disconnected', activity: 'failed' } },
