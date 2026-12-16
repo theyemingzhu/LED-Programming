@@ -1,6 +1,8 @@
 import { DEFAULT_CARD_PATTERN_BANK } from './cardRuntimeContract.js';
 import { CARD_PATTERN_BANK } from './cardPatternBank.js';
 import { CARD_LEGACY_TABLE_LIMITS, assertCardTableCapacity } from './cardHardwareContract.js';
+import { groupingLines, normalizeGroupings, swatchOf } from './groupings.js';
+import { brightnessLevelAt } from './timeline.js';
 
 export const CARD_PLAYLIST_LIMIT = CARD_LEGACY_TABLE_LIMITS.looks;
 
@@ -18,6 +20,18 @@ export const MAX_PLAYLIST_DWELL_SECONDS = 3600;
 export const DEFAULT_PLAYLIST_FADE_MS = 1500;
 export const MIN_PLAYLIST_FADE_MS = 0;
 export const MAX_PLAYLIST_FADE_MS = 10000;
+// What cards before the Timeline (capabilities.timeline) hold. The same number
+// as MAX_PLAYLIST_FADE_MS; named separately so the two meanings can part.
+export const LEGACY_MAX_PLAYLIST_FADE_MS = 10000;
+// A Moment's own fade, a layer change's fade, and the playlist fade for a card
+// that advertises `timeline` (docs/timeline.md, section 1).
+export const MAX_TIMELINE_FADE_MS = 60000;
+export const TIMELINE_FADE_KINDS = Object.freeze(['blend', 'dark', 'cut']);
+export const TIMELINE_END_CHOICES = Object.freeze(['repeat', 'shuffle', 'hold']);
+export const MAX_MOMENT_CHANGES = 24;
+export const MAX_MOMENT_BRIGHTNESS_POINTS = 16;
+export const MIN_MOMENT_BRIGHTNESS = 5;
+export const MAX_MOMENT_BRIGHTNESS = 100;
 
 const PATTERN_BY_ID = new Map(CARD_PATTERN_BANK.map(pattern => [pattern.id, pattern]));
 
@@ -27,10 +41,10 @@ function clampDwellSeconds(value) {
   return Math.max(MIN_PLAYLIST_DWELL_SECONDS, Math.min(MAX_PLAYLIST_DWELL_SECONDS, Math.round(n)));
 }
 
-function clampFadeMs(value) {
+function clampFadeMs(value, max = LEGACY_MAX_PLAYLIST_FADE_MS) {
   const n = Number(value);
   if (!Number.isFinite(n)) return DEFAULT_PLAYLIST_FADE_MS;
-  return Math.max(MIN_PLAYLIST_FADE_MS, Math.min(MAX_PLAYLIST_FADE_MS, Math.round(n)));
+  return Math.max(MIN_PLAYLIST_FADE_MS, Math.min(max, Math.round(n)));
 }
 
 // The playlist-wide "played on the card" settings (fadeMs, enabled) live
@@ -41,11 +55,123 @@ function clampFadeMs(value) {
 // merge (projectModel.js), so an extra key there — unlike a bare top-level
 // `standaloneController` field — round-trips through save/load without
 // projectModel.js needing to know its shape.
-export function normalizePlaylistTiming(raw = {}) {
+//
+// `end` (what happens after the last Moment) is stored only when it is
+// 'shuffle' or 'hold'; 'repeat' is the absence of the key, so a project that
+// never chose one serialises exactly as before. A fade above 10000 ms is kept
+// only when the caller says the card holds it (`maxFadeMs`, raised to
+// MAX_TIMELINE_FADE_MS for a card that advertises `timeline`); everyone else
+// still gets the old ceiling.
+export function normalizePlaylistTiming(raw = {}, { maxFadeMs = LEGACY_MAX_PLAYLIST_FADE_MS } = {}) {
   const source = raw && typeof raw === 'object' ? raw : {};
   return {
     enabled: source.enabled === true,
-    fadeMs: clampFadeMs(source.fadeMs),
+    fadeMs: clampFadeMs(source.fadeMs, Math.min(maxFadeMs, MAX_TIMELINE_FADE_MS)),
+    ...(source.end === 'shuffle' || source.end === 'hold' ? { end: source.end } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Moments: the optional fields an entry gains for the Timeline
+// (docs/timeline.md, section 1). Every field is absent unless the owner set it.
+// ---------------------------------------------------------------------------
+
+const wholeBetween = (value, min, max, fallback) => {
+  const n = Number(value);
+  if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+};
+
+// { ms, kind } or null. A cut is always 0 ms.
+export function normalizeMomentFade(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const kind = TIMELINE_FADE_KINDS.includes(raw.kind) ? raw.kind : 'blend';
+  if (raw.ms === undefined || raw.ms === null || raw.ms === '' || !Number.isFinite(Number(raw.ms))) return null;
+  return { ms: kind === 'cut' ? 0 : wholeBetween(raw.ms, 0, MAX_TIMELINE_FADE_MS, 0), kind };
+}
+
+// The player layers (the lines a layer change can name) of one arrangement, as
+// a Set of layer ids; null when the arrangements are not known.
+function playerLayerIdsOf(groupings, groupingId) {
+  if (!groupings || typeof groupings !== 'object') return null;
+  const state = normalizeGroupings(groupings);
+  const grouping = state.groupings?.find(item => item.id === groupingId) || state.groupings?.[0];
+  if (!grouping) return new Set();
+  return new Set(groupingLines(grouping).players.map(({ layer }) => layer.id));
+}
+
+// Changes: sorted by `at` (then array order), one per layer per `at` (the later
+// wins), unknown layers and swatches dropped when the arrangements are known,
+// ids unique inside the Moment (c1, c2, ...), at most 24.
+export function normalizeMomentChanges(raw, { dwellSeconds = MAX_PLAYLIST_DWELL_SECONDS, groupings = null, groupingId = null } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const known = groupings ? playerLayerIdsOf(groupings, groupingId) : null;
+  const state = groupings ? normalizeGroupings(groupings) : null;
+  const maxAt = dwellSeconds * 10;
+  const staged = [];
+  raw.forEach((item, order) => {
+    if (!item || typeof item !== 'object') return;
+    const layerId = typeof item.layerId === 'string' ? item.layerId.trim() : '';
+    const swatchId = typeof item.swatchId === 'string' ? item.swatchId.trim() : '';
+    if (!layerId || !swatchId) return;
+    if (known && !known.has(layerId)) return;
+    if (state && !swatchOf(state, swatchId)) return;
+    staged.push({
+      order,
+      id: typeof item.id === 'string' ? item.id.trim() : '',
+      at: wholeBetween(item.at, 0, maxAt, 0),
+      layerId,
+      swatchId,
+      // A change with no fade of its own eases in like a Moment's default fade.
+      fadeMs: wholeBetween(item.fadeMs, 0, MAX_TIMELINE_FADE_MS, DEFAULT_PLAYLIST_FADE_MS),
+    });
+  });
+  staged.sort((a, b) => a.at - b.at || a.order - b.order);
+  // Two changes for one layer at one `at` keep the later one.
+  const kept = staged.filter((item, index) => !staged.some((other, otherIndex) => (
+    otherIndex > index && other.layerId === item.layerId && other.at === item.at
+  )));
+  const limited = kept.slice(0, MAX_MOMENT_CHANGES);
+  const used = new Set();
+  const named = limited.map(item => {
+    if (item.id && !used.has(item.id)) { used.add(item.id); return item; }
+    return { ...item, id: '' };
+  });
+  let next = 1;
+  return named.map(({ order, ...item }) => {
+    if (item.id) return item;
+    while (used.has(`c${next}`)) next += 1;
+    const id = `c${next}`;
+    used.add(id);
+    return { ...item, id };
+  });
+}
+
+// Brightness points: sorted by `at`, one per `at` (the later wins), at most 16.
+export function normalizeMomentBrightness(raw, { dwellSeconds = MAX_PLAYLIST_DWELL_SECONDS } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const maxAt = dwellSeconds * 10;
+  const staged = [];
+  raw.forEach((item, order) => {
+    if (!item || typeof item !== 'object') return;
+    if (item.level === undefined || item.level === null || item.level === '' || !Number.isFinite(Number(item.level))) return;
+    staged.push({ order, at: wholeBetween(item.at, 0, maxAt, 0), level: wholeBetween(item.level, MIN_MOMENT_BRIGHTNESS, MAX_MOMENT_BRIGHTNESS, MAX_MOMENT_BRIGHTNESS) });
+  });
+  staged.sort((a, b) => a.at - b.at || a.order - b.order);
+  return staged
+    .filter((item, index) => !staged.some((other, otherIndex) => otherIndex > index && other.at === item.at))
+    .slice(0, MAX_MOMENT_BRIGHTNESS_POINTS)
+    .map(({ order, ...point }) => point);
+}
+
+function momentFields(item, { isComp, dwellSeconds, groupings }) {
+  const fade = normalizeMomentFade(item.fade);
+  const changes = isComp ? normalizeMomentChanges(item.changes, { dwellSeconds, groupings, groupingId: item.groupingId }) : [];
+  const brightness = normalizeMomentBrightness(item.brightness, { dwellSeconds });
+  return {
+    ...(fade ? { fade } : {}),
+    ...(changes.length ? { changes } : {}),
+    ...(brightness.length ? { brightness } : {}),
   };
 }
 
@@ -58,6 +184,9 @@ export function normalizeCardPlaylist(playlist = [], {
   // is given, a comp whose arrangement is gone is dropped. Left out, comps are
   // kept as they are (callers that cannot see the arrangements).
   groupingIds = null,
+  // The project's `layout.groupings` state. When given, a layer change whose
+  // layer or swatch no longer exists is dropped; without it changes are kept.
+  groupings = null,
 } = {}) {
   const knownGroupingIds = Array.isArray(groupingIds) ? new Set(groupingIds) : null;
   const savedLookById = new Map((Array.isArray(savedLooks) ? savedLooks : [])
@@ -85,6 +214,7 @@ export function normalizeCardPlaylist(playlist = [], {
       createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : index,
       ...groupingIdField(item.groupingId),
       ...tuningField(item.tuning),
+      ...momentFields(item, { isComp: false, dwellSeconds: clampDwellSeconds(item.dwellSeconds), groupings }),
     });
   };
 
@@ -104,6 +234,7 @@ export function normalizeCardPlaylist(playlist = [], {
       createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : index,
       ...groupingIdField(item.groupingId),
       ...tuningField(item.tuning),
+      ...momentFields(item, { isComp: false, dwellSeconds: clampDwellSeconds(item.dwellSeconds), groupings }),
     });
   };
 
@@ -120,6 +251,7 @@ export function normalizeCardPlaylist(playlist = [], {
       createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : index,
       ...groupingIdField(item.groupingId),
       ...tuningField(item.tuning),
+      ...momentFields(item, { isComp: false, dwellSeconds: clampDwellSeconds(item.dwellSeconds), groupings }),
     });
   };
 
@@ -138,6 +270,7 @@ export function normalizeCardPlaylist(playlist = [], {
       dwellSeconds: clampDwellSeconds(item.dwellSeconds),
       createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : index,
       ...tuningField(item.tuning),
+      ...momentFields(item, { isComp: true, dwellSeconds: clampDwellSeconds(item.dwellSeconds), groupings }),
     });
   };
 
@@ -214,21 +347,168 @@ export function derivePlaylistLookIds(playlist = []) {
 // pattern entry names. Only enabled entries reach the card, in playlist
 // order. Active timed playback refuses more than 16 entries; a disabled timed
 // playlist may retain the manual bank of up to 32 installed looks.
-export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing = {}, sequenceAssets = [], tableLimits = null) {
-  const { enabled, fadeMs } = normalizePlaylistTiming(timing);
+export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing = {}, sequenceAssets = [], tableLimits = null, { timeline = false } = {}) {
+  const { enabled, fadeMs: timingFadeMs } = normalizePlaylistTiming(timing, { maxFadeMs: timeline ? MAX_TIMELINE_FADE_MS : LEGACY_MAX_PLAYLIST_FADE_MS });
   const normalized = normalizeCardPlaylist(playlist, { savedLooks, sequenceAssets, allowEmpty: true });
   const activeCount = normalized.filter(item => item.enabled !== false).length;
   if (tableLimits) {
     assertCardTableCapacity({ looks: activeCount, playlistEntries: enabled ? activeCount : 0 }, tableLimits);
   } else if (activeCount > CARD_PLAYLIST_LIMIT) throw new RangeError(`The card supports ${CARD_PLAYLIST_LIMIT} installed looks. Remove entries before installation.`);
   else if (enabled && activeCount > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The timed playlist supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Remove entries before installation.`);
-  const entries = normalized
-    .filter(item => item.enabled !== false)
-    .map(item => ({
-      patternId: item.id,
-      dwellSeconds: clampDwellSeconds(item.dwellSeconds),
-    }));
+  const active = normalized.filter(item => item.enabled !== false);
+  const entries = active.map(item => ({
+    patternId: item.id,
+    dwellSeconds: clampDwellSeconds(item.dwellSeconds),
+  }));
+  // A card without the Timeline has one fade for the whole playlist, so it
+  // gets the first Moment's (docs/timeline.md, section 5), never above the
+  // old 10 second ceiling. A Moment that never set its own changes nothing.
+  const fadeMs = timeline || !active[0]?.fade
+    ? timingFadeMs
+    : Math.min(LEGACY_MAX_PLAYLIST_FADE_MS, active[0].fade.ms);
   return { enabled, fadeMs, entries };
+}
+
+// ---------------------------------------------------------------------------
+// Moment edits. Each takes a playlist array and returns a new one; the entry it
+// changes is normalised again, so a Moment can never be left holding a change
+// past its length. An unknown id hands back the very same array.
+// ---------------------------------------------------------------------------
+
+const MOMENT_KEYS = ['fade', 'changes', 'brightness'];
+
+function rebuildMoment(entry) {
+  const { fade, changes, brightness, ...rest } = entry;
+  return {
+    ...rest,
+    ...momentFields(entry, {
+      isComp: entry.type === 'comp',
+      dwellSeconds: clampDwellSeconds(entry.dwellSeconds),
+      groupings: null,
+    }),
+  };
+}
+
+function editMoment(playlist, id, edit) {
+  const list = Array.isArray(playlist) ? playlist : [];
+  const at = list.findIndex(entry => entry?.id === id);
+  if (at < 0) return playlist;
+  const next = edit(list[at]);
+  if (!next) return playlist;
+  const copy = list.slice();
+  copy[at] = rebuildMoment(next);
+  return copy;
+}
+
+const withoutMomentKeys = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !MOMENT_KEYS.includes(key)));
+
+/** Set a Moment's own fade ({ ms, kind }); null or an invalid fade removes it. */
+export function setMomentFade(playlist, id, fade) {
+  return editMoment(playlist, id, entry => {
+    const clean = normalizeMomentFade(fade);
+    if (clean) return { ...entry, fade: clean };
+    const { fade: _gone, ...rest } = entry;
+    return rest;
+  });
+}
+
+/** Set a Moment's length in whole seconds (1..3600). Changes and points past the new end move to it. */
+export function setMomentLength(playlist, id, seconds) {
+  return editMoment(playlist, id, entry => ({ ...entry, dwellSeconds: clampDwellSeconds(seconds) }));
+}
+
+export function renameMoment(playlist, id, label) {
+  const text = String(label ?? '').trim();
+  if (!text) return playlist;
+  return editMoment(playlist, id, entry => (entry.label === text ? null : { ...entry, label: text }));
+}
+
+/** Add a layer change ({ at, layerId, swatchId, fadeMs }) to a comp Moment. */
+export function addMomentChange(playlist, id, change) {
+  return editMoment(playlist, id, entry => (entry.type !== 'comp' ? null : {
+    ...entry,
+    changes: [...(Array.isArray(entry.changes) ? entry.changes : []), { ...change, id: '' }],
+  }));
+}
+
+export function updateMomentChange(playlist, id, changeId, patch = {}) {
+  return editMoment(playlist, id, entry => {
+    const changes = Array.isArray(entry.changes) ? entry.changes : [];
+    if (!changes.some(change => change.id === changeId)) return null;
+    return { ...entry, changes: changes.map(change => (change.id === changeId ? { ...change, ...patch, id: changeId } : change)) };
+  });
+}
+
+export function removeMomentChange(playlist, id, changeId) {
+  return editMoment(playlist, id, entry => {
+    const changes = Array.isArray(entry.changes) ? entry.changes : [];
+    if (!changes.some(change => change.id === changeId)) return null;
+    return { ...entry, changes: changes.filter(change => change.id !== changeId) };
+  });
+}
+
+/** Replace a Moment's brightness line ([{ at, level }], `at` in tenths of a second). An empty list removes it. */
+export function setMomentBrightnessPoints(playlist, id, points) {
+  return editMoment(playlist, id, entry => ({ ...entry, brightness: Array.isArray(points) ? points : [] }));
+}
+
+function freshMomentId(playlist, base) {
+  const used = new Set(playlist.map(entry => entry?.id));
+  const stem = sanitizeId(base) || 'moment';
+  let n = 2;
+  while (used.has(`${stem}-${n}`)) n += 1;
+  return `${stem}-${n}`;
+}
+
+/** A copy of a Moment, placed right after it, with its own id. */
+export function duplicateMoment(playlist, id) {
+  const list = Array.isArray(playlist) ? playlist : [];
+  const at = list.findIndex(entry => entry?.id === id);
+  if (at < 0) return playlist;
+  const copy = structuredClone(list[at]);
+  copy.id = freshMomentId(list, id);
+  return [...list.slice(0, at + 1), copy, ...list.slice(at + 1)];
+}
+
+/**
+ * Cut a Moment in two at `atSeconds` (whole seconds from its start, 1..length-1;
+ * anything else returns the playlist unchanged). Both halves play the same
+ * source. The second half starts as the first ends, so it carries no fade of
+ * its own (a cut, which for the same comp shows nothing), starts with a
+ * change at 0 for every layer that had changed by then, and has the later
+ * changes shifted. The brightness line is cut with an interpolated point at
+ * the join, so the level does not jump.
+ */
+export function splitMoment(playlist, id, atSeconds) {
+  const list = Array.isArray(playlist) ? playlist : [];
+  const at = list.findIndex(entry => entry?.id === id);
+  if (at < 0) return playlist;
+  const entry = rebuildMoment(list[at]);
+  const length = clampDwellSeconds(entry.dwellSeconds);
+  const split = Math.round(Number(atSeconds));
+  if (!Number.isFinite(split) || split < 1 || split >= length) return playlist;
+  const cutTenths = split * 10;
+
+  const changes = entry.changes || [];
+  const reached = new Map();
+  for (const change of changes) if (change.at <= cutTenths) reached.set(change.layerId, change);
+  const firstChanges = changes.filter(change => change.at < cutTenths);
+  const secondChanges = [
+    ...[...reached.values()].map(change => ({ at: 0, layerId: change.layerId, swatchId: change.swatchId, fadeMs: change.at === cutTenths ? change.fadeMs : 0 })),
+    ...changes.filter(change => change.at > cutTenths).map(change => ({ ...change, at: change.at - cutTenths })),
+  ].map(change => ({ ...change, id: '' }));
+
+  const points = entry.brightness || [];
+  const level = points.length ? brightnessLevelAt(points.map(point => ({ atMs: point.at * 100, level: point.level })), cutTenths * 100) : null;
+  const firstPoints = points.length ? [...points.filter(point => point.at < cutTenths), { at: cutTenths, level }] : [];
+  const secondPoints = points.length ? [{ at: 0, level }, ...points.filter(point => point.at > cutTenths).map(point => ({ ...point, at: point.at - cutTenths }))] : [];
+
+  const first = rebuildMoment({ ...withoutMomentKeys(entry), dwellSeconds: split, ...(entry.fade ? { fade: entry.fade } : {}), changes: firstChanges, brightness: firstPoints });
+  const second = rebuildMoment({
+    ...withoutMomentKeys(entry), id: freshMomentId(list, id), dwellSeconds: length - split,
+    fade: { ms: 0, kind: 'cut' }, changes: secondChanges, brightness: secondPoints,
+  });
+  return [...list.slice(0, at), first, second, ...list.slice(at + 1)];
 }
 
 export function playlistContainsPattern(playlist = [], patternId = '') {
