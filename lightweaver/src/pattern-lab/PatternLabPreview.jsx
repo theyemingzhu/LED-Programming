@@ -299,6 +299,7 @@ export default function PatternLabPreview({
   const physicalSessionRef = useRef(null);
   const frameClaimIdRef = useRef(null);
   const frameStoppingRef = useRef(false);
+  const liveProjectRef = useRef(null);
   const transitionRef = useRef(Promise.resolve());
   const physicalGenerationRef = useRef(0);
   const latestPixelsRef = useRef(null);
@@ -425,6 +426,18 @@ export default function PatternLabPreview({
     const generation = ++physicalGenerationRef.current;
     let cancelled = false;
     const current = () => !cancelled && generation === physicalGenerationRef.current;
+    // Live preview belongs to the project it was turned on in. When the open
+    // project changes, it ends here, whichever runs first: this effect or the
+    // lights director's validate. Otherwise a re-run could claim the lights
+    // again for the new project and keep streaming.
+    if (!liveEnabled) liveProjectRef.current = null;
+    else if (liveProjectRef.current === null) liveProjectRef.current = projectId;
+    else if (liveProjectRef.current !== projectId) {
+      liveProjectRef.current = null;
+      setPhysicalPreview({ state: 'stopped', active: false, error: null });
+      setLiveEnabled(false);
+      return undefined;
+    }
     if (thumbnail || !liveEnabled || !cardReachable || !readyForPhysical) return undefined;
     setPatternGaveUpLive(false);
     setPhysicalPreview({ state: 'starting', active: false, error: null });
@@ -510,7 +523,7 @@ export default function PatternLabPreview({
         return session?.status();
       }).catch(error => ({ state: 'error', active: false, error }));
     };
-  }, [cardReachable, cardStatus.host, engineKey, liveEnabled, nativeRecipeKey, nativeProjectKey, readyForPhysical, thumbnail, usesNativeLook]);
+  }, [cardReachable, cardStatus.host, engineKey, liveEnabled, nativeRecipeKey, nativeProjectKey, projectId, readyForPhysical, thumbnail, usesNativeLook]);
 
   useEffect(() => {
     if (usesNativeLook || !worker.failure || !TERMINAL_WORKER_FAILURES.has(worker.failure)) return;

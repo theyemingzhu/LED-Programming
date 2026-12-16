@@ -82,6 +82,9 @@ test('switching project while live drops the claim and writes nothing to the car
   const writesBefore = card.requests.filter(isLookWrite).length;
   await projectAction(page, 'New project');
   await expect.poll(async () => (await status()).streaming, { timeout: 10_000 }).toBe(false);
+  // Live preview turned itself off: nothing will claim the lights again for the new project.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Live preview', exact: true })).toBeVisible();
   const after = card.frames.length;
   await page.waitForTimeout(1500);
   expect(card.frames.length, 'no frame after the project changed').toBe(after);
