@@ -1,4 +1,5 @@
 import { swatchWhere, swatchWhereList } from '../../../lib/swatchWhere.js';
+import { layerRef, stripRef } from '../../../lib/groupings.js';
 import './flow-row.css';
 
 // Where a swatch is used, as names that can be pressed, and the question that
@@ -12,7 +13,7 @@ const send = (name, detail) => window.dispatchEvent(new CustomEvent(name, { deta
 
 export function revealSwatchUse(entry) {
   if (entry.kind === 'moment') send('lw:timeline-reveal', { momentId: entry.item.momentId, groupingId: entry.item.groupingId || undefined });
-  else send('lw:reveal', { groupingId: entry.item.groupingId, ref: entry.kind === 'layer' ? entry.item.layerId : entry.item.stripId });
+  else send('lw:reveal', { groupingId: entry.item.groupingId, ref: entry.kind === 'layer' ? layerRef(entry.item.layerId) : stripRef(entry.item.stripId) });
 }
 
 export function SwatchWhereLine({ groupings, playlist = null, swatchId, empty = 'Not used yet.', tail = '' }) {

@@ -180,9 +180,9 @@ test('the swatch in focus marks the Moments that play it, open or closed; reveal
   await expect(page.getByTestId('timeline-moment-comp-g1')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the words: Patterns in the add menu, Hue in Tune', async ({ page }) => {
+test('the words: Looks in the add menu, Hue in Tune', async ({ page }) => {
   await page.getByTestId('timeline-toggle').click();
   await page.getByTestId('timeline-add').click();
-  await expect(page.getByTestId('timeline-add-menu')).toContainText('Patterns');
+  await expect(page.getByTestId('timeline-add-menu')).toContainText('Looks');
   await expect(page.getByTestId('timeline-add-menu')).not.toContainText('Looks from the card');
 });
