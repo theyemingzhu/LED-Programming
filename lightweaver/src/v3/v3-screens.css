@@ -1179,21 +1179,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
    A NON-modal sheet: the workspace stays interactive beside it (the top bar
    above it is never covered), and modal portals it spawns (history, delete,
    replace-project) stack above at z 1000+. */
-.projects-panel {
-  position: fixed;
-  z-index: 690; /* below workspace notices (700) — a notice must never hide behind the panel */
-  top: calc(var(--studio-header-height, 52px) + 4px);
-  right: 12px;
-  bottom: 12px;
-  width: min(600px, calc(100vw - 24px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--bg-panel);
-  box-shadow: 0 24px 70px rgba(0,0,0,.45);
-}
 .projects-current { display: grid; gap: var(--space-1); margin: 0 0 var(--space-6); padding: var(--space-2) var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); }
 .projects-current-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .projects-current-name strong { overflow: hidden; color: var(--text-hi); font-size: var(--text-body); text-overflow: ellipsis; white-space: nowrap; }
@@ -1211,14 +1196,8 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .association-save-banner { top: 122px; }
 @media (max-width: 640px) {
   .association-save-banner { top: 168px; }
-  .projects-panel { right: 8px; bottom: 8px; width: calc(100vw - 16px); }
   /* Touch-sized library controls on narrow screens — the panel is the one
      place these rows appear, so the rule lives with the panel. */
-  .projects-panel .cloud-project-open,
-  .projects-panel .cloud-project-actions .btn,
-  .projects-panel .cloud-library-tools .btn,
-  .projects-panel .cloud-library-filter .pm-input,
-  .projects-panel .mini-seg button { min-height: var(--lw-tap, 44px); }
 }
 /* Project transfer uses one scroll surface between the fixed navigation and files. */
 .projects-header { padding: var(--space-2) var(--space-4) 0; border-bottom: 1px solid var(--border); }
@@ -1303,7 +1282,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
   white-space: nowrap;
 }
 .project-library-management .cloud-identity span { color: var(--text-lo); text-transform: none; letter-spacing: 0; }
-.projects-panel .studio-sign-in, .topbar-project-dialog .studio-sign-in {
+.topbar-project-dialog .studio-sign-in {
   gap: var(--space-3);
   border-color: var(--border);
   background: var(--bg-elev);
@@ -1332,9 +1311,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .project-save-sign-in { margin-bottom: var(--space-3); }
 
 @media (max-width: 640px) {
-  .projects-panel .topbar-dialog-close,
-  .projects-panel .projects-navigation button { min-height: 44px; }
-  .projects-panel .topbar-dialog-close { min-width: 44px; }
   .projects-content, .projects-file, .projects-header { padding-inline: var(--space-3); }
   .projects-content .topbar-project-row { flex-wrap: wrap; gap: 4px; padding: var(--space-2); }
   .projects-content .topbar-project-row > span { flex-basis: 100%; }
@@ -1647,17 +1623,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
    same layout whichever tab is open. One scale for everything inside:
    rows are 32px, primary text 12px, secondary 11px, one hairline between
    rows, no boxes inside the panel. */
-.projects-panel {
-  --pp-row: 32px;
-  --pp-gap: var(--space-2);
-  --pp-pad: 12px;
-  width: min(340px, calc(100vw - 24px));
-  bottom: auto;
-  max-height: calc(100vh - var(--studio-header-height, 52px) - 16px);
-  font-size: var(--text-small);
-}
-.projects-panel .btn { min-height: var(--control-h-sm); padding: 2px var(--space-2); font-size: var(--text-caption); }
-.projects-panel .pm-input { min-height: var(--control-h-sm); font-size: var(--text-small); }
 
 /* Header: title, tabs and close in one row. */
 .projects-header { padding: 4px 4px 0 var(--pp-pad); }
@@ -1665,81 +1630,14 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .projects-header h2 { font-size: var(--text-body); }
 .projects-header .projects-navigation { margin-right: auto; gap: var(--space-2); }
 .projects-header .projects-navigation button { padding: var(--space-2) 0 var(--space-2); font-size: var(--text-caption); }
-.projects-panel .topbar-dialog-close { width: 28px; height: 28px; min-height: 28px; }
-.projects-panel .topbar-dialog-close svg { width: 14px; height: 14px; }
-.projects-panel .projects-content { padding: var(--pp-gap) var(--pp-pad); }
 
 /* Current project: one row, actions on the right. */
-.projects-panel .projects-current-bar {
-  display: flex; align-items: center; gap: var(--pp-gap);
-  min-height: var(--pp-row); margin: 0 0 var(--pp-gap); padding-bottom: var(--pp-gap);
-  border-bottom: 1px solid var(--border-hair);
-}
-.projects-panel .projects-current-bar > .projects-current {
-  display: grid; gap: 0; flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none;
-}
-.projects-panel .projects-current-name { gap: var(--space-2); }
-.projects-panel .projects-current-name strong { font-size: var(--text-small); }
-.projects-panel .projects-current-name .proj-status { font-size: var(--text-caption); }
-.projects-panel .projects-current-association { overflow: hidden; color: var(--text-faint); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
-.projects-panel .projects-current-actions { display: flex; gap: 4px; flex: none; }
 
 /* Lists: the same row on both tabs. Name on the left, Open on the right,
    the row's other actions on a quiet second line. */
-.projects-panel .projects-source-heading:empty { display: none; }
-.projects-panel .topbar-project-search { margin: 0 0 4px; }
-.projects-panel .topbar-project-search .pm-input { width: 100%; min-height: var(--control-h-sm); }
-.projects-panel .topbar-project-list,
-.projects-panel .cloud-project-list { gap: 0; margin: 0; }
-.projects-panel .topbar-project-row,
-.projects-panel .cloud-project-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--pp-gap);
-  min-height: var(--pp-row); padding: 4px 0;
-  border: 0; border-bottom: 1px solid var(--border-hair); border-radius: 0; background: none;
-}
-.projects-panel .topbar-project-row > span,
-.projects-panel .cloud-project-main > strong { font-size: var(--text-small); font-weight: 500; color: var(--text-hi); }
-.projects-panel .cloud-project-main > span { font-size: var(--text-caption); }
-.projects-panel .cloud-project-row.is-active .cloud-project-main > strong { color: var(--accent); }
-.projects-panel .topbar-project-row > .cloud-rename { grid-column: 1 / -1; }
-.projects-panel .cloud-project-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0; margin-left: calc(-1 * var(--space-2)); }
-.projects-panel .projects-row-actions .btn:not(:first-child),
-.projects-panel .cloud-project-actions .btn {
-  min-height: 20px; padding: 0 var(--space-2); border: 0; background: none;
-  color: var(--text-faint); font-size: var(--text-caption);
-}
-.projects-panel .projects-row-actions .btn:not(:first-child):hover,
-.projects-panel .cloud-project-actions .btn:hover { color: var(--text-hi); }
-.projects-panel .cloud-project-row > .cloud-open-error { grid-column: 1 / -1; }
-.projects-panel .topbar-project-empty { padding: var(--pp-gap) 0; font-size: var(--text-caption); }
-.projects-panel .projects-recovery { margin-top: var(--pp-gap); }
-.projects-panel .projects-recovery .set-recovery { margin: 0; color: var(--text-faint); font-size: var(--text-caption); line-height: 1.4; }
 
 /* Online library: identity, filter and tools in the same 32px rhythm. */
-.projects-panel .cloud-library { gap: 0; padding: 0; border-top: 0; }
-.projects-panel .cloud-library > .cloud-account-session {
-  min-height: var(--pp-row); padding: 0; border: 0; border-bottom: 1px solid var(--border-hair); border-radius: 0; background: none;
-}
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity { display: flex; align-items: baseline; gap: 0 var(--space-2); min-width: 0; overflow: hidden; white-space: nowrap; }
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity strong { font-size: var(--text-small); font-weight: 500; }
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity span { font-size: var(--text-caption); }
-.projects-panel .cloud-identity-kicker { margin: 0; color: var(--text-faint); font-family: inherit; font-size: var(--text-caption); letter-spacing: 0; text-transform: none; }
-.projects-panel .cloud-account-session-actions { flex-wrap: nowrap; }
-.projects-panel .cloud-account-session-actions .btn { border: 0; background: none; color: var(--text-lo); }
-.projects-panel .cloud-sync-line { min-height: 24px; display: flex; align-items: center; }
-.projects-panel .cloud-sync { min-height: 0; padding: 0; border: 0; background: none; }
-.projects-panel .cloud-sync strong { font-size: var(--text-caption); font-weight: 500; }
-.projects-panel .cloud-library-filter { gap: var(--pp-gap); padding: var(--pp-gap) 0 4px; }
-.projects-panel .cloud-library-filter .pm-input { flex: 1 1 auto; width: auto; min-height: var(--control-h-sm); }
-.projects-panel .mini-seg button { min-height: var(--control-h-sm); padding: 2px var(--space-2); font-size: var(--text-caption); }
-.projects-panel .set-lib-empty { padding: var(--pp-gap) 0; font-size: var(--text-caption); color: var(--text-lo); }
-.projects-panel .project-library-management { display: grid; gap: 0; margin-top: var(--pp-gap); }
-.projects-panel .cloud-create-row { display: flex; flex-wrap: wrap; gap: 4px var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
-.projects-panel .cloud-create-row label { flex: 1 1 100%; color: var(--text-lo); font-size: var(--text-caption); }
-.projects-panel .cloud-create-row .pm-input { flex: 1 1 140px; min-width: 0; }
-.projects-panel .cloud-claim-browser { justify-self: start; margin: 4px 0; }
-.cloud-library-fold > summary,
-.projects-panel .cloud-account-admin > summary {
+.cloud-library-fold > summary {
   display: flex; align-items: center; gap: var(--space-2); min-height: var(--pp-row, 32px);
   border-top: 1px solid var(--border-hair);
   color: var(--text-lo); font-size: var(--text-caption); cursor: pointer; list-style: none;
@@ -1748,19 +1646,8 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .cloud-library-fold > summary::after { content: '▸'; margin-left: auto; color: var(--text-faint); font-size: var(--text-micro); }
 .cloud-library-fold[open] > summary::after { content: '▾'; }
 .cloud-library-fold .cloud-library-tools { gap: 4px; padding: 0 0 var(--pp-gap); }
-.projects-panel .cloud-account-admin { gap: var(--space-2); padding: 0; border: 0; border-radius: 0; background: none; max-width: 100%; overflow-x: auto; }
-.projects-panel .cloud-account-admin > summary h4 { margin: 0; color: var(--text-lo); font-size: var(--text-caption); font-weight: 400; }
-.projects-panel .cloud-account-admin[open] { padding-bottom: var(--pp-gap); }
-.projects-panel .cloud-account-create,
-.projects-panel .cloud-account-create.is-passwordless { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.projects-panel .cloud-library-notice { margin: 4px 0; padding: var(--space-2) var(--space-2); font-size: var(--text-caption); }
 
 /* Signed out: no box, one Google button, email behind a link. */
-.projects-panel .studio-sign-in { gap: var(--pp-gap); padding: 0; border: 0; background: none; }
-.projects-panel .studio-sign-in > strong { color: var(--text-lo); font-size: var(--text-caption); font-weight: 400; }
-.projects-panel .studio-sign-in .btn,
-.projects-panel .studio-sign-in .pm-input { min-height: var(--pp-row); }
-.projects-panel .studio-sign-in-google { font-size: var(--text-small); }
 .studio-sign-in-email-link {
   justify-self: start; padding: 2px 0; border: 0; background: none;
   color: var(--text-lo); font: inherit; font-size: var(--text-caption); text-decoration: underline; cursor: pointer;
@@ -1770,87 +1657,16 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .cloud-preview-note a { color: var(--accent); }
 
 /* Footer: the project file actions in the same quiet row. */
-.projects-panel .projects-file { gap: var(--pp-gap); padding: var(--space-2) var(--pp-pad); border-top: 1px solid var(--border-hair); }
-.projects-panel .projects-file h3 { color: var(--text-faint); font-size: var(--text-caption); font-weight: 400; }
-.projects-panel .projects-file .topbar-project-secondary { gap: 4px; }
 
 /* Phones keep touch-sized targets; the layout stays the same. */
-@media (max-width: 640px) {
-  .projects-panel { --pp-row: var(--lw-tap, 44px); width: calc(100vw - 16px); }
-  .projects-panel .btn,
-  .projects-panel .pm-input,
-  .projects-panel .mini-seg button,
-  .projects-panel .projects-header .projects-navigation button,
-  .projects-panel .topbar-project-search .pm-input,
-  .projects-panel .cloud-library-filter .pm-input { min-height: var(--lw-tap, 44px); }
-  .projects-panel .topbar-dialog-close { width: var(--lw-tap, 44px); height: var(--lw-tap, 44px); }
-  .projects-panel .projects-row-actions .btn:not(:first-child),
-  .projects-panel .cloud-project-actions .btn { min-height: var(--lw-tap, 44px); }
-}
-.projects-panel .projects-content,
-.projects-panel .cloud-library,
-.projects-panel .project-library-management { min-width: 0; }
-.projects-panel .cloud-library,
-.projects-panel .project-library-management { grid-template-columns: minmax(0, 1fr); }
-.projects-panel .projects-current-name .proj-status { display: none; }
-.projects-panel .cloud-project-actions { flex-wrap: nowrap; overflow: hidden; }
-.projects-panel .projects-row-actions .btn:not(:first-child),
-.projects-panel .cloud-project-actions .btn { padding: 0 4px; white-space: nowrap; }
-.projects-panel .cloud-project-actions { margin-left: -4px; }
-.projects-panel .projects-file { flex-wrap: nowrap; justify-content: flex-start; }
-.projects-panel .projects-file h3 {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-}
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity { flex: 1 1 auto; }
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity strong { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
-.projects-panel .cloud-library > .cloud-account-session .cloud-identity span { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Library rows with a preview (2026-12-02): the picture on the left spans
    both lines; name and Open on the first, counts and actions below. Both
    tabs share it. */
-.projects-panel .topbar-project-row,
-.projects-panel .cloud-project-row {
-  grid-template-columns: 56px minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  column-gap: var(--space-2);
-  padding: var(--space-2) 0;
-}
-.projects-panel .project-preview {
-  grid-column: 1; grid-row: 1 / span 2;
-  display: block; width: 56px; height: 40px;
-  border-radius: var(--r-md); background: color-mix(in srgb, var(--bg-app) 80%, black);
-  color: var(--text-faint);
-}
-.projects-panel .project-preview.is-empty { border: 1px dashed var(--border-hair); background: none; }
-.projects-panel .topbar-project-row > .topbar-project-name,
-.projects-panel .cloud-project-main { grid-column: 2; grid-row: 1; min-width: 0; display: grid; }
-.projects-panel .topbar-project-name > span {
-  overflow: hidden; color: var(--text-hi); font-size: var(--text-small); font-weight: 500; text-overflow: ellipsis; white-space: nowrap;
-}
-.projects-panel .topbar-project-name > small,
-.projects-panel .cloud-project-main > span { color: var(--text-faint); font-family: inherit; font-size: var(--text-caption); line-height: 1.4; }
-.projects-panel .projects-row-open,
-.projects-panel .cloud-project-open { grid-column: 3; grid-row: 1; align-self: start; }
-.projects-panel .topbar-project-row .projects-row-actions,
-.projects-panel .cloud-project-actions {
-  display: flex; grid-column: 2 / -1; grid-row: 2; gap: 2px var(--space-2); margin-left: 0; flex-wrap: wrap; overflow: visible;
-}
-.projects-panel .topbar-project-row .projects-row-actions .btn,
-.projects-panel .cloud-project-row .cloud-project-actions .btn {
-  min-height: 20px; padding: 0; border: 0; background: none; color: var(--text-faint); font-size: var(--text-caption); white-space: nowrap;
-}
-.projects-panel .topbar-project-row .projects-row-actions .btn:hover,
-.projects-panel .cloud-project-row .cloud-project-actions .btn:hover { color: var(--text-hi); }
-.projects-panel .topbar-project-row > .cloud-rename { grid-column: 2 / -1; grid-row: 1 / span 2; }
-.projects-panel .cloud-project-row > .cloud-open-error { grid-column: 1 / -1; grid-row: 3; }
 .cloud-on-card {
   margin-left: var(--space-2); padding: 0 var(--space-1); border-radius: 999px;
   background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok);
   font-size: var(--text-micro); font-style: normal;
-}
-@media (max-width: 640px) {
-  .projects-panel .topbar-project-row .projects-row-actions .btn,
-  .projects-panel .cloud-project-row .cloud-project-actions .btn { min-height: var(--lw-tap, 44px); }
 }
 
 /* ── Four rooms: a room with tabs (Looks, Play) ─────────────────
@@ -1920,18 +1736,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .room-header .room-slot-status { margin-right: auto; padding-left: var(--space-4); }
 
 /* Artworks: one compact line per artwork, grouped by place. Owner controls sit behind Edit. */
-.projects-panel .artworks-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 var(--pp-gap); padding-bottom: var(--pp-gap); border-bottom: 1px solid var(--border-hair); }
-.projects-panel .artworks-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--pp-row); }
-.projects-panel .artworks-head h3 { margin: 0; flex: 1 1 auto; color: var(--text-lo); font-size: var(--text-caption); font-weight: 400; }
-.projects-panel .artworks-head .btn, .projects-panel .artworks-place-actions .btn, .projects-panel .artworks-row > .btn {
-  min-height: 0; padding: 0 var(--space-2); border: 0; background: none; color: var(--text-faint); font-size: var(--text-caption);
-}
-.projects-panel .artworks-head .btn:hover, .projects-panel .artworks-place-actions .btn:hover, .projects-panel .artworks-row > .btn:hover { color: var(--text-hi); }
-.projects-panel .artworks-place-head { display: flex; align-items: center; gap: var(--space-2); min-height: 0; padding: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-caption); }
-.projects-panel .artworks-place-head strong { flex: 1 1 auto; font-weight: 500; }
-.projects-panel .artworks-place-actions { display: flex; gap: 0; }
-.projects-panel .artworks-place-head .artworks-icon { display: inline-flex; align-items: center; min-height: 0; padding: var(--space-1) var(--space-2); border: 0; background: none; color: var(--text-faint); }
-.projects-panel .artworks-place-head .artworks-icon:hover { color: var(--text-hi); }
 .place-panel { display: flex; flex-direction: column; gap: var(--space-2); }
 .place-panel-head { display: flex; align-items: center; gap: var(--space-2); }
 .place-panel-head h2 { flex: 1 1 auto; margin: 0; }
@@ -1950,52 +1754,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .place-missing { color: var(--text-lo); font-size: var(--text-caption); }
 .place-search { display: flex; justify-content: flex-start; padding-top: var(--space-1); }
 .place-search .btn { min-height: var(--control-h-sm); }
-.projects-panel .artworks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--pp-gap); min-height: var(--pp-row); border-bottom: 1px solid var(--border-hair); }
-.projects-panel .artworks-pick {
-  display: flex; flex: 1 1 0; align-items: baseline; gap: var(--space-2); min-width: 0; min-height: var(--pp-row); padding: 0;
-  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-.projects-panel .artworks-pick strong { flex: none; font-size: var(--text-small); font-weight: 500; color: var(--text-hi); }
-.projects-panel .artworks-pick span { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
-.projects-panel .artworks-pick:hover strong { text-decoration: underline; }
-.projects-panel .artworks-row.is-current .artworks-pick strong { color: var(--accent); }
-.projects-panel .artworks-current { margin-left: auto; color: var(--accent); font-size: var(--text-micro); font-style: normal; }
-.projects-panel .artworks-edit { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--space-1) var(--pp-gap); padding: var(--space-1) 0 var(--pp-gap); }
-.projects-panel .artworks-edit .pm-input { flex: 1 1 8rem; min-width: 0; min-height: var(--control-h-sm); }
-.projects-panel .artworks-edit .artworks-hint { flex: 1 1 100%; margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
-.projects-panel .artworks-edit .artworks-pieces { flex: 1 1 100%; height: auto; min-height: calc(var(--control-h-sm) * 2); padding: var(--space-2) var(--space-3); resize: vertical; }
 /* Plate search: the field and, when there are matches, a short list under it. */
-.projects-panel .artworks-edit .plate-pick { flex: 1 1 8rem; min-width: 0; }
-.projects-panel .plate-pick .pm-input { width: 100%; }
-.projects-panel .plate-pick-list { margin: var(--space-1) 0 0; padding: 0; max-height: 10rem; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-elev); }
-.projects-panel .plate-pick-list[hidden] { display: none; }
-.projects-panel .plate-pick-list li { display: flex; align-items: baseline; gap: var(--space-2); min-height: var(--control-h-sm); padding: 0 var(--space-2); cursor: pointer; }
-.projects-panel .plate-pick-list li strong { flex: none; color: var(--text-hi); font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 500; }
-.projects-panel .plate-pick-list li span { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
-.projects-panel .plate-pick-list li:hover, .projects-panel .plate-pick-list li.is-active { background: var(--bg-sel); }
-.projects-panel .artworks-edit-actions { display: flex; flex: 1 1 100%; gap: 0; }
-.projects-panel .artworks-link { display: flex; flex: 1 1 100%; flex-direction: column; gap: var(--space-1); }
-.projects-panel .artworks-link .artworks-edit-actions { gap: var(--space-1); align-items: center; }
-.projects-panel .artworks-link .artworks-hint { margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
-.projects-panel .artworks-edit-actions .btn, .projects-panel .artworks-edit-inline .btn { min-height: 0; padding: 0 var(--space-2); font-size: var(--text-caption); }
-.projects-panel .artworks-edit-actions .danger { margin-left: auto; color: var(--danger); }
-.projects-panel .artworks-found { flex-direction: column; flex-wrap: nowrap; }
-.projects-panel .artworks-found-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--pp-gap); }
-.projects-panel .artworks-found-pick { display: flex; flex: 1 1 8rem; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-hi); font-size: var(--text-small); }
-.projects-panel .artworks-found-row .pm-input { flex: 1 1 8rem; }
-.projects-panel .artworks-found > .pm-input { flex: none; width: 100%; }
-.projects-panel .artworks-found-tiles { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.projects-panel .artworks-found-tile { display: flex; flex: 1 1 7rem; flex-direction: column; gap: var(--space-1); min-width: 0; max-width: 16rem; padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
-.projects-panel .artworks-found-tile .pm-input { flex: none; width: 100%; }
-.projects-panel .artworks-found-tile-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); }
-.projects-panel .artworks-found-tile-top .artworks-found-pick { flex: 1 1 auto; }
-.projects-panel .artworks-found-short { overflow: hidden; color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; }
-.projects-panel .artworks-found-number { flex: none; color: var(--text-hi); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
-.projects-panel .artworks-found-handle { cursor: grab; padding: 0 var(--space-1); color: var(--text-faint); }
-.projects-panel .artworks-found-tile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); min-height: var(--control-h-sm); }
-.projects-panel .artworks-found-start { color: var(--text-lo); font-size: var(--text-caption); }
-.projects-panel .artworks-together-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.projects-panel .artworks-together-line span { color: var(--text-hi); font-size: var(--text-small); }
 .place-scenes { display: flex; flex-direction: column; gap: var(--space-1); }
 .place-scene-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .place-scene { display: inline-flex; align-items: center; }

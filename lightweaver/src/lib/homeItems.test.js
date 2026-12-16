@@ -75,3 +75,12 @@ test('relative time reads in plain words', () => {
   assert.equal(ago(100 * 86400_000), '3 months ago');
   assert.equal(relativeTime(0, now), '');
 });
+
+test('online and file items know they have artwork from the stored summary', () => {
+  const summary = { v: 1, leds: 3, gpios: [], strips: 1, art: true, preview: null };
+  const items = buildHomeItems({
+    onlineProjects: [{ id: 'a', title: 'A', summary, updatedAt: 1 }],
+    fileEntries: [{ key: 'f', projectName: 'F', summary, updatedAt: 2 }],
+  });
+  assert.deepEqual(items.map(item => item.hasArtwork), [true, true]);
+});

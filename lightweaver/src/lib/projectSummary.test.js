@@ -37,7 +37,7 @@ test('a huge project still yields a bounded preview', () => {
 
 test('an empty project has counts and no preview', () => {
   const summary = projectSummary({ layout: { strips: [] } });
-  assert.deepEqual(summary, { v: 1, leds: 0, gpios: [], strips: 0, preview: null });
+  assert.deepEqual(summary, { v: 1, leds: 0, gpios: [], strips: 0, art: false, preview: null });
   assert.equal(projectSummaryLine(summary), '0 LEDs');
 });
 
@@ -55,4 +55,12 @@ test('names the counts in one short line', () => {
   assert.equal(projectSummaryLine({ leds: 41, gpios: [18] }), '41 LEDs · 1 output');
   assert.equal(projectSummaryLine({ leds: 192, gpios: [15, 16, 17] }), '192 LEDs · 3 outputs');
   assert.equal(projectSummaryLine(null), '');
+});
+
+test('a summary says whether the project carries artwork, and old summaries read as none', () => {
+  const withArt = projectSummary({ layout: { strips: [], svgText: '<svg/>' } });
+  assert.equal(withArt.art, true);
+  assert.equal(readProjectSummary(JSON.stringify(withArt)).art, true);
+  const { art, ...old } = withArt;
+  assert.equal(readProjectSummary(old).art, false);
 });

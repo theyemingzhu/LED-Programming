@@ -174,6 +174,25 @@ test('the quick switcher lists recent projects, opens one, and reaches Home and 
   await expect(page).toHaveURL(/home=recent/);
 });
 
+test('on a phone the quick switcher is a chevron beside the project name, and its menu fits the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await seedBrowserProjects(page, ['One', 'Two']);
+  const switcher = page.getByTestId('topbar-project-switcher');
+  await expect(switcher).toBeVisible();
+  const box = await switcher.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(32);
+  expect(box!.height).toBeGreaterThanOrEqual(32);
+  await switcher.click();
+  const menu = page.getByRole('menu', { name: 'Recent projects' });
+  await expect(menu).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(390);
+  await menu.getByRole('menuitem', { name: /^Two/ }).click();
+  await expect(page.locator('.crumb .proj')).toHaveText('Two');
+});
+
 test('People and access shows for an owner only', async ({ page, browser }) => {
   const owner = new LibraryFixture('owner');
   await owner.install(page);
