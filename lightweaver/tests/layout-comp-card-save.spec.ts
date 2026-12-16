@@ -235,3 +235,20 @@ test('taking the comp out in Layout, or deleting its arrangement, leaves no entr
   await page.getByTestId('grouping-comp').click();
   await expect.poll(async () => (await compEntries(page)).length).toBe(0);
 });
+
+test('adding a comp to an installed project turns the footer to Save to card at once', async ({ page }) => {
+  await blankCardAndWings(page);
+  await openArrange(page);
+  await page.getByTestId('layout-check-and-install').click();
+  const blankSave = page.getByTestId('blank-card-save');
+  await expect(blankSave).toBeVisible({ timeout: SETTLE_MS });
+  await blankSave.click();
+  await answerFirstInstallCheck(page, { timeout: SETTLE_MS });
+  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
+  const chip = page.getByTestId('card-link-status');
+  await expect(chip).toContainText('Connected', { timeout: SETTLE_MS });
+  await openArrange(page);
+  await page.getByTestId('grouping-comp').click();
+  await expect.poll(async () => (await compEntries(page)).length).toBe(1);
+  await expect(chip, 'the bench card once stayed on Connected for 25 s here').toHaveText('Save to card', { timeout: 3000 });
+});
