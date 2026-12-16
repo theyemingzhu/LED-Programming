@@ -484,6 +484,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // The tree, flattened once: where each node sits, and which rows show.
   const rows = useMemo(() => flattenGrouping(grouping), [grouping]);
   const tints = useMemo(() => arrangeTints(grouping, strips, gpioColors), [grouping, strips, gpioColors]);
+  const stripNames = useMemo(() => Object.fromEntries((strips || []).map(strip => [strip.id, strip.name || strip.id])), [strips]);
   // The separately playing parts: players, strips with their own look, and strips in no layer. A card plays about 12.
   const partsMap = useMemo(() => compileGroupingMap(resolved, strips), [resolved, strips]);
   // Exactly the parts a save would send (lib/cardArrangement.js), mirrors and
@@ -2195,7 +2196,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                         actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
         )}
         {editingSwatch && (
-          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries}/>
+          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries} stripNames={stripNames}/>
         )}
       </section>
     );
@@ -2341,7 +2342,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
       )}
       {editingSwatch && (
-        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries}/>
+        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries} stripNames={stripNames}/>
       )}
 
       {editingPlaced && selectedOverlay && (

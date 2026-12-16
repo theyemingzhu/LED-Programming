@@ -16,8 +16,8 @@ export function revealSwatchUse(entry) {
   else send('lw:reveal', { groupingId: entry.item.groupingId, ref: entry.kind === 'layer' ? layerRef(entry.item.layerId) : stripRef(entry.item.stripId) });
 }
 
-export function SwatchWhereLine({ groupings, playlist = null, swatchId, empty = 'Not used yet.', tail = '' }) {
-  const where = swatchWhere(groupings, playlist, swatchId);
+export function SwatchWhereLine({ groupings, playlist = null, swatchId, stripNames = null, empty = 'Not used yet.', tail = '' }) {
+  const where = swatchWhere(groupings, playlist, swatchId, { stripNames });
   if (where.total === 0) return <p className="lopt-help lopt-help-first" data-testid="swatch-usage">{empty}</p>;
   const { shown, more } = swatchWhereList(where, 4);
   return (
@@ -28,11 +28,10 @@ export function SwatchWhereLine({ groupings, playlist = null, swatchId, empty = 
           <button type="button" className="swopt-where-name" data-testid="swatch-where-name" data-kind={entry.kind}
                   title={entry.kind === 'moment' ? 'Show this Moment in the Timeline' : 'Show this in the Layers panel'}
                   onClick={() => revealSwatchUse(entry)}>{entry.name}</button>
-          {at < shown.length - 1 ? ',' : ''}
+          {at < shown.length - 1 ? ',' : more === 0 ? '.' : ''}
         </span>
       ))}
       {more > 0 && <span data-testid="swatch-where-more">{`and ${more} more.`}</span>}
-      {more === 0 && <span>.</span>}
       {tail && <span>{tail}</span>}
     </p>
   );
@@ -41,17 +40,18 @@ export function SwatchWhereLine({ groupings, playlist = null, swatchId, empty = 
 // The delete question. With nothing using the swatch the button deletes at once
 // (no question); otherwise `deleteWhere` says what is using it and the panel
 // shows this question, which names what will change, Moments included.
-export const deleteWhere = (groupings, playlist, swatchId) => swatchWhere(groupings, playlist, swatchId);
+export const deleteWhere = (groupings, playlist, swatchId, stripNames = null) => swatchWhere(groupings, playlist, swatchId, { stripNames });
 
 export function DeleteQuestion({ name, where, outcome, onConfirm, onCancel }) {
   const parts = [];
   if (where.layers.length) parts.push(plural(where.layers.length, 'layer'));
   if (where.strips.length) parts.push(plural(where.strips.length, 'strip'));
   if (where.moments.length) parts.push(plural(where.moments.length, 'Moment'));
+  const total = where.layers.length + where.strips.length + where.moments.length;
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || 'Nothing';
   return (
     <div className="swopt-ask" role="alertdialog" aria-label={`Delete ${name}?`} data-testid="swatch-delete-question">
-      <p>{`Delete "${name}"? ${list} using it ${outcome}.`}</p>
+      <p>{`Delete "${name}"? ${list} ${total === 1 ? 'uses' : 'use'} it. ${total === 1 ? 'It' : 'They'} will ${outcome}.`}</p>
       <button type="button" className="btn primary" data-testid="swatch-delete-confirm" onClick={onConfirm}>Delete</button>
       <button type="button" className="btn" data-testid="swatch-delete-cancel" autoFocus onClick={onCancel}>Keep it</button>
     </div>

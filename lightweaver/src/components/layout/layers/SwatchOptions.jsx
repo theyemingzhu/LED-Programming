@@ -32,7 +32,7 @@ export function SwatchOptions(props) {
     : <CodedSwatchOptions key="coded" {...props}/>;
 }
 
-function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null }) {
+function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null, stripNames = null }) {
   const nameRef = useRef(null);
   const focusName = useRef(false);
   const swatch = swatchOf(groupings, swatchId);
@@ -92,7 +92,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
   const exploreFromThis = () => onExploreFrom?.(converted.recipe, label);
   const reset = () => update(current => removeSwatch(current, swatch.id));
   const remove = () => update(current => removeSwatch(current, swatch.id));
-  const whereUsed = deleteWhere(groupings, playlist, swatch.id);
+  const whereUsed = deleteWhere(groupings, playlist, swatch.id, stripNames);
   const startDelete = () => { if (whereUsed.total === 0) remove(); else setAsking(true); };
 
   return (
@@ -128,7 +128,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
         </div>
 
         <div className="lopt-section">
-          <SwatchWhereLine groupings={groupings} playlist={playlist} swatchId={swatch.id} tail=" A change here changes all of them."/>
+          <SwatchWhereLine groupings={groupings} playlist={playlist} stripNames={stripNames} swatchId={swatch.id} tail=" A change here changes all of them."/>
           <div className="lopt-buttons">
             <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
                     title="Make a pattern of layers you can change, from these colours">Build from this</button>

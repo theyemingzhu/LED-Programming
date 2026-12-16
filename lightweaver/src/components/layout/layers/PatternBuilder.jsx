@@ -98,7 +98,7 @@ function useReorder(onMove) {
   return props;
 }
 
-export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null }) {
+export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null, stripNames = null }) {
   const { projectId } = useProject();
   const [labError, setLabError] = useState('');
   const [asking, setAsking] = useState(false);
@@ -160,7 +160,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
     lastEdit.current = { control, at: now };
     update(current => setSwatchRecipe(current, swatch.id, next), joins ? { history: false } : undefined);
   };
-  const whereUsed = deleteWhere(groupings, playlist, swatch.id);
+  const whereUsed = deleteWhere(groupings, playlist, swatch.id, stripNames);
   const layer = recipe.layers[selected] || recipe.layers[0];
   const controls = layerControls(layer);
   const kind = controls.kind;
@@ -412,10 +412,10 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
 
         {labError && <p className="pb-note" role="alert" data-testid="builder-lab-error">{labError}</p>}
         {lacksRecipes && <p className="pb-note" role="status" data-testid="builder-card-update">{RECIPE_RECORDING_NOTE}</p>}
-        {asking && <DeleteQuestion name={swatch.name} where={whereUsed} outcome="lose their pattern"
+        {asking && <DeleteQuestion name={swatch.name} where={whereUsed} outcome="lose this pattern"
                                    onConfirm={() => { setAsking(false); remove(); }} onCancel={() => setAsking(false)}/>}
         <footer className="pb-foot">
-          <SwatchWhereLine groupings={groupings} playlist={playlist} swatchId={swatch.id} empty="Not used yet. Drag it onto a layer."/>
+          <SwatchWhereLine groupings={groupings} playlist={playlist} stripNames={stripNames} swatchId={swatch.id} empty="Not used yet. Drag it onto a layer."/>
           {onExploreFrom && <button type="button" className="btn" data-testid="builder-explore" onClick={exploreFromThis}
                   title="See patterns like this one on a wall of tries">Explore from this</button>}
           <button type="button" className="btn" data-testid="builder-open-lab" onClick={openInLab}
