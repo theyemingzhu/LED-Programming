@@ -49,7 +49,7 @@ function DurationInput({ value, label, disabled, onCommit }) {
     if (!text.trim() || !Number.isInteger(number) || number < 1 || number > 3600) { setInvalid(true); return; }
     setInvalid(false); onCommit(number);
   };
-  return <label className="cl-duration"><input type="number" aria-label={label} aria-invalid={invalid} title={invalid ? 'Use 1 to 3,600 whole seconds' : undefined} min={1} max={3600} step={1} value={text} disabled={disabled} onChange={event => { setText(event.target.value); setInvalid(false); }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { commit(); event.currentTarget.blur(); } }} /><span>sec</span>{invalid && <span role="alert">1–3,600</span>}</label>;
+  return <label className="cl-duration"><span className="cl-field-label">Plays for</span><input type="number" aria-label={label} aria-invalid={invalid} title={invalid ? 'Use 1 to 3,600 whole seconds' : undefined} min={1} max={3600} step={1} value={text} disabled={disabled} onChange={event => { setText(event.target.value); setInvalid(false); }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { commit(); event.currentTarget.blur(); } }} /><span>seconds</span>{invalid && <span role="alert">1–3,600</span>}</label>;
 }
 
 export default function ClientApp() {
@@ -472,18 +472,21 @@ export default function ClientApp() {
               {draft.map((entry, index) => {
                 const label = labelOf(entry.patternId);
                 return <div className="cl-playlist-row" data-moment-index={index} key={`${entry.patternId}-${index}`}>
-                  <span className="cl-row-number">{index + 1}</span>
-                  <span className="cl-row-title">{label}</span>
-                  <DurationInput label={`Duration for ${label}, Moment ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
-                  <div className="cl-row-actions">
+                  <div className="cl-row-head">
+                    <span className="cl-moment-swatch" aria-hidden="true" style={{ backgroundImage: swatchOf(entry.patternId) }} />
+                    <span className="cl-row-title"><span className="cl-row-number">Moment {index + 1}</span>{label}</span>
                     <span className="cl-row-handle" role="img" aria-label={`Hold and drag to move Moment ${index + 1}`} data-testid="moment-handle" onPointerDown={event => holdMoment(event, index)}>⠿</span>
-                    <button aria-label={`Remove Moment ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>×</button>
+                  </div>
+                  <div className="cl-row-body">
+                    <DurationInput label={`Duration for ${label}, Moment ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
+                    <button className="cl-row-remove" aria-label={`Remove Moment ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>Remove</button>
                   </div>
                 </div>;
               })}
               {!draft.length && <div className="cl-empty"><h3>No Moments yet</h3><p>Add a look and choose how long it plays.</p></div>}
               <div className="cl-add-row">
-                <select aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
+                <label className="cl-add-label" htmlFor="cl-add-look">Add a look to the timeline</label>
+                <select id="cl-add-look" aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
                   {patterns.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
                 </select>
                 <button className="cl-button" disabled={disabled || !addId || draft.length >= CLIENT_PLAYLIST_LIMIT} onClick={() => editEntries([...draft, { patternId: addId, dwellSeconds: 30 }])}>Add a Moment</button>
