@@ -7,7 +7,7 @@ import {
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
-import { groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
+import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
 import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
@@ -36,7 +36,6 @@ import { layerChipFor } from './layerChip.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './usePointerDrag.js';
-import * as soundSpread from '../../../lib/soundSpread.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
@@ -349,12 +348,23 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const menuListRef = useRef(null);
   const tabFocusRef = useRef(null);
   const fitRef = useRef(null);
-  // Deleting an arrangement also moves the playlist entries that played on it.
+  // Deleting a comp asks first, in the comp menu itself. It also moves the Moments that played on it.
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const deleteFallback = deleteTarget ? arrangements.find(item => item.id !== deleteTarget.id) : null;
+  const deleteUsed = deleteFallback ? useCounts.get(deleteTarget.id) || 0 : 0;
   const deleteArrangement = target => {
+    if (arrangementCount < 2) return;
+    setDeleteTarget(target);
+    setMenu('delete');
+  };
+  const confirmDeleteArrangement = () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    setMenu(null);
+    if (!target) return;
     const fallback = arrangements.find(item => item.id !== target.id);
-    const used = fallback ? useCounts.get(target.id) || 0 : 0;
-    const note = used ? ` ${used} ${used === 1 ? 'Moment' : 'Moments'} will play on ${fallback.name} instead.` : '';
-    if (!window.confirm(`Delete the comp "${target.name}"? The strips themselves stay.${note}`)) return;
+    if (!fallback) return;
+    const used = useCounts.get(target.id) || 0;
     update(current => removeGrouping(current, target.id));
     if (used) {
       setStandaloneController(previous => {
@@ -1682,8 +1692,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const effectSwatch = effect?.look?.swatchId ? swatchOf(groupings, effect.look.swatchId) : null;
     const reacts = Boolean(pattern) && reactsToSound(effectSwatch);
     // Lane B names the part of the sound a swatch answers; without it the mark just says it reacts.
-    const bandOfReact = soundSpread['bandOfReact'];
-    const band = reacts && typeof bandOfReact === 'function' ? bandOfReact(effectSwatch?.react) : null;
+    const band = reacts ? bandOfReact(effectSwatch?.react) : null;
     const answers = band ? `, answers ${BAND_WORDS[band] || `the ${band}`}` : '';
     const label = pattern ? `Plays ${pattern.label}${effect.mirror ? `, mirroring ${effect.from}` : effect.own || !effect.from ? '' : `, from ${effect.from}`}${answers}` : 'No pattern yet';
     // A row that plays its own swatch lets the chip be carried to another row, strip, LED or the Timeline.
@@ -2105,8 +2114,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           </div>
         </div>
         {menu && menu !== 'ctx' && <div className="arr-menu" ref={menuListRef} role="menu" data-arr-menu
-                      data-testid={menu === 'more' ? 'grouping-menu-list' : menu === 'takeout' ? 'comp-takeout-ask' : 'grouping-overflow-list'}
-                      aria-label={menu === 'more' ? 'Comp actions' : menu === 'takeout' ? 'Take this comp out of the Timeline' : 'More comps'}
+                      data-testid={menu === 'more' ? 'grouping-menu-list' : menu === 'takeout' ? 'comp-takeout-ask' : menu === 'delete' ? 'comp-delete-ask' : 'grouping-overflow-list'}
+                      aria-label={menu === 'more' ? 'Comp actions' : menu === 'takeout' ? 'Take this comp out of the Timeline' : menu === 'delete' ? 'Delete this comp' : 'More comps'}
                       onKeyDown={menuKeyDown}>
           {menu === 'more' ? <>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-empty" onClick={emptyArrangement}
@@ -2132,13 +2141,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                     title={arrangementCount < 2 ? 'The last comp cannot be deleted' : `Delete "${grouping.name}". The strips are not touched.`}
                     onClick={() => {
                       if (arrangementCount < 2) return;
-                      closeMenu(true);
                       deleteArrangement(grouping);
                     }}>Delete</button>
           </> : menu === 'takeout' ? <>
             <p className="arr-ask">{`${momentsWithChanges} ${momentsWithChanges === 1 ? 'Moment holds' : 'Moments hold'} layer changes. Taking this comp out of the Timeline removes ${momentsWithChanges === 1 ? 'it' : 'them'}.`}</p>
             <button type="button" role="menuitem" className="arr-item" data-testid="comp-takeout-confirm" onClick={applyCompToggle}>Take it out</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="comp-takeout-keep" onClick={() => closeMenu(true)}>Keep it</button>
+          </> : menu === 'delete' && deleteTarget ? <>
+            <p className="arr-ask">{`Delete the comp "${deleteTarget.name}"? The strips themselves stay.${deleteUsed && deleteFallback ? ` ${deleteUsed} ${deleteUsed === 1 ? 'Moment plays' : 'Moments play'} on ${deleteFallback.name} instead.` : ''}`}</p>
+            <button type="button" role="menuitem" className="arr-item is-danger" data-testid="comp-delete-confirm" onClick={confirmDeleteArrangement}>Delete</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="comp-delete-keep" onClick={() => { setDeleteTarget(null); closeMenu(true); }}>Keep it</button>
           </> : hiddenArrangements.map(item => (
             <button key={item.id} type="button" role="menuitem" className="arr-item" data-testid={`grouping-overflow-${item.id}`} title={item.name}
                     onClick={() => { setMenu(null); tabFocusRef.current = item.id; openArrangement(item.id); }}>{item.name}</button>
