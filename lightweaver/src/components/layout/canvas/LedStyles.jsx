@@ -18,16 +18,16 @@ export function readLedStyle() {
   } catch { return 'chip'; }
 }
 
-const DARK = 'oklch(24% 0.012 240)';
+const DARK = 'oklch(24% 0.012 65)';
 
 // The wiring aid: white for a pixel being counted, blue at its first, red at its last. These are
 // literal colours on purpose. They stand for the real light on the strip, not
 // for interface chrome, so they must not follow the theme.
 export const MARKER_LIGHT = { white: '#ffffff', blue: '#2f6bff', red: '#ff2020' };
-const BODY = 'oklch(15% 0.012 240)';
-// The frame around an end pixel is interface, not light: a soft sky blue at the
+const BODY = 'oklch(15% 0.012 65)';
+// The frame around an end pixel is interface, not light: a soft green at the
 // first LED and a warm coral at the last, gentler than the pure light inside them.
-const END_MARK = { blue: 'oklch(72% 0.13 250)', red: 'oklch(70% 0.17 28)' };
+const END_MARK = { blue: 'oklch(74% 0.14 145)', red: 'oklch(70% 0.17 28)' };
 
 // Direction of travel at each pixel, from its neighbours.
 function tangents(pixels) {

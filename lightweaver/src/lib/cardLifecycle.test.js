@@ -58,7 +58,7 @@ test('one lifecycle orders exact failures ahead of generic connection copy', () 
   const cases = [
     [{ link: { state: 'disconnected' } }, 'disconnected', 'Not connected', 'connect-card'],
     [{ link: { state: 'connecting' } }, 'connecting', 'Connecting', 'connect-card'],
-    [{ link: { state: 'disconnected', reason: 'found-unpaired' } }, 'found-unpaired', 'Found — pair', 'pair-card'],
+    [{ link: { state: 'disconnected', reason: 'found-unpaired' } }, 'found-unpaired', 'Found, pair', 'pair-card'],
     [{ link: { state: 'connecting', activity: 'recovering' } }, 'recovering', 'Recovering', 'recover-operation'],
     [{ link: { state: 'reconnecting' } }, 'reconnecting', 'Card stopped responding', 'reconnect-card'],
     [{ link: { state: 'revalidating', reason: 'card-restarted' } }, 'verifying', 'Card restarted — verifying', 'reconnect-card'],

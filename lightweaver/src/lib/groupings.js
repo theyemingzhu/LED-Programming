@@ -62,6 +62,7 @@ import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPatte
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
+import { getCardPatternById } from './cardPatternBank.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -939,7 +940,7 @@ export function duplicateSwatch(state, swatchId, name = '') {
   let label = text(name);
   if (!label) {
     const taken = new Set(customSwatches(state).map(entry => entry.name));
-    const base = source.custom ? source.name : source.patternId;
+    const base = source.custom ? source.name : (getCardPatternById(source.patternId)?.label || source.patternId);
     label = `${base} copy`;
     for (let n = 2; taken.has(label); n += 1) label = `${base} copy ${n}`;
   }

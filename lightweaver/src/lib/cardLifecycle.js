@@ -9,7 +9,7 @@ const LABELS = Object.freeze({
   recovering: 'Recovering',
   reconnecting: 'Card stopped responding',
   verifying: 'Card restarted — verifying',
-  'found-unpaired': 'Found — pair',
+  'found-unpaired': 'Found, pair',
   updating: 'Updating card',
   'update-recovering': 'Restarting card',
   'wrong-card': 'Wrong card',

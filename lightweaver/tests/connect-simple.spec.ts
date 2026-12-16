@@ -249,9 +249,9 @@ test('a discovered unpaired card offers one-tap pair, not another Connect this c
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found . pair/);
 
-  // One tap: "Found — pair" pairs (simpler-journeys C5), with no dialog and
+  // One tap: "Found, pair" pairs (simpler-journeys C5), with no dialog and
   // no second Connect this card. On the pair surface the control's accessible
-  // name is the status itself ("Found — pair"), not "Connect Lightweaver · ...".
+  // name is the status itself ("Found, pair"), not "Connect Lightweaver · ...".
   await page.getByRole('button', { name: /Found . pair/ }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe('lw-found-unpaired');
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);

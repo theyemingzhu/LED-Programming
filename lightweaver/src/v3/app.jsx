@@ -2162,7 +2162,7 @@ function Shell({ offlineUpdateController = null }) {
       void saveProjectToCard();
       return;
     }
-    // "Found — pair" does what it says (simpler-journeys C5): pairing a card
+    // "Found, pair" does what it says (simpler-journeys C5): pairing a card
     // already found is the whole job, the same pairDiscoveredCard the dialog's
     // Connect calls. Only a failure opens the dialog, which then explains it.
     if (surface === 'pair') {

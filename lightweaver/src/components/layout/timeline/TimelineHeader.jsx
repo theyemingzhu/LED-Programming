@@ -38,7 +38,7 @@ function MiniStrip({ moments, arrangements, onOpen }) {
 // The title bar: the one row that stays when the Timeline is closed.
 export function TimelineHeader({
   open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
-  onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, onCardMenu, hasMoments, onOpen,
+  onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, cardWaits = 0, onCardMenu, hasMoments, onOpen,
 }) {
   const button = (props, children) => <button type="button" className="tl-btn" {...props}>{children}</button>;
   return (
@@ -71,6 +71,7 @@ export function TimelineHeader({
       {cardLabel && (
         <button type="button" className={`tl-card${cardLabel === 'On the card' ? ' is-on' : ''}`} aria-haspopup="menu" data-testid="timeline-card" onClick={onCardMenu}>
           <i className="tl-dot" aria-hidden="true"/>{cardLabel}
+          {cardWaits > 0 && <b className="tl-card-mark" data-testid="timeline-card-mark" title="Some of this waits for the card" aria-label="Some of this waits for the card">!</b>}
         </button>
       )}
     </div>

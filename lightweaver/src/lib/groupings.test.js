@@ -761,11 +761,11 @@ test('duplicateSwatch: a named, independent copy', () => {
   const tuned = updateSwatch(state, 'fire', { speed: 2 });
   const first = duplicateSwatch(tuned, 'fire');
   assert.equal(first.swatchId, 's1');
-  assert.deepEqual(swatchOf(first.state, 's1'), { id: 's1', patternId: 'fire', name: 'fire copy', speed: 2, brightness: 1, hueShift: 0, custom: true, changed: true });
+  assert.deepEqual(swatchOf(first.state, 's1'), { id: 's1', patternId: 'fire', name: 'Fire copy', speed: 2, brightness: 1, hueShift: 0, custom: true, changed: true });
   const second = duplicateSwatch(first.state, 'fire');
-  assert.equal(swatchOf(second.state, second.swatchId).name, 'fire copy 2');
+  assert.equal(swatchOf(second.state, second.swatchId).name, 'Fire copy 2');
   const third = duplicateSwatch(second.state, 's1');
-  assert.equal(swatchOf(third.state, third.swatchId).name, 'fire copy copy');
+  assert.equal(swatchOf(third.state, third.swatchId).name, 'Fire copy copy');
   assert.equal(swatchOf(duplicateSwatch(third.state, 's1', '  Mine ').state, 's4').name, 'Mine');
   assert.deepEqual(duplicateSwatch(tuned, 's9'), { state: tuned, swatchId: null });
   // Editing the copy leaves every user of the original alone.

@@ -27,7 +27,7 @@ export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu
     });
   };
   return (
-    <div className="tl-list" role="listbox" aria-label="Moments" data-testid="timeline-list">
+    <div className="tl-list" role="listbox" aria-label="Moments" data-testid="timeline-list" data-timeline-drop="moments" data-drop-axis="y">
       {moments.map((moment, index) => {
         const name = momentName(moment, arrangements);
         const selected = moment.id === selectedId;
@@ -37,11 +37,7 @@ export function MomentList({ moments, arrangements, selectedId, onSelect, onMenu
                onClick={() => onSelect(moment.id, moment.startMs)}
                onKeyDown={event => {
                  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(moment.id, moment.startMs); }
-                 else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.altKey) {
-                   event.preventDefault();
-                   const to = index + (event.key === 'ArrowDown' ? 1 : -1);
-                   if (to >= 0 && to < moments.length) actions.move(moment.id, to);
-                 } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                 else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                    event.preventDefault();
                    event.currentTarget.parentElement.querySelectorAll('[data-moment-row]')[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
                  } else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); actions.remove(moment.id); }

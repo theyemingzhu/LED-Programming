@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { MAX_FLOW_REPEATS, MIN_FLOW_REPEATS, setLayerFlow } from '../../../lib/groupings.js';
 import { overlayHistoryStep } from './overlayStore.js';
 import './flow-row.css';
@@ -36,7 +38,19 @@ const FlowIcon = {
   reverse: svg(<path d="M2.500 5.500h10m-2.500-2.500 2.500 2.500-2.500 2.500M13.500 10.500h-10m2.500-2.500-2.500 2.500 2.500 2.500"/>),
 };
 
+export const FLOW_RECORDING_NOTE = 'This card plays Flow as a 20 second recording. Update the card to play it live.';
+export const RECIPE_RECORDING_NOTE = 'This card plays built patterns as a 20 second recording. Update the card to play them live.';
+
+// True when a card is connected, has reported what it can do, and does not
+// report `capability` (layerFlow, layerRecipes). Quiet otherwise: no card, or
+// no readiness yet, says nothing.
+export function useCardLacks(capability) {
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  return isCardLinkConnected(cardLink) && Boolean(cardLink?.readiness) && !(Number(cardLink.readiness.capabilities?.[capability]) >= 1);
+}
+
 export function FlowRow({ layer, groupingId, update }) {
+  const lacksFlow = useCardLacks('layerFlow');
   const flow = layer.flow || null;
   const write = next => update(
     current => setLayerFlow(current, groupingId, layer.id, next),
@@ -105,6 +119,7 @@ export function FlowRow({ layer, groupingId, update }) {
         )}
       </div>
       {drawing && <p className="ptn-flow-note" data-testid="flow-draw-note">Draw a line across the artwork. Light travels along it from where you start.</p>}
+      {lacksFlow && flow && <p className="ptn-card-note" role="status" data-testid="flow-card-update">{FLOW_RECORDING_NOTE}</p>}
     </div>
   );
 }

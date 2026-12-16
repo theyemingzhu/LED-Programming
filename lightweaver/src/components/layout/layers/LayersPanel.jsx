@@ -2,12 +2,12 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCal
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
-  activeGrouping, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
+  activeGrouping, addBlankGrouping, addBuiltSwatch, addEmptyGrouping, addGrouping, addKaleidoscope, allLayers, duplicateSwatch, insertStripAfter, removeSwatch, addLayer, canMoveNodes, findLayer, flattenGrouping, isKaleidoscope, KALEIDOSCOPE_SIDES,
   kaleidoscopeReflects, kaleidoscopeSidesOf, layerCanFlow, layerRef, removeKaleidoscope, setKaleidoscope,
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
-  resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, unsortedStripIds,
+  resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
-import { groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
+import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
 import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
 import { arrangementCardFit } from '../../../lib/cardArrangement.js';
@@ -35,7 +35,7 @@ import { schematicStripColor } from '../shared/gpioColors.js';
 import { layerChipFor } from './layerChip.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
-import { usePointerDrag, useRowShift, startTouchHold } from './usePointerDrag.js';
+import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './usePointerDrag.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
@@ -128,6 +128,8 @@ const LANDED_MS = 520;
 const isLayerRef = ref => ref.startsWith('layer:');
 const idOfRef = ref => ref.slice(ref.indexOf(':') + 1);
 const nodeRef = node => (node.stripId ? stripRef(node.stripId) : layerRef(node.id));
+
+const BAND_WORDS = { bass: 'the bass', low: 'the bass', mid: 'the mids', mids: 'the mids', high: 'the highs', highs: 'the highs', treble: 'the highs' };
 
 // The lowest whole number no arrangement is named yet: 1, 2, 3...
 export function nextCompNumber(groupings) {
@@ -327,21 +329,42 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // A comp is the open arrangement played from the playlist, by reference: the
   // entry holds only the arrangement's id, so tuning it here tunes the comp.
   const inPlaylist = playlistContainsComp(playlistEntries, grouping.id);
-  const toggleComp = () => {
+  // Tells the Timeline to show where a comp is (it opens, selects and scrolls to it).
+  const revealInTimeline = groupingId => window.setTimeout(() => window.dispatchEvent(new CustomEvent('lw:timeline-reveal', { detail: { groupingId } })), 0);
+  // Moments of this comp that hold layer changes: taking the comp out would lose them, so it asks first.
+  const momentsWithChanges = (Array.isArray(playlistEntries) ? playlistEntries : [])
+    .filter(entry => entry?.type === 'comp' && entry.groupingId === grouping.id && Array.isArray(entry.changes) && entry.changes.length).length;
+  const applyCompToggle = () => {
     setMenu(null);
     setStandaloneController(previous => withCompInController(previous, grouping, !inPlaylist, { groupingIds: arrangements.map(item => item.id) }));
+    if (!inPlaylist) revealInTimeline(grouping.id);
+  };
+  const toggleComp = () => {
+    if (inPlaylist && momentsWithChanges) { setMenu(menu === 'takeout' ? null : 'takeout'); return; }
+    applyCompToggle();
   };
   const tabsRef = useRef(null);
   const shellRef = useRef(null);
   const menuListRef = useRef(null);
   const tabFocusRef = useRef(null);
   const fitRef = useRef(null);
-  // Deleting an arrangement also moves the playlist entries that played on it.
+  // Deleting a comp asks first, in the comp menu itself. It also moves the Moments that played on it.
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const deleteFallback = deleteTarget ? arrangements.find(item => item.id !== deleteTarget.id) : null;
+  const deleteUsed = deleteFallback ? useCounts.get(deleteTarget.id) || 0 : 0;
   const deleteArrangement = target => {
+    if (arrangementCount < 2) return;
+    setDeleteTarget(target);
+    setMenu('delete');
+  };
+  const confirmDeleteArrangement = () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    setMenu(null);
+    if (!target) return;
     const fallback = arrangements.find(item => item.id !== target.id);
-    const used = fallback ? useCounts.get(target.id) || 0 : 0;
-    const note = used ? ` ${used} ${used === 1 ? 'Moment' : 'Moments'} in the Timeline will play on ${fallback.name} instead.` : '';
-    if (!window.confirm(`Delete the arrangement "${target.name}"? The strips themselves stay.${note}`)) return;
+    if (!fallback) return;
+    const used = useCounts.get(target.id) || 0;
     update(current => removeGrouping(current, target.id));
     if (used) {
       setStandaloneController(previous => {
@@ -461,6 +484,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // The tree, flattened once: where each node sits, and which rows show.
   const rows = useMemo(() => flattenGrouping(grouping), [grouping]);
   const tints = useMemo(() => arrangeTints(grouping, strips, gpioColors), [grouping, strips, gpioColors]);
+  const stripNames = useMemo(() => Object.fromEntries((strips || []).map(strip => [strip.id, strip.name || strip.id])), [strips]);
   // The separately playing parts: players, strips with their own look, and strips in no layer. A card plays about 12.
   const partsMap = useMemo(() => compileGroupingMap(resolved, strips), [resolved, strips]);
   // Exactly the parts a save would send (lib/cardArrangement.js), mirrors and
@@ -707,17 +731,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     },
   });
   const dropSlot = useRowShift(drag, () => panelRef.current);
-
-  const nudge = (ref, direction) => {
-    const node = info.get(ref);
-    if (!node || node.unsorted || isLocked(ref)) return;
-    const siblings = childRefs(node.parentId);
-    const index = siblings.indexOf(ref);
-    if (index < 0 || !siblings[index + direction]) return;
-    const beforeRef = direction < 0 ? siblings[index - 1] : siblings[index + 2] ?? null;
-    focusAfterRef.current = ref;
-    update(current => moveNodes(current, grouping.id, [ref], { parentId: node.parentId, beforeRef }));
-  };
 
   // Selecting a layer selects its strips on the canvas too.
   const selectLayer = (layerId, additive) => {
@@ -1036,9 +1049,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     ]);
   };
   const swatchMenu = (event, entry) => openMenuAt(event, [
-    { id: 'edit', label: 'Edit...', run: () => setEditingSwatch(entry.id) },
+    { id: 'edit', label: 'Options...', run: () => setEditingSwatch(entry.id) },
     { id: 'duplicate', label: 'Make a copy', run: () => update(current => duplicateSwatch(current, entry.id).state || current) },
-    { id: 'delete', label: 'Delete', disabled: !entry.custom, run: () => update(current => removeSwatch(current, entry.id)) },
+    // A swatch that something plays is not deleted silently: its options say where it is used and ask there.
+    { id: 'delete', label: 'Delete', disabled: !entry.custom, run: () => {
+      const usage = swatchUsage(groupings, entry.id);
+      if (usage.layers + usage.strips > 0) window.dispatchEvent(new CustomEvent('lw:edit-swatch', { detail: { swatchId: entry.id } }));
+      else update(current => removeSwatch(current, entry.id));
+    } },
   ]);
   const ctxItems = () => {
     if (ctx.items) return ctx.items;
@@ -1089,9 +1107,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       handled();
       applySelection(visibleRefs);
       if (!visibleRefs.includes(anchorRef.current)) anchorRef.current = ref;
-    } else if (event.altKey && key === 'ArrowUp') { handled(); nudge(ref, -1); }
-    else if (event.altKey && key === 'ArrowDown') { handled(); nudge(ref, 1); }
-    else if (key === 'ArrowUp' || key === 'ArrowDown') { handled(); stepFocus(ref, key === 'ArrowUp' ? -1 : 1, event.shiftKey); }
+    } else if (key === 'ArrowUp' || key === 'ArrowDown') { handled(); stepFocus(ref, key === 'ArrowUp' ? -1 : 1, event.shiftKey); }
     else if (key === 'ArrowRight' && layerId && closed.has(layerId)) { handled(); toggleOpen(layerId); }
     else if (key === 'ArrowLeft') {
       const parentId = info.get(ref)?.parentId;
@@ -1267,10 +1283,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
   // A swatch dropped on a row: its id goes to the effective target as the look (a
   // custom swatch plays its variant), and the effect is switched on.
-  const dropPattern = (effective, swatchId) => {
+  // `prepare` (an Explore tile) makes the swatch in the same step, so one undo takes both back.
+  const dropPattern = (effective, swatchId, prepare = null) => {
     if (isLocked(effective.kind === 'layer' ? layerRef(effective.id) : stripRef(effective.id))) return;
     const was = patternNowOn(effective);
-    update(current => {
+    update(start => {
+      const current = prepare ? prepare(start) : start;
       const group = current.groupings.find(item => item.id === grouping.id);
       if (!group) return current;
       if (effective.kind === 'layer') {
@@ -1330,7 +1348,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       return result.state;
     });
     if (made) selectOverlay(grouping.id, made);
-    else showLedError('An arrangement holds up to 4 overlays. Remove one first.');
+    else showLedError('A comp holds up to 4 overlays. Remove one first.');
     return made;
   };
   // A new overlay plays on what it was dropped on, or on the selected rows
@@ -1404,12 +1422,74 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (hit.effective.kind === 'layer') selectLayer(hit.effective.id, false); else selectStripRow(hit.effective.id, false);
   };
   // The Timeline listens for this (timeline/timelineDrop.js); true when it took the swatch.
-  const handOverToTimeline = (event, swatchId) => {
+  const handOverToTimeline = (event, swatchId, delay = 0) => {
     const element = document.elementFromPoint(event.clientX, event.clientY);
     if (!element?.closest('[data-timeline-drop]')) return false;
-    window.dispatchEvent(new CustomEvent('lw:timeline-swatch-drop', { detail: { swatchId, x: event.clientX, y: event.clientY, element } }));
+    const send = () => window.dispatchEvent(new CustomEvent('lw:timeline-swatch-drop', { detail: { swatchId, x: event.clientX, y: event.clientY, element } }));
+    if (delay) window.setTimeout(send, delay); else send();
     return true;
   };
+  // An Explore tile dropped from the wall: kept as a swatch and played in one step.
+  const dropTile = (tile, event) => {
+    const made = addBuiltSwatch(groupings, tile.recipe, tile.name);
+    if (!made.swatchId) return;
+    const prepare = state => addBuiltSwatch(state, tile.recipe, tile.name).state;
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    if (element?.closest?.('[data-timeline-drop]')) {
+      update(prepare);
+      handOverToTimeline(event, made.swatchId, 40);
+      return;
+    }
+    const hit = resolveSwatchRow(event.clientX, event.clientY);
+    if (hit) dropPattern(hit.effective, made.swatchId, prepare);
+  };
+  // The Timeline listens for this when a comp is let go over it.
+  const handCompToTimeline = (event, groupingId) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    if (!element?.closest('[data-timeline-drop]')) return;
+    window.dispatchEvent(new CustomEvent('lw:timeline-comp-drop', { detail: { groupingId, x: event.clientX, y: event.clientY, element } }));
+  };
+  // Whatever is carried tells the Timeline (or anything else listening) where it is, and ends with kind null.
+  useEffect(() => {
+    if (!swatchDragging) return undefined;
+    return () => window.dispatchEvent(new CustomEvent('lw:drag-over', { detail: { kind: null, x: 0, y: 0, element: null, reply: '' } }));
+  }, [swatchDragging]);
+  // Carried over a comp tab for a moment, that comp opens and the drag goes on onto its rows.
+  const hoverComp = swatchDrag?.hoverComp || null;
+  useEffect(() => {
+    if (!hoverComp || (hoverComp === grouping.id && mode === 'arrange')) return undefined;
+    const timer = window.setTimeout(() => openArrangementRef.current?.(hoverComp), HOVER_OPEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoverComp, grouping.id, mode]);
+  // Which swatch is in focus elsewhere (Pattern panel, Timeline): rows and comps that play it are marked.
+  const [focusSwatch, setFocusSwatch] = useState(null);
+  useEffect(() => {
+    const onFocus = event => setFocusSwatch(event.detail?.swatchId || null);
+    window.addEventListener('lw:swatch-focus', onFocus);
+    return () => window.removeEventListener('lw:swatch-focus', onFocus);
+  }, []);
+  const compsUsingSwatch = useMemo(() => {
+    const found = new Set();
+    if (!focusSwatch) return found;
+    for (const item of arrangements) {
+      if (allLayers(item.layers).some(layer => layer.look?.swatchId === focusSwatch)
+        || Object.values(item.stripLooks || {}).some(look => look?.swatchId === focusSwatch)) found.add(item.id);
+    }
+    return found;
+  }, [focusSwatch, arrangements]);
+  // Show me this row (from a swatch's options): open the comp and its parent layers, select it, scroll to it.
+  const [pendingReveal, setPendingReveal] = useState(null);
+  const openArrangementRef = useRef(null);
+  useEffect(() => {
+    const onReveal = event => {
+      const detail = event.detail || {};
+      if (!detail.groupingId) return;
+      setPendingReveal({ groupingId: detail.groupingId, ref: detail.ref || null });
+      openArrangementRef.current?.(detail.groupingId);
+    };
+    window.addEventListener('lw:reveal', onReveal);
+    return () => window.removeEventListener('lw:reveal', onReveal);
+  }, []);
   // The Timeline opens a swatch's options with a double-click on a layer change.
   useEffect(() => {
     const open = event => { if (event.detail?.swatchId) setEditingSwatch(event.detail.swatchId); };
@@ -1426,6 +1506,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     window.setTimeout(() => { swatchSuppressClick.current = false; }, current.hold ? 120 : 0);
     setSwatchDrag(null);
     if (cancelled || current.cancelled) return;
+    // A comp tab goes nowhere but the Timeline.
+    if (current.groupingId) { handCompToTimeline(event, current.groupingId); return; }
     // On the bin: an overlay row is deleted, and so is a swatch of your own.
     if (document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-layer-trash]')) {
       if (current.overlayId) {
@@ -1436,6 +1518,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       }
       return;
     }
+    // An overlay or picture does not play on the Timeline by itself: it plays inside a comp.
+    if ((current.placed || current.overlayId) && document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-timeline-drop]')) {
+      showLedError('Overlays play inside a comp. Drop it on a layer.');
+      return;
+    }
+    if (current.tile) { dropTile(current.tile, event); return; }
     // A pattern swatch dropped on the Timeline is the Timeline's (a Moment, or a layer change).
     if (!current.placed && !current.overlayId && handOverToTimeline(event, current.swatchId)) return;
     const hit = resolveSwatchRow(event.clientX, event.clientY);
@@ -1455,17 +1543,34 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // One lift for a pattern swatch and a placed swatch alike: `item` is
   // { swatchId, label, placed }, where `placed` is the placed swatch or null.
   const liftHandlers = item => {
-    const gradientOf = () => (item.placed ? item.placed.gradient : gradientOfSwatch(item.swatchId));
+    const gradientOf = () => (item.placed ? item.placed.gradient : item.recipe ? '' : gradientOfSwatch(item.swatchId));
+    // A comp tab, an overlay (or a placed picture), an Explore tile and a pattern swatch all lift the same way.
+    const kind = item.groupingId ? 'comp' : item.overlayId || item.placed ? 'overlay' : 'swatch';
     // An overlay row lifts like a placed swatch (item.overlayId names it).
-    const lifted = (x, y, hit) => ({
-      swatchId: item.swatchId, label: item.label, gradient: gradientOf(), placed: item.placed,
-      x, y, rowRef: hit?.rowRef ?? null, effective: hit?.effective ?? null, also: hit?.also ?? [], stripIds: hit?.stripIds ?? [],
-    });
+    const lifted = (x, y) => {
+      const element = document.elementFromPoint(x, y);
+      const hit = kind === 'comp' ? null : resolveSwatchRow(x, y);
+      const overTimeline = Boolean(element?.closest?.('[data-timeline-drop]'));
+      const compTab = kind === 'comp' ? null : element?.closest?.('[data-comp-tab]')?.dataset.compTab || null;
+      // Whoever listens (the Timeline) may name its drop place by setting `reply`; read it right after.
+      const detail = { kind, x, y, element, reply: '' };
+      window.dispatchEvent(new CustomEvent('lw:drag-over', { detail }));
+      const blocked = overTimeline && kind === 'overlay';
+      let target = '';
+      if (blocked) target = 'Overlays play inside a comp';
+      else if (overTimeline) target = detail.reply || 'Timeline';
+      else if (compTab) target = arrangements.find(entry => entry.id === compTab)?.name || '';
+      else if (hit?.effective) target = (hit.effective.kind === 'layer' ? findLayer(grouping, hit.effective.id)?.name : stripById.get(hit.effective.id)?.name) || '';
+      return {
+        swatchId: item.swatchId, label: item.label, gradient: gradientOf(), placed: item.placed, kind, target, blocked, hoverComp: compTab,
+        x, y, rowRef: hit?.rowRef ?? null, effective: hit?.effective ?? null, also: hit?.also ?? [], stripIds: hit?.stripIds ?? [],
+      };
+    };
     return {
       onPointerDown: event => {
         if (event.button !== 0) return;
         swatchPending.current?.hold?.stop();
-        const pending = { swatchId: item.swatchId, label: item.label, placed: item.placed, overlayId: item.overlayId || null, startX: event.clientX, startY: event.clientY, active: false, cancelled: false, pointerId: event.pointerId, element: event.currentTarget, hold: null };
+        const pending = { swatchId: item.swatchId, label: item.label, placed: item.placed, overlayId: item.overlayId || null, groupingId: item.groupingId || null, tile: item.recipe ? { recipe: item.recipe, name: item.name || item.label } : null, startX: event.clientX, startY: event.clientY, active: false, cancelled: false, pointerId: event.pointerId, element: event.currentTarget, hold: null };
         swatchPending.current = pending;
         // A mouse or pen keeps the pointer from the press on: a swatch is
         // small, and a quick drag leaves it before it has moved far enough
@@ -1480,7 +1585,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           if (swatchPending.current !== pending || pending.cancelled) return;
           pending.active = true;
           try { pending.element.setPointerCapture(pending.pointerId); } catch { /* Pointer already gone. */ }
-          setSwatchDrag(lifted(pending.startX, pending.startY, resolveSwatchRow(pending.startX, pending.startY)));
+          setSwatchDrag(lifted(pending.startX, pending.startY));
         });
       },
       onPointerMove: event => {
@@ -1496,7 +1601,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           current.active = true;
           try { current.element.setPointerCapture(event.pointerId); } catch { /* Pointer already gone. */ }
         }
-        setSwatchDrag(lifted(event.clientX, event.clientY, resolveSwatchRow(event.clientX, event.clientY)));
+        setSwatchDrag(lifted(event.clientX, event.clientY));
       },
       onPointerUp: event => endSwatchDrag(event, false),
       onPointerCancel: event => endSwatchDrag(event, true),
@@ -1585,13 +1690,27 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const pixelCell = (id, count, selected, ref) => {
     const effect = effects.get(ref);
     const pattern = effect?.patternId ? REAL_PATTERN_BY_ID.get(effect.patternId) : null;
-    const label = pattern ? `Plays ${pattern.label}${effect.mirror ? `, mirroring ${effect.from}` : effect.own || !effect.from ? '' : `, from ${effect.from}`}` : 'No pattern yet';
+    const effectSwatch = effect?.look?.swatchId ? swatchOf(groupings, effect.look.swatchId) : null;
+    const reacts = Boolean(pattern) && reactsToSound(effectSwatch);
+    // Lane B names the part of the sound a swatch answers; without it the mark just says it reacts.
+    const band = reacts ? bandOfReact(effectSwatch?.react) : null;
+    const answers = band ? `, answers ${BAND_WORDS[band] || `the ${band}`}` : '';
+    const label = pattern ? `Plays ${pattern.label}${effect.mirror ? `, mirroring ${effect.from}` : effect.own || !effect.from ? '' : `, from ${effect.from}`}${answers}` : 'No pattern yet';
+    // A row that plays its own swatch lets the chip be carried to another row, strip, LED or the Timeline.
+    const carry = effect?.own && effect.look?.swatchId && pattern ? swatchHandlers(effect.look.swatchId, pattern.label) : null;
     return <>
       <span className={`lyr-pixels${selected ? ' is-selected' : ''}`} data-testid={`layer-pixels-${id}`}>{count}</span>
-      <span className={`lyr-fx${pattern ? '' : ' is-empty'}${effect?.own ? ' is-own' : ''}`} title={label}
+      <span className={`lyr-fx${pattern ? '' : ' is-empty'}${effect?.own ? ' is-own' : ''}${carry ? ' is-carry' : ''}`} title={label}
             data-testid={`layer-effect-${id}`} data-pattern={pattern ? effect.patternId : undefined}
-            style={pattern ? { background: patternGradient(pattern, effect.look) } : undefined}>
-        {pattern && reactsToSound(swatchOf(groupings, effect.look?.swatchId)) && <SoundMark/>}
+            data-uses-swatch={focusSwatch && effect?.look?.swatchId === focusSwatch ? 'true' : undefined}
+            style={pattern ? { background: patternGradient(pattern, effect.look) } : undefined}
+            {...(carry ? {
+              ...carry,
+              onPointerDown: event => { event.stopPropagation(); carry.onPointerDown(event); },
+              onClickCapture: event => { if (swatchSuppressClick.current) { event.stopPropagation(); event.preventDefault(); } },
+              onDoubleClick: event => { event.stopPropagation(); setEditingSwatch(effect.look.swatchId); },
+            } : {})}>
+        {reacts && <SoundMark band={band}/>}
       </span>
       <span className={`lyr-target${selected ? ' is-on' : ''}`} data-testid={`layer-target-${id}`} title="Select" aria-hidden="true"
             onClick={event => { event.stopPropagation(); if (suppressClickRef.current) return; selectOnly(ref); anchorRef.current = ref; }}><i/></span>
@@ -1611,7 +1730,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return (
       <div key={ref} {...props} className={`${props.className}${offArtwork ? ' is-unplaced' : ''}`}
            title={rowTitle(strip.name)}
-           data-testid={`layer-strip-${strip.id}`} aria-keyshortcuts="F2 Enter Alt+ArrowUp Alt+ArrowDown"
+           data-testid={`layer-strip-${strip.id}`} aria-keyshortcuts="F2 Enter"
            onClick={event => pickRow(ref, event)} onDoubleClick={openOptionsFromRow('strip', strip.id)}
            onKeyDown={event => onRowKey(event, ref)}>
         <span className="lyr-colorbar" style={{ background: tints.stripTints.get(strip.id) }} aria-hidden="true"/>
@@ -1661,7 +1780,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
              data-mirror-link={source ? 'copy' : copies.length ? 'source' : undefined}
              data-mirror-partner={partnerSelected || undefined}
              title={rowTitle(layer.name)}
-             data-testid={`layer-row-${layer.id}`} aria-keyshortcuts="F2 Enter Delete Alt+ArrowUp Alt+ArrowDown"
+             data-testid={`layer-row-${layer.id}`} aria-keyshortcuts="F2 Enter Delete"
              onClick={event => pickRow(ref, event)} onDoubleClick={openOptionsFromRow('layer', layer.id)}
              onKeyDown={event => onRowKey(event, ref)}>
           <span className="lyr-colorbar" style={{ background: tints.layerTints.get(layer.id) }} aria-hidden="true"/>
@@ -1758,7 +1877,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (explore) return;
     if (editingSwatch) closeSwatchOptions(); // Explore and the pattern panels never share the stage
     const targets = exploreTargets(grouping, { layerIds: liveLayerSel, stripIds: loneStripIds, looseStripIds: unsorted.map(strip => strip.id) });
-    if (!targets.length) return;
+    if (!targets.length) { showLedError('Nothing here can take a pattern yet. Add a strip first.'); return; }
     const scopeLabel = liveLayerSel.length === 1 ? findLayer(grouping, liveLayerSel[0])?.name || 'Layer'
       : liveLayerSel.length > 1 ? `${liveLayerSel.length} layers`
         : loneStripIds.length === 1 ? stripById.get(loneStripIds[0])?.name || 'Strip' : 'whole piece';
@@ -1862,6 +1981,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (id !== grouping.id) update(current => selectGrouping(current, id));
     if (mode !== 'arrange') onMode?.('arrange');
   };
+  openArrangementRef.current = openArrangement;
+  useEffect(() => {
+    if (!pendingReveal || pendingReveal.groupingId !== grouping.id || mode !== 'arrange') return;
+    const { ref } = pendingReveal;
+    setPendingReveal(null);
+    if (!ref || !info.get(ref)) return;
+    for (let parent = info.get(ref)?.parentId; parent; parent = info.get(layerRef(parent))?.parentId) openLayer(parent);
+    if (isLayerRef(ref)) selectLayer(idOfRef(ref), false); else selectStripRow(idOfRef(ref), false);
+    window.requestAnimationFrame(() => panelRef.current?.querySelector(`[data-layer-ref="${ref}"]`)?.scrollIntoView?.({ block: 'nearest' }));
+  }, [pendingReveal, grouping.id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const wiringTab = (
     <span className={`arr-wire${mode === 'wiring' ? ' is-open' : ''}${wiringLocked ? ' is-locked' : ''}`} data-arr-fixed role="presentation">
       <button type="button" role="tab" className="arr-wire-tab" data-testid="mode-wiring" aria-selected={mode === 'wiring'}
@@ -1916,10 +2045,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         {!compsFolded && <>
         <button type="button" className="arr-btn arr-btn-bar" data-testid="grouping-comp"
                 data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
-                aria-label="Play this comp from the timeline" title={inPlaylist ? 'In the timeline. Press to take it out.' : 'Add this comp to the timeline'}
+                aria-label={inPlaylist ? 'Take this comp out of the Timeline' : 'Add this comp to the Timeline'} title={inPlaylist ? 'In the Timeline. Press to take it out.' : 'Add this comp to the Timeline'}
                 onClick={toggleComp}>{Icon.comp}</button>
         <button type="button" className="arr-btn arr-btn-bar" data-arr-menu data-arr-menu-button="more" data-testid="grouping-menu"
-                aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label="Arrangement actions" title="Arrangement actions"
+                aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label="Comp actions" title="Comp actions"
                 onClick={() => setMenu(menu === 'more' ? null : 'more')}>{Icon.more}</button>
         </>}
         <DockBarTools/>
@@ -1947,9 +2076,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               }
               return <button key={item.id} type="button" role="tab" className={`arr-tab${open ? ' is-open' : ''}`} aria-selected={open}
                              tabIndex={open ? 0 : -1} style={{ '--arr-tint': layerTint(index) }} data-testid={`grouping-${item.id}`} title={item.name}
-                             draggable onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('application/x-lightweaver-comp', item.id); event.dataTransfer.setData('text/plain', item.name); }}
+                             {...liftHandlers({ groupingId: item.id, label: item.name, placed: null })}
+                             data-comp-tab={item.id} data-uses-swatch={compsUsingSwatch.has(item.id) ? 'true' : undefined}
                              data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
-                             onClick={() => { if (mode !== 'arrange') tabFocusRef.current = item.id; openArrangement(item.id); }}
+                             onClick={() => { if (swatchSuppressClick.current) return; if (mode !== 'arrange') tabFocusRef.current = item.id; openArrangement(item.id); }}
                              onDoubleClick={() => setRenaming({ kind: 'grouping', id: item.id })}
                              onContextMenu={event => compMenu(event, item)}
                              aria-keyshortcuts="F2"
@@ -1969,6 +2099,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 <span className="arr-tab-name">{item.name}</span>
                 {!hideUses && useCounts.get(item.id) > 0 && (
                   <span className="arr-tab-uses" data-testid={`grouping-uses-${item.id}`}
+                        onPointerDown={event => event.stopPropagation()}
+                        onClick={event => { event.stopPropagation(); revealInTimeline(item.id); }}
                         title={`Used by ${useCounts.get(item.id)} ${useCounts.get(item.id) === 1 ? 'Moment' : 'Moments'}`}>{'▸'}{useCounts.get(item.id)}</span>
                 )}
               </button>;
@@ -1976,15 +2108,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           </div>
           <div className="arr-fixed">
             {hiddenN > 0 && <button type="button" className="arr-btn arr-overflow" data-testid="grouping-overflow" data-arr-menu data-arr-menu-button="overflow"
-                                    aria-haspopup="menu" aria-expanded={menu === 'overflow'} aria-label={`${hiddenN} more arrangements`} title={`${hiddenN} more arrangements`}
+                                    aria-haspopup="menu" aria-expanded={menu === 'overflow'} aria-label={`${hiddenN} more comps`} title={`${hiddenN} more comps`}
                                     onClick={() => setMenu(menu === 'overflow' ? null : 'overflow')}>{'»'}{hiddenN}</button>}
-            <button type="button" className="arr-btn" data-arr-fixed data-testid="grouping-add" aria-label="New arrangement"
-                    title="New arrangement, a copy of this one" onClick={duplicateArrangement}>{Icon.plus}</button>
+            <button type="button" className="arr-btn" data-arr-fixed data-testid="grouping-add" aria-label="New comp"
+                    title="New comp, a copy of this one" onClick={duplicateArrangement}>{Icon.plus}</button>
           </div>
         </div>
         {menu && menu !== 'ctx' && <div className="arr-menu" ref={menuListRef} role="menu" data-arr-menu
-                      data-testid={menu === 'more' ? 'grouping-menu-list' : 'grouping-overflow-list'}
-                      aria-label={menu === 'more' ? 'Arrangement actions' : 'More arrangements'}
+                      data-testid={menu === 'more' ? 'grouping-menu-list' : menu === 'takeout' ? 'comp-takeout-ask' : menu === 'delete' ? 'comp-delete-ask' : 'grouping-overflow-list'}
+                      aria-label={menu === 'more' ? 'Comp actions' : menu === 'takeout' ? 'Take this comp out of the Timeline' : menu === 'delete' ? 'Delete this comp' : 'More comps'}
                       onKeyDown={menuKeyDown}>
           {menu === 'more' ? <>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-empty" onClick={emptyArrangement}
@@ -2007,12 +2139,19 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       update(current => soundOffForLayers(current, grouping.id));
                     }}>Sound off for all layers</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-remove" aria-disabled={arrangementCount < 2 || undefined}
-                    title={arrangementCount < 2 ? 'The last arrangement cannot be deleted' : `Delete "${grouping.name}". The strips are not touched.`}
+                    title={arrangementCount < 2 ? 'The last comp cannot be deleted' : `Delete "${grouping.name}". The strips are not touched.`}
                     onClick={() => {
                       if (arrangementCount < 2) return;
-                      closeMenu(true);
                       deleteArrangement(grouping);
                     }}>Delete</button>
+          </> : menu === 'takeout' ? <>
+            <p className="arr-ask">{`${momentsWithChanges} ${momentsWithChanges === 1 ? 'Moment holds' : 'Moments hold'} layer changes. Taking this comp out of the Timeline removes ${momentsWithChanges === 1 ? 'it' : 'them'}.`}</p>
+            <button type="button" role="menuitem" className="arr-item" data-testid="comp-takeout-confirm" onClick={applyCompToggle}>Take it out</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="comp-takeout-keep" onClick={() => closeMenu(true)}>Keep it</button>
+          </> : menu === 'delete' && deleteTarget ? <>
+            <p className="arr-ask">{`Delete the comp "${deleteTarget.name}"? The strips themselves stay.${deleteUsed && deleteFallback ? ` ${deleteUsed} ${deleteUsed === 1 ? 'Moment plays' : 'Moments play'} on ${deleteFallback.name} instead.` : ''}`}</p>
+            <button type="button" role="menuitem" className="arr-item is-danger" data-testid="comp-delete-confirm" onClick={confirmDeleteArrangement}>Delete</button>
+            <button type="button" role="menuitem" className="arr-item" data-testid="comp-delete-keep" onClick={() => { setDeleteTarget(null); closeMenu(true); }}>Keep it</button>
           </> : hiddenArrangements.map(item => (
             <button key={item.id} type="button" role="menuitem" className="arr-item" data-testid={`grouping-overflow-${item.id}`} title={item.name}
                     onClick={() => { setMenu(null); tabFocusRef.current = item.id; openArrangement(item.id); }}>{item.name}</button>
@@ -2057,7 +2196,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                         actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
         )}
         {editingSwatch && (
-          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
+          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries} stripNames={stripNames}/>
         )}
       </section>
     );
@@ -2192,7 +2331,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
       {explore && exploreSlot && createPortal(
         <ExploreWall groupings={groupings} update={update} strips={strips} scope={explore} onClose={() => setExplore(null)} onEditTile={editExploredTile}
-                     closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}/>,
+                     closeRef={exploreCloseRef} yieldTo={Boolean(editingSwatch)}
+                     tileDrag={tile => liftHandlers({ recipe: tile.recipe, name: tile.name, label: tile.name, swatchId: `tile:${tile.id}`, placed: null })}/>,
         exploreSlot,
       )}
       {optionsTarget && (
@@ -2202,7 +2342,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
       )}
       {editingSwatch && (
-        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
+        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries} stripNames={stripNames}/>
       )}
 
       {editingPlaced && selectedOverlay && (
@@ -2217,11 +2357,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {swatchDrag && (() => {
         const pattern = swatchDrag.placed ? null : REAL_PATTERN_BY_ID.get(swatchOf(groupings, swatchDrag.swatchId)?.patternId);
         return (
-          <div className="ptn-ghost" data-testid="pattern-drag-ghost" style={{ left: swatchDrag.x + 10, top: swatchDrag.y + 10 }} aria-hidden="true">
+          <div className={`ptn-ghost${swatchDrag.blocked ? ' is-blocked' : ''}`} data-testid="pattern-drag-ghost" data-drag-kind={swatchDrag.kind} style={{ left: swatchDrag.x + 10, top: swatchDrag.y + 10 }} aria-hidden="true">
             <span className="ptn-ghost-chip" style={swatchDrag.placed
               ? { background: swatchDrag.placed.gradient, backgroundSize: '100% 100%', animation: 'none' }
               : pattern?.pal?.length ? { background: `linear-gradient(90deg, ${[...pattern.pal, ...pattern.pal].join(', ')})` } : undefined}/>
             <span className="ptn-ghost-name">{swatchDrag.label}</span>
+            {swatchDrag.target && <span className="ptn-ghost-target" data-testid="pattern-drag-target">{swatchDrag.blocked ? swatchDrag.target : `onto ${swatchDrag.target}`}</span>}
           </div>
         );
       })()}

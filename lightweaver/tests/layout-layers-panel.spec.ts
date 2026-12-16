@@ -65,14 +65,15 @@ test('tabs carry no X; Delete in the arrangement menu asks first, and the last a
   await addArrangement(page, 'Second');
   await expect(page.locator('[data-testid^="grouping-close-"]')).toHaveCount(0);
 
-  page.once('dialog', dialog => dialog.dismiss());
   await page.getByTestId('grouping-menu').click();
   await page.getByTestId('grouping-remove').click();
+  await expect(page.getByTestId('comp-delete-ask')).toContainText('Delete the comp "Second"?');
+  await page.getByTestId('comp-delete-keep').click();
   await expect(tab(page, 'Second')).toBeVisible();
 
-  page.once('dialog', dialog => dialog.accept());
   await page.getByTestId('grouping-menu').click();
   await page.getByTestId('grouping-remove').click();
+  await page.getByTestId('comp-delete-confirm').click();
   await expect(tab(page, 'Second')).toHaveCount(0);
 
   await page.getByTestId('grouping-menu').click();

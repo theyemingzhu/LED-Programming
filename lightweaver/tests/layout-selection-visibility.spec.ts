@@ -27,7 +27,7 @@ test('selected identity stays compact and its overlays leave the strip grabbable
   await expect(label).toHaveAttribute('data-selected', 'true');
   await expect(page.getByTestId('selected-strip-badge')).toHaveCount(0);
   await expect(halo).toHaveAttribute('d', (await hit.getAttribute('d'))!);
-  await expect(halo).toHaveAttribute('stroke', 'oklch(64% 0.025 235)');
+  await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
   for (const overlay of [halo, core]) await expect(overlay).toHaveCSS('pointer-events', 'none');
   await expect(label).toHaveCSS('pointer-events', 'all');
   await expect(hit).toHaveCSS('cursor', 'grab');

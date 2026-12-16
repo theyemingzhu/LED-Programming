@@ -47,7 +47,7 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   await expectLegibleDots();
 
   const halo = page.getByTestId('selected-strip-halo');
-  await expect(halo).toHaveAttribute('stroke', 'oklch(64% 0.025 235)');
+  await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
   await expect(halo).not.toHaveAttribute('stroke', await rails.first().getAttribute('stroke') || '');
 });
 

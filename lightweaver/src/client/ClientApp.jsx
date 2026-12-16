@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, sameTuningValues, verifySavedPattern } from './clientPattern.js';
 import { connectClient } from './clientTransport.js';
+import { startTouchHold } from '../components/layout/layers/usePointerDrag.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
 import { readClientTarget, saveClientPairing } from './clientPairing.js';
 import { createPieceApi } from './pieceApi.js';
@@ -48,7 +49,7 @@ function DurationInput({ value, label, disabled, onCommit }) {
     if (!text.trim() || !Number.isInteger(number) || number < 1 || number > 3600) { setInvalid(true); return; }
     setInvalid(false); onCommit(number);
   };
-  return <label className="cl-duration"><input type="number" aria-label={label} aria-invalid={invalid} title={invalid ? 'Use 1 to 3,600 whole seconds' : undefined} min={1} max={3600} step={1} value={text} disabled={disabled} onChange={event => { setText(event.target.value); setInvalid(false); }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { commit(); event.currentTarget.blur(); } }} /><span>sec</span>{invalid && <span role="alert">1–3,600</span>}</label>;
+  return <label className="cl-duration"><span className="cl-field-label">Plays for</span><input type="number" aria-label={label} aria-invalid={invalid} title={invalid ? 'Use 1 to 3,600 whole seconds' : undefined} min={1} max={3600} step={1} value={text} disabled={disabled} onChange={event => { setText(event.target.value); setInvalid(false); }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { commit(); event.currentTarget.blur(); } }} /><span>seconds</span>{invalid && <span role="alert">1–3,600</span>}</label>;
 }
 
 export default function ClientApp() {
@@ -307,6 +308,22 @@ export default function ClientApp() {
       if (token === generation.current) setPiece({ phase: 'problem', message: loadFailure(cause).message || 'Your piece could not be updated. Try again.' });
     } finally { if (token === generation.current) { busyRef.current = false; setBusy(false); } }
   };
+  // Hold a Moment's handle, then drag over another row and let go there.
+  const holdMoment = (event, from) => {
+    const hold = startTouchHold(event, () => {}); if (!hold) return;
+    const end = upEvent => {
+      window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      const wasHeld = hold.held; hold.stop();
+      if (!wasHeld || upEvent.type === 'pointercancel') return;
+      const row = document.elementFromPoint(upEvent.clientX, upEvent.clientY)?.closest?.('[data-moment-index]');
+      const to = row ? Number(row.dataset.momentIndex) : -1;
+      if (to >= 0 && to !== from) editEntries(movePlaylistEntry(draft, from, to));
+    };
+    const move = moveEvent => { if (hold.track(moveEvent.clientX, moveEvent.clientY) === 'abandoned') end({ type: 'pointercancel' }); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+    const clean = () => window.removeEventListener('pointermove', move);
+    window.addEventListener('pointerup', clean, { once: true }); window.addEventListener('pointercancel', clean, { once: true });
+  };
   const editEntries = entries => { setDraft(entries); setDirty(true); setNotice(''); };
   const patterns = data?.controls.patterns || [];
   const swatches = useMemo(() => patterns.map(pattern => lookSwatch(pattern, bank)), [data?.controls.patterns, bank]);
@@ -411,7 +428,7 @@ export default function ClientApp() {
           {!playlist ? <div className="cl-empty">
             <h3>{playlistError ? 'Timeline unavailable' : 'Timeline editing needs a card update'}</h3>
             <p>{playlistError || 'You can still choose looks and adjust your lights. Ask the installation owner to update your lights to enable the timeline.'}</p>
-            {data.status.capabilities?.clientPlaylist?.version >= 1 && <button className="cl-button" onClick={reloadPlaylist} disabled={disabled}>Read timeline again</button>}
+            {data.status.capabilities?.clientPlaylist?.version >= 1 && <button className="cl-button" onClick={reloadPlaylist} disabled={disabled}>Read from the card</button>}
           </div> : <>
             {view.kind === 'none' ? <p className="cl-hint cl-no-timeline" role="status">{view.sentence}</p> : <>
               <div className="cl-now" data-kind={view.kind}>
@@ -433,7 +450,10 @@ export default function ClientApp() {
                     <button className="cl-big" disabled={disabled} onClick={() => press('stay')}>Stay on {view.current.label}</button>
                     <button className="cl-big cl-primary" disabled={disabled} onClick={() => press('next')}>Next</button>
                   </div>
-                  : <div className="cl-now-actions"><button className="cl-big cl-primary" disabled={disabled || dirty} onClick={() => press('carry')}>Carry on</button></div>}
+                  : <div className="cl-now-actions">
+                    <button className="cl-big cl-primary" disabled={disabled || dirty} onClick={() => press('carry')}>Carry on</button>
+                    {dirty && <button className="cl-big" disabled={disabled} onClick={savePlaylist}>{busy ? 'Saving…' : 'Save timeline'}</button>}
+                  </div>}
               </div>
               <p className="cl-hint cl-tap-hint">Tap a Moment to go there.</p>
               <ul className="cl-moments" aria-label="Moments">
@@ -448,31 +468,33 @@ export default function ClientApp() {
             </>}
             <details className="cl-order" open={dirty || view.kind === 'none' || undefined}>
               <summary>Change the order</summary>
-              <p className="cl-hint cl-playlist-duration">Loop duration {Math.floor(totalSeconds / 60)}m {totalSeconds % 60}s</p>
+              <p className="cl-hint cl-playlist-duration">Loop length {Math.floor(totalSeconds / 60)}m {totalSeconds % 60}s</p>
               {draft.map((entry, index) => {
                 const label = labelOf(entry.patternId);
-                return <div className="cl-playlist-row" key={`${entry.patternId}-${index}`}>
-                  <span className="cl-row-number">{index + 1}</span>
-                  <span className="cl-row-title">{label}</span>
-                  <DurationInput label={`Duration for ${label}, entry ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
-                  <div className="cl-row-actions">
-                    <button aria-label={`Move entry ${index + 1} up`} disabled={disabled || index === 0} onClick={() => editEntries(movePlaylistEntry(draft, index, index - 1))}>↑</button>
-                    <button aria-label={`Move entry ${index + 1} down`} disabled={disabled || index === draft.length - 1} onClick={() => editEntries(movePlaylistEntry(draft, index, index + 1))}>↓</button>
-                    <button aria-label={`Remove entry ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>×</button>
+                return <div className="cl-playlist-row" data-moment-index={index} key={`${entry.patternId}-${index}`}>
+                  <div className="cl-row-head">
+                    <span className="cl-moment-swatch" aria-hidden="true" style={{ backgroundImage: swatchOf(entry.patternId) }} />
+                    <span className="cl-row-title"><span className="cl-row-number">Moment {index + 1}</span>{label}</span>
+                    <span className="cl-row-handle" role="img" aria-label={`Hold and drag to move Moment ${index + 1}`} data-testid="moment-handle" onPointerDown={event => holdMoment(event, index)}>⠿</span>
+                  </div>
+                  <div className="cl-row-body">
+                    <DurationInput label={`Duration for ${label}, Moment ${index + 1}`} value={entry.dwellSeconds} disabled={disabled} onCommit={value => editEntries(updatePlaylistEntry(draft, index, value))} />
+                    <button className="cl-row-remove" aria-label={`Remove Moment ${index + 1}`} disabled={disabled} onClick={() => editEntries(draft.filter((_, position) => position !== index))}>Remove</button>
                   </div>
                 </div>;
               })}
               {!draft.length && <div className="cl-empty"><h3>No Moments yet</h3><p>Add a look and choose how long it plays.</p></div>}
               <div className="cl-add-row">
-                <select aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
+                <label className="cl-add-label" htmlFor="cl-add-look">Add a look to the timeline</label>
+                <select id="cl-add-look" aria-label="Look to add" value={addId} onChange={event => setAddId(event.target.value)} disabled={disabled || draft.length >= CLIENT_PLAYLIST_LIMIT}>
                   {patterns.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
                 </select>
-                <button className="cl-button" disabled={disabled || !addId || draft.length >= CLIENT_PLAYLIST_LIMIT} onClick={() => editEntries([...draft, { patternId: addId, dwellSeconds: 30 }])}>Add look</button>
+                <button className="cl-button" disabled={disabled || !addId || draft.length >= CLIENT_PLAYLIST_LIMIT} onClick={() => editEntries([...draft, { patternId: addId, dwellSeconds: 30 }])}>Add a Moment</button>
               </div>
               <div className="cl-playlist-footer">
                 <span>{draft.length} of {CLIENT_PLAYLIST_LIMIT} Moments · 1–3,600 sec each</span>
                 <div>
-                  <button className="cl-text-button" onClick={reloadPlaylist} disabled={disabled}>Reload from card</button>
+                  <button className="cl-text-button" onClick={reloadPlaylist} disabled={disabled}>Read from the card</button>
                   <button className="cl-button cl-primary" disabled={disabled || !dirty} onClick={savePlaylist}>{busy ? 'Saving…' : 'Save timeline'}</button>
                 </div>
               </div>

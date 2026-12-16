@@ -943,11 +943,11 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .pm-preview-select select { width: 100%; min-height: var(--lw-tap, 44px); padding: 0 var(--space-4) 0 var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: var(--bg-elev); color: var(--text-hi); font: 500 var(--text-caption)/1 var(--font-ui); text-overflow: ellipsis; }
 .pm-piece-toggle { width: 100%; padding: 0 var(--space-2); font-size: var(--text-caption); font-weight: 600; white-space: nowrap; }
 .pm-piece-toggle.on { border-color: var(--accent); background: var(--control-selected); color: var(--control-selected-ink); box-shadow: inset 0 0 0 1px var(--control-selected-edge); }
-.pm-piece-stage { position: relative; height: 250px; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: oklch(0.105 0.008 250); }
+.pm-piece-stage { position: relative; height: 250px; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: oklch(0.105 0.010 60); }
 .pm-piece-stage canvas { display: block; width: 100%; height: 100%; }
 .pm-preview-empty { display: grid; place-items: center; height: 100%; margin: 0; padding: var(--space-6); text-align: center; color: var(--text-lo); font-size: var(--text-small); line-height: 1.45; }
 .pm-geo-stage { position: relative; height: 220px; border-radius: var(--r-md); overflow: hidden; margin-bottom: var(--space-2);
-  background: radial-gradient(130% 100% at 50% 60%, oklch(0.20 0.02 250), oklch(0.10 0.008 250) 74%); border: 1px solid var(--border-soft); }
+  background: radial-gradient(130% 100% at 50% 60%, oklch(0.20 0.022 60), oklch(0.10 0.010 60) 74%); border: 1px solid var(--border-soft); }
 .pm-geo-stage canvas { display: block; width: 100%; height: 100%; }
 .geo-counts { grid-template-columns: repeat(6, 1fr); margin-top: var(--space-2); }
 .geo-lab { margin: var(--space-2) 0 2px; font-size: var(--text-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-lo); }
