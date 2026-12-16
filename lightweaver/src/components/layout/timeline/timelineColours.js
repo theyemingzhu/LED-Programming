@@ -18,12 +18,20 @@ export const swatchLabel = (arrangements, swatchId) => {
   return swatch.custom ? swatch.name : (REAL_PATTERN_BY_ID.get(swatch.patternId)?.label || swatch.patternId);
 };
 
+/** The colours of a saved look: the palettes of the patterns its sections play, each pattern once, in order. */
+export function lookColours(look) {
+  const ids = [...Object.values(look?.sectionLooks || {}), look?.defaultLook].map(value => value?.patternId).filter(Boolean);
+  const unique = [...new Set(ids.length ? ids : [look?.patternId].filter(Boolean))];
+  return unique.flatMap(id => (REAL_PATTERN_BY_ID.get(id)?.pal || []).slice(0, unique.length > 1 ? 3 : 5));
+}
+
 /** The fill of a Moment's block: its layers' swatches side by side, a pattern's palette, or a quiet neutral. */
 export function momentGradient(moment, arrangements) {
   if (moment.type === 'comp') {
     const colours = moment.layers.flatMap(layer => (layer.swatchId ? swatchColours(arrangements, layer.swatchId) : []));
     return gradient(colours) || 'linear-gradient(90deg, var(--bg-elev-2), var(--bg-elev))';
   }
+  if (moment.colours?.length) return gradient(moment.colours);
   if (moment.type === 'pattern') {
     const pattern = REAL_PATTERN_BY_ID.get(moment.entry?.patternId);
     const made = pattern?.pal?.length ? gradient(pattern.pal) : null;
@@ -35,6 +43,7 @@ export function momentGradient(moment, arrangements) {
 /** Short colour list for the closed bar's mini strip. */
 export function momentColourStops(moment, arrangements) {
   if (moment.type === 'comp') return moment.layers.flatMap(layer => (layer.swatchId ? swatchColours(arrangements, layer.swatchId).slice(0, 3) : []));
+  if (moment.colours?.length) return moment.colours.slice(0, 4);
   if (moment.type === 'pattern') return (REAL_PATTERN_BY_ID.get(moment.entry?.patternId)?.pal || []).slice(0, 4);
   return [];
 }
