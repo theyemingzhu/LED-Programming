@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import '../../../v3/timeline.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
 import { lifecycleLabel } from '../../../lib/projectLifecycle.js';
+import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
+import { getCardLinkState } from '../../../lib/cardLink.js';
 import { postPlaylistControlToCard } from '../../../lib/cardLiveControl.js';
 import {
   addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength,
@@ -259,7 +260,7 @@ export function TimelineBar({ state }) {
   const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : null;
   const [cardMessage, setCardMessage] = useState('');
   const sendToCard = async verb => {
-    try { await postPlaylistControlToCard(verb, { host: card.host || undefined }); setCardMessage(''); }
+    try { await postPlaylistControlToCard(verb, cardConnectionOptionsFor(getCardLinkState(), card.host || undefined)); setCardMessage(''); }
     catch (error) { setCardMessage(error?.message || 'The card did not answer.'); }
   };
 

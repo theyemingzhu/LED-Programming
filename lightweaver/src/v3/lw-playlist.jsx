@@ -1287,6 +1287,7 @@ function realPatternShape(patternId) {
               </div>
               </RoomSlot>
               <div className="pm-actions">
+                <a className="pl-timeline-link" href="#screen=layout&time=open" data-testid="playlist-open-timeline">Open in Timeline</a>
                 <RoomSlot name="secondary" active={active}>
                   <button className="btn" disabled={recoveryPending} onClick={resetLiveOutput}>{I.refresh}Reset live</button>
                 </RoomSlot>

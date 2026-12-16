@@ -45,7 +45,7 @@ export function AddMenu({ at, library, onAdd, onClose }) {
       {group('Comps', 'comp', library.comps)}
       {group('Saved looks', 'look', library.looks)}
       {group('Recordings', 'recording', library.recordings)}
-      {group('Patterns', 'pattern', library.patterns)}
+      {group('Looks from the card', 'pattern', library.patterns)}
     </PopMenu>
   );
 }

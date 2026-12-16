@@ -5,7 +5,7 @@
 
 // The label column's width in the Timeline; timeline.css holds the same number (--tl-gutter).
 export const GUTTER_PX = 120;
-export const MIN_PX_PER_SECOND = 2;
+export const MIN_PX_PER_SECOND = 0.05;
 export const MAX_PX_PER_SECOND = 400;
 export const FADE_SNAP_MS = 500;
 export const CHANGE_SNAP_TENTHS = 5;
