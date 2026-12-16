@@ -564,14 +564,14 @@ export function layoutReducer(state, action) {
 
 // ── Snapshots + history ─────────────────────────────────────────────────────
 
-// Most snapshots omit sampled pixels and rebuild them from the path. Connected
-// sections must keep their exact source LED coordinates: imported/generated
-// strips can have a first LED that differs from the SVG path's start point.
+// A snapshot keeps every strip exactly as it is, sampled LED points included.
+// Undo used to drop the points and re-sample every strip from its path, which
+// silently moved LED 1 on any strip whose first LED is not where the path and
+// its Flip flag put it (older projects, imports, connected sections). Unchanged
+// strips share their arrays with the live state, so this costs almost nothing.
 export function makeLayoutSnapshot(state) {
-  const exactPixelIds = new Set((state.sectionFamilies || []).flatMap(family => family.memberIds || []));
   return {
-    strips: state.strips.map(({ pixels, ...rest }) =>
-      exactPixelIds.has(rest.id) || rest.svgWiringLayerId ? { ...rest, pixels } : rest),
+    strips: state.strips.map(strip => ({ ...strip })),
     starterPending: state.starterPending === true,
     layers: state.layers,
     layerGroups: state.layerGroups,
