@@ -628,7 +628,7 @@ export function arrangementCardZoneSets({
   if (layouts.length - 1 > maxSets) {
     const until = tableLimits && !tableLimits.large ? ' until it gets its next card update' : '';
     throw new CardArrangementError(
-      `This playlist plays on ${layouts.length} different arrangements, and this card holds ${maxSets + 1}${until}. Use fewer arrangements across the playlist entries.`,
+      `This timeline plays on ${layouts.length} different arrangements, and this card holds ${maxSets + 1}${until}. Use fewer arrangements across the Moments.`,
       'arrangement-set-limit',
     );
   }
@@ -714,7 +714,7 @@ export function finishNativeZones({ zones = [], zoneSets = null, looks = [], nat
   const problem = nativeLimitProblem({ flows, recipes });
   if (problem) {
     throw new CardArrangementError(
-      `This project has ${problem}. Use fewer flows or Explore patterns in the arrangements the playlist plays.`,
+      `This project has ${problem}. Use fewer flows or Explore patterns in the arrangements the timeline plays.`,
       'native-limit',
     );
   }

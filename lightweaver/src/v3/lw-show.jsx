@@ -210,7 +210,6 @@ const chipStyle = (on) => ({
 
 // Why the lights were let go (the reason strings suspendLights is called with), in plain words.
 const LIGHTS_LET_GO_TEXT = {
-  playlist: 'Live sound stopped: the playlist took over the lights.',
   stop: 'Live sound stopped: the lights were stopped.',
   recover: 'Live sound stopped: the card was recovering its lights.',
 };
@@ -284,7 +283,7 @@ function ShowScreen({
     });
     const nextController = await applyRecordedSequenceAsset(project.standaloneController, result);
     project.setStandaloneController(nextController);
-    return { ok: true, message: 'Fixed-motion recording saved in the project. Add it to Playlist, then install it on the card.', asset: result.asset };
+    return { ok: true, message: 'Fixed-motion recording saved in the project. Add it to the Timeline, then save it to the card.', asset: result.asset };
   }, [project]);
   const mandalaTemplate = useMemo(() => createMandalaSpatialTemplate(), []);
   const connectedTemplate = useMemo(
@@ -1190,7 +1189,7 @@ function ShowScreen({
   const sceneEditor = sceneEditorOpen ? <div className="show-scene-editor-host">
     {sceneEditorCloseError && <div className="show-scene-close-error" role="alert">{sceneEditorCloseError}</div>}
     <p className="show-scene-execution">
-      Compatible scenes run on the card after installation. Flow recordings play fixed motion from Playlist.
+      Compatible scenes run on the card after installation. Flow recordings play fixed motion from the Timeline.
     </p>
     <SceneExpressionEditor
       cardNoTouch={cardReportsNoTouch(cardLink?.readiness)}

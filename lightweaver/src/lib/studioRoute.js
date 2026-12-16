@@ -47,7 +47,7 @@ export const STUDIO_ROOMS = Object.freeze([
   Object.freeze({ id: 'card', label: 'Card', views: Object.freeze(['card']), home: 'card' }),
   Object.freeze({ id: 'layout', label: 'Layout', views: Object.freeze(['layout']), home: 'layout' }),
   Object.freeze({ id: 'looks', label: 'Looks', views: Object.freeze(['pattern', 'look-design', 'pattern-lab']), home: 'pattern' }),
-  Object.freeze({ id: 'play', label: 'Play', views: Object.freeze(['playlist', 'show']), home: 'playlist' }),
+  Object.freeze({ id: 'play', label: 'Play', views: Object.freeze(['show']), home: 'playlist' }),
 ]);
 
 export function roomForView(view) {
@@ -151,7 +151,9 @@ export function normalizeStudioView(value, { screenKeys = [], fallbackView = 'la
   // screens. The aliases below would otherwise slip a maker screen through.
   if (strict) return screenKeys.includes(requested) ? requested : fallbackView;
   if (requested === 'patterns' || requested === 'looks') return 'pattern';
-  if (requested === 'play') return 'playlist';
+  // The Playlist screen was retired on 16 Dec 2026: the Timeline under Layout
+  // is the one place for time. Old links and the Play entry open it.
+  if (requested === 'play' || requested === 'playlist') return 'layout';
   if (LEGACY_CARD_SCREENS.has(requested)) return 'card';
   // The Mapper screen was retired on 15 Dec 2026: its LED map export, light
   // direction, coverage view and save files all live in Layout now.
@@ -203,7 +205,10 @@ export function canonicalStudioHash(hash, view) {
   if (view !== 'layout' || params.get('mode') === 'install') params.delete('mode');
   if (view !== 'layout' || params.get('mode') !== 'draw' || params.get('panel') !== 'specs') params.delete('panel');
   // `time=open` is the Layout screen's Timeline, opened tall (#screen=layout&time=open).
-  if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
+  // The retired Playlist and Play routes arrive here, so they open it too.
+  const legacyTimeline = view === 'layout' && (screen === 'playlist' || screen === 'play');
+  if (legacyTimeline) params.set('time', 'open');
+  else if (view !== 'layout' || params.get('time') !== 'open') params.delete('time');
   // The Card Home update door is a view selection for one visit to Install.
   // Once the owner leaves that section, an ordinary install must resume its
   // saved commissioning stage rather than inherit the earlier update click.

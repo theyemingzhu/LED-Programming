@@ -57,7 +57,7 @@ async function sample(page: Page, ms: number) {
   return values;
 }
 
-test('a reacting comp shows the sound mark on its tile and playlist entry, and a plain one does not', async ({ page }) => {
+test('a reacting comp shows the sound mark on its tile and Timeline Moment, and a plain one does not', async ({ page }) => {
   await seedTwoComps(page);
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -73,7 +73,7 @@ test('a reacting comp shows the sound mark on its tile and playlist entry, and a
 
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const rowOf = (name: string) => page.locator('strong', { hasText: name }).filter({ has: page.locator('.mixtag', { hasText: 'Comp' }) });
+  const rowOf = (name: string) => page.locator('.tl-moment[data-kind="comp"]', { hasText: name });
   await expect(rowOf('Pulsing')).toHaveCount(1);
   await expect(rowOf('Pulsing').getByTestId('sound-mark')).toHaveCount(1);
   await expect(rowOf('Still')).toHaveCount(1);

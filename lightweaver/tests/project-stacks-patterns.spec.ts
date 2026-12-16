@@ -89,8 +89,8 @@ test('stack body selects locally, preserves open drafts, and targets actions ind
   await expect(secondButton).toHaveAttribute('aria-pressed', 'true');
   await expect(secondButton).toBeFocused();
   await expect(page.getByTestId('stack-save-bar')).toHaveCount(0);
-  await card(first.id).getByRole('button', { name: `Add ${first.label} to playlist`, exact: true }).click();
-  await expect(card(first.id).getByRole('status', { name: 'In playlist' })).toBeVisible();
+  await card(first.id).getByRole('button', { name: `Add ${first.label} to timeline`, exact: true }).click();
+  await expect(card(first.id).getByRole('status', { name: 'In timeline' })).toBeVisible();
   await expect(secondButton).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('stack-save-bar')).toHaveCount(0);
 
@@ -170,8 +170,8 @@ test('chip selection stays local while Preview, Edit, and Add remain explicit', 
   await chip.getByRole('button', { name: 'Preview Calm stack' }).click();
   await expect(page.getByTestId('stack-save-bar')).toHaveCount(0);
   expect(previewRequests).toBe(requestsBeforeSelect);
-  await chip.getByRole('button', { name: 'Add Calm stack to playlist' }).click();
-  await expect(chip.getByRole('status', { name: 'In playlist' })).toContainText('Playlist');
+  await chip.getByRole('button', { name: 'Add Calm stack to timeline' }).click();
+  await expect(chip.getByRole('status', { name: 'In timeline' })).toContainText('Timeline');
   await expect.poll(async () => {
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
     return stored.devices.standaloneController.playlist.filter((item: any) => item.lookId === saved.id).length;
@@ -182,7 +182,7 @@ test('chip selection stays local while Preview, Edit, and Add remain explicit', 
   const phoneBoxes = await Promise.all([
     chip.getByRole('button', { name: 'Preview Calm stack' }).boundingBox(),
     chip.getByRole('button', { name: 'Edit Calm stack' }).boundingBox(),
-    chip.getByRole('status', { name: 'In playlist' }).boundingBox(),
+    chip.getByRole('status', { name: 'In timeline' }).boundingBox(),
   ]);
   expect(phoneBoxes.every(box => box && Math.abs(box.y - phoneBoxes[0]!.y) < 2 && box.height <= 32)).toBe(true);
   const cardBox = await chip.boundingBox();
@@ -248,7 +248,7 @@ test('a stack already in the playlist offers Arrange instead of adding again', a
   await expect(page.getByTestId('look-save-preset')).toHaveText('Update look in project');
   await expect(page.getByTestId('stack-save-add')).toHaveCount(0);
   await page.getByTestId('stack-arrange-playlist').click();
-  await expect(page).toHaveURL(/#screen=playlist/);
+  await expect(page).toHaveURL(/#screen=layout&time=open/);
 });
 
 test('drafts stay attached to their stack when switching and reloading', async ({ page }) => {

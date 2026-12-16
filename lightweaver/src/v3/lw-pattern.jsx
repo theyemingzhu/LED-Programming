@@ -2795,14 +2795,14 @@ function writeSectionDisplayOrder(projectId, ids) {
         let additionError = '';
         if (addToPlaylist) {
           try { nextController = addProjectStacksToPlaylist(savedController, [savedId], { playlistEntryLimit: connectedCardTableLimits().playlistEntries }); }
-          catch (error) { additionError = error.message || 'Could not add the stack to the playlist.'; }
+          catch (error) { additionError = error.message || 'Could not add the stack to the timeline.'; }
         }
         setPatchBoard(nextBoard);
         setStandaloneController(nextController);
         setFailedLookSave(null);
         setMixName(label);
         setLookSaveState('Saving…');
-        setPendingLookSave(saveReceipt(nextController, additionError ? `Saved in project: ${projectName || 'this project'}. ${additionError}` : addToPlaylist ? `Saved in project: ${projectName || 'this project'} and added to playlist.` : `Saved in project: ${projectName || 'this project'}.`));
+        setPendingLookSave(saveReceipt(nextController, additionError ? `Saved in project: ${projectName || 'this project'}. ${additionError}` : addToPlaylist ? `Saved in project: ${projectName || 'this project'} and added to timeline.` : `Saved in project: ${projectName || 'this project'}.`));
         setLibraryTab('stacks');
         setExpandedStackId(savedId);
         setNewStackResumeMessage('');
@@ -2847,7 +2847,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     const undoDeleteLook = () => {
       if (!deletedLook || deletedLook.projectId !== projectId) return;
       if (JSON.stringify(lookDeletionState(standaloneController)) !== JSON.stringify(deletedLook.next)) {
-        setLookSaveState('The looks or playlist changed after deletion. Undo is unavailable to protect your newer edits.');
+        setLookSaveState('The looks or timeline changed after deletion. Undo is unavailable to protect your newer edits.');
         return;
       }
       const { patternCycleIds, ...previous } = deletedLook.previous;
@@ -3590,9 +3590,9 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <span role="status" data-testid="look-save-status" className={`project-stack-save-status${/could not|error|full/i.test(sectionSaveStatus) ? ' is-error' : ''}`}>{sectionSaveStatus}</span>
                     {failedLookSave?.projectId === projectId && !failedLookSave.sectionFix && <button type="button" className="btn" data-testid="stack-save-retry" onClick={() => { setLookSaveState('Retrying…'); setPendingLookSave(failedLookSave); }}>Retry project save</button>}
                     {!editingLabAuthored && (activeStackPlaylistUseCount
-                      ? <a className="wordlink" data-testid="stack-arrange-playlist" href="#screen=playlist">Playlist · {activeStackPlaylistUseCount} {activeStackPlaylistUseCount === 1 ? 'entry' : 'entries'}</a>
-                      : <button type="button" className="wordlink" disabled={lookSaveDisabled} data-testid="stack-save-add" onClick={() => saveLook(false, true)}>Save look &amp; add to playlist</button>)}
-                    {activeStackPlaylistUseCount > 0 && /^Saved in /.test(lookSaveState) && <span className="project-stack-use-note">Save the project to the card to update its playlist.</span>}
+                      ? <a className="wordlink" data-testid="stack-arrange-playlist" href="#screen=layout&time=open">Timeline · {activeStackPlaylistUseCount} {activeStackPlaylistUseCount === 1 ? 'Moment' : 'Moments'}</a>
+                      : <button type="button" className="wordlink" disabled={lookSaveDisabled} data-testid="stack-save-add" onClick={() => saveLook(false, true)}>Save look &amp; add to timeline</button>)}
+                    {activeStackPlaylistUseCount > 0 && /^Saved in /.test(lookSaveState) && <span className="project-stack-use-note">Save the project to the card to update its timeline.</span>}
                   </div>
                   <div className="project-stack-composition" data-testid="stack-details">
                     <ProjectStackSummary sections={effectiveSectionTargets.filter(target => target.kind === 'section')}
@@ -3608,7 +3608,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <button type="button" className="wordlink" data-testid="stack-revert" disabled={!hasUnsavedLookChanges} onClick={revertStackChanges}>Revert</button>
                     <button type="button" className="wordlink" data-testid="look-rename" disabled={lookIsSaving || !mixName.trim() || mixName.trim() === editingSavedLook.label} onClick={() => renameLook()}>Rename</button>
                     <button type="button" className="wordlink" data-testid="look-delete" disabled={lookIsSaving} onClick={() => deleteLook()}>
-                      {activeStackPlaylistUseCount ? <>Delete + {activeStackPlaylistUseCount} {activeStackPlaylistUseCount === 1 ? 'entry' : 'entries'}<span className="sr-only"> from playlist</span></> : 'Delete look'}
+                      {activeStackPlaylistUseCount ? <>Delete + {activeStackPlaylistUseCount} {activeStackPlaylistUseCount === 1 ? 'Moment' : 'Moments'}<span className="sr-only"> from timeline</span></> : 'Delete look'}
                     </button>
                   </div>}
                   {copyUndo && <button type="button" className="btn" data-testid="stack-copy-undo" onClick={() => { setDraftLooks(copyUndo); setCopyUndo(null); }}>Undo copy</button>}
@@ -4113,7 +4113,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                             <button type="button" className="btn" disabled={!compatibility.ok || summary.review.needsReview} aria-label={`Preview ${saved.label}`} onClick={() => selectSavedStack(saved, summary.review.needsReview, 'preview')}>Preview</button>
                             <button type="button" className="btn" aria-label={`Edit ${saved.label}`} aria-expanded={expandedStackId === saved.id} aria-controls="stack-editor" onClick={() => selectSavedStack(saved, summary.review.needsReview, 'edit')}>Edit</button>
                             {selectedTarget?.kind === 'section' && <button type="button" className="btn project-stack-use-section" data-testid="stack-use-on-section" disabled={!compatibility.ok || summary.review.needsReview || !canUseSavedLookOnSection(saved)} aria-label={`Use ${saved.label} on ${targetLabel(selectedTarget)} only`} title={`${targetLabel(selectedTarget)} takes its settings from this look. Other sections keep theirs.`} onClick={() => useSavedLookOnSection(saved)}>Use on {targetLabel(selectedTarget)}</button>}
-                            {useCount ? <span className="project-stack-in-playlist" role="status" aria-label="In playlist">Playlist</span> : <button type="button" className="btn" disabled={!compatibility.ok || summary.review.needsReview} aria-label={`Add ${saved.label} to playlist`} onClick={() => setSavedLookInPlaylist(saved, true)}>Playlist</button>}
+                            {useCount ? <span className="project-stack-in-playlist" role="status" aria-label="In timeline">Timeline</span> : <button type="button" className="btn" disabled={!compatibility.ok || summary.review.needsReview} aria-label={`Add ${saved.label} to timeline`} onClick={() => setSavedLookInPlaylist(saved, true)}>Timeline</button>}
                           </div>
                           {!compatibility.ok && <div className="project-stack-card-warning">{compatibility.reason}</div>}
                           {(expandedStackId !== saved.id || libraryTab !== 'stacks') && renderSectionFix(saved, { source: 'library', testId: 'stack-card-section-fix', focusAfterUpdate: button => {
@@ -4145,7 +4145,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                       broken. Every tap sends. */}
                     <span className="pm-saved" data-testid="physical-preview-status">{physicalPreviewStatusLabel(previewAction, { cardPatternId: cardLink?.readiness?.currentPatternId, screenPatternId: look?.patternId, connected: Boolean(connected), lightsOff: cardBlackedOut })}</span>
                   </div>
-                  <div className="sec-h"><span className="m">{playlistSize} in playlist</span>
+                  <div className="sec-h"><span className="m">{playlistSize} in timeline</span>
                     <div className="pm-ledmode" role="group" aria-label="Swatch style">
                       {hasPlacedLights && <button type="button" aria-pressed={ledMode === 'shape'}
                               className={ledMode === 'shape' ? 'on' : undefined}
@@ -4248,14 +4248,14 @@ function writeSectionDisplayOrder(projectId, ids) {
                         {!p.projectOnly && <button
                           type="button"
                           aria-pressed={cardInPlaylist}
-                          aria-label={cardInPlaylist ? `Remove ${p.label} from playlist` : `Add ${p.label} to playlist`}
-                          title={cardInPlaylist ? "In playlist \u2014 tap to remove" : "Add to playlist"}
+                          aria-label={cardInPlaylist ? `Remove ${p.label} from timeline` : `Add ${p.label} to timeline`}
+                          title={cardInPlaylist ? "In timeline \u2014 tap to remove" : "Add to timeline"}
                           className={"pmcard-pl" + (cardInPlaylist ? " on" : "")}
                           onClick={(e) => togglePl(p, e)}
                         >
                           <span className="pmcard-pl-pill">
                             <svg viewBox="0 0 24 24" className="plstar" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.8 6.6 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>
-                            <span className="pmcard-pl-lab">{cardInPlaylist ? "In playlist" : "Playlist"}</span>
+                            <span className="pmcard-pl-lab">{cardInPlaylist ? "In timeline" : "Timeline"}</span>
                           </span>
                         </button>}
                     </div>

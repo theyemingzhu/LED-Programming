@@ -394,38 +394,6 @@ test('quiet pattern preview does not render routine notifications', async ({ pag
   await expect(page.getByTestId('pattern-card-status')).toHaveCount(0);
 });
 
-test('complete playlist sync writes and verifies all card sections', async ({ page }) => {
-  const card = await mockLocalCard(page);
-  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-link-status')).toContainText(/connected|direct/i, { timeout: 5000 });
-
-  // A bench preview session must not silently replace an authoritative Save
-  // with its short-strip runtime package.
-  // The short-strip preview toggle. Its label changed from "Test strip" to
-  // "Preview on a short strip"; the assertion below is what this test is
-  // actually about — a bench preview must not replace an authoritative Save
-  // with its short-strip runtime package.
-  await page.getByRole('button', { name: 'Preview on a short strip' }).click();
-
-  card.operations.length = 0;
-  card.zoneReadsAfterConfig.length = 0;
-  await page.getByRole('button', { name: 'Install playlist on card' }).click();
-  await expect.poll(() => card.savedConfig).not.toBeNull();
-  await expect.poll(() => card.zoneReadsAfterConfig).toContainEqual([
-    'default-outer-circle',
-    'default-inner-circle',
-  ]);
-
-  expect(card.savedConfig.zones.map((zone: any) => zone.id)).toEqual([
-    'default-outer-circle',
-    'default-inner-circle',
-  ]);
-  await expect(page.getByTestId('playlist-zone-fallback-note')).toHaveCount(0);
-  await expect(page.getByTestId('playlist-card-status')).toContainText('Playlist installed on card.');
-  await expect.poll(() => page.evaluate(() => Boolean(JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').installation))).toBe(true);
-  await expect(page.getByTestId('workspace-notice')).toHaveCount(0);
-});
-
 // A live preview must leave storage untouched, and the last of two valid
 // section intents must be what the card applies.
 test('the latest section preview wins rapid taps and never writes the card config', async ({ page }) => {

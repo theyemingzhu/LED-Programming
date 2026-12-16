@@ -37,7 +37,7 @@ function assertAssetMatchesConfig(asset, config) {
   const look = (config.looks || []).find(item => item.id === asset.id || item.file === asset.file);
   if (!look || look.mode !== 'sequence' || look.file !== asset.file
     || look.bytes !== asset.byteLength || look.sha256 !== match[1] || look.brightness !== 1) {
-    throw new Error(`Recording “${asset.label}” does not match the Playlist playback configuration.`);
+    throw new Error(`Recording “${asset.label}” does not match the Timeline playback configuration.`);
   }
 }
 
@@ -128,7 +128,7 @@ function assertPositionsMatchConfig(asset, config) {
 function assertReceipt(receipt, asset) {
   if (!receipt || receipt.ok === false || receipt.file !== asset.file
     || receipt.bytes !== asset.byteLength || receipt.sha256 !== assetSha(asset)) {
-    throw new Error(`The card did not independently confirm recording “${asset.label}”. Playlist configuration was not changed.`);
+    throw new Error(`The card did not independently confirm recording “${asset.label}”. Timeline configuration was not changed.`);
   }
 }
 
@@ -251,7 +251,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
   })) });
   const batchId = String(batch?.batchId || '');
   if (!batchId || batch?.chunkBytes !== CHUNK_BYTES) {
-    throw new Error('The card did not reserve a bounded upload for the exact Playlist recordings.');
+    throw new Error('The card did not reserve a bounded upload for the exact Timeline recordings.');
   }
   try {
   for (const asset of assets) {
@@ -287,7 +287,7 @@ export async function installRecordedMediaForRuntimePackage(runtimePackage, {
     }
   }
   const closed = await request('abort', { batchId });
-  if (closed?.ok !== true) throw new Error('The card did not release the recorded media upload lease. Playlist configuration was not changed.');
+  if (closed?.ok !== true) throw new Error('The card did not release the recorded media upload lease. Timeline configuration was not changed.');
   return { installed: verified.length, verified, cardId: identity.cardId,
     bootId: identity.bootId, projectHead: identity.expectedHead };
   } catch (error) {

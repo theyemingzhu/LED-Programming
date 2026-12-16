@@ -129,10 +129,12 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   expect(after[0].brightness).toEqual(stored[0].brightness);
   expect(after[1].fade).toEqual({ ms: fadeMs, kind: 'blend' });
 
-  // The Playlist screen shows the same Moments.
+  // The old Playlist address opens this same Timeline, tall, with the same Moments.
   await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('[data-testid^="playlist-dwell-comp-"]')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await expect(page.locator('[data-testid^="timeline-moment-comp-"]')).toHaveCount(2);
 });
 
 test('Make a timeline for me: pick Slow drift, use it, and the Moments with changes survive a reload', async ({ page }) => {

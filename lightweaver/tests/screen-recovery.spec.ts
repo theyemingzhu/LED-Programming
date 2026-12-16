@@ -3,7 +3,7 @@ import { openStudioPlace } from './harness/rooms';
 import { useOwnerLayout } from './harness/ownerLayout';
 
 const PATTERN_MODULE = '**/src/v3/lw-pattern.jsx*';
-const PLAYLIST_MODULE = '**/src/v3/lw-playlist.jsx*';
+const SHOW_MODULE = '**/src/v3/lw-show.jsx*';
 
 test.beforeEach(async ({ page }) => { await useOwnerLayout(page); });
 
@@ -59,7 +59,7 @@ test('a repeated screen load failure guides the user without a reload loop', asy
 
 test('automatic recovery preserves an edit made immediately before the failure', async ({ page }) => {
   let attempts = 0;
-  await page.route(PLAYLIST_MODULE, async (route) => {
+  await page.route(SHOW_MODULE, async (route) => {
     attempts += 1;
     if (attempts === 1) {
       await route.abort('failed');
@@ -71,8 +71,8 @@ test('automatic recovery preserves an edit made immediately before the failure',
   await page.goto('/#screen=pattern');
   const aurora = page.locator('[data-pattern-id="aurora"]');
   await aurora.click();
-  await openStudioPlace(page, 'Playlist');
+  await openStudioPlace(page, 'Show');
 
-  await expect(page.getByRole('heading', { name: 'Playlist', exact: true })).toBeVisible();
+  await expect(page.getByTestId('show-stage')).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.pattern?.activePatternId)).toBe('aurora');
 });

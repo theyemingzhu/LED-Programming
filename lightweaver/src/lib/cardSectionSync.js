@@ -100,7 +100,7 @@ export async function syncRuntimePackageToCard({
   if (runtimePackage?.mediaAssets?.length) {
     if (!mediaInstall) throw new CardPushError(
       'recording-media-required',
-      'This Playlist contains recordings. Install it from Playlist so Studio can verify and send the exact media first.',
+      'This timeline contains recordings. Save it to the card so Studio can verify and send the exact media first.',
     );
     mediaReceipt = await installMedia(runtimePackage, {
       host, transport, ...mediaInstall,
@@ -109,7 +109,7 @@ export async function syncRuntimePackageToCard({
     const fresh = await readMediaStatus({ host, transport });
     if (fresh.cardId !== mediaReceipt.cardId || fresh.bootId !== mediaReceipt.bootId
       || String(fresh.projectHead || '') !== mediaReceipt.projectHead) {
-      throw new CardPushError('card-changed', 'The card or installed project changed after media upload. Playlist configuration was not sent.');
+      throw new CardPushError('card-changed', 'The card or installed project changed after media upload. Timeline configuration was not sent.');
     }
   }
   const response = await pushConfig(runtimePackage, {

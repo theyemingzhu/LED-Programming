@@ -37,7 +37,7 @@ test('an Explore pattern on the live arrangement names itself and the stand-in',
   const [sentence, ...rest] = say(withBuilt(), sdCard);
   assert.equal(rest.length, 0);
   assert.match(sentence, /^Ember tide plays as Aurora on this card, until the card update\./);
-  assert.match(sentence, /Add Fence to the playlist to play it exactly as a recording\.$/);
+  assert.match(sentence, /Add Fence to the timeline to play it exactly as a recording\.$/);
   assert.equal(sentence.includes('—'), false);
 });
 

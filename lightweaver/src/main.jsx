@@ -33,8 +33,6 @@ import './styles/v3-card-console.css';
 // — the .pmx-*/.tc-* classes lw-pattern.jsx emits that the static mockup has no
 // slot for. Without this import those controls render unstyled.
 import './styles/v3-patterns-extra.css';
-// Live-only Playlist controls (.pl-* status / row extras) in the v3 token idiom.
-import './styles/v3-playlist-extra.css';
 // ── The console vocabulary, carried past the Card page ──────────────
 // Card and Settings got the "console" treatment first, which left every
 // other screen speaking a different language. These four layers finish
@@ -49,7 +47,6 @@ import './styles/v3-console-shared.css';
 // layers are written to override it.
 import './styles/v3-pm-console.css';
 import './styles/v3-patterns-console.css';
-import './styles/v3-playlist-console.css';
 // Show: chrome only — its selectable chips are drawn by an inline
 // chipStyle() in lw-show.jsx, which no stylesheet can reach.
 import './styles/v3-show-console.css';

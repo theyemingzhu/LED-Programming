@@ -74,7 +74,7 @@ export async function auditionBenchPattern({ layout, confirmedPins, pin = null, 
     || Number(beforeStatus?.maxMilliamps) > 2000 || Number(beforeStatus?.maxMilliamps) < 100)) {
     throw new Error('This card did not confirm a ready provisional setup with an explicit safe current limit.');
   }
-  if (beforeStatus?.playlist?.playing) throw new Error('Pause the card playlist before trying a temporary Bench pattern.');
+  if (beforeStatus?.playlist?.playing) throw new Error('Pause the card timeline before trying a temporary Bench pattern.');
   await onBeforeWrite?.(beforePayload, beforeStatus);
   let current = beforePayload;
   for (const entry of targets) {
@@ -261,7 +261,7 @@ export function requireBenchInstallReadback(config, status, zonePayload, expecte
   if (!storedPlaylist || (expectedPlaylist
     ? !matchesStoredDefinition(expectedPlaylist, storedPlaylist)
     : storedPlaylist.enabled !== false || (storedPlaylist.entries || []).length !== 0)) {
-    throw new Error('The card did not confirm the saved playlist in this install.');
+    throw new Error('The card did not confirm the saved timeline in this install.');
   }
   if (storedLooks.length !== expectedLooks.length || expectedLooks.some(look =>
     !matchesStoredDefinition(look, storedLooks.find(stored => stored.id === look.id)))) {
@@ -277,7 +277,7 @@ export function requireBenchInstallReadback(config, status, zonePayload, expecte
   if (playing) {
     if (expectedPlaylist?.enabled !== true || !expectedPlaylist.entries?.some(item => item.patternId === liveId)
       || status.playlist.patternId !== liveId) {
-      throw new Error('The live playlist selection did not match the installed playlist.');
+      throw new Error('The live timeline selection did not match the installed timeline.');
     }
   } else if (liveId !== config?.startupPatternId) {
     throw new Error('The final live startup look did not match this install.');

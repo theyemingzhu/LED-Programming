@@ -1,3 +1,4 @@
+import { addMomentFromMenu } from './harness/timelineAdd';
 import { test, expect } from '@playwright/test';
 import { MOTIONS } from '../src/lib/lookEngine/motions.js';
 
@@ -344,7 +345,7 @@ test('on a phone, a pinned strip names the chosen area and pattern once the shap
   await expect(pin).toHaveCount(0);
 });
 
-test('Save a look: it is kept, recorded for the card, offered by the Playlist, and opens again after a reload', async ({ page }) => {
+test('Save a look: it is kept, recorded for the card, offered by the Timeline, and opens again after a reload', async ({ page }) => {
   const ids = await seedPiece(page, LOTUS);
   await turnOn(page);
   await page.getByTestId('look-designer-tile-2').click();
@@ -352,7 +353,7 @@ test('Save a look: it is kept, recorded for the card, offered by the Playlist, a
   await page.getByTestId('look-designer-keep-button').click();
   await expect(page.getByTestId('look-designer-keep-button')).toHaveText('Save as a look');
   await expect(page.getByTestId('look-designer-keep-say')).toContainText('Saved "Evening bloom": a ');
-  await expect(page.getByTestId('look-designer-keep-say')).toContainText("in this project's recordings. To play it on the card, add it to the Playlist.");
+  await expect(page.getByTestId('look-designer-keep-say')).toContainText("in this project's recordings. To play it on the card, add it to the Timeline.");
   // Keeping again under the same name makes a second look with a numbered name; Replace names its target.
   await page.getByTestId('look-designer-keep-name').fill('Evening bloom');
   await page.getByTestId('look-designer-keep-button').click();
@@ -380,11 +381,8 @@ test('Save a look: it is kept, recorded for the card, offered by the Playlist, a
   expect(lit(await allColours(page, ids)).length).toBeGreaterThan(20);
   expect(before.length).toBeGreaterThan(0);
   // Remove takes one away, and the project stops writing the field when none are left.
-  // The Playlist offers it as a recording, the path every recording takes to the card.
-  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
-  const library = page.getByTestId('playlist-recordings');
-  await expect(library).toContainText('Evening bloom');
-  await library.locator('button.pl-source').filter({ hasText: /^Evening bloom(?! 2)/ }).click();
+  // The Timeline offers it as a recording, the path every recording takes to the card.
+  await addMomentFromMenu(page, /^Evening bloom(?! 2)/);
   await expect.poll(async () => ((await saved(page))?.devices?.standaloneController?.playlist || [])
     .some((item: { type: string; label: string }) => item.type === 'sequence' && item.label === 'Evening bloom')).toBe(true);
   await page.goto('/#screen=look-design', { waitUntil: 'domcontentloaded' });

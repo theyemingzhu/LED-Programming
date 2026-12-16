@@ -355,7 +355,6 @@ test('existing Studio routes remain available beside Pattern Lab', async ({ page
   const routes = [
     { label: 'Layout', mounted: '[data-testid="layout-check-and-install"]' },
     { label: 'Patterns', mounted: '[data-testid="pattern-project-preview"]' },
-    { label: 'Playlist', mounted: '[data-testid="playlist-physical-preview-status"]' },
     { label: 'Show', mounted: '[data-testid="show-stage"]' },
     // The Setup rail item became the consolidated Card workspace (PR #156).
     { label: 'Card', mounted: '.card-workspace-screen' },

@@ -340,7 +340,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const deleteArrangement = target => {
     const fallback = arrangements.find(item => item.id !== target.id);
     const used = fallback ? useCounts.get(target.id) || 0 : 0;
-    const note = used ? ` ${used} playlist ${used === 1 ? 'entry' : 'entries'} will play on ${fallback.name} instead.` : '';
+    const note = used ? ` ${used} ${used === 1 ? 'Moment' : 'Moments'} in the Timeline will play on ${fallback.name} instead.` : '';
     if (!window.confirm(`Delete the arrangement "${target.name}"? The strips themselves stay.${note}`)) return;
     update(current => removeGrouping(current, target.id));
     if (used) {
@@ -1916,7 +1916,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         {!compsFolded && <>
         <button type="button" className="arr-btn arr-btn-bar" data-testid="grouping-comp"
                 data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
-                aria-label="Play this comp from the playlist" title={inPlaylist ? 'In the playlist. Press to take it out.' : 'Add this comp to the playlist'}
+                aria-label="Play this comp from the timeline" title={inPlaylist ? 'In the timeline. Press to take it out.' : 'Add this comp to the timeline'}
                 onClick={toggleComp}>{Icon.comp}</button>
         <button type="button" className="arr-btn arr-btn-bar" data-arr-menu data-arr-menu-button="more" data-testid="grouping-menu"
                 aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label="Arrangement actions" title="Arrangement actions"
@@ -1969,7 +1969,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 <span className="arr-tab-name">{item.name}</span>
                 {!hideUses && useCounts.get(item.id) > 0 && (
                   <span className="arr-tab-uses" data-testid={`grouping-uses-${item.id}`}
-                        title={`Used by ${useCounts.get(item.id)} playlist ${useCounts.get(item.id) === 1 ? 'entry' : 'entries'}`}>{'▸'}{useCounts.get(item.id)}</span>
+                        title={`Used by ${useCounts.get(item.id)} ${useCounts.get(item.id) === 1 ? 'Moment' : 'Moments'}`}>{'▸'}{useCounts.get(item.id)}</span>
                 )}
               </button>;
             })}

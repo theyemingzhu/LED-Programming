@@ -1,3 +1,4 @@
+import { addMomentFromMenu } from './harness/timelineAdd';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
@@ -355,7 +356,7 @@ test('Save as a look records it into the project, and Save changes updates the s
   // 64 + 168 x 3 x 480 bytes.
   await expect(note).toHaveAttribute('data-bytes', String(64 + 168 * 3 * 480));
   await expect(note).toContainText('Saved as “Placed look 1” in this project\'s recordings: a 20 second loop for these 168 lights, 0.23 MB.');
-  await expect(note).toContainText('add it to the Playlist');
+  await expect(note).toContainText('add it to the Timeline');
   const recordings = async () => (await saved(page))?.devices?.standaloneController?.sequenceAssets || [];
   await expect.poll(async () => (await recordings()).map((asset: { label: string; source: { kind: string } }) => [asset.label, asset.source?.kind]))
     .toEqual([['Placed look 1', 'placed-look']]);
@@ -374,20 +375,14 @@ test('Save as a look records it into the project, and Save changes updates the s
   await expect.poll(async () => (await recordings()).map((asset: { id: string; byteLength: number }) => [asset.id, asset.byteLength]))
     .toEqual([[firstId, 64 + 168 * 3]]);
 
-  // It is one of the project's recordings: the Playlist offers it and adds it
+  // It is one of the project's recordings: the Timeline offers it and adds it
   // as recorded playback, the path every recording takes to the card.
-  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
-  const library = page.getByTestId('playlist-recordings');
-  await expect(library).toContainText('Placed look 1');
-  await library.getByRole('button', { name: /Placed look 1/ }).click();
+  await addMomentFromMenu(page, /Placed look 1/);
   await expect.poll(async () => ((await saved(page))?.devices?.standaloneController?.playlist || [])
     .find((item: { type: string }) => item.type === 'sequence'))
     .toMatchObject({ type: 'sequence', sequenceAssetId: firstId, label: 'Placed look 1' });
-  // No card is connected, so the row names no store: it used to say microSD
-  // on every card, including cards that have none.
-  const row = page.locator('.pl-copy').filter({ hasText: 'Placed look 1' });
-  await expect(row).toContainText('recorded playback');
-  await expect(row).not.toContainText('microSD');
+  // It is drawn as a recording Moment.
+  await expect(page.locator('[data-testid^="timeline-moment-"][data-moment-id], [data-testid^="timeline-row-"]')).toHaveCount(1);
 });
 
 test('on a phone the frame, the dials and the record line stay inside the screen', async ({ page }) => {

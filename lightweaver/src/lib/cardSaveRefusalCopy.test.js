@@ -11,7 +11,7 @@ test('a full card is explained in words an owner can act on, with no raw reply',
   const message = cardConfigRefusalMessage(400, REAL_NVS_REPLY);
   assert.match(message, /no room to store this project/);
   assert.match(message, /kept the one it already had/);
-  assert.match(message, /Remove a look from the playlist, then save again\./);
+  assert.match(message, /Remove a look from the timeline, then save again\./);
   assert.doesNotMatch(message, /nvs|\{|card returned|400/);
   assert.match(cardConfigRefusalMessage(400, '{"ok":false,"error":"config too large for card storage (4100 bytes, max 3968)"}'), /no room to store/);
 });

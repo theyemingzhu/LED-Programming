@@ -136,7 +136,7 @@ export function liveArrangementSentences({ controller = {}, groupings = null, st
   if (builtNames.length) parts.push(`${joinNames(builtNames)} ${builtNames.length === 1 ? 'plays' : 'play'} as ${BUILT_PATTERN_CARD_STAND_IN[0].toUpperCase()}${BUILT_PATTERN_CARD_STAND_IN.slice(1)} on this card`);
   if (flowNames.length) parts.push(`the flow of ${joinNames(flowNames)} plays along the wire`);
   const room = cardRecordingRoom(capabilities, compiledWiring?.outputs?.length || 1);
-  const fix = room ? ` Add ${name === 'This comp' ? 'this comp' : name} to the playlist to play it exactly as a recording.` : '';
+  const fix = room ? ` Add ${name === 'This comp' ? 'this comp' : name} to the timeline to play it exactly as a recording.` : '';
   const lead = parts.join(', and ');
   return [`${lead[0].toUpperCase()}${lead.slice(1)}, until the card update.${fix}`];
 }

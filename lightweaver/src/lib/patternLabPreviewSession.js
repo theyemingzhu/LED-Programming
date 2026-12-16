@@ -231,7 +231,7 @@ export function createPatternLabPreviewSession({
     const named = lookId(before.status);
     const installed = named && Number.isInteger(before.status.currentLookIndex) && before.status.currentLookIndex >= 0;
     if (before.status.playlist?.playing) {
-      throw new Error('The active playlist could not be returned to local output.');
+      throw new Error('The active timeline could not be returned to local output.');
     }
 
     if (named) {
@@ -436,7 +436,7 @@ export function createPatternLabPreviewSession({
           throw new Error('The card is not ready to preview on the lights.');
         }
         if (nativeLook) {
-          if (snapshot.status?.playlist?.playing) throw new Error('Pause the card playlist before trying a native look.');
+          if (snapshot.status?.playlist?.playing) throw new Error('Pause the card timeline before trying a native look.');
           nativePending = (async () => {
             const reply = await restoreLook({ ...nativeLook, syncZones: true }, {
               ...options, latestOnly: false, autoDiscover: false, expectedCardId: snapshot.status?.cardId,

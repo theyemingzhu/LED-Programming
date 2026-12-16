@@ -708,22 +708,6 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
   await expect.poll(() => controls.some(body => body.cancelStream === true)).toBe(true);
 });
 
-test('Playlist marks a row live only after the card acknowledges it', async ({ page }) => {
-  const cardId = 'lw-playlist-hardening';
-  await mockConnectedCard(page, cardId);
-  await page.route('**/api/control', async route => {
-    const body = JSON.parse(route.request().postData() || '{}');
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await route.fulfill({ json: { ok: true, cardId, patternId: body.patternId, revision: body.revision } });
-  });
-  await openStudioPlace(page, 'Playlist');
-  await page.locator('.pl-chip').first().click();
-  const row = page.locator('.pl-row').first();
-  await row.getByRole('button', { name: 'Live' }).click();
-  await expect(row).not.toHaveClass(/is-live/);
-  await expect(row).toHaveClass(/is-live/);
-});
-
 test('Show reports live only after the first frame acknowledgement', async ({ page }) => {
   await mockConnectedCard(page, 'lw-show-hardening');
   await page.addInitScript(() => {
@@ -798,7 +782,7 @@ test('initial Layout route excludes lazy Studio screen modules', async ({ page }
   page.on('request', request => requested.push(request.url()));
   await page.goto('/?lazy-initial=1#screen=layout', { waitUntil: 'networkidle' });
   const initial = [...requested];
-  for (const moduleName of ['lw-pattern.jsx', 'lw-show.jsx', 'lw-playlist.jsx', 'lw-settings.jsx', 'lw-flash.jsx', 'lw-installer.jsx']) {
+  for (const moduleName of ['lw-pattern.jsx', 'lw-show.jsx', 'lw-settings.jsx', 'lw-flash.jsx', 'lw-installer.jsx']) {
     expect(initial.some(url => url.includes(moduleName))).toBe(false);
   }
   await openStudioPlace(page, 'Patterns');

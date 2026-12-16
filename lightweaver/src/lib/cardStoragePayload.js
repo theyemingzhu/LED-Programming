@@ -46,7 +46,7 @@ export class CardConfigCapacityError extends Error {
   constructor(bytes, maxBytes) {
     super(
       `Card configuration is ${bytes} bytes, exceeding the ${maxBytes}-byte flash storage limit. ` +
-      'Reduce playlist looks, combo zones, or Kaleidoscope reflection points, then try again.',
+      'Reduce timeline looks, combo zones, or Kaleidoscope reflection points, then try again.',
     );
     this.name = 'CardConfigCapacityError';
     this.reason = 'config-too-large';
