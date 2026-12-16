@@ -1,8 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
-// New project, Save project and Export live in the one Projects panel the
-// top bar's Projects button opens (2026-12-01). Specs that used to press the
-// top-bar buttons open the panel first.
+// New project, Save project and Export live on the Home screen the top bar's
+// Projects button opens. Specs that used to press the top-bar buttons open
+// Home first. Export is "Save a copy to computer…" (the old Download backup).
 export type ProjectAction = 'New project' | 'Save project' | 'Export project';
 
 export async function openProjectsPanel(page: Page) {
@@ -14,7 +14,7 @@ export async function openProjectsPanel(page: Page) {
 export function projectActionButton(page: Page, action: ProjectAction) {
   const panel = page.getByRole('dialog', { name: 'Projects' });
   if (action === 'Export project') {
-    return panel.getByRole('region', { name: 'Project file' }).getByRole('button', { name: /^Download (backup|card copy)$/ });
+    return panel.getByRole('region', { name: 'Project file' }).getByRole('button', { name: /^Save (a copy|card copy) to computer/ });
   }
   return panel.getByRole('button', { name: action, exact: true });
 }
@@ -22,4 +22,22 @@ export function projectActionButton(page: Page, action: ProjectAction) {
 export async function projectAction(page: Page, action: ProjectAction) {
   await openProjectsPanel(page);
   await projectActionButton(page, action).click();
+}
+
+// A project card's actions live behind its "More" button on Home. `scope` is
+// the page (one card on screen) or a locator for one card.
+export async function chooseProjectAction(scope: Page | Locator, action: string) {
+  const more = scope.getByRole('button', { name: /^More for / }).first();
+  await more.click();
+  await more.page().getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+// The actions a card's menu offers, read without choosing any.
+export async function projectActionsOf(scope: Page | Locator) {
+  const more = scope.getByRole('button', { name: /^More for / }).first();
+  await more.click();
+  const page = more.page();
+  const names = await page.getByRole('menuitem').allTextContents();
+  await page.keyboard.press('Escape');
+  return names.map(name => name.trim());
 }

@@ -14,7 +14,7 @@ import { OLD_CARD_TOUCH_SENTENCE, cardNeedsTouch } from '../lib/cardNeedsTouch.j
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { I, SWATCHES } from './lw-shared.jsx';
 import { useProject } from '../state/ProjectContext.jsx';
-import { requestProjectsPanel } from '../components/projects/ProjectsPanel.jsx';
+import { requestProjectsPanel } from '../components/home/homeEvents.js';
 import { useTweaks } from '../components/Tweaks.jsx';
 import { MOTION_SMOOTHING_MODES } from '../lib/motionSmoothing.js';
 import { STANDALONE_RUNTIME_MODES, DEFAULT_STANDALONE_OUTPUTS } from '../lib/standaloneController.js';

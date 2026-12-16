@@ -19,6 +19,7 @@ const EVENT = 'lw:install-app';
 let deferredPrompt = null;
 let installedNow = false;
 let pendingFiles = [];
+let pendingHandles = [];
 let fileHandler = null;
 let started = false;
 
@@ -109,12 +110,15 @@ export function subscribeInstallApp(listener, win = globalThis.window) {
 
 // Project files opened from Finder or Explorer arrive here. Files that come
 // before Studio is ready to open them wait; the newest one is opened.
+// The handler gets (files, handles): handles[i] is the file handle of files[i].
 export function onLaunchFiles(handler) {
   fileHandler = handler;
   if (handler && pendingFiles.length) {
     const files = pendingFiles;
+    const handles = pendingHandles;
     pendingFiles = [];
-    void handler(files);
+    pendingHandles = [];
+    void handler(files, handles);
   }
   return () => { if (fileHandler === handler) fileHandler = null; };
 }
@@ -122,14 +126,18 @@ export function onLaunchFiles(handler) {
 async function receiveLaunch(params) {
   const handles = Array.isArray(params?.files) ? params.files : [];
   const files = [];
+  const kept = [];
   for (const handle of handles) {
     try {
-      if (handle?.kind === 'file' && typeof handle.getFile === 'function') files.push(await handle.getFile());
+      if (handle?.kind === 'file' && typeof handle.getFile === 'function') {
+        files.push(await handle.getFile());
+        kept.push(handle);
+      }
     } catch { /* a file that vanished between Finder and here */ }
   }
   if (!files.length) return;
-  if (fileHandler) await fileHandler(files);
-  else pendingFiles = files;
+  if (fileHandler) await fileHandler(files, kept);
+  else { pendingFiles = files; pendingHandles = kept; }
 }
 
 // Call once, as early as possible: the install offer is announced only once
@@ -156,6 +164,7 @@ export function resetInstallAppForTests() {
   deferredPrompt = null;
   installedNow = false;
   pendingFiles = [];
+  pendingHandles = [];
   fileHandler = null;
   started = false;
 }

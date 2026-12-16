@@ -31,7 +31,13 @@ import { test as base, expect, type Page } from '@playwright/test';
 // separately and grew their own copy of the stub; this module is that same
 // fix, in one place, for every spec that observes a download.
 export async function stubSaveFilePicker(page: Page) {
-  await page.addInitScript(() => { (window as any).showSaveFilePicker = undefined; });
+  // Home's Open file… also prefers the browser's open picker when both exist,
+  // and a headless browser cannot answer it, so the plain file input is the
+  // path these specs exercise (the one Firefox and Safari use).
+  await page.addInitScript(() => {
+    (window as any).showSaveFilePicker = undefined;
+    (window as any).showOpenFilePicker = undefined;
+  });
 }
 
 // Drop-in for `import { test, expect } from '@playwright/test'`. Every page

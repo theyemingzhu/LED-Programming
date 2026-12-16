@@ -11,7 +11,7 @@ const archived = fixture('real-card-bench-2026-11-21/nov19-restore.lw.json');
 async function importFile(page: Page, file: Parameters<FileChooser['setFiles']>[0]) {
   await page.getByTestId('topbar-projects').click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import from computer' }).click();
+  await page.getByRole('button', { name: 'Open file…' }).click();
   await (await chooser).setFiles(file);
 }
 
@@ -121,7 +121,7 @@ test('rejects corrupt and future files without touching the current draft or its
   const before = await snapshot();
   expect(before.lw_project_active_record_v1).toBeTruthy();
   await page.getByTestId('topbar-projects').click();
-  const open = page.getByRole('button', { name: 'Import from computer' });
+  const open = page.getByRole('button', { name: 'Open file…' });
   for (const [name, raw, message] of [
     ['future.lw.json', '{"version":99,"layout":{"strips":[]}}', 'newer Lightweaver Studio'],
     ['future-envelope.lw.json', '{"envelopeVersion":7,"project":{"version":3,"layout":{"strips":[]}}}', 'newer Lightweaver Studio'],

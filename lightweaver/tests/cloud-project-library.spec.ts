@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { LibraryFixture, json, portable } from './harness/libraryFixture';
 import { MIN_TAP } from './harness/tapSize';
-import { projectAction } from './harness/projectActions';
+import { chooseProjectAction, projectAction, projectActionsOf } from './harness/projectActions';
 
 async function openTopBarOnlineLibrary(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
@@ -21,9 +21,16 @@ async function openLibrary(page: Page) {
   await expect(dialog.getByTestId('project-library-panel')).toBeVisible();
 }
 
+// Account management is its own page on Home, for owners.
+async function openPeople(page: Page) {
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'People and access', exact: true }).click();
+  await expect(page.getByTestId('home-people-page')).toBeVisible();
+}
+
 async function waitForAuthenticatedAssets(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.workspaceAssetsReady || '')).toBe('true');
-  await expect(page.getByText('worker@example.test')).toBeVisible();
+  // Home names the account twice, in its status corner and on the Online library page.
+  await expect(page.getByText('worker@example.test').first()).toBeVisible();
 }
 
 async function saveWorkspaceFixture(page: Page, suffix = '') {
@@ -72,7 +79,7 @@ test('top-bar Projects lists only active online projects, filters them, and open
   await expect(dialog.getByText('Blue Current', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Archived Study', { exact: true })).toHaveCount(0);
 
-  await dialog.getByRole('searchbox', { name: 'Search online projects' }).fill('blue');
+  await dialog.getByRole('searchbox', { name: 'Search projects' }).fill('blue');
   await expect(dialog.getByText('Amber Canopy', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Open Blue Current' }).click();
   await expect(page.locator('.crumb .proj')).toHaveText('Blue Current');
@@ -97,7 +104,7 @@ test('signing out keeps the open online project linked for the same account to p
 
   await dialog.getByLabel('Username').fill('worker');
   await dialog.getByLabel('Password').fill('temporary-password');
-  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(dialog.getByTestId('projects-association')).toHaveText('Linked to the online library');
   await expect(page.getByText(/conflict/i)).toHaveCount(0);
   expect(fixture.projects.size).toBe(1);
@@ -119,7 +126,7 @@ test('a new draft started while signed out does not pick up the old online link'
   await expect(dialog.getByTestId('projects-association')).not.toContainText('Saved online');
   await dialog.getByLabel('Username').fill('worker');
   await dialog.getByLabel('Password').fill('temporary-password');
-  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(dialog.getByTestId('projects-association')).not.toHaveText('Linked to the online library');
   await expect(page.getByText(/conflict/i)).toHaveCount(0);
@@ -134,7 +141,7 @@ test('top-bar Load imports a project from the computer through replacement flow'
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   const chooserPromise = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Import from computer' }).click();
+  await dialog.getByRole('button', { name: 'Open file…' }).click();
   const chooser = await chooserPromise;
   await chooser.setFiles({
     name: 'computer-project.lightweaver.json',
@@ -154,7 +161,7 @@ test('signed-out Projects panel offers sign-in without exposing online projects'
 
   const dialog = await openTopBarOnlineLibrary(page);
   await expect(dialog.getByText('Sign in to use the online project library')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(dialog.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expect(dialog.getByText('Private Online Project', { exact: true })).toHaveCount(0);
 });
 
@@ -268,9 +275,10 @@ test('Projects panel renames, duplicates, and deletes browser records and shows 
 
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
+  await dialog.getByRole('button', { name: 'On this device', exact: true }).click();
   await expect(dialog.getByTestId('browser-library-cap')).toHaveText('20 of 24 saved');
 
-  await dialog.getByRole('button', { name: 'Rename Bulk piece 19' }).click();
+  await chooseProjectAction(dialog.getByTestId('browser-project-row').filter({ hasText: 'Bulk piece 19' }), 'Rename');
   await dialog.getByRole('textbox', { name: 'Rename browser project' }).fill('Renamed piece');
   await dialog.getByRole('button', { name: 'Save name' }).click();
   await expect(dialog.getByText('Renamed piece', { exact: true })).toBeVisible();
@@ -280,12 +288,12 @@ test('Projects panel renames, duplicates, and deletes browser records and shows 
     return { name: record?.name, projectName: record?.project?.name };
   })).toEqual({ name: 'Renamed piece', projectName: 'Renamed piece' });
 
-  await dialog.getByRole('button', { name: 'Duplicate Renamed piece', exact: true }).click();
+  await chooseProjectAction(dialog.getByTestId('browser-project-row').filter({ hasText: 'Renamed piece' }).first(), 'Duplicate');
   await expect(dialog.getByText('Renamed piece copy', { exact: true })).toBeVisible();
   await expect(dialog.getByTestId('browser-library-cap')).toHaveText('21 of 24 saved');
 
   page.once('dialog', confirmDialog => confirmDialog.accept());
-  await dialog.getByRole('button', { name: 'Delete Renamed piece copy' }).click();
+  await chooseProjectAction(dialog.getByTestId('browser-project-row').filter({ hasText: 'Renamed piece copy' }), 'Delete');
   await expect(dialog.getByText('Renamed piece copy', { exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => (
     (JSON.parse(localStorage.getItem('lw_project_library_v1') || '{}').records || []).length
@@ -374,7 +382,7 @@ test('claimed browser records remain available to signed-out Save, New, and Load
   await page.getByRole('button', { name: 'Bring browser projects online' }).click();
   await expect(page.getByText('1 browser project brought online')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' })).toBeVisible();
 
   await page.getByLabel('Project name').fill('Claimed browser piece revised');
   await projectAction(page, 'Save project');
@@ -566,7 +574,8 @@ test('Projects panel closes with Escape and restores focus to the top-bar action
   const load = page.getByRole('button', { name: 'Projects', exact: true });
   await load.click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
-  await expect(dialog.getByRole('button', { name: 'Close Projects' })).toBeFocused();
+  // Home puts the cursor in its search box, so typing finds a project at once.
+  await expect(dialog.getByRole('searchbox', { name: 'Search projects' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(load).toBeFocused();
@@ -792,7 +801,7 @@ test('Save project resumes after Google sign-in and keeps separate editable clou
     .toEqual(['Cloud save test', 'Second cloud revision']);
   expect(fixture.projects.size).toBe(1);
   await openTopBarOnlineLibrary(page);
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await chooseProjectAction(page, 'History');
   await expect(page.getByTestId('history-revision-1')).toBeVisible();
   await expect(page.getByTestId('history-revision-2')).toBeVisible();
 });
@@ -832,6 +841,11 @@ test('first online Save explains a session change while keeping the dialog usabl
   await dialog.getByLabel('Project title').fill('Stale Session Project');
   await dialog.getByRole('button', { name: 'Save online' }).click();
   await fixture.delayedCreateStarted;
+  // Saving closed Home; reopen it on the Online page to reach Sign out.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lightweaver-open-projects-panel', { detail: { page: 'online' } })));
+  // Home renders a moment after the event, so wait for Sign out to appear.
+  await page.waitForFunction(() => [...document.querySelectorAll('button')]
+    .some(button => button.textContent?.trim() === 'Sign out'));
   await page.evaluate(() => {
     const signOut = [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Sign out');
     if (!(signOut instanceof HTMLButtonElement)) throw new Error('Sign out action not found');
@@ -1141,6 +1155,8 @@ for (const width of [320, 390]) {
     expect(closeBox!.width).toBeGreaterThanOrEqual(MIN_TAP);
     expect(closeBox!.height).toBeGreaterThanOrEqual(MIN_TAP);
     await page.keyboard.press('Escape');
+    // Escape closes Home through history.back(), which lands a moment later.
+    await expect(dialog).toHaveCount(0);
 
     await projectAction(page, 'Save project');
     const saveDialog = page.getByRole('dialog', { name: 'Save project' });
@@ -1186,9 +1202,9 @@ for (const width of [320, 390]) {
 
     const dialog = await openTopBarOnlineLibrary(page);
     const controls = [
-      dialog.getByRole('searchbox', { name: 'Search online projects' }),
+      dialog.getByRole('searchbox', { name: 'Search projects' }),
       dialog.getByRole('button', { name: 'Open Touch Target Project' }),
-      dialog.getByRole('button', { name: 'Import from computer' }),
+      dialog.getByRole('button', { name: 'Open file…' }),
     ];
     for (const control of controls) {
       const box = await control.boundingBox();
@@ -1196,7 +1212,7 @@ for (const width of [320, 390]) {
       expect(box!.height).toBeGreaterThanOrEqual(MIN_TAP);
     }
 
-    const scrollOffset = await dialog.locator('.projects-content').evaluate(element => {
+    const scrollOffset = await dialog.locator('.home-main').evaluate(element => {
       element.scrollTop = element.scrollHeight;
       return element.scrollTop;
     });
@@ -1429,11 +1445,11 @@ test('signs in with native credentials, reports bad credentials generically, and
   await expect(page.getByLabel('Username')).toBeVisible();
   await page.getByLabel('Username').fill('worker');
   await page.getByLabel('Password').fill('wrong');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Invalid username or password.')).toBeVisible();
 
   await page.getByLabel('Password').fill('temporary-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('@worker')).toBeVisible();
   await expect(page.getByText('Worker', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -1453,7 +1469,7 @@ test('native sign-in offers an explicit Access handoff, preserves recovery, and 
 
   await page.getByLabel('Username').fill('worker');
   await page.getByLabel('Password').fill('temporary-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Continue to secure library' })).toBeVisible();
   await expect(page.getByText('Your work stays in this browser while you continue.')).toBeVisible();
 
@@ -1549,13 +1565,15 @@ test('owner creates, resets, disables, enables, and changes account roles withou
   });
   await fixture.install(page);
   await openLibrary(page);
+  // Changing your own password sits with who is signed in; the other accounts are on People and access.
+  await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
+  await openPeople(page);
   const selfRow = page.getByTestId('account-row').filter({ hasText: '@owner' });
   await expect(selfRow.getByRole('button', { name: 'Disable' })).toBeDisabled();
   await expect(selfRow.getByLabel('Role for owner')).toBeDisabled();
   await expect(selfRow.getByLabel('Reset password for owner')).toHaveCount(0);
   await expect(selfRow.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
   await expect(selfRow.getByText('Use Change Password for your own account.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
 
   const selfReset = await page.evaluate(async id => {
     const response = await fetch(`/api/library/accounts/${id}/reset`, {
@@ -1597,6 +1615,8 @@ test('owner creates, resets, disables, enables, and changes account roles withou
   await page.getByLabel('New account display name').fill('Revoked action');
   await page.getByLabel('Temporary password').fill('revoked-action-password');
   await page.getByRole('button', { name: 'Create account' }).click();
+  // The session is gone, so People and access gives way and the Online library asks for a sign-in.
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await expect(page.getByText('Sign in to use the online project library')).toBeVisible();
 });
 
@@ -1617,10 +1637,12 @@ test('clears owner account and draft-review state across logout and same-page ro
   await fixture.install(page);
   await openLibrary(page);
 
+  await openPeople(page);
   await page.getByLabel('Temporary password').fill('owner-form-secret');
   const clientRow = page.getByTestId('account-row').filter({ hasText: '@client' });
   await clientRow.getByLabel('Reset password for client').fill('owner-reset-secret');
-  await page.getByRole('button', { name: 'Review drafts' }).click();
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
+  await chooseProjectAction(page, 'Review drafts');
   const review = page.getByRole('region', { name: 'Draft review for Session boundary installation' });
   await expect(review.getByText('Client One · revision 1')).toBeVisible();
   await expect(review.getByRole('button', { name: 'Open draft' })).toBeVisible();
@@ -1633,7 +1655,7 @@ test('clears owner account and draft-review state across logout and same-page ro
 
   await page.getByLabel('Username', { exact: true }).fill('studio-worker');
   await page.getByLabel('Password', { exact: true }).fill('studio-worker-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('@studio-worker')).toBeVisible();
   await expect(page.getByText('Client One · revision 1')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open draft' })).toHaveCount(0);
@@ -1641,7 +1663,7 @@ test('clears owner account and draft-review state across logout and same-page ro
 
   await page.getByLabel('Username', { exact: true }).fill('client');
   await page.getByLabel('Password', { exact: true }).fill('client-password-123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('@client')).toBeVisible();
   await expect(page.getByText('Customer drafts')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Apply to main as new revision' })).toHaveCount(0);
@@ -1649,8 +1671,9 @@ test('clears owner account and draft-review state across logout and same-page ro
 
   await page.getByLabel('Username', { exact: true }).fill('owner');
   await page.getByLabel('Password', { exact: true }).fill('temporary-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('@owner').first()).toBeVisible();
+  await openPeople(page);
   await expect(page.getByLabel('Temporary password')).toHaveValue('');
   await expect(page.getByTestId('account-row').filter({ hasText: '@client' }).getByLabel('Reset password for client')).toHaveValue('');
   await expect(page.getByText('Customer drafts')).toHaveCount(0);
@@ -1662,6 +1685,7 @@ test('owner assigns and unassigns official projects while workers have no accoun
   owner.seed('Official sculpture');
   await owner.install(page);
   await openLibrary(page);
+  await openPeople(page);
   const customerRow = page.getByTestId('account-row').filter({ hasText: '@client' });
   await customerRow.getByLabel('Project for client').selectOption({ label: 'Official sculpture' });
   await customerRow.getByRole('button', { name: 'Assign' }).click();
@@ -1676,7 +1700,7 @@ test('owner assigns and unassigns official projects while workers have no accoun
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openLibrary(page);
   await expect(page.getByText('Accounts', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Review drafts' })).toHaveCount(0);
+  expect(await projectActionsOf(page.getByTestId('cloud-project-row'))).not.toContain('Review drafts');
   const statuses = await page.evaluate(async id => Promise.all([
     fetch('/api/library/accounts').then(response => response.status),
     fetch(`/api/library/projects/${id}/drafts`).then(response => response.status),
@@ -1702,7 +1726,7 @@ test('customer saves and restores their assigned draft without access to shared-
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForTimeout(100);
   expect(fixture.assetRequestCount).toBe(0);
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open Assigned sculpture' }).click();
   await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
   await page.getByLabel('Project name').fill('Customer draft edit');
   await projectAction(page, 'Save project');
@@ -1717,9 +1741,8 @@ test('customer saves and restores their assigned draft without access to shared-
   ]), { officialId: assigned.id, draftId: draft.id });
   expect(denied).toEqual([403, 403, 403, 404, 403]);
   await openTopBarOnlineLibrary(page);
-  const historyButton = page.getByRole('button', { name: 'History', exact: true });
   const historyDialog = page.getByRole('dialog', { name: 'Project history' });
-  await historyButton.click();
+  await chooseProjectAction(page, 'History');
   await expect(historyDialog.getByTestId('history-revision-2').getByRole('button', { name: 'Current' })).toBeDisabled();
   await historyDialog.getByTestId('history-revision-1').getByRole('button', { name: 'Restore' }).click();
   await expect(historyDialog).toHaveCount(0);
@@ -1728,7 +1751,7 @@ test('customer saves and restores their assigned draft without access to shared-
     'Assigned sculpture', 'Customer draft edit', 'Assigned sculpture',
   ]);
   expect(assigned.revision).toBe(1);
-  await historyButton.click();
+  await chooseProjectAction(page, 'History');
   await expect(historyDialog.getByTestId('history-revision-3').getByRole('button', { name: 'Current' })).toBeDisabled();
   await expect(page.locator('body')).not.toContainText('owner@example.test');
 });
@@ -1740,11 +1763,12 @@ test('customer login always returns to assigned active drafts after an owner vie
   fixture.assignCustomer('client', official);
   await fixture.install(page);
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Archived projects' }).click();
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Online library', exact: true }).click();
   await page.getByLabel('Username', { exact: true }).fill('client');
   await page.getByLabel('Password', { exact: true }).fill('client-password-123');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Customer', { exact: true })).toBeVisible();
   await expect(page.getByText('Assigned after owner', { exact: true })).toBeVisible();
 });
@@ -1756,7 +1780,7 @@ test('owner reviews and promotes the exact customer draft revision and reports c
   const draft = fixture.assignCustomer('client', official);
   await fixture.install(page);
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Review drafts' }).click();
+  await chooseProjectAction(page, 'Review drafts');
   const review = page.getByRole('region', { name: 'Draft review for Official installation' });
   await expect(review.getByText('Client One · revision 1')).toBeVisible();
   draft.document.name = 'Customer draft opened by owner';
@@ -1768,7 +1792,7 @@ test('owner reviews and promotes the exact customer draft revision and reports c
   expect(fixture.projects.get(official.id)?.revision).toBe(3);
   await expect(page.getByText('Applied customer draft to the official project as a new revision.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Review drafts' }).click();
+  await chooseProjectAction(page, 'Review drafts');
   draft.revision += 1;
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('region', { name: 'Draft review for Official installation' }).getByRole('button', { name: 'Apply to main as new revision' }).click();
@@ -2184,37 +2208,37 @@ test('creates a named online project and reports only acknowledged revisions as 
 
   await page.getByLabel('Online project title').fill('Gallery Bloom');
   await page.getByRole('button', { name: 'Create online project' }).click();
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saved online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
   await expect(page.getByTestId('cloud-project-row').getByText('Gallery Bloom', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_cloud_active_project_v1') || 'null')))
     .toMatchObject({ id: [...fixture.projects.values()][0].id, revision: 1 });
 
   fixture.holdNextUpdate();
   await page.getByLabel('Project name').fill('Gallery Bloom revised');
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saving online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saving online');
   await fixture.delayedUpdateStarted;
 
   await page.getByLabel('Project name').fill('Gallery Bloom final');
   fixture.releaseUpdate();
-  await expect(page.getByTestId('cloud-sync-status')).not.toHaveText('Saved online');
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saved online');
+  await expect(page.getByTestId('project-online-status')).not.toHaveText('Saved online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
   expect([...fixture.projects.values()][0].document.name).toBe('Gallery Bloom final');
 
   await context.setOffline(true);
   await page.getByLabel('Project name').fill('Gallery Bloom offline');
-  await expect(page.getByTestId('cloud-sync-status')).toContainText('Waiting to save online');
+  await expect(page.getByTestId('project-online-status')).toContainText('Waiting to save online');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name)).toBe('Gallery Bloom offline');
   await context.setOffline(false);
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saved online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
 
   fixture.holdNextUpdate();
   await page.getByLabel('Project name').fill('Gallery Bloom manual save');
-  await expect(page.getByTestId('cloud-sync-status')).toContainText('Waiting to save online');
+  await expect(page.getByTestId('project-online-status')).toContainText('Waiting to save online');
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save online', exact: true }).click();
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saving online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saving online');
   fixture.releaseUpdate();
-  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Saved online');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
 });
 
 test('create and active rename acknowledge only captured markers and queue newer edits', async ({ page }) => {
@@ -2233,7 +2257,7 @@ test('create and active rename acknowledge only captured markers and queue newer
   await expect.poll(() => fixture.projects.get(created.id)?.document.name).toBe('Edited while creating');
 
   const row = page.getByTestId('cloud-project-row').filter({ hasText: 'Edited while creating' });
-  await row.getByRole('button', { name: 'Rename', exact: true }).click();
+  await chooseProjectAction(row, 'Rename');
   await page.getByLabel('Rename project').fill('Captured rename');
   fixture.holdNextUpdate();
   await page.getByRole('button', { name: 'Save name' }).click();
@@ -2345,7 +2369,7 @@ test('same-project rename wins over an in-flight stale replay without creating a
   fixture.holdNextUpdate();
   await fixture.delayedUpdateStarted;
   const row = page.getByTestId('cloud-project-row').filter({ hasText: 'Rename retry project' });
-  await row.getByRole('button', { name: 'Rename', exact: true }).click();
+  await chooseProjectAction(row, 'Rename');
   await page.getByLabel('Rename project').fill('Renamed after transient failure');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect.poll(() => fixture.projects.get(remote.id)?.title).toBe('Renamed after transient failure');
@@ -2374,7 +2398,7 @@ test('same-project archive wins over an in-flight stale replay and saves the pen
   await expect(page.getByTestId('cloud-sync-status')).toHaveText('Waiting to save online');
   fixture.holdNextUpdate();
   await fixture.delayedUpdateStarted;
-  await page.getByTestId('cloud-project-row').getByRole('button', { name: 'Archive', exact: true }).click();
+  await chooseProjectAction(page.getByTestId('cloud-project-row'), 'Archive');
   await expect.poll(() => fixture.projects.get(remote.id)?.archived).toBe(true);
   fixture.releaseUpdate();
 
@@ -2404,7 +2428,7 @@ test('same-project history restore wins over an in-flight stale replay so later 
   await expect(page.getByTestId('cloud-sync-status')).toHaveText('Waiting to save online');
   fixture.holdNextUpdate();
   await fixture.delayedUpdateStarted;
-  await row.getByRole('button', { name: 'History', exact: true }).click();
+  await chooseProjectAction(row, 'History');
   await page.getByTestId('history-revision-1').getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByLabel('Project name')).toHaveValue('Earlier restore state');
   fixture.releaseUpdate();
@@ -2498,7 +2522,7 @@ test('opens, renames, duplicates, archives, restores history, and unarchives pro
   await row.getByRole('button', { name: 'Open' }).click();
   await expect(page.getByLabel('Project name')).toHaveValue('Current sculpture');
   await openTopBarOnlineLibrary(page);
-  await row.getByRole('button', { name: 'Rename', exact: true }).click();
+  await chooseProjectAction(row, 'Rename');
   await page.getByLabel('Rename project').fill('Temple sculpture');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect.poll(() => fixture.projects.get(seeded.id)?.title).toBe('Temple sculpture');
@@ -2508,9 +2532,9 @@ test('opens, renames, duplicates, archives, restores history, and unarchives pro
   await expect(page.getByLabel('Project name')).toHaveValue('Temple sculpture');
   expect(fixture.projects.get(seeded.id)?.document.name).toBe('Temple sculpture');
 
-  await page.getByTestId('cloud-project-row').filter({ hasText: 'Temple sculpture' }).getByRole('button', { name: 'Duplicate' }).click();
+  await chooseProjectAction(page.getByTestId('cloud-project-row').filter({ hasText: 'Temple sculpture' }), 'Duplicate');
   await expect(page.getByText('Temple sculpture Copy', { exact: true })).toBeVisible();
-  await page.getByTestId('cloud-project-row').filter({ hasText: 'Temple sculpture' }).first().getByRole('button', { name: 'History', exact: true }).click();
+  await chooseProjectAction(page.getByTestId('cloud-project-row').filter({ hasText: 'Temple sculpture' }).first(), 'History');
   await expect(page.getByRole('dialog', { name: 'Project history' })).toBeVisible();
   await page.getByTestId('history-revision-1').getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByRole('dialog', { name: 'Project history' })).toHaveCount(0);
@@ -2521,11 +2545,11 @@ test('opens, renames, duplicates, archives, restores history, and unarchives pro
   const restoredRow = page.getByTestId('cloud-project-row').filter({ has: page.getByText('First draft', { exact: true }) });
   await expect(restoredRow).toHaveCount(1);
 
-  await restoredRow.getByRole('button', { name: 'Archive', exact: true }).click();
-  await page.getByRole('button', { name: 'Archived projects' }).click();
+  await chooseProjectAction(restoredRow, 'Archive');
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
   await expect(page.getByTestId('cloud-project-row').getByText('First draft', { exact: true })).toBeVisible();
-  await page.getByTestId('cloud-project-row').filter({ has: page.getByText('First draft', { exact: true }) }).getByRole('button', { name: 'Unarchive' }).click();
-  await page.getByRole('button', { name: 'Active projects' }).click();
+  await chooseProjectAction(page.getByTestId('cloud-project-row').filter({ has: page.getByText('First draft', { exact: true }) }), 'Unarchive');
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
   await expect(page.getByTestId('cloud-project-row').getByText('First draft', { exact: true })).toBeVisible();
 });
 
@@ -2558,8 +2582,8 @@ test('never offers worker delete and requires an owner to type an archived proje
   const workerArchive = worker.seed('Archived work', { archived: true });
   await worker.install(page);
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Archived projects' }).click();
-  await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  expect(await projectActionsOf(page.getByTestId('cloud-project-row'))).not.toContain('Delete permanently');
   const workerDeleteStatus = await page.evaluate(async id => fetch(`/api/library/projects/${id}`, { method: 'DELETE' }).then(response => response.status), workerArchive.id);
   expect(workerDeleteStatus).toBe(403);
 
@@ -2569,8 +2593,8 @@ test('never offers worker delete and requires an owner to type an archived proje
   await owner.install(page);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Archived projects' }).click();
-  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  await chooseProjectAction(page, 'Delete permanently');
   const dialog = page.getByRole('dialog', { name: 'Delete Owner archive permanently?' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
@@ -2589,9 +2613,10 @@ test('history and delete dialogs trap focus, close on Escape, isolate the backgr
   expect(await studioRoot.evaluate(element => ({ aria: element.getAttribute('aria-hidden'), inert: element.inert })))
     .toEqual({ aria: null, inert: false });
 
-  const historyTrigger = page.getByTestId('cloud-project-row').filter({ hasText: 'History focus' }).getByRole('button', { name: 'History', exact: true });
-  await historyTrigger.focus();
-  await historyTrigger.click();
+  // A card's actions sit behind its More button; focus returns there when a window closes.
+  const historyRow = page.getByTestId('cloud-project-row').filter({ hasText: 'History focus' });
+  const historyTrigger = historyRow.getByRole('button', { name: /^More for / });
+  await chooseProjectAction(historyRow, 'History');
   const historyDialog = page.getByRole('dialog', { name: 'Project history' });
   await expect(historyDialog.getByRole('button', { name: 'Close' })).toBeFocused();
   await expect(page.locator('body > [data-cloud-library-dialog-root]')).toHaveCount(1);
@@ -2607,11 +2632,11 @@ test('history and delete dialogs trap focus, close on Escape, isolate the backgr
   expect(await studioRoot.evaluate(element => ({ aria: element.getAttribute('aria-hidden'), inert: element.inert })))
     .toEqual({ aria: null, inert: false });
 
-  await page.getByRole('button', { name: 'Archived projects' }).click();
-  const deleteTrigger = page.getByTestId('cloud-project-row').filter({ hasText: 'Delete focus' }).getByRole('button', { name: 'Delete permanently' });
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  const deleteRow = page.getByTestId('cloud-project-row').filter({ hasText: 'Delete focus' });
+  const deleteTrigger = deleteRow.getByRole('button', { name: /^More for / });
   await studioRoot.evaluate(element => element.setAttribute('aria-hidden', 'false'));
-  await deleteTrigger.focus();
-  await deleteTrigger.click();
+  await chooseProjectAction(deleteRow, 'Delete permanently');
   const deleteDialog = page.getByRole('dialog', { name: 'Delete Delete focus permanently?' });
   await expect(deleteDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(page.locator('body > [data-cloud-library-dialog-root]')).toHaveCount(1);
@@ -2661,7 +2686,7 @@ test('claims browser projects and supports individual and master import/export',
   await expect(page.getByRole('button', { name: 'Bring browser projects online' })).toHaveCount(0);
 
   const projectDownload = page.waitForEvent('download');
-  await page.getByTestId('cloud-project-row').filter({ hasText: 'Download me' }).getByRole('button', { name: 'Export' }).click();
+  await chooseProjectAction(page.getByTestId('cloud-project-row').filter({ hasText: 'Download me' }), 'Export');
   expect((await projectDownload).suggestedFilename()).toBe('download-me.lw.json');
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'lightweaver-cloud-library-'));
@@ -2931,8 +2956,8 @@ test('a worker shares a copy of a project, sees what the guest gets, and can tur
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const dialog = await openTopBarOnlineLibrary(page);
 
-  await expect(dialog.getByRole('button', { name: 'Share a copy' })).toHaveCount(1);
-  await dialog.getByRole('button', { name: 'Share a copy' }).click();
+  expect(await projectActionsOf(dialog.getByTestId('cloud-project-row'))).toContain('Share a copy');
+  await chooseProjectAction(dialog.getByTestId('cloud-project-row'), 'Share a copy');
   const result = dialog.getByTestId('share-link-result');
   await expect(result).toContainText('Anyone who signs in with Google through it gets their own copy');
   await expect(result).toContainText('Your original is never changed');
@@ -2957,7 +2982,7 @@ test('customers are not offered the share action', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const dialog = await openTopBarOnlineLibrary(page);
   await expect(dialog.getByRole('button', { name: 'Open Assigned Canopy' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Share a copy' })).toHaveCount(0);
+  expect(await projectActionsOf(dialog.getByTestId('cloud-project-row'))).not.toContain('Share a copy');
 });
 
 test('a share link asks for Google sign-in, then opens the visitor\'s own copy and clears the link', async ({ page }) => {

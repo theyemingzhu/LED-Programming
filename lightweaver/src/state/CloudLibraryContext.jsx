@@ -1,3 +1,4 @@
+import { withoutHome } from '../lib/homeRoute.js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createCloudLibraryClient, CloudLibraryError } from '../lib/cloudLibraryClient.js';
@@ -2176,7 +2177,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const signIn = useCallback(() => {
     if (session.status !== 'access-required') return beginStudioGoogleSignIn(flushProjectAutosave, '');
     flushProjectAutosave();
-    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    // Home is not part of where to come back to: the screen underneath is.
+    const returnTo = `${window.location.pathname}${window.location.search}${withoutHome(window.location.hash)}`;
     window.location.assign(`/api/library/login?returnTo=${encodeURIComponent(returnTo)}`);
     return true;
   }, [flushProjectAutosave, session.status]);

@@ -1,0 +1,68 @@
+import { useSyncExternalStore } from 'react';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { requestSignIn } from '../projects/SignInDialog.jsx';
+
+export function connectedCardOf(cardLink) {
+  if (!isCardLinkConnected(cardLink)) return null;
+  const id = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '');
+  const named = cardLink?.readiness?.cardNameSupported === true ? String(cardLink.readiness.cardName || '').trim() : '';
+  return { id, label: named || id || String(cardLink?.card?.hostname || cardLink?.host || 'Card') };
+}
+
+function useOnline() {
+  return useSyncExternalStore(
+    listener => {
+      window.addEventListener('online', listener);
+      window.addEventListener('offline', listener);
+      return () => {
+        window.removeEventListener('online', listener);
+        window.removeEventListener('offline', listener);
+      };
+    },
+    () => navigator.onLine !== false,
+    () => true,
+  );
+}
+
+// The quiet corner, like "Connected" in a design app: who is signed in,
+// whether the network is there, and which card is on the line.
+export function HomeStatus({ onOpenCards }) {
+  const library = useCloudLibrary();
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const online = useOnline();
+  const card = connectedCardOf(cardLink);
+  const { session } = library;
+  const signedIn = session.status === 'authenticated';
+  const role = session.role ? `${session.role[0].toUpperCase()}${session.role.slice(1)}` : '';
+  const syncLabel = signedIn && library.activeRemoteProject ? library.syncState?.label : '';
+
+  return (
+    <div className="home-status" data-testid="home-status">
+      <p className="home-status-line" data-kind="account">
+        {signedIn ? (
+          <>
+            <span className="home-status-dot is-on" aria-hidden="true" />
+            <span className="home-status-text">{session.displayName || session.username || 'Signed in'}{role ? ` · ${role}` : ''}</span>
+          </>
+        ) : (
+          <>
+            <span className="home-status-dot" aria-hidden="true" />
+            <span className="home-status-text">Not signed in</span>
+            <button type="button" className="home-status-link" onClick={() => requestSignIn('projects')}>Sign in</button>
+          </>
+        )}
+      </p>
+      <p className="home-status-line" data-kind="network">
+        <span className={`home-status-dot${online ? ' is-on' : ''}`} aria-hidden="true" />
+        <span className="home-status-text">{online ? 'Online' : 'Offline'}{syncLabel ? ` · ${syncLabel}` : ''}</span>
+      </p>
+      <p className="home-status-line" data-kind="card">
+        <span className={`home-status-dot${card ? ' is-on' : ''}`} aria-hidden="true" />
+        <button type="button" className="home-status-link is-plain" onClick={onOpenCards}>
+          {card ? card.label : 'No card connected'}
+        </button>
+      </p>
+    </div>
+  );
+}

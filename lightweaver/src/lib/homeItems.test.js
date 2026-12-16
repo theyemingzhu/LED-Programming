@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildHomeItems, filterHomeItems, recentHomeItems, relativeTime, sortHomeItems,
+} from './homeItems.js';
+
+const summary = leds => ({ v: 1, leds, gpios: [18], strips: 1, preview: null });
+const record = (id, name, updatedAt, svg = '') => ({
+  id, name, updatedAt,
+  project: { version: 1, name, layout: { svgText: svg, strips: [{ id: 's', pixelCount: 3, pixels: [] }] } },
+});
+
+function sample() {
+  return buildHomeItems({
+    onlineProjects: [{ id: 'o1', title: 'Moon', summary: summary(90), updatedAt: '2026-12-10T00:00:00Z', boundCardId: 'LW-AA' }],
+    archivedProjects: [{ id: 'o2', title: 'Old', summary: summary(5), updatedAt: '2026-01-01T00:00:00Z', archived: true }],
+    browserRecords: [record('d1', 'Wave', Date.parse('2026-12-12T00:00:00Z'), '<svg/>')],
+    fileEntries: [{ key: 'f1', fileName: 'tree.lw.json', projectName: 'Tree', summary: summary(300), savedAt: Date.parse('2026-12-01T00:00:00Z') }],
+  });
+}
+
+test('builds one item shape from every source', () => {
+  const items = sample();
+  assert.deepEqual(items.map(item => item.source), ['online', 'online', 'device', 'file']);
+  const [moon, old, wave, tree] = items;
+  assert.equal(moon.title, 'Moon');
+  assert.equal(moon.summary.leds, 90);
+  assert.equal(moon.updatedAt, Date.parse('2026-12-10T00:00:00Z'));
+  assert.equal(old.archived, true);
+  assert.equal(wave.hasArtwork, true);
+  assert.equal(wave.summary.strips, 1);
+  assert.equal(tree.title, 'Tree');
+  assert.equal(tree.summary.leds, 300);
+  assert.equal(tree.hasArtwork, false);
+  assert.equal(new Set(items.map(item => item.key)).size, 4);
+});
+
+test('a broken browser record does not throw', () => {
+  const [item] = buildHomeItems({ browserRecords: [{ id: 'x', name: 'Bad', updatedAt: 1, project: null }] });
+  assert.equal(item.summary?.leds ?? 0, 0);
+});
+
+test('filters by page, query, filter, artwork and card', () => {
+  const items = sample();
+  assert.deepEqual(filterHomeItems(items, { page: 'recent' }).map(i => i.id), ['o1', 'd1', 'f1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'archived' }).map(i => i.id), ['o2']);
+  assert.deepEqual(filterHomeItems(items, { page: 'online' }).map(i => i.id), ['o1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'device' }).map(i => i.id), ['d1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'files' }).map(i => i.id), ['f1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', query: ' WAV' }).map(i => i.id), ['d1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', filter: 'files' }).map(i => i.id), ['f1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', filter: 'online' }).map(i => i.id), ['o1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', hasArtwork: true }).map(i => i.id), ['d1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', onCard: true, connectedCardId: 'lw-aa' }).map(i => i.id), ['o1']);
+  assert.deepEqual(filterHomeItems(items, { page: 'recent', onCard: true }).map(i => i.id), []);
+});
+
+test('sorts by recent, name and LEDs', () => {
+  const items = filterHomeItems(sample(), { page: 'recent' });
+  assert.deepEqual(sortHomeItems(items, 'recent').map(i => i.id), ['d1', 'o1', 'f1']);
+  assert.deepEqual(sortHomeItems(items, 'name').map(i => i.id), ['o1', 'f1', 'd1']);
+  assert.deepEqual(sortHomeItems(items, 'leds').map(i => i.id), ['f1', 'o1', 'd1']);
+  assert.deepEqual(recentHomeItems(sample(), 2).map(i => i.id), ['d1', 'o1']);
+});
+
+test('relative time reads in plain words', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const ago = ms => relativeTime(now - ms, now);
+  assert.equal(ago(10_000), 'Just now');
+  assert.equal(ago(5 * 60_000), '5 minutes ago');
+  assert.equal(ago(60_000 * 60), '1 hour ago');
+  assert.equal(ago(3 * 3600_000), '3 hours ago');
+  assert.equal(ago(30 * 3600_000), 'Yesterday');
+  assert.equal(ago(4 * 86400_000), '4 days ago');
+  assert.equal(ago(100 * 86400_000), '3 months ago');
+  assert.equal(relativeTime(0, now), '');
+});

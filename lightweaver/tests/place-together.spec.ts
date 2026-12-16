@@ -65,6 +65,7 @@ async function openPanel(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
   await dialog.getByRole('button', { name: 'All together' }).click();
   const panel = page.getByTestId('place-panel');
   await expect(panel).toBeVisible();
