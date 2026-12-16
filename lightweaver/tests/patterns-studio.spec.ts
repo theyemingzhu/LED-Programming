@@ -47,7 +47,7 @@ test('the artwork names the workspace and its sections sit under their groups', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, treeOfLifeProject());
   await expect(page.getByTestId('patterns-artwork-name')).toHaveText('Tree of Life');
-  await expect(page.getByRole('heading', { name: 'Patterns & Looks', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Looks', level: 1, exact: true })).toBeVisible();
 
   const groups = page.locator('.pm-section-group[data-group-kind="family"]');
   await expect(groups).toHaveCount(4);
@@ -92,7 +92,7 @@ test('a saved look can be found, previewed, and used on one section while the ot
   await expect(patternOf(page, 14)).toHaveText('Aurora');
 
   // Find Dawn among the looks: its card draws the artwork in Dawn's colours.
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByPlaceholder(/Search looks/).fill('daw');
   const dawn = page.getByTestId('project-stack-card').filter({ hasText: 'Dawn' });
   await expect(page.getByTestId('project-stack-card')).toHaveCount(1);
@@ -100,7 +100,7 @@ test('a saved look can be found, previewed, and used on one section while the ot
 
   // Use Dawn on the crown only.
   await sectionButton(page, 1).click();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('selected-section-detail')).toContainText('Canopy / Crown');
   await dawn.getByTestId('stack-use-on-section').click();
   await expect(patternOf(page, 1)).toHaveText('Fire');

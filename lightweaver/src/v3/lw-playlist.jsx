@@ -14,6 +14,7 @@ import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook } from './v3-data.js';
 import { normalizeGroupings, resolveGrouping, selectGrouping } from '../lib/groupings.js';
+import { controllerWithPlaylist } from '../lib/playlistWrite.js';
 import { OVERLAY_CARD_NOTE, hasVisibleOverlays } from '../lib/overlays.js';
 import { entryArrangementId, stampArrangement } from '../lib/playlistArrangements.js';
 import { normalizePlaylistTuning, PLAYLIST_TUNING_LIMITS } from '../lib/cardPlaylist.js';
@@ -419,21 +420,7 @@ function realPatternShape(patternId) {
         setPlaylistSyncing(false);
         setPlaylistStatus(null);
       }
-      const result = setStandaloneController((prev) => {
-        const current = prev || {};
-        return {
-          ...current,
-          ...(nextLooks ? { looks: nextLooks } : {}),
-          playlist: normalized,
-          controls: {
-            ...(current.controls || {}),
-            encoder: {
-              ...(current.controls?.encoder || {}),
-              patternCycleIds: derivePlaylistLookIds(normalized),
-            },
-          },
-        };
-      });
+      const result = setStandaloneController((prev) => controllerWithPlaylist(prev, normalized, nextLooks));
       if (result?.ok === false) return false;
       playlistSavePending.current = true;
       setPlaylistSaveStatus('Saving playlist in this browser…');
@@ -1295,11 +1282,12 @@ function realPatternShape(patternId) {
             <header className="pm-hero">
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
-                <h1>Playlist</h1>
+                <h1 className="pl-room-heading">Playlist</h1>
                 <SetupJourneyChip cardLink={cardLink} cardLifecycle={cardLifecycle} project={currentProject} />
               </div>
               </RoomSlot>
               <div className="pm-actions">
+                <a className="pl-timeline-link" href="#screen=layout&time=open" data-testid="playlist-open-timeline">Open in Timeline</a>
                 <RoomSlot name="secondary" active={active}>
                   <button className="btn" disabled={recoveryPending} onClick={resetLiveOutput}>{I.refresh}Reset live</button>
                 </RoomSlot>
@@ -1645,8 +1633,7 @@ function realPatternShape(patternId) {
                 <div className="card pm-pane" data-testid="playlist-source-picker" ref={sourcePickerRef} tabIndex={-1}>
                   <button type="button" className="pl-order-jump pl-back-to-order" onClick={() => { playlistOrderRef.current?.scrollIntoView({ block: 'start' }); playlistOrderRef.current?.focus({ preventScroll: true }); }}>Back to order</button>
                   <StackLibraryTabs scope="playlist-source" label="Playlist sources" value={sourceChoice} onChange={chooseSource} lookCount={savedLooks.length + playingComps.length} patternsLabel="Patterns" stacksFirst />
-                  {sourceChoice === 'stacks' ? <div role="tabpanel" id={stackLibraryPanelId('playlist-source', 'stacks')} aria-label="Project stacks">
-                    <div className="sec-h"><h2 className="t">Saved looks</h2><span className="m">{savedLooks.length + playingComps.length}</span></div>
+                  {sourceChoice === 'stacks' ? <div role="tabpanel" id={stackLibraryPanelId('playlist-source', 'stacks')} aria-label="Saved looks">
                     {!!playingComps.length && <ul className="pl-comp-list" data-testid="playlist-comp-list" aria-label="Comps">
                       {playingComps.map(grouping => {
                         const added = playlistContainsComp(playlist, grouping.id);

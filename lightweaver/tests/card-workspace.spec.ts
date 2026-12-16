@@ -1351,7 +1351,7 @@ test('an exact nonzero commissioning flow resumed after reload marks the restore
   });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('project-lifecycle-label')).toContainText('Restored from recovery copy');
+  await expect(page.getByTestId('project-lifecycle-label')).toContainText('Unsaved work kept from last time');
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await connectCommissioningCard(page);
   await page.evaluate(async () => {
@@ -2446,7 +2446,7 @@ test('embedded workshop uses the Card heading as the only h1', async ({ page }) 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Batch production', level: 1 })).toBeVisible();
   await expect(page.getByText('Manufacturing mode', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back to Hardware', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to Card', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Hardware sections' }).locator('[aria-current="page"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
   await expect(page.locator('main')).toHaveCount(1);

@@ -15,8 +15,8 @@ colors:
   border: "oklch(0.288 0.012 90)"
   on-background: "oklch(0.925 0.014 90)"  # --text-hi
   on-surface-secondary: "oklch(0.755 0.014 88)"
-  on-surface-dim: "oklch(0.620 0.014 85)"
-  on-surface-faint: "oklch(0.545 0.013 82)"
+  on-surface-dim: "oklch(0.665 0.014 85)"
+  on-surface-faint: "oklch(0.618 0.013 82)"
   accent: "oklch(0.720 0.055 115)"        # olive: text, lines, small marks
   action-fill: "oklch(0.330 0.040 115)"   # main button: deep olive fill
   action-edge: "oklch(0.560 0.055 115)"
@@ -30,7 +30,7 @@ colors:
 typography:
   body: { fontFamily: Hanken Grotesk, fontSize: 13px, lineHeight: 1.45 }
   data: { fontFamily: JetBrains Mono, fontSize: 11px }
-  scale: { page-title: 22px, title: 18px, section: 15px, body: 13px, control: 13px, small: 12px, caption: 11px, micro: 10px }
+  scale: { page-title: 22px, title: 18px, section: 15px, body: 13px, control: 13px, small: 12px, caption: 11px, micro: 11px }
 rounded: { sm: 2px, md: 3px, lg: 5px }
 spacing: { "1": 4px, "2": 8px, "3": 12px, "4": 16px, "6": 24px, "8": 32px, "12": 48px }
 controls: { small: 28px, default: 32px, phone: 36px, touch: 44px (pointer: coarse only) }
@@ -59,6 +59,7 @@ Do:
 - Do mark the one main action with the deep olive fill and edge; secondary buttons stay plain dark fills.
 - Do keep controls slim on desktop (28/32px) and 44px only on touch screens.
 - Do keep the interface dense, legible and out of the way.
+- Do keep every text colour at 4.5:1 or better on the ground it sits on, and functional text at 11px or larger (dim and faint were lifted for this on 2026-12-16).
 
 ## Change this → this changes
 

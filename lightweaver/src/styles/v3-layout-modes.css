@@ -663,8 +663,8 @@
   .la {
     --mobile-sheet-height: clamp(180px, 28dvh, 240px);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(36px, auto) minmax(0, 1fr);
-    grid-template-areas: "tool" "body";
+    grid-template-rows: minmax(36px, auto) minmax(0, 1fr) auto;
+    grid-template-areas: "tool" "body" "time";
     padding-bottom: var(--mobile-sheet-height);
   }
   /* Wiring and Layers lists are rows to scan and drag; at 28dvh a phone

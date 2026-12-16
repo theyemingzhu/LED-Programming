@@ -61,6 +61,7 @@ export function LookDesignScreen({ active = true }) {
   const svgRef = useRef(null);
   const spaceRef = useRef(false);
   const [scale, setScale] = useState(1);
+  const [startRequest, setStartRequest] = useState(0);
   useEffect(() => {
     const node = svgRef.current;
     if (!node) return undefined;
@@ -107,7 +108,17 @@ export function LookDesignScreen({ active = true }) {
                                  model={designer.model} look={designer.look} selected={designer.selected}/>
             )}
           </svg>
-        ) : (
+        ) : null}
+        {shown.length > 0 && !on && (
+          // Before a look is chosen the stage is a dark outline of the piece.
+          // Say what it is for and put the one way in on it, so it never
+          // reads as a broken or switched-off screen.
+          <div className="look-design-start" data-testid="look-design-start">
+            <p>Six versions of a look, made for your piece.</p>
+            <button type="button" className="btn primary" onClick={() => setStartRequest(n => n + 1)}>Start designing</button>
+          </div>
+        )}
+        {shown.length ? null : (
           <div className="look-design-empty" data-testid="look-design-empty">
             <p>Draw your strips in Layout first. The designer plays its looks on them.</p>
             <a className="btn" href="#screen=layout">Open Layout</a>
@@ -116,7 +127,7 @@ export function LookDesignScreen({ active = true }) {
       </div>
       <aside className="look-design-side side" aria-label="Look designer controls">
         {shown.length > 0 && (
-          <LookDesignerControl strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre}/>
+          <LookDesignerControl strips={strips} hidden={hidden} symmetry={layoutSymmetry || null} artworkCentre={artworkCentre} startRequest={startRequest}/>
         )}
       </aside>
     </div>

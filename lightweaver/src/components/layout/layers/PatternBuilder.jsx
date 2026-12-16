@@ -110,6 +110,18 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   // The starters fold starts open for a fresh pattern and closed once it is yours.
   const [startersOpen, setStartersOpen] = useState(() => swatch?.name === 'My pattern');
   const colourInput = useRef(null);
+  // A stop added with + opens the colour picker; cancelling that picker takes
+  // the copied stop away again instead of leaving a duplicate behind.
+  const pendingStop = useRef(null);
+  const lastEdit = useRef({ control: null, at: 0 });
+  const dropPendingStop = useRef(() => {});
+  useEffect(() => {
+    const input = colourInput.current;
+    if (!input) return undefined;
+    const onCancel = () => dropPendingStop.current();
+    input.addEventListener('cancel', onCancel);
+    return () => input.removeEventListener('cancel', onCancel);
+  }, [gone]);
 
   useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setDraft(swatch?.name || ''); }, [swatchId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -135,7 +147,15 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
 
   if (gone) return null;
 
-  const change = next => { if (next && next !== recipe) update(current => setSwatchRecipe(current, swatch.id, next)); };
+  // One drag of a slider or the colour picker is one undo step: further moves of
+  // the same control within a moment join the step the first move made.
+  const change = (next, control = null) => {
+    if (!next || next === recipe) return;
+    const now = Date.now();
+    const joins = control !== null && lastEdit.current.control === control && now - lastEdit.current.at < 800;
+    lastEdit.current = { control, at: now };
+    update(current => setSwatchRecipe(current, swatch.id, next), joins ? { history: false } : undefined);
+  };
   const usage = swatchUsage(groupings, swatch.id);
   const users = usage.layers + usage.strips;
   const layer = recipe.layers[selected] || recipe.layers[0];
@@ -149,7 +169,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   const setColour = (index, hex) => {
     const palette = [...recipe.palette];
     palette[index] = hex.toLowerCase();
-    change(withPalette(recipe, palette));
+    change(withPalette(recipe, palette), `colour-${index}`);
   };
   const addStop = () => {
     if (recipe.palette.length >= BUILT_LIMITS.paletteMax) return;
@@ -158,12 +178,18 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
     palette.splice(index + 1, 0, recipe.palette[index]);
     change(withPalette(recipe, palette));
     setStop(index + 1);
+    pendingStop.current = index + 1;
     requestAnimationFrame(() => colourInput.current?.click());
   };
   const removeStop = index => {
     if (recipe.palette.length <= BUILT_LIMITS.paletteMin) return;
     change(withPalette(recipe, recipe.palette.filter((_, i) => i !== index)));
     setStop(null);
+  };
+  dropPendingStop.current = () => {
+    const index = pendingStop.current;
+    pendingStop.current = null;
+    if (index !== null && index === stop) removeStop(index);
   };
   const surprise = () => {
     const next = roll + 1;
@@ -262,7 +288,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
             )}
             <input ref={colourInput} type="color" className="pb-colour-input" tabIndex={-1} aria-hidden="true"
                    value={recipe.palette[stop ?? 0] || recipe.palette[0]} data-testid="builder-colour-input"
-                   onChange={event => { if (stop !== null) setColour(stop, event.target.value); }}/>
+                   onChange={event => { pendingStop.current = null; if (stop !== null) setColour(stop, event.target.value); }}/>
           </div>
           <div className="pb-gradients" role="group" aria-label="Colour sets">
             {GRADIENTS.map(gradient => (
@@ -343,10 +369,10 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
               : (
                 <>
                   <Slider label={SIZE_LABEL[kind]} value={controls.size} shown={sizeWords(kind, layer)} testId="builder-size"
-                          onChange={size => change(updateLayer(recipe, selected, { size }))}/>
+                          onChange={size => change(updateLayer(recipe, selected, { size }), `size-${selected}`)}/>
                   <Slider label="Speed" value={controls.speed} shown={speedWords(controls.travels === 'still' ? 0 : speedFromSlider(controls.speed))}
                           testId="builder-speed" disabled={controls.travels === 'still'}
-                          onChange={speed => change(updateLayer(recipe, selected, { speed }))}/>
+                          onChange={speed => change(updateLayer(recipe, selected, { speed }), `speed-${selected}`)}/>
                   <div className="pb-slider">
                     <span className="pb-label">Travels</span>
                     <div className="pb-seg" role="group" aria-label="Travels">
@@ -360,15 +386,15 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
                   </div>
                   {kind === 'wave' && (
                     <Slider label="Softness" value={controls.softness} shown={String(controls.softness)} testId="builder-softness"
-                            onChange={softness => change(updateLayer(recipe, selected, { softness }))}/>
+                            onChange={softness => change(updateLayer(recipe, selected, { softness }), `softness-${selected}`)}/>
                   )}
                 </>
               )}
             {selected > 0 && (
               <Slider label="Amount" value={controls.amount} shown={String(controls.amount)} testId="builder-amount"
-                      onChange={amount => change(updateLayer(recipe, selected, { amount }))}/>
+                      onChange={amount => change(updateLayer(recipe, selected, { amount }), `amount-${selected}`)}/>
             )}
-            <WhereRange where={controls.where} onChange={where => change(updateLayer(recipe, selected, { where }))}/>
+            <WhereRange where={controls.where} onChange={where => change(updateLayer(recipe, selected, { where }), `where-${selected}`)}/>
           </div>
         </section>
 

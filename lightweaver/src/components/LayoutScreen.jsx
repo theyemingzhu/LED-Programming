@@ -8,6 +8,8 @@ import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
+import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
+import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
 import { activeGrouping } from '../lib/groupings.js';
@@ -136,6 +138,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   useCardSoundPump(); // sound source to the card, and the microphone released when Layout closes
   const state = useLayoutState();
   const phone = usePhoneWidth();
+  // While the Timeline is engaged its picture replaces the plain preview (and is what Live sends).
+  const timelineView = useTimelineEngagement();
+  const timelineFrame = timelineView.engaged ? timelineView.frame : null;
   // The URL is the only store of the installer guide: read it live and end the
   // guide by rewriting it through the route store (never a second flag).
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
@@ -684,7 +689,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6, directedGlow,
       // Coverage: each LED lights a pool about 30 mm across on the artwork, so
       // overlaps glow hotter and gaps stay dark at the piece's real scale.
-      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
       patternDrop, patternLanded, wiringMarker,
     },
     wire: {
@@ -1048,6 +1053,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps}/>
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
+        <TimelineBar state={state}/>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
       <aside className={`side${inspectorCollapsed ? ' is-collapsed' : ''}`}>

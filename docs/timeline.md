@@ -73,8 +73,9 @@ transitions in time order:
    `from` = the target of the transition before it.
 
 The active transition is the latest one whose time is at or before now. The
-layer shows `from` mixed into `target` by the eased amount of the active
-transition. Older transitions count as finished (rule 7 of the design). When
+layer shows `from`, held still as it was at the instant the transition began
+(the outgoing pattern does not keep moving), mixed into `target` by the eased
+amount of the active transition. Older transitions count as finished (rule 7 of the design). When
 `from` and `target` are the same swatch, nothing is mixed and the layer is not
 restarted.
 
@@ -116,8 +117,9 @@ last Moment stays, its timer stopped at its end.
 
 The preview renders at most two pictures for an instant and mixes them:
 `A` (outgoing state) and `B` (incoming state), with one weight per player
-layer (same comp) or one weight for the whole picture (held picture). `A` for
-a held picture is rendered at the Moment's start time. Pattern time is the
+layer (same comp) or one weight for the whole picture (held picture). `A` is held
+still: for a held picture it is rendered at the Moment's start time, for a layer
+mix at the time that layer's active transition began. Pattern time is the
 timeline time, so scrubbing is repeatable.
 
 ## 4. The card (firmware 1.6.0)

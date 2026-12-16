@@ -158,3 +158,28 @@ test('Builder: Open in Pattern Lab lands on Pattern Lab with the built pattern',
   await expect(page).toHaveURL(/screen=pattern-lab/);
   await expect(page.getByTestId('pattern-lab-draft-name')).toHaveValue('My pattern');
 });
+
+test('cancelling the colour picker after + takes the copied colour away again', async ({ page }) => {
+  await openLayout(page);
+  await page.getByTestId('pattern-new').click();
+  const builder = page.getByTestId('pattern-builder');
+  await expect(builder).toBeVisible();
+  const stops = builder.locator('[data-testid^="builder-stop-"][aria-label^="Colour"]');
+  const count = await stops.count();
+
+  await builder.getByTestId('builder-stop-add').click();
+  await expect(stops).toHaveCount(count + 1);
+  await builder.getByTestId('builder-colour-input').dispatchEvent('cancel');
+  await expect(stops).toHaveCount(count);
+
+  // A colour that was picked stays.
+  await builder.getByTestId('builder-stop-add').click();
+  await expect(stops).toHaveCount(count + 1);
+  await builder.getByTestId('builder-colour-input').evaluate((input: HTMLInputElement) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    set.call(input, '#123456');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await builder.getByTestId('builder-colour-input').dispatchEvent('cancel');
+  await expect(stops).toHaveCount(count + 1);
+});

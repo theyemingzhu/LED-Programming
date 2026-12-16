@@ -56,7 +56,7 @@ test('the Stacks tab is part of the address, so a reload lands on Stacks', async
   await expect(page.getByTestId('room-tab-stacks')).toHaveAttribute('aria-selected', 'true');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('room-tab-stacks')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('Project stacks')).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Saved looks' })).toBeVisible();
 });
 
 test('old screen links open the matching room and tab', async ({ page }) => {

@@ -26,7 +26,7 @@ for (const vp of WIDTHS) {
         await j.land('opens led.mandalacodes.com (remembered card, one saved look "Calm stack")');
         await j.press(page.getByRole('link', { name: /^patterns$/i }).or(page.getByRole('button', { name: /^patterns$/i })).first(), 'Patterns tab');
         await page.waitForTimeout(1500);
-        await j.press(page.getByRole('tab', { name: /Project stacks/ }), 'Project stacks tab');
+        await j.press(page.getByRole('tab', { name: /Saved looks/ }), 'Saved looks tab');
         await j.press(page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit Calm stack', exact: true }), 'Edit Calm stack');
         await expect(page.getByTestId('stack-save-bar')).toBeVisible();
         // The tile grid is hidden while a stack is open; the Tune sliders beside it stay.

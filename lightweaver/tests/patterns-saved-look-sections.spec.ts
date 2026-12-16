@@ -120,7 +120,7 @@ for (const scenario of [
         });
       }
 
-      await page.getByRole('tab', { name: /Project stacks/ }).click();
+      await page.getByRole('tab', { name: /Saved looks/ }).click();
       await page.getByRole('button', { name: `Edit ${lookName}`, exact: true }).click();
       const editor = page.getByTestId('stack-save-bar');
       await expect(editor).toBeVisible();

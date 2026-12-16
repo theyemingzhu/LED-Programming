@@ -374,6 +374,7 @@ uint16_t sequenceFps = 24;
 // Recorded playback is timed from real elapsed time, not from when the last
 // frame happened to be drawn. See LightweaverSequenceClock.h.
 LwSequenceClock sequenceClock;
+bool sequenceFrameOwed = false;  // staged frame not drawn yet because Studio was streaming
 
 // Where the time goes, so a slow recording or pattern can be diagnosed from
 // /api/status instead of guessed at: the length of a main-loop pass, the LED
@@ -1498,6 +1499,11 @@ bool applyPreparedLookInstant(uint8_t nextIndex, PreparedSequence* prepared) {
 
 bool startLook(uint8_t index, PreparedSequence* prepared) {
   LookConfig& look = looks[index];
+  // While Studio streams, leds[] holds Studio's frame. The look is still
+  // selected, so it is what the card plays when Studio lets go, but nothing of
+  // it is drawn now: one drawn frame would flash on the strip mid-stream.
+  const bool studioHoldsLeds = frameSourceStudioStreaming();
+  sequenceFrameOwed = false;
   if (Serial) {
     Serial.print("Starting look: ");
     Serial.print(look.label);
@@ -1513,7 +1519,8 @@ bool startLook(uint8_t index, PreparedSequence* prepared) {
     }
     applyLookToRuntimeZones(look);
     selectLookTuning(look.id);
-    applySequenceFrameBufferToLeds();
+    if (studioHoldsLeds) sequenceFrameOwed = true;
+    else applySequenceFrameBufferToLeds();
     activePatternId = look.id;
     return true;
   }
@@ -1522,7 +1529,7 @@ bool startLook(uint8_t index, PreparedSequence* prepared) {
   lightweaver::restartNativeRecipe(patternId.c_str(), millis());
   applyLookToRuntimeZones(look);
   selectLookTuning(look.id);
-  bool rendered = renderCurrentLook(true);
+  bool rendered = studioHoldsLeds ? runtimeConfig.zoneCount > 0 : renderCurrentLook(true);
   if (rendered) activePatternId = look.id;
   return rendered;
 }
@@ -1790,7 +1797,8 @@ static void swapRuntimeZoneSet(const LookConfig& look) {
       }
     }
   }
-  if (leds && totalPixels > 0) fill_solid(leds, totalPixels, CRGB::Black);
+  // While Studio streams, leds[] holds Studio's frame, not the card's.
+  if (leds && totalPixels > 0 && !frameSourceStudioStreaming()) fill_solid(leds, totalPixels, CRGB::Black);
   resetZoneAnimationClocks();
 }
 
@@ -2139,7 +2147,11 @@ bool renderCurrentLook(bool force) {
   // selected look is a frame sequence. Sequences predate zones; they take
   // over the whole canvas.
   if (lookCount && looks[currentLookIndex].mode == "sequence") {
-    return renderSequenceFrame();
+    // A recording chosen while Studio streamed has not shown its staged frame
+    // yet. Show it now: a still or finished recording has no later frame due.
+    const bool owed = sequenceFrameOwed;
+    sequenceFrameOwed = false;
+    return renderSequenceFrame(owed);
   }
 
   static uint32_t nextProceduralAt = 0;

@@ -1331,7 +1331,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       : standaloneController?.playlist;
     const playlist = normalizeCardPlaylist(rawPlaylist, { savedLooks, allowEmpty: true, groupingIds: arrangementIds });
 
-    // Saved arrangements are browsed in Project stacks; this bank is reusable patterns.
+    // Saved arrangements are browsed in Saved looks; this bank is reusable patterns.
     // Opening a project can restore custom patterns this browser lacked; the
     // bank has to follow that without leaving the screen.
     const [customPatternsTick, setCustomPatternsTick] = useState(0);
@@ -3657,6 +3657,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       </>
     );
 
+    // Card tools closes only while a card write is in flight. When the wiring
+    // needs fixing it stays open, because "Open card page" is a way out of
+    // that state; only the items that send or export the setup wait.
+    const cardToolsBusy = cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue);
     return (
       <div className="screen">
         <div className="screen-scroll" ref={workspaceScrollRef}>
@@ -3667,7 +3671,9 @@ function writeSectionDisplayOrder(projectId, ids) {
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
                 <strong className="pm-artwork-name" data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
-                <h1 tabIndex={-1}>Patterns &amp; Looks</h1>
+                {/* The room tab already says where you are; the h1 stays for screen
+                    readers and is named with the room's own word (GLOSSARY.md). */}
+                <h1 tabIndex={-1} className="sr-only">Looks</h1>
                 {/* F18: while the pattern-gate notice is up, it already
                     carries this exact verdict as its own alert with the
                     actionable next step ("Verify project in Card status") —
@@ -3744,7 +3750,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <button className="btn" onClick={openCardPage}>{I.open}Open card page</button>
                 </div>
                 <div className="pm-menu">
-                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled || Boolean(hardwareConfigurationIssue)} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
+                  <button ref={menuButtonRef} className="btn" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => { setColorOrderOpen(false); setMenuOpen((o) => !o); }} disabled={cardSave.conflictsDisabled} aria-label="Card tools">{I.dots}<span className="pm-btn-label">Card tools</span><span className="pm-btn-chev">{I.chevronD}</span></button>
                   {menuOpen &&
                   <>
                       <div className="pm-menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
@@ -3756,10 +3762,10 @@ function writeSectionDisplayOrder(projectId, ids) {
                             "Recover lights" button (now rendered whenever a
                             card is paired, see above) — one job, one name,
                             one control. */}
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); sendSplitPreview(); }}>{I.target}Send split preview</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); sendSplitPreview(); }}>{I.target}Send split preview</button>
                         <div className="pm-menu-sep" />
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); copyConfig(); }}>{I.copy}Copy setup</button>
-                        <button role="menuitem" className="pm-menu-item" onClick={() => { setMenuOpen(false); downloadConfig(); }}>{I.download}Download setup</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); copyConfig(); }}>{I.copy}Copy setup</button>
+                        <button role="menuitem" className="pm-menu-item" disabled={cardToolsBusy} onClick={() => { setMenuOpen(false); downloadConfig(); }}>{I.download}Download setup</button>
                       </div>
                     </>
                   }
@@ -4071,7 +4077,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
                   {libraryTab === 'patterns' && expandedStackId !== null && <div className="project-stack-howto"><button type="button" className="wordlink" data-testid="stack-return-save" onClick={() => setLibraryTab('stacks')}>Back to look</button></div>}
-                  {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Project stacks">
+                  {libraryTab === 'stacks' ? <div className="project-stack-library" role="tabpanel" id={stackLibraryPanelId('lighting-library', 'stacks')} aria-label="Saved looks">
                     <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}

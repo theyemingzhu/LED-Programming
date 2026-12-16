@@ -718,6 +718,18 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   }), [strips, frameStrips, renderSegments, perStripPalettes, paletteNorm, gammaLUT,
     symmetry, mirrorSides, hidden, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
+  // The Timeline draws the same preview for any arrangement it names (and, for a
+  // pattern Moment, any pattern): the inputs for a RESOLVED grouping (or null).
+  const buildFrameInputsFor = useCallback((resolved, { patternId } = {}) => {
+    const segments = layoutRenderSegments(previewSegments, resolved, { paletteForPattern: previewPalette });
+    const frameStripsFor = layoutFrameStrips(segments, strips, hidden);
+    return layoutFrameInputs({
+      strips, frameStrips: frameStripsFor, renderSegments: segments, perStripPalettes: layoutPerStripPalettes(frameStripsFor),
+      paletteNorm, gammaLUT, symmetry, mirrorSides, hidden,
+      pattern: { activePatternId: patternId || activePatternId, patternParams, bpm, masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings },
+    });
+  }, [previewSegments, strips, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
+    masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   const { frame: layoutPatternFrame, error: layoutPreviewError, retry: retryLayoutPreview } = useIsolatedLayoutFrame(
     frameInputs, showLight ? previewTime : 8.75, previewTime,
   );
@@ -1072,7 +1084,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     handleWheel,
     // viz
     isEditingGesture,
-    layoutPatternFrame, layoutPreviewError, retryLayoutPreview,
+    layoutPatternFrame, layoutPreviewError, retryLayoutPreview, buildFrameInputsFor,
     stripSamples,
     stripArrows,
     visibleWirePathCanvasSegments,

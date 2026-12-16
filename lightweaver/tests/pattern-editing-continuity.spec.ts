@@ -35,7 +35,7 @@ async function openProject(page, { full = false, repeated = false } = {}) {
 }
 
 async function openStackEditor(page) {
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').first().getByRole('button', { name: /^Edit / }).click();
   await expect(page.getByTestId('stack-save-bar')).toBeVisible();
 }

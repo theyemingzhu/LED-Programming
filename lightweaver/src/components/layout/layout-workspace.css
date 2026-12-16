@@ -409,3 +409,12 @@
 :root[data-theme="daylight"] .la :is(.la-strip-row .layer-name, .la-subrow .nm) {
   --strip-name-ink: color-mix(in oklch, var(--part-tint, var(--text-mid)) 44%, var(--text-hi));
 }
+
+/* Phone: the canvas is a few hundred pixels tall and the corner readouts sat
+   on the strips themselves ("leds 41" over strip 1's badge, "emit / zoom"
+   over strips 3 and 4). The panel already shows the LED total; on a phone the
+   corners keep only the Fit button (Impeccable pass 2026-12-16). */
+@media (max-width: 640px) {
+  .la .la-overlay.tl { display: none; }
+  .la .la-overlay.br > div:not(.la-canvas-view-actions) { display: none; }
+}

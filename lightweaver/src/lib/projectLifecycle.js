@@ -280,7 +280,7 @@ export function lifecycleLabel(state) {
     if (state.persistence.destination === 'card') return 'Saved on card';
   }
   if (revision > 0) return 'Unsaved changes';
-  if (state.restored) return 'Restored from recovery copy';
+  if (state.restored) return 'Unsaved work kept from last time';
   return 'New project';
 }
 
