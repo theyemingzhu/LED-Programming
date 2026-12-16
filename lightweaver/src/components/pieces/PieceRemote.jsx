@@ -19,6 +19,7 @@ import { IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
+import { nowLineFromStatus } from '../../client/playingModel.js';
 import PatternShapeTile from '../../v3/PatternShapeTile.jsx';
 import { adaptPattern } from '../../v3/v3-data.js';
 import './piece-remote.css';
@@ -139,6 +140,12 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
   const tiles = useMemo(() => lookTiles(reachable ? piece : { looks: lastLooks.current, currentLookId: '' }), [piece, reachable]);
   const selected = tiles.find(tile => tile.selected) || null;
   const status = remoteStatusLine({ finding, piece, sentence });
+  // One line: the playing Moment and its time left, or the Moment being stayed on. Time left appears when the
+  // piece reading carries the card's playlist block (`piece.playlist`); without it the name alone is shown.
+  const nowText = reachable ? nowLineFromStatus(
+    piece.playlist || (piece.playing ? { configured: true, playing: true, patternId: piece.currentLookId } : null),
+    id => tiles.find(tile => tile.id === id)?.name || '',
+  ) : '';
   const stageId = selected?.drawId || tiles[0]?.drawId || '';
   const ownPage = useMemo(() => {
     const host = candidateHosts(artwork, optionsRef.current)[0] || FALLBACK_HOST;
@@ -181,6 +188,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
         {!missing && (
           <p className="piece-remote-status" role="status" data-testid="piece-status">
             <span>{status}</span>
+            {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
           </p>
         )}
       </section>
@@ -230,7 +238,7 @@ export default function PieceRemote({ secure = window.location.protocol === 'htt
           value={percentNow} style={{ '--fill': `${percentNow}%` }} onChange={event => setSlider(Number(event.target.value))} />
         <output className="piece-brightness-value" aria-hidden="true">{slider === null ? '' : `${percentNow}%`}</output>
         <button type="button" className="piece-icon piece-playpause" data-testid="piece-playpause"
-          aria-label={piece?.playing ? 'Pause the show' : 'Play the show'} title={piece?.playing ? 'Pause' : 'Play'}
+          aria-label={piece?.playing ? 'Stay' : 'Carry on'} title={piece?.playing ? 'Stay' : 'Carry on'}
           disabled={!reachable || sending}
           onClick={() => void send({ kind: 'playlist', verb: piece?.playing ? 'pause' : 'play' })}>
           {piece?.playing ? <IconPause size={20} /> : <IconPlay size={20} />}

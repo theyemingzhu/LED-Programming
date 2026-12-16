@@ -41,6 +41,8 @@ export function useIsolatedLayoutFrame(inputs, t, previewTime) {
     return () => { owner.dispose(); ownerRef.current = null; };
   }, []);
   useEffect(() => {
+    // No inputs: nothing to draw (the Timeline asks for a second picture only while two mix).
+    if (!inputs) return;
     if (identityRef.current?.inputs !== inputs || identityRef.current?.sourceRevision !== sourceRevision) {
       identityRef.current = { inputs, sourceRevision };
     }

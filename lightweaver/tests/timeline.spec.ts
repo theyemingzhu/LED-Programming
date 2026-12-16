@@ -1,0 +1,171 @@
+// The Timeline under the Layout canvas: Moments, fades, layer changes and the
+// brightness line are edited in place and land in the project's playlist, the
+// same store the Playlist screen shows.
+import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
+const playlist = async (page: Page) => (await saved(page))?.devices?.standaloneController?.playlist || [];
+
+// A project with strips, four layers in the first comp, and two more comps.
+async function seed(page: Page) {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const picker = page.getByTestId('layout-primitive-picker');
+  await picker.getByRole('button', { name: 'Rings', exact: true }).click();
+  await picker.getByRole('button', { name: /Create/ }).click();
+  await expect(page.getByTestId('mode-arrange')).toBeVisible();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
+    const looks = ['ocean', 'aurora', 'ocean', 'aurora'];
+    const layer = (n: number) => ({
+      id: `l${n}`, name: `Layer ${n}`, mirrorOf: null, look: { swatchId: looks[n - 1] },
+      children: ids.filter((_, i) => i % 4 === n - 1).map(stripId => ({ stripId })),
+    });
+    project.layout.groupings = {
+      version: 3, activeId: 'g1', swatches: {},
+      groupings: [
+        { id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, layers: [1, 2, 3, 4].map(layer) },
+        { id: 'g2', name: 'Rings', seeded: true, stripLooks: {}, layers: [{ id: 'r1', name: 'All', mirrorOf: null, look: { swatchId: 'aurora' }, children: ids.map(stripId => ({ stripId })) }] },
+        { id: 'g3', name: 'Left and right', seeded: true, stripLooks: {}, layers: [{ id: 'q1', name: 'All', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.map(stripId => ({ stripId })) }] },
+      ],
+    };
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+  });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline')).toBeVisible();
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
+}
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+const centre = async (locator: ReturnType<Page['locator']>) => {
+  const box = (await locator.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+};
+
+test('the closed Timeline is one row; open, it holds Moments, fades, layer changes and brightness', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  const timeline = page.getByTestId('timeline');
+
+  // Closed: one row about 26px tall.
+  expect((await timeline.boundingBox())!.height).toBeLessThan(32);
+  await expect(page.getByTestId('timeline-body')).toHaveCount(0);
+
+  await page.getByTestId('timeline-toggle').click();
+  await expect(page.getByTestId('timeline-empty')).toContainText('Drag a comp or a pattern here to start a timeline.');
+
+  // Two Moments from comps: one from the plus menu, one dragged from the Comps panel.
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-comp-g1').click();
+  await expect(page.getByTestId('timeline-moment-comp-g1')).toBeVisible();
+  const lane = (await page.getByTestId('timeline-moments').boundingBox())!;
+  await page.getByTestId('grouping-g2').dragTo(page.getByTestId('timeline-moments'), { targetPosition: { x: lane.width - 8, y: 15 }, timeout: 5000 });
+  await expect(page.getByTestId('timeline-moment-comp-g2')).toBeVisible();
+  await expect.poll(async () => (await playlist(page)).map((e: any) => e.id)).toEqual(['comp-g1', 'comp-g2']);
+
+  // Resize the first Moment by its right edge: whole seconds.
+  const first = page.getByTestId('timeline-moment-comp-g1');
+  const before = (await first.boundingBox())!;
+  const edge = await centre(page.getByTestId('timeline-edge-comp-g1'));
+  await drag(page, { x: edge.x, y: edge.y }, { x: edge.x - before.width / 3, y: edge.y });
+  await expect.poll(async () => (await playlist(page))[0].dwellSeconds).toBeLessThan(30);
+  const length = (await playlist(page))[0].dwellSeconds;
+  expect(Number.isInteger(length)).toBe(true);
+
+  // Fade: drag the grip at the start of the second Moment.
+  const grip = await centre(page.getByTestId('timeline-fade-comp-g2'));
+  await drag(page, { x: grip.x, y: grip.y }, { x: grip.x + 60, y: grip.y });
+  await expect.poll(async () => (await playlist(page))[1].fade?.ms).toBeGreaterThan(1500);
+  const fadeMs = (await playlist(page))[1].fade.ms;
+  expect(fadeMs % 500).toBe(0);
+
+  // Select the first Moment: its four layers appear. Drop a swatch on a layer row at some time.
+  await first.click({ position: { x: 20, y: 8 } });
+  await expect(page.getByTestId('timeline-layer-l1')).toBeVisible();
+  await expect(page.getByTestId('timeline-layer-l4')).toBeVisible();
+  const swatch = page.locator('[data-testid^="pattern-swatch-"]:not([data-testid="pattern-swatch-none"])').nth(5);
+  const swatchId = (await swatch.getAttribute('data-swatch-id'))!;
+  const row = await centre(page.getByTestId('timeline-layer-l1').locator('.tl-span'));
+  const from = await centre(swatch);
+  await drag(page, { x: from.x, y: from.y }, { x: row.x + row.box.width / 4, y: row.y });
+  await expect.poll(async () => ((await playlist(page))[0].changes || []).length).toBe(1);
+  const change = (await playlist(page))[0].changes[0];
+  expect(change).toMatchObject({ layerId: 'l1', swatchId, fadeMs: 4000 });
+  expect(change.at % 5).toBe(0);
+  await expect(page.getByTestId(`timeline-change-${change.id}`)).toBeVisible();
+
+  // Brightness: click the line to add a point.
+  const bright = page.getByTestId('timeline-brightness').locator('.tl-bright-span');
+  const box = (await bright.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.08);
+  await expect.poll(async () => ((await playlist(page))[0].brightness || []).length).toBe(1);
+  expect((await playlist(page))[0].brightness[0].level).toBeGreaterThanOrEqual(90);
+
+  // Pressing play shows the Timeline's picture on the canvas.
+  await page.getByTestId('timeline-play').click();
+  await expect(page.getByTestId('timeline-engaged')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('timeline-engaged')).toHaveCount(0);
+
+  // Everything is in the stored project, and survives a reload.
+  const stored = await playlist(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline-moment-comp-g2')).toBeVisible();
+  const after = await playlist(page);
+  expect(after[0].dwellSeconds).toBe(length);
+  expect(after[0].changes).toEqual(stored[0].changes);
+  expect(after[0].brightness).toEqual(stored[0].brightness);
+  expect(after[1].fade).toEqual({ ms: fadeMs, kind: 'blend' });
+
+  // The Playlist screen shows the same Moments.
+  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-testid^="playlist-dwell-comp-"]')).toHaveCount(2);
+});
+
+test('Make a timeline for me: pick Slow drift, use it, and the Moments with changes survive a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-make').click();
+  await expect(page.getByTestId('timeline-make-panel')).toBeVisible();
+  await expect(page.getByTestId('timeline-make-calm')).toBeVisible();
+  await page.getByTestId('timeline-make-drift').click();
+  await page.getByTestId('timeline-make-use').click();
+  await expect(page.getByTestId('timeline-make-panel')).toHaveCount(0);
+  await expect.poll(async () => (await playlist(page)).length).toBeGreaterThanOrEqual(3);
+  const made = await playlist(page);
+  expect(made.every((entry: any) => entry.type === 'comp' && entry.groupingId === 'g1')).toBe(true);
+  expect(made.every((entry: any) => (entry.changes || []).length >= 2)).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId(`timeline-moment-${made[0].id}`)).toBeVisible();
+  expect(await playlist(page)).toEqual(made);
+
+  // With Moments already there, "Use this" asks first, in the same panel.
+  await page.getByTestId('timeline-make').click();
+  await page.getByTestId('timeline-make-use').click();
+  await expect(page.getByTestId('timeline-make-confirm')).toHaveText(`Replace the ${made.length} Moments you have?`);
+  await page.getByTestId('timeline-make-cancel').click();
+  await expect(page.getByTestId('timeline-make-panel')).toBeVisible();
+  expect(await playlist(page)).toEqual(made);
+
+  // Vary this Moment: asks before replacing its changes, then gives it 2 or 3 new ones.
+  await page.getByTestId('timeline-make-close').click();
+  await page.getByTestId(`timeline-moment-${made[0].id}`).click({ button: 'right', position: { x: 30, y: 12 } });
+  await page.getByTestId('timeline-menu-vary').click();
+  await expect(page.getByTestId('timeline-vary-confirm')).toContainText(`Replace the ${made[0].changes.length} layer changes`);
+  await page.getByTestId('timeline-vary-replace').click();
+  await expect.poll(async () => JSON.stringify((await playlist(page))[0].changes)).not.toBe(JSON.stringify(made[0].changes));
+  expect((await playlist(page))[0].changes.length).toBeGreaterThanOrEqual(2);
+});
