@@ -169,3 +169,40 @@ test('Make a timeline for me: pick Slow drift, use it, and the Moments with chan
   await expect.poll(async () => JSON.stringify((await playlist(page))[0].changes)).not.toBe(JSON.stringify(made[0].changes));
   expect((await playlist(page))[0].changes.length).toBeGreaterThanOrEqual(2);
 });
+
+test('Wipe from the middle and a speed line are kept in the playlist across a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-toggle').click();
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-comp-g1').click();
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-comp-g2').click();
+  const second = page.getByTestId('timeline-moment-comp-g2');
+  await expect(second).toBeVisible();
+
+  // Fade: Wipe, then its direction, from the same menu.
+  await second.click({ button: 'right', position: { x: 30, y: 10 } });
+  await page.getByTestId('timeline-menu-fade-wipe').click();
+  await expect(page.getByTestId('timeline-menu-fade-wipe-dir-forward')).toBeVisible();
+  await page.getByTestId('timeline-menu-fade-wipe-dir-out').click();
+  await expect.poll(async () => (await playlist(page))[1].fade).toMatchObject({ kind: 'wipe', dir: 'out' });
+  await expect(page.getByTestId('timeline-wedge-comp-g2')).toHaveAttribute('data-kind', 'wipe');
+
+  // Speed: two points on the selected Moment's Speed row.
+  await expect(page.getByTestId('timeline-speed')).toBeVisible();
+  const span = page.getByTestId('timeline-speed').locator('.tl-speed-span');
+  const box = (await span.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width * 0.25, box.y + box.height * 0.2);
+  await page.mouse.dblclick(box.x + box.width * 0.75, box.y + box.height * 0.8);
+  await expect.poll(async () => ((await playlist(page))[1].speed || []).length).toBe(2);
+  const speed = (await playlist(page))[1].speed;
+  expect(speed[0].rate).toBeGreaterThan(100);
+  expect(speed[1].rate).toBeLessThan(100);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline-moment-comp-g2')).toBeVisible();
+  const after = await playlist(page);
+  expect(after[1].fade).toMatchObject({ kind: 'wipe', dir: 'out' });
+  expect(after[1].speed).toEqual(speed);
+});

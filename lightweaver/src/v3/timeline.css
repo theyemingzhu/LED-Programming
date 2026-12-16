@@ -6,6 +6,7 @@
   --tl-ruler-h: calc(var(--space-1) * 5);
   --tl-moments-h: calc(var(--space-1) * 8.5);
   --tl-bright-h: calc(var(--space-1) * 11);
+  --tl-speed-h: calc(var(--space-1) * 8);
   grid-area: time;
   position: relative;
   display: flex;
@@ -80,6 +81,7 @@
 .tl-moments-row { height: var(--tl-moments-h); }
 .tl-layer-row, .tl-note-row, .tl-hint-row { height: var(--tl-row-h); }
 .tl-bright-row { height: var(--tl-bright-h); }
+.tl-speed-row { height: var(--tl-speed-h); }
 .lyr-tab { flex: none; }
 
 /* ---- Moments ---- */
@@ -91,6 +93,18 @@
 .tl-moment.is-selected { border-color: var(--text-hi); box-shadow: 0 0 0 1px var(--text-hi); z-index: 2; }
 .tl-moment.is-dragging { opacity: 0.8; z-index: 5; cursor: grabbing; }
 .tl-wedge { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, black, transparent); mask-image: linear-gradient(90deg, black, transparent); }
+/* The kind of fade at a glance: Blend is the soft wedge above, Wipe a hard edge
+   leaning the way it travels, Dissolve a dotted edge. */
+.tl-wedge[data-kind='wipe'] { -webkit-mask-image: none; mask-image: none; clip-path: polygon(0 0, 100% 0, 55% 100%, 0 100%); }
+.tl-wedge[data-kind='wipe'][data-dir='back'] { clip-path: polygon(0 0, 55% 0, 100% 100%, 0 100%); }
+.tl-wedge[data-kind='wipe'][data-dir='out'] { clip-path: polygon(0 0, 100% 0, 100% 100%, 62% 100%, 50% 45%, 38% 100%, 0 100%); }
+.tl-wedge[data-kind='wipe'][data-dir='in'] { clip-path: polygon(0 0, 100% 0, 85% 100%, 15% 100%); }
+.tl-wedge[data-kind='dissolve'] {
+  -webkit-mask-image: radial-gradient(circle, black 38%, transparent 44%), linear-gradient(90deg, black, transparent);
+  mask-image: radial-gradient(circle, black 38%, transparent 44%), linear-gradient(90deg, black, transparent);
+  -webkit-mask-size: 4px 4px, 100% 100%; mask-size: 4px 4px, 100% 100%;
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+}
 .tl-moment-label { position: absolute; left: var(--space-1); right: calc(var(--space-1) * 6); bottom: 2px; display: flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; pointer-events: none; }
 .tl-moment-name { pointer-events: auto; padding: 0 var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 52%, transparent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tl-moment-len { padding: 0 var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 52%, transparent); font-family: var(--font-mono); font-size: var(--text-micro); }
@@ -126,6 +140,13 @@
 .tl-bright-point { fill: var(--warn); stroke: var(--bg-canvas); stroke-width: 1; }
 .tl-bright-point.is-selected { fill: var(--text-hi); }
 .tl-bright-hit { fill: transparent; cursor: grab; }
+
+/* ---- speed ---- */
+.tl-speed-span { cursor: crosshair; }
+.tl-speed-span:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.tl-speed-line { stroke: var(--accent-hi); stroke-width: 1.5; }
+.tl-speed-point { fill: var(--accent-hi); stroke: var(--bg-canvas); stroke-width: 1; }
+.tl-speed-point.is-selected { fill: var(--text-hi); }
 
 /* ---- playhead ---- */
 .tl-playhead { position: absolute; z-index: 3; top: 0; bottom: 0; width: 0; pointer-events: none; }

@@ -5,6 +5,7 @@ import {
 import { momentGradient, momentName } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 
+const fadeWord = kind => ({ wipe: 'Wipe', dissolve: 'Dissolve', dark: 'Through dark' }[kind] || 'Fade');
 const COMP_DRAG = 'application/x-lightweaver-comp';
 
 // The row of Moments: one block per enabled Moment, as wide as it is long.
@@ -78,7 +79,7 @@ export function MomentsRow({
       onMove: dx => setDraft({ kind: 'fade', id: moment.id, value: Math.min(limit, fadeFromDrag(start, dx, pxPerSecond)) }),
       onEnd: ({ dx, cancelled }) => {
         setDraft(null);
-        if (!cancelled) actions.setFade(moment.id, { ms: Math.min(limit, fadeFromDrag(start, dx, pxPerSecond)), kind });
+        if (!cancelled) actions.setFade(moment.id, { ms: Math.min(limit, fadeFromDrag(start, dx, pxPerSecond)), kind, dir: moment.fadeDir });
       },
     });
   };
@@ -141,7 +142,7 @@ export function MomentsRow({
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
             {fadePx > 1 && previous && previous.id !== moment.id && (
-              <span className="tl-wedge" aria-hidden="true" style={{ width: Math.min(fadePx, rect.w), background: momentGradient(previous, arrangements) }}/>
+              <span className="tl-wedge" aria-hidden="true" data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ width: Math.min(fadePx, rect.w), background: momentGradient(previous, arrangements) }}/>
             )}
             <span className="tl-moment-label">
               {renamingId === moment.id ? (
@@ -164,7 +165,7 @@ export function MomentsRow({
                     onClick={event => { event.stopPropagation(); onSelect(moment.id); const box = event.currentTarget.getBoundingClientRect(); onMenu(moment.id, box.left, box.bottom); }}>{'⋯'}</button>
             <span className="tl-grip tl-grip-fade" data-no-drag role="slider" aria-label={`Fade into ${name}`} aria-valuemin={0} aria-valuemax={60}
                   aria-valuenow={Math.round(moment.fadeMs / 100) / 10} tabIndex={-1} data-testid={`timeline-fade-${moment.id}`}
-                  title={moment.fadeKind === 'cut' ? 'Cut. Drag to blend.' : `Fade ${formatFade(moment.fadeMs)} s. Drag to change.`}
+                  title={moment.fadeKind === 'cut' ? 'Cut. Drag to blend.' : `${fadeWord(moment.fadeKind)} ${formatFade(moment.fadeMs)} s. Drag to change.`}
                   style={{ left: Math.max(0, Math.min(fadePx, rect.w - 6)) }}
                   onPointerDown={event => startFade(event, moment)}/>
             <span className="tl-grip tl-grip-end" data-no-drag aria-hidden="true" data-testid={`timeline-edge-${moment.id}`}

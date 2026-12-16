@@ -6,7 +6,7 @@ import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
 import { postPlaylistControlToCard } from '../../../lib/cardLiveControl.js';
 import {
-  addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength,
+  addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength, setMomentSpeedPoints,
   splitMoment, updateMomentChange,
 } from '../../../lib/cardPlaylist.js';
 import { compRecordingReason } from '../../../lib/compOverlayRecording.js';
@@ -22,8 +22,9 @@ import { TimelineRuler } from './TimelineRuler.jsx';
 import { MomentsRow } from './MomentsRow.jsx';
 import { LayerRows, NoLayersRow } from './LayerRows.jsx';
 import { BrightnessRow } from './BrightnessRow.jsx';
+import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
-import { AddMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
+import { AddMenu, ChangeMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
 import { MakeTimeline } from './MakeTimeline.jsx';
 import { generatorInputs } from './generatorInputs.js';
 import { hueOfColours } from '../../../lib/timelineGenerator.js';
@@ -198,6 +199,9 @@ export function TimelineBar({ state }) {
     removeChange: id => { setSelectedChangeId(null); store.edit(list => removeMomentChange(list, momentId, id)); },
     editSwatch: swatchId => window.dispatchEvent(new CustomEvent('lw:edit-swatch', { detail: { swatchId } })),
     setBrightness: points => store.edit(list => setMomentBrightnessPoints(list, momentId, points)),
+    setSpeed: points => store.edit(list => setMomentSpeedPoints(list, momentId, points)),
+    setChangeMix: (id, mix) => store.edit(list => updateMomentChange(list, momentId, id, { kind: mix.kind === 'blend' ? undefined : mix.kind, dir: mix.kind === 'wipe' && mix.dir && mix.dir !== 'forward' ? mix.dir : undefined })),
+    openChangeMenu: (id, x, y) => setMenu({ kind: 'change', id, x, y }),
   }), [store, momentId]);
 
   const inputs = useMemo(() => (making || menu?.kind === 'moment' || menu?.kind === 'vary' ? generatorInputs({ arrangements, savedLooks: store.savedLooks }) : null), [making, menu?.kind, arrangements, store.savedLooks]);
@@ -222,7 +226,8 @@ export function TimelineBar({ state }) {
     if (action === 'rename') setRenamingId(id);
     else if (action === 'duplicate') store.edit(list => duplicateMoment(list, id));
     else if (action === 'split') store.edit(list => splitMoment(list, id, Math.round((shownMs - moment.startMs) / 1000)));
-    else if (action === 'fade') store.edit(list => setMomentFade(list, id, { kind: value, ms: value === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? 1500 : moment.fadeMs) }));
+    else if (action === 'fade') store.edit(list => setMomentFade(list, id, { kind: value, ms: value === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? 1500 : moment.fadeMs), ...(value === 'wipe' ? { dir: moment.fadeDir } : {}) }));
+    else if (action === 'fadeDir') store.edit(list => setMomentFade(list, id, { kind: 'wipe', ms: moment.fadeMs || 1500, dir: value }));
     else if (action === 'vary') {
       if (moment.changes.length) setMenu({ kind: 'vary', id, x: menu.x, y: menu.y });
       else vary(id);
@@ -348,7 +353,8 @@ export function TimelineBar({ state }) {
                            selectedChangeId={selectedChangeId} onSelectChange={setSelectedChangeId} actions={layerActions}/>
               )}
               {selected && selectedRect && <BrightnessRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
-              {!selected && <div className="tl-row tl-hint-row"><div className="tl-gutter"/><div className="tl-track"><p className="tl-note">Select a Moment to see its layers and brightness.</p></div></div>}
+              {selected && selectedRect && <SpeedRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
+              {!selected && <div className="tl-row tl-hint-row"><div className="tl-gutter"/><div className="tl-track"><p className="tl-note">Select a Moment to see its layers, brightness and speed.</p></div></div>}
               <span className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}><i/></span>
             </div>
           )}
@@ -356,11 +362,17 @@ export function TimelineBar({ state }) {
       )}
       {menu?.kind === 'add' && <AddMenu at={menu} library={store.library} onAdd={source => { store.addMoment(source, null); }} onClose={() => setMenu(null)}/>}
       {menu?.kind === 'moment' && menuMoment && (
-        <MomentMenu at={menu} name={momentName(menuMoment, arrangements)} fadeKind={menuMoment.fadeKind}
+        <MomentMenu at={menu} name={momentName(menuMoment, arrangements)} fadeKind={menuMoment.fadeKind} fadeDir={menuMoment.fadeDir}
                     canVary={menuMoment.type === 'comp' && menuMoment.layers.length > 0}
                     canSplit={shownMs - menuMoment.startMs >= 1000 && menuMoment.startMs + menuMoment.lengthMs - shownMs >= 1000 && shownMs >= menuMoment.startMs && shownMs < menuMoment.startMs + menuMoment.lengthMs}
                     onChoose={chooseFromMenu} onClose={() => setMenu(null)}/>
       )}
+      {menu?.kind === 'change' && selected && (() => {
+        const change = selected.changes.find(item => item.id === menu.id);
+        if (!change) return null;
+        return <ChangeMenu at={menu} name={momentName(selected, arrangements)} kind={change.kind || 'blend'} dir={change.dir || 'forward'}
+                           onChoose={mix => layerActions.setChangeMix(change.id, mix)} onClose={() => setMenu(null)}/>;
+      })()}
       {menu?.kind === 'vary' && menuMoment && (
         <VaryConfirm at={menu} name={momentName(menuMoment, arrangements)} count={menuMoment.changes.length} onReplace={() => vary(menu.id)} onClose={() => setMenu(null)}/>
       )}
