@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FloatingPanel } from './FloatingPanel.jsx';
-import { buildFromSwatch, builtRecipeOfSwatch, duplicateSwatch, removeSwatch, swatchOf, swatchUsage, updateSwatch } from '../../../lib/groupings.js';
+import { buildFromSwatch, builtRecipeOfSwatch, duplicateSwatch, removeSwatch, swatchOf, updateSwatch } from '../../../lib/groupings.js';
 import { lossSentence, toBuiltRecipe } from '../../../lib/patternConvert.js';
 import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
@@ -8,14 +8,13 @@ import { LookSliders } from './PatternPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { SoundRow } from './SoundRow.jsx';
 import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
+import { DeleteQuestion, SwatchWhereLine, deleteWhere } from './SwatchWhere.jsx';
 
 // Swatch options: a floating panel like Pattern options (FloatingPanel.jsx), opened
 // by double-clicking a swatch. It never dims the wall. A swatch is global, like a global swatch in Illustrator: its speed,
 // brightness and hue are stored once, and every layer and strip using it follows.
-// Duplicate makes an independent variant. Changes apply as they are made; Done
+// Make a copy makes an independent variant. Changes apply as they are made; Done
 // and Escape close it.
-
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // "Aurora copy", then "Aurora copy 2": the pattern's own label, not its id.
 function uniqueCopyName(state, base) {
@@ -33,19 +32,21 @@ export function SwatchOptions(props) {
     : <CodedSwatchOptions key="coded" {...props}/>;
 }
 
-function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null }) {
+function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null }) {
   const nameRef = useRef(null);
   const focusName = useRef(false);
   const swatch = swatchOf(groupings, swatchId);
   const pattern = swatch ? REAL_PATTERN_BY_ID.get(swatch.patternId) : null;
   const gone = !swatch || !pattern;
   const [draft, setDraft] = useState(swatch?.name || '');
+  const [asking, setAsking] = useState(false);
 
   // The swatch was removed from somewhere else: nothing to show.
   useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   // The name field follows the swatch shown, and takes focus after a Duplicate.
   useEffect(() => {
     setDraft(swatch?.name || '');
+    setAsking(false);
   }, [swatchId]); // eslint-disable-line react-hooks/exhaustive-deps
   // After a Duplicate the new name is selected, ready to type over. Checked on
   // every render because the field only exists once the new swatch has arrived.
@@ -57,11 +58,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
   });
   if (gone) return null;
 
-  const usage = swatchUsage(groupings, swatch.id);
   const label = swatch.custom ? swatch.name : pattern.label;
-  const usageLine = usage.layers + usage.strips === 0
-    ? 'Not used yet.'
-    : `Used by ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')}. A change here changes all of them.`;
   const duration = Math.min(40, Math.max(0.6, 8 / Math.max(0.05, swatch.speed)));
   const degrees = (swatch.hueShift / 255) * 360;
 
@@ -94,11 +91,9 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
   // Explore the relatives of this pattern's colours. Swatch options close first.
   const exploreFromThis = () => onExploreFrom?.(converted.recipe, label);
   const reset = () => update(current => removeSwatch(current, swatch.id));
-  const remove = () => {
-    if (usage.layers + usage.strips > 0
-      && !window.confirm(`Delete "${swatch.name}"? ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')} using it go back to ${pattern.label}.`)) return;
-    update(current => removeSwatch(current, swatch.id));
-  };
+  const remove = () => update(current => removeSwatch(current, swatch.id));
+  const whereUsed = deleteWhere(groupings, playlist, swatch.id);
+  const startDelete = () => { if (whereUsed.total === 0) remove(); else setAsking(true); };
 
   return (
     <FloatingPanel slot={slot} storageId="pattern-options" testId="swatch-options-dialog" title="Swatch options" titleId="swopt-title" onClose={onClose}>
@@ -127,22 +122,24 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
             <LookSliders prefix="lopt" look={swatch} testIds={false}
                          onChange={change => update(current => updateSwatch(current, swatch.id, change))}/>
             <FeelRow swatch={swatch} update={update} bare/>
-            <SoundRow swatch={swatch} update={update} bare/>
+            <SoundRow swatch={swatch} update={update} bare tools/>
             {hasSoundReaction(swatch) && <SoundLinks swatch={swatch} update={update}/>}
           </div>
         </div>
 
         <div className="lopt-section">
-          <p className="lopt-help lopt-help-first" data-testid="swatch-usage">{usageLine}</p>
+          <SwatchWhereLine groupings={groupings} playlist={playlist} swatchId={swatch.id} tail=" A change here changes all of them."/>
           <div className="lopt-buttons">
             <button type="button" className="btn primary" data-testid="swatch-build" onClick={build}
                     title="Make a pattern of layers you can change, from these colours">Build from this</button>
             {onExploreFrom && <button type="button" className="btn" data-testid="swatch-explore" onClick={exploreFromThis}
                     title="See patterns like this one on a wall of tries">Explore from this</button>}
-            <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
+            <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Make a copy</button>
             {!swatch.custom && swatch.changed && <button type="button" className="btn" data-testid="swatch-reset" onClick={reset}>Reset</button>}
-            {swatch.custom && <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>}
+            {swatch.custom && <button type="button" className="btn" data-testid="swatch-delete" onClick={startDelete}>Delete</button>}
           </div>
+          {asking && <DeleteQuestion name={swatch.name} where={whereUsed} outcome={`go back to ${pattern.label}`}
+                                              onConfirm={() => { setAsking(false); remove(); }} onCancel={() => setAsking(false)}/>}
           {lossNote && <p className="lopt-help" data-testid="swatch-loss-note">{lossNote}</p>}
         </div>
 

@@ -2183,7 +2183,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                         actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
         )}
         {editingSwatch && (
-          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
+          <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries}/>
         )}
       </section>
     );
@@ -2329,7 +2329,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       actionsRef={actionsRef} renameStrip={renameStrip} layerPath={layerPath} onDuplicated={selectNewLayer} mirrorFlipIn={mirrorFlipIn} onCutPreview={onCutPreview}/>
       )}
       {editingSwatch && (
-        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom}/>
+        <SwatchOptions groupings={groupings} update={update} swatchId={editingSwatch} onSwitch={setEditingSwatch} onClose={closeSwatchOptions} slot={exploreSlot} onExploreFrom={exploreFrom} playlist={playlistEntries}/>
       )}
 
       {editingPlaced && selectedOverlay && (

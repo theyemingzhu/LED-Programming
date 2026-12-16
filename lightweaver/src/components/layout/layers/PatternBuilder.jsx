@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  builtRecipeOfSwatch, duplicateSwatch, removeSwatch, setSwatchRecipe, swatchOf, swatchUsage, updateSwatch,
+  builtRecipeOfSwatch, duplicateSwatch, removeSwatch, setSwatchRecipe, swatchOf, updateSwatch,
 } from '../../../lib/groupings.js';
 import { BUILT_LIMITS, normalizeBuiltPattern } from '../../../lib/builtPattern.js';
 import {
@@ -14,6 +14,10 @@ import { writePatternLabEditHandoff } from '../../../lib/patternEditSession.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FloatingPanel } from './FloatingPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { SoundRow } from './SoundRow.jsx';
+import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
+import { RECIPE_RECORDING_NOTE, useCardLacks } from './FlowRow.jsx';
+import { DeleteQuestion, SwatchWhereLine, deleteWhere } from './SwatchWhere.jsx';
 import { RecipeStrip } from './RecipeStrip.jsx';
 import './pattern-builder.css';
 
@@ -45,8 +49,6 @@ const TRAVELS = [
   { id: 'both', label: 'Travels out from the middle' },
   { id: 'still', label: 'Holds still' },
 ];
-
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // One layer alone, as its row's little strip shows it.
 const layerAlone = (recipe, layer) => normalizeBuiltPattern({ palette: recipe.palette, layers: [{ ...layer, blend: 'crossfade', opacity: Math.max(0.35, layer.opacity) }] });
@@ -96,9 +98,11 @@ function useReorder(onMove) {
   return props;
 }
 
-export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null }) {
+export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose, onExploreFrom = null, slot = null, playlist = null }) {
   const { projectId } = useProject();
   const [labError, setLabError] = useState('');
+  const [asking, setAsking] = useState(false);
+  const lacksRecipes = useCardLacks('layerRecipes');
   const swatch = swatchOf(groupings, swatchId);
   const recipe = builtRecipeOfSwatch(groupings, swatchId);
   const gone = !swatch || !recipe;
@@ -124,7 +128,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   }, [gone]);
 
   useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setDraft(swatch?.name || ''); }, [swatchId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setDraft(swatch?.name || ''); setAsking(false); }, [swatchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const layerCount = recipe?.layers.length || 0;
   useEffect(() => { if (selected >= layerCount) setSelected(Math.max(0, layerCount - 1)); }, [layerCount, selected]);
@@ -156,8 +160,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
     lastEdit.current = { control, at: now };
     update(current => setSwatchRecipe(current, swatch.id, next), joins ? { history: false } : undefined);
   };
-  const usage = swatchUsage(groupings, swatch.id);
-  const users = usage.layers + usage.strips;
+  const whereUsed = deleteWhere(groupings, playlist, swatch.id);
   const layer = recipe.layers[selected] || recipe.layers[0];
   const controls = layerControls(layer);
   const kind = controls.kind;
@@ -209,10 +212,8 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
       return made.state;
     });
   };
-  const remove = () => {
-    if (users > 0 && !window.confirm(`Delete "${swatch.name}"? ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')} using it lose their pattern.`)) return;
-    update(current => removeSwatch(current, swatch.id));
-  };
+  const remove = () => update(current => removeSwatch(current, swatch.id));
+  const startDelete = () => { if (whereUsed.total === 0) remove(); else setAsking(true); };
 
   // Explore from this: the wall of relatives of this recipe. The Builder closes first (the panel owner does it).
   const exploreFromThis = () => onExploreFrom?.(recipe, swatch.name);
@@ -235,8 +236,8 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
   );
 
   return (
-    <FloatingPanel slot={slot} storageId="pattern-options" testId="pattern-builder" title="Pattern options" titleId="pb-title"
-                   className="pb" head={nameField} closeTestId="builder-close" onClose={onClose}>
+    <FloatingPanel slot={slot} storageId="pattern-options" testId="pattern-builder" title="Swatch options" titleId="pb-title"
+                   className="pb" head={<><span className="pb-subtitle" data-testid="builder-subtitle">Built pattern</span>{nameField}</>} closeTestId="builder-close" onClose={onClose}>
       <div className="pb-card">
         <RecipeStrip recipe={recipe} lights={90} className="pb-hero" testId="builder-preview" label={`${swatch.name}, playing`}/>
 
@@ -399,25 +400,28 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
         </section>
 
         <details className="pb-section pb-fold">
-          <summary className="pb-kicker">Brightness, hue and feel</summary>
+          <summary className="pb-kicker">Brightness, hue, feel and sound</summary>
           <div className="lopt-sliders">
             <LookSliders prefix="lopt" look={swatch} testIds={false} speedLabel="Overall speed"
                          onChange={patch => update(current => updateSwatch(current, swatch.id, patch))}/>
             <FeelRow swatch={swatch} update={update} bare/>
+            <SoundRow swatch={swatch} update={update} bare tools/>
+            {hasSoundReaction(swatch) && <SoundLinks swatch={swatch} update={update}/>}
           </div>
         </details>
 
         {labError && <p className="pb-note" role="alert" data-testid="builder-lab-error">{labError}</p>}
+        {lacksRecipes && <p className="pb-note" role="status" data-testid="builder-card-update">{RECIPE_RECORDING_NOTE}</p>}
+        {asking && <DeleteQuestion name={swatch.name} where={whereUsed} outcome="lose their pattern"
+                                   onConfirm={() => { setAsking(false); remove(); }} onCancel={() => setAsking(false)}/>}
         <footer className="pb-foot">
-          <span className="pb-note" data-testid="swatch-usage">
-            {users === 0 ? 'Not used yet. Drag it onto a layer.' : `Used by ${plural(usage.layers, 'layer')} and ${plural(usage.strips, 'strip')}.`}
-          </span>
+          <SwatchWhereLine groupings={groupings} playlist={playlist} swatchId={swatch.id} empty="Not used yet. Drag it onto a layer."/>
           {onExploreFrom && <button type="button" className="btn" data-testid="builder-explore" onClick={exploreFromThis}
                   title="See patterns like this one on a wall of tries">Explore from this</button>}
           <button type="button" className="btn" data-testid="builder-open-lab" onClick={openInLab}
                   title="Keep working on this pattern in Pattern Lab">Open in Pattern Lab</button>
-          <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Duplicate</button>
-          <button type="button" className="btn" data-testid="swatch-delete" onClick={remove}>Delete</button>
+          <button type="button" className="btn" data-testid="swatch-duplicate" onClick={duplicate}>Make a copy</button>
+          <button type="button" className="btn" data-testid="swatch-delete" onClick={startDelete}>Delete</button>
           <button type="button" className="btn primary" data-testid="swatch-done" autoFocus onClick={onClose}>Done</button>
         </footer>
       </div>

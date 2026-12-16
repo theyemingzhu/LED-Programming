@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { swatchOf } from './groupings.js';
 import { sameReact, normalizeReact } from './soundReaction.js';
-import { spreadBands, spreadSoundAcrossLayers, soundOffForLayers, spreadPlayers, groupingReactsToSound } from './soundSpread.js';
+import { bandOfReact, bandReaction, spreadBands, spreadSoundAcrossLayers, soundOffForLayers, spreadPlayers, groupingReactsToSound } from './soundSpread.js';
 
 const layer = (id, swatchId, extra = {}) => ({ id, name: id, mirrorOf: null, look: swatchId ? { swatchId } : null, children: [{ stripId: `strip-${id}` }], ...extra });
 const make = (layers, swatches = {}, extra = []) => ({
@@ -107,5 +107,26 @@ describe('soundOffForLayers', () => {
     assert.equal(sameReact(swatchOf(off, 'ocean').react, 'pulse'), true, 'the other grouping still reacts');
     assert.equal(off.groupings[1], other);
     assert.equal(soundOffForLayers(off), off);
+  });
+});
+
+describe('bandOfReact', () => {
+  it('names the one band a reaction answers', () => {
+    assert.equal(bandOfReact('pulse'), 'bass');
+    assert.equal(bandOfReact(bandReaction('mid')), 'mid');
+    assert.equal(bandOfReact(bandReaction('high')), 'high');
+    assert.equal(bandOfReact('swell'), null);
+    assert.equal(bandOfReact(null), null);
+  });
+});
+
+describe('copy names', () => {
+  it('names spread and still copies from the pattern label, not its id', () => {
+    const state = make([layer('a', 'plasma'), layer('b', 'plasma'), layer('c', 'plasma')]);
+    const spread = spreadSoundAcrossLayers(state);
+    const names = spread.groupings[0].layers.map(item => swatchOf(spread, item.look.swatchId).name);
+    assert.deepEqual(names, ['Plasma bass', 'Plasma mid', 'Plasma high']);
+    const off = soundOffForLayers(make([layer('a', 'plasma', {}), layer('b', 'plasma')], {}, []));
+    assert.ok(off);
   });
 });

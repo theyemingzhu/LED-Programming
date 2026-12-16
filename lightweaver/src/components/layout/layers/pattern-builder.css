@@ -107,3 +107,7 @@
   .pb-slider, .pb-row { min-height: var(--control-h); }
   .pb-stop { width: var(--space-8); height: var(--space-8); }
 }
+
+.pb-subtitle { flex: none; color: var(--text-lo); font-size: var(--text-caption); }
+.pb-foot .swopt-where { flex: 1 1 100%; margin: 0; color: var(--text-lo); font-size: var(--text-caption); }
+.pb .swopt-ask { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-hair); }
