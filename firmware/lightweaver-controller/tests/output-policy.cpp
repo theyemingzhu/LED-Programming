@@ -21,6 +21,23 @@ int main() {
   input.fadeScale = 0.1f;
   assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 57);
 
+  // The Timeline brightness line lowers the card's own looks only, never
+  // raises, and leaves streamed frames alone.
+  input.lookBrightness = 1.0f;
+  input.fadeScale = 1.0f;
+  input.manualBrightness = 1.0f;
+  input.brightnessLimit = 1.0f;
+  input.timelineLevel = timelineLevelFactor(40);
+  assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 102);
+  assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 255);
+  input.timelineLevel = 1.7f;
+  assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 255);
+  input.timelineLevel = timelineLevelFactor(0);
+  assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 13);
+  assert(timelineLevelFactor(100) == 1.0f);
+  assert(timelineLevelFactor(200) == 1.0f);
+  input.timelineLevel = 1.0f;
+
   input.blackedOut = true;
   assert(composeOutputBrightness(input, OUTPUT_LOCAL) == 0);
   assert(composeOutputBrightness(input, OUTPUT_EXTERNAL) == 0);

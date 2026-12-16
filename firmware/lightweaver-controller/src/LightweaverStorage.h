@@ -280,7 +280,10 @@ constexpr size_t LW_PLAYLIST_PATTERN_ID_BYTES = 40;
 constexpr uint16_t LW_PLAYLIST_RECORD_MIN_DWELL_SECONDS = 1;
 constexpr uint16_t LW_PLAYLIST_RECORD_MAX_DWELL_SECONDS = 3600;
 constexpr uint16_t LW_PLAYLIST_RECORD_DEFAULT_DWELL_SECONDS = 30;
-constexpr uint16_t LW_PLAYLIST_RECORD_MAX_FADE_MS = 10000;
+// 60000 since the Timeline (firmware 1.6.0, docs/timeline.md section 1): a
+// card that reports capabilities.timeline takes a playlist fade up to a minute.
+// Studio still sends at most 10000 to a card without the capability.
+constexpr uint16_t LW_PLAYLIST_RECORD_MAX_FADE_MS = 60000;
 constexpr uint16_t LW_PLAYLIST_RECORD_DEFAULT_FADE_MS = 1500;
 
 struct PlaylistEntryRecord {
@@ -362,7 +365,7 @@ inline bool decodeClientPlaylist(JsonVariantConst value, PlaylistRecord& out,
                                  Installed installed) {
   JsonObjectConst obj = value.as<JsonObjectConst>();
   if (obj.isNull() || obj.size() != 3 || !obj["enabled"].is<bool>() ||
-      !obj["fadeMs"].is<unsigned>() || obj["fadeMs"].as<unsigned>() > 10000 ||
+      !obj["fadeMs"].is<unsigned>() || obj["fadeMs"].as<unsigned>() > LW_PLAYLIST_RECORD_MAX_FADE_MS ||
       !obj["entries"].is<JsonArrayConst>()) return false;
   JsonArrayConst entries = obj["entries"].as<JsonArrayConst>();
   if (entries.size() > LW_PLAYLIST_RECORD_MAX_ENTRIES ||

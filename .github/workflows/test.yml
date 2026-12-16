@@ -458,6 +458,7 @@ jobs:
           node firmware/lightweaver-controller/tests/usb-wifi-provisioning.mjs
           node firmware/lightweaver-controller/tests/version-stamp-source.mjs
           node firmware/lightweaver-controller/tests/usb-wifi-change-storage.mjs
+          node firmware/lightweaver-controller/tests/timeline-golden.mjs
           node firmware/lightweaver-controller/tests/media-upload-commit.mjs
           node firmware/lightweaver-controller/tests/card-identity-capabilities.mjs
           node firmware/lightweaver-controller/tests/windowless-card-studio.mjs
