@@ -828,15 +828,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     setStrips(next);
     return true;
   };
-  const hideSelection = () => {
-    if (selectedStripIds.length) {
-      setHidden(current => ({ ...current, ...Object.fromEntries(selectedStripIds.map(id => [id, true])) }));
-      clearLayoutSelection();
-    } else if (selLayerId) {
-      setHidden(current => ({ ...current, [selLayerId]: true }));
-      clearLayoutSelection();
-    }
-  };
   // Delete with a way back: the note offers Undo for a few seconds.
   const deleteWithNote = (names, remove, noun = 'strip') => {
     remove();
@@ -847,11 +838,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     setToolState('select');
     setDrawMode(on => !on); setWaypoints([]); setGhostPt(null);
   };
-  const togglePanels = (sideOnly) => {
-    if (panelsHidden) { setPanelsHidden(null); return; }
-    setPanelsHidden(sideOnly ? 'side' : 'all');
-    showNote('Panels hidden. Press Tab to show them.', { ms: 2500 });
-  };
+  const togglePanels = () => setPanelsHidden(current => (current ? null : 'all'));
+  const showEverything = () => setHidden({});
+  const toggleSmartGuides = () => setSmartGuides(!smartGuidesRef.current);
 
   const keyHandlerRef = useRef(null);
   keyHandlerRef.current = {
@@ -883,14 +872,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       }
       if (isTextEditingTarget || isTypingTarget(e.target)) return;
       const dialogOpen = Boolean(document.querySelector('[role="dialog"]'));
-
-      // Tab hides the panels, but only from the canvas itself: anywhere else it
-      // is still the way through the page.
-      if (key === 'Tab' && !mod && !e.altKey && onViewport && !dialogOpen) {
-        e.preventDefault();
-        togglePanels(e.shiftKey);
-        return;
-      }
 
       // Draw mode: backspace removes last waypoint
       if (drawMode && key === 'Backspace') {
@@ -926,25 +907,14 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         // Zoom in and out by Illustrator's steps, keeping the browser's own page zoom out of it.
         if (key === '=' || key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') { e.preventDefault(); zoomStep(1); return; }
         if (key === '-' || key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') { e.preventDefault(); zoomStep(-1); return; }
-        if (key === '1' || e.code === 'Digit1') { e.preventDefault(); zoomActual(); return; }
-        if (key === '3' || e.code === 'Digit3') {
-          e.preventDefault();
-          if (e.altKey) setHidden({});
-          else hideSelection();
-          return;
-        }
-        if (lower === 'u') {
-          e.preventDefault();
-          const next = !smartGuidesRef.current;
-          setSmartGuides(next);
-          showNote(next ? 'Smart guides on' : 'Smart guides off', { ms: 2000 });
-          return;
-        }
+        // Cmd/Ctrl with a number, D, U or Shift+A belong to the browser (tabs,
+        // bookmarks, page source, tab search), and Tab moves focus. Those
+        // views live in the View menu on the zoom percentage instead.
         if (!aroundCanvas || e.altKey) return;
         if (lower === 'a') {
           e.preventDefault();
-          if (e.shiftKey) clearLayoutSelection();
-          else selectStrips(stripsRef.current.filter(strip => !hidden[strip.id]).map(strip => strip.id));
+          if (e.shiftKey) return;
+          selectStrips(stripsRef.current.filter(strip => !hidden[strip.id]).map(strip => strip.id));
           return;
         }
         const hasTextSelection = Boolean(window.getSelection?.()?.toString());
@@ -954,11 +924,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         }
         if (lower === 'v' && !hasTextSelection) {
           if (pasteStrips()) e.preventDefault();
-          return;
-        }
-        if (lower === 'd' && !e.shiftKey) {
-          const chosen = selectedStripList();
-          if (chosen.length) { e.preventDefault(); addCopies(chosen.map(strip => ({ ...strip })), PASTE_STEP * 2); }
           return;
         }
         return;
@@ -1008,7 +973,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         case 'h': setTool('hand'); return;
         case 'z': setTool('zoom'); return;
         case 'p': penTool(); return;
-        case 'f': if (e.shiftKey) zoomToSelection(); else fitAllGlide(); return;
+        case 'f': if (!e.shiftKey) fitAllGlide(); return;
         default: break;
       }
 
@@ -1498,9 +1463,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     resetView,
     // tools, guides, notes, panels
     tool, setTool,
-    guides, smartGuides,
+    guides, smartGuides, toggleSmartGuides,
     note, dismissNote,
-    panelsHidden,
+    panelsHidden, togglePanels, showEverything,
     computedViewBox, vbScale,
     // lasso
     rubberBand,

@@ -363,6 +363,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     ghostD,
     zoom, zoomByFactor, isPanning, spaceRef, resetView,
     tool, setTool, spaceHeld, altHeld, guides, note, dismissNote, panelsHidden,
+    smartGuides, toggleSmartGuides, togglePanels, showEverything,
     fitAllGlide, zoomActual, zoomToSelection,
     computedViewBox, vbScale, rubberBand, cursorSvgPt,
     startStripMove, movingStripIds, stripDragSuppressClickRef,
@@ -682,6 +683,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     return wiringMarkerOnArtwork(wiringMarkerColours(strips, { selectedIds: new Set([...(selectedStripIds || []), selStripId].filter(Boolean)) }), compiledWiring);
   }, [tintsActive, layersMode, strips, selectedStripIds, selStripId, guideStripId, cutPreview, compiledWiring]);
   const canvasStrips = starterStripsSuppressed ? [] : strips;
+  // The View menu on the zoom percentage holds the canvas switches, so none of
+  // them needs a key the browser already uses.
+  const viewOptions = {
+    smartGuides, onToggleGuides: toggleSmartGuides,
+    panelsHidden, onTogglePanels: togglePanels,
+    anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
+  };
   const canvasProps = {
     liveFrameRef,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
@@ -769,6 +777,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       onFitGlide: fitAllGlide,
       onZoomActual: zoomActual,
       onZoomSelection: zoomToSelection,
+      viewOptions,
       onNoteUndo: () => { doUndo(); dismissNote(); },
     },
   };
@@ -999,7 +1008,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             <div className="la-zoom" role="group" aria-label="View">
               <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title={tip('zoom-out', 'Zoom out')}>−</button>
               <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage"
-                        onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection}/>
+                        onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection} view={viewOptions}/>
               <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title={tip('zoom-in', 'Zoom in')}>+</button>
               <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title={tip('zoom-fit', 'Fit all')}>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>

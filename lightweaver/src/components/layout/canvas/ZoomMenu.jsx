@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import './canvas-polish.css';
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 
-// The zoom percentage as a small button. It opens a short menu of the three
-// views people go back to, each with its key written beside it.
+// The zoom percentage as a small button. It opens the View menu: the views
+// people go back to, and the canvas switches that would otherwise need a key
+// the browser already owns (Cmd+1 picks a tab, Cmd+U shows page source, Tab
+// moves focus). Only Fit all has a key, F, and it is written beside it.
 const ITEMS = [
   { id: 'fit', label: 'Fit all', register: 'zoom-fit' },
-  { id: 'actual', label: '100%', register: 'zoom-100' },
-  { id: 'selection', label: 'Zoom to selection', register: 'zoom-selection' },
+  { id: 'actual', label: '100%' },
+  { id: 'selection', label: 'Zoom to selection' },
 ];
 
-export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', testId, above = false }) {
+export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, className = '', testId, above = false }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -19,7 +21,7 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', t
 
   useEffect(() => {
     if (!open) return undefined;
-    rootRef.current?.querySelector('[role="menuitem"]')?.focus();
+    rootRef.current?.querySelector('[role^="menuitem"]')?.focus();
     const away = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
@@ -30,7 +32,7 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', t
     if (returnFocus) triggerRef.current?.focus();
   };
   const onMenuKey = event => {
-    const items = [...rootRef.current.querySelectorAll('[role="menuitem"]')];
+    const items = [...rootRef.current.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
     const at = items.indexOf(document.activeElement);
     const move = index => { event.preventDefault(); items[(index + items.length) % items.length]?.focus(); };
     if (event.key === 'ArrowDown') move(at + 1);
@@ -44,7 +46,7 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', t
   return (
     <span className={`lw-zoom-menu${above ? ' is-above' : ''}`} ref={rootRef}>
       <button type="button" ref={triggerRef} className={`lw-zoom-readout ${className}`.trim()} data-testid={testId}
-              aria-haspopup="menu" aria-expanded={open} aria-label={`Zoom ${percent}%`} title="Zoom"
+              aria-haspopup="menu" aria-expanded={open} aria-label={`Zoom ${percent}%`} title="View"
               onClick={() => setOpen(value => !value)}
               onKeyDown={event => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}>
         {percent}%
@@ -55,9 +57,24 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, className = '', t
             <button key={item.id} type="button" role="menuitem" tabIndex={-1} data-testid={`zoom-menu-${item.id}`}
                     onClick={() => { close(false); run[item.id]?.(); }}>
               <span>{item.label}</span>
-              <kbd>{formatCombo(shortcutFor(item.register).combos[0])}</kbd>
+              {item.register && <kbd>{formatCombo(shortcutFor(item.register).combos.at(-1))}</kbd>}
             </button>
           ))}
+          {view && <>
+            <span className="lw-zoom-menu-sep" role="separator"/>
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.smartGuides)} tabIndex={-1}
+                    data-testid="view-menu-guides" onClick={() => { close(false); view.onToggleGuides?.(); }}>
+              <span>Smart guides</span><span className="lw-zoom-check" aria-hidden="true">{view.smartGuides ? '✓' : ''}</span>
+            </button>
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.panelsHidden)} tabIndex={-1}
+                    data-testid="view-menu-panels" onClick={() => { close(false); view.onTogglePanels?.(); }}>
+              <span>Hide panels</span><span className="lw-zoom-check" aria-hidden="true">{view.panelsHidden ? '✓' : ''}</span>
+            </button>
+            <button type="button" role="menuitem" tabIndex={-1} data-testid="view-menu-show-all"
+                    disabled={!view.anyHidden} onClick={() => { close(false); view.onShowAll?.(); }}>
+              <span>Show everything</span>
+            </button>
+          </>}
         </div>
       )}
     </span>

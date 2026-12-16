@@ -9,6 +9,13 @@
 // A combo is written in a neutral form: 'Mod' is Command on a Mac and Control
 // elsewhere; 'Alt' is Option on a Mac. Parts are joined with '+', and a
 // shortcut with two ways in lists both, e.g. ['Mod+0', 'F'].
+//
+// Studio runs in a browser, and the browser keeps some keys for itself. Never
+// register: Cmd/Ctrl with a number (switches tabs, cannot be taken back),
+// Cmd/Ctrl+D (bookmark), Cmd/Ctrl+U (page source), Cmd/Ctrl+Shift+A (tab
+// search), Cmd/Ctrl+T, W, N, L, R, P, F, H, M, Q, or Tab (moves focus).
+// What would need one goes in a menu instead (the View menu, a right-click).
+// BROWSER_RESERVED below is checked by shortcuts.test.js.
 
 export function isMacPlatform(nav = typeof navigator === 'undefined' ? null : navigator) {
   if (!nav) return false;
@@ -87,30 +94,22 @@ export const SHORTCUT_GROUPS = [
       { id: 'zoom-in', label: 'Zoom in', combos: ['Mod+Plus'] },
       { id: 'zoom-out', label: 'Zoom out', combos: ['Mod+Minus'] },
       { id: 'zoom-fit', label: 'Fit all', combos: ['Mod+0', 'F'] },
-      { id: 'zoom-100', label: 'Actual size', combos: ['Mod+1'] },
-      { id: 'zoom-selection', label: 'Zoom to selection', combos: ['Shift+F'] },
       { id: 'scroll-pan', label: 'Move the artwork', combos: ['Scroll'] },
       { id: 'scroll-zoom', label: 'Zoom at the pointer', combos: ['Alt+Scroll', 'Mod+Scroll'] },
-      { id: 'hide-panels', label: 'Hide every panel', combos: ['Tab'] },
-      { id: 'hide-side-panels', label: 'Hide the side panels', combos: ['Shift+Tab'] },
     ],
   },
   {
     id: 'select', title: 'Select and edit',
     items: [
       { id: 'select-all', label: 'Select all strips', combos: ['Mod+A'] },
-      { id: 'deselect', label: 'Deselect', combos: ['Mod+Shift+A'] },
       { id: 'add-to-selection', label: 'Add to the selection', combos: ['Shift+Click'] },
       { id: 'copy', label: 'Copy', combos: ['Mod+C'] },
       { id: 'paste', label: 'Paste', combos: ['Mod+V'] },
-      { id: 'duplicate', label: 'Duplicate', combos: ['Mod+D'] },
       { id: 'alt-drag', label: 'Drag a copy', combos: ['Alt+Drag'] },
       { id: 'shift-drag', label: 'Keep a move straight', combos: ['Shift+Drag'] },
       { id: 'nudge', label: 'Nudge', combos: ['ArrowUp'] },
       { id: 'nudge-far', label: 'Nudge 10', combos: ['Shift+ArrowUp'] },
-      { id: 'hide-selection', label: 'Hide the selection', combos: ['Mod+3'] },
-      { id: 'show-all', label: 'Show everything', combos: ['Mod+Alt+3'] },
-      { id: 'smart-guides', label: 'Smart guides on or off', combos: ['Mod+U'] },
+      { id: 'deselect', label: 'Deselect', combos: ['Escape'] },
       { id: 'delete', label: 'Delete', combos: ['Delete'] },
       { id: 'undo', label: 'Undo', combos: ['Mod+Z'] },
       { id: 'redo', label: 'Redo', combos: ['Mod+Shift+Z'] },
@@ -148,9 +147,15 @@ export const SHORTCUT_GROUPS = [
   {
     id: 'help', title: 'Help',
     items: [
-      { id: 'sheet', label: 'This list', combos: ['?', 'Mod+/'] },
+      { id: 'sheet', label: 'This list', combos: ['?'] },
     ],
   },
+];
+
+export const BROWSER_RESERVED = [
+  ...'0123456789'.split('').filter(digit => digit !== '0').map(digit => `Mod+${digit}`),
+  'Mod+D', 'Mod+U', 'Mod+Shift+A', 'Mod+T', 'Mod+W', 'Mod+N', 'Mod+L', 'Mod+R',
+  'Mod+P', 'Mod+F', 'Mod+H', 'Mod+M', 'Mod+Q', 'Mod+Shift+T', 'Mod+Shift+N', 'Tab', 'Shift+Tab',
 ];
 
 const BY_ID = new Map(SHORTCUT_GROUPS.flatMap(group => group.items.map(item => [item.id, item])));

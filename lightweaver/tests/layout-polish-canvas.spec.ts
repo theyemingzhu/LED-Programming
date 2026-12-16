@@ -1,8 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
 // The Layout canvas follows Illustrator: scroll moves the artwork, V/H/Z are
-// tools, Cmd +/-/1, F and Shift+F move the camera, and strips copy, snap and
-// delete the way people expect. One fixture: two line strips.
+// tools, Cmd +/- and F move the camera, and strips copy, snap and delete the
+// way people expect. Keys the browser keeps (Cmd+number, Cmd+D, Cmd+U,
+// Cmd+Shift+A, Tab) are never taken; those live in the View menu.
+// One fixture: two line strips.
 
 async function openTwoLines(page: Page) {
   await page.goto('/#screen=layout');
@@ -154,19 +156,21 @@ test('the Zoom tool doubles at the click and Alt-click halves it again', async (
   await expect.poll(async () => (await view(page)).w).toBeCloseTo(before.w, 0);
 });
 
-test('Cmd/Ctrl with + - and 1 step the zoom and show 100%', async ({ page }) => {
+test('Cmd/Ctrl with + and - step the zoom; Cmd/Ctrl+1 is left to the browser', async ({ page }) => {
   await openTwoLines(page);
   const readout = page.getByTestId('layout-zoom-percentage');
   const percent = async () => Number((await readout.textContent())!.replace('%', ''));
   const start = await percent();
   await page.keyboard.press('Control+=');
   await expect.poll(percent).toBeGreaterThan(start);
-  await page.keyboard.press('Control+1');
-  await expect(readout).toHaveText('100%');
+  const zoomed = await percent();
   await page.keyboard.press('Control+-');
-  await expect.poll(percent).toBeLessThan(100);
+  await expect.poll(percent).toBeLessThan(zoomed);
+  await page.waitForTimeout(300);
+  const settled = await percent();
   await page.keyboard.press('Control+1');
-  await expect(readout).toHaveText('100%');
+  await page.waitForTimeout(250);
+  expect(await percent()).toBe(settled);
   // The browser's own page zoom is kept out of it.
   const prevented = await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', { key: '=', ctrlKey: true, bubbles: true, cancelable: true });
@@ -176,18 +180,20 @@ test('Cmd/Ctrl with + - and 1 step the zoom and show 100%', async ({ page }) => 
   expect(prevented).toBe(true);
 });
 
-test('F fits everything and Shift+F fits the selected strip', async ({ page }) => {
+test('F fits everything and the View menu zooms to the selected strip', async ({ page }) => {
   await openTwoLines(page);
   await page.keyboard.press('f');
   await page.waitForTimeout(300);
   const fitAll = await view(page);
   await clickStrip(page, 'strip-2');
-  await page.keyboard.press('Shift+F');
+  await page.getByTestId('layout-zoom-percentage').click();
+  await page.getByTestId('zoom-menu-selection').click();
   await expect.poll(async () => (await view(page)).w).toBeLessThan(fitAll.w);
-  // Nothing selected: Shift+F frames everything, as F does.
+  // Nothing selected: Zoom to selection frames everything, as F does.
   await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
-  await page.keyboard.press('Shift+F');
+  await page.getByTestId('layout-zoom-percentage').click();
+  await page.getByTestId('zoom-menu-selection').click();
   await expect.poll(async () => (await view(page)).w).toBeCloseTo(fitAll.w, 1);
 });
 
@@ -199,17 +205,16 @@ test('the zoom percentage opens a menu of Fit all, 100% and Zoom to selection', 
   const menu = page.getByRole('menu', { name: 'Zoom' }).first();
   await expect(menu).toBeVisible();
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveCount(3);
+  await expect(items).toHaveCount(4);
   await expect(items.nth(0)).toContainText('Fit all');
-  await expect(items.nth(0).locator('kbd')).toHaveText(/0/);
-  await expect(items.nth(1).locator('kbd')).toHaveText(/1/);
-  await expect(items.nth(2).locator('kbd')).toHaveText(/F/);
+  await expect(items.nth(0).locator('kbd')).toHaveText('F');
+  await expect(items.nth(1).locator('kbd')).toHaveCount(0);
   await expect(items.nth(0)).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  await expect(items.nth(2)).toBeFocused();
+  await expect(page.getByTestId('view-menu-panels')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -219,16 +224,17 @@ test('the zoom percentage opens a menu of Fit all, 100% and Zoom to selection', 
   await expect(trigger).toHaveText('100%');
 });
 
-test('Cmd/Ctrl+A selects every strip and Cmd/Ctrl+Shift+A lets go', async ({ page }) => {
+test('Cmd/Ctrl+A selects every strip and Escape lets go; Cmd/Ctrl+Shift+A is left to the browser', async ({ page }) => {
   await openTwoLines(page);
   await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
   await page.keyboard.press('Control+a');
   await expect(selected(page)).toHaveCount(2);
   await page.keyboard.press('Control+Shift+a');
+  await expect(selected(page)).toHaveCount(2);
+  await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
 });
-
 test('Shift-click adds a strip to the selection', async ({ page }) => {
   await openTwoLines(page);
   await clickStrip(page, 'strip-1');
@@ -277,37 +283,44 @@ test('Shift while dragging keeps the move horizontal', async ({ page }) => {
   expect(Math.abs(movedTo.y - startAt.y)).toBeLessThan(0.01);
 });
 
-test('Cmd/Ctrl+D duplicates, Cmd/Ctrl+C then V pastes with an offset each time', async ({ page }) => {
+test('Cmd/Ctrl+C then V pastes with an offset each time; Cmd/Ctrl+D is left to the browser', async ({ page }) => {
   await openTwoLines(page);
   await clickStrip(page, 'strip-2');
-  await page.keyboard.press('Control+d');
-  await expect.poll(() => stripCount(page)).toBe(3);
-  await expect(selected(page)).toHaveCount(1);
+  const prevented = await page.evaluate(() => {
+    const event = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect.poll(() => stripCount(page)).toBe(2);
 
   await clickStrip(page, 'strip-1');
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+v');
-  await expect.poll(() => stripCount(page)).toBe(4);
+  await expect.poll(() => stripCount(page)).toBe(3);
   await page.keyboard.press('Control+v');
-  await expect.poll(() => stripCount(page)).toBe(5);
+  await expect.poll(() => stripCount(page)).toBe(4);
   const list = await offsets(page);
-  expect(list[3]).not.toBe(list[4]);
+  expect(list[2]).not.toBe(list[3]);
   await expect(selected(page)).toHaveCount(1);
 });
-
-test('Cmd/Ctrl+3 hides the selection and Cmd/Ctrl+Alt+3 shows everything; H no longer hides', async ({ page }) => {
+test('H is the Hand, not hide; the View menu shows everything again', async ({ page }) => {
   await openTwoLines(page);
   const opacityOf = (id: string) => page.locator(`[data-strip-identity="${id}"]`).getAttribute('opacity');
   await clickStrip(page, 'strip-2');
   await page.keyboard.press('h');
   expect(await opacityOf('strip-2')).not.toBe('0.25');
   await page.keyboard.press('v');
-  await page.keyboard.press('Control+3');
-  await expect.poll(() => opacityOf('strip-2')).toBe('0.25');
-  await page.keyboard.press('Control+Alt+3');
-  await expect.poll(() => opacityOf('strip-2')).not.toBe('0.25');
+  const trigger = page.getByTestId('layout-zoom-percentage');
+  await trigger.click();
+  await expect(page.getByTestId('view-menu-show-all')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const event = new KeyboardEvent('keydown', { key: '3', code: 'Digit3', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+  });
+  expect(await opacityOf('strip-2')).not.toBe('0.25');
 });
-
 test('Delete leaves a quiet note with Undo that puts the strip back', async ({ page }) => {
   await openTwoLines(page);
   await clickStrip(page, 'strip-2');
@@ -340,40 +353,34 @@ test('arrow keys nudge every selected strip and quick presses are one undo step'
   await expect.poll(async () => (await offsets(page)).join('|')).toBe(before.join('|'));
 });
 
-test('Tab hides the panels from the canvas and leaves normal Tab alone elsewhere', async ({ page }) => {
+test('the View menu hides the panels, and Tab is always the way through the page', async ({ page }) => {
   await openTwoLines(page);
   const la = page.locator('.la');
   const point = await emptyCanvasPoint(page);
   await page.mouse.click(point.x, point.y);
-  await expect(page.locator('.lw-viewport')).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(la).not.toHaveClass(/la--panels-hidden|la--side-hidden/);
+
+  await page.getByTestId('layout-zoom-percentage').click();
+  await page.getByTestId('view-menu-panels').click();
   await expect(la).toHaveClass(/la--panels-hidden/);
-  await page.keyboard.press('Tab');
-  await expect(la).not.toHaveClass(/la--panels-hidden|la--side-hidden/);
-  await page.keyboard.press('Shift+Tab');
-  await expect(la).toHaveClass(/la--side-hidden/);
-  await page.keyboard.press('Tab');
-  await expect(la).not.toHaveClass(/la--side-hidden/);
-
-  // With a button focused, Tab is the ordinary way through the page.
-  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
-  await zoomIn.focus();
-  await page.keyboard.press('Tab');
-  await expect(la).not.toHaveClass(/la--panels-hidden|la--side-hidden/);
-  await expect(zoomIn).not.toBeFocused();
+  await page.getByTestId('layout-show-panels').click();
+  await expect(la).not.toHaveClass(/la--panels-hidden/);
+  await expect(page.getByTestId('layout-show-panels')).toHaveCount(0);
 });
-
-test('Cmd/Ctrl+U turns smart guides on and off and remembers it', async ({ page }) => {
+test('the View menu turns smart guides on and off and remembers it', async ({ page }) => {
   await openTwoLines(page);
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBeNull();
-  await page.keyboard.press('Control+u');
-  await expect(page.getByTestId('canvas-note')).toHaveText('Smart guides off');
+  const trigger = page.getByTestId('layout-zoom-percentage');
+  await trigger.click();
+  await expect(page.getByTestId('view-menu-guides')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('view-menu-guides').click();
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBe('off');
-  await page.keyboard.press('Control+u');
-  await expect(page.getByTestId('canvas-note')).toHaveText('Smart guides on');
+  await trigger.click();
+  await expect(page.getByTestId('view-menu-guides')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('view-menu-guides').click();
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBe('on');
 });
-
 test('dragging a strip near another snaps it and draws a thin guide', async ({ page }) => {
   await openTwoLines(page);
   await clickStrip(page, 'strip-2');
@@ -392,7 +399,8 @@ test('dragging a strip near another snaps it and draws a thin guide', async ({ p
 
   // With guides off the same drag lands where the pointer put it.
   await page.keyboard.press('Control+z');
-  await page.keyboard.press('Control+u');
+  await page.getByTestId('layout-zoom-percentage').click();
+  await page.getByTestId('view-menu-guides').click();
   await clickStrip(page, 'strip-2');
   const again = await centreOf(page, 'strip-2');
   await page.mouse.move(again.x, again.y);

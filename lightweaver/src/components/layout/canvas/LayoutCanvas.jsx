@@ -298,7 +298,7 @@ export function LayoutCanvas({
     handleDragOver, handleDragLeave, handleDrop,
     startStripMove, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
-    onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo,
+    onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
   // The cursor the tool or held key asks for, over everything on the canvas.
   // Null leaves each element its usual one (a strip's grab, a path's pointer).
@@ -1588,6 +1588,12 @@ export function LayoutCanvas({
                              onRecentre={() => { setSymmetryFocus({ centre: null }); placeSidesAbout(null); }}/>
         )}
 
+        {/* With the panels hidden, one quiet way to bring them back. */}
+        {viewOptions?.panelsHidden && (
+          <button type="button" className="la-show-panels" data-testid="layout-show-panels"
+                  onClick={viewOptions.onTogglePanels}>Show panels</button>
+        )}
+
         {/* A quiet note after something is deleted, with the way back. */}
         {note && (
           <div key={note.id} className={`la-canvas-note${note.undo ? '' : ' is-brief'}`} role="status" data-testid="canvas-note">
@@ -1608,7 +1614,7 @@ export function LayoutCanvas({
           {cursorSvgPt && (
             <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
           )}
-          <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection}/></span></div>
+          <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span></div>
           <div className="la-canvas-view-actions">
             <button
               type="button"
