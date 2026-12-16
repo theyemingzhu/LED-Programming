@@ -46,7 +46,7 @@
 .lw-zoom-menu-list [role^="menuitem"]:disabled { color: var(--text-faint); cursor: default; }
 .lw-zoom-menu-list [role^="menuitem"]:not(:disabled):hover,
 .lw-zoom-menu-list [role^="menuitem"]:focus-visible { background: var(--control-hover); color: var(--text-hi); outline: none; }
-.lw-zoom-menu-sep { height: 1px; margin: var(--space-1) var(--space-2); background: var(--border); }
+.lw-zoom-menu-sep { margin: var(--space-1) var(--space-2); border-top: 1px solid var(--border); }
 .lw-zoom-check { text-align: right; color: var(--accent); }
 .la-show-panels {
   position: absolute;
