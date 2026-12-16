@@ -36,7 +36,7 @@ import './symmetry-offer.css';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
-import { SelectionBox, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
+import { SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -297,7 +297,7 @@ export function LayoutCanvas({
     renderedBounds.h / baseBounds.h,
   );
   const {
-    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag,
+    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, stripEndHandles, endDrag,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
     tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
@@ -305,7 +305,7 @@ export function LayoutCanvas({
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
     handleDragOver, handleDragLeave, handleDrop,
-    startStripMove, startSelectionRotate, chopStripAtEvent, toggleStripSel, selectStrip,
+    startStripMove, startSelectionRotate, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
@@ -1541,6 +1541,8 @@ export function LayoutCanvas({
             {/* ── Selection box and rotate corners (Draw mode, Selection tool) ── */}
             <SelectionBox box={selectionBox} rotateDrag={rotateDrag} unit={annotationScale}
                           disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate}/>
+            <StripEndHandles handles={stripEndHandles} endDrag={endDrag} unit={annotationScale}
+                             disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}
             {!svgText && strips.length === 0 && !starterGhost && (

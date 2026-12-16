@@ -93,3 +93,62 @@ test('one history step: undo restores exact coordinates', () => {
   assert.deepEqual(back.state.strips, before.strips);
   assert.equal(back.history.past.length, 0);
 });
+
+import { endDragDelta, formatStripLength, minTrimLength, moveStripEnd, openPathPieces, piecesLength, stripEnds } from './stripTransform.js';
+
+test('stripEnds: a line reports both ends and outward directions', () => {
+  const ends = stripEnds('M 10 20 L 10 120');
+  assert.deepEqual(ends.start, { x: 10, y: 20 });
+  assert.deepEqual(ends.end, { x: 10, y: 120 });
+  near(ends.endOut.y, 1); near(ends.startOut.y, -1); near(ends.length, 100);
+  assert.equal(stripEnds('M 0 0 L 10 0 L 10 10 Z'), null);
+  assert.equal(stripEnds('M 0 0 A 5 5 0 0 1 10 0'), null);
+  assert.equal(stripEnds('M 0 0 L 5 5 M 9 9 L 12 12'), null);
+});
+
+test('moveStripEnd: trimming a line keeps its direction and the other end', () => {
+  const trimmed = moveStripEnd('M 10 20 L 10 120', 'end', -30);
+  assert.equal(trimmed.pathData, 'M 10 20 L 10 90');
+  near(trimmed.length, 70);
+  const fromStart = moveStripEnd('M 10 20 L 10 120', 'start', -30);
+  assert.equal(fromStart.pathData, 'M 10 50 L 10 120');
+});
+
+test('moveStripEnd: extending a line runs along its direction', () => {
+  assert.equal(moveStripEnd('M 0 0 L 30 40', 'end', 50).pathData, 'M 0 0 L 60 80');
+  assert.equal(moveStripEnd('M 0 0 L 30 40', 'start', 50).pathData, 'M -30 -40 L 30 40');
+});
+
+test('moveStripEnd: a polyline trims across a corner and stops at the minimum', () => {
+  const path = 'M 0 0 L 100 0 L 100 100';
+  assert.equal(moveStripEnd(path, 'end', -150).pathData, 'M 0 0 L 50 0');
+  const held = moveStripEnd(path, 'end', -500, 40);
+  near(held.length, 40);
+});
+
+test('moveStripEnd: a curve trims along the path and extends on the tangent', () => {
+  const curve = 'M 0 0 C 0 50 50 100 100 100';
+  const before = piecesLength(openPathPieces(curve));
+  const trimmed = moveStripEnd(curve, 'end', -40);
+  near(trimmed.length, before - 40, 0.05);
+  assert.ok(trimmed.pathData.startsWith('M 0 0 C'));
+  const longer = moveStripEnd(curve, 'end', 25);
+  near(longer.length, before + 25, 0.05);
+  assert.match(longer.pathData, /L 125 100$/);
+  // Start of the curve is untouched when the end moves, and the other way round.
+  const startTrim = moveStripEnd(curve, 'start', -40);
+  assert.ok(startTrim.pathData.endsWith('100 100'));
+  near(startTrim.length, before - 40, 0.05);
+});
+
+test('endDragDelta: ahead of the end extends, behind it trims to the nearest point', () => {
+  near(endDragDelta('M 0 0 L 0 100', 'end', { x: 7, y: 130 }), 30);
+  near(endDragDelta('M 0 0 L 0 100', 'end', { x: 7, y: 60 }), -40, 0.6);
+  near(endDragDelta('M 0 0 L 0 100', 'start', { x: 3, y: -20 }), 20);
+});
+
+test('minTrimLength and formatStripLength', () => {
+  near(minTrimLength(11, 4), 10 * 3 * 4);
+  assert.equal(minTrimLength(1, 4, 60), 20);
+  assert.equal(formatStripLength(3779.5, 3.7795), '1.00 m');
+});
