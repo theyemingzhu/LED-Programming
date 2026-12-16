@@ -7,7 +7,7 @@ import { PLACED_SWATCHES, isPlacedSwatchOn, placedLookGradient } from '../../../
 import {
   LOOK_SPEED_SLIDER_MAX, LOOK_SPEED_SLIDER_MIN, lookSpeedToSliderValue, sliderValueToLookSpeed,
 } from '../../../lib/controlScale.js';
-import { DockBarTools, DockTitle, useDockGrouped } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle, useDockFold, useDockGrouped } from './dock/PanelDock.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { bandOfReact } from '../../../lib/soundSpread.js';
@@ -61,12 +61,6 @@ export const DEFAULT_LOOK = { speed: 1, brightness: 1, hueShift: 0 };
 
 export const patternGradient = (pattern, look) => (pattern?.pal?.length ? `linear-gradient(90deg, ${tintPaletteForLook(pattern.pal, look).join(', ')})` : undefined);
 
-function readCollapsed() {
-  try { return window.localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
-}
-function writeCollapsed(value) {
-  try { window.localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-}
 function readTab() {
   try { return window.localStorage.getItem(TAB_KEY) === 'overlays' ? 'overlays' : 'swatches'; } catch { return 'swatches'; }
 }
@@ -178,7 +172,8 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 //
 // flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
 export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
-  const [collapsed, setCollapsedState] = useState(readCollapsed);
+  // The dock holds the fold; outside a dock it is remembered under its old key.
+  const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [hoverId, setHoverId] = useState(null);
   // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
   const [focusId, setFocusId] = useState(null);
@@ -274,8 +269,6 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     if (chipRect.top < boxRect.top + pinned) box.scrollTop -= boxRect.top + pinned - chipRect.top + 4;
     else if (chipRect.bottom > boxRect.bottom) box.scrollTop += chipRect.bottom - boxRect.bottom + 4;
   }, [view, selectedSwatchId, tab, collapsed]);
-
-  const setCollapsed = value => { setCollapsedState(value); writeCollapsed(value); };
 
   // The one automatic switch: an overlay selected (none before, or a different
   // one) opens Overlays. Nothing switches back; the tab is the owner's to click.
@@ -476,7 +469,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 className={`arr-tab ptn-tab${tab === item.id ? ' is-open' : ''}`} data-testid={`pattern-tab-${item.id}`}
                 id={`ptn-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`ptn-panel-${item.id}`}
                 tabIndex={tab === item.id ? 0 : -1}
-                onClick={() => pickTab(item.id)} onDoubleClick={event => event.stopPropagation()}>
+                onClick={() => pickTab(item.id)}>
           <span className="arr-tab-name">{item.label}</span>
         </button>
       ))}
@@ -486,7 +479,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   return (
     <section className={`ptn${collapsed ? ' is-collapsed' : ''}`} data-testid="pattern-panel" aria-label="Pattern" data-tabbed={tabbed ? '' : undefined}>
       <div className="pnl-bar" data-testid="pattern-titlebar" title="Double-click to fold or unfold"
-           onDoubleClick={() => setCollapsed(!collapsed)}>
+           onDoubleClick={barDouble}>
         <button type="button" className="pnl-fold" data-testid="pattern-fold" aria-expanded={!collapsed} aria-controls="ptn-body"
                 aria-label={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'} title={collapsed ? 'Open the Pattern panel' : 'Fold the Pattern panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>

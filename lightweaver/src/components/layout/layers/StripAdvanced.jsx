@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { insertStripAfter } from '../../../lib/groupings.js';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
-import { DockBarTools, DockTitle } from './dock/PanelDock.jsx';
+import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
 
 // Advanced: the strip settings that are not on the strip's row or in the
 // Pattern panel, as a fold at the foot of the side panel. It replaces the
@@ -16,12 +16,6 @@ import { DockBarTools, DockTitle } from './dock/PanelDock.jsx';
 // filled by the inspector in LayoutScreen).
 
 const COLLAPSED_KEY = 'lw_layout_advanced_collapsed';
-function readCollapsed() {
-  try { return window.localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
-}
-function writeCollapsed(value) {
-  try { window.localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-}
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
@@ -78,8 +72,8 @@ function IconButton({ icon, label, testId, onClick, disabled, danger = false }) 
 }
 
 export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, wiringLocked = false, onCutPreview = null, reveal = 0 }) {
-  const [collapsed, setCollapsedState] = useState(readCollapsed);
-  const setCollapsed = value => { setCollapsedState(value); writeCollapsed(value); };
+  // The dock holds the fold; in Wiring, outside the dock, it is remembered under its old key.
+  const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const sectionRef = useRef(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
@@ -315,7 +309,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
   return (
     <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="strip-advanced" aria-label="Advanced">
       <div className="pnl-bar" data-testid="strip-advanced-titlebar" title="Double-click to fold or unfold"
-           onDoubleClick={() => setCollapsed(!collapsed)}>
+           onDoubleClick={barDouble}>
         <button type="button" className="pnl-fold" data-testid="strip-advanced-fold" aria-expanded={!collapsed} aria-controls="sadv-content"
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>

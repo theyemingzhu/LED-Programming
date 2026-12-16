@@ -166,24 +166,26 @@ test('Comps folds on its own, and folding Layers no longer hides the arrangement
   await expect(tabs).toBeVisible();
 });
 
-test('resizing Advanced with its handle persists', async ({ page }) => {
+test('resizing Pattern with its bottom divider persists; Advanced, the last open frame, has no divider and fills the rest', async ({ page }) => {
   await openArrange(page);
-  const panel = page.getByTestId('dock-panel-advanced');
+  // The last open frame is the filler: it has no divider of its own.
+  await expect(page.getByTestId('dock-resize-advanced')).toHaveCount(0);
+  const panel = page.getByTestId('dock-panel-patterns');
   const before = (await panel.boundingBox())!.height;
-  const handle = await page.getByTestId('dock-resize-advanced').boundingBox();
-  await expect(page.getByTestId('dock-resize-advanced')).toHaveAttribute('data-edge', 'top');
+  const handle = await page.getByTestId('dock-resize-patterns').boundingBox();
+  await expect(page.getByTestId('dock-resize-patterns')).toHaveAttribute('role', 'separator');
   await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + 2);
   await page.mouse.down();
-  await page.mouse.move(handle!.x + 40, handle!.y - 60, { steps: 6 });
+  await page.mouse.move(handle!.x + 40, handle!.y + 40, { steps: 6 });
   await page.mouse.up();
   const after = (await panel.boundingBox())!.height;
-  expect(after).toBeGreaterThan(before + 40);
+  expect(after).toBeGreaterThan(before + 20);
   await reloadArrange(page);
-  expect(Math.abs((await page.getByTestId('dock-panel-advanced').boundingBox())!.height - after)).toBeLessThan(2);
+  expect(Math.abs((await page.getByTestId('dock-panel-patterns').boundingBox())!.height - after)).toBeLessThan(2);
   // Double-click puts it back.
-  await page.getByTestId('dock-resize-advanced').dblclick();
+  await page.getByTestId('dock-resize-patterns').dblclick();
   // Back to the height it starts with, which it holds whether or not a strip is selected.
-  await expect.poll(async () => Math.round((await page.getByTestId('dock-panel-advanced').boundingBox())!.height)).toBe(Math.round(before));
+  await expect.poll(async () => Math.round((await page.getByTestId('dock-panel-patterns').boundingBox())!.height)).toBe(Math.round(before));
 });
 
 test('the Comps bar holds the comp actions, and a new comp is numbered with a colour of its own', async ({ page }) => {

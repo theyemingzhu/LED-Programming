@@ -1,18 +1,29 @@
 // The Layout side panel's dock, as plain data. Which panels exist, the order
-// they sit in, which ones float over the canvas, any heights the owner set, and
-// which panels share one frame as tabs.
+// they sit in, which ones float over the canvas, any heights the owner set,
+// which frames are folded, and which panels share one frame as tabs.
 // No React here; PanelDock.jsx holds this in state and saves it.
 
-// Layers sits on top, so nothing above it can push it down.
+// The column is stacked from the top: a folded or resized panel never moves the ones above it.
 export const DOCK_IDS = ['layers', 'comps', 'patterns', 'advanced'];
-// v3: panels can share a frame as tabs. An arrangement saved before that starts again.
-export const DOCK_KEY = 'lw_layout_panel_dock_v3';
+// v4: folds live here too. A v3 arrangement (and the old per-panel fold keys) is read once and carried over.
+export const DOCK_KEY = 'lw_layout_panel_dock_v4';
+export const DOCK_KEY_V3 = 'lw_layout_panel_dock_v3';
+// Where each panel kept its own fold before the dock held it. Strip and pin Advanced shared one key.
+export const LEGACY_FOLD_KEYS = {
+  layers: 'lw_layout_layers_panel_collapsed',
+  comps: 'lw_layout_comps_collapsed',
+  patterns: 'lw_layout_pattern_panel_collapsed',
+  advanced: 'lw_layout_advanced_collapsed',
+};
+// Comps is only a tab row: it has no height of its own to trade.
+export const NOT_RESIZABLE = ['comps'];
+export const isResizable = id => DOCK_IDS.includes(id) && !NOT_RESIZABLE.includes(id);
 // Layers is the space filler and Comps is only a tab row: neither joins a group nor hosts one.
 export const NOT_GROUPABLE = ['layers', 'comps'];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
 // These are the heights before the owner drags one. Comps is only its tab row. Patterns fits Recent, two swatch rows, the name bar, Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { patterns: 288, advanced: 196 };
+export const DOCKED_DEFAULT_H = { layers: 320, patterns: 288, advanced: 196 };
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;
@@ -26,7 +37,8 @@ export function defaultDock() {
   // groups: { [hostId]: { tabs: [hostId, ...], active } }. A panel is in at most one
   // group. The frame floats and is sized under its host's id; the other tabs stay
   // next to the host in `order`.
-  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: {} };
+  // folded: { [hostId]: true }. A frame folds as one, so a tab group has one entry, under its host.
+  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: {}, folded: {} };
 }
 export function resetDock() { return defaultDock(); }
 
@@ -96,6 +108,11 @@ export function normaliseDock(raw) {
       if (finite(value) && value > 0) base.heights[id] = Math.max(DOCKED_MIN_H, Math.round(value));
     }
   }
+  if (raw.folded && typeof raw.folded === 'object' && !Array.isArray(raw.folded)) {
+    for (const id of DOCK_IDS) {
+      if (hostOf(base, id) === id && raw.folded[id] === true) base.folded[id] = true;
+    }
+  }
   return base;
 }
 
@@ -158,18 +175,23 @@ export function takeOut(state, id) {
   delete groups[group.host];
   const floating = { ...state.floating };
   const heights = { ...state.heights };
+  const folded = { ...state.folded };
   const newHost = remaining[0];
   if (newHost !== group.host) {
     if (floating[group.host]) floating[newHost] = floating[group.host];
     if (heights[group.host] != null && heights[newHost] == null) heights[newHost] = heights[group.host];
+    if (folded[group.host]) folded[newHost] = true;
     delete floating[group.host];
+    delete folded[group.host];
   }
+  // The panel that leaves keeps the fold its frame had, so nothing opens or closes by itself.
+  if (state.folded?.[group.host]) folded[id] = true;
   delete floating[id];
   if (remaining.length >= 2) groups[newHost] = { tabs: remaining, active: remaining.includes(group.active) ? group.active : newHost };
   const rest = state.order.filter(other => other !== id);
   const last = Math.max(...remaining.map(tab => rest.indexOf(tab)));
   rest.splice(last + 1, 0, id);
-  return { ...state, order: rest, floating, heights, groups };
+  return { ...state, order: rest, floating, heights, groups, folded };
 }
 
 // Put `id` in the frame `targetId` is in, as its last tab, and show it.
@@ -182,10 +204,13 @@ export function joinGroup(state, id, targetId) {
   const tabs = [...frameIds(left, host), id];
   const floating = { ...left.floating };
   delete floating[id];
+  // The frame keeps its own fold; the one that joined takes it.
+  const folded = { ...left.folded };
+  delete folded[id];
   const rest = left.order.filter(other => other !== id);
   const last = Math.max(...tabs.filter(tab => tab !== id).map(tab => rest.indexOf(tab)));
   rest.splice(last + 1, 0, id);
-  return { ...left, order: rest, floating, groups: { ...left.groups, [host]: { tabs, active: id } } };
+  return { ...left, order: rest, floating, folded, groups: { ...left.groups, [host]: { tabs, active: id } } };
 }
 
 // Show one tab of a frame.
@@ -216,6 +241,43 @@ export function frameHeight(state, id) {
   if (state.heights?.[host] != null) return state.heights[host];
   const defaults = frameIds(state, host).map(tab => DOCKED_DEFAULT_H[tab]).filter(finite);
   return defaults.length ? Math.max(...defaults) : null;
+}
+
+// ---- folds ----
+
+// Folding is a fact about the frame, so it is stored under the host: a tab group folds as one.
+export function isFolded(state, id) {
+  return Boolean(state.folded?.[hostOf(state, id)]);
+}
+export function setFolded(state, id, value) {
+  if (!DOCK_IDS.includes(id)) return state;
+  const host = hostOf(state, id);
+  if (Boolean(state.folded?.[host]) === Boolean(value)) return state;
+  const folded = { ...state.folded };
+  if (value) folded[host] = true; else delete folded[host];
+  return { ...state, folded };
+}
+
+// ---- the column ----
+
+// The frame that stretches to the dock's bottom: the last open, resizable frame in the column. Everything above it keeps its height.
+export function fillerHost(state) {
+  const open = dockedOrder(state).filter(host => isResizable(host) && !isFolded(state, host));
+  return open.length ? open[open.length - 1] : null;
+}
+// The open resizable frame below a docked frame: the one a divider on its bottom edge trades with. Null when there is none.
+export function neighbourBelow(state, id) {
+  const column = dockedOrder(state);
+  const at = column.indexOf(hostOf(state, id));
+  if (at < 0) return null;
+  return column.slice(at + 1).find(host => isResizable(host) && !isFolded(state, host)) ?? null;
+}
+// What a divider drag may change: this frame grows by `delta` and the one below shrinks by it, both staying
+// at `min` or more; this one also stays under `max`. A neighbour that is the filler passes its own height as `below`.
+export function clampDivider({ above, below, delta, min = DOCKED_MIN_H, max = Infinity }) {
+  const low = Math.min(0, min - above);
+  const high = Math.max(0, Math.min(below - min, max - above));
+  return Math.round(clamp(delta, low, high));
 }
 
 // Keeps at least the title bar on screen: a panel dragged off the edge, or a
@@ -251,10 +313,26 @@ export function activateDockTab(id) {
   try { window.dispatchEvent(new CustomEvent(DOCK_ACTIVATE_EVENT, { detail: { id } })); } catch { /* No window: a test. */ }
 }
 
+// An arrangement from before folds lived here: the dock, then each panel's own fold key. Read once, never written back.
+export function migrateDock(storage) {
+  let raw = null;
+  try { const text = storage.getItem(DOCK_KEY_V3); raw = text ? JSON.parse(text) : null; } catch { raw = null; }
+  const base = normaliseDock(raw);
+  const folded = { ...base.folded };
+  for (const host of DOCK_IDS.filter(id => hostOf(base, id) === id)) {
+    // A frame takes the fold of the tab it was showing.
+    const shown = shownIn(base, host);
+    let value = false;
+    try { value = storage.getItem(LEGACY_FOLD_KEYS[shown]) === '1'; } catch { value = false; }
+    if (value) folded[host] = true;
+  }
+  return normaliseDock({ ...base, folded });
+}
 export function readDock() {
   try {
     const text = window.localStorage.getItem(DOCK_KEY);
-    return normaliseDock(text ? JSON.parse(text) : null);
+    if (text) return normaliseDock(JSON.parse(text));
+    return migrateDock(window.localStorage);
   } catch { return defaultDock(); }
 }
 // Said whenever the dock is saved, so the collapsed rail redraws from the same arrangement.

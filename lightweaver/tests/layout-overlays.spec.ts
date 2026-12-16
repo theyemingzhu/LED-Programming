@@ -589,9 +589,11 @@ test('the Pattern panel has two tabs in its title bar, each shows only its own s
   await expect(overlays).toBeFocused();
   await expect(swatches).toHaveAttribute('tabindex', '-1');
 
-  // A click or a double-click on a tab never folds the panel.
+  // A double-click on a tab folds the panel, like Illustrator's tabs; a single click never does.
   const fold = page.getByTestId('pattern-fold');
   await swatches.dblclick();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await overlays.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');

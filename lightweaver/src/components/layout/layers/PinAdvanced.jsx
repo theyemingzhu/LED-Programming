@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { DensitySelect } from './LayerOptions.jsx';
 import { PIN_WORD, pinName } from './WiringPanel.jsx';
+import { useDockFold } from './dock/PanelDock.jsx';
 import './strip-advanced.css';
 
 // Advanced for a selected GPIO: what the old GPIO options box offered (LEDs per
@@ -8,20 +9,13 @@ import './strip-advanced.css';
 // the place of the strip's Advanced fold while a GPIO is selected in Wiring.
 
 const COLLAPSED_KEY = 'lw_layout_advanced_collapsed';
-function readCollapsed() {
-  try { return window.localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
-}
-function writeCollapsed(value) {
-  try { window.localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'); } catch { /* Kept in memory for this visit. */ }
-}
 
 const CHEVRON = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>;
 const LOCK_SHUT = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/></svg>;
 const LOCK_OPEN = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.200"/><path d="M5.500 7V5a2.500 2.500 0 0 1 4.900-.7"/></svg>;
 
 export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLocked = false, onToggleTotalLock, onApplied }) {
-  const [collapsed, setCollapsedState] = useState(readCollapsed);
-  const setCollapsed = value => { setCollapsedState(value); writeCollapsed(value); };
+  const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [error, setError] = useState('');
   const sectionRef = useRef(null);
   const actions = actionsRef?.current || {};
@@ -48,7 +42,7 @@ export function PinAdvanced({ pin, strips, actionsRef, locked = false, totalLock
   return (
     <section ref={sectionRef} className={`sadv${collapsed ? ' is-collapsed' : ''}`} data-testid="pin-advanced" aria-label="Advanced">
       <div className="pnl-bar" data-testid="pin-advanced-titlebar" title="Double-click to fold or unfold"
-           onDoubleClick={() => setCollapsed(!collapsed)}>
+           onDoubleClick={barDouble}>
         <button type="button" className="pnl-fold" data-testid="pin-advanced-fold" aria-expanded={!collapsed} aria-controls="padv-content"
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{CHEVRON}</button>

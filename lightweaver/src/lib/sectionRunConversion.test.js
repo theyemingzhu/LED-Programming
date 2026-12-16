@@ -11,7 +11,7 @@ test('connected-section history retains exact sampled LED points through Undo/Re
     selection: { kind: 'none', ids: [], name: '' }, layerGroups: [], layerOrder: [] };
   const snapshot = makeLayoutSnapshot(state);
   assert.deepEqual(snapshot.strips[0].pixels, original.pixels);
-  assert.equal(snapshot.strips[1].pixels, undefined);
+  assert.deepEqual(snapshot.strips[1].pixels, other.pixels);
   const applied = applyLayoutSnapshot(state, snapshot, strip => strip.pixels ? strip : { ...strip, pixels: [{ x: 99, y: 99 }] });
   assert.deepEqual(applied.strips[0].pixels, original.pixels);
 });

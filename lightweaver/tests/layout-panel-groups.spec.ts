@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
-const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v3') || 'null'));
+const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v4') || 'null'));
 
 // Eight vertical bars in two layers, as the Feel spec builds them.
 async function openFence(page: any) {
@@ -101,10 +101,11 @@ test('each panel\'s title is a tab in its bar, and no bar is taller for it', asy
   await expect(page.getByTestId('dock-tab-patterns')).toHaveCount(0);
 });
 
-test('dropping Advanced on Pattern\'s bar makes one frame with two tabs and gives Layers the room', async ({ page }) => {
+test('dropping Advanced on Pattern\'s bar makes one frame with two tabs and gives the frame the room', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layer-row-l1').click();
   const layersBefore = await height(page, 'layers');
+  const advancedBefore = await height(page, 'advanced');
   const target = await barEnd(page, 'patterns');
 
   await dragByGrip(page, 'advanced', target, false);
@@ -122,7 +123,9 @@ test('dropping Advanced on Pattern\'s bar makes one frame with two tabs and give
   expect(await shown(page, 'advanced')).toBe(true);
   expect(await shown(page, 'patterns')).toBe(false);
   await expect(page.getByTestId('dock-panel-patterns')).toBeAttached();
-  expect(await height(page, 'layers')).toBeGreaterThan(layersBefore + 50);
+  // The column stacks from the top: Layers keeps its height and the one frame, last in the column, takes the room Pattern held.
+  expect(Math.abs((await height(page, 'layers')) - layersBefore)).toBeLessThanOrEqual(1);
+  expect(await height(page, 'advanced')).toBeGreaterThan(advancedBefore + 50);
   expect((await dockState(page)).groups.patterns.tabs).toEqual(['patterns', 'advanced']);
 });
 
