@@ -109,7 +109,7 @@ assert.match(media, /if \(!lwMediaDiscardStaging\(fs, LW_MEDIA_STAGING_PATH\)\)/
 assert.match(media, /File temp = fs\.open\(g_transfer\.temp\.c_str\(\), FILE_APPEND\);/);
 assert.equal((code(media).match(/FILE_(WRITE|APPEND)/g) || []).length, 2,
   'the only writes are the staging create and the staging append');
-const verified = media.indexOf('actualHash != g_transfer.hash || !validMediaHeader(fs, g_transfer.temp, actualBytes)');
+const verified = media.indexOf('actualHash != g_transfer.hash || !validMediaHeader(fs, g_transfer.temp, g_transfer.file, actualBytes)');
 const promoted = media.indexOf('lwMediaPromote(fs, g_transfer.temp.c_str(), g_transfer.file.c_str())');
 assert.ok(verified !== -1 && promoted !== -1 && verified < promoted,
   'the staged file is hashed and header-checked before the rename that makes it playable');
