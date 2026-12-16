@@ -222,7 +222,7 @@ test('[U1b] Card Home heading stays the card name once setup is complete; the ve
 });
 
 // ---------------------------------------------------------------------------
-// (c) One telling of "Restored from recovery copy".
+// (c) One telling of "Unsaved work kept from last time".
 //
 // No card needed — this is a pure project-lifecycle boot state. A valid v3
 // autosave copy with no lifecycle record restores as `restored: true`
@@ -242,13 +242,13 @@ test('[U1c] recovery is told once, by the badge, not the toast', async ({ page }
   await expect(page.locator('.crumb .proj')).toHaveText('Recovery Fixture');
 
   const badge = page.getByTestId('project-lifecycle-label');
-  await expect(badge, 'the persistent lifecycle badge must state the restore').toHaveText('Restored from recovery copy');
+  await expect(badge, 'the persistent lifecycle badge must state the restore').toHaveText('Unsaved work kept from last time');
 
   // The old toast's whole lifetime was ~2200ms (fire on mount, auto-dismiss
   // after 2200ms). Checking only after that window closed would pass whether
   // or not the toast ever fired — this polls THROUGH the window it used to
   // be visible in, so it actually catches it while it would have been shown.
-  const toastWithSameText = page.getByTestId('workspace-notice').filter({ hasText: 'Restored from recovery copy' });
+  const toastWithSameText = page.getByTestId('workspace-notice').filter({ hasText: 'Unsaved work kept from last time' });
   let sawToast = false;
   const deadline = Date.now() + 2500;
   while (Date.now() < deadline) {
@@ -259,7 +259,7 @@ test('[U1c] recovery is told once, by the badge, not the toast', async ({ page }
 
   // The badge is still there — removing the toast must not have silenced
   // the one place this fact is supposed to live.
-  await expect(badge).toHaveText('Restored from recovery copy');
+  await expect(badge).toHaveText('Unsaved work kept from last time');
 });
 
 // ---------------------------------------------------------------------------
