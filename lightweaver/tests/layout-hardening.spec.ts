@@ -257,9 +257,10 @@ test('mobile Layout keeps a useful canvas and presents the inspector as a bottom
 
 test('mode toolbar only presents tools that apply while keeping secondary groups named', async ({ page }) => {
   await gotoLayout(page);
-  const toolbar = page.locator('.la .toolbar');
-  await expect(toolbar.getByRole('group', { name: 'Create layout' })).toBeVisible();
-  await expect(toolbar.getByRole('group', { name: 'View', exact: true })).toBeVisible();
+  // On desktop the create tools stand in the strip beside the canvas and the
+  // View group sits in the app header; the toolbar row is gone.
+  await expect(page.getByTestId('layout-tool-strip').getByRole('group', { name: 'Create layout' })).toBeVisible();
+  await expect(page.locator('header.topbar').getByRole('group', { name: 'View', exact: true })).toBeVisible();
   await expect(page.getByTitle('Import an SVG to map LED strips')).toBeVisible();
   await expect(page.getByTitle('Draw a new LED strip path on the artwork.')).toBeVisible();
   await expect(page.getByTitle('Split one physical strip where the wire jumps to a new spot.')).toHaveCount(0);

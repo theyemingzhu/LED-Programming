@@ -74,6 +74,10 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, clas
                     data-testid="view-menu-rail" onClick={() => { close(false); view.onToggleRail(); }}>
               <span>Collapse panels to icons</span><span className="lw-zoom-check" aria-hidden="true">{view.railCollapsed ? '✓' : ''}</span>
             </button>}
+            {view.onToggleTools && <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.toolsOpen)} tabIndex={-1}
+                    data-testid="view-menu-tools" onClick={() => { close(false); view.onToggleTools(); }}>
+              <span>Tools</span><span className="lw-zoom-check" aria-hidden="true">{view.toolsOpen ? '✓' : ''}</span>
+            </button>}
             <button type="button" role="menuitem" tabIndex={-1} data-testid="view-menu-show-all"
                     disabled={!view.anyHidden} onClick={() => { close(false); view.onShowAll?.(); }}>
               <span>Show everything</span>

@@ -286,8 +286,16 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1280, height
     await expect(save).toHaveAccessibleDescription(/Estimated maximum of 27\.4 fps/);
     const saveBox = (await save.boundingBox())!;
     const warningBox = (await warning.boundingBox())!;
-    expect(warningBox.y - (saveBox.y + saveBox.height)).toBeGreaterThanOrEqual(0);
-    expect(warningBox.y - (saveBox.y + saveBox.height)).toBeLessThan(24);
+    if (device === 'desktop') {
+      // On desktop both sit in the app header: the estimate stands beside Save to card, not under it.
+      const header = (await page.locator('header.topbar').boundingBox())!;
+      expect(warningBox.x + warningBox.width).toBeLessThanOrEqual(saveBox.x + 1);
+      expect(warningBox.y).toBeGreaterThanOrEqual(header.y);
+      expect(warningBox.y + warningBox.height).toBeLessThanOrEqual(header.y + header.height + 1);
+    } else {
+      expect(warningBox.y - (saveBox.y + saveBox.height)).toBeGreaterThanOrEqual(0);
+      expect(warningBox.y - (saveBox.y + saveBox.height)).toBeLessThan(24);
+    }
     expect(warningBox.x).toBeGreaterThanOrEqual(0);
     expect(warningBox.x + warningBox.width).toBeLessThanOrEqual(viewport.width);
   });

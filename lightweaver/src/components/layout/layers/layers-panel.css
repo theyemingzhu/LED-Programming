@@ -339,16 +339,16 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .ptn-recent { display: contents; }
 .ptn-swatch.is-recent-last::after { content: ''; position: absolute; top: 0; bottom: 0; right: -2px; width: 1px; background: var(--border); pointer-events: none; }
 
-.ptn-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--space-1); max-height: calc(var(--ptn-swatch-h, 66px) + 12px); padding: var(--space-2) var(--space-2); overflow-y: auto; border-bottom: 1px solid var(--border-hair); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.ptn-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 7), 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--space-1); max-height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); padding: 0 var(--space-2) var(--space-2); overflow-y: auto; border-bottom: 1px solid var(--border-hair); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .ptn-swatches::-webkit-scrollbar { width: 8px; }
 .ptn-swatches::-webkit-scrollbar-track { background: transparent; }
 .ptn-swatches::-webkit-scrollbar-thumb { border-radius: var(--r-md); background: var(--border); }
-.ptn-swatch { position: relative; box-sizing: border-box; width: 100%; aspect-ratio: 2 / 1; min-width: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.ptn-swatch { position: relative; box-sizing: border-box; width: 100%; height: var(--ptn-chip-h); min-width: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
 .ptn-swatch-none { display: inline-grid; place-items: center; border: 1px dashed var(--border); background: transparent; }
 .ptn-swatch-none svg { width: 100%; height: 100%; fill: none; stroke: var(--text-lo); stroke-width: 1; }
 .ptn-swatch:hover:not(:disabled) { border-color: var(--text-hi); }
 .ptn-swatch-none[aria-pressed="true"] { border-style: solid; }
-.ptn-swatch[aria-pressed="true"] { border-color: var(--text-hi); outline: 2px solid var(--accent-hi); outline-offset: 0; }
+.ptn-swatch[aria-pressed="true"] { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .ptn-swatch:disabled { opacity: 0.4; }
 .ptn-swatch:not(:disabled) { cursor: grab; user-select: none; -webkit-user-select: none; }
 .ptn-swatch[data-dragging] { opacity: 0.4; }
@@ -632,9 +632,10 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 }
 
 /* Recently used: one fixed line of its own above the swatches. */
-.ptn-recent-row { display: flex; align-items: center; gap: var(--space-1); height: 24px; padding: 4px var(--space-2) 0; overflow: hidden; }
-.ptn-recent-label { flex: none; width: 44px; color: var(--text-lo); font-size: var(--text-caption); }
-.ptn-recent-row .ptn-swatch { flex: none; width: 32px; }
+/* The first row of the grid: recently used swatches, on the grid's own columns (a subgrid), with a
+   hairline under it. It keeps its height when empty, and it stays put while the grid scrolls.
+   The panel renders only as many recents as the row has columns. */
+.ptn-recent-row { position: sticky; top: 0; z-index: 1; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-recent-chip-h); row-gap: 0; height: var(--ptn-recent-h); box-sizing: border-box; padding: var(--space-1) 0; border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
 /* The X on an arrangement tab. It asks before deleting. */
 .arr-tab-x { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 4px; border-radius: var(--r-sm); color: var(--text-lo); font-size: var(--text-body); line-height: 1; visibility: hidden; }
 .arr-tab.is-open .arr-tab-x, .arr-tab:hover .arr-tab-x { visibility: visible; }
@@ -975,8 +976,10 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
    Illustrator panel group. The buttons are .arr-tab, the same tab as Wiring and
    Arrange and the comp tabs, so they share its shape and its open-tab look;
    here they only fill the bar's height and drop the row's bottom hairline. */
-.ptn { --ptn-recent-h: var(--space-6); }
-.ptn-recent-row { height: var(--ptn-recent-h); }
+.ptn-swatches { --ptn-chip-h: calc(var(--space-1) * 5); --ptn-recent-chip-h: var(--ptn-chip-h); --ptn-recent-h: calc(var(--ptn-recent-chip-h) + var(--space-2) + 1px); }
+.ptn-swatches[data-view="small"] { --ptn-chip-h: calc(var(--space-1) * 3.5); grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 5), 1fr)); }
+.ptn-swatches[data-view="list"] { --ptn-chip-h: var(--space-6); --ptn-recent-chip-h: calc(var(--space-1) * 4); }
+.ptn[data-tabbed] .ptn-overlay-swatches { padding-top: var(--space-2); }
 .ptn-tabs { display: flex; align-self: stretch; flex: none; min-width: 0; }
 .pnl-bar .ptn-tab { align-self: stretch; height: auto; min-width: 0; border-bottom: 0; cursor: pointer; }
 .pnl-bar .ptn-tab:first-child { border-left: 1px solid var(--border-hair); }
@@ -984,7 +987,7 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .ptn-tabs + .pnl-sub { flex: 1; margin-left: var(--space-1); padding-left: var(--space-2); border-left: 1px solid color-mix(in oklch, var(--text-hi) 28%, transparent); }
 /* Both tabs hold the same box at the same height: the overlay pictures take the
    Recent line's room too, so switching tabs never moves the panel's edge. */
-.ptn[data-tabbed] .ptn-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3)); }
+.ptn[data-tabbed] .ptn-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); }
 .ptn[data-tabbed] .ptn-overlay-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); max-height: none; }
 .ptn[data-tabbed] .ptn-overlay-swatches[data-rows="0"] { display: grid; height: var(--ptn-recent-h); padding: var(--space-1) var(--space-2) 0; overflow: hidden; border-bottom: 0; }
 .ptn-overlay-hint { display: flex; align-items: center; background: transparent; border-style: dashed; }
@@ -1018,3 +1021,29 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-ctx .arr-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .arr-keys { flex: none; color: var(--text-lo); font-family: inherit; font-size: var(--text-small); }
 .arr-item:hover .arr-keys, .arr-item:focus-visible .arr-keys { color: var(--text-mid); }
+
+/* Swatch views. Grid small is today's density, Grid large is the default, List is one row per
+   swatch with its name. The recent row is the first row of the grid in every view. */
+.ptn-swatches[data-view="list"] { grid-template-columns: 1fr; }
+.ptn-swatches[data-view="list"] .ptn-recent-row { display: flex; gap: var(--space-1); }
+.ptn-swatches[data-view="list"] .ptn-recent-row .ptn-swatch { flex: none; width: calc(var(--space-1) * 7); height: var(--ptn-recent-chip-h); }
+.ptn-swatches[data-view="list"] > .ptn-swatch { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); border-color: transparent; background: transparent; color: var(--text-mid); font-size: var(--text-small); text-align: left; }
+.ptn-swatches[data-view="list"] > .ptn-swatch:hover:not(:disabled) { border-color: transparent; background: var(--bg-elev-2); color: var(--text-hi); }
+.ptn-swatches[data-view="list"] > .ptn-swatch[aria-pressed="true"] { outline: 0; background: var(--accent-soft); color: var(--text-hi); }
+.ptn-swatches[data-view="list"] > .ptn-swatch-none { border-style: solid; }
+.ptn-chip { position: relative; flex: none; box-sizing: border-box; width: calc(var(--space-1) * 7); height: calc(var(--space-1) * 4); border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.ptn-swatch-none .ptn-chip { border-style: dashed; border-color: var(--border); }
+.ptn-swatch-none .ptn-chip svg { display: block; width: 100%; height: 100%; fill: none; stroke: var(--text-lo); stroke-width: 1; }
+.ptn-swatches[data-view="list"] > .ptn-swatch[aria-pressed="true"] .ptn-chip { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ptn-swatch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tool strip along the foot of the Pattern panel, pinned while the body scrolls. */
+.ptn-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex: none; align-items: center; gap: var(--space-1); box-sizing: border-box; height: var(--control-h-sm); padding: 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel); }
+.ptn-foot[data-idle] { visibility: hidden; }
+.dock-panel[data-sized] .ptn-foot[data-idle] { display: none; }
+.ptn-foot .pnl-fill { flex: 1; }
+.ptn-tool { display: inline-grid; place-items: center; flex: none; width: var(--space-6); height: var(--space-6); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); }
+.ptn-tool:hover:not(:disabled) { background: var(--bg-elev-2); color: var(--text-hi); }
+.ptn-tool:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ptn-tool:disabled { opacity: 0.4; }
+.ptn-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

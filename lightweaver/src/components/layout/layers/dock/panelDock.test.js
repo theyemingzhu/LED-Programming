@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DOCK_KEY, clampFloating, defaultDock, dockedOrder, dockPanel, floatPanel, frameHeight, groupOf, hostOf, insertionIndex, joinGroup, moveDocked,
+  DOCKED_DEFAULT_H, DOCK_KEY, clampFloating, defaultDock, dockedOrder, dockPanel, floatPanel, frameHeight, groupOf, hostOf, insertionIndex, joinGroup, moveDocked,
   normaliseDock, resetDock, setActiveTab, setHeight, takeOut,
 } from './panelDock.js';
 
@@ -145,7 +145,7 @@ test('moving a frame moves its tabs together, and takeOut then move sends one ta
 
 test('a frame has one height, under its host, defaulting to the tallest tab', () => {
   let state = joinGroup(defaultDock(), 'advanced', 'patterns');
-  assert.equal(frameHeight(state, 'advanced'), 264);
+  assert.equal(frameHeight(state, 'advanced'), DOCKED_DEFAULT_H.patterns);
   state = setHeight(state, 'advanced', 150);
   assert.equal(state.heights.patterns, 150);
   assert.equal(frameHeight(state, 'patterns'), 150);

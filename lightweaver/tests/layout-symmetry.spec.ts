@@ -473,7 +473,8 @@ test('Play and Flip fit on desktop and a 390px phone', async ({ page }) => {
     await page.setViewportSize({ width, height });
     await seedPiece(page, WINGED);
     await page.getByTestId('symmetry-offer-mirror').click();
-    const toolbar = page.locator('.la .toolbar');
+    // On desktop Play sits in the app header; the phone keeps the toolbar row.
+    const toolbar = label === 'desktop' ? page.locator('header.topbar') : page.locator('.la .toolbar');
     const preview = toolbar.getByRole('button', { name: 'Preview', exact: true });
     if (label === 'phone') {
       await expect(playButton(page)).toBeHidden();

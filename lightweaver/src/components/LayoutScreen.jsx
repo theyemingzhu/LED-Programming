@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
 import { TbIcon } from './layout/shared/InspectorPrimitives.jsx';
 import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.js';
@@ -76,20 +77,29 @@ function writeLocked(projectId, locked) {
 }
 
 const PHONE_QUERY = '(max-width: 600px)';
-function usePhoneWidth() {
-  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches);
+// From this width the tools sit in a strip beside the canvas and the rest of
+// the controls move up into the app header; below it the toolbar row stays.
+const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
+const DESKTOP_QUERY = '(min-width: 901px)';
+const HEADER_ROOM_QUERY = '(min-width: 1240px)';
+function useMediaMatch(queryText) {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(queryText).matches);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(PHONE_QUERY);
-    const onChange = event => setPhone(event.matches);
-    setPhone(query.matches);
+    const query = window.matchMedia(queryText);
+    const onChange = event => setMatches(event.matches);
+    setMatches(query.matches);
     if (query.addEventListener) query.addEventListener('change', onChange);
     else query.addListener(onChange);
     return () => {
       if (query.removeEventListener) query.removeEventListener('change', onChange);
       else query.removeListener(onChange);
     };
-  }, []);
+  }, [queryText]);
+  return matches;
+}
+function usePhoneWidth() {
+  const phone = useMediaMatch(PHONE_QUERY);
   return phone;
 }
 
@@ -165,6 +175,33 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (installerSetup && installedOnCard && setupRoute.get('next') === 'patterns' && setupRoute.get('sheet') !== '1') endInstallerGuide();
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const saveInToolbar = !phone && !installerSetup;
+  // Desktop: tools in a strip beside the canvas, the other toolbar controls in
+  // the app header (a portal into its slot), and no toolbar row.
+  const wide = useMediaMatch(DESKTOP_QUERY);
+  const toolStrip = wide && !phone && !installerSetup;
+  // The strip can be closed and opened again (View menu, "Tools"). Its panel id
+  // is 'tools': a Window menu can list it by reading TOOLS_OPEN_KEY and sending
+  // the window event 'lw:tools-strip' with detail { open: true | false }.
+  const [toolsOpen, setToolsOpenState] = useState(() => {
+    try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; }
+  });
+  const setToolsOpen = useCallback(open => {
+    setToolsOpenState(open);
+    try { open ? window.localStorage.removeItem(TOOLS_OPEN_KEY) : window.localStorage.setItem(TOOLS_OPEN_KEY, '0'); } catch { /* Kept for this visit. */ }
+  }, []);
+  useEffect(() => {
+    const onEvent = event => setToolsOpen(event.detail?.open !== false);
+    window.addEventListener('lw:tools-strip', onEvent);
+    return () => window.removeEventListener('lw:tools-strip', onEvent);
+  }, [setToolsOpen]);
+  const stripShown = toolStrip && toolsOpen;
+  const [headerSlot, setHeaderSlot] = useState(null);
+  // The header has room for them only on a wide window; a narrower desktop keeps
+  // the strip and a slim row for the rest.
+  const roomyHeader = useMediaMatch(HEADER_ROOM_QUERY);
+  useLayoutEffect(() => {
+    setHeaderSlot(toolStrip && roomyHeader ? document.querySelector('[data-topbar-tools]') : null);
+  }, [toolStrip, roomyHeader]);
   const showInstallerSheet = installerSetup && setupRoute.get('sheet') === '1';
   // Card Home's Lights row hands a new total here (lib/ledCountHandoff.js):
   // apply it with Layout's own setter, then, once the counted strips have
@@ -700,6 +737,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     smartGuides, onToggleGuides: toggleSmartGuides,
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
+    toolsOpen, onToggleTools: toolStrip ? () => setToolsOpen(!toolsOpen) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
   };
   const canvasProps = {
@@ -927,98 +965,209 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     handle.addEventListener('pointercancel', up);
   };
 
+  const stripIcon = body => (
+    <svg className="la-strip-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
+         strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round">{body}</svg>
+  );
+  const ICON_IMPORT = stripIcon(<path d="M8 2.500v7M5.200 6.800 8 9.600l2.800-2.800M2.500 10.500v3h11v-3"/>);
+  const ICON_ADD = stripIcon(<path d="M2.500 13.500 9 7M12 2.500v5M9.500 5h5M2.500 13.500h.1"/>);
+  const ICON_DRAW = stripIcon(<path d="M3 13l.8-3L11 2.800 13.200 5 6 12.200zM9.800 4l2.200 2.200"/>);
+  const ICON_SHAPES = stripIcon(<><rect x="2.500" y="6.500" width="7" height="7"/><circle cx="10.500" cy="5.500" r="3"/></>);
+  const importButton = compact => (
+    <button type="button" className={`tb-btn ${compact ? 'icon' : 'solid'}`} onClick={() => fileRef.current?.click()}
+            aria-label={compact ? 'Import SVG' : undefined}
+            title={svgText || (!state.starterLayoutActive && strips.length) ? 'Import an SVG to replace this layout' : 'Import an SVG to map LED strips'}>
+      {compact ? ICON_IMPORT : 'Import SVG'}
+    </button>
+  );
+  const addStripButton = compact => addStrip.enabled && (
+    <button type="button" className={`tb-btn${compact ? ' icon' : ''}${addStrip.open ? ' active' : ''}`} data-testid="layout-add-strip"
+            aria-pressed={addStrip.open}
+            aria-label={compact ? 'Add strip' : undefined}
+            title="Add an LED strip: draw a path with the pen, or drag out a line, circle, square, rings, spiral or grid."
+            onClick={() => {
+              setSpecsOpen(false);
+              setShapesOpen(false);
+              if (state.starterLayoutActive) {
+                // An empty piece starts from the first-shape picker.
+                requestAnimationFrame(() => {
+                  const picker = document.querySelector('[data-testid="layout-primitive-picker"]');
+                  picker?.scrollIntoView({ block: 'nearest' });
+                  picker?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+                });
+                return;
+              }
+              addStrip.toggle();
+            }}>
+      {compact ? ICON_ADD : 'Add strip'}
+    </button>
+  );
+  const drawButton = compact => !addStrip.enabled && (
+    <button type="button" className={`tb-btn${compact ? ' icon' : ''}${drawMode ? ' active' : ''}`}
+            aria-pressed={drawMode} title="Draw a new LED strip path on the artwork."
+            aria-label={compact ? (drawMode ? 'Drawing…' : 'Draw') : undefined}
+            onClick={() => {
+              if (!drawMode && state.starterLayoutActive) state.clearStarterLayout();
+              setDrawMode(v => !v);
+              state.setWaypoints([]);
+              setWireOverlayMode('idle');
+              setGhostPt(null);
+              setShapesOpen(false);
+            }}>
+      {compact ? ICON_DRAW : (drawMode ? 'Drawing…' : 'Draw')}
+    </button>
+  );
+  const shapesButton = compact => !addStrip.enabled && (
+    <button type="button" className={`tb-btn${compact ? ' icon' : ''}`} ref={shapesTrigger} data-testid="layout-add-strip"
+            aria-label={compact ? 'Shapes' : undefined}
+            title="Choose a shape for a new LED strip"
+            onClick={() => {
+              setSpecsOpen(false);
+              setInspectorCollapsed(false);
+              if (state.starterLayoutActive) {
+                setDrawMode(false);
+                state.setWaypoints([]);
+                setGhostPt(null);
+                requestAnimationFrame(() => {
+                  const picker = document.querySelector('[data-testid="layout-primitive-picker"]');
+                  picker?.scrollIntoView({ block: 'nearest' });
+                  picker?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+                });
+              } else setShapesOpen(v => !v);
+            }}>
+      {compact ? ICON_SHAPES : 'Shapes'}
+    </button>
+  );
+  const historyGroup = (
+    <div className="tb-group" role="group" aria-label="Edit history">
+      <button type="button" className="tb-btn icon" onClick={doUndo} disabled={layoutHistLen === 0}
+              aria-label="Undo" title={`${tip('undo', 'Undo')} · ${layoutHistLen} step(s)`}>
+        {TbIcon.undo}
+      </button>
+      <button type="button" className="tb-btn icon" onClick={doRedo} disabled={layoutFutLen === 0}
+              aria-label="Redo" title={`${tip('redo', 'Redo')} · ${layoutFutLen} step(s)`}>
+        {TbIcon.redo}
+      </button>
+    </div>
+  );
+  const zoomGroup = (
+    <div className="la-zoom" role="group" aria-label="View">
+      <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title={tip('zoom-out', 'Zoom out')}>−</button>
+      <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage"
+                onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection} view={viewOptions}/>
+      <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title={tip('zoom-in', 'Zoom in')}>+</button>
+      <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title={tip('zoom-fit', 'Fit all')}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
+      </button>
+    </div>
+  );
+  const previewTools = (
+    <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
+         role="group" aria-label="Preview controls">
+      <button type="button"
+              className={`tb-btn la-preview-play${previewPlaying ? ' active' : ''}`}
+              data-testid="layout-preview-play"
+              aria-pressed={previewPlaying}
+              onClick={togglePreviewPlaying}
+              title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
+        {previewPlaying ? 'Pause' : 'Play'}
+      </button>
+      <button className={`tb-btn${showLight ? ' active' : ''}`}
+              aria-pressed={showLight}
+              onClick={toggleShowLight}
+              title="Turn the light preview on or off">
+        {TbIcon.bulb}Light
+      </button>
+      <button className={`tb-btn${showLeds ? ' active' : ''}`} onClick={() => setShowLeds(v => !v)}
+              aria-pressed={showLeds} title="Toggle LED dots">
+        {TbIcon.grid}LEDs
+      </button>
+      <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
+              aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
+                // Facing shapes the light preview, so turning it on shows the light.
+                if (!directedGlow && !showLight) toggleShowLight();
+                setDirectedGlow(v => !v);
+              }}
+              title="Facing: light each strip the way it faces (set in Advanced). Off: an even glow around every LED">
+        {TbIcon.facing}
+      </button>
+      <button className={`tb-btn icon${showHeat ? ' active' : ''}`} data-testid="layout-preview-coverage"
+              aria-pressed={showHeat} aria-label="Coverage" onClick={() => setShowHeat(v => !v)}
+              title="Coverage: how evenly the LEDs light the artwork, dark gaps and hot spots">
+        {TbIcon.heat}
+      </button>
+      <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>
+    </div>
+  );
+  const saveGroup = saveInToolbar && (
+    <WireHoverDescription className="la-toolbar-end la-install-actions">
+      {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
+              aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
+              onClick={openDetails}>{Icon.details}</button>}
+      {renderSideActions(true)}
+    </WireHoverDescription>
+  );
+
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}`}
+      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
-        <div className="toolbar la-workspace-toolbar" onKeyDown={event => {
+        {stripShown && (
+          <div className="la-tool-strip" role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip" data-panel-id="tools">
+            <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
+            <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
+            <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
+              {addStripButton(true)}
+              {drawButton(true)}
+              {shapesButton(true)}
+              {importButton(true)}
+            </div>
+            <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
+            {historyGroup}
+            {/* Tools that act on the selected strips will sit here, above the close control. */}
+            <span className="la-tool-strip-gap" aria-hidden="true"/>
+            <button type="button" className="tb-btn la-tool-strip-close" data-testid="layout-tool-strip-close"
+                    aria-label="Close tools" title="Close tools · open again from the View menu"
+                    onClick={() => setToolsOpen(false)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 4.5 5 8l3.5 3.5M12 4.5 8.5 8l3.5 3.5"/></svg>
+            </button>
+          </div>
+        )}
+        {toolStrip && headerSlot && createPortal(
+          <div className="la la--header toolbar la-workspace-toolbar">
+            {saveInToolbar && refreshWarning}
+            {zoomGroup}
+            {previewTools}
+            {saveGroup}
+          </div>, headerSlot)}
+        {toolStrip && !headerSlot && (
+          <div className="toolbar la-workspace-toolbar la-workspace-toolbar--slim">
+            {saveInToolbar && refreshWarning}
+            {zoomGroup}
+            {previewTools}
+            {saveGroup}
+          </div>
+        )}
+        {!toolStrip && <div className="toolbar la-workspace-toolbar" onKeyDown={event => {
           if (event.key !== 'Escape' || !previewToolsOpen) return;
           event.stopPropagation();
           setPreviewToolsOpen(false);
           previewTrigger.current?.focus();
         }}>
           <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
-            <button type="button" className="tb-btn solid" onClick={() => fileRef.current?.click()}
-                    title={svgText || (!state.starterLayoutActive && strips.length) ? 'Import an SVG to replace this layout' : 'Import an SVG to map LED strips'}>
-              Import SVG
-            </button>
-            {addStrip.enabled && (
-              <button type="button" className={`tb-btn${addStrip.open ? ' active' : ''}`} data-testid="layout-add-strip"
-                      aria-pressed={addStrip.open}
-                      title="Add an LED strip: draw a path with the pen, or drag out a line, circle, square, rings, spiral or grid."
-                      onClick={() => {
-                        setSpecsOpen(false);
-                        setShapesOpen(false);
-                        if (state.starterLayoutActive) {
-                          // An empty piece starts from the first-shape picker.
-                          requestAnimationFrame(() => {
-                            const picker = document.querySelector('[data-testid="layout-primitive-picker"]');
-                            picker?.scrollIntoView({ block: 'nearest' });
-                            picker?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-                          });
-                          return;
-                        }
-                        addStrip.toggle();
-                      }}>
-                Add strip
-              </button>
-            )}
-            {!addStrip.enabled && <button type="button" className={`tb-btn${drawMode ? ' active' : ''}`}
-                    aria-pressed={drawMode} title="Draw a new LED strip path on the artwork."
-                    onClick={() => {
-                      if (!drawMode && state.starterLayoutActive) state.clearStarterLayout();
-                      setDrawMode(v => !v);
-                      state.setWaypoints([]);
-                      setWireOverlayMode('idle');
-                      setGhostPt(null);
-                      setShapesOpen(false);
-                    }}>
-              {drawMode ? 'Drawing…' : 'Draw'}
-            </button>}
-            {!addStrip.enabled && <button type="button" className="tb-btn" ref={shapesTrigger} data-testid="layout-add-strip"
-                    title="Choose a shape for a new LED strip"
-                    onClick={() => {
-                      setSpecsOpen(false);
-                      setInspectorCollapsed(false);
-                      if (state.starterLayoutActive) {
-                        setDrawMode(false);
-                        state.setWaypoints([]);
-                        setGhostPt(null);
-                        requestAnimationFrame(() => {
-                          const picker = document.querySelector('[data-testid="layout-primitive-picker"]');
-                          picker?.scrollIntoView({ block: 'nearest' });
-                          picker?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-                        });
-                      } else setShapesOpen(v => !v);
-                    }}>
-              Shapes
-            </button>}
+            {importButton(false)}
+            {addStripButton(false)}
+            {drawButton(false)}
+            {shapesButton(false)}
           </div>
           <div className="la-view-tools">
             <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
-            <div className="tb-group" role="group" aria-label="Edit history">
-              <button type="button" className="tb-btn icon" onClick={doUndo} disabled={layoutHistLen === 0}
-                      aria-label="Undo" title={`${tip('undo', 'Undo')} · ${layoutHistLen} step(s)`}>
-                {TbIcon.undo}
-              </button>
-              <button type="button" className="tb-btn icon" onClick={doRedo} disabled={layoutFutLen === 0}
-                      aria-label="Redo" title={`${tip('redo', 'Redo')} · ${layoutFutLen} step(s)`}>
-                {TbIcon.redo}
-              </button>
-            </div>
-            <div className="la-zoom" role="group" aria-label="View">
-              <button type="button" onClick={() => zoomByFactor(1 / 1.25)} aria-label="Zoom out" title={tip('zoom-out', 'Zoom out')}>−</button>
-              <ZoomMenu zoom={zoom} className="zv" testId="layout-zoom-percentage"
-                        onFit={fitAllGlide} onActual={zoomActual} onSelection={zoomToSelection} view={viewOptions}/>
-              <button type="button" onClick={() => zoomByFactor(1.25)} aria-label="Zoom in" title={tip('zoom-in', 'Zoom in')}>+</button>
-              <button type="button" className="la-toolbar-fit" onClick={resetView} aria-label="Fit all" title={tip('zoom-fit', 'Fit all')}>
-                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
-              </button>
-            </div>
+            {historyGroup}
+            {zoomGroup}
           </div>
           <button type="button" className={`tb-btn la-preview-trigger${previewPlaying || previewToolsOpen ? ' active' : ''}`} ref={previewTrigger}
                   aria-expanded={previewToolsOpen} aria-controls="layout-preview-tools"
@@ -1029,50 +1178,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           </button>
           {previewToolsOpen && <div className="la-preview-backdrop" aria-hidden="true"
             onClick={() => setPreviewToolsOpen(false)}/>}
-          <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
-               role="group" aria-label="Preview controls">
-            <button type="button"
-                    className={`tb-btn la-preview-play${previewPlaying ? ' active' : ''}`}
-                    data-testid="layout-preview-play"
-                    aria-pressed={previewPlaying}
-                    onClick={togglePreviewPlaying}
-                    title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
-              {previewPlaying ? 'Pause' : 'Play'}
-            </button>
-            <button className={`tb-btn${showLight ? ' active' : ''}`}
-                    aria-pressed={showLight}
-                    onClick={toggleShowLight}
-                    title="Turn the light preview on or off">
-              {TbIcon.bulb}Light
-            </button>
-            <button className={`tb-btn${showLeds ? ' active' : ''}`} onClick={() => setShowLeds(v => !v)}
-                    aria-pressed={showLeds} title="Toggle LED dots">
-              {TbIcon.grid}LEDs
-            </button>
-            <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
-                    aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
-                      // Facing shapes the light preview, so turning it on shows the light.
-                      if (!directedGlow && !showLight) toggleShowLight();
-                      setDirectedGlow(v => !v);
-                    }}
-                    title="Facing: light each strip the way it faces (set in Advanced). Off: an even glow around every LED">
-              {TbIcon.facing}
-            </button>
-            <button className={`tb-btn icon${showHeat ? ' active' : ''}`} data-testid="layout-preview-coverage"
-                    aria-pressed={showHeat} aria-label="Coverage" onClick={() => setShowHeat(v => !v)}
-                    title="Coverage: how evenly the LEDs light the artwork, dark gaps and hot spots">
-              {TbIcon.heat}
-            </button>
-            <span className="la-live-slot" data-live-slot ref={setLiveSlot}/>
-          </div>
-          {saveInToolbar && <WireHoverDescription className="la-toolbar-end la-install-actions">
-            {legacyDefault && <button type="button" className="btn la-icon-btn" data-testid="layout-tab-details" aria-pressed={detailsPressed}
-                    aria-label="Advanced" title="Advanced: drawing settings, artwork layers, divide, first light, reflection points, symmetry and placed looks"
-                    onClick={openDetails}>{Icon.details}</button>}
-            {renderSideActions(true)}
-          </WireHoverDescription>}
+          {previewTools}
+          {saveGroup}
           {saveInToolbar && refreshWarning}
-        </div>
+        </div>}
 
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps}/>

@@ -1068,15 +1068,19 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       { id: 'delete', label: 'Delete', disabled: arrangementCount < 2, run: () => deleteArrangement(item) },
     ]);
   };
+  // What a swatch can do, shared by its right-click menu and the Pattern panel's footer tools.
+  const copySwatch = entry => update(current => duplicateSwatch(current, entry.id).state || current);
+  // A swatch that something plays is not deleted silently: its options say where it is used and ask there.
+  const deleteSwatch = entry => {
+    const usage = swatchUsage(groupings, entry.id);
+    if (usage.layers + usage.strips > 0) window.dispatchEvent(new CustomEvent('lw:edit-swatch', { detail: { swatchId: entry.id } }));
+    else update(current => removeSwatch(current, entry.id));
+  };
+  const swatchActions = { edit: entry => setEditingSwatch(entry.id), copy: copySwatch, remove: deleteSwatch, canRemove: entry => Boolean(entry?.custom) };
   const swatchMenu = (event, entry) => openMenuAt(event, [
-    { id: 'edit', label: 'Options...', run: () => setEditingSwatch(entry.id) },
-    { id: 'duplicate', label: 'Make a copy', run: () => update(current => duplicateSwatch(current, entry.id).state || current) },
-    // A swatch that something plays is not deleted silently: its options say where it is used and ask there.
-    { id: 'delete', label: 'Delete', disabled: !entry.custom, run: () => {
-      const usage = swatchUsage(groupings, entry.id);
-      if (usage.layers + usage.strips > 0) window.dispatchEvent(new CustomEvent('lw:edit-swatch', { detail: { swatchId: entry.id } }));
-      else update(current => removeSwatch(current, entry.id));
-    } },
+    { id: 'edit', label: 'Options...', run: () => swatchActions.edit(entry) },
+    { id: 'duplicate', label: 'Make a copy', run: () => swatchActions.copy(entry) },
+    { id: 'delete', label: 'Delete', disabled: !swatchActions.canRemove(entry), run: () => swatchActions.remove(entry) },
   ]);
   const ctxItems = () => {
     if (ctx.items) return ctx.items;
@@ -2235,7 +2239,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <PanelDock>
       <DockPanel id="patterns" title="Pattern">
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
-                    recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu}
+                    recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu} swatchActions={swatchActions}
                     onExplore={strips.length ? openExplore : null} beforeNew={() => exploreCloseRef.current?.()}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}
                     placed={{ look: placedLook, onToggle: placedToggled, onEdit: placedEdited, onOpen: openPlacedOptions, onOff: removeSelectedOverlay,
