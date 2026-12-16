@@ -693,7 +693,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     try { value ? window.localStorage.setItem('lw_layout_side_w', String(value)) : window.localStorage.removeItem('lw_layout_side_w'); } catch { /* Kept for this visit. */ }
   };
   // The side panel can collapse to a strip of icons (desktop, never while Specs is open).
-  const sideRail = useSideRail({ available: !phone && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
+  const sideRail = useSideRail({ available: !phone && !installerSetup && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
   // The View menu on the zoom percentage holds the canvas switches, so none of
   // them needs a key the browser already uses.
   const viewOptions = {

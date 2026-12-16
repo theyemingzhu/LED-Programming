@@ -54,6 +54,11 @@ test('Flow: a layer plays along the wire until a flow is chosen, and the choice 
   await expect(row).toBeVisible();
   await expect(page.getByTestId('flow-wire')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('flow-repeats')).toHaveCount(0);
+  // The chosen way is said in words at the end of the row, and the three rows start at one line.
+  await expect(page.getByTestId('flow-now')).toHaveText('Along the wire');
+  await expect(page.getByTestId('feel-now')).toHaveText('Still');
+  const starts = await Promise.all(['flow-wire', 'feel-still', 'sound-off'].map(async id => Math.round((await page.getByTestId(id).boundingBox())!.x)));
+  expect(new Set(starts).size).toBe(1);
   // One control height, not a block.
   expect((await row.locator('.ptn-flow-row').boundingBox())!.height).toBeLessThanOrEqual(32);
 

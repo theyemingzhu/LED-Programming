@@ -71,6 +71,10 @@ export function FlowRow({ layer, groupingId, update }) {
   const drawing = flow?.kind === 'path' && !(Array.isArray(flow.path) && flow.path.length >= 2);
   const angle = flow?.kind === 'straight' ? flow.angle || 0 : 0;
   const repeats = flow?.repeats || 1;
+  // The chosen way in words at the end of the row, so the icons never have to be guessed.
+  const nowName = flow?.kind === 'straight'
+    ? `Straight, ${STRAIGHT_NAMES[nearestAngle(angle)] || `${Math.round(angle)} degrees`}`
+    : (FLOW_CHOICES.find(choice => choice.kind === (flow?.kind || null))?.name || FLOW_CHOICES[0].name);
   const setRepeats = value => {
     const next = Math.min(MAX_FLOW_REPEATS, Math.max(MIN_FLOW_REPEATS, Math.round(Number(value)) || 1));
     if (flow && next !== repeats) write({ ...flow, repeats: next });
@@ -96,28 +100,29 @@ export function FlowRow({ layer, groupingId, update }) {
             );
           })}
         </div>
-        {flow && (
-          <>
-            {flow.kind === 'path' && !drawing && (
-              <button type="button" className="ptn-flow-choice ptn-flow-reverse" data-testid="flow-redraw"
-                      title="Draw the path again on the artwork" aria-label="Draw the path again"
-                      onClick={() => { const { path: _drop, ...rest } = flow; write(rest); }}>
-                {FlowIcon.redraw}
-              </button>
-            )}
-            <label className="ptn-flow-repeats" title="How many times the pattern repeats along the flow">
-              <span aria-hidden="true">×</span>
-              <input type="number" min={MIN_FLOW_REPEATS} max={MAX_FLOW_REPEATS} step={1} value={repeats} data-testid="flow-repeats"
-                     aria-label="Repeats" onChange={event => setRepeats(event.target.value)}/>
-            </label>
-            <button type="button" className="ptn-flow-choice ptn-flow-reverse" aria-pressed={flow.reverse === true} data-testid="flow-reverse"
-                    title="Reverse: run the flow the other way" aria-label="Reverse the flow"
-                    onClick={() => write({ ...flow, ...(flow.reverse ? { reverse: undefined } : { reverse: true }) })}>
-              {FlowIcon.reverse}
-            </button>
-          </>
-        )}
+        <span className="ptn-flow-now" data-testid="flow-now">{nowName}</span>
       </div>
+      {flow && (
+        <div className="ptn-flow-fields" data-testid="flow-fields">
+          <label className="ptn-flow-repeats" title="How many times the pattern repeats along the flow">
+            <span>Repeats</span>
+            <input type="number" min={MIN_FLOW_REPEATS} max={MAX_FLOW_REPEATS} step={1} value={repeats} data-testid="flow-repeats"
+                   aria-label="Repeats" onChange={event => setRepeats(event.target.value)}/>
+          </label>
+          <button type="button" className="ptn-flow-word" aria-pressed={flow.reverse === true} data-testid="flow-reverse"
+                  title="Run the flow the other way" aria-label="Reverse the flow"
+                  onClick={() => write({ ...flow, ...(flow.reverse ? { reverse: undefined } : { reverse: true }) })}>
+            {FlowIcon.reverse}<span>Reverse</span>
+          </button>
+          {flow.kind === 'path' && !drawing && (
+            <button type="button" className="ptn-flow-word" data-testid="flow-redraw"
+                    title="Draw the path again on the artwork" aria-label="Draw the path again"
+                    onClick={() => { const { path: _drop, ...rest } = flow; write(rest); }}>
+              {FlowIcon.redraw}<span>Redraw</span>
+            </button>
+          )}
+        </div>
+      )}
       {drawing && <p className="ptn-flow-note" data-testid="flow-draw-note">Draw a line across the artwork. Light travels along it from where you start.</p>}
       {lacksFlow && flow && <p className="ptn-card-note" role="status" data-testid="flow-card-update">{FLOW_RECORDING_NOTE}</p>}
     </div>

@@ -51,7 +51,8 @@
 .xp-canvas { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; }
 .xp-foot {
   display: flex; align-items: center; gap: var(--space-1); flex: none; box-sizing: border-box;
-  min-height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel);
+  /* Tall enough for a two-line name, so every tile's picture is the same height. */
+  min-height: calc(var(--control-h-sm) + var(--space-2)); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border-hair); background: var(--bg-panel);
 }
 .xp-chip { flex: none; width: 22px; aspect-ratio: 2 / 1; border-radius: var(--r-sm); border: 1px solid var(--border-soft); }
 /* Two lines before cutting: one line cut neighbours to the same "Jade sp..." */
@@ -67,3 +68,9 @@
 .xp-keep-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xp-note { margin: 0; flex: none; padding: var(--space-1) var(--space-3); color: var(--text-lo); font-size: var(--text-small); border-bottom: 1px solid var(--border-hair); }
 .xp-pic { user-select: none; -webkit-user-select: none; }
+
+/* The three tile actions sit closer, so most names fit on one line. */
+.xp-foot .xp-small { width: var(--space-6); }
+.xp-foot { gap: 0; }
+.xp-foot .xp-chip { margin-right: var(--space-1); }
+@media (pointer: coarse) { .xp-foot .xp-small { width: var(--control-h); } }

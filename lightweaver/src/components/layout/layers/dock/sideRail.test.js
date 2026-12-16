@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDock } from './panelDock.js';
+import { DOCKED_DEFAULT_H, defaultDock } from './panelDock.js';
 import {
   FLYOUT_MARGIN, SIDE_COLLAPSED_KEY, closesFlyout, flyoutRect, openFlyout, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
@@ -29,7 +29,7 @@ test('the flyout touches the rail, lines up with its icon and stays on screen', 
   const near = flyoutRect({ id: 'patterns', iconTop: 120, railLeft: 1400, viewport, width: 320, dock });
   assert.equal(near.left + near.width, 1400);
   assert.equal(near.top, 120);
-  assert.equal(near.height, 236);
+  assert.equal(near.height, DOCKED_DEFAULT_H.patterns);
   const low = flyoutRect({ id: 'patterns', iconTop: 880, railLeft: 1400, viewport, width: 320, dock });
   assert.equal(low.top + low.height, 900 - FLYOUT_MARGIN);
   const tall = flyoutRect({ id: 'layers', iconTop: 60, railLeft: 1400, viewport, width: 320, dock });
