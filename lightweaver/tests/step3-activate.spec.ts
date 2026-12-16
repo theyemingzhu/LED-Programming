@@ -68,9 +68,15 @@ async function moveCardToProject(page: Page, card: CardSimulator) {
     && await start.click({ timeout: 5000 }).then(() => true, () => false);
   if (!pressedStart) {
     // Self-started: the card, not the screen, proves the test is running.
+    // "Start light test" may already have given way to "Restarting the card
+    // with the test wiring" while the activation is still on its way to the
+    // card, so wait for the card to receive it. The confirm must not be on
+    // screen before the card has it.
+    await expect.poll(() => card.requests.some(r => r.method === 'POST' && r.path === '/api/wiring/activate')
+      || confirm.isVisible(), { timeout: 60000 }).toBe(true);
     expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/wiring/activate'),
       'the activation was sent before the confirm showed').toBe(true);
-    expect(card.state.wiringTestActive, 'the card is in its light-test probation').toBe(true);
+    await expect.poll(() => card.state.wiringTestActive, { timeout: 60000, message: 'the card is in its light-test probation' }).toBe(true);
   }
   await expect(confirm).toBeVisible({ timeout: 60000 });
   await confirm.click();
