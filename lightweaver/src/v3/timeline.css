@@ -17,7 +17,8 @@
   color: var(--text-mid);
   font-size: var(--text-small);
 }
-.tl.is-open { height: var(--tl-h); }
+/* Open, the bar is as tall as its rows, up to the height the owner dragged it to. */
+.tl.is-open { max-height: var(--tl-h); }
 .tl-resize { position: absolute; z-index: 6; left: 0; right: 0; top: -3px; block-size: 6px; cursor: ns-resize; touch-action: none; }
 .tl-resize:hover { background: color-mix(in oklch, var(--accent-hi) 50%, transparent); }
 
