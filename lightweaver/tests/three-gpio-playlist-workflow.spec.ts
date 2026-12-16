@@ -201,7 +201,7 @@ test('three GPIO section patterns stay in Layout and a kept combo installs with 
     return saved.devices?.standaloneController?.looks?.find(look => look.label === 'Three-output combo');
   });
   expect(savedLook).toBeTruthy();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const comboCard = page.getByTestId('project-stack-card').filter({ has: page.locator('.project-stack-card-head strong').filter({ hasText: /^Three-output combo$/ }) });
   await expect(comboCard).toBeVisible();
   await comboCard.getByRole('button', { name: /Edit Three-output combo/ }).click();
@@ -226,7 +226,7 @@ test('three GPIO section patterns stay in Layout and a kept combo installs with 
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.pm')).toBeVisible();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('project-stack-card').filter({ hasText: 'Three-output combo' })).toBeVisible();
   await openStudioPlace(page, 'Playlist');
   await expect(page.getByTestId('playlist-row-combo-' + savedLook.id)).toBeVisible();

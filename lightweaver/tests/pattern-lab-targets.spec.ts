@@ -41,7 +41,7 @@ async function openSectionInLab(page: Page, selected = CENTRE) {
   // The saved stack is named in the Sections summary; its name field lives in
   // the stack editor, which opens only when the owner asks (since cebfa3d0).
   await expect(page.getByText(fixture.savedLook.label, { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Project stacks (1)' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Saved looks (1)' })).toBeVisible();
   await expect(page.getByTestId(`section-target-${selected}`)).toBeVisible();
   await page.getByTestId(`section-target-${selected}`).click();
   await page.getByTestId('open-pattern-lab').click();

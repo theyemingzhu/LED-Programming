@@ -180,7 +180,7 @@ test('Playlist Playing stat uses the shared send-status vocabulary, never its ow
 
 // ── Item 2: Playlist stays first on a phone ─────────────────────────────────
 
-test('at 390px Playlist keeps the order above the Project stacks / Patterns source picker', async ({ page }) => {
+test('at 390px Playlist keeps the order above the Saved looks / Patterns source picker', async ({ page }) => {
   const project = makePlaylistProject({ count: 2 });
   await gotoPlaylist(page, project);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -189,7 +189,7 @@ test('at 390px Playlist keeps the order above the Project stacks / Patterns sour
   const savedLooksPanel = page.getByTestId('playlist-source-picker');
   await expect(mainFirstChild).toBeVisible();
   await expect(savedLooksPanel).toBeVisible();
-  await expect(savedLooksPanel).toContainText('Project stacks (0)');
+  await expect(savedLooksPanel).toContainText('Saved looks (0)');
 
   const mainBox = await mainFirstChild.boundingBox();
   const savedBox = await savedLooksPanel.boundingBox();

@@ -293,7 +293,7 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
               </button>
               <div className="xp-foot">
                 <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile.recipe) }}/>
-                <span className="xp-name" data-testid="explore-name">{tile.name}</span>
+                <span className="xp-name" data-testid="explore-name" title={tile.name}>{tile.name}</span>
                 <button type="button" className="xp-icon xp-small" data-testid="explore-similar" aria-label={`More like ${tile.name}`} title="More like this" onClick={() => moreLike(tile)}>{Icon.similar}</button>
                 {onEditTile && <button type="button" className="xp-icon xp-small" data-testid="explore-open-builder" aria-label={`Edit ${tile.name} in the Builder`} title="Edit in Builder" onClick={() => editTile(tile)}>{Icon.edit}</button>}
                 <button type="button" className="xp-icon xp-small xp-star" data-testid="explore-star" aria-label={kept ? `Remove ${tile.name} from swatches` : `Keep ${tile.name} as a swatch`}

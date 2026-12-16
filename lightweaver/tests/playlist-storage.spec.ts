@@ -234,7 +234,7 @@ test('Playlist touch handle reorders on a coarse pointer', async ({ browser }) =
   const page = await context.newPage();
   try {
     await gotoPlaylist(page, makePlaylistProject({ count: 3 }));
-    // The ambient "Restored from recovery copy" workspace notice (unrelated
+    // The ambient "Unsaved work kept from last time" workspace notice (unrelated
     // to anything under test here; it fires whenever no lifecycle record is
     // persisted) docks bottom-left and can still land on interactive content
     // at some viewport heights. Dismiss it before the drag so this test

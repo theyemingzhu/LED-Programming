@@ -179,9 +179,9 @@ for (const vp of VIEWPORTS) {
     await page.waitForTimeout(2000);
     const status1 = await page.getByTestId('look-save-status').textContent().catch(() => null);
     const afterDbl = await storedLooks(page);
-    await page.getByRole('tab', { name: /Project stacks/ }).click().catch(() => {});
+    await page.getByRole('tab', { name: /Saved looks/ }).click().catch(() => {});
     await page.waitForTimeout(500);
-    const tabLabel = await page.getByRole('tab', { name: /Project stacks/ }).textContent().catch(() => null);
+    const tabLabel = await page.getByRole('tab', { name: /Saved looks/ }).textContent().catch(() => null);
     const cards = await page.getByTestId('project-stack-card').allTextContents().catch(() => []);
     await page.screenshot({ path: info.outputPath('stacks.png') });
     // Second round: a different look, double-click again.
@@ -191,7 +191,7 @@ for (const vp of VIEWPORTS) {
     await page.getByTestId('look-save-preset').dblclick({ timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(2000);
     const afterSecond = await storedLooks(page);
-    await page.getByRole('tab', { name: /Project stacks/ }).click().catch(() => {});
+    await page.getByRole('tab', { name: /Saved looks/ }).click().catch(() => {});
     const cards2 = await page.getByTestId('project-stack-card').allTextContents().catch(() => []);
     // Install and compare with the card.
     const inst = page.getByTitle('Install the current look on the card');
