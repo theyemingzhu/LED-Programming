@@ -80,16 +80,22 @@ export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, sele
                      data-testid={change ? `timeline-change-${change.id}` : `timeline-linked-${layer.layerId}`}
                      tabIndex={change ? 0 : -1} role={change ? 'button' : undefined}
                      aria-label={change ? `${chip.name} changes to ${label}` : `${chip.name} plays ${label}, set in the Layers panel`}
-                     title={change ? `${chip.name} changes to ${label}. Double-click for its options. Delete removes it.` : `${label}. Set in the Layers panel.`}
+                     title={change ? `${chip.name} changes to ${label}${change.kind && change.kind !== 'blend' ? ` as a ${change.kind}` : ''}. Right-click for how it takes over, double-click for its options. Delete removes it.` : `${label}. Set in the Layers panel.`}
                      onClick={event => { event.stopPropagation(); if (change) onSelectChange(change.id); }}
+                     onContextMenu={event => { if (!change) return; event.preventDefault(); event.stopPropagation(); onSelectChange(change.id); actions.openChangeMenu(change.id, event.clientX, event.clientY); }}
                      onDoubleClick={event => { event.stopPropagation(); if (stop.swatchId) actions.editSwatch(stop.swatchId); }}
                      onKeyDown={event => {
                        if (!change) return;
                        if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); event.stopPropagation(); actions.removeChange(change.id); }
                        else if (event.key === 'Enter') actions.editSwatch(stop.swatchId);
+                       else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                         event.preventDefault();
+                         const box = event.currentTarget.getBoundingClientRect();
+                         actions.openChangeMenu(change.id, box.left + 8, box.bottom);
+                       }
                      }}>
                   {change && fadePx > 1 && previous && (
-                    <span className="tl-wedge" aria-hidden="true" style={{ width: Math.min(fadePx, width), background: swatchGradient(arrangements, previous.swatchId) || undefined }}/>
+                    <span className="tl-wedge" aria-hidden="true" data-kind={change.kind || 'blend'} data-dir={change.kind === 'wipe' ? change.dir : undefined} style={{ width: Math.min(fadePx, width), background: swatchGradient(arrangements, previous.swatchId) || undefined }}/>
                   )}
                   <span className="tl-clip-label">{!change && <LinkGlyph/>}{label}</span>
                   {change && <span className="tl-grip tl-grip-start" data-testid={`timeline-change-move-${change.id}`} title={`Drag to move. At ${formatFade(change.atMs)} s`} onPointerDown={event => startMove(event, change)}/>}
