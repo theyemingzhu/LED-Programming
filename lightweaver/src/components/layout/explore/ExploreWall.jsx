@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { customSwatches } from '../../../lib/groupings.js';
 import { renderBuiltPatternAt } from '../../../lib/builtPattern.js';
 import { exploreWall } from '../../../lib/exploreGenerator.js';
@@ -18,6 +19,8 @@ import './explore.css';
 
 const FRAME_MS = 83; // about 12 frames a second
 const COUNT = 15;
+const LIFT_PX = 6; // matches the pointer lift in layers/usePointerDrag.js: a press that moves further is a drag, not a try
+const cardPlaysRecipes = capabilities => Number(capabilities?.layerRecipes) >= 1;
 
 const Icon = {
   back: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>,
@@ -89,7 +92,7 @@ function TileCanvas({ recipe, geometry, subscribe }) {
   return <canvas ref={canvasRef} className="xp-canvas" aria-hidden="true"/>;
 }
 
-export function ExploreWall({ groupings, update, strips, scope, onClose, onEditTile = null, closeRef = null, yieldTo = false }) {
+export function ExploreWall({ groupings, update, strips, scope, onClose, onEditTile = null, closeRef = null, yieldTo = false, tileDrag = null }) {
   // What the visit plays on was fixed when it opened; the arrangement may change under it as tiles are tried.
   const { groupingId, grouping, targets, scopeLabel } = scope;
   const geometry = useMemo(() => buildExploreGeometry({ strips, grouping, targets }), [strips, grouping, targets]);
@@ -101,6 +104,9 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
   const [keptIds, setKeptIds] = useState(() => new Set());
   const [cols, setCols] = useState(5);
   const rootRef = useRef(null);
+  const pressRef = useRef(null); // where a press on a picture began, so a drag does not also count as a try
+  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const recordingOnly = isCardLinkConnected(cardLink) && Boolean(cardLink?.readiness) && !cardPlaysRecipes(cardLink.readiness.capabilities);
 
   // The session: what the scope played before, and every tile touched.
   const session = useRef({ originals: captureOriginals(grouping, targets), tiles: new Map(), visited: new Set(), tried: null, kept: new Set(), done: false });
@@ -254,6 +260,28 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
   useEffect(() => () => finish(), [finish]);
   useEffect(() => { rootRef.current?.focus({ preventScroll: true }); }, []);
 
+  // Pointer handlers for a picture or chip that can be carried to a layer, strip, LED or the Timeline.
+  // They only lift after a few pixels, so a click still tries and a double-click still edits.
+  const carry = tile => {
+    const lift = typeof tileDrag === 'function' ? tileDrag(tile) : null;
+    return {
+      ...(lift || {}),
+      onPointerDown: event => { pressRef.current = { x: event.clientX, y: event.clientY, moved: false }; lift?.onPointerDown?.(event); },
+      onPointerMove: event => {
+        const press = pressRef.current;
+        if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= LIFT_PX) press.moved = true;
+        lift?.onPointerMove?.(event);
+      },
+    };
+  };
+  const pressed = action => event => {
+    const press = pressRef.current;
+    pressRef.current = null;
+    if (press?.moved) { event.preventDefault(); return; }
+    action();
+  };
+
+  const keptTiles = [...keptIds].map(id => session.current.tiles.get(id)).filter(Boolean);
   const rows = Math.ceil(wall.length / cols);
   return (
     <section ref={rootRef} className="xp" tabIndex={-1} data-testid="explore" data-parent={parent?.name || undefined} aria-label="Explore patterns"
@@ -265,7 +293,22 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
                   title="Use this pattern and close" onClick={useTried}>{Icon.check}</button>
         )}
         <h2 className="xp-title">Explore</h2>
-        <span className="xp-scope" data-testid="explore-scope" title={scopeLabel}>{scopeLabel}</span>
+        <span className="xp-scope" data-testid="explore-scope" title="Close Explore and select a layer to try somewhere else.">{scopeLabel === 'whole piece' ? 'Trying on the whole piece' : `Trying on ${scopeLabel}`}</span>
+        {keptTiles.length > 0 && (
+          <div className="xp-kept" data-testid="explore-kept" role="group" aria-label="Kept">
+            {keptTiles.map(tile => (
+              <span key={tile.id} className={`xp-keep${triedId === tile.id ? ' is-tried' : ''}`} data-testid="explore-kept-chip">
+                <button type="button" className="xp-keep-try" data-testid="explore-kept-try" aria-label={`Try ${tile.name}`} title={`Try ${tile.name}`}
+                        {...carry(tile)} onClick={pressed(() => tryOn(tile))}>
+                  <span className="xp-chip" aria-hidden="true" style={{ background: gradientOf(tile.recipe) }}/>
+                  <span className="xp-keep-name">{tile.name}</span>
+                </button>
+                <button type="button" className="xp-icon xp-small xp-star" data-testid="explore-kept-star" aria-pressed="true" aria-label={`Remove ${tile.name} from swatches`}
+                        title="Kept as a swatch. Press to remove it" onClick={() => toggleStar(tile)}>{Icon.star}</button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="xp-locks" role="group" aria-label="Keep from the pattern">
           {LOCKS.map(lock => (
             <button key={lock.id} type="button" className="xp-lock" data-testid={`explore-lock-${lock.id}`} aria-pressed={locks[lock.id]}
@@ -282,13 +325,15 @@ export function ExploreWall({ groupings, update, strips, scope, onClose, onEditT
         </label>
         <button type="button" className="xp-icon" data-testid="explore-new" aria-label="New wall" title="New wall" onClick={newWall}>{Icon.fresh}</button>
       </div>
+      {recordingOnly && <p className="xp-note" data-testid="explore-recording-note">This card plays kept patterns as a 20 second recording. Update the card to play them live.</p>}
       <div className="xp-grid" data-testid="explore-grid">
         {wall.map(tile => {
           const tried = triedId === tile.id;
           const kept = keptIds.has(tile.id);
           return (
             <div key={tile.id} className={`xp-tile${tried ? ' is-tried' : ''}`} data-testid="explore-tile" data-tried={tried ? 'true' : undefined}>
-              <button type="button" className="xp-pic" data-testid="explore-try" aria-label={`Try ${tile.name}`} aria-pressed={tried} title={`Try ${tile.name}`} onClick={() => tryOn(tile)}>
+              <button type="button" className="xp-pic" data-testid="explore-try" aria-label={`Try ${tile.name}`} aria-pressed={tried} title={`Try ${tile.name}`}
+                      {...carry(tile)} onClick={pressed(() => tryOn(tile))} onDoubleClick={onEditTile ? () => editTile(tile) : undefined}>
                 <TileCanvas recipe={tile.recipe} geometry={geometry} subscribe={subscribe}/>
               </button>
               <div className="xp-foot">
