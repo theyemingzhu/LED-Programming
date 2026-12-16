@@ -52,7 +52,7 @@ const TABLE_LIMIT_WORDS = {
   rangesPerZone: ['wiring run in one section', 'wiring runs in one section'],
   looks: ['look', 'looks'],
   zoneSets: ['arrangement set', 'arrangement sets'],
-  playlistEntries: ['playlist entry', 'playlist entries'],
+  playlistEntries: ['Moment', 'Moments'],
 };
 
 function positiveInt(value) {

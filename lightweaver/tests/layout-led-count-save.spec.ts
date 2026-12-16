@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { migrateProject } from '../src/lib/projectModel.js';
+import { addMomentFromMenu } from './harness/timelineAdd';
 
 const CARD_ID = 'lw-led-count-save';
 const PROJECT_ID = 'led-count-piece';
@@ -305,7 +306,7 @@ test('a typed count honors the card limit and saves a longer strip without rewir
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'ready');
 });
 
-test('adding a playlist pattern lights Save to card on the footer', async ({ page }) => {
+test('adding a Timeline Moment lights Save to card on the footer', async ({ page }) => {
   const sourceProject = seedProject();
   sourceProject.devices.standaloneController.playlist = [{
     id: 'aurora', type: 'pattern', patternId: 'aurora', label: 'Aurora', enabled: true, createdAt: 0,
@@ -334,10 +335,8 @@ test('adding a playlist pattern lights Save to card on the footer', async ({ pag
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { nextProject: project, cardId: CARD_ID, buildId: BUILD_ID, fingerprint: projectFingerprint });
 
-  await page.goto('/#screen=playlist', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'Playlist', exact: true })).toBeVisible();
-  const addPlasma = page.getByTitle('Add Plasma', { exact: true });
-  await expect(addPlasma).toBeVisible();
+  await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline')).toBeVisible();
   await dispatchCardLink(page, [{
     type: 'card-verified',
     via: 'direct',
@@ -353,7 +352,7 @@ test('adding a playlist pattern lights Save to card on the footer', async ({ pag
 
   const footer = page.getByTestId('card-link-status');
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'ready');
-  await addPlasma.click();
+  await addMomentFromMenu(page, /^Plasma$/, { goto: false });
   await expect(footer).toContainText('Save to card');
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'content-mismatch');
   await expect(footer).toHaveAttribute('data-needs-save', 'true');

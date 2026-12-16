@@ -168,7 +168,7 @@ test('bare entry restores the remembered place only for the verified card', asyn
   }, { cardId: CARD_ID });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await connect(page);
-  await expect(page).toHaveURL(/#screen=playlist$/);
+  await expect(page).toHaveURL(/#screen=layout&time=open$/);
   await expectDraftPreserved(page);
   expect(mutations).toEqual([]);
 });

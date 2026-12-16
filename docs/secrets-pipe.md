@@ -15,8 +15,12 @@ infisical run --env=prod --path=/ -- bash scripts/secrets/sync-to-cloudflare.sh
 ```
 
 A name with no value in Infisical is skipped, and Cloudflare keeps what it
-has. New values take effect on the next deploy
-(`gh workflow run deploy-site.yml --ref main`).
+has. New values take effect on the next deploy. The deploy workflow needs the
+exact current `main` commit, so dispatch it with:
+
+```bash
+gh workflow run deploy-site.yml --ref main -f revision="$(git ls-remote origin refs/heads/main | cut -f1)"
+```
 
 ## A new Google sign-in client
 

@@ -30,6 +30,7 @@ import {
 import { convertExistingRunsToSections } from '../../../lib/sectionRunConversion.js';
 import { runSeparationMappingIssue } from './layoutRunSeparation.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
+import { renameStripLayers } from '../../../lib/groupings.js';
 import {
   connectedFamilyForStrip,
   createSectionFamily,
@@ -81,7 +82,7 @@ export function useLayoutStrips(ctx) {
   } = ctx;
   // Splitting rewrites the physical chain as well as the strip list, so this
   // one action reaches wiring directly (same route useLayoutWire takes).
-  const { wiring, updateWiring, projectName, applyRunSectionConversion, layoutSymmetry, setLayoutSymmetry } = useProject();
+  const { wiring, updateWiring, projectName, applyRunSectionConversion, layoutSymmetry, setLayoutSymmetry, setLayoutGroupings } = useProject();
   // A strip cut into pieces keeps its place in its symmetry side: the pieces
   // take its place in order, so the pattern still flows through the same LEDs
   // (inside the same undo step as the cut). Call after the strips are set.
@@ -164,10 +165,13 @@ export function useLayoutStrips(ctx) {
   // A strip's section carries the strip's name into Patterns, the playlist and
   // the card. Renaming the strip renames that section too, as long as the
   // section still has the strip's old name (one named separately keeps its own).
+  // A Layout layer that holds only this strip under its old name follows too:
+  // layers are what the card's zones are named after.
   const renameStrip = (id, name) => {
     const previous = strips.find(strip => strip.id === id)?.name;
     updateStrip(id, { name });
     if (!name || name === previous) return;
+    setLayoutGroupings?.(current => renameStripLayers(current, id, previous, name));
     setPatchBoard(current => {
       const follows = patch => patch?.source?.type === 'strip' && patch.source.stripId === id && patch.name === previous;
       if (!current?.patches?.some(follows)) return current;

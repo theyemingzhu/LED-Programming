@@ -1,4 +1,4 @@
-// Symmetry sides (lightweaver/todo/plans/symmetry-sides.md, "Card runtime
+// Symmetry sides (todo/plans/symmetry-sides.md, "Card runtime
 // config"): continuous zones, mirrorOf / mirrorFlip on zones and look zones,
 // the capability flag, and the wiring that keeps mirrors out of stream paths.
 import assert from 'node:assert/strict';

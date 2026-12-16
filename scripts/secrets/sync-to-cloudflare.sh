@@ -45,4 +45,5 @@ if [[ "$sent" -eq 0 ]]; then
   exit 1
 fi
 echo "Done: $sent value(s) sent to Cloudflare Pages project $PROJECT_NAME."
-echo "They take effect on the next deploy: gh workflow run deploy-site.yml --ref main"
+echo "They take effect on the next deploy:"
+echo '  gh workflow run deploy-site.yml --ref main -f revision="$(git ls-remote origin refs/heads/main | cut -f1)"'

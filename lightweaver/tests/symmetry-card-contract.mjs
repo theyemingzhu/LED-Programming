@@ -1,4 +1,4 @@
-// Studio -> card contract for symmetry sides (lightweaver/todo/plans/symmetry-sides.md).
+// Studio -> card contract for symmetry sides (todo/plans/symmetry-sides.md).
 // Builds 2-side, 4-side, 6-side and 8-side projects, prepares the card deployment, and checks the
 // resulting runtime config against the rules the firmware enforces:
 //   1. every looks[].zones[] patternId is a pattern the card can play

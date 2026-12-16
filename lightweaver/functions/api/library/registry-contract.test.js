@@ -5,6 +5,8 @@ import { Miniflare } from 'miniflare';
 
 import {
   createRegistryEmailPersonReader,
+  createRegistryGoogleSubjectsReader,
+  googleSubjectsForPerson,
   createRegistryKeeperReader,
   createRegistryPersonReader,
   keptPlateCodes,
@@ -166,6 +168,15 @@ test('a mailbox finds its person only when the registry verified it, whatever th
   assert.equal(await personIdForEmail(reader, 'unproven@example.test'), null);
   assert.equal(await personIdForEmail(reader, 'nobody@example.test'), null);
   assert.equal(await personIdForEmail(createRegistryEmailPersonReader({}), 'holder@example.test'), null);
+});
+
+test('a person lists their Google subjects only through google account rows', async t => {
+  const { db } = await fixture(t);
+  const reader = createRegistryGoogleSubjectsReader({ REGISTRY_DB: db });
+  assert.deepEqual(await googleSubjectsForPerson(reader, 'u-ada'), ['g-ada']);
+  assert.deepEqual(await googleSubjectsForPerson(reader, 'u-eve'), []);
+  assert.deepEqual(await googleSubjectsForPerson(reader, 'u-nobody'), []);
+  assert.equal(await googleSubjectsForPerson(createRegistryGoogleSubjectsReader({}), 'u-ada'), null);
 });
 
 test('the plate list shows titles and editions and searches by code and by title', async t => {

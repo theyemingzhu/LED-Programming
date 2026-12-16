@@ -153,3 +153,9 @@ body.is-dock-resizing, body.is-dock-resizing * { cursor: row-resize !important; 
 
 /* The spec-only Arrange hook is one pixel and no more, so it never sits over a row or a tab. */
 .la-mode-hooks .la-mode-hook { height: calc(var(--space-1) * 0.25); min-height: 0; max-width: 1px; overflow: hidden; }
+
+/* A panel torn off the dock fades and settles in. */
+@media (prefers-reduced-motion: no-preference) {
+  .dock-panel[data-floating] { animation: dock-float-in 140ms ease-out; }
+  @keyframes dock-float-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+}

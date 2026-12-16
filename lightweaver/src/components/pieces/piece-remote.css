@@ -58,7 +58,7 @@
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-hair);
 }
-.piece-remote-stage > svg { inline-size: 100%; block-size: 100%; }
+.piece-remote-stage > svg, .piece-stage-shape > svg { inline-size: 100%; block-size: 100%; }
 .piece-remote-status {
   position: absolute;
   left: var(--space-3);
@@ -207,3 +207,13 @@
 .piece-remote input[type=range].lw.piece-brightness::-moz-range-track { height: var(--space-1); border-radius: 99px; background: var(--bg-elev-2); }
 .piece-remote input[type=range].lw.piece-brightness::-moz-range-progress { height: var(--space-1); border-radius: 99px; background: var(--accent); }
 .piece-remote input[type=range].lw.piece-brightness::-moz-range-thumb { width: var(--space-6); height: var(--space-6); }
+
+/* A first visit: one large control, then one small card. */
+.piece-first-light { flex: 1 0 auto; display: grid; align-content: center; padding: var(--space-4) var(--space-3); }
+.piece-hero {
+  display: flex; align-items: center; justify-content: center; width: 100%; max-width: 24rem; margin-inline: auto;
+  min-height: calc(var(--control-h) + var(--space-6)); font-size: var(--text-title); font-weight: 600;
+}
+.piece-card { margin: var(--space-3); width: auto; align-self: center; max-width: 24rem; }
+.piece-more { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-4); }
+@media (max-width: 640px) { .piece-more .btn { min-height: var(--control-h-touch); } }

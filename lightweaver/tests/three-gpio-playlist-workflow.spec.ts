@@ -228,13 +228,16 @@ test('three GPIO section patterns stay in Layout and a kept combo installs with 
   await expect(page.locator('.pm')).toBeVisible();
   await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('project-stack-card').filter({ hasText: 'Three-output combo' })).toBeVisible();
-  await openStudioPlace(page, 'Playlist');
-  await expect(page.getByTestId('playlist-row-combo-' + savedLook.id)).toBeVisible();
-  await page.getByTestId('playlist-enabled-toggle').click();
+  await openStudioPlace(page, 'Timeline');
+  await expect(page.getByTestId('timeline')).toHaveAttribute('data-open', 'true');
+  await expect(page.locator('[data-testid^="timeline-moment-"], [data-testid^="timeline-row-"]').first()).toBeVisible();
+  await page.getByTestId('timeline-card').click();
+  await page.getByTestId('timeline-card-play-on').click();
   const configRequest = page.waitForRequest(request => request.url().endsWith('/api/config') && request.method() === 'POST');
-  await page.getByRole('button', { name: 'Install playlist on card' }).click();
+  await openStudioPlace(page, 'Patterns');
+  await page.getByTestId('pattern-install-on-card').click();
   await configRequest;
-  await expect(page.getByTestId('playlist-card-status')).toContainText('Playlist installed on card.');
+  await expect.poll(() => card.requests.filter(request => request.path === '/api/config').length).toBeGreaterThan(0);
 
   const installPayload = card.requests.filter(request => request.path === '/api/config').at(-1)?.body as any;
   expect(installPayload).toBeTruthy();

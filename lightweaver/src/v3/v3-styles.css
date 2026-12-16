@@ -7,8 +7,8 @@
    Direction: Olive & Ochre (approved 2026-12-02). Warm near-black grounds,
    low-saturation earth accents, the LED preview on the darkest step.
    Each colour has one job:
-     action   — what you can press (deep olive fill, thin olive edge)
-     accent   — olive text, lines and small marks
+     action   — what you can press (deep green fill, thin green edge)
+     accent   — green text, lines and small marks
      selected — the chosen option in a set (control-selected-*)
      focus    — keyboard focus ring
      live     — what is playing on the piece (ochre, --layer-1)
@@ -16,50 +16,50 @@
    ============================================================ */
 
 :root {
-  /* --- warm neutral surfaces (olive-leaning, very low chroma) --- */
-  --bg-app:     oklch(0.148 0.008 85);   /* app frame / behind panels */
-  --bg-canvas:  oklch(0.115 0.005 85);   /* LED preview and drawing canvas, darkest */
-  --bg-panel:   oklch(0.182 0.010 88);   /* side panels, bars */
-  --bg-elev:    oklch(0.216 0.012 90);   /* inputs, hover wells */
-  --bg-elev-2:  oklch(0.254 0.014 90);   /* raised chips, pressed */
-  --bg-sel:     oklch(0.236 0.020 110);  /* selected row well */
+  /* --- warm neutral surfaces (brown-leaning, low chroma; Adrian 2026-12-16: warm, rich, no blues) --- */
+  --bg-app:     oklch(0.148 0.012 68);   /* app frame / behind panels */
+  --bg-canvas:  oklch(0.115 0.007 68);   /* LED preview and drawing canvas, darkest */
+  --bg-panel:   oklch(0.182 0.014 68);   /* side panels, bars */
+  --bg-elev:    oklch(0.216 0.017 68);   /* inputs, hover wells */
+  --bg-elev-2:  oklch(0.254 0.020 68);   /* raised chips, pressed */
+  --bg-sel:     oklch(0.236 0.026 128);  /* selected row well */
 
-  --border:       oklch(0.288 0.012 90);
-  --border-soft:  oklch(0.240 0.011 90);
-  --border-hair:  oklch(0.206 0.010 90);
+  --border:       oklch(0.288 0.017 68);
+  --border-soft:  oklch(0.240 0.016 68);
+  --border-hair:  oklch(0.206 0.014 68);
 
   /* --- text --- */
-  --text-hi:    oklch(0.925 0.014 90);
-  --text-mid:   oklch(0.755 0.014 88);
+  --text-hi:    oklch(0.925 0.020 68);
+  --text-mid:   oklch(0.755 0.020 68);
   /* lo and faint both clear 4.5:1 on app, canvas, panel and elev grounds
      (Impeccable pass 2026-12-16: faint was 3.5 to 4.1 and failed everywhere). */
-  --text-lo:    oklch(0.665 0.014 85);
-  --text-faint: oklch(0.618 0.013 82);
+  --text-lo:    oklch(0.665 0.020 68);
+  --text-faint: oklch(0.618 0.019 68);
 
-  /* --- accent: olive, for text, lines and small marks --- */
-  --accent:      oklch(0.720 0.055 115);
-  --accent-hi:   oklch(0.775 0.058 115);
-  --accent-soft: oklch(0.720 0.055 115 / 0.18);
-  --accent-line: oklch(0.720 0.055 115 / 0.45);
-  --on-accent:   oklch(0.185 0.018 110);
+  /* --- accent: green, for text, lines and small marks --- */
+  --accent:      oklch(0.720 0.072 128);
+  --accent-hi:   oklch(0.775 0.075 128);
+  --accent-soft: oklch(0.720 0.072 128 / 0.18);
+  --accent-line: oklch(0.720 0.072 128 / 0.45);
+  --on-accent:   oklch(0.185 0.023 128);
 
-  /* --- action: the main button (deep olive fill, edge, pale ink) --- */
-  --action-fill:       oklch(0.330 0.040 115);
-  --action-fill-hover: oklch(0.370 0.045 115);
-  --action-edge:       oklch(0.560 0.055 115);
-  --action-ink:        oklch(0.880 0.045 112);
+  /* --- action: the main button (deep green fill, edge, pale ink) --- */
+  --action-fill:       oklch(0.330 0.052 128);
+  --action-fill-hover: oklch(0.370 0.058 128);
+  --action-edge:       oklch(0.560 0.072 128);
+  --action-ink:        oklch(0.880 0.058 128);
 
   /* --- controls: resting, hover, selected, disabled, focus --- */
-  --control-fill: oklch(0.254 0.014 90);
-  --control-hover: oklch(0.290 0.015 90);
-  --control-edge: oklch(0.300 0.012 90);
-  --control-selected: oklch(0.300 0.035 115);
-  --control-selected-edge: oklch(0.560 0.055 115);
-  --control-selected-ink: oklch(0.880 0.045 112);
-  --control-disabled-fill: oklch(0.200 0.009 88);
-  --control-disabled-edge: oklch(0.250 0.010 88);
-  --control-disabled-ink: oklch(0.560 0.012 85);
-  --focus-ring: oklch(0.820 0.060 100);
+  --control-fill: oklch(0.254 0.020 68);
+  --control-hover: oklch(0.290 0.022 68);
+  --control-edge: oklch(0.300 0.017 68);
+  --control-selected: oklch(0.300 0.046 128);
+  --control-selected-edge: oklch(0.560 0.072 128);
+  --control-selected-ink: oklch(0.880 0.058 128);
+  --control-disabled-fill: oklch(0.200 0.013 68);
+  --control-disabled-edge: oklch(0.250 0.014 68);
+  --control-disabled-ink: oklch(0.560 0.017 68);
+  --focus-ring: oklch(0.820 0.060 110);
 
   /* --- functional --- */
   --ok:     oklch(0.730 0.055 150);
@@ -67,7 +67,7 @@
   --danger: oklch(0.620 0.105 30);
   --warn:   oklch(0.745 0.075 70);
   --idle:   oklch(0.545 0.013 88);
-  --physical-start-marker: oklch(0.690 0.170 255);
+  --physical-start-marker: oklch(0.720 0.150 145);
   --physical-end-marker: oklch(0.665 0.190 28);
   /* A layer effect tag (Kaleidoscope): safety yellow, dark ink, in both themes. */
   --effect-tag: oklch(0.920 0.190 103);
@@ -141,25 +141,25 @@
   --text-faint: oklch(0.505 0.012 78);
   --on-accent: oklch(0.985 0.007 82);
   --idle: oklch(0.500 0.020 75);
-  /* Daylight keeps its existing look; only the accent family moves to olive. */
-  --accent: oklch(0.500 0.060 115);
-  --accent-hi: oklch(0.450 0.062 115);
-  --accent-soft: oklch(0.500 0.060 115 / 0.16);
-  --accent-line: oklch(0.500 0.060 115 / 0.45);
-  --action-fill: oklch(0.450 0.055 115);
-  --action-fill-hover: oklch(0.400 0.055 115);
-  --action-edge: oklch(0.380 0.055 115);
+  /* Daylight keeps its existing look; only the accent family moves to green. */
+  --accent: oklch(0.500 0.060 128);
+  --accent-hi: oklch(0.450 0.062 128);
+  --accent-soft: oklch(0.500 0.060 128 / 0.16);
+  --accent-line: oklch(0.500 0.060 128 / 0.45);
+  --action-fill: oklch(0.450 0.055 128);
+  --action-fill-hover: oklch(0.400 0.055 128);
+  --action-edge: oklch(0.380 0.055 128);
   --action-ink: oklch(0.975 0.010 95);
   --control-fill: oklch(0.935 0.012 78);
   --control-hover: oklch(0.875 0.018 75);
   --control-edge: oklch(0.800 0.012 75);
-  --control-selected: oklch(0.880 0.035 112);
-  --control-selected-edge: oklch(0.450 0.055 115);
+  --control-selected: oklch(0.880 0.035 128);
+  --control-selected-edge: oklch(0.450 0.055 128);
   --control-selected-ink: oklch(0.250 0.035 110);
   --control-disabled-fill: oklch(0.955 0.008 80);
   --control-disabled-edge: oklch(0.865 0.010 80);
   --control-disabled-ink: oklch(0.490 0.010 75);
-  --focus-ring: oklch(0.450 0.055 115);
+  --focus-ring: oklch(0.450 0.055 128);
   color-scheme: light;
 }
 

@@ -1,4 +1,4 @@
-import { resolveHandoffStore, validateStagedCiphertext } from './_shared/store.js';
+import { HANDOFF_BUSY, resolveHandoffStore, validateStagedCiphertext } from './_shared/store.js';
 
 const responseHeaders = { 'cache-control': 'no-store', 'content-type': 'application/json; charset=utf-8' };
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: responseHeaders });
@@ -20,6 +20,7 @@ export async function onRequestPost({ request, env }) {
     return json(error.message === 'too-large' ? 413 : 400, { error: error.message });
   }
   const stored = await resolveHandoffStore(env).stage(record);
+  if (stored === HANDOFF_BUSY) return json(503, { error: 'handoff-busy' });
   return stored ? json(201, { staged: true, expiresAt: record.expiresAt }) : json(409, { error: 'token-already-staged' });
 }
 

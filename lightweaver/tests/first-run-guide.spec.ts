@@ -1,22 +1,26 @@
-// First run on a new computer: a browser holding only the untouched starter,
-// with no card answering, is shown three short steps on Card Home. It is
-// dismissable, never gates anything, and never returns once it is put away,
-// or once the browser holds the owner's own work.
+// "Start here": a browser holding only the untouched starter project sees three
+// drawn steps on Card Home (plug in the card, open what it plays, turn on the
+// lights). It is dismissable, never gates anything, never returns once put
+// away, and never shows to a browser that holds the owner's own work.
 import { test, expect } from '@playwright/test';
 import { createCardSimulator, readyInstallProject } from './harness/cardSimulator';
 import { cardState, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
 
 const guide = (page: any) => page.getByTestId('first-run-guide');
 
-test('a new computer with no card answering sees the guide, and putting it away is permanent', async ({ page }) => {
+test('a new computer with no card answering sees Start here, and putting it away is permanent', async ({ page }) => {
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
   await expect(guide(page)).toBeVisible({ timeout: 30000 });
-  await expect(guide(page)).toContainText('First time on this computer');
-  await expect(page.getByTestId('first-run-sign-in')).toBeVisible();
-  await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-done', 'false');
+  await expect(guide(page)).toContainText('Start here');
+  // Three steps, the first is current and its door is the one primary button.
+  await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-current', 'true');
   await expect(page.getByTestId('first-run-project')).toHaveAttribute('data-done', 'false');
-  // One door to find the card, and it is an ordinary button.
+  await expect(page.getByTestId('first-run-lights')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled();
+  await expect(guide(page).locator('.btn.primary')).toHaveCount(1);
+  // Sign-in is one quiet row, not a numbered step.
+  await expect(page.getByTestId('first-run-sign-in-door')).toBeVisible();
+  await expect(page.getByTestId('first-run-sign-in')).toHaveCount(0);
 
   await page.getByTestId('first-run-guide-dismiss').click();
   await expect(guide(page)).toHaveCount(0);
@@ -65,7 +69,7 @@ test('a fresh browser meeting a card that holds a project picks it up and the gu
   await expect(guide(page)).toHaveCount(0);
 });
 
-test('the sign-in step opens Google sign-in, not the old library login that answers 401 to a signed-out owner', async ({ page }) => {
+test('the quiet sign-in row opens Google sign-in, not the old library login that answers 401 to a signed-out owner', async ({ page }) => {
   const visited: string[] = [];
   await page.route('**/api/library/login**', route => { visited.push('library/login'); return route.fulfill({ status: 401, body: '{}' }); });
   await page.route('**/api/account/google/start**', route => {
@@ -78,4 +82,60 @@ test('the sign-in step opens Google sign-in, not the old library login that answ
   await expect.poll(() => visited).toEqual(['google/start']);
   // The screen to come back to is kept for the return from Google.
   expect(await page.evaluate(() => sessionStorage.getItem('lw_studio_google_return_v1'))).toContain('#screen=card');
+});
+
+async function connectedPracticeCard(page: any, stateId: string) {
+  const card = createCardSimulator(cardState(stateId));
+  await card.install(page);
+  await page.addInitScript(({ id, firmwareVersion, buildId }: any) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
+    localStorage.setItem('lw_card_host', 'lightweaver.local');
+    localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
+  }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
+  return card;
+}
+
+test('a fresh browser with a practice card reaches "Your lights are on." in at most three presses, and the card got the look', async ({ page }) => {
+  const card = await connectedPracticeCard(page, 'installed-legacy-fp');
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  await expect(guide(page)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-done', 'true', { timeout: 30000 });
+
+  let presses = 0;
+  const before = card.requests.filter(request => request.method === 'POST' && request.path === '/api/control').length;
+  // The card answers and can be commanded, so the lights need no other step first.
+  // Step 3: the card's own looks, as tiles. One tap plays one.
+  const tile = guide(page).locator('[data-testid^="first-run-look-"]').first();
+  await expect(tile).toBeVisible({ timeout: 30000 });
+  const testId = (await tile.getAttribute('data-testid')) || '';
+  const lookId = testId.replace('first-run-look-', '');
+  await tile.click();
+  presses += 1;
+  await expect(page.getByTestId('first-run-success')).toContainText('Your lights are on.', { timeout: 20000 });
+  expect(presses).toBeLessThanOrEqual(3);
+  const writes = card.requests.filter(request => request.method === 'POST' && request.path === '/api/control');
+  expect(writes.length).toBeGreaterThan(before);
+  const played = writes.map(request => request.body as Record<string, unknown>).find(body => body?.patternId === lookId);
+  expect(played, 'the card received the chosen look').toBeTruthy();
+  // It never asks for more light than the card already gives.
+  expect(played && 'brightness' in played).toBeFalsy();
+  expect(card.playingId()).toBe(lookId);
+
+  // The success card stays until a door is pressed; Done puts it away for good.
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId('first-run-success')).toBeVisible();
+  await expect(page.getByTestId('first-run-layout')).toBeVisible();
+  await expect(page.getByTestId('first-run-looks')).toBeVisible();
+  await page.getByTestId('first-run-done').click();
+  await expect(guide(page)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('lw_first_run_guide_v1'))).toBe('done');
+});
+
+test('a blank card does not dead-end: step 2 offers the setup door', async ({ page }) => {
+  await connectedPracticeCard(page, 'factory-blank');
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-done', 'true', { timeout: 30000 });
+  await expect(page.getByTestId('first-run-project-door')).toBeEnabled();
+  await expect(page.getByTestId('first-run-project-door')).toHaveText('Set it up');
+  await expect(guide(page).locator('[data-testid^="first-run-look-"]')).toHaveCount(0);
 });

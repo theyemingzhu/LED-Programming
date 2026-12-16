@@ -75,7 +75,7 @@ test('undo restores repeated cue identities, order and timing beside a standalon
     return { looks: controller.looks, playlist: controller.playlist, controls: controller.controls };
   });
   const before = await readState();
-  await expect(page.getByTestId('look-delete')).toHaveAccessibleName(/delete.*2 entries from playlist/i);
+  await expect(page.getByTestId('look-delete')).toHaveAccessibleName(/delete.*2 Moments from timeline/i);
   await page.getByTestId('look-delete').click();
   await expect.poll(async () => (await readState()).playlist.map(entry => entry.id)).toEqual(['between-cues']);
   await page.getByTestId('look-delete-undo').click();
@@ -83,17 +83,18 @@ test('undo restores repeated cue identities, order and timing beside a standalon
   await expect.poll(readState).toEqual(before);
   await page.reload();
   await page.evaluate(() => { window.location.hash = '#screen=playlist'; });
-  const rows = page.locator('[data-playlist-index]');
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toHaveAttribute('data-testid', 'playlist-row-evening-cue');
-  await expect(rows.nth(1)).toHaveAttribute('data-testid', 'playlist-row-between-cues');
-  await expect(rows.nth(2)).toHaveAttribute('data-testid', 'playlist-row-return-cue');
-  await expect(page.getByTestId('playlist-dwell-evening-cue')).toHaveValue('2');
-  await expect(page.getByTestId('playlist-dwell-return-cue')).toHaveValue('1.25');
-  await expect(page.getByTestId('playlist-fade-seconds')).toHaveValue('2.2');
-  await expect(page.getByTestId('playlist-enabled-toggle')).toHaveAttribute('aria-pressed', 'true');
-  await rows.first().scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath('restored-playlist-cues.png') });
+  // The retired Playlist address opens the Timeline. It draws the cues that play, in order;
+  // the disabled third cue keeps its place in the stored list but is not drawn.
+  const moments = page.locator('[data-testid^="timeline-row-"], [data-testid^="timeline-moment-"][data-moment-id]');
+  await expect(moments).toHaveCount(2);
+  await expect(moments.nth(0)).toHaveAttribute('data-testid', /timeline-(row|moment)-evening-cue/);
+  await expect(moments.nth(1)).toHaveAttribute('data-testid', /timeline-(row|moment)-between-cues/);
+  const stored = await readState();
+  expect(stored.playlist.map(entry => entry.id)).toEqual(['evening-cue', 'between-cues', 'return-cue']);
+  expect(stored.playlist.find(entry => entry.id === 'evening-cue').dwellSeconds).toBe(120);
+  expect(stored.playlist.find(entry => entry.id === 'return-cue')).toMatchObject({ dwellSeconds: 75, enabled: false });
+  expect(stored.controls.playlist).toMatchObject({ fadeMs: 2200, enabled: true });
+  await page.screenshot({ path: testInfo.outputPath('restored-timeline-moments.png') });
 });
 
 test('undo does not overwrite a newer edit to another look', async ({ page }) => {

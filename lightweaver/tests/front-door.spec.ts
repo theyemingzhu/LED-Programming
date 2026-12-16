@@ -59,12 +59,13 @@ test('an address that names a screen skips the door', async ({ page }) => {
   await expect(page.getByTestId('front-door')).toHaveCount(0);
 });
 
-test('a pieces address shows Open your lights, not the door', async ({ page }) => {
+test('a pieces address shows the owner sign-in, not the door', async ({ page }) => {
   await strangerAt(page, `#screen=pieces&plate=${PLATE}`);
-  await expect(page.getByTestId('open-lights')).toBeVisible();
+  const gate = page.getByTestId('owner-sign-in');
+  await expect(gate).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
-  await expect(page.getByTestId('open-lights').getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
-  await expect(page.getByTestId('open-lights').getByTestId('privacy-help-link')).toBeVisible();
+  await expect(gate.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
+  await expect(gate.getByTestId('privacy-help-link')).toBeVisible();
 });
 
 test('a signed-in customer skips the door and lands on Your pieces', async ({ page }) => {

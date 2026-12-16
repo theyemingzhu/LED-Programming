@@ -301,7 +301,7 @@ export function compileSceneExpressionNative(value, {
   validateRepeatInstanceFidelity(source, catalog, reasons);
 
   if (source.loop.mode !== 'repeat') {
-    reasons.push(reason('loop-native-unsupported', 'Native playlist playback currently requires a repeating scene.'));
+    reasons.push(reason('loop-native-unsupported', 'Native timeline playback currently requires a repeating scene.'));
   }
   if (!compiledWiring?.ok || !Array.isArray(compiledWiring?.zones) || !Array.isArray(compiledWiring?.pixels)) {
     reasons.push(reason('compiled-wiring-required', 'Current compiled wiring is required for native expression playback.'));
@@ -320,14 +320,14 @@ export function compileSceneExpressionNative(value, {
     if (step.transitionFromPrevious.mode !== 'cut' || step.transitionFromPrevious.durationMs !== 0) {
       reasons.push(reason(
         'transition-native-unsupported',
-        'Only zero-duration cuts have a faithful lowering to the current card playlist.',
+        'Only zero-duration cuts have a faithful lowering to the current card timeline.',
         { stepId: step.id, stepIndex },
       ));
     }
     if (step.holdMs < 1000 || step.holdMs > 3_600_000 || step.holdMs % 1000 !== 0) {
       reasons.push(reason(
         'hold-native-unsupported',
-        'Native playlist holds must be whole seconds from 1 through 3600.',
+        'Native timeline holds must be whole seconds from 1 through 3600.',
         { stepId: step.id, stepIndex },
       ));
     }
@@ -376,7 +376,7 @@ export function compileSceneExpressionNative(value, {
     createdAt: index,
   })), { savedLooks, allowEmpty: true });
   if (playlist.length !== source.steps.length) {
-    reasons.push(reason('playlist-capacity', 'The current card playlist could not retain every scene step.'));
+    reasons.push(reason('playlist-capacity', 'The current card timeline could not retain every scene step.'));
     return failure(resolved, reasons);
   }
 

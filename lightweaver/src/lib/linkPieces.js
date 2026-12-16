@@ -38,6 +38,28 @@ export function rippleStartId(ids) {
   return list.length >= 3 ? list[Math.floor((list.length - 1) / 2)] : null;
 }
 
+// Where the found cards land in a place that may already hold pieces.
+// `inPlace` are the place's artworks; `included` the ids of the found cards
+// that will be made, in hanging order; `placeCount` the first free position.
+// Answers { numberOf: Map(id -> number shown, counted from 1), total, startId }.
+// The numbers are the positions the pieces will take, and the ripple start is
+// the place panel's rule over the whole row: the pieces already there with a
+// card, by position, then the new ones. It can fall on a piece already there,
+// and then no found card is the start.
+export function foundRow({ inPlace = [], included = [], placeCount = 0 } = {}) {
+  const numberOf = new Map(included.map((id, index) => [id, Math.min(placeCount + index, 999) + 1]));
+  const there = (Array.isArray(inPlace) ? inPlace : [])
+    .filter(artwork => artwork?.cardId)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || String(a.name ?? '').localeCompare(String(b.name ?? '')))
+    .map(artwork => artwork.id);
+  const start = rippleStartId([...there, ...included]);
+  return {
+    numberOf,
+    total: Math.min(placeCount + included.length, 1000),
+    startId: start && numberOf.has(start) ? start : null,
+  };
+}
+
 // ---- glow ----
 
 export const GLOW_HOLD_FOUND_MS = 900;

@@ -257,7 +257,6 @@
   .strip-discovery .strip-discovery-counts input::placeholder { font-size: var(--text-body); }
   .strip-discovery .strip-discovery-grid .strip-discovery-port { min-height: var(--lw-tap); height: auto; padding: var(--space-2); }
   :is(.app > .screen, .room-pane > .screen) .set .set-stat b { font-size: var(--text-section); }
-  :is(.app > .screen, .room-pane > .screen) .pm .pl-stat .v { font-size: var(--text-section); }
   :is(.app > .screen, .room-pane > .screen) .lw-setup-identity-door { min-height: 0; gap: 2px; }
 
   /* Card setup sheet */

@@ -235,7 +235,7 @@ test('old firmware or active playlist refuses Bench audition before any card wri
     const posts = [];
     await assert.rejects(auditionBenchPattern({ layout, confirmedPins: [16], pin: 16,
       patternId: 'fire', readZones: async () => zones(), readStatus: async () => status,
-      postControl: async body => posts.push(body) }), /update|playlist/i);
+      postControl: async body => posts.push(body) }), /update|timeline/i);
     assert.deepEqual(posts, []);
   }
 });
@@ -267,7 +267,7 @@ test('final install rejects same total pixels on a wrong GPIO zone', () => {
   assert.throws(() => requireBenchInstallReadback(config, status, expectedZones, 'card',
     { ...patterns, startupPatternId: 'other' }, wiring), /startup look/i);
   assert.throws(() => requireBenchInstallReadback(config, status, expectedZones, 'card',
-    { ...patterns, playlist: { enabled: true, fadeMs: 0, entries: [] } }, wiring), /saved playlist/i);
+    { ...patterns, playlist: { enabled: true, fadeMs: 0, entries: [] } }, wiring), /saved timeline/i);
   expectedZones.zones[1].ranges = [{ start: 29, count: 21 }];
   assert.throws(() => requireBenchInstallReadback(config, status, expectedZones, 'card', patterns, wiring), /section readback/i);
 });
@@ -292,5 +292,5 @@ test('enabled playlist may advance without losing the saved startup and zone map
   assert.equal(requireBenchInstallReadback(config, status, zones, 'card', patterns, wiring), true);
   assert.throws(() => requireBenchInstallReadback(config, status, zones, 'card',
     { ...patterns, playlist: { ...patterns.playlist, entries: [{ patternId: 'wrong', dwellSeconds: 1 }] } }, wiring),
-  /saved playlist/i);
+  /saved timeline/i);
 });

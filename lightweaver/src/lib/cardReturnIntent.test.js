@@ -70,7 +70,7 @@ test('the completion destination prefers where the owner actually was', () => {
   rememberCardReturnIntent({ hash: '#screen=playlist', cardId: 'lw-A' });
   assert.deepEqual(
     cardReturnDestination({ cardId: 'lw-A', resumeDestination: 'patterns' }),
-    { hash: '#screen=playlist', label: 'Back to Playlist', source: 'remembered' },
+    { hash: '#screen=playlist', label: 'Back to Timeline', source: 'remembered' },
   );
 
   clearCardReturnIntent();
@@ -89,4 +89,9 @@ test('screen labels are the owner-facing rail names', () => {
   assert.equal(cardReturnHashLabel('#screen=pattern-lab'), 'Lab');
   assert.equal(cardReturnHashLabel('#screen=patterns'), 'Patterns');
   assert.equal(cardReturnHashLabel('#screen=card'), '');
+});
+
+test('a return to the Timeline under Layout is labelled Timeline', () => {
+  assert.equal(cardReturnHashLabel('#screen=layout&time=open'), 'Timeline');
+  assert.equal(cardReturnHashLabel('#screen=layout'), 'Layout');
 });

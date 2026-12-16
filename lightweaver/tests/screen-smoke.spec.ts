@@ -15,7 +15,7 @@ import { openStudioPlace } from './harness/rooms';
 // items merged into it (Card Home), so it stands in for both here.
 // Pattern Lab is routable at #screen=pattern-lab but not a rail item (same
 // shape as Discovery). Do not put a fake rail label here.
-const SCREENS = ['Patterns', 'Playlist', 'Layout', 'Show', 'Card'];
+const SCREENS = ['Patterns', 'Timeline', 'Layout', 'Show', 'Card'];
 const STUDIO_SOURCE_REVISION = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const STUDIO_BUILD_NUMBER = Number(
   execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(),
@@ -517,9 +517,9 @@ test('background direct discovery stays unpaired until an explicit one-tap pair'
   await expect(page.getByTestId('card-link-status')).not.toHaveAccessibleName(/Connected/);
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Found . pair/);
 
-  // The owner's one tap on "Found — pair" is the explicit pair
+  // The owner's one tap on "Found, pair" is the explicit pair
   // (simpler-journeys C5): no dialog, no "Use this card instead".
-  await page.getByRole('button', { name: 'Found — pair', exact: true }).click();
+  await page.getByRole('button', { name: 'Found, pair', exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || 'null')?.id)).toBe('lw-passive-card');
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);

@@ -101,6 +101,21 @@ answers "not found".
   (`createRegistryPersonReader`, injectable as `registryPeople` in tests) and
   `passwordlessAuth.js` (`finishGoogle`).
 
+## One person, one account on an email code
+
+A holder who asks for an email code may already have an account here under a
+different email, made through Google before any person id was stored on it.
+Before an email code creates a customer account (`createKeeperCustomerByEmail`),
+Lightweaver asks the registry, read only, which Google subjects belong to the
+person: `SELECT accountId FROM account WHERE userId = ? AND providerId = 'google'
+LIMIT 20`. If a sign-in row here carries one of them, no account is made. When
+exactly one account matches and none of its rows names a person yet, the person
+id is stored on that row; a stored value is never replaced. When the registry
+cannot answer, nothing is made. The answer to the browser is the same 202 in every
+case, so the holder simply signs in with Google as before. Code:
+`registryKeepers.js` (`createRegistryGoogleSubjectsReader`, injectable as
+`registryGoogleSubjects` in tests).
+
 ## Picking a plate
 
 Setting a plate code no longer means typing it blind. In Studio, Projects, Artworks,

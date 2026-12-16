@@ -61,6 +61,16 @@ async function connect(page: Page) {
   await expect(page.getByText('Lights connected', { exact: true })).toBeVisible();
 }
 
+// A finger holds a Moment's handle, drags to another row and lets go there.
+async function holdMoment(page: Page, from: number, to: number) {
+  const handle = page.getByRole('img', { name: `Hold and drag to move Moment ${from}` });
+  const target = page.locator(`[data-moment-index="${to - 1}"]`);
+  const a = (await handle.boundingBox())!; const b = (await target.boundingBox())!;
+  await handle.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true, clientX: a.x + 5, clientY: a.y + 5 });
+  await page.waitForTimeout(500);
+  await page.evaluate(([x, y]) => window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', isPrimary: true, bubbles: true, clientX: x, clientY: y })), [b.x + 20, b.y + b.height / 2]);
+}
+
 test('installed patterns, persisted playlist and sliders work at phone and desktop sizes', async ({ page }, testInfo) => {
   const state = await mockClientCard(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -75,12 +85,12 @@ test('installed patterns, persisted playlist and sliders work at phone and deskt
   await page.getByRole('button', { name: 'Playing', exact: true }).click();
   // With no timeline yet the order is already open; with one it sits under the quiet fold.
   await expect(page.getByText('This piece has no timeline yet.')).toBeVisible();
-  await page.getByRole('button', { name: 'Add look' }).click();
+  await page.getByRole('button', { name: 'Add a Moment' }).click();
   const duration = page.getByRole('spinbutton', { name: /Duration for Moon garden/ });
   await duration.fill(''); await duration.fill('45'); await duration.press('Tab');
   await page.getByLabel('Look to add').selectOption('artwork-amber');
-  await page.getByRole('button', { name: 'Add look' }).click();
-  await page.getByRole('button', { name: 'Move entry 2 up' }).click();
+  await page.getByRole('button', { name: 'Add a Moment' }).click();
+  await holdMoment(page, 2, 1);
   await page.getByRole('button', { name: 'Save timeline', exact: true }).click();
   await expect(page.getByText('Timeline saved on your card.')).toBeVisible();
   expect(state.enabled).toBe(true);
@@ -110,10 +120,10 @@ test('installed patterns, persisted playlist and sliders work at phone and deskt
   await page.getByRole('button', { name: 'Playing', exact: true }).click();
   await page.getByText('Change the order', { exact: true }).click();
   await expect(page.getByRole('spinbutton', { name: /Duration for Moon garden/ })).toHaveValue('45');
-  await page.getByRole('button', { name: 'Remove entry 1' }).click();
+  await page.getByRole('button', { name: 'Remove Moment 1' }).click();
   await expect(page.locator('.cl-playlist-row')).toHaveCount(1);
   state.rejectSave = true;
-  await page.getByRole('button', { name: 'Save timeline', exact: true }).click();
+  await page.getByRole('button', { name: 'Save timeline', exact: true }).last().click();
   await expect(page.getByRole('alert')).toContainText('Playlist changed');
   expect(state.entries).toHaveLength(2);
 });

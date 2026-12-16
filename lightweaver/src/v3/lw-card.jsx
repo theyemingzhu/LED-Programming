@@ -1142,7 +1142,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
           )}
         </div>
       )}
-      <FirstRunGuide onFindCard={onOpenInstallerConnection || onOpenConnectionCenter || null} />
+      <FirstRunGuide onFindCard={onOpenInstallerConnection || onOpenConnectionCenter || null} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />
       <SetupScreen
         {...cardProps}
         healthFirmwareStatus={firmwareStatus}

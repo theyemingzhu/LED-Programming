@@ -1,6 +1,5 @@
 import { test, expect, type Route } from '@playwright/test';
 import { projectAction } from './harness/projectActions';
-import { openStudioPlace } from './harness/rooms';
 
 let cardMutations: string[];
 
@@ -58,17 +57,11 @@ test('phone keeps the ordered timeline directly below the live artwork', async (
   expect(inspectorBox!.y).toBeGreaterThan(timelineBox!.y);
 });
 
-test('Show opens the same shared scene source in its editor', async ({ page }) => {
-  const sceneId = await page.getByLabel('Scene', { exact: true }).inputValue();
+test('the Timeline offers a Lab scene for recording', async ({ page }) => {
   await page.getByLabel('Scene title').fill('Shared route scene');
-  await openStudioPlace(page, 'Scenes');
-  const sharedScene = page.locator(`[data-scene-id="${sceneId}"]`);
-  await expect(sharedScene).toContainText('Shared route scene');
-  await sharedScene.getByRole('button', { name: 'Edit scene' }).click();
-  await expect(page.getByTestId('scene-expression-editor')).toBeVisible();
-  await expect(page.getByText('Studio · Show · Scene')).toBeVisible();
-  await expect(page.getByLabel('Scene title')).toHaveValue('Shared route scene');
-  await expect(page.getByLabel('Scene', { exact: true })).toHaveValue(sceneId);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').expressionScenes?.scenes?.[0]?.name)).toBe('Shared route scene');
+  await page.evaluate(() => { window.location.hash = '#screen=show&tab=scenes'; });
+  await expect(page.getByTestId('timeline-scenes')).toContainText('One scene to bring into the Timeline');
 });
 
 test('switching to a new legacy-empty project clears the previous scene source', async ({ page }) => {

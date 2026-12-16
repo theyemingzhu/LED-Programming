@@ -343,7 +343,7 @@ test('throws an exact UTF-8 capacity error for an oversized compact combo', () =
       assert.equal(error.maxBytes, CARD_CONFIG_STORAGE_LIMIT_BYTES);
       assert.equal(
         error.message,
-        `Card configuration is ${expectedBytes} bytes, exceeding the ${CARD_CONFIG_STORAGE_LIMIT_BYTES}-byte flash storage limit. Reduce playlist looks, combo zones, or Kaleidoscope reflection points, then try again.`,
+        `Card configuration is ${expectedBytes} bytes, exceeding the ${CARD_CONFIG_STORAGE_LIMIT_BYTES}-byte flash storage limit. Reduce timeline looks, combo zones, or Kaleidoscope reflection points, then try again.`,
       );
       return true;
     },

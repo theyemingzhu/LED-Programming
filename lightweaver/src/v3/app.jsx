@@ -15,8 +15,7 @@ import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
 import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
-import { CUSTOMER_HOME_VIEW, customerScreenKeys, isCustomerHome } from '../lib/customerHome.js';
-import OpenYourLights, { OpenYourLightsLoading } from '../components/pieces/OpenYourLights.jsx';
+import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
 import FrontDoor, { FrontDoorLoading } from '../components/pieces/FrontDoor.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
 import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
@@ -181,6 +180,7 @@ import {
   sceneDeliveryFailureMessage,
 } from '../scene-expression/sceneExpressionInstall.js';
 import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
+import { ShortcutSheet } from '../components/shortcuts/ShortcutSheet.jsx';
 import {
   compareSceneExpressionPreviewSourceMapping,
   compareSceneExpressionPreviewTopology,
@@ -190,7 +190,6 @@ import { prepareCompOverlaysForSave, showCompSaveNotice } from './compOverlaySav
 const PatternScreen = lazy(() => import('./lw-pattern.jsx').then(module => ({ default: module.PatternScreen })));
 const PatternLabScreen = lazy(() => import('../pattern-lab/PatternLabScreen.jsx'));
 const LookDesignScreen = lazy(() => import('./lw-look-design.jsx'));
-const PlaylistScreen = lazy(() => import('./lw-playlist.jsx').then(module => ({ default: module.PlaylistScreen })));
 const ShowScreen = lazy(() => import('./lw-show.jsx').then(module => ({ default: module.ShowScreen })));
 const CardScreen = lazy(() => import('./lw-card.jsx').then(module => ({ default: module.CardScreen })));
 const CardSetupOverlay = lazy(() => import('../components/card/CardSetupOverlay.jsx'));
@@ -203,7 +202,6 @@ const STUDIO_SCREENS = [
   { id: 'layout', label: 'Layout', Component: LayoutScreen },
   { id: 'pattern', label: 'Patterns', Component: PatternScreen },
   { id: 'pattern-lab', label: 'Lab', Component: PatternLabScreen },
-  { id: 'playlist', label: 'Playlist', Component: PlaylistScreen },
   { id: 'show', label: 'Show', Component: ShowScreen },
 ];
 // Routable, but deliberately not in the rail:
@@ -215,7 +213,7 @@ const STUDIO_SCREENS = [
 //  behind a button on another screen meant most people never found it.)
 const SCREEN_KEYS = [...STUDIO_SCREENS.map(screen => screen.id), 'discovery', 'pattern-lab', 'look-design'];
 // Screens that actually render a light preview the short-strip control changes.
-const PREVIEW_SCREENS = new Set(['layout', 'pattern', 'pattern-lab', 'playlist', 'show']);
+const PREVIEW_SCREENS = new Set(['layout', 'pattern', 'pattern-lab', 'show']);
 // Transports that are on their way to an answer, not out of ideas. A card
 // reboots on purpose during a wiring light test; through all of it the footer
 // used to report its firmware as unknown.
@@ -381,7 +379,10 @@ function defaultView() {
 // reaches the Card screen only. The restriction narrows the screens the hash
 // may name; an unreachable one resolves to the card, so the URL stays the one
 // place the current screen is recorded.
-function viewOptions(artworkReadOnly = false, customerHome = false) {
+function viewOptions(artworkReadOnly = false, customerHome = false, inviteGate = false) {
+  // A signed-out visitor following a link to their piece names Your pieces,
+  // which draws its own sign-in card. The plate in the hash is kept.
+  if (inviteGate) return { screenKeys: [CUSTOMER_HOME_VIEW], fallbackView: CUSTOMER_HOME_VIEW, strict: true };
   // Someone who lives with a piece reaches their list and the opened piece,
   // and nothing else. The one gate for every maker screen is here.
   if (customerHome) {
@@ -611,8 +612,7 @@ const ROOM_TABS = {
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
   ],
   play: [
-    { id: 'playlist', label: 'Playlist', view: 'playlist', tab: '' },
-    { id: 'scenes', label: 'Scenes', view: 'show', tab: 'scenes' },
+    { id: 'timeline', label: 'Timeline', view: 'playlist', tab: '' },
     { id: 'live-sound', label: 'Live sound', view: 'show', tab: '' },
   ],
 };
@@ -976,7 +976,14 @@ function Shell({ offlineUpdateController = null }) {
   });
   const customerHomeRef = useRef(customerHome);
   customerHomeRef.current = customerHome;
-  const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current);
+  // The invitation link is read from the live URL: it is a pure function of the
+  // hash and the session, so no second record of the screen exists.
+  const routeStore = useMemo(() => createStudioRouteStore(window), []);
+  const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
+  const inviteGate = inviteSignInGate(cloudLibrary.session, routeHash);
+  const inviteGateRef = useRef(inviteGate);
+  inviteGateRef.current = inviteGate;
+  const viewOpts = () => viewOptions(artworkReadOnlyRef.current, customerHomeRef.current, inviteGateRef.current);
   useArtworkSeenReport();
   const [bridgeBooting, setBridgeBooting] = useState(() => isBridgeCallbackLocation());
   const [bridgeResult, setBridgeResult] = useState(readStoredBridgeResult);
@@ -988,9 +995,7 @@ function Shell({ offlineUpdateController = null }) {
   const resumeEntryHash = useRef(canonicalStudioHash(window.location.hash, studioViewFromHash(window.location.hash, viewOpts())));
   const resumeAttempted = useRef(false);
   const resumeUserNavigated = useRef(false);
-  const routeStore = useMemo(() => createStudioRouteStore(window), []);
-  const routeHash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
-  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome]);
+  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome, inviteGate]);
   const cardRoute = useMemo(() => cardRouteFromHash(routeHash), [routeHash]);
   // The lights follow the screen in front: a stream that belongs to another
   // screen parks until its screen is back, and a pattern click on this one shows.
@@ -1370,13 +1375,26 @@ function Shell({ offlineUpdateController = null }) {
     if (requested === 'setup') { openCardSection('setup'); return; }
     if (requested === 'card') { openCardSection(); return; }
     flushProjectAutosave();
+    // The Play entry and every old Playlist link open Layout with the Timeline up.
+    if (requested === 'play' || requested === 'playlist') {
+      const next = canonicalStudioHash('#screen=playlist', 'layout');
+      const current = routeStore.read();
+      if (current !== next) {
+        if (studioViewFromHash(current, viewOpts()) !== 'layout') routeStore.push(next);
+        else routeStore.replace(next);
+      }
+      // A Timeline the owner closed while the route already named it opens again.
+      window.dispatchEvent(new Event('lw:timeline-open'));
+      return;
+    }
     navigateToView(requested);
-  }, [flushProjectAutosave, navigateToView, openCardSection]);
+  }, [flushProjectAutosave, navigateToView, openCardSection, routeStore]);
   // A room tab is a route: the same screen with a different `tab`, or the
   // room's other screen. Same screen → replace (Back skips tab flips); another
   // screen → push, like a rail move. Blocked while a card write holds the route.
   const navigateRoomTab = useCallback((nextView, nextTab = '') => {
     if (installActiveRef.current) return;
+    if (nextView === 'playlist') { navigateStudio('playlist'); return; }
     const target = normalizeStudioView(nextView, viewOpts());
     const current = routeStore.read();
     const sameView = studioViewFromHash(current, viewOpts()) === target;
@@ -1386,7 +1404,7 @@ function Shell({ offlineUpdateController = null }) {
     const next = canonicalStudioHash(`#${params.toString()}`, target);
     if (sameView) routeStore.replace(next);
     else { flushProjectAutosave(); routeStore.push(next); }
-  }, [flushProjectAutosave, routeStore]);
+  }, [flushProjectAutosave, navigateStudio, routeStore]);
   const roomTab = studioTabFromHash(routeHash, view);
   const onRoomTabChange = useCallback(nextTab => navigateRoomTab(view, nextTab), [navigateRoomTab, view]);
 
@@ -1478,7 +1496,7 @@ function Shell({ offlineUpdateController = null }) {
     }
     const current = routeStore.read();
     routeStore.replace(canonicalStudioHash(current, studioViewFromHash(current, viewOpts())));
-  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, cloudLibrary.librarySettled]);
+  }, [routeHash, bridgeBooting, installActive, routeStore, artworkReadOnly, customerHome, inviteGate, cloudLibrary.librarySettled]);
 
   useEffect(() => {
     if (!workspaceEvent || workspaceEvent.persistent) return undefined;
@@ -1930,6 +1948,12 @@ function Shell({ offlineUpdateController = null }) {
             strips: snapshot.layout?.strips || [],
             patchBoard: snapshot.layout?.patchBoard,
             wiring: snapshot.layout?.wiring,
+            // Layout's arrangements carry the swatches' sound reactions: without
+            // them a count change would write a config that drops them.
+            groupings: snapshot.layout?.groupings || null,
+            symmetry: snapshot.layout?.symmetry || null,
+            sidesMirrored: snapshot.pattern?.sidesMirrored !== false,
+            symSettings: snapshot.pattern?.symSettings || null,
             standaloneController: snapshot.devices?.standaloneController,
             // The fingerprint above was built for this card's capabilities, so
             // the config it labels must be too.
@@ -2151,7 +2175,7 @@ function Shell({ offlineUpdateController = null }) {
       void saveProjectToCard();
       return;
     }
-    // "Found — pair" does what it says (simpler-journeys C5): pairing a card
+    // "Found, pair" does what it says (simpler-journeys C5): pairing a card
     // already found is the whole job, the same pairDiscoveredCard the dialog's
     // Connect calls. Only a failure opens the dialog, which then explains it.
     if (surface === 'pair') {
@@ -2593,7 +2617,7 @@ function Shell({ offlineUpdateController = null }) {
 
     const replacement = plan.replacementSummary;
     const replacementCopy = replacement
-      ? `This installs ${replacement.nextStepCount} scene step${replacement.nextStepCount === 1 ? '' : 's'} as the card playlist. Your ${replacement.previousLookCount} saved library look${replacement.previousLookCount === 1 ? '' : 's'} ${replacement.previousLookCount === 1 ? 'remains' : 'remain'} in the editable project.`
+      ? `This installs ${replacement.nextStepCount} scene step${replacement.nextStepCount === 1 ? '' : 's'} as the card timeline. Your ${replacement.previousLookCount} saved library look${replacement.previousLookCount === 1 ? '' : 's'} ${replacement.previousLookCount === 1 ? 'remains' : 'remain'} in the editable project.`
       : 'This installs the current project playback on the card.';
     const confirmed = window.confirm(
       cardNeedsTouch({ readiness: cardLink.readiness, evidence: cardEvidence })
@@ -3164,7 +3188,7 @@ function Shell({ offlineUpdateController = null }) {
         },
       }}
     >
-    <div className="app" data-customer-home={customerHome ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
+    <div className="app" data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         projectName={projectName || 'Untitled'}
         // Card Home already displays the project name in its status row.
@@ -3175,10 +3199,12 @@ function Shell({ offlineUpdateController = null }) {
         onRenameProject={setProjectName}
         onLoad={onLoad}
         onPreferences={() => openCardSection('preferences')}
-        customerHome={customerHome}
+        customerHome={customerHome || inviteGate}
       />
-      <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
-      <CardPickup cardLink={cardLink} active={underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
+      {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
+        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
+      )}
+      <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 
       {wrapRoom(
         <RoomPanes key={currentRoom?.id || underlyingView} views={paneViews} activeView={underlyingView}>
@@ -3237,6 +3263,7 @@ function Shell({ offlineUpdateController = null }) {
       )}
 
       <NoticeLayer />
+      <ShortcutSheet />
 
       <StatusBar
         cardSummary={{
@@ -3411,12 +3438,10 @@ function Shell({ offlineUpdateController = null }) {
   );
 }
 
-// The door link of a piece (#screen=pieces&plate=AR-...) opened by someone who
-// is not signed in. The maker's Studio would greet them with its Card setup, so
-// until the account is known they see a quiet wait, and when it is known to be
-// signed out, the one sign-in. The hash is left exactly as it came: it is what
-// lands them on Your pieces afterward. Every other address, and every other
-// session state, goes straight to the Studio as before.
+// The bare address in a browser that has never used the Studio, signed out,
+// gets the front door. A piece's door link (#screen=pieces...) is not handled
+// here: Your pieces shows its own sign-in card (OwnerSignIn) behind the invite
+// gate. Every other address and session state goes straight to the Studio.
 function safeLocalStorage() {
   try { return window.localStorage; } catch { return null; }
 }
@@ -3433,18 +3458,10 @@ function StudioDoor({ offlineUpdateController }) {
   const [firstVisit] = useState(() => wantsFrontDoor({
     entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window,
   }));
-  // Google brings a person back to a bare address; the screen they left is kept aside.
-  const wantsPiecesDoor = !makerChosen && !readPendingShareToken()
-    && (namesPieces(hash) || (Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash())));
-  const wantsFirstDoor = firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash);
-  const wantsDoor = wantsPiecesDoor || wantsFirstDoor;
+  const wantsDoor = firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
+    && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
   const status = library.session.status;
   const showDoor = wantsDoor && status === 'unauthenticated';
-  useEffect(() => {
-    // Back from Google without an account: put the door link back and clear the outcome.
-    if (!showDoor || !googleOutcome || !studioGoogleSignInOutcome()) return;
-    routeStore.replace(clearStudioGoogleSignInReturn());
-  }, [showDoor, googleOutcome, routeStore]);
   // Privacy and help is open to everyone, signed in or not, and needs no Studio.
   if (namesAbout(hash)) {
     return <PrivacyHelp onBack={() => {
@@ -3452,15 +3469,7 @@ function StudioDoor({ offlineUpdateController }) {
       else window.location.assign(`${window.location.pathname}${window.location.search}`);
     }} />;
   }
-  if (wantsDoor && status === 'loading') return wantsPiecesDoor ? <OpenYourLightsLoading /> : <FrontDoorLoading />;
-  if (showDoor && wantsPiecesDoor) {
-    return (
-      <OpenYourLights googleOutcome={googleOutcome} onOpenStudio={() => {
-        bootstrapFirstRunSetupRoute(true);
-        setMakerChosen(true);
-      }} />
-    );
-  }
+  if (wantsDoor && status === 'loading') return <FrontDoorLoading />;
   if (showDoor) {
     return (
       <FrontDoor googleOutcome={googleOutcome} onOpenStudio={() => {

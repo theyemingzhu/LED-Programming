@@ -17,7 +17,6 @@ const STUDIO_BUILDERS = [
     ],
   },
   { file: '../v3/lw-settings.jsx', calls: [['prepareCardDeployment', 1]] },
-  { file: '../v3/lw-playlist.jsx', calls: [['prepareCardDeployment', 1]] },
 ];
 
 function builderCalls(source, callee) {

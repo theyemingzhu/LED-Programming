@@ -11,11 +11,12 @@ import { applyGroupingToPreviewSegments } from '../lib/groupingPreview.js';
 import { groupingPlays } from '../lib/cardArrangement.js';
 import { playlistContainsComp, withCompInController } from '../lib/cardPlaylist.js';
 import {
-  customSwatches, groupingLines, playsOwnLook, resolveGrouping, setLayerLook, setStripLook, updateSwatch,
+  customSwatches, groupingHasFlows, groupingLines, playsOwnLook, selectGrouping, swatchOf, resolveGrouping, setLayerLook, setStripLook, updateSwatch,
 } from '../lib/groupings.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from './v3-data.js';
 import { OVERLAY_CARD_NOTE, hasVisibleOverlays, visibleOverlays } from '../lib/overlays.js';
-import { SoundMark } from '../components/layout/layers/SoundRow.jsx';
+import { SoundMark, SoundRow } from '../components/layout/layers/SoundRow.jsx';
+import { FeelRow } from '../components/layout/layers/FeelRow.jsx';
 import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { compOverlayStops } from '../lib/compOverlayPreview.js';
 import { placedLookGradient } from '../lib/placedSwatches.js';
@@ -62,6 +63,17 @@ export function compPlayers(groupings, groupingId) {
   return grouping ? playersOf(resolveGrouping(groupings, grouping)) : [];
 }
 
+const reactsToSwatch = (groupings, look) => Boolean(swatchOf(groupings, look?.swatchId)?.react);
+
+const openInLayout = (update, groupingId) => {
+  update(current => selectGrouping(current, groupingId));
+  window.location.hash = '#screen=layout';
+};
+
+// How many Moments of the Timeline play this comp.
+const momentsOf = (playlist, groupingId) => (Array.isArray(playlist) ? playlist : [])
+  .filter(item => item?.type === 'comp' && item.groupingId === groupingId).length;
+
 const patternLabel = (groupings, look) => {
   const custom = customSwatches(groupings).find(item => item.id === look?.swatchId);
   return custom?.name || REAL_PATTERN_BY_ID.get(look?.patternId)?.label || look?.patternId || '';
@@ -82,6 +94,7 @@ export function CompSections({ groupings, groupingId, players, selectedKey, onSe
               <span className="pm-section-look">
                 {fill && <span className="pm-section-palette" style={{ background: fill }} aria-hidden="true" />}
                 <span className="pm-section-pattern-name" data-testid="comp-section-pattern">{patternLabel(groupings, row.look)}</span>
+                {reactsToSwatch(groupings, row.look) && <SoundMark inline/>}
               </span>
             </button>
           </div>
@@ -94,6 +107,7 @@ export function CompSections({ groupings, groupingId, players, selectedKey, onSe
 export function CompTunePane({ groupings, groupingId, comp, player, update, stripName }) {
   if (!player) return null;
   const customs = customSwatches(groupings);
+  const swatch = swatchOf(groupings, player.look.swatchId);
   const name = player.key.startsWith('strip:') ? stripName(player.name) : player.name;
   return (
     <div className="card pm-pane pm-tune-pane" data-testid="comp-tune-pane">
@@ -106,6 +120,8 @@ export function CompTunePane({ groupings, groupingId, comp, player, update, stri
         </select><span/></label>
       <LookSliders prefix="comp" look={player.look} testIds={false}
                    onChange={patch => update(current => updateSwatch(current, player.look.swatchId, patch))}/>
+      <FeelRow swatch={swatch} update={update} bare/>
+      <SoundRow swatch={swatch} update={update} bare tools/>
     </div>
   );
 }
@@ -121,7 +137,7 @@ function CompPlayers({ groupings, groupingId, update, stripName }) {
       {rows.map(row => {
         return (
           <li key={row.key} className="comp-player" data-testid="comp-player">
-            <span className="comp-player-name" title={row.name}>{row.key.startsWith('strip:') ? stripName(row.name) : row.name}</span>
+            <span className="comp-player-name" title={row.name}>{row.key.startsWith('strip:') ? stripName(row.name) : row.name}{reactsToSwatch(groupings, row.look) && <SoundMark inline/>}</span>
             <select value={row.look.swatchId} aria-label={`Pattern for ${row.name}`} data-testid="comp-player-pattern"
                     onChange={event => update(current => row.pick(current, groupingId, event.target.value))}>
               {REAL_PATTERNS.map(pattern => <option key={pattern.id} value={pattern.id}>{pattern.label}</option>)}
@@ -164,9 +180,12 @@ export function CompShelf({
           const mixed = mixedStops.get(grouping.id);
           const top = visibleOverlays(grouping)[0] || null;
           const title = compTitle(grouping);
+          const moments = momentsOf(playlist, grouping.id);
+          const momentsNote = moments === 1 ? 'In the Timeline as 1 Moment' : `In the Timeline as ${moments} Moments`;
           return (
             <article key={grouping.id} className={`project-stack-card comp-chip${selected ? ' is-active' : ''}`} data-testid="comp-chip" data-grouping-id={grouping.id}
-                     data-overlays={top ? visibleOverlays(grouping).length : undefined}>
+                     data-overlays={top ? visibleOverlays(grouping).length : undefined}
+                     onDoubleClick={event => { if (!event.target.closest('button, select, input, summary, a')) openInLayout(update, grouping.id); }}>
               <button type="button" className="project-stack-name-button project-stack-card-head" aria-pressed={selected}
                       aria-label={`Preview the comp ${title}`}
                       title={top ? `A Layout arrangement with overlays on top. ${OVERLAY_CARD_NOTE}` : 'A Layout arrangement. Tuning it here or in Layout changes both.'}
@@ -178,18 +197,23 @@ export function CompShelf({
                 <strong>{title}</strong>
                 {groupingReactsToSound(groupings, grouping.id) && <SoundMark inline/>}
               </button>
-              <div className="project-stack-art" aria-hidden="true">
+              <div className="project-stack-art" aria-hidden="true"  data-testid="comp-art">
                 <LookArtwork segments={art} viewBox={viewBox}
                              colorsForTarget={id => mixed?.get(id) || art.find(segment => (segment.targetId || segment.id) === id)?.palette || null}/>
               </div>
               {top && <p className="comp-note comp-overlay-note" data-testid="comp-overlay-note">{OVERLAY_CARD_NOTE}</p>}
               <div className="project-stack-card-actions">
                 {inPlaylist
-                  ? <button type="button" className="btn" data-testid="comp-remove-from-playlist" disabled={disabled} aria-label={`Take ${grouping.name} out of the playlist`}
-                            onClick={() => setStandaloneController(previous => withCompInController(previous, grouping, false, { groupingIds: arrangementIds }))}>In playlist</button>
-                  : <button type="button" className="btn" data-testid="comp-add-to-playlist" disabled={disabled} aria-label={`Add ${grouping.name} to playlist`}
-                            onClick={() => setStandaloneController(previous => withCompInController(previous, grouping, true, { groupingIds: arrangementIds }))}>Playlist</button>}
+                  ? <button type="button" className="btn" data-testid="comp-remove-from-playlist" disabled={disabled} aria-label={`Take ${grouping.name} out of the Timeline`} title={momentsNote}
+                            onClick={() => setStandaloneController(previous => withCompInController(previous, grouping, false, { groupingIds: arrangementIds }))}>In Timeline</button>
+                  : <button type="button" className="btn" data-testid="comp-add-to-playlist" disabled={disabled} aria-label={`Add ${grouping.name} to the Timeline`} title="Add this comp to the Timeline as a Moment"
+                            onClick={() => setStandaloneController(previous => withCompInController(previous, grouping, true, { groupingIds: arrangementIds }))}>Add to Timeline</button>}
+                <button type="button" className="btn comp-open-layout" data-testid="comp-open-layout" aria-label={`Open ${grouping.name} in Layout`} title="Open in Layout"
+                        onClick={() => openInLayout(update, grouping.id)}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 11h4M11 9v4"/></svg>
+                </button>
               </div>
+              {groupingHasFlows(grouping) && <p className="comp-note comp-flow-note" data-testid="comp-flow-note">Flow shows in Layout.</p>}
               {selected && <CompPlayers groupings={groupings} groupingId={grouping.id} update={update} stripName={stripName}/>}
             </article>
           );

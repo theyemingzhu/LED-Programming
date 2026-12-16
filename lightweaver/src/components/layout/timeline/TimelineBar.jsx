@@ -1,3 +1,4 @@
+import { playheadTarget } from './timelineKeys.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
@@ -10,12 +11,12 @@ import {
   splitMoment, updateMomentChange,
 } from '../../../lib/cardPlaylist.js';
 import { compRecordingReason } from '../../../lib/compOverlayRecording.js';
-import { resolveGrouping, swatchOf } from '../../../lib/groupings.js';
+import { resolveGrouping } from '../../../lib/groupings.js';
 import { timelineStateAt } from '../../../lib/timeline.js';
 import { timelinePreviewPlan } from '../../../lib/timelinePreview.js';
 import { displayTime, nextMomentTime, previousMomentTime } from '../../../lib/timelineClock.js';
 import {
-  GUTTER_PX, changeTenthsFromX, clampZoom, fitPxPerSecond, insertIndexAtX, momentRects, timeToX, withLengthDraft, zoomAround,
+  GUTTER_PX, clampZoom, fitPxPerSecond, momentRects, timeToX, withLengthDraft, zoomAround,
 } from '../../../lib/timelineLayout.js';
 import { TimelineHeader, nextEnd } from './TimelineHeader.jsx';
 import { TimelineRuler } from './TimelineRuler.jsx';
@@ -26,6 +27,7 @@ import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
 import { AddMenu, ChangeMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
 import { MakeTimeline } from './MakeTimeline.jsx';
+import { ScenesToRecordings } from './ScenesToRecordings.jsx';
 import { generatorInputs } from './generatorInputs.js';
 import { hueOfColours } from '../../../lib/timelineGenerator.js';
 import { useTimelineStore } from './useTimelineStore.js';
@@ -35,6 +37,8 @@ import { publishTimelineFrame } from './timelineEngagement.js';
 import { momentName, momentColourStops } from './timelineColours.js';
 import { layerChips } from './layerChips.js';
 import { trackPointer } from './trackPointer.js';
+import { previewNoteFor, useTimelineDrops } from './timelineDrop.js';
+import { cardWaitSentences } from './cardWaits.js';
 
 const OPEN_KEY = 'lw_timeline_open';
 const HEIGHT_KEY = 'lw_timeline_height';
@@ -94,10 +98,19 @@ export function TimelineBar({ state }) {
   const varySeed = useRef(0);
 
   // #screen=layout&time=open opens it tall.
+  // The Play entry asks again with `lw:timeline-open` when the route already names it.
   useEffect(() => {
-    if (new URLSearchParams(window.location.hash.slice(1)).get('time') !== 'open') return;
-    setOpen(true);
-    setHeight(current => Math.max(current, TALL_HEIGHT));
+    const openTall = () => { setOpen(true); setHeight(current => Math.max(current, TALL_HEIGHT)); };
+    const onRoute = () => {
+      const route = new URLSearchParams(window.location.hash.slice(1));
+      // The retired Playlist, Play and Show › Scenes addresses are read before the route settles on Layout.
+      const retiredScenes = route.get('screen') === 'show' && route.get('tab') === 'scenes';
+      if (route.get('time') === 'open' || ['playlist', 'play'].includes(route.get('screen')) || retiredScenes) openTall();
+    };
+    onRoute();
+    const names = ['lw:timeline-open', 'hashchange'];
+    names.forEach(name => window.addEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
+    return () => names.forEach(name => window.removeEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
   }, []);
   useEffect(() => { remember(OPEN_KEY, open ? '1' : '0'); }, [open]);
 
@@ -180,6 +193,20 @@ export function TimelineBar({ state }) {
       if (!inUse || typing(event.target) || event.target.closest?.('button, [role="menuitem"], [role="slider"], a')) return;
       event.preventDefault();
       play();
+      return;
+    }
+    // Home, End and the arrows move the playhead while the Timeline is in use.
+    // A control that already uses the key (a Moment, a slider, a menu, a field) keeps it.
+    if ((event.key === 'Home' || event.key === 'End' || event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+        && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && hasMoments) {
+      const inUse = engaged || rootRef.current?.contains(document.activeElement);
+      if (!inUse || menu || making || typing(event.target)) return;
+      const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      if (event.target.closest?.('[role="slider"], [role="menuitem"], [role="menu"], select') || (arrow && event.target.closest?.('[data-moment-id]'))) return;
+      const to = playheadTarget(moments, clock.tMs, event.key);
+      if (to === null) return;
+      event.preventDefault();
+      scrub(to);
     }
   };
   useEffect(() => {
@@ -241,31 +268,11 @@ export function TimelineBar({ state }) {
     else if (action === 'remove') store.removeMoment(id);
   };
 
-  // A swatch lifted from the Pattern panel and dropped on the bar (LayersPanel hands it over).
-  const live = useRef({});
-  live.current = { moments, pxPerSecond, arrangements, store, select };
-  useEffect(() => {
-    const dropped = event => {
-      const { swatchId, x, element } = event.detail || {};
-      const { moments: list, pxPerSecond: pps, arrangements: groupings, store: owner } = live.current;
-      const target = element?.closest?.('[data-timeline-drop]');
-      if (!target) return;
-      const kind = target.dataset.timelineDrop;
-      const swatch = swatchOf(groupings, swatchId);
-      if (kind === 'layer') {
-        const moment = list.find(item => item.id === target.dataset.momentId);
-        if (!moment || !swatch) return;
-        const at = changeTenthsFromX(x - target.getBoundingClientRect().left, pps, moment.seconds);
-        owner.edit(items => addMomentChange(items, moment.id, { at, layerId: target.dataset.layerId, swatchId, fadeMs: 4000 }));
-      } else if (kind === 'moments' || kind === 'bar') {
-        if (!swatch?.patternId) return;
-        const index = kind === 'bar' ? list.length : insertIndexAtX(list, x - momentsTrackRef.current.getBoundingClientRect().left, pps);
-        owner.addMoment({ kind: 'pattern', id: swatch.patternId }, index);
-      }
-    };
-    window.addEventListener('lw:timeline-swatch-drop', dropped);
-    return () => window.removeEventListener('lw:timeline-swatch-drop', dropped);
-  }, []);
+  // Swatches and comps carried here, the drag hints, reveals and swatch focus (timelineDrop.js).
+  const drops = useTimelineDrops({
+    moments, pxPerSecond, arrangements, store, select, open, setOpen, setDropIndex, setMenu, momentsTrackRef, rootRef,
+    layersBlocked: moment => Boolean(noLayersSentence(moment, arrangements)),
+  });
 
   // --- layout: resize, zoom --------------------------------------------------
   const startResize = event => {
@@ -295,7 +302,8 @@ export function TimelineBar({ state }) {
 
   // --- the card ---------------------------------------------------------------
   const installed = lifecycleLabel(projectLifecycle || {}) === 'Installed on card';
-  const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : null;
+  // Offline the chip still opens the menu, so Play on the card can be set before a card is connected.
+  const cardLabel = card.connected ? (installed ? 'On the card' : 'Not on the card yet') : 'No card connected';
   const [cardMessage, setCardMessage] = useState('');
   const sendToCard = async verb => {
     try { await postPlaylistControlToCard(verb, cardConnectionOptionsFor(getCardLinkState(), card.host || undefined)); setCardMessage(''); }
@@ -306,6 +314,11 @@ export function TimelineBar({ state }) {
     if (selected?.type !== 'comp') return new Map();
     return layerChips(arrangements.groupings.find(item => item.id === selected.groupingId), strips, state.gpioColors);
   }, [selected, arrangements, strips, state.gpioColors]);
+
+  const cardSentences = useMemo(() => (card.connected
+    ? cardWaitSentences({ playlist: store.playlist, timing, arrangements, capabilities: card.status?.capabilities || null }) : []),
+  [card.connected, card.status?.capabilities, store.playlist, timing, arrangements]);
+  const previewNote = engaged ? previewNoteFor(playingMoment) : '';
 
   const menuMoment = menu?.id ? moments.find(item => item.id === menu.id) : null;
   const layersSentence = selected ? noLayersSentence(selected, arrangements) : '';
@@ -327,22 +340,24 @@ export function TimelineBar({ state }) {
         end={end} onEnd={() => store.setEnd(nextEnd(end))}
         onAdd={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'add', x: box.left, y: box.bottom }); }}
         zoom={zoomStep} onZoom={setZoomStep}
-        moments={moments} arrangements={arrangements} cardLabel={cardLabel} hasMoments={hasMoments}
+        moments={moments} arrangements={arrangements} cardLabel={cardLabel} cardWaits={cardSentences.length} hasMoments={hasMoments}
         onCardMenu={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'card', x: box.left - 120, y: box.bottom }); }}
         onMake={() => setMaking(value => !value)} makeOpen={making}
         onOpen={() => setOpen(true)}/>
+      {(drops.notice || previewNote) && <p className="tl-drop-notice" role="status" data-testid="timeline-notice">{drops.notice || previewNote}</p>}
       {open && (
         <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body">
+          <ScenesToRecordings onRecorded={store.addSceneRecordings}/>
           {!hasMoments && (
             <div className="tl-empty" data-testid="timeline-empty" data-timeline-drop="moments"
                  onDragOver={event => { if (Array.from(event.dataTransfer.types).includes('application/x-lightweaver-comp')) event.preventDefault(); }}
                  onDrop={event => { const id = event.dataTransfer.getData('application/x-lightweaver-comp'); if (id) { event.preventDefault(); store.addMoment({ kind: 'comp', id }, 0); } }}>
-              <p>Drag a comp or a pattern here to start a timeline.</p>
+              <p>Drag a comp or a swatch here to start a timeline.</p>
             </div>
           )}
           {hasMoments && narrow && <MomentList moments={moments} arrangements={arrangements} selectedId={selectedId} onSelect={select} actions={actions} onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })}/>}
           {hasMoments && !narrow && (
-            <div className="tl-grid" style={{ width: GUTTER_PX + totalPx }}>
+            <div className="tl-grid" style={{ width: GUTTER_PX + totalPx }} onDoubleClick={drops.onDoubleClick}>
               <div className="tl-row tl-ruler-row"><div className="tl-gutter"/><div className="tl-track"><TimelineRuler totalMs={timeline.lengthMs} pxPerSecond={pxPerSecond} onScrub={scrub}/></div></div>
               <div className="tl-row tl-moments-row">
                 <div className="tl-gutter"><span className="tl-gutter-name tl-strong">Moments</span></div>
@@ -353,7 +368,7 @@ export function TimelineBar({ state }) {
                               draft={draft} setDraft={setDraft}/>
                 </div>
               </div>
-              {selected && selectedRect && layersSentence && <NoLayersRow sentence={layersSentence}/>}
+              {selected && selectedRect && layersSentence && <NoLayersRow sentence={layersSentence} moment={selected}/>}
               {selected && selectedRect && hasLayerRows && (
                 <LayerRows moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} arrangements={arrangements} chips={chips}
                            selectedChangeId={selectedChangeId} onSelectChange={setSelectedChangeId} actions={layerActions}/>
@@ -396,6 +411,11 @@ export function TimelineBar({ state }) {
             <MenuItem testId="timeline-card-carry" onClick={() => { void sendToCard('play'); setMenu(null); }}>Carry on</MenuItem>
             <MenuItem testId="timeline-card-stay" onClick={() => { void sendToCard('pause'); setMenu(null); }}>Stay</MenuItem>
             <MenuItem testId="timeline-card-next" onClick={() => { void sendToCard('next'); setMenu(null); }}>Next</MenuItem>
+            <MenuItem testId="timeline-card-previous" onClick={() => { void sendToCard('previous'); setMenu(null); }}>Previous</MenuItem>
+          </>}
+          {cardSentences.length > 0 && <>
+            <MenuHead>Waiting for the card</MenuHead>
+            {cardSentences.map(sentence => <p key={sentence} className="tl-note" data-testid="timeline-card-wait">{sentence}</p>)}
           </>}
           {cardMessage && <p className="tl-note">{cardMessage}</p>}
         </PopMenu>

@@ -1095,18 +1095,18 @@ test('preserving USB recovery refuses to pair a different card at the joined add
 });
 
 test('preserving update: the continue button returns the owner to the task an update interrupted', async ({ page }) => {
-  // The owner was on Playlist when they entered this update (from the footer
+  // The owner was on the Timeline when they entered this update (from the footer
   // chip, Connection Center, or Setup — every one of those callers records
   // this before routing here). Once the card is verified back on the target
   // build, the panel offers exactly one button, and it must go home instead
   // of always defaulting to Patterns.
-  await openPreservingFixture(page, 'wifi', 'reload-valid', 'current', { returnHash: '#screen=playlist' });
+  await openPreservingFixture(page, 'wifi', 'reload-valid', 'current', { returnHash: '#screen=layout&time=open' });
   const panel = page.getByTestId('preserving-update-panel');
   await expect(panel).toContainText(`Reconnected to Card ${CARD_ID} on firmware 1.2.0 · Build 1300`);
   const continueButton = panel.getByTestId('preserving-update-continue');
-  await expect(continueButton).toHaveText('Back to Playlist');
+  await expect(continueButton).toHaveText('Back to Timeline');
   await continueButton.click();
-  await expect(page).toHaveURL(/#screen=playlist$/);
+  await expect(page).toHaveURL(/#screen=layout&time=open$/);
   // Pressed once, spent once: a second visit to this update must not still
   // offer a stale destination from the last interruption.
   expect(await page.evaluate(() => sessionStorage.getItem('lw_card_return_intent_v1'))).toBeNull();

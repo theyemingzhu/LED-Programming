@@ -388,7 +388,7 @@ export function buildCardPlaylistConfig(playlist = [], savedLooks = [], timing =
   if (tableLimits) {
     assertCardTableCapacity({ looks: activeCount, playlistEntries: enabled ? activeCount : 0 }, tableLimits);
   } else if (activeCount > CARD_PLAYLIST_LIMIT) throw new RangeError(`The card supports ${CARD_PLAYLIST_LIMIT} installed looks. Remove entries before installation.`);
-  else if (enabled && activeCount > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The timed playlist supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Remove entries before installation.`);
+  else if (enabled && activeCount > CARD_PLAYLIST_ENTRY_LIMIT) throw new RangeError(`The timeline supports ${CARD_PLAYLIST_ENTRY_LIMIT} entries. Remove entries before installation.`);
   const active = normalized.filter(item => item.enabled !== false);
   const entries = active.map(item => ({
     patternId: item.id,

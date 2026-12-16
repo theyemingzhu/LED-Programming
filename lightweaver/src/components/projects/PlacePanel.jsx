@@ -444,7 +444,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
               <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>
             </div>
           )}
-          <GuidePointer steps={['together-look']} inline />
+          {pieces && !nobody && <GuidePointer steps={['together-look']} inline />}
         </section>
       </div>
     </CloudLibraryDialogPortal>

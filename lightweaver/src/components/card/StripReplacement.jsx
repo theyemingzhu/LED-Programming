@@ -194,7 +194,7 @@ export function StripReplacement({
       const nextRoles = updateReplacementPortRoles(project.portRoles, selectedPin.old, target);
       const prepared = prepareStripReplacement({ project, status: before, outputs });
       if (prepared.runtimePackage.mediaAssets?.length) {
-        throw new Error('This setup includes recordings. Use the full Install playlist on card check to update the wiring.');
+        throw new Error('This setup includes recordings. Use Save to card to update the wiring.');
       }
       await assignCardWiringIdentityForChange(prepared.config, before);
       attempt = {

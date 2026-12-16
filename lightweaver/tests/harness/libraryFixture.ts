@@ -172,6 +172,9 @@ export class LibraryFixture {
   // When set, /api/account/methods offers Google and the Google start signs this customer in.
   googleSignInAs: string | null = null;
   googleStarts: string[] = [];
+  // When set, /api/account/methods offers an email code, and the code 123456 signs this account in.
+  emailSignInAs: string | null = null;
+  emailCodeRequests: string[] = [];
   assetRequestCount = 0;
   promotionBodies: Array<{ officialBaseRevision: number; draftBaseRevision: number }> = [];
   assetWriteFailures: number[] = [];
@@ -534,8 +537,25 @@ export class LibraryFixture {
           } });
           return;
         }
-        if (accountPath === 'methods' && method === 'GET' && this.googleSignInAs) {
-          await json(route, { enabled: true, google: true, email: false });
+        if (accountPath === 'methods' && method === 'GET' && (this.googleSignInAs || this.emailSignInAs)) {
+          await json(route, { enabled: true, google: Boolean(this.googleSignInAs), email: Boolean(this.emailSignInAs) });
+          return;
+        }
+        if (accountPath === 'email/start' && method === 'POST' && this.emailSignInAs) {
+          this.emailCodeRequests.push(String(request.postDataJSON()?.email || ''));
+          await json(route, { accepted: true });
+          return;
+        }
+        if (accountPath === 'email/verify' && method === 'POST' && this.emailSignInAs) {
+          const guest = this.accounts.get(this.emailSignInAs)!;
+          if (String(request.postDataJSON()?.code) !== '123456') {
+            await json(route, { error: { code: 'invalid_code', message: 'That code is not valid.' } }, 401);
+            return;
+          }
+          this.username = guest.username;
+          this.role = guest.role;
+          this.email = guest.displayName;
+          await json(route, { session: { username: guest.username, displayName: guest.displayName, role: guest.role, mustChangePassword: false } });
           return;
         }
         if (accountPath === 'google/start' && method === 'GET' && this.googleSignInAs) {

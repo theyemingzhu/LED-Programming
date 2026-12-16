@@ -27,12 +27,12 @@ test('selected identity stays compact and its overlays leave the strip grabbable
   await expect(label).toHaveAttribute('data-selected', 'true');
   await expect(page.getByTestId('selected-strip-badge')).toHaveCount(0);
   await expect(halo).toHaveAttribute('d', (await hit.getAttribute('d'))!);
-  await expect(halo).toHaveAttribute('stroke', 'oklch(64% 0.025 235)');
+  await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
   for (const overlay of [halo, core]) await expect(overlay).toHaveCSS('pointer-events', 'none');
   await expect(label).toHaveCSS('pointer-events', 'all');
   await expect(hit).toHaveCSS('cursor', 'grab');
   for (const zoomedOut of [false, true]) {
-    if (zoomedOut) for (let i = 0; i < 8; i++) await page.getByTitle('Zoom out (-)').click();
+    if (zoomedOut) for (let i = 0; i < 8; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     expect(await screenSize(halo, 'stroke-width')).toBeCloseTo(4.5, 1);
     expect(await screenSize(core, 'stroke-width')).toBeCloseTo(2.25, 1);
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
@@ -102,7 +102,7 @@ for (const viewport of [
 
 async function zoomToTerminal(page: any, controlTitle: string) {
   const svg = page.locator('.lw-viewport svg');
-  const zoomControl = page.getByTitle(controlTitle);
+  const zoomControl = page.getByRole('button', { name: controlTitle, exact: true });
   for (let index = 0; index < 80; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
     await zoomControl.click();
@@ -159,9 +159,9 @@ test('selected annotation and selection strokes remain screen-sized at both nume
   expect(compactFitWidth).toBeLessThan(100);
   await nameSelectedStrip(page, longStripName);
   const fitWidth = await paintedWidth();
-  const minimum = await zoomToTerminal(page, 'Zoom out (-)');
+  const minimum = await zoomToTerminal(page, 'Zoom out');
   expect(Number(minimum?.split(/\s+/)[2])).toBeGreaterThanOrEqual(640 / 1e-6);
-  for (const control of [null, 'Zoom in (+)']) {
+  for (const control of [null, 'Zoom in']) {
     if (control) {
       await fitSelectionView(page);
       const maximum = await zoomToTerminal(page, control);

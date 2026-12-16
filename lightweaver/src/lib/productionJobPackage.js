@@ -317,7 +317,11 @@ function validateRestoreSnapshot(snapshot) {
 
 function rebuildRuntime(job, productionJobDigest) {
   const snapshot = job.project.restoreSnapshot;
+  // A job made for a card that plays sound reactions holds a `reactions` table;
+  // the rebuild must keep them or it can never match. Nothing else is opened.
+  const storedReactions = job.configuration?.config?.reactions;
   const runtime = buildCardRuntimePackageFromProject({
+    cardCapabilities: Array.isArray(storedReactions) && storedReactions.length ? { soundReactions: 1 } : null,
     projectId: snapshot.id,
     projectName: snapshot.name,
     projectRevision: job.project.revision,

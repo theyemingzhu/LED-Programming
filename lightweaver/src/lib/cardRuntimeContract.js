@@ -229,7 +229,7 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
   const named = (item, noun) => {
     if (!item || typeof item !== 'object') throw new RangeError(`A timeline ${noun} must be an object.`);
     const id = sanitizeId(item.id);
-    if (!moments.has(id)) throw new RangeError(`A timeline ${noun} names "${item.id}", which is not a Moment in the playlist.`);
+    if (!moments.has(id)) throw new RangeError(`A timeline ${noun} names "${item.id}", which is not a Moment in the timeline.`);
     return id;
   };
   const list = (key, noun) => {
@@ -383,7 +383,7 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     ...(() => {
       const playlist = normalizeCardPlaylistBlock(config.playlist, limits.playlistEntries, config.timelineCapable === true ? TIMELINE_MAX_FADE_MS : 10000);
       if (!playlist) {
-        if (config.timeline) throw new RangeError('The timeline needs the timed playlist to be on.');
+        if (config.timeline) throw new RangeError('The timeline needs Play on the card to be on.');
         return {};
       }
       const timeline = normalizeTimelineBlock(config.timeline, { playlist, looks, zones, zoneSets, limits, reactionCount: reactions.length, tableLimits });

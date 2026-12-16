@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   customSwatches, duplicateLayer, duplicateSwatch, swatchOf, swatchUsage, updateSwatch, findLayer, mirrorChoices, renameLayer, setLayerLook, setLayerLookOn,
-  setLayerMirror, setLayerMirrorFlip, stripIdsIn, isKaleidoscope, kaleidoscopeReflects, kaleidoscopeSidesOf, KALEIDOSCOPE_SIDES, setKaleidoscope, parentOf,
+  setLayerMirror, setLayerMirrorFlip, layerCanFlow, stripIdsIn, isKaleidoscope, kaleidoscopeReflects, kaleidoscopeSidesOf, KALEIDOSCOPE_SIDES, setKaleidoscope, parentOf,
 } from '../../../lib/groupings.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { schematicStripColor } from '../shared/gpioColors.js';
+import { FlowRow } from './FlowRow.jsx';
+import { SoundMark, reactsToSound } from './SoundRow.jsx';
+import { bandOfReact } from '../../../lib/soundSpread.js';
 
 // Layer Options, laid out like Illustrator's dialog: a box over the side panel (the artwork
 // stays in view, clickable and undimmed), labels on the left and controls on the right. Changes apply as you make them, so there
@@ -17,6 +20,21 @@ const Icon = {
   options: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.500 4.500h6m3 0h2M2.500 11.500h2m3 0h6M9 3v3M6 10v3"/></svg>,
 };
 export const OptionsIcon = Icon.options;
+
+// The swatch this layer plays, as a small chip. Double-click opens Swatch options.
+function SwatchChip({ look, groupings, onEdit }) {
+  const swatch = look?.swatchId ? swatchOf(groupings, look.swatchId) : null;
+  const pattern = swatch ? REAL_PATTERN_BY_ID.get(swatch.patternId) : null;
+  if (!swatch || !pattern) return <span className="lopt-swatch-chip is-empty" aria-hidden="true"/>;
+  const name = swatch.custom ? swatch.name : pattern.label;
+  return (
+    <button type="button" className="lopt-swatch-chip" data-testid="lopt-swatch-chip" aria-label={`${name}. Double-click for Swatch options.`}
+            title={`${name}. Double-click for Swatch options.`} style={{ background: `linear-gradient(90deg, ${pattern.pal.join(', ')})` }}
+            onDoubleClick={() => onEdit?.(swatch.id)}>
+      {reactsToSound(swatch) && <SoundMark band={bandOfReact(swatch.react)}/>}
+    </button>
+  );
+}
 
 function TextField({ id, value, label, onCommit }) {
   const [draft, setDraft] = useState(value);
@@ -73,7 +91,7 @@ function ColorField({ stripIds, stripById, pinOf, gpioColors, actions, disabled,
   return (
     <span className="lopt-color">
       <span className="lopt-chip" style={{ background: chip }} aria-hidden="true"/>
-      <select id="lopt-gpio" className="lopt-input" data-testid="lopt-gpio" aria-label="Color (GPIO)" value={value} disabled={disabled} onChange={apply}>
+      <select id="lopt-gpio" className="lopt-input" data-testid="lopt-gpio" aria-label="Colour (GPIO)" value={value} disabled={disabled} onChange={apply}>
         {!stripIds.length && <option value="none" disabled>No strips</option>}
         {mixed && <option value="mixed" disabled>Mixed</option>}
         {stripIds.length > 0 && !mixed && shared == null && <option value="" disabled>No output yet</option>}
@@ -237,6 +255,7 @@ export function LayerOptions({
   const mirrors = Boolean(layer.mirrorOf);
   const look = findLayer(resolved, layer.id)?.look || null;
   const kaleidoscope = isKaleidoscope(layer);
+  const canFlow = layerCanFlow(grouping, layer.id);
   const kalParent = parentOf(grouping, layer.id);
   const groupIn = kalParent && isKaleidoscope(kalParent) ? kalParent : null;
 
@@ -268,7 +287,7 @@ export function LayerOptions({
           <label className="lopt-label" htmlFor="lopt-name">Name</label>
           <TextField id="lopt-name" value={layer.name} label="Name" onCommit={name => update(current => renameLayer(current, groupingId, layer.id, name))}/>
 
-          <label className="lopt-label" htmlFor="lopt-gpio">Color (GPIO)</label>
+          <label className="lopt-label" htmlFor="lopt-gpio">Colour (GPIO)</label>
           <ColorField stripIds={ids} stripById={stripById} pinOf={pinOf} gpioColors={gpioColors} actions={actions} disabled={wiringLocked} onError={setError} onApplied={refresh}/>
 
           <label className="lopt-label" htmlFor="lopt-show">Show</label>
@@ -276,15 +295,23 @@ export function LayerOptions({
             onChange={event => toggleShow(event.target.checked)}/></span>
 
               <label className="lopt-label" htmlFor="lopt-pattern">Pattern</label>
-              <select id="lopt-pattern" className="lopt-input" data-testid="lopt-pattern" value={look?.swatchId || ''} disabled={mirrors}
-                      onChange={event => setPattern(event.target.value)}>
-                <option value="">{grouping.layers.some(item => item.id === layer.id) ? "None, plays its first strip's pattern" : 'None, plays with its parent'}</option>
-                <PatternOptions groupings={groupings}/>
-              </select>
+              <span className="lopt-pattern-pick">
+                <SwatchChip look={look} groupings={groupings} onEdit={onEditSwatch}/>
+                <select id="lopt-pattern" className="lopt-input" data-testid="lopt-pattern" value={look?.swatchId || ''} disabled={mirrors}
+                        onChange={event => setPattern(event.target.value)}>
+                  <option value="">{grouping.layers.some(item => item.id === layer.id) ? "None, plays its first strip's pattern" : 'None, plays with its parent'}</option>
+                  <PatternOptions groupings={groupings}/>
+                </select>
+              </span>
 
               <span className="lopt-label">Look</span>
               <SwatchEditor look={look} groupings={groupings} update={update} disabled={mirrors}
                             onOwn={(state, id) => setLayerLook(state, groupingId, layer.id, id)}/>
+
+              <span className="lopt-label">Flow</span>
+              {canFlow
+                ? <FlowRow layer={layer} groupingId={groupingId} update={update}/>
+                : <p className="lopt-note" data-testid="lopt-flow-why">{mirrors ? 'A mirror layer copies the layer it mirrors, so it has no flow of its own.' : kaleidoscope ? 'A Kaleidoscope cuts its strips into parts, so it has no flow of its own.' : 'Flow needs a layer that plays a pattern of its own.'}</p>}
 
               {kaleidoscope && (
                 <>

@@ -1875,6 +1875,11 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function createArtwork({ artwork, actor, idempotencyKey }) {
     requireCanAdd(actor);
+    // A plate decides who sees a piece (its registry keeper does), and who sees
+    // stays an owner's decision, so a worker adds pieces without one.
+    if (artwork.registryCode && actor?.role !== 'owner') {
+      fail('forbidden', 'Only an owner may set a plate code. Add the piece without one, and the owner can add it.', 403);
+    }
     await unusedKey(idempotencyKey);
     await requirePlaceExists(artwork.placeId);
     await officialProjectRow(artwork.projectId);

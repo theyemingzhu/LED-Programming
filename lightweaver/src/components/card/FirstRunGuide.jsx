@@ -1,79 +1,248 @@
-// A short guide for a new computer: sign in, find the card, open its project.
-// Shown only while this browser holds the untouched starter project and one of
-// the three is still missing. Every step is a door to an action that exists
-// elsewhere; nothing here gates anything. Wording lives in lib/firstRunGuide.js.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+// "Start here": three drawn steps from a card in a box to lights playing.
+// Shown on Card Home only while this browser holds the untouched starter
+// project and it has not been put away. Every step is a door to an action that
+// exists elsewhere (Connection Center, the card project link, the card's own
+// look control); nothing here gates anything. Wording and the step model live
+// in lib/firstRunGuide.js, the drawings in startHereArt.jsx.
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
-import { deriveFirstRunGuide, markFirstRunGuideDone, readFirstRunGuideDone } from '../../lib/firstRunGuide.js';
+import {
+  START_SIGN_IN, START_SUCCESS, deriveFirstRunGuide, markFirstRunGuideActive, markFirstRunGuideDone,
+  readFirstRunGuideActive, readFirstRunGuideDone,
+} from '../../lib/firstRunGuide.js';
+import { getCardPatternFingerprint } from '../../lib/cardPatternBank.js';
+import { deriveCardLifecycle } from '../../lib/cardLifecycle.js';
+import { deriveCardSessionView } from '../../lib/cardSessionView.js';
+import { pushLivePreviewToCard, readCardPatternsFromCard, readCardZonesFromCard } from '../../lib/cardLiveControl.js';
+import {
+  applyCustomerControlAcknowledgement, beginCustomerControl, createCardCustomerControls, normalizeCardCustomerControls,
+} from '../../lib/cardCustomerControls.js';
+import { retryWhileTransient } from '../../lib/cardTransientFailure.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useCardProjectLink } from '../../v3/useCardProjectLink.js';
+import { StartHereArt } from './startHereArt.jsx';
+import './start-here.css';
+
+const MAX_TILES = 4;
+const SETUP_ROUTE = '#screen=card&section=setup';
 
 function useLibrarySafely() {
   try { return useCloudLibrary(); } catch { return null; }
 }
 
-function GuideBody({ onFindCard }) {
-  const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+// A swatch from the look's own palette. The colours are the pattern's data.
+function swatchStyle(id) {
+  const palette = getCardPatternFingerprint(id).palette.filter(Boolean);
+  if (!palette.length) return undefined;
+  const stops = palette.length === 1 ? [palette[0], palette[0]] : palette;
+  return { background: `linear-gradient(135deg, ${stops.join(', ')})` };
+}
+
+// The looks the card offers, read the way the card control drawer reads them,
+// and the one way Studio plays one: the owner's live control write.
+function useCardLooks({ enabled, link, host }) {
+  const [controls, setControls] = useState(null);
+  const [error, setError] = useState('');
+  const [playing, setPlaying] = useState('');
+  const [reload, setReload] = useState(0);
+  const generation = useRef(0);
+  const cardId = link?.card?.id || '';
+  const transport = link?.transport;
+  const key = `${cardId}:${link?.readiness?.bootId || ''}:${link?.readiness?.projectId || ''}:${host}:${reload}`;
+
+  useEffect(() => {
+    if (!enabled) { setControls(null); return undefined; }
+    let live = true;
+    const mine = ++generation.current;
+    setError('');
+    retryWhileTransient(() => Promise.all([
+      readCardZonesFromCard({ host, transport, expectedCardId: cardId, timeoutMs: 1800 }),
+      readCardPatternsFromCard({ host, transport, expectedCardId: cardId, timeoutMs: 1800 }),
+    ]), { attempts: 3, delayMs: 400 }).then(([zones, patterns]) => {
+      if (!live || mine !== generation.current) return;
+      setControls(createCardCustomerControls(normalizeCardCustomerControls(zones, patterns)));
+    }).catch(failure => {
+      if (live && mine === generation.current) setError(failure?.message || 'Studio could not read the card’s looks.');
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, key]);
+
+  // Never touches brightness: only the look (and, for a card sitting dark, the blackout flag).
+  const play = useCallback(async patternId => {
+    if (!controls?.view || playing) return false;
+    const patch = { patternId, ...(controls.view.blackout ? { blackout: false } : {}) };
+    const optimistic = beginCustomerControl(controls, patch);
+    setPlaying(patternId);
+    setControls(optimistic);
+    const look = { ...optimistic.view.look, blackout: optimistic.view.blackout, syncZones: true };
+    try {
+      const response = await pushLivePreviewToCard(look, {
+        host,
+        expectedCardId: cardId,
+        preferBridge: link?.transport === 'bridge',
+        latestOnly: false,
+        autoDiscover: false,
+        revision: optimistic.command.id,
+        exactCardPatternId: look.patternId,
+        expectedControlPatch: patch,
+        installedControlPatch: true,
+      });
+      const settled = applyCustomerControlAcknowledgement(optimistic, optimistic.command.id, response);
+      setControls(settled);
+      return !settled.failure;
+    } catch (failure) {
+      setControls(applyCustomerControlAcknowledgement(optimistic, optimistic.command.id, failure));
+      setError('The card did not take that look. Try again.');
+      return false;
+    } finally {
+      setPlaying('');
+    }
+  }, [controls, playing, host, cardId, link?.transport]);
+
+  return { view: controls?.view || null, error, playing, play, retry: () => setReload(count => count + 1) };
+}
+
+function Step({ step, children }) {
+  return (
+    <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
+      <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
+      <div className="sh-copy">
+        <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>
+        {!step.done && <p>{step.line}</p>}
+      </div>
+      {!step.done && children}
+    </li>
+  );
+}
+
+function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle }) {
+  const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
   const { starterPending } = useProject();
   const { link, run } = useCardProjectLink();
   const [done, setDone] = useState(() => readFirstRunGuideDone());
   const [busy, setBusy] = useState(false);
+  const [lightsOn, setLightsOn] = useState(false);
 
+  // A blank card answers too (isCardLinkConnected leaves it out: it has no project to command).
+  const answering = connected === true || isCardLinkConnected(liveLink || storeLink)
+    || ['connected-direct', 'connected-bridge'].includes(liveLink?.state);
+  const lifecycle = cardLifecycle || deriveCardLifecycle({ link: liveLink || {} });
+  const canPlay = answering && Boolean(deriveCardSessionView({ link: liveLink || {}, lifecycle }).capabilities.installedControl);
+  const host = cardHost || liveLink?.host || '';
+  const looks = useCardLooks({ enabled: canPlay && !lightsOn, link: liveLink, host });
+
+  const blank = link?.state === 'blank' || (answering && liveLink?.cardBlank === true);
+  const projectDoor = link?.primary ? 'open' : blank ? 'setup' : 'none';
   const guide = deriveFirstRunGuide({
-    starterPending,
+    starterPending: starterPending === true || readFirstRunGuideActive(),
     signedIn: library?.session?.status === 'authenticated',
-    cardAnswering: isCardLinkConnected(cardLink),
-    cardProjectOpen: link?.state === 'matches',
+    cardAnswering: answering,
+    projectState: link?.state === 'matches' ? 'matches' : blank ? 'blank' : link ? 'other' : '',
+    projectDoor,
+    canPlay,
+    lightsOn,
     done,
   });
-
-  // All three true: it has done its job, in this browser, for good.
-  useEffect(() => {
-    if (guide.complete && !done) { markFirstRunGuideDone(); setDone(true); }
-  }, [guide.complete, done]);
 
   if (!guide.visible) return null;
 
   const dismiss = () => { markFirstRunGuideDone(); setDone(true); };
+  const goTo = hash => () => { markFirstRunGuideDone(); setDone(true); window.location.hash = hash; };
   const openProject = async () => {
-    if (!link?.primary || busy) return;
+    if (busy) return;
+    // Opening the project ends the starter state; keep the guide for its last step.
+    markFirstRunGuideActive();
+    if (blank && !link?.primary) { window.location.hash = SETUP_ROUTE; return; }
+    if (!link?.primary) return;
     setBusy(true);
     try { await run(link.primary.id); } finally { setBusy(false); }
   };
-  const doors = {
-    'sign-in': library?.signIn ? () => library.signIn() : null,
-    card: onFindCard || null,
-    project: link?.primary ? openProject : null,
-  };
+  const turnOn = async id => { if (await looks.play(id)) setLightsOn(true); };
+
+  const doors = { card: onFindCard || null, project: blank || link?.primary ? openProject : null };
+  const labelFor = step => (step.id === 'project' && link?.primary?.id?.startsWith('sign-in') ? START_SIGN_IN.door : step.door);
+
+  if (lightsOn) {
+    return (
+      <section className="first-run-guide sh-guide sh-success" data-testid="first-run-guide" aria-label="Start here">
+        <div className="sh-success-body" data-testid="first-run-success" role="status">
+          <div className="sh-art-wrap"><StartHereArt id="done" /></div>
+          <h2>{START_SUCCESS.headline}</h2>
+          <div className="sh-success-doors">
+            <button type="button" className="btn btn-ghost" data-testid="first-run-layout" onClick={goTo('#screen=layout')}>{START_SUCCESS.layoutDoor}</button>
+            <button type="button" className="btn btn-ghost" data-testid="first-run-looks" onClick={goTo('#screen=pattern')}>{START_SUCCESS.looksDoor}</button>
+            <button type="button" className="btn primary" data-testid="first-run-done" onClick={dismiss}>{START_SUCCESS.doneDoor}</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const view = looks.view;
+  const tiles = (view?.patterns || []).slice(0, MAX_TILES);
 
   return (
-    <section className="first-run-guide" data-testid="first-run-guide" aria-label="First time on this computer">
-      <div className="first-run-guide-head">
-        <h2>First time on this computer</h2>
+    <section className="first-run-guide sh-guide" data-testid="first-run-guide" aria-label="Start here">
+      <div className="sh-head">
+        <h2>Start here</h2>
+        <ol className="sh-progress" aria-label="Progress">
+          {guide.steps.map(step => (
+            <li key={step.id} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'} aria-label={`Step ${step.number}${step.done ? ', done' : ''}`}>
+              {step.done ? '✓' : step.number}
+            </li>
+          ))}
+        </ol>
         <button type="button" className="btn btn-ghost" data-testid="first-run-guide-dismiss" onClick={dismiss}>Not now</button>
       </div>
-      <ol>
+      <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
-          <li key={step.id} data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'}>
-            <span className="first-run-mark" aria-hidden="true">{step.done ? '✓' : ''}</span>
-            <span className="first-run-text"><strong>{step.title}</strong> {step.text}</span>
-            {!step.done && doors[step.id] && (
-              <button type="button" className="btn" data-testid={`first-run-${step.id}-door`} disabled={busy} onClick={doors[step.id]}>
-                {step.door}
+          <Step key={step.id} step={step}>
+            {step.id === 'lights' ? (
+              canPlay ? (
+                tiles.length ? (
+                  <ul className="sh-looks" aria-label="Looks">
+                    {tiles.map(tile => (
+                      <li key={tile.id}>
+                        <button type="button" className="sh-look" data-testid={`first-run-look-${tile.id}`} disabled={Boolean(looks.playing)}
+                          aria-busy={looks.playing === tile.id} onClick={() => turnOn(tile.id)}>
+                          <span className="sh-swatch" aria-hidden="true" style={swatchStyle(tile.id)} />
+                          <span className="sh-look-name">{tile.label}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : looks.error ? (
+                  <button type="button" className="btn" data-testid="first-run-lights-door" onClick={looks.retry}>Try again</button>
+                ) : <p className="sh-wait" role="status">Reading the looks…</p>
+              ) : null
+            ) : doors[step.id] ? (
+              <button type="button" className={`btn${step.current ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
+                disabled={busy || !step.current} onClick={doors[step.id]}>
+                {labelFor(step)}
               </button>
-            )}
-          </li>
+            ) : null}
+          </Step>
         ))}
       </ol>
+      {guide.showSignIn && library?.signIn && !link?.primary?.id?.startsWith('sign-in') && (
+        <p className="sh-signin">
+          <span>{START_SIGN_IN.line}</span>
+          <button type="button" className="btn btn-ghost" data-testid="first-run-sign-in-door" onClick={() => library.signIn()}>{START_SIGN_IN.door}</button>
+        </p>
+      )}
     </section>
   );
 }
 
-export function FirstRunGuide({ onFindCard = null }) {
+export function FirstRunGuide({ onFindCard = null, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
-  // Outside the starter state, or once put away, nothing else even mounts.
-  if (starterPending !== true || readFirstRunGuideDone()) return null;
-  return <GuideBody onFindCard={onFindCard} />;
+  // Opening the card's project ends the starter state; the session flag keeps
+  // the guide for its last step. Outside both, or once put away, nothing mounts.
+  if (readFirstRunGuideDone()) return null;
+  if (starterPending !== true && !readFirstRunGuideActive()) return null;
+  return <GuideBody onFindCard={onFindCard} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }

@@ -110,3 +110,30 @@
 @media (prefers-reduced-motion: reduce) {
   .guide-pointer-ring { animation: none; }
 }
+
+/* ---- the first visit: sign-in, the browser's question, the same Wi-Fi ---- */
+.owner-gate { display: grid; place-items: center; padding: var(--space-4); block-size: 100%; }
+.owner-gate-card { width: min(24rem, 100%); }
+.guide-card-copy h1 { margin: 0; color: var(--text-hi); font-size: var(--text-title); font-weight: 600; letter-spacing: -.01em; }
+.guide-field {
+  box-sizing: border-box; width: 100%; min-height: var(--control-h); padding: 0 var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-hi);
+  font: inherit; font-size: var(--text-body); text-align: center;
+}
+.guide-field::placeholder { color: var(--text-faint); }
+.guide-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent-line); }
+.guide-field[inputmode="numeric"] { letter-spacing: var(--space-1); font-variant-numeric: tabular-nums; }
+.guide-notice { margin: 0; color: var(--text-mid); font-size: var(--text-small); text-align: center; }
+.guide-card-actions .btn[disabled], .guide-quiet[disabled] { opacity: .6; }
+.guide-card-actions > .guide-quiet { align-self: center; padding: 0 var(--space-3); }
+/* The same card, drawn in the page rather than over it (the list's welcome, the player's questions). */
+.guide-inline {
+  padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-elev);
+  align-self: center; box-sizing: border-box; width: 100%;
+}
+.guide-inline .guide-card-art { width: min(11rem, 60%); padding-top: 0; }
+.app[data-invite-gate] .rail { display: none; }
+
+@media (max-width: 640px) { .guide-field { min-height: var(--control-h-touch); } }
+.app[data-invite-gate] .status-bar { display: none; }
+.your-pieces-body > .guide-inline { margin-block: var(--space-3); }

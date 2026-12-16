@@ -59,14 +59,21 @@ test('the Stacks tab is part of the address, so a reload lands on Stacks', async
   await expect(page.getByRole('tabpanel', { name: 'Saved looks' })).toBeVisible();
 });
 
+test('the retired Playlist and Scenes addresses open the Timeline under Layout', async ({ page }) => {
+  for (const hash of ['#screen=playlist', '#screen=play', '#screen=playlist&tab=stacks', '#screen=show&tab=scenes']) {
+    await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => page.evaluate(() => window.location.hash), hash).toBe('#screen=layout&time=open');
+    await expect(railItem(page, 'Layout'), hash).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('timeline'), hash).toHaveAttribute('data-open', 'true');
+  }
+});
+
 test('old screen links open the matching room and tab', async ({ page }) => {
   for (const [hash, tab, room] of [
     ['#screen=pattern', 'choose', 'Looks'],
     ['#screen=patterns', 'choose', 'Looks'],
     ['#screen=pattern-lab', 'lab', 'Looks'],
-    ['#screen=playlist', 'playlist', 'Play'],
     ['#screen=show', 'live-sound', 'Play'],
-    ['#screen=show&tab=scenes', 'scenes', 'Play'],
   ] as const) {
     await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
     await expect(railItem(page, room), hash).toHaveAttribute('aria-current', 'page');

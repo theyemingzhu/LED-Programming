@@ -55,20 +55,35 @@ export function timelinePreviewPlan(moments, state, tMs) {
     mix: { kind: 'none' }, scale: state.brightnessLevel / 100, tA: patternNow, tB: patternNow,
   };
   const out = state.outgoingIndex >= 0 ? moments[state.outgoingIndex] : null;
+  // A layer change that comes while a held picture is still mixing (a fade
+  // from a different comp, a pattern, a recording or a saved look) does not
+  // mix on the card: it is applied to the zone at once, under the held
+  // picture, and no layer mix is started for it, so it is still not mixing
+  // once the held picture has gone (main.cpp timelineApplyDueCues,
+  // `if (!timelineHeldActive) timelineStartZoneMix`). The preview shows the
+  // same: such a layer is simply its new swatch. Studio's preview only plays
+  // Moments' own fades (timelineStateAt), never a goto's override.
+  const heldUntilMs = state.outgoingIndex >= 0 && !state.sameComp && ['blend', 'wipe', 'dissolve'].includes(state.kind)
+    ? moment.fadeMs : 0;
+  const layers = Object.fromEntries(Object.entries(state.layers || {}).map(([layerId, layer]) => {
+    if (!layer.fromSwatchId || !(heldUntilMs > 0)) return [layerId, layer];
+    const startedMs = layerTransitionStartMs(moment, layerId, state.localMs);
+    return [layerId, startedMs > 0 && startedMs < heldUntilMs ? { ...layer, fromSwatchId: null, amount: 255 } : layer];
+  }));
   // A layer change mixes inside a steady Moment as well as a same-comp fade.
   const layerMixing = (state.mode === 'layers' || state.mode === 'steady')
-    && Object.values(state.layers).some(layer => layer.fromSwatchId);
+    && Object.values(layers).some(layer => layer.fromSwatchId);
   if (layerMixing) {
-    plan.a = momentSource(moment, swatchMap(state.layers, layer => layer.fromSwatchId || layer.swatchId));
+    plan.a = momentSource(moment, swatchMap(layers, layer => layer.fromSwatchId || layer.swatchId));
     // The card mixes from a still copy of the old layer: picture A is held at
     // the instant the layer's transition began. Layers that mix together share
     // the one A picture, so it is held at the latest of their starts.
-    const mixing = Object.entries(state.layers).filter(([, layer]) => layer.fromSwatchId).map(([layerId]) => layerTransitionStartMs(moment, layerId, state.localMs));
+    const mixing = Object.entries(layers).filter(([, layer]) => layer.fromSwatchId).map(([layerId]) => layerTransitionStartMs(moment, layerId, state.localMs));
     plan.tA = (base + warpedMs(moment.speed, Math.max(...mixing))) / 1000;
     plan.mix = {
       kind: 'layers',
-      amounts: Object.fromEntries(Object.entries(state.layers).map(([id, layer]) => [id, layer.amount])),
-      shapes: Object.fromEntries(Object.entries(state.layers).map(([id, layer]) => [id, { kind: layer.kind || 'blend', dir: layer.dir || 'forward' }])),
+      amounts: Object.fromEntries(Object.entries(layers).map(([id, layer]) => [id, layer.amount])),
+      shapes: Object.fromEntries(Object.entries(layers).map(([id, layer]) => [id, { kind: layer.kind || 'blend', dir: layer.dir || 'forward' }])),
     };
   } else if (state.mode === 'held' && out && state.pictureAmount < 255) {
     const ending = momentState(moments, state.outgoingIndex, out.lengthMs);

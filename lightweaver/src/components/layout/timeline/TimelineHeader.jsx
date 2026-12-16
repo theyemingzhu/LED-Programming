@@ -1,5 +1,6 @@
 import { formatClock, formatSeconds } from '../../../lib/timelineLayout.js';
 import { momentColourStops } from './timelineColours.js';
+import { SectionCueButton } from './SectionCueButton.jsx';
 
 const Icon = {
   chevron: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>,
@@ -37,7 +38,7 @@ function MiniStrip({ moments, arrangements, onOpen }) {
 // The title bar: the one row that stays when the Timeline is closed.
 export function TimelineHeader({
   open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
-  onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, onCardMenu, hasMoments, onOpen,
+  onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, cardWaits = 0, onCardMenu, hasMoments, onOpen,
 }) {
   const button = (props, children) => <button type="button" className="tl-btn" {...props}>{children}</button>;
   return (
@@ -53,6 +54,7 @@ export function TimelineHeader({
         {button({ 'aria-label': 'Loop this Moment', title: loopOne ? 'Looping the selected Moment. Press to play on through.' : 'Loop the selected Moment', 'aria-pressed': loopOne, 'data-testid': 'timeline-loop', onClick: onLoop, className: `tl-btn${loopOne ? ' is-on' : ''}` }, Icon.loop)}
         {button({ 'aria-label': `At the end: ${END_STATES[end].label}`, title: `${END_STATES[end].hint}. Press to change.`, 'data-testid': 'timeline-end', 'data-end': end, onClick: onEnd }, Icon.end)}
         {button({ 'aria-label': 'Add a Moment', title: 'Add a Moment', 'aria-haspopup': 'menu', 'data-testid': 'timeline-add', onClick: onAdd }, Icon.plus)}
+        <SectionCueButton/>
         <label className="tl-zoom" title="Zoom">
           <input type="range" min="0" max="100" step="1" value={zoom} aria-label="Zoom the Timeline" data-testid="timeline-zoom" onChange={event => onZoom(Number(event.target.value))}/>
           <span>{zoom === 0 ? 'fit' : ''}</span>
@@ -69,6 +71,7 @@ export function TimelineHeader({
       {cardLabel && (
         <button type="button" className={`tl-card${cardLabel === 'On the card' ? ' is-on' : ''}`} aria-haspopup="menu" data-testid="timeline-card" onClick={onCardMenu}>
           <i className="tl-dot" aria-hidden="true"/>{cardLabel}
+          {cardWaits > 0 && <b className="tl-card-mark" data-testid="timeline-card-mark" title="Some of this waits for the card" aria-label="Some of this waits for the card">!</b>}
         </button>
       )}
     </div>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   automaticCentre, flowCoordinates, flowIndexes, flowPhase, flowSampleCount, flowSampleIndex, flowSamplePositions,
 } from './layerFlow.js';
+import { cleanFlow, MAX_FLOW_PATH_POINTS } from './groupings.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
 const grid = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }];
@@ -99,4 +100,36 @@ test('sample positions: centre runs outwards, around circles the centre from the
 test('no pixels, no flow: nothing breaks', () => {
   assert.deepEqual(flowCoordinates({ kind: 'straight' }, []), []);
   assert.deepEqual(flowCoordinates(null, grid), [0, 0, 0, 0]);
+});
+
+test('drawn path: lights take the share of the line nearest them, in drawing order', () => {
+  // An L: right along the top, then down the right side. Total length 20.
+  const flow = { kind: 'path', path: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] };
+  const lights = [{ x: 0, y: 1 }, { x: 5, y: -1 }, { x: 11, y: 5 }, { x: 10, y: 12 }];
+  const c = flowCoordinates(flow, lights);
+  close(c[0], 0); close(c[1], 0.25); close(c[2], 0.75); close(c[3], 1);
+  const reversed = flowIndexes({ ...flow, reverse: true }, lights, 5);
+  assert.deepEqual(reversed, [4, 3, 1, 0]);
+});
+
+test('drawn path: before a line is drawn the lights keep their wire order', () => {
+  const c = flowCoordinates({ kind: 'path' }, grid);
+  assert.deepEqual(c, [0, 1 / 3, 2 / 3, 1]);
+});
+
+test('drawn path: samples sit along the drawn line, evenly by length', () => {
+  const flow = { kind: 'path', path: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] };
+  const positions = flowSamplePositions(flow, grid, 5);
+  assert.deepEqual(positions.map(p => [Math.round(p.x), Math.round(p.y)]), [[0, 0], [5, 0], [10, 0], [10, 5], [10, 10]]);
+});
+
+test('drawn path: stored points are rounded, deduplicated and capped', () => {
+  assert.deepEqual(cleanFlow({ kind: 'path' }), { kind: 'path' });
+  assert.deepEqual(
+    cleanFlow({ kind: 'path', path: [{ x: 1.234, y: 2 }, { x: 1.234, y: 2 }, { x: 3, y: Number.NaN }, { x: 4, y: 5 }], reverse: true }),
+    { kind: 'path', path: [{ x: 1.23, y: 2 }, { x: 4, y: 5 }], reverse: true },
+  );
+  const out = cleanFlow({ kind: 'path', path: Array.from({ length: 300 }, (_, index) => ({ x: index, y: 0 })) }).path;
+  assert.equal(out.length, MAX_FLOW_PATH_POINTS);
+  assert.deepEqual(out.at(-1), { x: 299, y: 0 });
 });

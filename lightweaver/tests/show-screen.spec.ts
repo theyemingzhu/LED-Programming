@@ -473,7 +473,15 @@ test('switching templates stops the old stream and requires an explicit restart 
   await page.getByRole('button', { name: 'Play on the lights' }).click();
   await expect.poll(async () => page.evaluate(() => (window as any).__streamedFrames().length)).toBeGreaterThan(0);
   await page.getByTestId('show-pause').click();
-  await page.waitForTimeout(120);
+  // A late stage resize (fonts, the room header settling) paints once more on
+  // its own; wait until the paused stage stops painting before counting.
+  let settled = '';
+  await expect.poll(async () => {
+    const version = await page.getByTestId('show-stage').getAttribute('data-frame-version');
+    const same = version === settled;
+    settled = version || '';
+    return same;
+  }, { intervals: [300] }).toBe(true);
 
   const before = await page.getByTestId('show-stage').evaluate((node: HTMLElement) => ({
     version: Number(node.dataset.frameVersion),
@@ -730,27 +738,22 @@ test('one strip of the design can be sent to the card while the screen shows the
   }).toBe(5);
 });
 
-// Play is one room: Playlist, Scenes, Live sound. Show stays loaded behind
-// the other two tabs, so the music the owner started keeps playing.
-test('a song keeps playing across the Play room tabs and stops when the owner leaves the room', async ({ page }) => {
+// Show's own tab is Live sound (Scenes was retired into the Timeline). The
+// Timeline tab is a door to Layout, which is another room, so it lets the music go.
+test('a song stops when the owner leaves the Play room for the Timeline', async ({ page }) => {
   await openShow(page);
   await loadSong(page);
-
-  await page.getByTestId('room-tab-playlist').click();
-  await expect(page).toHaveURL(/#screen=playlist/);
-  await expect(page.locator('[data-room-pane="show"]')).toBeHidden();
-  await page.getByTestId('room-tab-scenes').click();
-  await expect(page.getByTestId('show-scenes-tab')).toBeVisible();
-  await page.getByTestId('room-tab-live-sound').click();
-  await expect(page.getByTestId('show-stage')).toBeVisible();
+  await expect(page.getByTestId('room-tab-scenes')).toHaveCount(0);
   await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
 
-  // Leaving Play unmounts Show, which closes the sound exactly as before.
-  await page.locator('.rail-item[aria-label="Layout"]').click();
+  // The Timeline tab opens Layout with the Timeline up. That leaves the Play
+  // room, which unmounts Show and closes the sound exactly as leaving always did.
+  await page.getByTestId('room-tab-timeline').click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
   await expect(page.locator('[data-room-pane="show"]')).toHaveCount(0);
 
-  // Visiting Playlist loads its pattern previews in sandboxed frames, where the
-  // spec's init stubs cannot reach storage. Those are the stubs, not Show.
+  // Layout loads its pattern previews in sandboxed frames, where the spec's
+  // init stubs cannot reach storage. Those are the stubs, not Show.
   const errors = capturedPageErrors.get(page) || [];
   errors.splice(0, errors.length, ...errors.filter(text => !/sandboxed and lacks the 'allow-same-origin'/.test(text)));
 });

@@ -21,6 +21,20 @@ export function isCustomerHome(session, { assignedProjectCount = 0, pendingShare
   return !settled || !(assignedProjectCount > 0);
 }
 
+// Someone who follows a link to their piece (#screen=pieces&plate=...) before
+// they have signed in. Until the session is known the URL keeps naming Your
+// pieces, and that screen draws the sign-in card (or a quiet blank), so the
+// plate in the hash is never lost to the maker's Card screen. Like
+// isCustomerHome it only narrows which screens the hash may name; the hash
+// stays the one record of where the person is.
+export function inviteSignInGate(session, hash) {
+  const status = session?.status;
+  if (status !== 'loading' && status !== 'unauthenticated') return false;
+  const body = String(hash || '').replace(/^#/, '');
+  if (!body.includes('=')) return false;
+  return String(new URLSearchParams(body).get('screen') || '').toLowerCase() === CUSTOMER_HOME_VIEW;
+}
+
 // The screens a customer's URL may name: the list, and for the opened piece its
 // remote ('piece') and Card Home (reached from the remote's gear).
 export function customerScreenKeys(pieceOpen) {

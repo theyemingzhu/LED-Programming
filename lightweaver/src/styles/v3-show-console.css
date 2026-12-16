@@ -149,8 +149,7 @@
 .sh .transport { padding: var(--space-3) var(--space-6); }
 
 .sh .show-stream-execution,
-.sh .show-voices-storage,
-.show-scene-execution {
+.sh .show-voices-storage {
   font-size: var(--text-small);
   line-height: 1.4;
   color: var(--text-mid);
@@ -159,7 +158,6 @@
 .sh .show-transport-source { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .sh .show-voices-storage { margin: 0 0 var(--space-2); }
 .sh .show-voices-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
-.show-scene-execution { margin: 0; padding: var(--space-2) var(--space-4); background: var(--bg-panel); }
 
 @media (max-width: 640px) {
   .sh .transport { flex: none; height: auto; padding: var(--space-2) var(--space-3); }

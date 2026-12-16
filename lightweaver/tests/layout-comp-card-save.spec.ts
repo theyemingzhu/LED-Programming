@@ -173,7 +173,7 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toContainText('Wings');
-  await expect(chip.getByTestId('comp-remove-from-playlist')).toHaveText('In playlist');
+  await expect(chip.getByTestId('comp-remove-from-playlist')).toHaveText('In Timeline');
   await chip.getByRole('button', { name: /Preview the comp Wings/ }).click();
   await expect(page.getByLabel(/Comp Wings animated LED preview/)).toBeVisible();
   const rows = chip.getByTestId('comp-player');

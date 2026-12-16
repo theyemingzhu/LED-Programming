@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { changeTenthsFromX, fadeFromDrag, formatFade, timeToX } from '../../../lib/timelineLayout.js';
 import { swatchGradient, swatchLabel } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
+import { MomentArrangement } from './MomentArrangement.jsx';
 
 const LinkGlyph = () => (
   <svg className="tl-link" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false">
@@ -113,11 +114,11 @@ export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, sele
 }
 
 /** One quiet row for a Moment whose layers cannot change, with the plain reason. */
-export function NoLayersRow({ sentence }) {
+export function NoLayersRow({ sentence, moment = null }) {
   return (
     <div className="tl-row tl-note-row" data-testid="timeline-no-layers">
       <div className="tl-gutter"><span className="tl-gutter-name">Layers</span></div>
-      <div className="tl-track"><p className="tl-note">{sentence}</p></div>
+      <div className="tl-track"><p className="tl-note">{sentence}</p><MomentArrangement moment={moment}/></div>
     </div>
   );
 }
