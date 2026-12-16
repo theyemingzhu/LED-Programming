@@ -173,7 +173,17 @@ test('selected annotation and selection strokes remain screen-sized at both nume
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
     const box = await label.locator('rect').boundingBox();
     expect(box!.width).toBeGreaterThan(100);
-    expect(box!.width).toBeLessThanOrEqual(152);
+    // The chip is 148 units wide at the screen scale (checked exactly by
+    // paintedWidth below). The browser measures boxes in 32-bit floats, so at
+    // the deepest zoom its answer snaps to the float grid of the view's own
+    // coordinates: one grid step there is tens of screen pixels. Allow one step.
+    const floatStepPx = await page.evaluate(() => {
+      const svg = document.querySelector('.lw-viewport svg') as SVGSVGElement;
+      const [x, , w] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+      const reach = Math.max(Math.abs(x), Math.abs(x + w), Number.MIN_VALUE);
+      return 2 ** (Math.floor(Math.log2(reach)) - 23) / (w / svg.clientWidth);
+    });
+    expect(box!.width).toBeLessThanOrEqual(152 + floatStepPx);
     expect(await paintedWidth()).toBeCloseTo(fitWidth, 1);
     await nameSelectedStrip(page, originalName);
     expect(await paintedWidth()).toBeCloseTo(compactFitWidth, 1);

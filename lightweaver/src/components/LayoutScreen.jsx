@@ -79,6 +79,7 @@ function writeLocked(projectId, locked) {
 const PHONE_QUERY = '(max-width: 600px)';
 // From this width the tools sit in a strip beside the canvas and the rest of
 // the controls move up into the app header; below it the toolbar row stays.
+const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
 const DESKTOP_QUERY = '(min-width: 901px)';
 const HEADER_ROOM_QUERY = '(min-width: 1240px)';
 function useMediaMatch(queryText) {
@@ -178,6 +179,22 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // the app header (a portal into its slot), and no toolbar row.
   const wide = useMediaMatch(DESKTOP_QUERY);
   const toolStrip = wide && !phone && !installerSetup;
+  // The strip can be closed and opened again (View menu, "Tools"). Its panel id
+  // is 'tools': a Window menu can list it by reading TOOLS_OPEN_KEY and sending
+  // the window event 'lw:tools-strip' with detail { open: true | false }.
+  const [toolsOpen, setToolsOpenState] = useState(() => {
+    try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; }
+  });
+  const setToolsOpen = useCallback(open => {
+    setToolsOpenState(open);
+    try { open ? window.localStorage.removeItem(TOOLS_OPEN_KEY) : window.localStorage.setItem(TOOLS_OPEN_KEY, '0'); } catch { /* Kept for this visit. */ }
+  }, []);
+  useEffect(() => {
+    const onEvent = event => setToolsOpen(event.detail?.open !== false);
+    window.addEventListener('lw:tools-strip', onEvent);
+    return () => window.removeEventListener('lw:tools-strip', onEvent);
+  }, [setToolsOpen]);
+  const stripShown = toolStrip && toolsOpen;
   const [headerSlot, setHeaderSlot] = useState(null);
   // The header has room for them only on a wide window; a narrower desktop keeps
   // the strip and a slim row for the rest.
@@ -720,6 +737,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     smartGuides, onToggleGuides: toggleSmartGuides,
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
+    toolsOpen, onToggleTools: toolStrip ? () => setToolsOpen(!toolsOpen) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
   };
   const canvasProps = {
@@ -1092,14 +1110,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${toolStrip ? ' la--strip' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
-        {toolStrip && (
-          <div className="la-tool-strip" role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip">
+        {stripShown && (
+          <div className="la-tool-strip" role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip" data-panel-id="tools">
             <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
@@ -1110,6 +1128,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             </div>
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             {historyGroup}
+            {/* Tools that act on the selected strips will sit here, above the close control. */}
+            <span className="la-tool-strip-gap" aria-hidden="true"/>
+            <button type="button" className="tb-btn la-tool-strip-close" data-testid="layout-tool-strip-close"
+                    aria-label="Close tools" title="Close tools · open again from the View menu"
+                    onClick={() => setToolsOpen(false)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 4.5 5 8l3.5 3.5M12 4.5 8.5 8l3.5 3.5"/></svg>
+            </button>
           </div>
         )}
         {toolStrip && headerSlot && createPortal(

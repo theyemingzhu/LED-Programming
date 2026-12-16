@@ -421,7 +421,7 @@
 
 /* ── Desktop: a tool strip beside the canvas, the rest of the controls in the
    app header, no toolbar row ─────────────────────────────────────────────── */
-.la.la--strip:not(.la--slim) { grid-template-rows: 0 minmax(0, 1fr) auto; }
+.la.la--strip-layout:not(.la--slim) { grid-template-rows: 0 minmax(0, 1fr) auto; }
 .la.la--strip .body { margin-inline-start: calc(var(--control-h-sm) + var(--space-2)); }
 .la .la-tool-strip {
   grid-area: body;
@@ -459,6 +459,7 @@
 .la .la-tool-strip .tb-btn:disabled { opacity: .4; background: transparent; border-color: transparent; color: var(--text-mid); }
 .la .la-tool-strip .tb-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .la .la-tool-strip .tb-btn svg { display: block; width: var(--space-4); height: var(--space-4); stroke: currentColor; }
+.la .la-tool-strip-gap { flex: 1 1 auto; }
 .la .la-tool-strip-sep { flex: none; width: var(--space-6); height: 0; margin-block: var(--space-1); border-top: 1px solid var(--border-soft); }
 /* The Add strip tray opens beside the strip, level with its button. */
 .la.la--strip .add-strip-tray { left: var(--space-2); top: var(--space-2); max-width: calc(100% - var(--space-4)); }
