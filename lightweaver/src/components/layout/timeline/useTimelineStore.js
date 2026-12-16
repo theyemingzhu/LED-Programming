@@ -11,6 +11,7 @@ import { controllerWithPlaylist, controllerWithPlaylistControls } from '../../..
 import { timelineMoments } from '../../../lib/timeline.js';
 import { varyMoment } from '../../../lib/timelineGenerator.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
+import { lookColours } from './timelineColours.js';
 
 // The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
 // read and written the way the Playlist screen does (lib/playlistWrite.js).
@@ -43,7 +44,12 @@ export function useTimelineStore() {
     () => normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: MAX_TIMELINE_FADE_MS }),
     [standaloneController?.controls?.playlist],
   );
-  const timeline = useMemo(() => timelineMoments(playlist, timing, { groupings: arrangements }), [playlist, timing, arrangements]);
+  // A saved look has no layers to read colours from, so its Moment carries the colours of the patterns it plays.
+  const timeline = useMemo(() => {
+    const made = timelineMoments(playlist, timing, { groupings: arrangements });
+    const looks = new Map(savedLooks.map(look => [look.id, lookColours(look)]));
+    return { ...made, moments: made.moments.map(moment => (looks.get(moment.entry?.lookId)?.length ? { ...moment, colours: looks.get(moment.entry.lookId) } : moment)) };
+  }, [playlist, timing, arrangements, savedLooks]);
 
   const implicit = isImplicitDefaultPatternPlaylist(standaloneController?.playlist);
   const latest = useRef({ playlist, normalize, implicit });

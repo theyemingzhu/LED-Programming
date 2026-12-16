@@ -8,7 +8,8 @@ This file is the contract. Studio and the card are both tested against
 `lightweaver/src/lib/timeline.golden.json`, the one file of worked cases.
 
 Words on screen: **Timeline**, **Moment** (a look placed in time), **Fade**
-(Blend, Through dark, Cut), **Stay**, **Carry on**, **Next**. The word
+(Blend, Wipe, Dissolve, Through dark, Cut), **Speed line**, **Stay**,
+**Carry on**, **Next**. The word
 "Playlist" leaves the screen. Code, routes and wire keys keep `playlist`.
 
 ## 1. One store
@@ -22,9 +23,10 @@ project that never used them serialises byte for byte as before.
 | --- | --- | --- | --- |
 | `label` | string | existing | the look's own name |
 | `dwellSeconds` | integer | 1..3600 (existing) | 30 |
-| `fade` | `{ ms, kind }` | `ms` integer 0..60000; `kind` `blend`, `dark` or `cut` | `{ ms: controls.playlist.fadeMs, kind: 'blend' }` |
-| `changes` | `[{ id, at, layerId, swatchId, fadeMs }]` | comp entries only; at most 24 per Moment; `at` in tenths of a second, 0..dwellSeconds; `fadeMs` 0..60000 | no changes |
+| `fade` | `{ ms, kind, dir? }` | `ms` integer 0..60000; `kind` `blend`, `wipe`, `dissolve`, `dark` or `cut`; `dir` `back`, `out` or `in`, only for a wipe, absent means forward | `{ ms: controls.playlist.fadeMs, kind: 'blend' }` |
+| `changes` | `[{ id, at, layerId, swatchId, fadeMs, kind?, dir? }]` | comp entries only; at most 24 per Moment; `at` in tenths of a second, 0..dwellSeconds; `fadeMs` 0..60000; `kind` `wipe` or `dissolve` (absent is blend); `dir` as for a fade | no changes |
 | `brightness` | `[{ at, level }]` | at most 16 per Moment; `at` in tenths of a second, 0..dwellSeconds; `level` integer 5..100 | 100 all through |
+| `speed` | `[{ at, rate }]` | at most 16 per Moment; `at` in tenths of a second, 0..dwellSeconds; `rate` integer percent 25..400 | 100 all through |
 
 `controls.playlist` gains `end`: `repeat` (absent), `shuffle` or `hold`.
 `controls.playlist.fadeMs` stays as the fade a new Moment starts with; its
@@ -40,6 +42,9 @@ Normalising rules:
   layer of the entry's arrangement, or whose `swatchId` is not a swatch, is
   dropped. When they are not known, changes are kept as they are.
 - `brightness` points are sorted by `at`; two points at one `at` keep the later.
+  `speed` points follow the same rule.
+- Only a wipe holds a `dir`, and forward is the absence of one. A `kind` of
+  `blend` on a change is stored as no `kind`.
 - Change ids are unique inside the Moment (`c1`, `c2`, ...).
 
 ## 2. What plays at a given time
@@ -87,6 +92,37 @@ The outgoing picture is held still at the instant the Moment began, and the
 incoming picture is mixed over it by the Moment's eased amount, pixel by
 pixel. Layer transitions for the incoming Moment start with no `from`.
 
+**Wipe and Dissolve** (`kind: 'wipe'`, `kind: 'dissolve'`, on a Moment's fade or
+on a layer change) are exactly Blend, except that the mix amount is per light
+instead of one amount for the whole layer or picture. Which picture is held,
+when the transition starts, its length, its clamping, the 1000 ms goto fade
+(always blend), and the brightness level (which moves by the eased amount `e`
+of the whole transition) are all as for Blend.
+
+The line of lights, which gives each light its place `i` of `n`:
+
+- Layer mix (same comp): the layer's own lights in play order, `n` = the
+  layer's light count. On the card: the zone's ranges in listed order.
+- Held picture (different comp, recording, pattern, saved look): every light of
+  the piece in the card's logical order (wiring order), `n` = all lights.
+- A mirrored copy shows whatever its source light shows (it is copied after
+  mixing).
+
+The amount per light, with `e` the eased amount 0..255, `S = 64` and
+`front = floor(e * (255 + S) / 255)`:
+
+- `u = n > 1 ? floor(i * 255 / (n - 1)) : 0`
+- wipe forward `k = u`; back `k = 255 - u`; out (from the middle)
+  `k = abs(2u - 255)`; in (from the ends) `k = 255 - abs(2u - 255)`
+- dissolve `k = (((i + 1) * 2654435761) mod 2^32) >>> 24` (unsigned 32-bit
+  multiply, the top byte)
+- `w = floor(clamp(front - k, 0, S) * 255 / S)`, 0..255
+- channel = `a + trunc((b - a) * w / 255)`, the mix Blend uses with `e`.
+
+At `e = 0` every `w` is 0 and at `e = 255` every `w` is 255. `lightAmount` in
+`lib/timeline.js` is the reference; the golden file carries 350 cases (every
+wipe direction and dissolve, `n` of 1, 2 and 41, `e` from 0 to 255).
+
 **Through dark** (`kind: 'dark'`). First half: the outgoing look keeps playing
 and is scaled by `255 - e(2p)`. At the half the look swaps. Second half: the
 incoming look plays scaled by `e(2p - 255)`. **Cut**: swap at once.
@@ -98,6 +134,40 @@ last, the last point's; with no points, 100. During the Moment's fade the
 level moves from the outgoing Moment's final level to the incoming level by
 the eased amount (`out + trunc((in - out) * e / 255)`); with Cut it steps. The
 level multiplies the owner's brightness and never raises it.
+
+**Speed line.** A Moment's `speed` points give the rate (percent) `t` ms into
+it: the straight line between the points either side,
+`r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0))`; before the first point the
+first rate, after the last the last, with no points 100. That rate is for
+display; pattern time does not use the truncated value.
+
+Pattern time advanced by the Moment after `t` ms, `warped(t)`, is the sum of
+the stretches up to `t`, with the points `(t0, r0), (t1, r1), ...` sorted by
+`at`:
+
+- A flat stretch of `d` ms at rate `r` (before the first point at the first
+  rate, after the last at the last rate) adds `floor(d * r / 100)`.
+- A completed piece `(t0, r0) -> (t1, r1)` adds
+  `floor((t1 - t0) * (r0 + r1) / 200)`.
+- The partial piece from `t0` to `t`, with `x = t - t0` and `L = t1 - t0`, adds
+  `floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L))`: the exact integral of
+  the straight line, floored. At `x = L` it equals the completed piece, so
+  `warped` is continuous and never decreases, and pattern time never goes
+  backwards, on a falling line too.
+
+With no points `warped(t) = t`. Two points at one `at` keep the later, so
+`L > 0`. The partial piece needs 64-bit intermediates: `x * 2 * r0 * L` reaches
+about 1e16 on an hour-long Moment. JavaScript computes it with BigInt, the card
+with `int64_t`.
+
+The Moment's patterns run on pattern time: it moves by `warped(now) -
+warped(before)` each frame. The Moment's length, fade, changes and brightness
+points stay on wall time. The Moment's Tune speed still multiplies on top. A
+held picture is still, so speed does not touch it. In a dark fade the outgoing
+Moment keeps the rate it ended on until the swap. The evaluator state carries
+`rate` and `clockMs` (`warped` of the time in the Moment), `outgoingClockMs`,
+and `kind` and `dir` of the fade as played (each layer also carries the `kind`
+and `dir` of its active transition).
 
 **Going to a Moment** (phone, card button, Studio): it starts from its
 beginning, with the outgoing Moment being whatever was playing and a fade of
@@ -125,10 +195,18 @@ still: for a held picture it is rendered at the Moment's start time, for a layer
 mix at the time that layer's active transition began. Pattern time is the
 timeline time, so scrubbing is repeatable.
 
+A Wipe or Dissolve mixes `A` and `B` light by light with the amount from
+section 2 (layer line in play order, held picture in wiring order, mirrored
+copies following their source). Pattern time follows the speed line: at loop
+time `T` it is the sum of `warped(length)` of the Moments before the current
+one in the loop plus `warped(elapsed)` of the current one, so a layer that does
+not change does not jump at a Moment boundary.
+
 ## 4. The card (firmware 1.6.0)
 
 Capability `timeline: 1`. Limits reported under `limits`: `timelineCues: 96`,
-`timelinePoints: 64`, `timelineSpeedPoints: 64`.
+`timelinePoints: 64`, `timelineSpeedPoints: 64` (Studio assumes 64 when a card
+that advertises `timeline` does not report it).
 
 `playlist` on the wire is unchanged (`enabled`, `fadeMs`, `entries[]` of
 `{ patternId, dwellSeconds }`), so the phone's order-and-length editing keeps
@@ -139,15 +217,22 @@ id), so it follows a Moment when the keeper reorders:
 "timeline": {
   "v": 1,
   "end": "repeat",
-  "fades":  [ { "id": "comp-rings", "ms": 20000, "kind": "blend" } ],
+  "fades":  [ { "id": "comp-rings", "ms": 20000, "kind": "wipe", "dir": "out" } ],
   "cues":   [ { "id": "comp-rings", "at": 90000, "zone": "z3", "fadeMs": 4000,
+                "kind": "dissolve",
                 "look": { "patternId": "ocean", "brightness": 1, "speed": 1 } } ],
   "bright": [ { "id": "comp-rings", "at": 0, "level": 100 },
-              { "id": "comp-rings", "at": 60000, "level": 40 } ]
+              { "id": "comp-rings", "at": 60000, "level": 40 } ],
+  "speed":  [ { "id": "comp-rings", "at": 0, "rate": 100 },
+              { "id": "comp-rings", "at": 60000, "rate": 250 } ]
 }
 ```
 
-- `at` is milliseconds from the Moment's start. `look` has the shape of one
+- `kind` on a fade is `blend`, `wipe`, `dissolve`, `dark` or `cut`; on a cue
+  `wipe` or `dissolve` (absent is blend). `dir` (`back`, `out`, `in`) is present
+  only for a wipe that is not forward. Same capability, `timeline: 1`; this is
+  still firmware 1.6.0, not yet released.
+- `at` is milliseconds from the Moment's start (also in `speed`). `look` has the shape of one
   entry of `looks[].zones[]` without its `id`. `zone` is the zone's id in the
   Moment's zone set.
 - A Moment with no `fades` entry uses `playlist.fadeMs`, kind `blend`.
@@ -211,20 +296,15 @@ What the card does:
   loop pass it moves by `warped(now) - warped(before)` of the Moment playing,
   so over a Moment it adds exactly `warped(length)`; a new Moment, or a goto,
   starts its own warped time at 0, and the frame it begins in adds the rest
-  of the outgoing Moment up to where it was left. With nothing playing, or no
+  of the outgoing Moment up to where it was left. `warped()` is the exact integral of
+  the line, floored, so `warped(now) - warped(before)` is never negative and
+  pattern time equals the contract's `warped()` at every step. With nothing playing, or no
   speed line, it is `millis()` exactly. Zone Speed and Tune speed still
   multiply on top. `POST /api/control { clockMs }` is stamped in pattern
   time, so it lands as of the request at any rate.
 
 ### Where the card departs from round 2
 
-- `warped()` as the contract writes it is a sum of floors, and on a falling
-  line the truncated rate can make it dip by a few milliseconds (up to about
-  `piece length / 200`) from one millisecond to the next. The card never runs
-  pattern time backwards: a dip is owed and repaid from the next steps, so
-  pattern time equals the contract's `warped()` whenever nothing is owed and
-  is at most one dip ahead of it meanwhile. Studio's preview follows the
-  formula and can step back by that much.
 - Stay: the Moment's timer stops but its patterns keep moving, at the rate
   the timer stopped on (wall time × rate / 100, the hundredths carried). The
   contract does not say; freezing the patterns would make Stay look like a
@@ -257,6 +337,10 @@ What the card does:
   finishes as a held-picture mix.
 - A brightness factor from the points joins the output brightness product. It
   can only lower.
+- Wipe and Dissolve use the per-light amount of section 2 (a zone's ranges in
+  listed order for a layer mix; the logical order for a held picture). Mirror
+  zones copy after the mix.
+- The speed line sets each zone's pattern clock as section 2 says.
 - At power on, an enabled playlist starts playing.
 - The card button and the dial's press go to the next Moment and the timeline
   keeps playing. Choosing a look by id still pauses (Stay).
@@ -286,7 +370,8 @@ Studio sends today's playlist: lengths in whole seconds, one fade for all
 (the first Moment's fade, at most 10000 ms), no `timeline` key. Save to card
 says, in one sentence each when it applies, that layer changes inside a
 Moment, the brightness line, per-Moment fades, or the end choice wait for the
-card update.
+card update. A Wipe or a Dissolve plays as the card's ordinary fade until the
+card is updated, and the speed line is not played until then.
 
 ## 6. Not built, on purpose
 

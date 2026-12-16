@@ -14,8 +14,10 @@
 //   shuffle   the LCG and constants of SHUFFLE_CONSTANTS
 //   per light front = floor(e * (255 + 64) / 255), k from the line place,
 //             w = floor(clamp(front - k, 0, 64) * 255 / 64)   (wipe, dissolve)
-//   speed     rate r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0)), and pattern
-//             time warped(t) = sum over pieces floor((b - a) * (ra + rb) / 200)
+//   speed     rate r0 + trunc((r1 - r0) * (t - t0) / (t1 - t0)) (display), and
+//             pattern time warped(t) = sum of the stretches up to t: flat
+//             floor(d * r / 100), a completed piece floor(L * (r0 + r1) / 200),
+//             the partial piece floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L))
 // C integer division truncates toward zero, which is Math.trunc.
 
 #include <cstddef>
@@ -609,10 +611,19 @@ inline LwTimelineState lwTimelineMomentState(const LwTimelineMoment* moments, co
 // percent, 25..400, sorted by atMs, no two at one time):
 //   rate(t)   the straight line between the points either side, held flat
 //             before the first and after the last, 100 with no points
-//   warped(t) [0, t] split at the points; a piece [a, b] adds
-//             floor((b - a) * (rate(a) + rate(b)) / 200)
-// warped(t) = t with no points. 64-bit intermediates: a 3600 s Moment at 400%
-// is 14,400,000 ms of pattern time.
+//   warped(t) the sum of the stretches up to t:
+//             a flat stretch of d ms at rate r (before the first point, after
+//               the last) adds floor(d * r / 100);
+//             a completed piece (t0, r0) -> (t1, r1) adds
+//               floor((t1 - t0) * (r0 + r1) / 200);
+//             the partial piece from t0 to t, x = t - t0, L = t1 - t0, adds
+//               floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L)),
+//               the exact integral of the line, floored; at x = L it equals
+//               the completed piece, so warped never decreases.
+// warped(t) = t with no points. 64-bit intermediates: x * 2 * r0 * L reaches
+// about 1e16 on a 3600 s Moment, and a 3600 s Moment at 400% is 14,400,000 ms
+// of pattern time. Points lie within the Moment (validation refuses `at` past
+// its length), so x <= L <= 3,600,000 and nothing overflows 64 bits.
 
 struct LwTimelineSpeedPoint {
   uint32_t atMs = 0;
@@ -638,30 +649,31 @@ inline uint16_t lwTimelineRateAt(const LwTimelineSpeedPoint* points, uint8_t cou
   return static_cast<uint16_t>(static_cast<int64_t>(a.rate) + (delta * into) / span);
 }
 
-// One pass over the points: at each point strictly inside (0, t) the rate is
-// that point's own (lwTimelineRateAt at a point's time names it, the later of
-// two at one time, the first at the first point's time).
+// One pass over the points. Two points at one time cannot reach here after
+// validation (the later wins); a zero-length piece is skipped regardless.
 inline uint32_t lwTimelineWarpedMs(const LwTimelineSpeedPoint* points, uint8_t count, uint32_t tMs) {
   if (!points || count == 0) return tMs;
-  uint64_t total = 0;
-  uint32_t a = 0;
-  uint64_t rateA = lwTimelineRateAt(points, count, 0);
-  for (uint8_t j = 0; j < count; j++) {
-    const uint32_t b = points[j].atMs;
-    if (b <= a) continue;
-    if (b >= tMs) break;
-    uint8_t k = j;
-    while (k + 1 < count && points[k + 1].atMs == b) k++;
-    const uint64_t rateB = b <= points[0].atMs ? points[0].rate : points[k].rate;
-    total += (static_cast<uint64_t>(b - a) * (rateA + rateB)) / 200u;
-    a = b;
-    rateA = rateB;
-    j = k;
+  const LwTimelineSpeedPoint& first = points[0];
+  if (tMs <= first.atMs) return static_cast<uint32_t>((static_cast<uint64_t>(tMs) * first.rate) / 100u);
+  uint64_t total = (static_cast<uint64_t>(first.atMs) * first.rate) / 100u;
+  for (uint8_t j = 0; j + 1 < count; j++) {
+    const LwTimelineSpeedPoint& a = points[j];
+    const LwTimelineSpeedPoint& b = points[j + 1];
+    if (b.atMs <= a.atMs) continue;
+    const uint64_t span = static_cast<uint64_t>(b.atMs - a.atMs);
+    if (tMs >= b.atMs) {
+      total += (span * (static_cast<uint64_t>(a.rate) + b.rate)) / 200u;
+      continue;
+    }
+    // The partial piece. r0 * (2L - x) + r1 * x >= 0 since x <= L, so the
+    // unsigned division is the floor.
+    const uint64_t x = static_cast<uint64_t>(tMs - a.atMs);
+    const uint64_t inner = static_cast<uint64_t>(a.rate) * (2u * span - x) + static_cast<uint64_t>(b.rate) * x;
+    total += (x * inner) / (200u * span);
+    return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
   }
-  if (tMs > a) {
-    const uint64_t rateT = lwTimelineRateAt(points, count, tMs);
-    total += (static_cast<uint64_t>(tMs - a) * (rateA + rateT)) / 200u;
-  }
+  const LwTimelineSpeedPoint& last = points[count - 1];
+  total += (static_cast<uint64_t>(tMs - last.atMs) * last.rate) / 100u;
   return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
 }
 
@@ -904,25 +916,13 @@ struct LwTimelinePatternTime {
   bool holding = false;     // a dark fade's first half: the outgoing look plays on
   uint16_t holdRate = 100;
   uint32_t remainder = 0;   // carried by wall * rate / 100 steps, 0..99
-  // warped() is a sum of floors, and a falling line's truncated rate can make
-  // it dip by a few ms from one millisecond to the next. Pattern time never
-  // runs backwards: a dip is owed here and repaid from the next steps, so the
-  // total stays exactly warped() whenever nothing is owed.
-  uint32_t owed = 0;
   uint16_t rate = 100;      // what the patterns move at now (status)
 };
 
-// Adds a signed move of warped time to a step, through the debt.
-inline uint64_t lwTimelineWarpedStep(LwTimelinePatternTime& pt, uint32_t from, uint32_t to) {
-  if (to < from) {
-    const uint32_t dip = from - to;
-    pt.owed = pt.owed > UINT32_MAX - dip ? UINT32_MAX : pt.owed + dip;
-    return 0;
-  }
-  uint32_t move = to - from;
-  const uint32_t pay = pt.owed < move ? pt.owed : move;
-  pt.owed -= pay;
-  return move - pay;
+// The move of warped time from `from` to `to`. warped() never decreases, so
+// this is never negative; the clamp at 0 is only a guard.
+inline uint64_t lwTimelineWarpedStep(uint32_t from, uint32_t to) {
+  return to < from ? 0 : to - from;
 }
 
 inline uint32_t lwTimelineScaledStep(LwTimelinePatternTime& pt, uint32_t wallMs, uint16_t rate) {
@@ -959,7 +959,6 @@ inline uint32_t lwTimelinePatternStep(LwTimelinePatternTime& pt, const LwTimelin
     pt.holding = false;
     pt.holdRate = 100;
     pt.remainder = 0;
-    pt.owed = 0;
     step = lwTimelineScaledStep(pt, wallDeltaMs, rateLocal);
   } else if (pt.generation != player.generation) {
     // The part of this frame before the Moment began, then the part after.
@@ -974,7 +973,7 @@ inline uint32_t lwTimelinePatternStep(LwTimelinePatternTime& pt, const LwTimelin
       if (pt.holding) {
         step += lwTimelineScaledStep(pt, before, pt.holdRate);
       } else if (out.present && !out.foreign && out.index == pt.index && out.localMs > pt.localMs) {
-        step += lwTimelineWarpedStep(pt, pt.warpedMs, lwTimelineWarpedMs(wasPoints, was.speedCount, out.localMs));
+        step += lwTimelineWarpedStep(pt.warpedMs, lwTimelineWarpedMs(wasPoints, was.speedCount, out.localMs));
       } else {
         step += lwTimelineScaledStep(pt, before, lwTimelineRateAt(wasPoints, was.speedCount, pt.localMs));
       }
@@ -1004,7 +1003,7 @@ inline uint32_t lwTimelinePatternStep(LwTimelinePatternTime& pt, const LwTimelin
     step = lwTimelineScaledStep(pt, wallDeltaMs, pt.holdRate);
     pt.holding = holdingOutgoing;
   } else if (local > pt.localMs) {
-    step = lwTimelineWarpedStep(pt, pt.warpedMs, warpedLocal);
+    step = lwTimelineWarpedStep(pt.warpedMs, warpedLocal);
   } else {
     // Stay, or the last Moment of a hold reached its end.
     step = lwTimelineScaledStep(pt, wallDeltaMs, rateLocal);

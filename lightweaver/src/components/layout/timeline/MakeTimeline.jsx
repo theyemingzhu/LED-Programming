@@ -70,7 +70,7 @@ export function MakeTimeline({ inputs, existing, onUse, onClose }) {
           {asking ? (
             <p className="tl-make-note" role="alert" data-testid="timeline-make-confirm">Replace the {existing} {existing === 1 ? 'Moment' : 'Moments'} you have?</p>
           ) : (
-            <p className="tl-make-note">{sources > 0 ? `Uses your ${inputs.comps.length} ${inputs.comps.length === 1 ? 'comp' : 'comps'}${inputs.savedLooks.length ? ' and saved looks' : ''}.` : 'Uses the card’s own looks.'}</p>
+            <p className="tl-make-note">{sources > 0 ? `Uses your ${[inputs.comps.length ? `${inputs.comps.length} ${inputs.comps.length === 1 ? 'comp' : 'comps'}` : '', inputs.savedLooks.length ? 'saved looks' : ''].filter(Boolean).join(' and ')}.` : 'Uses the card’s own looks.'}</p>
           )}
           {asking ? (
             <>

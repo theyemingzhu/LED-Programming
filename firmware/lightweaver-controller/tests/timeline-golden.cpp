@@ -865,19 +865,24 @@ long long rate(const std::vector<Point>& p, long long t) {
   return a.rate + (b.rate - a.rate) * (t - a.at) / (b.at - a.at);
 }
 
-// Section B: warped(t), [0, t] split at the points, pieces summed.
+// Section B: warped(t), the sum of the stretches up to t. Flat before the
+// first point and after the last, floor(d * r / 100); a completed piece
+// floor(L * (r0 + r1) / 200); the partial piece, x = t - t0, L = t1 - t0,
+// floor(x * (2 * r0 * L + (r1 - r0) * x) / (200 * L)). Signed 64-bit; every
+// numerator is non-negative, so division is the floor.
 long long warped(const std::vector<Point>& p, long long t) {
   if (p.empty()) return t;
-  std::vector<long long> cuts{0};
-  for (const Point& point : p) if (point.at > 0 && point.at < t) cuts.push_back(point.at);
-  cuts.push_back(t);
-  long long total = 0;
-  for (size_t j = 0; j + 1 < cuts.size(); j++) {
-    const long long a = cuts[j];
-    const long long b = cuts[j + 1];
-    total += (b - a) * (rate(p, a) + rate(p, b)) / 200;
+  if (t <= p.front().at) return t * p.front().rate / 100;
+  long long total = p.front().at * p.front().rate / 100;
+  for (size_t j = 0; j + 1 < p.size(); j++) {
+    const long long t0 = p[j].at, r0 = p[j].rate, t1 = p[j + 1].at, r1 = p[j + 1].rate;
+    if (t1 <= t0) continue;
+    const long long L = t1 - t0;
+    if (t >= t1) { total += L * (r0 + r1) / 200; continue; }
+    const long long x = t - t0;
+    return total + x * (2 * r0 * L + (r1 - r0) * x) / (200 * L);
   }
-  return total;
+  return total + (t - p.back().at) * p.back().rate / 100;
 }
 
 }  // namespace spec
@@ -1110,24 +1115,68 @@ static void patternTimeOnTheCard() {
       const uint32_t t = now - 1000;
       const long long want = t < 10000 ? spec::warped(line0, t)
                                        : spec::warped(line0, 10000) + spec::warped(line1, t - 10000);
-      // Pattern time never runs back: a dip of warped() is owed and repaid,
-      // so the card is at warped() exactly once nothing is owed, and at most
-      // one dip ahead of it meanwhile.
-      if (static_cast<long long>(pattern - pt.owed) != want || pt.owed > 40) {
-        if (matched) std::fprintf(stderr, "  [%s] at %u: %llu (owed %u), want %lld\n", current.c_str(), t,
-                                  static_cast<unsigned long long>(pattern), pt.owed, want);
+      if (static_cast<long long>(pattern) != want) {
+        if (matched) std::fprintf(stderr, "  [%s] at %u: %llu, want %lld\n", current.c_str(), t,
+                                  static_cast<unsigned long long>(pattern), want);
         matched = false;
       }
     }
     CHECK_EQ(matched, 1);
   }
 
-  current = "warped() of a falling line dips; the card owes the dip and never runs back";
+  current = "warped() never decreases, every ms of a falling, a rising and a multi-point line";
   {
-    const std::vector<spec::Point> falling = {{0, 400}, {6000, 25}};
-    long long dips = 0;
-    for (long long t = 1; t <= 6000; t++) if (spec::warped(falling, t) < spec::warped(falling, t - 1)) dips++;
-    CHECK_EQ(dips > 0, 1);  // the spec's integer rule is not monotonic; the card must not follow it backwards
+    const std::vector<std::vector<spec::Point>> lines = {
+        {{0, 400}, {6000, 25}},
+        {{0, 25}, {6000, 400}},
+        {{500, 300}, {1700, 40}, {2900, 400}, {4100, 25}, {5000, 100}},
+    };
+    for (const std::vector<spec::Point>& line : lines) {
+      const std::vector<LwTimelineSpeedPoint> points = speedPoints(line);
+      const uint8_t count = static_cast<uint8_t>(points.size());
+      bool monotonic = true;
+      bool matchesSpec = true;
+      uint32_t previous = lwTimelineWarpedMs(points.data(), count, 0);
+      for (uint32_t t = 1; t <= 7000; t++) {
+        const uint32_t now = lwTimelineWarpedMs(points.data(), count, t);
+        if (now < previous) monotonic = false;
+        if (static_cast<long long>(now) != spec::warped(line, t)) matchesSpec = false;
+        previous = now;
+      }
+      CHECK_EQ(monotonic, 1);
+      CHECK_EQ(matchesSpec, 1);
+    }
+  }
+
+  current = "the card's pattern step is never negative over every ms of a falling line";
+  {
+    LwTimelineMoment falling[1];
+    falling[0].lengthMs = 6000;
+    falling[0].fadeMs = 0;
+    falling[0].fadeKind = LW_FADE_CUT;
+    falling[0].speedStart = 0;
+    falling[0].speedCount = 2;
+    const std::vector<spec::Point> line = {{0, 400}, {6000, 25}};
+    const std::vector<LwTimelineSpeedPoint> points = speedPoints(line);
+    LwTimelinePlayer player;
+    LwTimelinePatternTime pt;
+    lwTimelineReset(player, 1, LW_TIMELINE_END_HOLD);
+    lwTimelineStart(player, 0, 0);
+    lwTimelinePatternStep(pt, player, falling, points.data(), 0, 0, false);
+    uint64_t pattern = 0;
+    bool exact = true;
+    bool bounded = true;
+    for (uint32_t now = 1; now < 6000; now++) {
+      lwTimelineTick(player, falling, now);
+      const uint32_t step = lwTimelinePatternStep(pt, player, falling, points.data(), now, 1, false);
+      // A 1 ms frame at most 400% moves at most 4 ms: a wrapped negative
+      // would show as a huge step.
+      if (step > 5) bounded = false;
+      pattern += step;
+      if (static_cast<long long>(pattern) != spec::warped(line, now)) exact = false;
+    }
+    CHECK_EQ(bounded, 1);
+    CHECK_EQ(exact, 1);
   }
 
   current = "Stay keeps the patterns moving at the rate the timer stopped on; Carry on does not jump";
@@ -1187,11 +1236,11 @@ static void patternTimeOnTheCard() {
       if (now == 10990) CHECK_EQ(pt.rate, 125);
       if (now == 11000) {
         // 1000 ms of the outgoing look at its final rate (125%), then the swap.
-        CHECK_EQ(pattern - pt.owed, spec::warped(line0, 10000) + 1000 * 125 / 100);
+        CHECK_EQ(pattern, spec::warped(line0, 10000) + 1000 * 125 / 100);
         CHECK_EQ(pt.rate, spec::rate(line1, 1000));
       }
     }
-    CHECK_EQ(pattern - pt.owed,
+    CHECK_EQ(pattern,
              spec::warped(line0, 10000) + 1000 * 125 / 100 + (spec::warped(line1, 3000) - spec::warped(line1, 1000)));
   }
 
