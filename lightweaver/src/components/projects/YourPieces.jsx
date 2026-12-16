@@ -7,6 +7,8 @@ import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
 import { PlacePanel } from './PlacePanel.jsx';
+import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
+import { ownerGuideSeenKey } from '../../lib/ownerGuide.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './pieces-phone.css';
 
@@ -39,6 +41,24 @@ export default function YourPieces() {
   const groups = groupPieces(places, artworks);
   const who = session.email || session.displayName || session.username || '';
 
+  // The guide opens by itself the first time this account lands here with a
+  // piece, once per browser. It waits for a quiet screen: never while a piece
+  // is being opened or a place panel is up. Closing it, any way, marks it seen.
+  // The browser keeps only a hash of the account name, never the email.
+  const [guideOpen, setGuideOpen] = useState(false);
+  const seenKey = ownerGuideSeenKey(session);
+  useEffect(() => {
+    if (!seenKey || guideOpen || together || busy || !library.artworksLoaded || groups.length === 0) return;
+    let seen = true; // storage that cannot be read is treated as seen: never nag
+    try { seen = window.localStorage.getItem(seenKey) === '1'; } catch { /* keep seen */ }
+    if (!seen) setGuideOpen(true);
+  }, [seenKey, guideOpen, together, busy, library.artworksLoaded, groups.length]);
+  const closeGuide = () => {
+    setGuideOpen(false);
+    if (!seenKey) return;
+    try { window.localStorage.setItem(seenKey, '1'); } catch { /* the guide just opens again next time */ }
+  };
+
   const open = async artwork => {
     setNotice('');
     setBusy(artwork.id);
@@ -61,6 +81,7 @@ export default function YourPieces() {
           <h1>Your pieces</h1>
           <span className="your-pieces-who">
             {who && <span title={who}>{who}</span>}
+            <button type="button" className="btn ghost-sm" data-testid="your-pieces-guide" onClick={() => setGuideOpen(true)}>Guide</button>
             <button type="button" className="btn ghost-sm" onClick={() => void library.logout()}>Sign out</button>
           </span>
         </header>
@@ -127,6 +148,7 @@ export default function YourPieces() {
           ) : null;
         })()}
         {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}
+        {guideOpen && <OwnerGuide onClose={closeGuide} />}
       </div>
     </main>
   );
