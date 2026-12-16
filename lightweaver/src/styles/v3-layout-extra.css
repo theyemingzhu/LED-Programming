@@ -911,8 +911,15 @@
   .la:not(.specs-open) { grid-template-columns: minmax(0, 1fr) var(--la-side-w, 320px); }
 }
 .la .side { position: relative; }
-.la-side-resize { position: absolute; top: 0; bottom: 0; left: -3px; z-index: 5; width: 7px; cursor: col-resize; touch-action: none; }
-.la-side-resize:hover, .la-side-resize:active { background: var(--accent-line); }
+/* A 12 px target centred on the panel's edge (a grid item over the panel's column, because the panel clips its overflow), with a 2 px line on hover, drag or keyboard focus. The panel's own
+   border is the quiet divider the rest of the time. Above the dock and the rail, so nothing covers it. */
+.la-side-resize { grid-area: side; position: relative; justify-self: start; align-self: stretch; z-index: 20; box-sizing: border-box; width: 12px; margin-left: -6px; cursor: col-resize; touch-action: none; }
+.la.la--side-hidden > .la-side-resize, .la.la--panels-hidden > .la-side-resize { display: none; }
+@media (max-width: 900px) { .la-side-resize { display: none; } }
+.la-side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: transparent; transition: background 0.12s; }
+.la-side-resize:hover::after, .la-side-resize:active::after, .la-side-resize:focus-visible::after { background: var(--accent-line); }
+.la-side-resize:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) { .la-side-resize::after { transition: none; } }
 
 .la-pin-test { display: grid; gap: 4px; margin-top: 6px; }
 .la-pin-test-actions { display: inline-flex; gap: 6px; margin-left: 8px; }

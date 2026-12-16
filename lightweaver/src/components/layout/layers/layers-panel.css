@@ -75,7 +75,7 @@
 .arr-wire-tab:focus-visible, .arr-wire-lock:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 /* A pixel in the corner for specs and scripts that only navigate. */
 .la-mode-hooks { position: relative; flex: none; height: 0; }
-.la-mode-hooks .la-mode-hook { position: absolute; top: 25px; left: 0; z-index: 6; width: 1px; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; opacity: 0; }
+.la-mode-hooks .la-mode-hook { position: absolute; top: 25px; left: var(--space-2); z-index: 6; width: 1px; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; opacity: 0; }
 .la-mode-hooks .la-side-switch-hidden { position: absolute; width: 1px; aspect-ratio: 1; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; pointer-events: none; }
 .arr-tabs { display: flex; box-sizing: border-box; height: 26px; overflow: hidden; background: var(--bg-elev); }
 .arr-strip { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; }

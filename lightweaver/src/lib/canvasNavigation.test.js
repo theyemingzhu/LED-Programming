@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ZOOM_STEPS, nextZoomStep, wheelIntent, viewZoomedAt, interpolateView, easeOutCubic,
-  constrainMove, snapFeatures, snapMove, guidesEqual, cloneStripsForCopy, deletedNote,
+  constrainMove, viewForResize, snapFeatures, snapMove, guidesEqual, cloneStripsForCopy, deletedNote,
 } from './canvasNavigation.js';
 
 test('zoom steps walk the ladder in and out from any zoom', () => {
@@ -139,4 +139,26 @@ test('the delete note reads as a sentence', () => {
   assert.equal(deletedNote(['a', 'b', 'c', 'd']), 'Deleted 4 strips');
   assert.equal(deletedNote(['a', 'b'], 'path'), 'Deleted 2 paths');
   assert.equal(deletedNote([]), '');
+});
+
+test('a resized canvas keeps every artwork point at the same place on screen', () => {
+  const base = { w: 400, h: 200 };
+  const view = { zoom: 2, panX: 30, panY: -10 };
+  const from = { left: 40, top: 50, width: 800, height: 600 };
+  // Artwork x to screen x: the box centre is the view box centre.
+  const screen = (v, box, ax, ay) => {
+    const scale = v.zoom * Math.min(box.width / base.w, box.height / base.h);
+    return { x: box.left + box.width / 2 + (ax - (base.w / 2 + v.panX)) * scale, y: box.top + box.height / 2 + (ay - (base.h / 2 + v.panY)) * scale, scale };
+  };
+  for (const to of [
+    { left: 40, top: 50, width: 500, height: 600 },
+    { left: 0, top: 50, width: 840, height: 600 },
+    { left: 76, top: 50, width: 764, height: 580 },
+  ]) {
+    const next = viewForResize(view, base, from, to);
+    const a = screen(view, from, 120, 90);
+    const b = screen(next, to, 120, 90);
+    assert.ok(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6);
+    assert.ok(Math.abs(a.scale - b.scale) < 1e-9);
+  }
 });

@@ -228,7 +228,7 @@ test('Kaleidoscope: two selected layers become groups of one tag reading "Mirror
 
 test('Kaleidoscope with nothing selected adds an empty one at the root', async ({ page }) => {
   const rows = await arrangeFourLayers(page);
-  await page.locator('.lyr-scroll').click({ position: { x: 4, y: 4 } });
+  await page.locator('.lyr-scroll').click({ position: { x: 12, y: 4 } });
   await page.getByTestId('layer-kaleidoscope').click();
   await expect(rows).toHaveCount(5);
   const tags = page.locator('[data-testid^="layer-kaleidoscope-"]');
