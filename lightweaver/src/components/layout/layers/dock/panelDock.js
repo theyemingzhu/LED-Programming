@@ -137,6 +137,9 @@ export function readDock() {
     return normaliseDock(text ? JSON.parse(text) : null);
   } catch { return defaultDock(); }
 }
+// Said whenever the dock is saved, so the collapsed rail redraws from the same arrangement.
+export const DOCK_EVENT = 'lw:dock-changed';
 export function writeDock(state) {
   try { window.localStorage.setItem(DOCK_KEY, JSON.stringify(state)); } catch { /* Kept in memory for this visit. */ }
+  try { window.dispatchEvent(new Event(DOCK_EVENT)); } catch { /* No window: a test. */ }
 }

@@ -49,6 +49,7 @@ import { SwatchOptions } from './SwatchOptions.jsx';
 import { OverlayOptions } from './OverlayOptions.jsx';
 import { SymmetryOptions } from './SymmetryOptions.jsx';
 import { DockBarTools, DockPanel, PanelDock } from './dock/PanelDock.jsx';
+import { SideCollapseButton } from './dock/SideRail.jsx';
 import { useCompsCollapsed } from './dock/useCompsCollapsed.js';
 import { LiveSwitch, LightsStateLine, lightsStateOf, liveStreamProblem, NameField, WiringPanel, outputNumbers, pinName, useLightsRefusal, useTimedMessage } from './WiringPanel.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
@@ -141,7 +142,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
     strips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -2055,6 +2056,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               }}>
         <span className="arr-tab-name">Arrange</span>
       </button>
+      {sideCollapse && <SideCollapseButton collapsed={false} onToggle={sideCollapse.onToggle}/>}
     </div>
   );
   // The Comps bar (Arrange only): its fold, the open comp's name and the comp actions.
