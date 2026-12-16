@@ -168,19 +168,25 @@ export function TimelineBar({ state }) {
   };
 
   // Escape leaves; Space plays while the Timeline is in use.
+  // The listener is attached once and reads the newest state through a ref.
+  // Attached afresh on every draw, it could miss a key: another key listener
+  // that changes state makes React run waiting effects in the middle of the
+  // event, and a listener added during an event is not called for that event.
+  const keyHandler = useRef(null);
+  keyHandler.current = event => {
+    if (event.key === 'Escape' && engaged && !menu && !making && !typing(event.target)) { disengage(); return; }
+    if (event.key === ' ' && !event.defaultPrevented && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const inUse = engaged || rootRef.current?.contains(document.activeElement);
+      if (!inUse || typing(event.target) || event.target.closest?.('button, [role="menuitem"], [role="slider"], a')) return;
+      event.preventDefault();
+      play();
+    }
+  };
   useEffect(() => {
-    const key = event => {
-      if (event.key === 'Escape' && engaged && !menu && !making && !typing(event.target)) { disengage(); return; }
-      if (event.key === ' ' && !event.defaultPrevented && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const inUse = engaged || rootRef.current?.contains(document.activeElement);
-        if (!inUse || typing(event.target) || event.target.closest?.('button, [role="menuitem"], [role="slider"], a')) return;
-        event.preventDefault();
-        play();
-      }
-    };
+    const key = event => keyHandler.current?.(event);
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  });
+  }, []);
 
   // --- edits -----------------------------------------------------------------
   const actions = useMemo(() => ({
