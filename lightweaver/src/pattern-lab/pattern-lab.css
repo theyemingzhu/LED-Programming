@@ -266,11 +266,8 @@
   display: grid;
   place-items: center;
   overflow: hidden;
+  /* Plain ground: the lights are the only thing drawn here. */
   background-color: var(--bg-canvas);
-  background-image:
-    linear-gradient(var(--border-hair) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border-hair) 1px, transparent 1px);
-  background-size: 34px 34px;
 }
 
 .plab-preview-content {
@@ -1280,8 +1277,8 @@
    same compatibility classification in PatternLabScreen.jsx, so this block
    never has to guess at meaning independent of that data. */
 .plab-use-in-project-promoted {
-  display: grid;
-  grid-template-columns: minmax(130px, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px var(--space-2);
   margin: 0;
@@ -1293,7 +1290,6 @@
 }
 
 .plab-use-in-project-promoted .btn {
-  grid-row: 1 / 3;
   min-height: var(--lw-tap, 44px);
   justify-content: center;
 }
@@ -2122,9 +2118,7 @@
   gap: var(--space-4);
   padding: var(--space-6) var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--border-soft);
-  background:
-    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
-    var(--bg-panel);
+  background: var(--bg-panel);
 }
 
 .plab-creative-welcome { align-content: start; min-height: 280px; }
@@ -2327,29 +2321,26 @@
 .plab-fine-tune-body { border-top: 1px solid var(--border-hair); }
 .plab-working-copy-error { margin: 0; padding: var(--space-2) var(--space-4); color: var(--danger); font-size: var(--text-micro); line-height: 1.4; }
 
-/* The physical-preview action sits over the art, so it should read as a
-   compact transport control rather than a second page-level call to action. */
+/* The physical-preview panel sits over the art, so it reads as a compact
+   transport: one row (send to the lights, strip match), the gain sliders only
+   while frames stream, then one plain status line. */
 .plab-live-preview.plab-live-preview-headline {
-  left: 16px !important;
-  right: auto !important;
-  bottom: 16px !important;
-  width: min(300px, calc(100% - 32px));
-  padding: var(--space-2) !important;
-  gap: var(--space-1) !important;
+  left: var(--space-4);
+  right: auto;
+  bottom: var(--space-4);
+  flex-direction: column;
+  align-items: stretch;
+  width: min(320px, calc(100% - 32px));
+  gap: var(--space-2);
   border-radius: var(--r-sm);
 }
+.plab-live-preview-row { display: flex; align-items: center; gap: var(--space-2); }
 .plab-live-preview.plab-live-preview-headline .plab-live-preview-action {
-  align-self: flex-start;
-  width: auto !important;
-  min-height: 36px !important;
   padding: 0 var(--space-3);
-  font-size: var(--text-caption) !important;
-  font-weight: 680 !important;
 }
 .plab-live-preview.plab-live-preview-headline > span {
-  max-width: 36ch;
-  font-size: var(--text-micro);
-  line-height: 1.35;
+  color: var(--text-mid);
+  font: 450 var(--text-caption)/1.4 var(--font-ui);
 }
 
 @media (max-width: 640px) {
@@ -2374,18 +2365,15 @@
   .plab-keep-look { width: fit-content; max-width: 100%; }
   .plab-variation-trigger { flex: 0 1 auto; }
   .plab-live-preview.plab-live-preview-headline {
-    left: 10px !important;
-    right: auto !important;
-    bottom: 10px !important;
-    width: min(180px, calc(100% - 20px));
-    padding: var(--space-2) !important;
+    left: var(--space-2);
+    bottom: var(--space-2);
+    width: auto;
+    max-width: calc(100% - 20px);
   }
-  .plab-live-preview.plab-live-preview-headline .plab-live-preview-action {
-    align-self: flex-start;
-    width: fit-content !important;
-    max-width: 100%;
-    min-height: var(--lw-tap, 44px) !important;
-    font-size: var(--text-body) !important;
+  .plab-live-preview.plab-live-preview-headline .plab-live-preview-action,
+  .plab-live-preview-headline .plab-strip-calibration button {
+    min-height: var(--lw-tap, 44px);
+    white-space: nowrap;
   }
   /* The gain sliders live on Card Home too; over a 220 px phone stage they
      covered half the artwork. The on/off toggle stays. */
@@ -2538,14 +2526,16 @@
   gap: var(--space-2);
 }
 .plab-strip-calibration button {
-  border: 1px solid rgba(255,255,255,0.25);
-  border-radius: var(--r-md);
-  padding: var(--space-1) var(--space-2);
-  background: rgba(12, 14, 18, 0.72);
-  color: var(--text-hi);
-  font: var(--text-caption) var(--font-mono);
+  min-height: var(--control-h);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  padding: 0 var(--space-2);
+  background: transparent;
+  color: var(--text-mid);
+  font: 500 var(--text-caption)/1 var(--font-ui);
   cursor: pointer;
 }
-.plab-strip-calibration button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-hi); }
+.plab-strip-calibration button:hover { color: var(--text-hi); }
+.plab-strip-calibration button[aria-pressed="true"] { border-color: var(--accent-line); color: var(--accent-hi); }
 .plab-strip-calibration label { color: var(--text-mid); font: var(--text-micro) var(--font-mono); white-space: nowrap; }
 .plab-strip-calibration input[type="range"] { width: 76px; accent-color: var(--accent); }
