@@ -459,7 +459,7 @@
 .la-row-count button:disabled { opacity: .35; cursor: default; }
 .la-pattern-gallery { position: absolute; z-index: 30; left: 6px; right: 6px; top: calc(100% - 2px); max-height: min(340px, 55vh); display: grid; grid-template-rows: auto auto minmax(0, 1fr); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev-2); box-shadow: 0 14px 28px -12px oklch(.08 .004 75 / .85); }
 .la-pattern-audition { display: grid; gap: 4px; margin-bottom: var(--space-2); color: var(--text-mid); font-size: var(--text-caption); }
-.la-pattern-audition-stage { height: 22px; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: oklch(0.105 0.008 250); }
+.la-pattern-audition-stage { height: 22px; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: oklch(0.105 0.010 60); }
 .la-strip-item { position: relative; }
 .la-pattern-gallery-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: 2px 2px var(--space-2); color: var(--text-hi); font-size: var(--text-small); }
 .la-pattern-gallery-head button { border: 0; background: transparent; color: var(--text-mid); cursor: pointer; }
