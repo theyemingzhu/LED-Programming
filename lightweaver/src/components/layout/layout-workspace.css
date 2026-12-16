@@ -418,3 +418,83 @@
   .la .la-overlay.tl { display: none; }
   .la .la-overlay.br > div:not(.la-canvas-view-actions) { display: none; }
 }
+
+/* ── Desktop: a tool strip beside the canvas, the rest of the controls in the
+   app header, no toolbar row ─────────────────────────────────────────────── */
+.la.la--strip:not(.la--slim) { grid-template-rows: 0 minmax(0, 1fr) auto; }
+.la.la--strip .body { margin-inline-start: calc(var(--control-h-sm) + var(--space-2)); }
+.la .la-tool-strip {
+  grid-area: body;
+  justify-self: start;
+  align-self: stretch;
+  z-index: 12;
+  box-sizing: border-box;
+  width: calc(var(--control-h-sm) + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border-soft);
+}
+.la .la-tool-strip .tb-group { flex-direction: column; gap: var(--space-1); padding: 0; background: transparent; border: 0; }
+.la .la-tool-strip .tb-btn {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-mid);
+  box-shadow: none;
+}
+.la .la-tool-strip .tb-btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
+.la .la-tool-strip .tb-btn.active,
+.la .la-tool-strip .tb-btn.active:hover:not(:disabled) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+.la .la-tool-strip .tb-btn:disabled { opacity: .4; background: transparent; border-color: transparent; color: var(--text-mid); }
+.la .la-tool-strip .tb-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.la .la-tool-strip .tb-btn svg { display: block; width: var(--space-4); height: var(--space-4); stroke: currentColor; }
+.la .la-tool-strip-sep { flex: none; width: var(--space-6); height: 0; margin-block: var(--space-1); border-top: 1px solid var(--border-soft); }
+/* The Add strip tray opens beside the strip, level with its button. */
+.la.la--strip .add-strip-tray { left: var(--space-2); top: var(--space-2); max-width: calc(100% - var(--space-4)); }
+
+/* The header slot, and what sits in it. The wrapper carries the same classes
+   as the old toolbar so every rule that styles those controls still applies. */
+.top-tools { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
+.top-tools:empty { display: none; }
+.la.la--header.toolbar.la-workspace-toolbar {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  grid-template: none;
+  transition: none;
+}
+.la.la--header .la-preview-tools { margin-inline-start: 0; }
+.la.la--header .la-refresh-warning {
+  flex: 0 1 auto;
+  max-width: calc(var(--space-12) * 5);
+  margin: 0;
+  padding: 0;
+  font: var(--text-caption)/1.2 var(--font-ui);
+  text-align: start;
+}
+.la.la--header.la-workspace-toolbar .la-toolbar-end > .btn.la-icon-btn {
+  width: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+.la.la--header.la-workspace-toolbar .la-toolbar-end > .btn { height: var(--control-h-sm); min-height: var(--control-h-sm); }
+.la.la--header.la-workspace-toolbar .la-toolbar-end .la-change-help > summary { height: var(--control-h-sm); min-height: var(--control-h-sm); }
