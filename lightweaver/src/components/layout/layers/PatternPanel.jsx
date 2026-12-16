@@ -36,9 +36,19 @@ const TABS = [
 ];
 const RECENT_KEY = 'lw_layout_recent_patterns';
 const RECENT_MAX = 12;
-// The swatch box is resizable, in rows of swatches. The stored size counts a row as 33px
-// (a 30px square and a 3px gap), though the swatches are now 2:1 and about half that tall;
-// the real row height is measured, because the swatches stretch.
+// How the swatches are laid out, remembered per browser like Illustrator's Swatches panel:
+// big thumbnails, small thumbnails, or a list that shows each pattern's name.
+const VIEW_KEY = 'lw_pattern_swatch_view_v1';
+const VIEWS = [
+  { id: 'large', label: 'Grid large' },
+  { id: 'small', label: 'Grid small' },
+  { id: 'list', label: 'List' },
+];
+const VIEW_IDS = VIEWS.map(item => item.id);
+const LIST_RECENT_W = 28; // a recent chip in the list view, in px (7 x the 4px space-1)
+// The swatch box is resizable, in rows of swatches. The stored size counts a row as 33px,
+// which is only a unit: the real row height (chip plus gap) is measured, so the box always
+// holds whole rows in every view and a click that changes the content never moves the panel.
 const SWATCH_H_KEY = 'lw_layout_pattern_swatch_h';
 const SWATCH_ROW = 33;
 // Zero rows is allowed: the panel is then its title bar and preview strip, and Layers has the room.
@@ -68,6 +78,12 @@ function readRecent() {
     const parsed = JSON.parse(window.localStorage.getItem(RECENT_KEY) || '[]');
     return Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string' && (REAL_PATTERN_BY_ID.has(id) || /^s\d+$/.test(id))).slice(0, RECENT_MAX) : [];
   } catch { return []; }
+}
+function readView() {
+  try { const value = window.localStorage.getItem(VIEW_KEY); return VIEW_IDS.includes(value) ? value : 'large'; } catch { return 'large'; }
+}
+function writeView(value) {
+  try { window.localStorage.setItem(VIEW_KEY, value); } catch { /* Kept in memory for this visit. */ }
 }
 function readSwatchH() {
   try {
@@ -99,8 +115,14 @@ export function useRecentPatterns() {
 
 const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
-  build: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v5M5.5 5h5"/><path d="M2.5 10.5h11M2.5 13.5h7"/></svg>,
-  explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>,
+  new: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M8 5.5v5M5.5 8h5"/></svg>,
+  explore: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1"/><path d="M11.75 9v5M9.25 11.5h5"/></svg>,
+  edit: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 13 .6-2.8 6.9-6.9a1.4 1.4 0 0 1 2 0l.2.2a1.4 1.4 0 0 1 0 2l-6.9 6.9z"/><path d="m9.5 4.5 2 2"/></svg>,
+  copy: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M5.5 5.5v-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/></svg>,
+  bin: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-1.5h3v1.5"/><path d="m4.2 4.5.7 8.5h6.2l.7-8.5M6.8 7v4M9.2 7v4"/></svg>,
+  'view-large': <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>,
+  'view-small': <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="2.6" height="2.6" rx=".6"/><rect x="6.7" y="2" width="2.6" height="2.6" rx=".6"/><rect x="11.4" y="2" width="2.6" height="2.6" rx=".6"/><rect x="2" y="6.7" width="2.6" height="2.6" rx=".6"/><rect x="6.7" y="6.7" width="2.6" height="2.6" rx=".6"/><rect x="11.4" y="6.7" width="2.6" height="2.6" rx=".6"/><rect x="2" y="11.4" width="2.6" height="2.6" rx=".6"/><rect x="6.7" y="11.4" width="2.6" height="2.6" rx=".6"/><rect x="11.4" y="11.4" width="2.6" height="2.6" rx=".6"/></svg>,
+  'view-list': <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="3" height="2.4" rx=".6"/><path d="M7 4.2h7"/><rect x="2" y="6.8" width="3" height="2.4" rx=".6"/><path d="M7 8h7"/><rect x="2" y="10.6" width="3" height="2.4" rx=".6"/><path d="M7 11.8h7"/></svg>,
 };
 
 // A labelled range input with its value in mono text on the right. `prefix`
@@ -155,12 +177,18 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 // show only there. Without `placed` there are no tabs.
 //
 // flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, placed = null, flowLayer = null, onExplore = null, beforeNew = null }) {
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const [hoverId, setHoverId] = useState(null);
   // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
   const [focusId, setFocusId] = useState(null);
   const [swatchH, setSwatchHState] = useState(readSwatchH);
+  const [view, setViewState] = useState(readView);
+  const cycleView = () => {
+    const next = VIEW_IDS[(VIEW_IDS.indexOf(view) + 1) % VIEW_IDS.length];
+    setViewState(next);
+    writeView(next);
+  };
   const [tabState, setTabState] = useState(readTab);
   const tabbed = Boolean(placed);
   const tab = tabbed ? tabState : 'swatches';
@@ -169,6 +197,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const resizing = useRef(null); // { startY, startH, pointerId } while the handle is held
   const swatchBoxRef = useRef(null);
   const [rowPitch, setRowPitch] = useState(SWATCH_ROW); // real px per row: swatch height + gap
+  const [recentCols, setRecentCols] = useState(8); // how many recent swatches fit the first row
   const setSwatchH = (value, save = true) => {
     const next = clampSwatchH(value);
     setSwatchHState(next);
@@ -180,17 +209,24 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     const box = swatchBoxRef.current;
     if (!box) return undefined;
     const measure = () => {
-      const first = box.querySelector('.ptn-swatch');
+      const first = box.querySelector(':scope > .ptn-swatch');
       if (!first) return;
-      const pitch = first.getBoundingClientRect().height + 3;
-      if (pitch > 3) setRowPitch(current => (Math.abs(current - pitch) < 0.05 ? current : pitch));
+      const gap = Number.parseFloat(window.getComputedStyle(box).rowGap) || 0;
+      const pitch = first.getBoundingClientRect().height + gap;
+      if (pitch > gap) setRowPitch(current => (Math.abs(current - pitch) < 0.05 ? current : pitch));
+      // The first row holds as many recent swatches as the grid has columns; the list has no columns, so its row is counted by width.
+      const columns = window.getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean).length;
+      const style = window.getComputedStyle(box);
+      const room = box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+      const fits = box.dataset.view === 'list' ? Math.floor((room + gap) / (LIST_RECENT_W + gap)) : columns;
+      if (fits > 0) setRecentCols(current => (current === fits ? current : fits));
     };
     measure();
     if (typeof ResizeObserver !== 'function') return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [collapsed, tab]);
+  }, [collapsed, tab, view]);
 
   // A selected overlay's quick settings sit beside the side panel, over the
   // canvas edge, level with this bar: nothing in the panel moves or is covered.
@@ -224,6 +260,20 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const look = layer ? layer.look || null : isStrip ? target.look || null : null;
   const mirrors = target.kind === 'layer' && Boolean(target.layer.mirrorOf);
   const canPick = target.kind === 'layer' ? !mirrors : isStrip;
+
+  // The selected swatch is kept in sight: when the view changes or another swatch becomes the
+  // selected one, the box scrolls just enough to show it, under the pinned recent row.
+  const selectedSwatchId = canPick ? look?.swatchId || '' : focusId || '';
+  useLayoutEffect(() => {
+    const box = swatchBoxRef.current;
+    const chip = box?.querySelector(':scope > .ptn-swatch[aria-pressed="true"]');
+    if (!box || !chip || tab !== 'swatches') return;
+    const pinned = box.querySelector(':scope > .ptn-recent-row')?.getBoundingClientRect().height || 0;
+    const boxRect = box.getBoundingClientRect();
+    const chipRect = chip.getBoundingClientRect();
+    if (chipRect.top < boxRect.top + pinned) box.scrollTop -= boxRect.top + pinned - chipRect.top + 4;
+    else if (chipRect.bottom > boxRect.bottom) box.scrollTop += chipRect.bottom - boxRect.bottom + 4;
+  }, [view, selectedSwatchId, tab, collapsed]);
 
   const setCollapsed = value => { setCollapsedState(value); writeCollapsed(value); };
 
@@ -368,20 +418,27 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
     {reactsToSound(entry) && <SoundMark band={bandOfReact(entry.react)}/>}
   </>;
+  // A grid chip is the button itself. In the list the button is a row: a chip, then the name.
+  const listed = view === 'list';
+  const swatchFace = (entry, gradient) => (listed
+    ? { style: undefined, children: <><span className="ptn-chip" style={{ background: gradient }}>{marks(entry)}</span><span className="ptn-swatch-name">{entry.label}</span></> }
+    : { style: { background: gradient }, children: marks(entry) });
   const swatch = pattern => {
     const entry = entryOf(pattern.id);
     if (!entry) return null;
+    const face = swatchFace(entry, patternGradient(pattern, entry));
     return (
       <button key={entry.id} {...swatchProps(entry)} className="ptn-swatch" aria-label={entry.label}
-              data-testid={`pattern-swatch-${entry.id}`} style={{ background: patternGradient(pattern, entry) }}>{marks(entry)}</button>
+              data-testid={`pattern-swatch-${entry.id}`} style={face.style}>{face.children}</button>
     );
   };
   const customSwatch = custom => {
     const entry = entryOf(custom.id);
     if (!entry) return null;
+    const face = swatchFace(entry, patternGradient(entry.pattern, entry));
     return (
       <button key={entry.id} {...swatchProps(entry)} className="ptn-swatch is-custom" aria-label={entry.label}
-              data-testid={`swatch-${entry.id}`} style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
+              data-testid={`swatch-${entry.id}`} style={face.style}>{face.children}</button>
     );
   };
 
@@ -389,11 +446,16 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     <button key="none" type="button" className="ptn-swatch ptn-swatch-none" disabled={!canPick}
             aria-label="No pattern of its own" title="No pattern of its own" aria-pressed={canPick && !look}
             data-testid="pattern-swatch-none" onClick={clearOwn}>
-      <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 25 25 5"/></svg>
+      {listed
+        ? <><span className="ptn-chip"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 25 25 5"/></svg></span><span className="ptn-swatch-name">No pattern</span></>
+        : <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 25 25 5"/></svg>}
     </button>
   );
-  const recentEntries = recent.map(entryOf).filter(Boolean);
+  const recentEntries = recent.map(entryOf).filter(Boolean).slice(0, recentCols);
 
+  const viewLabel = VIEWS.find(item => item.id === view).label;
+  const nextViewLabel = VIEWS[(VIEW_IDS.indexOf(view) + 1) % VIEWS.length].label;
+  const canDelete = Boolean(editing && swatchActions?.canRemove(editing));
   const swatchBoxStyle = { '--ptn-swatch-h': `${(swatchH / SWATCH_ROW) * rowPitch}px` };
 
   const placedSwatch = swatch => (
@@ -432,14 +494,6 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
         {grouped && <DockTitle title="Pattern"/>}
         {tabbed ? (grouped ? <span className="pnl-fill"/> : <>{innerTabs}<span className="pnl-fill"/></>)
           : <>{!grouped && <DockTitle title="Pattern"/>}<span className="pnl-sub" title={targetName}>{targetName}</span></>}
-        {onEditSwatch && (
-          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-new" aria-label="New pattern"
-                  title="New pattern: build your own with layers and colours" onClick={newPattern} onDoubleClick={event => event.stopPropagation()}>{Icon.build}</button>
-        )}
-        {onExplore && (
-          <button type="button" className="pnl-fold ptn-explore" data-testid="pattern-explore" aria-label="Explore patterns"
-                  title="Explore: a wall of generated variations to try" onClick={onExplore} onDoubleClick={event => event.stopPropagation()}>{Icon.explore}</button>
-        )}
         <DockBarTools/>
       </div>
 
@@ -450,17 +504,17 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
           {/* Both tabs keep their content mounted, so a swatch being dragged never loses its button. */}
           <div className="ptn-tabpanel" role={tabbed ? 'tabpanel' : undefined} id="ptn-panel-swatches"
                aria-labelledby={tabbed ? 'ptn-tab-swatches' : undefined} hidden={tab !== 'swatches'}>
-            {/* Recently used has its own line, so the swatches below never move. */}
-            <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used">
-              <span className="ptn-recent-label">Recent</span>
-              {recentEntries.map(entry => (
-                <button key={entry.id} {...swatchProps(entry)} className={`ptn-swatch${entry.custom ? ' is-custom' : ''}`}
-                        aria-label={`Recent: ${entry.label}`} data-testid={`pattern-recent-${entry.id}`}
-                        style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
-              ))}
-            </div>
-            <div className="ptn-swatches" data-testid="pattern-swatches" role="group" aria-label="Patterns"
+            {/* The swatches are one grid. Recently used is its first row: a row is always reserved, so
+                nothing below it moves when the first swatch is used, and a hairline sets it apart. */}
+            <div className="ptn-swatches" data-testid="pattern-swatches" role="group" aria-label="Patterns" data-view={view}
                  ref={tab === 'swatches' ? swatchBoxRef : undefined} data-rows={swatchH === 0 ? '0' : undefined} style={swatchBoxStyle}>
+              <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used">
+                {recentEntries.map(entry => (
+                  <button key={entry.id} {...swatchProps(entry)} title={`Recent: ${swatchProps(entry).title}`} className={`ptn-swatch${entry.custom ? ' is-custom' : ''}`}
+                          aria-label={`Recent: ${entry.label}`} data-testid={`pattern-recent-${entry.id}`}
+                          style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
+                ))}
+              </div>
               {noneSwatch}
               {REAL_PATTERNS.map(swatch)}
               {customSwatches(groupings).map(customSwatch)}
@@ -522,6 +576,32 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               )}
             </div>
           )}
+          {/* The tool strip, pinned to the bottom of the body like the foot of Illustrator's Swatches panel.
+              On the Overlays tab it keeps its room but shows nothing, so the panel does not change height. */}
+          <div className="ptn-foot" role="toolbar" aria-label="Swatch tools" data-testid="pattern-foot"
+               data-idle={tab === 'swatches' ? undefined : ''} inert={tab === 'swatches' ? undefined : ''}>
+            <button type="button" className="ptn-tool" data-testid="pattern-view" data-view={view} aria-label={`Swatch view: ${viewLabel}. Switch to ${nextViewLabel}`}
+                    title={`Swatch view: ${viewLabel}. Click for ${nextViewLabel}`} onClick={cycleView}>{Icon[`view-${view}`]}</button>
+            <span className="pnl-fill"/>
+            {onEditSwatch && (
+              <button type="button" className="ptn-tool" data-testid="pattern-new" aria-label="New pattern"
+                      title="New pattern: build your own with layers and colours" onClick={newPattern}>{Icon.new}</button>
+            )}
+            {onExplore && (
+              <button type="button" className="ptn-tool" data-testid="pattern-explore" aria-label="Explore patterns"
+                      title="Explore: a wall of generated variations to try" onClick={onExplore}>{Icon.explore}</button>
+            )}
+            {swatchActions && (
+              <>
+                <button type="button" className="ptn-tool" data-testid="pattern-edit" aria-label="Edit the selected swatch" disabled={!editing}
+                        title={editing ? `Edit ${editing.label}` : 'Edit: select a swatch first'} onClick={() => editing && swatchActions.edit(editing)}>{Icon.edit}</button>
+                <button type="button" className="ptn-tool" data-testid="pattern-copy" aria-label="Make a copy of the selected swatch" disabled={!editing}
+                        title={editing ? `Make a copy of ${editing.label}` : 'Make a copy: select a swatch first'} onClick={() => editing && swatchActions.copy(editing)}>{Icon.copy}</button>
+                <button type="button" className="ptn-tool" data-testid="pattern-delete" aria-label="Delete the selected swatch" disabled={!canDelete}
+                        title={canDelete ? `Delete ${editing.label}` : 'Delete: only your own swatches can be deleted'} onClick={() => canDelete && swatchActions.remove(editing)}>{Icon.bin}</button>
+              </>
+            )}
+          </div>
           <div className="ptn-resize" data-testid="pattern-layers-divider" role="separator" aria-orientation="horizontal" tabIndex={0}
                aria-label="Resize the Pattern and Layers panels" aria-valuemin={SWATCH_H_MIN} aria-valuemax={SWATCH_H_MAX} aria-valuenow={swatchH}
                title="Drag to give the swatches or the Layers more room. Double-click to reset."
