@@ -31,8 +31,11 @@
 .dock-panel .sel { border-top: 1px solid var(--border); border-bottom: 0; }
 
 /* ---- title bars: a band, brighter than the body, in both themes ---- */
+/* One band colour for every title bar that wants it (dock panels and the Timeline). */
+:root { --panel-band: color-mix(in oklch, var(--action-edge) 38%, var(--bg-panel)); }
+:root:not([data-theme="daylight"]) { --panel-band: color-mix(in oklch, var(--action-edge) 56%, var(--bg-panel)); }
 .dock-panel .pnl-bar {
-  --dock-bar: color-mix(in oklch, var(--action-edge) 38%, var(--bg-panel));
+  --dock-bar: var(--panel-band);
   position: relative;
   box-sizing: border-box;
   gap: var(--space-1);
@@ -58,7 +61,6 @@
 .dock-panel[data-dragging] .pnl-bar, body.is-dock-dragging, body.is-dock-dragging * { cursor: grabbing !important; }
 .dock-panel .pnl-title { font-weight: 600; color: var(--text-hi); }
 :root:not([data-theme="daylight"]) .dock-panel .pnl-title { color: color-mix(in oklch, var(--text-hi) 70%, white); }
-:root:not([data-theme="daylight"]) .dock-panel .pnl-bar { --dock-bar: color-mix(in oklch, var(--action-edge) 56%, var(--bg-panel)); }
 .dock-panel .pnl-sub { color: var(--text-hi); }
 .dock-panel .pnl-fold { color: var(--text-mid); }
 .dock-panel .pnl-fold:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }

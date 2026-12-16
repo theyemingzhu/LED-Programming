@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
+} from '../../../lib/timelineLayout.js';
+import { momentGradient, momentName } from './timelineColours.js';
+import { trackPointer } from './trackPointer.js';
+
+const COMP_DRAG = 'application/x-lightweaver-comp';
+
+// The row of Moments: one block per enabled Moment, as wide as it is long.
+// Drag a block to reorder, its right edge to set its length, the grip at the
+// end of its fade to set the fade; double-click the name to rename.
+export function MomentsRow({
+  moments, display, pxPerSecond, selectedId, arrangements, trackRef, actions, onSelect, onMenu, dropIndex, onDropHover,
+  renamingId, onRenameDone, draft, setDraft,
+}) {
+  const [moveHint, setMoveHint] = useState(null);
+  const focusId = useRef(null);
+  const rects = momentRects(display, pxPerSecond);
+  const tabStop = selectedId && display.some(m => m.id === selectedId) ? selectedId : display[0]?.id;
+
+  useEffect(() => { // keep keyboard focus on a block that moved
+    if (!focusId.current) return;
+    const node = trackRef.current?.querySelector(`[data-moment-id="${CSS.escape(focusId.current)}"]`);
+    if (node) { node.focus(); focusId.current = null; }
+  });
+
+  const trackLeft = () => trackRef.current.getBoundingClientRect().left;
+
+  const startReorder = (event, moment, index) => {
+    if (event.button !== 0 || event.target.closest('[data-no-drag]')) return;
+    const origin = event.currentTarget.getBoundingClientRect().left;
+    const downX = event.clientX;
+    trackPointer(event, {
+      threshold: 5,
+      onMove: (_dx, _dy, next) => {
+        const to = insertIndexAtX(moments, next.clientX - trackLeft(), pxPerSecond);
+        setMoveHint({ id: moment.id, to, shift: next.clientX - downX, origin });
+      },
+      onEnd: ({ moved, event: next, cancelled }) => {
+        setMoveHint(null);
+        if (cancelled) return;
+        if (!moved) {
+          onSelect(moment.id, Math.max(0, Math.min(moment.lengthMs - 1, xToTime(next.clientX - trackLeft(), pxPerSecond) - moment.startMs)) + moment.startMs);
+          return;
+        }
+        const to = insertIndexAtX(moments, next.clientX - trackLeft(), pxPerSecond);
+        const target = reorderTarget(index, to);
+        if (target !== index) { onSelect(moment.id); actions.move(moment.id, target); }
+      },
+    });
+  };
+
+  const startLength = (event, moment) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const start = moment.seconds;
+    setDraft({ kind: 'length', id: moment.id, value: start });
+    trackPointer(event, {
+      threshold: 0,
+      onMove: dx => setDraft({ kind: 'length', id: moment.id, value: lengthFromDrag(start, dx, pxPerSecond) }),
+      onEnd: ({ dx, cancelled }) => {
+        setDraft(null);
+        if (!cancelled) actions.setLength(moment.id, lengthFromDrag(start, dx, pxPerSecond));
+      },
+    });
+  };
+
+  const startFade = (event, moment) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const start = moment.fadeKind === 'cut' ? 0 : moment.fadeMs;
+    const kind = moment.fadeKind === 'cut' ? 'blend' : moment.fadeKind;
+    setDraft({ kind: 'fade', id: moment.id, value: start });
+    const limit = Math.min(60000, moment.lengthMs);
+    trackPointer(event, {
+      threshold: 0,
+      onMove: dx => setDraft({ kind: 'fade', id: moment.id, value: Math.min(limit, fadeFromDrag(start, dx, pxPerSecond)) }),
+      onEnd: ({ dx, cancelled }) => {
+        setDraft(null);
+        if (!cancelled) actions.setFade(moment.id, { ms: Math.min(limit, fadeFromDrag(start, dx, pxPerSecond)), kind });
+      },
+    });
+  };
+
+  const key = (event, moment, index) => {
+    if (event.target.tagName === 'INPUT') return;
+    const go = target => { event.preventDefault(); const next = display[target]; if (next) { focusId.current = next.id; onSelect(next.id); } };
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      const to = index + (event.key === 'ArrowRight' ? 1 : -1);
+      if (event.altKey) { event.preventDefault(); if (to >= 0 && to < display.length) { focusId.current = moment.id; actions.move(moment.id, to); } } else go(to);
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      const neighbour = display[index + 1] || display[index - 1];
+      if (neighbour) focusId.current = neighbour.id;
+      actions.remove(moment.id);
+    } else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(moment.id); }
+    else if (event.key === 'F2') { event.preventDefault(); actions.startRename(moment.id); }
+    else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const box = event.currentTarget.getBoundingClientRect();
+      onMenu(moment.id, box.left + 8, box.bottom);
+    }
+  };
+
+  const dragOver = event => {
+    if (!Array.from(event.dataTransfer?.types || []).includes(COMP_DRAG)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    onDropHover(insertIndexAtX(moments, event.clientX - trackLeft(), pxPerSecond));
+  };
+  const drop = event => {
+    const id = event.dataTransfer?.getData(COMP_DRAG);
+    onDropHover(null);
+    if (!id) return;
+    event.preventDefault();
+    actions.add({ kind: 'comp', id }, insertIndexAtX(moments, event.clientX - trackLeft(), pxPerSecond));
+  };
+
+  const insertAt = moveHint ? moveHint.to : dropIndex;
+  return (
+    <div className="tl-moments" ref={trackRef} data-testid="timeline-moments" data-timeline-drop="moments"
+         role="listbox" aria-label="Moments" aria-orientation="horizontal"
+         onDragOver={dragOver} onDragLeave={() => onDropHover(null)} onDrop={drop}>
+      {display.map((moment, index) => {
+        const rect = rects[index];
+        const selected = moment.id === selectedId;
+        const previous = display[index - 1] || display[display.length - 1];
+        const fadePx = timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond);
+        const name = momentName(moment, arrangements);
+        const dragging = moveHint?.id === moment.id;
+        const fading = draft?.kind === 'fade' && draft.id === moment.id;
+        const sizing = draft?.kind === 'length' && draft.id === moment.id;
+        return (
+          <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
+               role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
+               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type}
+               aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
+               onPointerDown={event => startReorder(event, moment, index)}
+               onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
+               onKeyDown={event => key(event, moment, index)}>
+            {fadePx > 1 && previous && previous.id !== moment.id && (
+              <span className="tl-wedge" aria-hidden="true" style={{ width: Math.min(fadePx, rect.w), background: momentGradient(previous, arrangements) }}/>
+            )}
+            <span className="tl-moment-label">
+              {renamingId === moment.id ? (
+                <input className="tl-rename" data-no-drag autoFocus defaultValue={name} aria-label={`New name for ${name}`} data-testid="timeline-rename"
+                       onPointerDown={event => event.stopPropagation()}
+                       onFocus={event => event.currentTarget.select()}
+                       onKeyDown={event => {
+                         event.stopPropagation();
+                         if (event.key === 'Enter') { actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }
+                         else if (event.key === 'Escape') onRenameDone();
+                       }}
+                       onBlur={event => { actions.rename(moment.id, event.currentTarget.value); onRenameDone(); }}/>
+              ) : (
+                <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}</span>
+              )}
+              <span className="tl-moment-len">{formatClock(moment.lengthMs)}</span>
+            </span>
+            <button type="button" className="tl-more" data-no-drag tabIndex={-1} aria-label={`${name} actions`} data-testid={`timeline-more-${moment.id}`}
+                    onPointerDown={event => event.stopPropagation()}
+                    onClick={event => { event.stopPropagation(); onSelect(moment.id); const box = event.currentTarget.getBoundingClientRect(); onMenu(moment.id, box.left, box.bottom); }}>{'⋯'}</button>
+            <span className="tl-grip tl-grip-fade" data-no-drag role="slider" aria-label={`Fade into ${name}`} aria-valuemin={0} aria-valuemax={60}
+                  aria-valuenow={Math.round(moment.fadeMs / 100) / 10} tabIndex={-1} data-testid={`timeline-fade-${moment.id}`}
+                  title={moment.fadeKind === 'cut' ? 'Cut. Drag to blend.' : `Fade ${formatFade(moment.fadeMs)} s. Drag to change.`}
+                  style={{ left: Math.max(0, Math.min(fadePx, rect.w - 6)) }}
+                  onPointerDown={event => startFade(event, moment)}/>
+            <span className="tl-grip tl-grip-end" data-no-drag aria-hidden="true" data-testid={`timeline-edge-${moment.id}`}
+                  title="Drag to change the length" onPointerDown={event => startLength(event, moment)}/>
+            {(fading || sizing) && (
+              <span className="tl-tip" role="status">{fading ? `Fade ${formatFade(draft.value)} s` : formatClock(draft.value * 1000)}</span>
+            )}
+          </div>
+        );
+      })}
+      {insertAt !== null && insertAt !== undefined && <span className="tl-insert" aria-hidden="true" style={{ left: insertLineX(moments, insertAt, pxPerSecond) }}/>}
+    </div>
+  );
+}

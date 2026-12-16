@@ -8,6 +8,7 @@ import { buildLayoutFrameInputs } from './layoutFrameInputs.js';
 import { createPatternFrameService } from './patternFrameIsolation.js';
 import { renderIsolatedLayoutFrame } from '../components/layout/hooks/useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../v3/v3-data.js';
+import { timelineCardSentences } from './cardTimeline.js';
 import { compsNeedingRecording, liveArrangementSentences, prepareCompOverlaysForCard } from './compOverlayCardSave.js';
 
 const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
@@ -54,14 +55,27 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
   const needsRecording = compsNeedingRecording(controller, groupings, strips, known).length > 0;
   // The live arrangement may lose a pattern or a flow on a card that cannot play it.
   const liveLoses = liveArrangementSentences({ controller, groupings, strips, ...known }).length > 0;
-  if (!needsRecording && !liveLoses) return null;
+  // The Timeline's own sentences: what a card without it cannot play yet.
+  const timelineSentences = recorded => timelineCardSentences({
+    playlist: Array.isArray(controller.playlist) ? controller.playlist : [],
+    timing: controller.controls?.playlist || {}, capabilities, recorded,
+  });
+  const timelineLoses = timelineSentences([]).length > 0;
+  if (!needsRecording && !liveLoses && !timelineLoses) return null;
   let reported = null;
   try { reported = typeof readCapabilities === 'function' ? await readCapabilities() : null; } catch { reported = null; }
   const cardCapabilities = { ...(capabilities || {}), ...(reported || {}) };
   const liveSentences = liveArrangementSentences({ controller, groupings, strips, capabilities: cardCapabilities, compiledWiring });
-  if (!compsNeedingRecording(controller, groupings, strips, { capabilities: cardCapabilities, compiledWiring }).length) {
-    return liveSentences.length
-      ? { storedController: controller, cardController: controller, sentences: liveSentences, recorded: [], swapped: false }
+  const recordingEntries = compsNeedingRecording(controller, groupings, strips, { capabilities: cardCapabilities, compiledWiring });
+  const recordedIds = recordingEntries.map(item => item?.entry?.id).filter(Boolean);
+  const tlSentences = timelineCardSentences({
+    playlist: Array.isArray(controller.playlist) ? controller.playlist : [],
+    timing: controller.controls?.playlist || {}, capabilities: cardCapabilities, recorded: recordedIds,
+  });
+  const extraSentences = [...liveSentences, ...tlSentences];
+  if (!recordingEntries.length) {
+    return extraSentences.length
+      ? { storedController: controller, cardController: controller, sentences: extraSentences, recorded: [], swapped: false }
       : null;
   }
   const symmetry = layout.symmetry || null;
@@ -75,7 +89,7 @@ export async function prepareCompOverlaySave({ snapshot = {}, compiledWiring = n
       capabilities: cardCapabilities,
       renderBaseFor: grouping => renderer.renderBaseFor(grouping),
     });
-    return liveSentences.length ? { ...result, sentences: [...result.sentences, ...liveSentences] } : result;
+    return extraSentences.length ? { ...result, sentences: [...result.sentences, ...extraSentences] } : result;
   } finally {
     renderer.dispose();
   }

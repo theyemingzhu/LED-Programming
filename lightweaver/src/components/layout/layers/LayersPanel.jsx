@@ -32,6 +32,7 @@ import { OverlaySettings, overlayTargetChoices } from './OverlaySettings.jsx';
 import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
+import { layerChipFor } from './layerChip.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { arrangeTints, layerTint } from './layerTints.js';
 import { usePointerDrag, useRowShift, startTouchHold } from './usePointerDrag.js';
@@ -1402,6 +1403,19 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     land(landingRefsOf(hit.effective), null, swatch.gradient);
     if (hit.effective.kind === 'layer') selectLayer(hit.effective.id, false); else selectStripRow(hit.effective.id, false);
   };
+  // The Timeline listens for this (timeline/timelineDrop.js); true when it took the swatch.
+  const handOverToTimeline = (event, swatchId) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    if (!element?.closest('[data-timeline-drop]')) return false;
+    window.dispatchEvent(new CustomEvent('lw:timeline-swatch-drop', { detail: { swatchId, x: event.clientX, y: event.clientY, element } }));
+    return true;
+  };
+  // The Timeline opens a swatch's options with a double-click on a layer change.
+  useEffect(() => {
+    const open = event => { if (event.detail?.swatchId) setEditingSwatch(event.detail.swatchId); };
+    window.addEventListener('lw:edit-swatch', open);
+    return () => window.removeEventListener('lw:edit-swatch', open);
+  }, []);
   const endSwatchDrag = (event, cancelled) => {
     const current = swatchPending.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -1422,6 +1436,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       }
       return;
     }
+    // A pattern swatch dropped on the Timeline is the Timeline's (a Moment, or a layer change).
+    if (!current.placed && !current.overlayId && handOverToTimeline(event, current.swatchId)) return;
     const hit = resolveSwatchRow(event.clientX, event.clientY);
     // An overlay row dropped on a row plays there (Alt or Option adds it); on the pinned group, everywhere.
     if (current.overlayId) {
@@ -1629,9 +1645,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     const open = !closed.has(layer.id);
     const ids = stripIdsIn(layer);
     const allHidden = ids.length > 0 && ids.every(id => hidden?.[id]);
-    const pins = new Set(ids.map(id => pinOf.get(id)));
-    const firstStrip = stripById.get(ids[0]);
-    const onePin = ids.length > 0 && pins.size === 1 && pinOf.has(ids[0]) && firstStrip;
+    const chip = layerChipFor(layer, { stripById, pinOf, outputNumberOf, gpioColors });
     const pixels = ids.reduce((sum, id) => sum + (Number(stripById.get(id)?.pixelCount) || 0), 0);
     const source = layer.mirrorOf ? findLayer(grouping, layer.mirrorOf) : null;
     // Both ends of a mirror link are marked, and selecting one lights up the other.
@@ -1653,11 +1667,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           <span className="lyr-colorbar" style={{ background: tints.layerTints.get(layer.id) }} aria-hidden="true"/>
           {eyeButton(ref, layer.id, layer.name, allHidden, 'Show everything in this layer', 'Hide everything in this layer')}
           {lockButton(ref, layer.id, layer.name)}
-          {!ids.length
-            ? <span className="lyr-tab is-empty" title="No strips yet" aria-hidden="true"/>
-            : onePin
-              ? <span className="lyr-tab" style={{ background: schematicStripColor(firstStrip, gpioColors) }} title={`GPIO ${pinOf.get(ids[0])}`} aria-hidden="true">{outputNumberOf.get(pinOf.get(ids[0])) ?? pinOf.get(ids[0])}</span>
-              : <span className="lyr-tab is-mix" title="Strips on several GPIOs" aria-hidden="true">mix</span>}
+          {chip.kind === 'empty'
+            ? <span className="lyr-tab is-empty" title={chip.title} aria-hidden="true"/>
+            : chip.kind === 'pin'
+              ? <span className="lyr-tab" style={{ background: chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
+              : <span className="lyr-tab is-mix" title={chip.title} aria-hidden="true">mix</span>}
           <span className="lyr-indent" aria-hidden="true"/>
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
                   aria-label={`${open ? 'Close' : 'Open'} ${layer.name}`} title={open ? 'Close this layer' : 'Open this layer'}
@@ -1932,7 +1946,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 </span>;
               }
               return <button key={item.id} type="button" role="tab" className={`arr-tab${open ? ' is-open' : ''}`} aria-selected={open}
-                             tabIndex={open ? 0 : -1} style={{ '--arr-tint': layerTint(index) }} data-testid={`grouping-${item.id}`} title={item.name} data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
+                             tabIndex={open ? 0 : -1} style={{ '--arr-tint': layerTint(index) }} data-testid={`grouping-${item.id}`} title={item.name}
+                             draggable onDragStart={event => { event.dataTransfer.effectAllowed = 'copy'; event.dataTransfer.setData('application/x-lightweaver-comp', item.id); event.dataTransfer.setData('text/plain', item.name); }}
+                             data-has-uses={useCounts.get(item.id) ? 'true' : undefined}
                              onClick={() => { if (mode !== 'arrange') tabFocusRef.current = item.id; openArrangement(item.id); }}
                              onDoubleClick={() => setRenaming({ kind: 'grouping', id: item.id })}
                              onContextMenu={event => compMenu(event, item)}

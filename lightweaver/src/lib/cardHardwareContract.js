@@ -66,9 +66,15 @@ function positiveInt(value) {
 // refuse; use hasCardTableEvidence() to tell the two apart.
 export function readCardTableLimits(evidence = {}) {
   const large = Number(evidence?.capabilities?.largeTables) >= 1;
-  if (!large) return Object.freeze({ ...CARD_LEGACY_TABLE_LIMITS, large: false });
+  // A card that advertises `timeline` also reports how many layer changes and
+  // brightness points it holds (docs/timeline.md, section 4); 96 and 64 when
+  // it does not say. Other cards carry no such keys.
+  const timeline = Number(evidence?.capabilities?.timeline) >= 1
+    ? { timelineCues: positiveInt(evidence?.limits?.timelineCues) ?? 96, timelinePoints: positiveInt(evidence?.limits?.timelinePoints) ?? 64 }
+    : {};
+  if (!large) return Object.freeze({ ...CARD_LEGACY_TABLE_LIMITS, large: false, ...timeline });
   const reported = evidence?.limits || {};
-  const limits = { large: true };
+  const limits = { large: true, ...timeline };
   for (const key of TABLE_LIMIT_KEYS) {
     const value = positiveInt(reported[key]);
     limits[key] = value === null ? CARD_LARGE_TABLE_LIMITS[key] : Math.min(value, CARD_LARGE_TABLE_LIMITS[key]);
