@@ -26,6 +26,7 @@
 #include <ArduinoJson.h>
 
 #include "LightweaverTimeline.h"
+#include "LightweaverTimelineDecode.h"
 
 static int checks = 0;
 static int failures = 0;

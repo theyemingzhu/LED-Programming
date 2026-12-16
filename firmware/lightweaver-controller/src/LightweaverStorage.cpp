@@ -27,6 +27,7 @@
 #include "LightweaverConfigFileStore.h"
 #include "LightweaverConfigValidation.h"
 #include "LightweaverHardwareContract.h"
+#include "LightweaverTimelineDecode.h"
 #include <FS.h>
 #include <cstring>
 #include <memory>
@@ -567,6 +568,29 @@ void resetKaleidoscopeMapping(KaleidoscopeMappingConfig& mapping) {
   }
 }
 
+// The Timeline table, back to "no timeline" in place (it is about 9 KB; a
+// temporary of it must never be built on the stack).
+void resetTimeline(RuntimeConfig& config) {
+  if (!config.timeline.allocated()) return;
+  TimelineConfig& timeline = config.timeline[0];
+  timeline.present = false;
+  timeline.end = LW_TIMELINE_END_REPEAT;
+  for (uint8_t i = 0; i < LW_TIMELINE_MAX_MOMENTS; i++) timeline.ids[i] = "";
+  timeline.idCount = 0;
+  timeline.fadeCount = 0;
+  for (uint8_t i = 0; i < LW_MAX_TIMELINE_CUES; i++) {
+    TimelineCueConfig& cue = timeline.cues[i];
+    cue.atMs = 0;
+    cue.fadeMs = 0;
+    cue.owner = LW_TIMELINE_NO_OWNER;
+    cue.zone = LW_TIMELINE_NO_ZONE;
+    cue.react = 0;
+    resetLookZone(cue.look);
+  }
+  timeline.cueCount = 0;
+  timeline.pointCount = 0;
+}
+
 void resetConfig(RuntimeConfig& config) {
   config.mode = "factory-flash";
   config.source = SOURCE_DEFAULTS;
@@ -648,6 +672,7 @@ void resetConfig(RuntimeConfig& config) {
   config.projectRecipesJson = "";
   config.projectRecipeIds = "";
   config.syncZones = true;
+  resetTimeline(config);
 }
 
 // ---- Symmetry sides: zones[].continuous / mirrorOf / mirrorFlip ----
@@ -1183,6 +1208,156 @@ static bool validateZoneSetsStrict(JsonDocument& doc, uint32_t totalPixels, uint
   return true;
 }
 
+// ---- Timeline: the root "timeline" key (LightweaverTimelineDecode.h) ----
+// The walk is shared with the strict check; these two answer it from the
+// project being parsed. A Moment's id is a playlist entry's patternId, and its
+// zone set is its look's (zones[] for a compiled pattern id).
+namespace {
+
+struct ConfigTimelineResolver {
+  const RuntimeConfig& config;
+  uint32_t momentLengthMs(const char* id) const {
+    for (uint8_t i = 0; i < config.playlist.entryCount && i < LW_MAX_PLAYLIST_ENTRIES; i++) {
+      if (config.playlist.entries[i].patternId == id) {
+        return static_cast<uint32_t>(config.playlist.entries[i].dwellSeconds) * 1000UL;
+      }
+    }
+    return 0;
+  }
+  uint8_t zoneIndex(const char* momentId, const char* zoneId) const {
+    uint8_t set = 0;
+    for (uint8_t i = 0; i < config.lookCount && i < config.looks.capacity(); i++) {
+      if (config.looks[i].id == momentId) {
+        set = config.looks[i].zoneSet;
+        break;
+      }
+    }
+    if (set == 0) {
+      for (uint8_t z = 0; z < config.zoneCount && z < LW_MAX_ZONES; z++) {
+        if (config.zones[z].id == zoneId) return z;
+      }
+      return LW_TIMELINE_NO_ZONE;
+    }
+    if (set > config.zoneSetCount || set > config.zoneSets.capacity()) return LW_TIMELINE_NO_ZONE;
+    const ZoneSetConfig& zones = config.zoneSets[set - 1];
+    for (uint8_t z = 0; z < zones.zoneCount && z < LW_MAX_ZONES; z++) {
+      if (zones.zones[z].id == zoneId) return z;
+    }
+    return LW_TIMELINE_NO_ZONE;
+  }
+};
+
+// A cue's look is parsed exactly as an entry of looks[].zones[] is.
+void parseTimelineCueLook(JsonObjectConst zoneJson, LookZoneConfig& zone, uint8_t& react,
+                          uint8_t reactionCount) {
+  resetLookZone(zone);
+  zone.patternId = String(zoneJson["patternId"] | "aurora");
+  zone.brightness = clampUnit(zoneJson["brightness"] | 1.0f);
+  zone.speed = clampSpeed(zoneJson["speed"] | 1.0f);
+  zone.hueShift = clampHueShift(zoneJson["hueShift"] | 0);
+  zone.customHue = clampByte(zoneJson["customHue"] | 32, 32);
+  zone.customSaturation = clampByte(zoneJson["customSaturation"] | 230, 230);
+  zone.customBreathe = zoneJson["customBreathe"] | false;
+  zone.breatheLowerPct = constrain(int(zoneJson["breatheLowerPct"] | 85), 0, 100);
+  zone.breatheUpperPct = constrain(int(zoneJson["breatheUpperPct"] | 100), zone.breatheLowerPct, 100);
+  zone.breatheCycleSeconds = constrain(int(zoneJson["breatheCycleSeconds"] | 9), 4, 30);
+  zone.customDrift = zoneJson["customDrift"] | false;
+  zone.blackout = zoneJson["blackout"] | false;
+  zone.mirrorSource = LW_ZONE_NO_MIRROR;
+  zone.symmetryFlags = 0;
+  react = reactIndexFromJson(zoneJson["react"], reactionCount);
+}
+
+struct ConfigTimelineSink {
+  RuntimeConfig& config;
+  TimelineConfig& timeline;
+  uint8_t ownerOf(const char* id) {
+    for (uint8_t k = 0; k < timeline.idCount; k++) {
+      if (timeline.ids[k] == id) return k;
+    }
+    if (timeline.idCount >= LW_TIMELINE_MAX_MOMENTS) return LW_TIMELINE_NO_OWNER;
+    timeline.ids[timeline.idCount] = id;
+    return timeline.idCount++;
+  }
+  void end(uint8_t value) {
+    timeline.end = value;
+    timeline.present = true;
+  }
+  bool fade(const char* id, uint32_t ms, uint8_t kind) {
+    const uint8_t owner = ownerOf(id);
+    if (owner == LW_TIMELINE_NO_OWNER) return false;
+    uint8_t slot = timeline.fadeCount;
+    for (uint8_t i = 0; i < timeline.fadeCount; i++) {
+      if (timeline.fades[i].owner == owner) slot = i;  // a later fade for a Moment wins
+    }
+    if (slot >= LW_MAX_TIMELINE_FADES) return false;
+    timeline.fades[slot].owner = owner;
+    timeline.fades[slot].ms = ms;
+    timeline.fades[slot].kind = kind;
+    if (slot == timeline.fadeCount) timeline.fadeCount++;
+    return true;
+  }
+  bool cue(const char* id, uint32_t atMs, uint8_t zone, uint32_t fadeMs, JsonObjectConst look) {
+    const uint8_t owner = ownerOf(id);
+    if (owner == LW_TIMELINE_NO_OWNER || timeline.cueCount >= LW_MAX_TIMELINE_CUES) return false;
+    TimelineCueConfig& cue = timeline.cues[timeline.cueCount++];
+    cue.owner = owner;
+    cue.atMs = atMs;
+    cue.zone = zone;
+    cue.fadeMs = fadeMs;
+    parseTimelineCueLook(look, cue.look, cue.react, config.reactionCount);
+    return true;
+  }
+  bool point(const char* id, uint32_t atMs, uint8_t level) {
+    const uint8_t owner = ownerOf(id);
+    if (owner == LW_TIMELINE_NO_OWNER || timeline.pointCount >= LW_MAX_TIMELINE_POINTS) return false;
+    LwTimelinePoint& point = timeline.points[timeline.pointCount++];
+    point.owner = owner;
+    point.atMs = atMs;
+    point.level = level;
+    return true;
+  }
+};
+
+// The strict walk keeps nothing; the lenient one fills config.timeline.
+struct DiscardTimelineSink {
+  void end(uint8_t) {}
+  bool fade(const char*, uint32_t, uint8_t) { return true; }
+  bool cue(const char*, uint32_t, uint8_t, uint32_t, JsonObjectConst) { return true; }
+  bool point(const char*, uint32_t, uint8_t) { return true; }
+};
+
+}  // namespace
+
+// Runs after the playlist, zones, zone sets and looks are parsed: it reads
+// them to resolve Moment ids and zone ids.
+void parseTimeline(JsonDocument& doc, RuntimeConfig& config) {
+  resetTimeline(config);
+  JsonVariantConst value = doc["timeline"];
+  if (value.isNull() || !config.timeline.allocated()) return;
+  ConfigTimelineResolver resolver{config};
+  ConfigTimelineSink sink{config, config.timeline[0]};
+  lwTimelineDecode(value, resolver, sink, false, nullptr, 0);
+}
+
+// Strict half: every refusal in docs/timeline.md section 4 is a sentence.
+static bool validateTimelineStrict(JsonDocument& doc, const RuntimeConfig& parsed, String& message) {
+  JsonVariantConst value = doc["timeline"];
+  if (value.isNull()) return true;
+  if (!parsed.timeline.allocated()) {
+    message = LW_MESSAGE_NO_PROJECT_TABLE;
+    return false;
+  }
+  ConfigTimelineResolver resolver{parsed};
+  DiscardTimelineSink sink;
+  char sentence[192] = {};
+  if (!lwTimelineDecode(value, resolver, sink, true, sentence, sizeof(sentence))) {
+    message = sentence;
+    return false;
+  }
+  return true;
+}
+
 // `playlistRecord` is the caller's off-stack PlaylistRecord (about 1.3 KB at 32
 // entries). loadJsonString() makes it before anything is changed, so a card
 // that cannot get it refuses the project instead of crashing in here.
@@ -1429,6 +1604,10 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
     config.playlist.entries[i].patternId = String(playlistRecord.entries[i].patternId);
     config.playlist.entries[i].dwellSeconds = playlistRecord.entries[i].dwellSeconds;
   }
+
+  // Timeline — optional (docs/timeline.md, section 4). Lenient here: a boot
+  // never fails on it; validateTimelineStrict refuses a bad one on save.
+  parseTimeline(doc, config);
 }
 
 bool loadJsonString(const String& json, RuntimeConfig& config, RuntimeSource source, String& message) {
@@ -2336,6 +2515,7 @@ bool validateRuntimeConfigJsonStrict(const String& json,
   if (!validateZoneSymmetryStrict(doc, parsed, message)) return false;
   if (!validateFlowsStrict(doc, parsed, totalPixels, message)) return false;
   if (!validateProjectRecipesStrict(doc, parsed, totalPixels, message)) return false;
+  if (!validateTimelineStrict(doc, parsed, message)) return false;
   parsed.configDigest = sha256Hex(json);
   return true;
 }
@@ -3380,6 +3560,8 @@ void runtimeWriteTableLimits(JsonObject limits, const RuntimeConfig& config) {
   limits["rangesPerZone"] = LW_MAX_RANGES_PER_ZONE;
   limits["playlistEntries"] = LW_MAX_PLAYLIST_ENTRIES;
   limits["recipeSlots"] = lightweaver::nativeRecipeCapacity();
+  limits["timelineCues"] = LW_MAX_TIMELINE_CUES;
+  limits["timelinePoints"] = LW_MAX_TIMELINE_POINTS;
 }
 
 void runtimeWriteMemory(JsonObject memory, const RuntimeConfig& config) {
@@ -4581,6 +4763,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
+  doc["capabilities"]["timeline"] = LW_TIMELINE_VERSION;
   doc["capabilities"]["cardNameBridge"] = lightweaver::kCardNameBridgeVersion;
   doc["capabilities"]["powerSavesDirectly"] = 1;
   doc["capabilities"]["directionSavesDirectly"] = 1;
