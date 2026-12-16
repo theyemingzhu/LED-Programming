@@ -41,7 +41,10 @@ export function playingView({ status, moments = [], activePatternId = '', active
 
   let kind;
   if (timeline) {
-    if (pl.playing === true && pl.held !== true) kind = 'playing';
+    // A card whose timeline holds at its end reports playing: true and ended: true once the last
+    // Moment's timer has run out; that is a hold, never "0:00 left".
+    if (pl.ended === true) kind = 'ended';
+    else if (pl.playing === true && pl.held !== true) kind = 'playing';
     else if (pl.held === true) kind = index === count - 1 && finite(pl.elapsedMs) && pl.elapsedMs >= dwell * 1000 ? 'ended' : 'held';
     else kind = 'idle';
   } else kind = pl.playing === true ? 'playing' : 'held';
@@ -111,7 +114,8 @@ export function nowLineFromStatus(playlist, nameOf = id => id) {
   const id = playlist.momentId || playlist.patternId;
   const name = id ? nameOf(id) : '';
   if (!name) return '';
-  if (playlist.playing === true && playlist.held !== true) {
+  // Only a running timer counts down: a Stay, or the end of a timeline that holds, names the Moment alone.
+  if (playlist.playing === true && playlist.held !== true && playlist.ended !== true) {
     return finite(playlist.remainingSeconds) ? `${name}, ${clock(playlist.remainingSeconds)} left` : name;
   }
   return `Staying on ${name}`;

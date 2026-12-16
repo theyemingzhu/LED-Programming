@@ -119,6 +119,8 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
 
   // Save a named look through Patterns, include it in the card playlist, and
   // verify that the second config write actually persists it on this card.
+  // The save bar lives in the look editor, which opens on "New look".
+  await page.getByTestId('stack-new').click();
   await page.getByTestId('look-name').fill('Two-strip saved look');
   await page.getByTestId('look-save-preset').click();
   const savedLookId = await page.evaluate(() => {
@@ -131,6 +133,9 @@ test('a blank card discovers two GPIO strips, installs their saved pattern, play
   await page.getByRole('button', { name: 'Add Two-strip saved look to timeline' }).click();
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser' }).click();
+  // The Projects panel is non-modal and stays open after a save; close it so
+  // it does not sit over the Playlist controls below.
+  await page.getByRole('button', { name: 'Close Projects' }).click();
   const savedPlaylistId = await page.evaluate(({ lookId }) => {
     const saved = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
     return saved.devices?.standaloneController?.playlist?.find(

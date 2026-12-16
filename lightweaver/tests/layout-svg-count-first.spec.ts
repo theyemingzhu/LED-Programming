@@ -56,7 +56,9 @@ test('count-first imported layers allocate an exact total, retain geometry, and 
   const stripIds = await page.locator('[data-strip-id]').evaluateAll((rows: HTMLElement[]) => rows.map(row => row.dataset.stripId));
   for (const [index, gpio] of [16, 17, 18].entries()) {
     const strip = page.locator(`[data-strip-id="${stripIds[index]}"]`);
-    await strip.locator('.la-strip-row').click();
+    // Select by the name: the row's middle holds its pin and pattern buttons,
+    // and the pattern gallery that one opens would cover the next row.
+    await strip.locator('.la-strip-row .layer-name').click();
     await strip.getByLabel('GPIO output').selectOption(String(gpio));
   }
   await expect(page.getByTestId('gpio-group-16').locator('.la-strip-row')).toHaveCount(1);
@@ -179,7 +181,7 @@ test('imported strips can be named, wired, and sequenced as individual section c
   ];
   for (const { layer, name, gpio } of sections) {
     const strip = page.locator('.la-strip-row').filter({ hasText: layer });
-    await strip.click();
+    await strip.locator('.layer-name').click();
     await strip.getByRole('button', { name: `Rename ${layer}`, exact: true }).click();
     const nameInput = page.getByRole('textbox', { name: `New name for ${layer}`, exact: true });
     await nameInput.fill(name);

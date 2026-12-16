@@ -636,6 +636,38 @@ export function removeGrouping(state, groupingId) {
 
 // ---- layers
 
+// A layer seeded for one strip carries that strip's name (an artwork layer,
+// say). When the strip is renamed, such a layer follows, as long as it still
+// holds only that strip and still has the strip's old name; a layer named
+// separately keeps its own. Works on the stored record (`layout.groupings`),
+// and returns it unchanged when nothing follows.
+export function renameStripLayers(record, stripId, previous, name) {
+  const clean = text(name);
+  if (!record || !Array.isArray(record.groupings) || !clean || !previous || clean === previous) return record;
+  const follow = layers => {
+    if (!Array.isArray(layers)) return layers;
+    let changed = false;
+    const next = layers.map(layer => {
+      if (!layer || typeof layer !== 'object' || isStrip(layer)) return layer;
+      const children = Array.isArray(layer.children) ? layer.children : [];
+      const own = children.length === 1 && isStrip(children[0]) && children[0].stripId === stripId && layer.name === previous;
+      const nested = own ? children : follow(children);
+      if (!own && nested === children) return layer;
+      changed = true;
+      return { ...layer, ...(own ? { name: clean } : { children: nested }) };
+    });
+    return changed ? next : layers;
+  };
+  let changed = false;
+  const groupings = record.groupings.map(grouping => {
+    const layers = follow(grouping?.layers);
+    if (layers === grouping?.layers) return grouping;
+    changed = true;
+    return { ...grouping, layers };
+  });
+  return changed ? { ...record, groupings } : record;
+}
+
 export function renameLayer(state, groupingId, layerId, name) {
   const clean = text(name);
   if (!clean) return state;

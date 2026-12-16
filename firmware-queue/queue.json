@@ -1,4 +1,15 @@
 {
   "note": "Changes that are finished but are waiting for the next card update, because sending one costs a signed update to every card in a customer's home. Run \"npm run firmware:waiting\" to read this, and \"npm run firmware:release\" to carry it all at once.",
-  "waiting": []
+  "waiting": [
+    {
+      "id": "timeline-remaining-null",
+      "what": "During a Stay, or once a timeline that holds at its end has finished, the card reports no time left (null) instead of 0 seconds.",
+      "why": "A small status fix on top of card update 1.6.0; not worth a signed update on its own, so it rides the next card update.",
+      "added": "2026-12-16",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/timeline-remaining-null.patch"
+      }
+    }
+  ]
 }
