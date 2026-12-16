@@ -29,7 +29,7 @@ async function newStack(page) {
 }
 
 async function editStack(page, label: string) {
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').getByRole('button', { name: `Edit ${label}`, exact: true }).click();
   await expect(page.getByTestId('stack-save-bar')).toBeVisible();
 }
@@ -65,13 +65,13 @@ test('stack body selects locally, preserves open drafts, and targets actions ind
   await openStackProject(page, 'stack-body-selection', [first, second, stale], true);
   const library = page.getByRole('tablist', { name: 'Lighting library' });
   const patternsTab = library.getByRole('tab', { name: 'Patterns' });
-  const stacksTab = library.getByRole('tab', { name: /Project stacks/ });
+  const stacksTab = library.getByRole('tab', { name: /Saved looks/ });
   await expect(patternsTab).toHaveAttribute('tabindex', '0');
   await patternsTab.press('End');
   await expect(stacksTab).toBeFocused();
   await expect(stacksTab).toHaveAttribute('aria-selected', 'true');
   await expect(library.getByRole('tab', { name: 'Patterns' })).toHaveAttribute('tabindex', '-1');
-  await expect(page.getByRole('tabpanel', { name: 'Project stacks' })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Saved looks' })).toBeVisible();
 
   const card = (id: string) => page.locator(`[data-stack-id="${id}"]`);
   const firstButton = card(first.id).getByRole('button', { name: `Select ${first.label}` });
@@ -153,7 +153,7 @@ test('chip selection stays local while Preview, Edit, and Add remain explicit', 
   let previewRequests = 0;
   await page.route(/^https?:\/\/(?:lightweaver\.local|192\.168\.|10\.)/, route => { previewRequests += 1; return route.abort(); });
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chip = page.getByTestId('project-stack-card').filter({ hasText: 'Calm stack' });
   await expect(chip.locator('.project-stack-thumbnail')).toHaveCount(2);
   await expect(chip.getByRole('img', { name: 'Inner circle: Ocean' })).toBeVisible();
@@ -207,7 +207,7 @@ test('section choices save as a named project stack outside built-in patterns', 
   await page.getByTestId('look-name').fill('Ember garden');
   await page.getByTestId('look-save-preset').click();
   await expect(page.getByTestId('look-save-status')).toContainText('Saved');
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const stack = page.getByTestId('project-stack-card').filter({ hasText: 'Ember garden' });
   await expect(stack).toBeVisible();
   await expect(page.getByTestId('stack-save-bar')).toContainText('Outer circle');
@@ -256,7 +256,7 @@ test('drafts stay attached to their stack when switching and reloading', async (
   await page.getByTestId('section-target-patch-default-outer-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="fire"]').click();
   await expect(page.getByTestId('section-pattern-patch-default-outer-circle')).toContainText('Fire');
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').filter({ hasText: 'Two' }).getByRole('button', { name: /^Edit / }).click();
   await expect(page.getByTestId('look-name')).toHaveValue('Two');
   await page.getByTestId('project-stack-card').filter({ has: page.locator('.project-stack-card-head strong').filter({ hasText: /^One$/ }) }).getByRole('button', { name: /^Edit / }).click();
@@ -306,7 +306,7 @@ test('renaming and deleting another stack preserve this stack draft through Undo
   await page.getByTestId('section-target-patch-default-outer-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="fire"]').click();
   await expect(page.getByTestId('section-pattern-patch-default-outer-circle')).toContainText('Fire');
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit B' }).click();
   await page.getByTestId('look-name').fill('B renamed');
   await page.getByTestId('look-rename').click();
@@ -314,7 +314,7 @@ test('renaming and deleting another stack preserve this stack draft through Undo
   await page.getByTestId('look-delete').click();
   await page.getByTestId('look-delete-undo').click();
   await page.reload();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit A' }).click();
   await expect(page.getByTestId('look-name')).toHaveValue('A');
   await expect(page.getByTestId('section-pattern-patch-default-outer-circle')).toContainText('Fire');
@@ -366,7 +366,7 @@ test('a saved library card can update stale sections without opening its editor'
   await page.route(/^https?:\/\/(?:lightweaver\.local|192\.168\.|10\.)/, route => route.abort());
   await page.goto('/#screen=pattern');
 
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const libraryCard = page.getByTestId('project-stack-card').filter({ hasText: look.label });
   await expect(page.getByTestId('stack-save-bar')).toHaveCount(0);
   await libraryCard.getByRole('button', { name: `Update sections for ${look.label}` }).click();
@@ -406,7 +406,7 @@ test('ten project stacks fit desktop and phone without horizontal overflow', asy
     return look;
   }), true);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await expect(page.getByTestId('project-stack-card')).toHaveCount(10);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: '/tmp/lightweaver-stacks-patterns-desktop.png' });
@@ -428,7 +428,7 @@ test('ten saved stack chips wrap and keep the open editor near the artwork', asy
     delete look.sectionLooks['patch-default-ring-3'];
     return look;
   }), true);
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chips = page.getByTestId('project-stack-card');
   await expect(chips).toHaveCount(10);
   // Looks are cards that show the artwork in their colours, laid out in rows.
@@ -503,7 +503,7 @@ test('opening a saved chip before New captures that stack instead of the untouch
 test('saved stack chips sit side by side and toggle one inline editor', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openStackProject(page, 'stack-chip-expand', [namedLook('one', 'One'), namedLook('two', 'Two')]);
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chips = page.getByTestId('project-stack-card');
   const first = await chips.nth(0).boundingBox();
   const second = await chips.nth(1).boundingBox();
@@ -523,7 +523,7 @@ test('unfinished new stack restores every section after opening another chip and
   await backToPatterns(page);
   await page.getByTestId('section-target-patch-default-outer-circle').click();
   await page.locator('.pm-cards .pmcard[data-pattern-id="fire"]').click();
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   await page.getByTestId('project-stack-card').getByRole('button', { name: 'Edit Source' }).click();
   await page.reload();
   await expect(page.getByTestId('stack-new')).toContainText('Resume new draft');

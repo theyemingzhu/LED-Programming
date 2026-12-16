@@ -437,8 +437,10 @@ bool validPositionsHeader(fs::FS& fs, const String& path, size_t expectedBytes) 
   return read && lightweaver::shapeMapHeaderValid(header, expectedBytes, count);
 }
 
-bool validMediaHeader(fs::FS& fs, const String& path, size_t expectedBytes) {
-  const LwMediaKind kind = mediaKind(path);
+// `declaredFile` names the kind of file. `path` is where its bytes are now,
+// which during a commit is the staging name and says nothing about the kind.
+bool validMediaHeader(fs::FS& fs, const String& path, const String& declaredFile, size_t expectedBytes) {
+  const LwMediaKind kind = mediaKind(declaredFile);
   if (kind == LwMediaKind::Positions) return validPositionsHeader(fs, path, expectedBytes);
   return kind == LwMediaKind::Sequence && validSequenceHeader(fs, path, expectedBytes);
 }
@@ -589,7 +591,7 @@ void handleMutation(const String& uri) {
     if (fs.exists(file.c_str())) {
       size_t existingBytes = 0; String existingHash;
       if (!hashFile(fs, file, existingBytes, existingHash) || existingBytes != bytes || existingHash != hash ||
-          !validMediaHeader(fs, file, bytes)) {
+          !validMediaHeader(fs, file, file, bytes)) {
         clearTransfer(); sendResult(409, false, "immutable media path has different content"); return;
       }
       g_transfer.alreadyPresent = true;
@@ -644,7 +646,7 @@ void handleMutation(const String& uri) {
     if (!g_transfer.alreadyPresent) {
       size_t actualBytes = 0; String actualHash;
       if (!hashFile(fs, g_transfer.temp, actualBytes, actualHash) || actualBytes != g_transfer.bytes ||
-          actualHash != g_transfer.hash || !validMediaHeader(fs, g_transfer.temp, actualBytes)) {
+          actualHash != g_transfer.hash || !validMediaHeader(fs, g_transfer.temp, g_transfer.file, actualBytes)) {
         sendResult(422, false, "media hash, size, or file header failed readback"); return;
       }
       if (!lwMediaPromote(fs, g_transfer.temp.c_str(), g_transfer.file.c_str())) {
@@ -701,7 +703,7 @@ void handleReadCore(JsonVariantConst query, const String& file,
   size_t bytes = 0; String actualHash;
   if (!hashFile(fs, file, bytes, actualHash)) { sendResult(404, false, "media file is missing"); return; }
   if (!mediaBytesValid(file, bytes) || actualHash != hash ||
-      !validMediaHeader(fs, file, bytes)) { sendResult(422, false, "media readback failed integrity checks"); return; }
+      !validMediaHeader(fs, file, file, bytes)) { sendResult(422, false, "media readback failed integrity checks"); return; }
   Transfer result; result.file = file; result.bytes = bytes; result.hash = actualHash;
   sendResult(200, true, "media independently read back", &result);
 }

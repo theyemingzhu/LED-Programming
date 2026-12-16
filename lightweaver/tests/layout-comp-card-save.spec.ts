@@ -169,7 +169,7 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
 
   // Patterns: a Comps chip for the arrangement, previewed with Layout's function.
   await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: /Project stacks/ }).click();
+  await page.getByRole('tab', { name: /Saved looks/ }).click();
   const chip = page.getByTestId('comp-chip');
   await expect(chip).toHaveCount(1);
   await expect(chip).toContainText('Wings');
@@ -186,7 +186,7 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   await expect(page.getByTestId('comp-section-pattern')).toHaveText(['Ocean', 'Fire']);
   await expect(page.getByTestId('pattern-section-list')).toBeHidden();
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Wings · Left');
-  await expect(page.getByRole('tab', { name: /Project stacks \(1\)/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Saved looks \(1\)/ })).toBeVisible();
   await sections.nth(1).click();
   await expect(page.getByTestId('comp-tuning-scope')).toContainText('Wings · Right');
   await expect(page.getByTestId('comp-tune-pattern')).toHaveValue('fire');

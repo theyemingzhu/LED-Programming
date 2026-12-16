@@ -1947,6 +1947,9 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .pm-hero:empty { display: none; }
 .room-slot-status .pm-title { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; min-width: 0; }
 .room-slot-status .pm-title h1 { font-size: var(--text-section); margin: 0; }
+/* Inside the Play room the Playlist tab already names the screen, so its page
+   heading stays for screen readers only (it read "Playlist" beside the tab). */
+.room-slot-status .pm-title h1.pl-room-heading { position: absolute; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .room-slot-status .pm-title .pm-artwork-name { font-size: var(--text-section); }
 .room-header .room-slots { flex: 1 1 auto; }
 .room-header .room-slot-status { margin-right: auto; padding-left: var(--space-4); }

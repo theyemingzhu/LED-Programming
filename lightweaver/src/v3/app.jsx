@@ -601,7 +601,7 @@ function RoomPanes({ views, activeView, children }) {
 const ROOM_TABS = {
   looks: [
     { id: 'choose', label: 'Choose', view: 'pattern', tab: '' },
-    { id: 'stacks', label: 'Stacks', view: 'pattern', tab: 'stacks' },
+    { id: 'stacks', label: 'Saved', view: 'pattern', tab: 'stacks' },
     { id: 'design', label: 'Design', view: 'look-design', tab: '' },
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
   ],

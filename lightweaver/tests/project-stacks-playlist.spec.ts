@@ -52,7 +52,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const { project } = projectWithStacks();
       await openPlaylist(page, project);
       const tablist = page.getByRole('tablist', { name: 'Playlist sources' });
-      const stacksTab = tablist.getByRole('tab', { name: /Project stacks/ });
+      const stacksTab = tablist.getByRole('tab', { name: /Saved looks/ });
       const patternsTab = tablist.getByRole('tab', { name: 'Patterns' });
       await expect(stacksTab).toHaveAttribute('tabindex', '0');
       await expect(patternsTab).toHaveAttribute('tabindex', '-1');
@@ -120,7 +120,7 @@ test('project stacks have their own picker, exact details, and ordered multi-add
   project.devices.standaloneController.looks[0].sectionLooks[targets[0].id] = { patternId: 'blackout' };
   await openPlaylist(page, project);
 
-  await expect(page.getByRole('tab', { name: 'Project stacks (3)' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Saved looks (3)' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('playlist-stack-stack-3')).toContainText('Unavailable on card');
   await expect(page.getByTestId('playlist-stack-stack-3').getByRole('checkbox')).toBeDisabled();
   await page.getByTestId('playlist-stack-stack-1').getByRole('button', { name: 'Show sections' }).click();
@@ -141,7 +141,7 @@ test('project stacks have their own picker, exact details, and ordered multi-add
   await expect(page.getByTestId('playlist-stack-stack-1')).toContainText('In playlist: 1');
   await page.getByRole('tab', { name: 'Patterns' }).click();
   await expect(page.getByRole('tab', { name: 'Patterns' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Project stacks (3)' }).click();
+  await page.getByRole('tab', { name: 'Saved looks (3)' }).click();
   await expect(page.getByTestId('playlist-stack-stack-1')).toBeVisible();
 
   const first = page.locator('[data-testid^="playlist-row-combo-"]').first();
@@ -241,7 +241,7 @@ test('ten four-section stacks add in display order and survive playlist removal'
   const { project, targets } = projectWithStacks(10, false);
   expect(targets).toHaveLength(4);
   await openPlaylist(page, project);
-  await expect(page.getByRole('tab', { name: 'Project stacks (10)' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Saved looks (10)' })).toHaveAttribute('aria-selected', 'true');
   for (let index = 1; index <= 10; index += 1) {
     await page.getByTestId(`playlist-stack-stack-${index}`).getByRole('checkbox').check();
   }
@@ -273,7 +273,7 @@ for (const [size, width, height] of [['desktop', 1280, 900], ['phone', 390, 844]
     await page.setViewportSize({ width, height });
     await openPlaylist(page, project);
     const picker = page.getByTestId('playlist-source-picker');
-    await expect(page.getByRole('tab', { name: 'Project stacks (10)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Saved looks (10)' })).toHaveAttribute('aria-selected', 'true');
     await expect(picker.locator('.pl-stack-card')).toHaveCount(10);
     const bounds = await picker.boundingBox();
     expect(bounds).not.toBeNull();
@@ -292,7 +292,7 @@ test('phone jumps between playlist order and the stack picker', async ({ page })
   await order.getByRole('button', { name: 'Browse looks & patterns', exact: true }).click();
   await expect(picker).toBeInViewport({ ratio: 0.01 });
   await expect(picker).toBeFocused();
-  await expect(picker.getByRole('tab', { name: 'Project stacks (10)', selected: true })).toBeVisible();
+  await expect(picker.getByRole('tab', { name: 'Saved looks (10)', selected: true })).toBeVisible();
   await picker.getByRole('button', { name: 'Back to order' }).click();
   await expect(order).toBeInViewport({ ratio: 0.01 });
   await expect(order).toBeFocused();
@@ -308,8 +308,8 @@ test('phone can browse and add a pattern quietly offline with no project stacks'
   await expect(picker).toBeInViewport({ ratio: 0.01 });
   await expect(picker).toBeFocused();
   await expect(picker.getByRole('tab', { name: 'Patterns', selected: true })).toBeVisible();
-  await picker.getByRole('tab', { name: 'Project stacks (0)' }).click();
-  await expect(picker.getByRole('tabpanel', { name: 'Project stacks' })).toContainText('No saved looks yet.');
+  await picker.getByRole('tab', { name: 'Saved looks (0)' }).click();
+  await expect(picker.getByRole('tabpanel', { name: 'Saved looks' })).toContainText('No saved looks yet.');
   await picker.getByRole('tab', { name: 'Patterns' }).click();
   await picker.getByRole('button', { name: 'Add Ocean', exact: true }).click();
   await expect(page.getByTestId('playlist-project-save-status')).toHaveText('Playlist saved in this browser.');
