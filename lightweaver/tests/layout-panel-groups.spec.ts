@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 
-// Panel titles are tabs, and one panel can be dropped on another's bar to share a frame.
+// Panel titles are tabs, and one panel can be dropped on another's bar to share a frame. Swatches and Overlays start as two tabs of one frame.
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
-const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v4') || 'null'));
+const dockState = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_layout_panel_dock_v5') || 'null'));
 
 // Eight vertical bars in two layers, as the Feel spec builds them.
 async function openFence(page: any) {
@@ -68,22 +68,26 @@ async function dragTab(page: any, id: string, to: { x: number; y: number }, rele
   await page.mouse.move(to.x, to.y, { steps: 10 });
   if (release) await page.mouse.up();
 }
+// The right end of the bar of the frame a panel is in (whichever of its tabs is shown).
 const barEnd = async (page: any, id: string) => {
-  const box = (await bar(page, id).boundingBox())!;
+  const box = (await page.locator(`[data-frame="${id}"]:not([data-tab-hidden]) .pnl-bar`).first().boundingBox())!;
   return { x: box.x + box.width - 60, y: box.y + box.height / 2 };
 };
-async function groupAdvancedIntoPattern(page: any) {
-  await dragByGrip(page, 'advanced', await barEnd(page, 'patterns'));
-  await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(2);
+async function groupAdvancedIntoSwatches(page: any) {
+  await dragByGrip(page, 'advanced', await barEnd(page, 'swatches'));
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(3);
 }
+// The frames in the column, by the panel each one shows.
+const columnOrder = (page: any) => page.locator('.dock > .dock-panel:not([data-floating]):not([data-tab-hidden])').evaluateAll(
+  (items: HTMLElement[]) => items.map(item => item.dataset.frame));
 
 test('each panel\'s title is a tab in its bar, and no bar is taller for it', async ({ page }) => {
   await openFence(page);
-  for (const id of ['layers', 'comps', 'advanced']) {
+  for (const id of ['layers', 'comps', 'swatches', 'advanced']) {
     const tab = page.getByTestId(`dock-tab-${id}`);
     await expect(tab).toHaveAttribute('role', 'tab');
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId(`dock-tabs-${id}`)).toHaveAttribute('role', 'tablist');
+    await expect(tab).toHaveAttribute('aria-selected', id === 'swatches' || id === 'layers' || id === 'comps' || id === 'advanced' ? 'true' : 'false');
+    await expect(page.getByTestId(`dock-tabs-${id === 'swatches' ? 'swatches' : id}`)).toHaveAttribute('role', 'tablist');
     const colours = await page.evaluate(([tabId, panelId]: string[]) => {
       const tabEl = document.querySelector(`[data-testid="dock-tab-${tabId}"]`)!;
       const panelEl = document.querySelector(`[data-testid="dock-panel-${panelId}"]`)!;
@@ -96,177 +100,182 @@ test('each panel\'s title is a tab in its bar, and no bar is taller for it', asy
     // The tab reaches both edges of the band.
     expect(Math.abs(tabBox.y + tabBox.height - (barBox.y + barBox.height))).toBeLessThanOrEqual(1);
   }
-  // Pattern alone keeps its Swatches and Overlays tabs as the title.
-  await expect(page.getByTestId('pattern-tab-swatches')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('dock-tab-patterns')).toHaveCount(0);
+  // Swatches and Overlays share one frame from the start: two tabs, Swatches shown.
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveText(['Swatches', 'Overlays']);
+  await expect(page.getByTestId('dock-tab-overlays')).toHaveAttribute('aria-selected', 'false');
+  expect(await shown(page, 'overlays')).toBe(false);
 });
 
-test('dropping Advanced on Pattern\'s bar makes one frame with two tabs and gives the frame the room', async ({ page }) => {
+test('dropping Advanced on the Swatches bar adds it as a third tab and gives the frame the room', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layer-row-l1').click();
   const layersBefore = await height(page, 'layers');
   const advancedBefore = await height(page, 'advanced');
-  const target = await barEnd(page, 'patterns');
+  const target = await barEnd(page, 'swatches');
 
   await dragByGrip(page, 'advanced', target, false);
+  // The target says what the drop does: it adds a tab.
   await expect(page.getByTestId('dock-group-target')).toBeVisible();
+  await expect(page.getByTestId('dock-group-target')).toHaveAttribute('data-label', 'Add as tab');
   await expect(page.getByTestId('dock-insertion-line')).toHaveCount(0);
+  await expect(page.getByTestId('dock-stack-target')).toHaveCount(0);
   await page.mouse.up();
   await expect(page.getByTestId('dock-group-target')).toHaveCount(0);
 
-  const tabs = page.getByTestId('dock-tabs-patterns').getByRole('tab');
-  await expect(tabs).toHaveCount(2);
-  await expect(tabs.nth(0)).toHaveText('Pattern');
-  await expect(tabs.nth(1)).toHaveText('Advanced');
-  // The dropped panel is shown; the other stays mounted and hidden.
+  const tabs = page.getByTestId('dock-tabs-swatches').getByRole('tab');
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.nth(0)).toHaveText('Swatches');
+  await expect(tabs.nth(1)).toHaveText('Overlays');
+  await expect(tabs.nth(2)).toHaveText('Advanced');
+  // The dropped panel is shown; the others stay mounted and hidden.
   await expect(page.getByTestId('dock-tab-advanced')).toHaveAttribute('aria-selected', 'true');
   expect(await shown(page, 'advanced')).toBe(true);
-  expect(await shown(page, 'patterns')).toBe(false);
-  await expect(page.getByTestId('dock-panel-patterns')).toBeAttached();
-  // The column stacks from the top: Layers keeps its height and the one frame, last in the column, takes the room Pattern held.
+  expect(await shown(page, 'swatches')).toBe(false);
+  await expect(page.getByTestId('dock-panel-swatches')).toBeAttached();
+  // The column stacks from the top: Layers keeps its height and the one frame, last in the column, takes the room Swatches held.
   expect(Math.abs((await height(page, 'layers')) - layersBefore)).toBeLessThanOrEqual(1);
   expect(await height(page, 'advanced')).toBeGreaterThan(advancedBefore + 50);
-  expect((await dockState(page)).groups.patterns.tabs).toEqual(['patterns', 'advanced']);
+  expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays', 'advanced']);
 });
 
 test('a tab shows its panel, and the hidden panel keeps its state', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layer-row-l1').click();
   await expect(page.getByTestId('pattern-swatch-plasma')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('pattern-tab-overlays').click();
-  await expect(page.getByTestId('pattern-tab-overlays')).toHaveAttribute('aria-selected', 'true');
-  await groupAdvancedIntoPattern(page);
+  await page.getByTestId('dock-tab-overlays').click();
+  await expect(page.getByTestId('dock-tab-overlays')).toHaveAttribute('aria-selected', 'true');
+  await groupAdvancedIntoSwatches(page);
 
-  await page.getByTestId('dock-tab-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
+  await page.getByTestId('dock-tab-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
   expect(await shown(page, 'advanced')).toBe(false);
-  // Pattern's own switch is still there, now in a slim row under the bar, and still on Overlays.
-  await expect(page.getByTestId('pattern-tab-overlays')).toHaveAttribute('aria-selected', 'true');
-  const frameTab = (await page.getByTestId('dock-tab-advanced').boundingBox())!;
-  const inner = (await page.getByTestId('pattern-tab-swatches').boundingBox())!;
-  expect(inner.y).toBeGreaterThan(frameTab.y + frameTab.height - 1);
-  await page.getByTestId('pattern-tab-swatches').click();
+  expect(await shown(page, 'overlays')).toBe(false);
   await expect(page.getByTestId('pattern-swatch-plasma')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('dock-tab-advanced').click();
   expect(await shown(page, 'advanced')).toBe(true);
-  expect(await shown(page, 'patterns')).toBe(false);
-  await page.getByTestId('dock-tab-patterns').click();
-  await expect(page.getByTestId('pattern-tab-swatches')).toHaveAttribute('aria-selected', 'true');
+  expect(await shown(page, 'swatches')).toBe(false);
+  await page.getByTestId('dock-tab-swatches').click();
+  await expect(page.getByTestId('dock-tab-swatches')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('pattern-swatch-plasma')).toHaveAttribute('aria-pressed', 'true');
 
   // Arrow keys move between the tabs.
-  await page.getByTestId('dock-tab-patterns').focus();
+  await page.getByTestId('dock-tab-swatches').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('dock-tab-overlays')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('dock-tab-overlays')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('dock-tab-advanced')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('dock-tab-advanced')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
-  await expect(page.getByTestId('dock-tab-patterns')).toBeFocused();
+  await expect(page.getByTestId('dock-tab-overlays')).toBeFocused();
 });
 
 test('the grouping survives a reload', async ({ page }) => {
   await openFence(page);
-  await groupAdvancedIntoPattern(page);
-  await page.getByTestId('dock-tab-patterns').click();
+  await groupAdvancedIntoSwatches(page);
+  await page.getByTestId('dock-tab-swatches').click();
   await page.waitForTimeout(900);
   await page.reload({ waitUntil: 'domcontentloaded' });
   const arrange = page.getByTestId('mode-arrange');
   await expect(arrange).toBeVisible();
   if (await arrange.getAttribute('aria-pressed') !== 'true') await arrange.click();
-  await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(2);
-  await expect(page.getByTestId('dock-tab-patterns')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(3);
+  await expect(page.getByTestId('dock-tab-swatches')).toHaveAttribute('aria-selected', 'true');
   expect(await shown(page, 'advanced')).toBe(false);
 });
 
 test('Take out of group and dragging a tab out both undo it', async ({ page }) => {
   await openFence(page);
-  await groupAdvancedIntoPattern(page);
+  await groupAdvancedIntoSwatches(page);
   await page.getByTestId('dock-menu-advanced').click();
   await page.getByTestId('dock-menu-ungroup-advanced').click();
   await expect(page.getByTestId('dock-tabs-advanced').getByRole('tab')).toHaveCount(1);
-  await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(0);
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(2);
   expect(await shown(page, 'advanced')).toBe(true);
-  expect(await shown(page, 'patterns')).toBe(true);
-  expect((await dockState(page)).groups).toEqual({});
+  expect(await shown(page, 'swatches')).toBe(true);
+  expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays']);
   // Alone, the menu offers no such item.
   await page.getByTestId('dock-menu-advanced').click();
   await expect(page.getByTestId('dock-menu-ungroup-advanced')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // Drag a tab out of the frame into the dock, above Comps.
-  await groupAdvancedIntoPattern(page);
+  await groupAdvancedIntoSwatches(page);
   const comps = (await page.getByTestId('dock-panel-comps').boundingBox())!;
-  await dragTab(page, 'advanced', { x: comps.x + comps.width / 2, y: comps.y + 3 });
+  // Just above Comps' bar, not on it: a drop on a bar would add a tab there.
+  await dragTab(page, 'advanced', { x: comps.x + comps.width / 2, y: comps.y - 3 });
   await expect(page.getByTestId('dock-tabs-advanced').getByRole('tab')).toHaveCount(1);
-  await expect(page.getByTestId('pattern-tab-swatches')).toBeVisible();
-  expect((await dockState(page)).groups).toEqual({});
-  const order = await page.locator('.dock > .dock-panel:not([data-floating])').evaluateAll((items: HTMLElement[]) => items.map(item => item.dataset.dockPanel));
-  expect(order).toEqual(['layers', 'advanced', 'comps', 'patterns']);
+  await expect(page.getByTestId('dock-tab-swatches')).toBeVisible();
+  expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays']);
+  expect(await columnOrder(page)).toEqual(['layers', 'advanced', 'comps', 'swatches']);
 
   // Dropped over the canvas, a tab floats.
-  await groupAdvancedIntoPattern(page);
+  await groupAdvancedIntoSwatches(page);
   await dragTab(page, 'advanced', { x: 500, y: 420 });
   await expect(page.getByTestId('dock-panel-advanced')).toHaveAttribute('data-floating', 'true');
-  expect((await dockState(page)).groups).toEqual({});
-  expect(await shown(page, 'patterns')).toBe(true);
+  expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays']);
+  expect(await shown(page, 'swatches')).toBe(true);
 });
 
 test('a group floats and docks as a whole', async ({ page }) => {
   await openFence(page);
-  await groupAdvancedIntoPattern(page);
+  await groupAdvancedIntoSwatches(page);
   await dragByGrip(page, 'advanced', { x: 500, y: 420 });
   await expect(page.getByTestId('dock-panel-advanced')).toHaveAttribute('data-floating', 'true');
-  await expect(page.getByTestId('dock-panel-patterns')).toHaveAttribute('data-floating', 'true');
-  expect(await shown(page, 'patterns')).toBe(false);
-  await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(2);
-  await page.getByTestId('dock-tab-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
-  await page.getByTestId('dock-menu-patterns').click();
-  await page.getByTestId('dock-menu-dock-patterns').click();
-  await expect(page.getByTestId('dock-panel-patterns')).not.toHaveAttribute('data-floating', 'true');
-  await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(2);
+  await expect(page.getByTestId('dock-panel-swatches')).toHaveAttribute('data-floating', 'true');
+  await expect(page.getByTestId('dock-panel-overlays')).toHaveAttribute('data-floating', 'true');
+  expect(await shown(page, 'swatches')).toBe(false);
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(3);
+  await page.getByTestId('dock-tab-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
+  await page.getByTestId('dock-menu-swatches').click();
+  await page.getByTestId('dock-menu-dock-swatches').click();
+  await expect(page.getByTestId('dock-panel-swatches')).not.toHaveAttribute('data-floating', 'true');
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(3);
 });
 
-test('Layers and Comps cannot be grouped', async ({ page }) => {
+test('Layers and Comps group like any other panel: either can host a frame or be a tab in one', async ({ page }) => {
   await openFence(page);
-  // Advanced over the Comps bar and the Layers bar: no target, no group.
-  for (const id of ['comps', 'layers']) {
-    await dragByGrip(page, 'advanced', await barEnd(page, id), false);
-    await expect(page.getByTestId('dock-group-target')).toHaveCount(0);
-    await page.mouse.up();
-    expect((await dockState(page))?.groups ?? {}).toEqual({});
-  }
-  // Layers and Comps dragged over Pattern's bar: no target either.
-  for (const id of ['layers', 'comps']) {
-    await dragByGrip(page, id, await barEnd(page, 'patterns'), false);
-    await expect(page.getByTestId('dock-group-target')).toHaveCount(0);
-    await page.mouse.up();
-    expect((await dockState(page))?.groups ?? {}).toEqual({});
-    await expect(page.getByTestId('dock-tabs-patterns').getByRole('tab')).toHaveCount(0);
-  }
+  // Advanced over the Comps bar: it is a target, and the drop makes a Comps frame with two tabs.
+  await dragByGrip(page, 'advanced', await barEnd(page, 'comps'), false);
+  await expect(page.getByTestId('dock-group-target')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByTestId('dock-tabs-comps').getByRole('tab')).toHaveText(['Comps', 'Advanced']);
+  expect((await dockState(page)).groups.comps.tabs).toEqual(['comps', 'advanced']);
+  // Layers dragged over the Swatches bar joins that frame as its last tab.
+  await dragByGrip(page, 'layers', await barEnd(page, 'swatches'));
+  await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveText(['Swatches', 'Overlays', 'Layers']);
+  expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays', 'layers']);
+  await expect(page.getByTestId('dock-tab-layers')).toHaveAttribute('aria-selected', 'true');
+  // The Layers tab shows Layers, with its tree and its foot.
+  await expect(page.getByTestId('layer-new')).toBeVisible();
 });
 
 test('with the sidebar collapsed, a grouped panel\'s rail icon pulls that panel out', async ({ page }) => {
   await openFence(page);
-  await groupAdvancedIntoPattern(page);
+  await groupAdvancedIntoSwatches(page);
   await page.getByTestId('layout-side-collapse').click();
   await expect(page.getByTestId('side-rail')).toBeVisible();
-  for (const id of ['layers', 'comps', 'patterns', 'advanced']) await expect(page.getByTestId(`side-rail-${id}`)).toBeVisible();
+  for (const id of ['layers', 'comps', 'swatches', 'overlays', 'advanced']) await expect(page.getByTestId(`side-rail-${id}`)).toBeVisible();
 
-  await page.getByTestId('side-rail-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
+  await page.getByTestId('side-rail-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
   expect(await shown(page, 'advanced')).toBe(false);
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('dock-tab-patterns')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('dock-tab-swatches')).toHaveAttribute('aria-selected', 'true');
 
-  // The other icon shows the other panel of the frame.
+  // The other icons show the other panels of the frame.
   await page.getByTestId('side-rail-advanced').click();
   expect(await shown(page, 'advanced')).toBe(true);
-  expect(await shown(page, 'patterns')).toBe(false);
+  expect(await shown(page, 'swatches')).toBe(false);
   await expect(page.getByTestId('side-rail-advanced')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('side-rail-overlays').click();
+  expect(await shown(page, 'overlays')).toBe(true);
+  await expect(page.getByTestId('side-rail-overlays')).toHaveAttribute('aria-pressed', 'true');
 
   // A tab chosen inside the flyout moves the flyout with it.
-  await page.getByTestId('dock-tab-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('dock-tab-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'true');
 });

@@ -179,9 +179,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // the app header (a portal into its slot), and no toolbar row.
   const wide = useMediaMatch(DESKTOP_QUERY);
   const toolStrip = wide && !phone && !installerSetup;
-  // The strip can be closed and opened again (View menu, "Tools"). Its panel id
-  // is 'tools': a Window menu can list it by reading TOOLS_OPEN_KEY and sending
-  // the window event 'lw:tools-strip' with detail { open: true | false }.
+  // The strip can be closed and opened again from the Window menu ("Tools", dock/WindowMenu.jsx), which
+  // reads TOOLS_OPEN_KEY and sends the window event 'lw:tools-strip' with detail { open: true | false }.
   const [toolsOpen, setToolsOpenState] = useState(() => {
     try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; }
   });
@@ -737,7 +736,6 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     smartGuides, onToggleGuides: toggleSmartGuides,
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
-    toolsOpen, onToggleTools: toolStrip ? () => setToolsOpen(!toolsOpen) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
   };
   const canvasProps = {
@@ -1241,6 +1239,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
+                                                 toolsAvailable={toolStrip}
                                                  onMode={chooseLayersMode}
                                                  onLockWiring={() => changeLayersMode(layersMode, true)}
                                                  onUnlockWiring={() => changeLayersMode(layersMode, false)}

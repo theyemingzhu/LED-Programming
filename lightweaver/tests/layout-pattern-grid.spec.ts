@@ -215,7 +215,7 @@ test('with a Flow chosen the Pattern panel does not scroll at its default height
   await expect(page.getByTestId('flow-centre')).toHaveAttribute('aria-pressed', 'true');
   for (const view of ['large', 'small', 'list']) {
     await expect(page.getByTestId('pattern-swatches')).toHaveAttribute('data-view', view);
-    const body = await page.locator('.ptn-body').evaluate(node => ({ scroll: node.scrollHeight, client: node.clientHeight }));
+    const body = await page.locator('#ptn-body').evaluate(node => ({ scroll: node.scrollHeight, client: node.clientHeight }));
     expect(body.scroll).toBeLessThanOrEqual(body.client);
     const foot = await box(page.getByTestId('pattern-foot'));
     const panel = await box(page.getByTestId('pattern-panel'));

@@ -60,7 +60,7 @@ test('collapsing gives the canvas the room, and expanding gives it back', async 
   await expect(page.getByTestId('layout-side-collapse')).toHaveAttribute('title', 'Expand panels');
   await expect.poll(() => stageWidth(page)).toBeGreaterThan(wide + 250);
   expect((await page.getByTestId('side-rail').boundingBox())!.width).toBeLessThanOrEqual(41);
-  for (const id of ['layers', 'comps', 'patterns', 'advanced']) {
+  for (const id of ['layers', 'comps', 'swatches', 'advanced']) {
     await expect(page.getByTestId(`side-rail-${id}`)).toHaveAttribute('aria-pressed', 'false');
     expect(await shown(page, id)).toBe(false);
     // Hidden, never unmounted: the panels keep their state.
@@ -70,7 +70,7 @@ test('collapsing gives the canvas the room, and expanding gives it back', async 
   await page.getByTestId('layout-side-collapse').click();
   await expect(page.getByTestId('side-rail')).toHaveCount(0);
   await expect.poll(() => stageWidth(page)).toBeLessThan(wide + 2);
-  expect(await shown(page, 'patterns')).toBe(true);
+  expect(await shown(page, 'swatches')).toBe(true);
 });
 
 test('one panel at a time is pulled out, and the panels stay mounted', async ({ page }) => {
@@ -78,10 +78,10 @@ test('one panel at a time is pulled out, and the panels stay mounted', async ({ 
   await page.getByTestId('layout-side-collapse').click();
   const rail = (await page.getByTestId('side-rail').boundingBox())!;
 
-  await page.getByTestId('side-rail-patterns').click();
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'true');
-  expect(await shown(page, 'patterns')).toBe(true);
-  const box = (await page.getByTestId('dock-panel-patterns').boundingBox())!;
+  await page.getByTestId('side-rail-swatches').click();
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'true');
+  expect(await shown(page, 'swatches')).toBe(true);
+  const box = (await page.getByTestId('dock-panel-swatches').boundingBox())!;
   expect(Math.abs(box.x + box.width - rail.x)).toBeLessThanOrEqual(2);
   expect(box.x).toBeGreaterThan(0);
   expect(box.y + box.height).toBeLessThanOrEqual(900);
@@ -89,9 +89,9 @@ test('one panel at a time is pulled out, and the panels stay mounted', async ({ 
 
   await page.getByTestId('side-rail-layers').click();
   await expect(page.getByTestId('side-rail-layers')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'false');
   expect(await shown(page, 'layers')).toBe(true);
-  expect(await shown(page, 'patterns')).toBe(false);
+  expect(await shown(page, 'swatches')).toBe(false);
   await expect(page.getByTestId('layer-row-l1')).toBeVisible();
 
   // The same icon again puts it away.
@@ -103,34 +103,34 @@ test('one panel at a time is pulled out, and the panels stay mounted', async ({ 
 test('Escape and a click on the canvas close the flyout; its own controls do not', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layout-side-collapse').click();
-  await page.getByTestId('side-rail-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
+  await page.getByTestId('side-rail-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
 
   // A swatch chosen, and a control pressed, inside the flyout.
   await page.getByTestId('pattern-swatch-fire').click();
-  expect(await shown(page, 'patterns')).toBe(true);
-  await page.getByTestId('dock-menu-patterns').click();
-  await expect(page.getByTestId('dock-menu-list-patterns')).toBeVisible();
-  expect(await shown(page, 'patterns')).toBe(true);
+  expect(await shown(page, 'swatches')).toBe(true);
+  await page.getByTestId('dock-menu-swatches').click();
+  await expect(page.getByTestId('dock-menu-list-swatches')).toBeVisible();
+  expect(await shown(page, 'swatches')).toBe(true);
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('dock-menu-list-patterns')).toHaveCount(0);
+  await expect(page.getByTestId('dock-menu-list-swatches')).toHaveCount(0);
 
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'false');
-  expect(await shown(page, 'patterns')).toBe(false);
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'false');
+  expect(await shown(page, 'swatches')).toBe(false);
 
-  await page.getByTestId('side-rail-patterns').click();
-  expect(await shown(page, 'patterns')).toBe(true);
+  await page.getByTestId('side-rail-swatches').click();
+  expect(await shown(page, 'swatches')).toBe(true);
   const stage = (await page.locator('main.body').boundingBox())!;
   await page.mouse.click(stage.x + 120, stage.y + stage.height - 60);
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'false');
-  expect(await shown(page, 'patterns')).toBe(false);
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'false');
+  expect(await shown(page, 'swatches')).toBe(false);
 });
 
 test('a swatch dragged out of the flyout onto the artwork lands and the flyout stays', async ({ page }) => {
   await openFence(page);
   await page.getByTestId('layout-side-collapse').click();
-  await page.getByTestId('side-rail-patterns').click();
+  await page.getByTestId('side-rail-swatches').click();
   const swatch = (await page.getByTestId('pattern-swatch-fire').boundingBox())!;
   const led = (await page.getByTestId('strip-led-strip-1-8').boundingBox())!;
   await page.mouse.move(swatch.x + swatch.width / 2, swatch.y + swatch.height / 2);
@@ -140,8 +140,8 @@ test('a swatch dragged out of the flyout onto the artwork lands and the flyout s
   await page.mouse.up();
   // The pattern landed on the artwork, and the flyout did not close under the drag.
   await expect.poll(async () => JSON.stringify((await saved(page))?.layout?.groupings ?? {})).toContain('fire');
-  expect(await shown(page, 'patterns')).toBe(true);
-  await expect(page.getByTestId('side-rail-patterns')).toHaveAttribute('aria-pressed', 'true');
+  expect(await shown(page, 'swatches')).toBe(true);
+  await expect(page.getByTestId('side-rail-swatches')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('collapsed is remembered across a reload, the pulled-out panel is not', async ({ page }) => {

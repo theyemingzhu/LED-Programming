@@ -1,6 +1,6 @@
 // The collapsed side panel as plain data: which icons the rail shows, and where
 // a panel pulled out beside it goes. No React here; SideRail.jsx draws it.
-import { frameHeight, hostOf, shownIn } from './panelDock.js';
+import { frameHeight, isClosed, isFloatingFrame, shownIn } from './panelDock.js';
 
 export const RAIL_W = 40;
 export const FLYOUT_MARGIN = 8;
@@ -11,19 +11,18 @@ const FALLBACK_W = 1280;
 const FALLBACK_H = 800;
 export const SIDE_COLLAPSED_KEY = 'lw_layout_side_collapsed_v1';
 
-export const RAIL_TITLES = { wiring: 'Wiring', layers: 'Layers', comps: 'Comps', patterns: 'Pattern', advanced: 'Advanced' };
+export const RAIL_TITLES = { wiring: 'Wiring', layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', advanced: 'Advanced' };
 // Layers and Wiring use the height there is; the others keep their docked height.
 const TALL = new Set(['layers', 'wiring']);
 export const isTall = id => TALL.has(id);
 
 // Wiring has one icon. Arrange has the docked panels in the dock's order; a
-// panel the owner has floated stays floating and has no icon.
+// panel the owner has floated (alone or in a stack) or closed has no icon.
 export function railItems(mode, dock) {
   if (mode === 'wiring') return [{ id: 'wiring', title: RAIL_TITLES.wiring }];
   const order = Array.isArray(dock?.order) ? dock.order : [];
-  const floating = dock?.floating || {};
   // A panel in a group keeps its own icon; it floats with its frame.
-  return order.filter(id => RAIL_TITLES[id] && id !== 'wiring' && !floating[hostOf(dock, id)]).map(id => ({ id, title: RAIL_TITLES[id] }));
+  return order.filter(id => RAIL_TITLES[id] && id !== 'wiring' && !isClosed(dock, id) && !isFloatingFrame(dock, id)).map(id => ({ id, title: RAIL_TITLES[id] }));
 }
 
 // What is pulled out: the chosen one only while the rail still has it.

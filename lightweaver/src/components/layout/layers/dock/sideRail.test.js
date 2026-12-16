@@ -1,15 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DOCKED_DEFAULT_H, defaultDock, joinGroup, setActiveTab } from './panelDock.js';
+import { DOCKED_DEFAULT_H, closePanel, defaultDock, floatPanel, joinGroup, setActiveTab, stackFrame } from './panelDock.js';
 import {
   FLYOUT_MARGIN, SIDE_COLLAPSED_KEY, closesFlyout, flyoutRect, openFlyout, flyoutPanel, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
 
 test('Arrange shows the docked panels in the dock order, and skips floating ones', () => {
-  assert.deepEqual(railItems('arrange', defaultDock()).map(item => item.id), ['layers', 'comps', 'patterns', 'advanced']);
-  const dock = { ...defaultDock(), order: ['patterns', 'layers', 'comps', 'advanced'], floating: { layers: { x: 1, y: 1, w: 300, h: null } } };
-  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['patterns', 'comps', 'advanced']);
-  assert.equal(railItems('arrange', dock)[0].title, 'Pattern');
+  assert.deepEqual(railItems('arrange', defaultDock()).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'advanced']);
+  const dock = { ...defaultDock(), order: ['swatches', 'overlays', 'layers', 'comps', 'advanced'], floating: { layers: { x: 1, y: 1, w: 300, h: null } } };
+  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['swatches', 'overlays', 'comps', 'advanced']);
+  assert.equal(railItems('arrange', dock)[0].title, 'Swatches');
+  assert.equal(railItems('arrange', dock)[1].title, 'Overlays');
+});
+
+test('a closed panel, and one floating in a stack, have no rail icon', () => {
+  assert.deepEqual(railItems('arrange', closePanel(defaultDock(), 'overlays')).map(item => item.id), ['layers', 'comps', 'swatches', 'advanced']);
+  const stacked = stackFrame(floatPanel(defaultDock(), 'layers', { x: 1, y: 1, w: 300, h: null }), 'advanced', 'layers', 'below');
+  assert.deepEqual(railItems('arrange', stacked).map(item => item.id), ['comps', 'swatches', 'overlays']);
 });
 
 test('Wiring shows one icon', () => {
@@ -18,7 +25,8 @@ test('Wiring shows one icon', () => {
 
 test('a pulled-out panel the rail no longer has is closed', () => {
   const items = railItems('arrange', defaultDock());
-  assert.equal(openFlyout(items, 'patterns'), 'patterns');
+  assert.equal(openFlyout(items, 'swatches'), 'swatches');
+  assert.equal(openFlyout(items, 'overlays'), 'overlays');
   assert.equal(openFlyout(items, 'wiring'), null);
   assert.equal(openFlyout(items, null), null);
 });
@@ -26,11 +34,11 @@ test('a pulled-out panel the rail no longer has is closed', () => {
 test('the flyout touches the rail, lines up with its icon and stays on screen', () => {
   const viewport = { width: 1440, height: 900 };
   const dock = defaultDock();
-  const near = flyoutRect({ id: 'patterns', iconTop: 120, railLeft: 1400, viewport, width: 320, dock });
+  const near = flyoutRect({ id: 'swatches', iconTop: 120, railLeft: 1400, viewport, width: 320, dock });
   assert.equal(near.left + near.width, 1400);
   assert.equal(near.top, 120);
-  assert.equal(near.height, DOCKED_DEFAULT_H.patterns);
-  const low = flyoutRect({ id: 'patterns', iconTop: 880, railLeft: 1400, viewport, width: 320, dock });
+  assert.equal(near.height, DOCKED_DEFAULT_H.swatches);
+  const low = flyoutRect({ id: 'swatches', iconTop: 880, railLeft: 1400, viewport, width: 320, dock });
   assert.equal(low.top + low.height, 900 - FLYOUT_MARGIN);
   const tall = flyoutRect({ id: 'layers', iconTop: 60, railLeft: 1400, viewport, width: 320, dock });
   assert.equal(tall.height, null);
@@ -40,11 +48,11 @@ test('the flyout touches the rail, lines up with its icon and stays on screen', 
 });
 
 test('the flyout keeps the owner height and never runs past the left edge', () => {
-  const dock = { ...defaultDock(), heights: { patterns: 400 } };
-  assert.equal(flyoutRect({ id: 'patterns', iconTop: 100, railLeft: 1400, viewport: { width: 1440, height: 900 }, dock }).height, 400);
+  const dock = { ...defaultDock(), heights: { swatches: 400 } };
+  assert.equal(flyoutRect({ id: 'swatches', iconTop: 100, railLeft: 1400, viewport: { width: 1440, height: 900 }, dock }).height, 400);
   const narrow = flyoutRect({ id: 'layers', iconTop: 10, railLeft: 500, viewport: { width: 540, height: 700 }, width: 700 });
   assert.ok(narrow.left >= 0);
-  const short = flyoutRect({ id: 'patterns', iconTop: 10, railLeft: 900, viewport: { width: 1000, height: 200 }, dock });
+  const short = flyoutRect({ id: 'swatches', iconTop: 10, railLeft: 900, viewport: { width: 1000, height: 200 }, dock });
   assert.ok(short.height <= 200 - FLYOUT_MARGIN * 2);
 });
 
@@ -67,14 +75,14 @@ test('collapsed is remembered as 1 and absent', () => {
 });
 
 test('a grouped panel keeps its rail icon, and the flyout shows its frame\'s active tab', () => {
-  let dock = joinGroup(defaultDock(), 'advanced', 'patterns');
-  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['layers', 'comps', 'patterns', 'advanced']);
-  assert.equal(flyoutPanel(dock, 'patterns'), 'advanced');
-  dock = setActiveTab(dock, 'patterns');
-  assert.equal(flyoutPanel(dock, 'advanced'), 'patterns');
+  let dock = joinGroup(defaultDock(), 'advanced', 'swatches');
+  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'advanced']);
+  assert.equal(flyoutPanel(dock, 'swatches'), 'advanced');
+  dock = setActiveTab(dock, 'swatches');
+  assert.equal(flyoutPanel(dock, 'advanced'), 'swatches');
   assert.equal(flyoutPanel(dock, 'layers'), 'layers');
   assert.equal(flyoutPanel(dock, null), null);
-  // A floating frame takes both icons off the rail.
-  const floating = { ...dock, floating: { patterns: { x: 1, y: 1, w: 300, h: null } } };
+  // A floating frame takes all its icons off the rail.
+  const floating = { ...dock, floating: { swatches: { x: 1, y: 1, w: 300, h: null } } };
   assert.deepEqual(railItems('arrange', floating).map(item => item.id), ['layers', 'comps']);
 });

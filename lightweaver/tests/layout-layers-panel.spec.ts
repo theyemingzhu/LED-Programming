@@ -37,7 +37,7 @@ async function addArrangement(page: any, name: string) {
 
 // The overlay pictures live in the Overlays tab of the Pattern panel.
 const overlaysTab = async (page: any) => {
-  await page.getByTestId('pattern-tab-overlays').click();
+  await page.getByTestId('dock-tab-overlays').click();
   await expect(page.getByTestId('pattern-placed')).toBeVisible();
 };
 
@@ -541,7 +541,8 @@ test('Arrange has a Live key in the toolbar that waits for a card', async ({ pag
 
 test('the Arrange footer is a total and three icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
   await arrangeFourLayers(page);
-  const foot = page.locator('[data-testid="layers-panel"] .lyr-foot');
+  // The Comps foot shares the class, so pick the one that holds the totals.
+  const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
   await expect(foot.getByTestId('layer-total-leds')).toHaveText(/^\d+$/);
   await expect(foot.getByTestId('layer-totals')).toContainText('LEDs');
   await expect(foot.locator('input')).toHaveCount(0);
