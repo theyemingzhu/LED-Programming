@@ -57,3 +57,24 @@ test('expired staged ciphertext is consumed as gone and can never be replayed', 
   assert.equal((await consume(context)).status, 410);
   assert.equal((await consume(context)).status, 404);
 });
+
+test('staging clears expired records and refuses new ones while fifty are waiting', async () => {
+  let clock = now;
+  const store = createMemoryHandoffStore({ now: () => clock });
+  const record = n => ({
+    tokenHash: Buffer.alloc(32, n).toString('base64url'), iv: Buffer.alloc(12, 7).toString('base64url'),
+    ciphertext: encrypted, expiresAt: now + 60_000,
+  });
+  const invoke = value => stage({ request: stageRequest(value), env: { HANDOFF_STORE: store }, waitUntil() {} });
+  for (let n = 1; n <= 50; n += 1) assert.equal((await invoke(record(n))).status, 201);
+  const busy = await invoke(record(51));
+  assert.equal(busy.status, 503);
+  assert.deepEqual(await busy.json(), { error: 'handoff-busy' });
+  // A waiting record is still collected once, as before.
+  const context = { request: new Request(`https://led.mandalacodes.com/api/handoff/${record(1).tokenHash}`), params: { tokenHash: record(1).tokenHash }, env: { HANDOFF_STORE: store }, waitUntil() {} };
+  assert.equal((await consume(context)).status, 200);
+  // Once the waiting records have expired, the next stage clears them and is stored.
+  clock = now + 60_001;
+  assert.equal(await store.stage({ ...record(52), expiresAt: clock + 60_000 }), true);
+  assert.equal(await store.consume(record(2).tokenHash), null);
+});

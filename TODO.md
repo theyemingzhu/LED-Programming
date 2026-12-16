@@ -115,8 +115,8 @@ In order. Inventory and log: shared note `ship-coordinator-inventory-2026-11-24.
   `workflow.spec.ts:350` ("quiet pattern preview does not render routine notifications") is red and was red before the 2026-08-31 work — proved by reverting the per-section fix and re-running, still red. Previewing a section on a card that does not hold that section makes Patterns say "The card has no X section yet, so this played on the whole piece. Install to give the card your sections." That notice looks correct and useful, which would make the test stale; but it may also mean the mock card in that spec models sections it never installed. Decide which, then fix the notice or the fixture. Not in `ci:browser-smoke` today — `workflow.spec.ts` runs there under a grep filter that excludes this test.
 
 - [ ] Decide whether Lightweaver keeps living on the mandalacodes web address _(band: you-required)_ _(effort: deep)_
-  Raised by the 2026-08-28 Cloudflare account split (led to celestialymz@gmail.com, Mandala
-  Codes staying on sccsclothing@gmail.com). A Pages project cannot hold a custom domain whose
+  Raised by the 2026-08-28 Cloudflare account split (Lightweaver moved to a separate
+  Cloudflare account, Mandala Codes stayed on the original one). A Pages project cannot hold a custom domain whose
   zone lives in a different Cloudflare account, so Lightweaver cannot serve from
   `led.mandalacodes.com` once the two are on separate accounts. Either the two stay on one
   account, or Lightweaver needs an address of its own. No replacement address has been chosen

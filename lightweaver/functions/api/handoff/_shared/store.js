@@ -2,6 +2,11 @@ const TABLE = 'lightweaver_handoff_stage';
 
 export const HANDOFF_MAX_CIPHERTEXT_BYTES = 2 * 1024 * 1024;
 export const HANDOFF_MAX_TTL_MS = 10 * 60 * 1000;
+// Staging is public and each record can be about 2 MB. Expired records are
+// cleared on every stage, and at most this many unexpired ones are kept, so the
+// table cannot be grown without limit by someone who never collects.
+export const HANDOFF_MAX_LIVE_RECORDS = 50;
+export const HANDOFF_BUSY = 'busy';
 
 function encodedBytes(value) {
   return Buffer.from(value, 'base64url').byteLength;
@@ -39,6 +44,11 @@ export function createD1HandoffStore(db, { now = () => Date.now() } = {}) {
   return {
     async stage(record) {
       await ensureD1(db);
+      const current = now();
+      await db.prepare(`DELETE FROM ${TABLE} WHERE token_hash IN (SELECT token_hash FROM ${TABLE} WHERE expires_at <= ? LIMIT 64)`)
+        .bind(current).run();
+      const live = await db.prepare(`SELECT COUNT(*) AS count FROM ${TABLE} WHERE expires_at > ?`).bind(current).first();
+      if (Number(live?.count) >= HANDOFF_MAX_LIVE_RECORDS) return HANDOFF_BUSY;
       try {
         await db.prepare(`INSERT INTO ${TABLE} (token_hash, iv, ciphertext, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`)
           .bind(record.tokenHash, record.iv, record.ciphertext, record.expiresAt, now()).run();
@@ -68,6 +78,9 @@ export function createMemoryHandoffStore({ now = () => Date.now() } = {}) {
   };
   return {
     stage: record => exclusive(() => {
+      const current = now();
+      for (const [tokenHash, kept] of records) if (kept.expiresAt <= current) records.delete(tokenHash);
+      if (records.size >= HANDOFF_MAX_LIVE_RECORDS) return HANDOFF_BUSY;
       if (records.has(record.tokenHash)) return false;
       records.set(record.tokenHash, structuredClone(record));
       return true;

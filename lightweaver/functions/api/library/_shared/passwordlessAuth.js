@@ -11,6 +11,10 @@ const CODE_TTL_MS = 10 * 60_000;
 const RESEND_DELAY_MS = 60_000;
 const GOOGLE_TTL_MS = 10 * 60_000;
 const MAX_CODE_ATTEMPTS = 5;
+const HOUR_MS = 60 * 60_000;
+// Per mailbox, from any network address: [window name, most allowed, window length].
+const EMAIL_VERIFY_WINDOWS = [['hour', 10, HOUR_MS], ['day', 30, 24 * HOUR_MS]];
+const EMAIL_SEND_WINDOWS = [['hour', 6, HOUR_MS], ['day', 20, 24 * HOUR_MS]];
 const GOOGLE_STATE_COOKIE = '__Host-lightweaver_oauth';
 const GOOGLE_CALLBACK = '/api/account/google/callback';
 const MANDALA_PROVIDER = 'https://mandalacodes.com/api/auth/lightweaver/';
@@ -187,9 +191,26 @@ function createPasswordlessAuth(env, options) {
     return encodeBase64Url(new Uint8Array(await crypto.subtle.sign('HMAC', await key, encoder.encode(value))));
   }
 
-  async function limit(request, action, maxCount, width) {
+  function limit(request, action, maxCount, width) {
     const ip = request.headers.get('cf-connecting-ip') || 'unidentified-client';
-    const id = await keyedDigest(JSON.stringify(['rate', action, ip]));
+    return limitKey(['rate', action, ip], maxCount, width);
+  }
+
+  // The limits above are per network address. A six-digit code is only safe if
+  // one mailbox cannot be guessed at from many addresses, or by asking for a
+  // fresh code (and five fresh tries) every minute. These count per mailbox,
+  // whoever is asking. All of one action's windows must have room, and a full
+  // one does not spend the others. A full window answers exactly as a wrong
+  // code or an unknown email does.
+  async function limitEmail(action, email, windows) {
+    for (const [name, maxCount, width] of windows) {
+      if (!await limitKey(['rate', action, name, email], maxCount, width)) return false;
+    }
+    return true;
+  }
+
+  async function limitKey(parts, maxCount, width) {
+    const id = await keyedDigest(JSON.stringify(parts));
     const current = now();
     // Trim a fixed-size batch so sporadic login requests cannot grow the table indefinitely.
     await db.prepare(`
@@ -210,6 +231,7 @@ function createPasswordlessAuth(env, options) {
 
   async function requestEmailCode(request, email, waitUntil) {
     if (!await limit(request, 'email-send', 15, 10 * 60_000)) return;
+    if (!await limitEmail('email-send-address', email, EMAIL_SEND_WINDOWS)) return;
     await createKeeperCustomerByEmail(request, email);
     const code = randomCode();
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
@@ -283,6 +305,7 @@ function createPasswordlessAuth(env, options) {
 
   async function consumeEmailCode(request, email, code) {
     if (!await limit(request, 'email-verify', 30, 10 * 60_000)) return null;
+    if (!await limitEmail('email-verify-address', email, EMAIL_VERIFY_WINDOWS)) return null;
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
     const codeHash = await keyedDigest(JSON.stringify(['code', email, code]));
     const accepted = await db.prepare(`
