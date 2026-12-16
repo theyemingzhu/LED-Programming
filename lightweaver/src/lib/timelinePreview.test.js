@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { timelineMoments, timelineStateAt } from './timeline.js';
+import { lightAmount, timelineMoments, timelineStateAt, warpedMs } from './timeline.js';
 import { normalizeGroupings, addGrouping, addLayer, setLayerLook, swatchOf } from './groupings.js';
-import { timelinePreviewPlan, mixFrames, mixLed, planSourcesKey, resolvedGroupingForSource, stripLayerMap } from './timelinePreview.js';
+import { lightLines, patternTimeAtMomentStart, timelinePreviewPlan, mixFrames, mixLed, planSourcesKey, resolvedGroupingForSource, stripLayerMap } from './timelinePreview.js';
 
 function build() {
   let g = normalizeGroupings(null, [{ id: 's1' }, { id: 's2' }]);
@@ -117,4 +117,82 @@ test('a layer mix holds the outgoing layer still at the instant the change began
   assert.equal(plan.tB, 4);
   const later = timelinePreviewPlan(moments, timelineStateAt(moments, 5000), 5000);
   assert.equal(later.tA, 2);
+});
+
+const line = (strip, count, colour) => [strip, { leds: Array.from({ length: count }, () => ({ ...colour })) }];
+
+test('a wipe over a held picture mixes each light by its place along the whole piece, in wiring order', () => {
+  const red = { r: 200, g: 0, b: 0 };
+  const green = { r: 0, g: 200, b: 0 };
+  const a = new Map([line('s1', 4, red), line('s2', 3, red)]);
+  const b = new Map([line('s1', 4, green), line('s2', 3, green)]);
+  const plan = { scale: 1, mix: { kind: 'picture', amount: 128, shape: { kind: 'wipe', dir: 'forward' } } };
+  // Wiring order runs s2 first: its lights are places 0..2 of 7.
+  const mixed = mixFrames(a, b, plan, new Map(), { order: ['s2', 's1'] });
+  const expected = (place) => Math.round(200 * (1 - lightAmount({ kind: 'wipe', dir: 'forward', e: 128, i: place, n: 7 }) / 255));
+  assert.deepEqual(mixed.get('s2').leds.map(led => led.r), [0, 1, 2].map(expected));
+  assert.deepEqual(mixed.get('s1').leds.map(led => led.r), [3, 4, 5, 6].map(expected));
+  assert.ok(mixed.get('s2').leds[0].r < mixed.get('s1').leds[3].r, 'the wipe has reached the first lights further');
+  // Without an order the frame's own order stands in.
+  const plain = mixFrames(a, b, plan, new Map());
+  assert.deepEqual(plain.get('s1').leds.map(led => led.r), [0, 1, 2, 3].map(expected));
+  // A blend shape is the old whole-picture mix.
+  const blend = mixFrames(a, b, { scale: 1, mix: { kind: 'picture', amount: 128, shape: { kind: 'blend', dir: 'forward' } } }, new Map());
+  assert.equal(blend.get('s1').leds[0].r, Math.round(200 * (1 - 128 / 255)));
+});
+
+test('a layer wipe runs along the layer in play order, and a mirrored copy follows its source', () => {
+  const red = { r: 200, g: 0, b: 0 };
+  const green = { r: 0, g: 200, b: 0 };
+  const a = new Map([line('s1', 3, red), line('s2', 3, red), line('t1', 6, red)]);
+  const b = new Map([line('s1', 3, green), line('s2', 3, green), line('t1', 6, green)]);
+  const layerOf = new Map([['s1', 'l1'], ['s2', 'l1']]);
+  const lights = { lines: new Map([['l1', ['s1', 's2']]]), mirrors: [{ stripIds: ['t1'], sourceStripIds: ['s1', 's2'], sourceLayerId: 'l1', flip: false }], order: null };
+  const plan = { scale: 1, mix: { kind: 'layers', amounts: { l1: 128 }, shapes: { l1: { kind: 'wipe', dir: 'forward' } } } };
+  const mixed = mixFrames(a, b, plan, layerOf, lights);
+  const r = (place) => Math.round(200 * (1 - lightAmount({ kind: 'wipe', dir: 'forward', e: 128, i: place, n: 6 }) / 255));
+  assert.deepEqual(mixed.get('s1').leds.map(led => led.r), [0, 1, 2].map(r));
+  assert.deepEqual(mixed.get('s2').leds.map(led => led.r), [3, 4, 5].map(r));
+  assert.deepEqual(mixed.get('t1').leds.map(led => led.r), [0, 1, 2, 3, 4, 5].map(r), 'twin of the same length shows what its source shows');
+  const flipped = mixFrames(a, b, plan, layerOf, { ...lights, mirrors: [{ ...lights.mirrors[0], flip: true }] });
+  assert.deepEqual(flipped.get('t1').leds.map(led => led.r), [5, 4, 3, 2, 1, 0].map(r));
+});
+
+test('lightLines reads the player lines and the mirrors of a resolved arrangement', () => {
+  const g = setup();
+  const resolved = resolvedGroupingForSource(g, { kind: 'comp', groupingId: 'x', swatches: {} });
+  const lights = lightLines(resolved, ['s2', 's1']);
+  assert.deepEqual([...lights.lines.keys()], ['l1', 'l2']);
+  assert.deepEqual(lights.lines.get('l1'), ['s1']);
+  assert.deepEqual(lights.order, ['s2', 's1']);
+});
+
+test('the plan names the wipe, and pattern time follows the speed line', () => {
+  const g = setup();
+  const { moments } = timelineMoments([
+    entry('a', { dwellSeconds: 10, speed: [{ at: 0, rate: 200 }] }),
+    entry('b', { dwellSeconds: 10, fade: { ms: 1000, kind: 'wipe', dir: 'out' }, speed: [{ at: 0, rate: 50 }] }),
+  ], { fadeMs: 1000 }, { groupings: g });
+  const inside = timelinePreviewPlan(moments, timelineStateAt(moments, 5000), 5000);
+  assert.equal(inside.tB, 10, 'five seconds at double pace is ten seconds of pattern');
+  assert.equal(patternTimeAtMomentStart(moments, 1), 20000);
+  const later = timelinePreviewPlan(moments, timelineStateAt(moments, 14000), 14000);
+  assert.equal(later.tB, (20000 + warpedMs(moments[1].speed, 4000)) / 1000);
+  assert.equal(later.tB, 22);
+  const held = timelineMoments([
+    { id: 'p', type: 'pattern', patternId: 'plasma', enabled: true, dwellSeconds: 10, speed: [{ at: 0, rate: 200 }] },
+    { id: 'q', type: 'pattern', patternId: 'ocean', enabled: true, dwellSeconds: 10, speed: [{ at: 0, rate: 50 }] },
+  ], { fadeMs: 1000 }).moments;
+  const during = timelinePreviewPlan(held, timelineStateAt(held, 10500), 10500);
+  assert.equal(during.tA, 20, 'a held picture stays where the outgoing Moment ended, in pattern time');
+  assert.equal(during.tB, 20.25);
+});
+
+test('a held wipe is named on the plan', () => {
+  const { moments } = timelineMoments([
+    { id: 'p', type: 'pattern', patternId: 'plasma', enabled: true, dwellSeconds: 10 },
+    { id: 'q', type: 'pattern', patternId: 'ocean', enabled: true, dwellSeconds: 10, fade: { ms: 1000, kind: 'wipe', dir: 'in' } },
+  ], { fadeMs: 1000 });
+  const plan = timelinePreviewPlan(moments, timelineStateAt(moments, 10500), 10500);
+  assert.deepEqual(plan.mix, { kind: 'picture', amount: 126, shape: { kind: 'wipe', dir: 'in' } });
 });

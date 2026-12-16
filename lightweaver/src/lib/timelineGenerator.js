@@ -138,6 +138,13 @@ function entryFor(source, used, index) {
 
 const withFade = (entry, ms) => ({ ...entry, fade: { ms, kind: 'blend' } });
 
+// Wipe directions the generator picks from; forward is the absence of a dir.
+const WIPE_CHOICES = [undefined, 'back', 'out', 'in'];
+const withWipe = (item, random) => {
+  const dir = WIPE_CHOICES[Math.floor(random() * WIPE_CHOICES.length)];
+  return { ...item, kind: 'wipe', ...(dir ? { dir } : {}) };
+};
+
 /** `count` changes (2 or 3) for one comp Moment: distinct times, swatches of colour near `hue`. */
 function makeChanges({ layers, swatches, hue, dwellSeconds, random, count }) {
   if (!layers.length || !swatches.length) return [];
@@ -198,6 +205,9 @@ function calmBrightness(entries, low) {
  */
 export function generateTimeline({ character = 'calm', comps = [], savedLooks = [], patterns = [], swatches = [], seed = 0 } = {}) {
   const random = seededRandom(seed * 7 + CHARACTERS.indexOf(character) + 1);
+  // Wipes and dissolves are chosen from a stream of their own, so the loop
+  // itself (sources, lengths, order, changes) is the one it always was.
+  const mixRandom = seededRandom(seed * 13 + CHARACTERS.indexOf(character) + 101);
   const pool = sourcePool({ comps, savedLooks, patterns });
   const empty = { playlist: [], timing: { end: 'repeat', fadeMs: 1500 }, preview: [] };
   if (!pool.length) return empty;
@@ -218,7 +228,9 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
         if (!base) continue;
         const dwellSeconds = between(random, 120, 240, 10);
         const changes = makeChanges({ layers: comp.layers || [], swatches, hue, dwellSeconds, random, count: between(random, 2, 3) });
-        entries.push({ ...withFade(base, 15000), dwellSeconds, ...(changes.length ? { changes } : {}) });
+        // Slow drift lets some of its layer changes wipe along the layer instead of blending.
+        const shaped = changes.map(change => (mixRandom() < 0.4 ? withWipe(change, mixRandom) : change));
+        entries.push({ ...withFade(base, 15000), dwellSeconds, ...(shaped.length ? { changes: shaped } : {}) });
         sources.push(comp);
         hue = (hue + turn * between(random, 20, 50, 10) + 360) % 360;
       }
@@ -238,6 +250,15 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
     }).filter(Boolean);
     timing = { end: 'repeat', fadeMs: calm ? 20000 : slow ? 15000 : 2000 };
     if (calm && entries.length) entries = calmBrightness(entries, between(random, 50, 60));
+    // A lively loop mixes in some Wipes and Dissolves; a calm one stays a Blend.
+    if (character === 'lively') {
+      entries = entries.map(entry => {
+        const pick = mixRandom();
+        if (pick < 0.35) return { ...entry, fade: withWipe(entry.fade, mixRandom) };
+        if (pick < 0.6) return { ...entry, fade: { ...entry.fade, kind: 'dissolve' } };
+        return entry;
+      });
+    }
   }
   entries = entries.slice(0, GENERATED_ENTRY_LIMIT);
   return {

@@ -212,7 +212,9 @@ function requestedTableCounts(config) {
 // refusal is a sentence and nothing is trimmed. `playlist` is the already
 // normalised timed-playlist block, because a cue or point may only name a
 // Moment that is in it. Returns null when there is nothing to carry.
-const TIMELINE_FADE_KINDS = ['blend', 'dark', 'cut'];
+const TIMELINE_FADE_KINDS = ['blend', 'wipe', 'dissolve', 'dark', 'cut'];
+const TIMELINE_CUE_KINDS = ['wipe', 'dissolve'];
+const TIMELINE_WIPE_DIRS = ['back', 'out', 'in'];
 const TIMELINE_ENDS = ['repeat', 'shuffle', 'hold'];
 const TIMELINE_MAX_FADE_MS = 60000;
 const wholeIn = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -237,11 +239,19 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
   };
   const cueRoom = tableLimits?.timelineCues ?? 96;
   const pointRoom = tableLimits?.timelinePoints ?? 64;
+  const speedRoom = tableLimits?.timelineSpeedPoints ?? 64;
+  // Only a wipe has a direction, and forward is the absence of one.
+  const wipeDir = (item, kind, noun) => {
+    if (item.dir === undefined) return {};
+    if (kind !== 'wipe') throw new RangeError(`Only a wipe has a direction, in ${noun}.`);
+    if (!TIMELINE_WIPE_DIRS.includes(item.dir)) throw new RangeError(`The wipe direction in ${noun} must be back, out or in.`);
+    return { dir: item.dir };
+  };
 
   const fades = list('fades', 'fade').map(({ item, id }) => {
-    if (!TIMELINE_FADE_KINDS.includes(item.kind)) throw new RangeError(`The fade for "${id}" must be blend, dark or cut.`);
+    if (!TIMELINE_FADE_KINDS.includes(item.kind)) throw new RangeError(`The fade for "${id}" must be blend, wipe, dissolve, dark or cut.`);
     if (!wholeIn(item.ms, 0, TIMELINE_MAX_FADE_MS)) throw new RangeError(`The fade for "${id}" must be 0 to ${TIMELINE_MAX_FADE_MS} milliseconds.`);
-    return { id, ms: item.kind === 'cut' ? 0 : item.ms, kind: item.kind };
+    return { id, ms: item.kind === 'cut' ? 0 : item.ms, kind: item.kind, ...wipeDir(item, item.kind, `the fade for "${id}"`) };
   });
   if (new Set(fades.map(fade => fade.id)).size !== fades.length) throw new RangeError('A Moment can have only one fade in the timeline.');
 
@@ -250,6 +260,8 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
   const cues = rawCues.map(({ item, id }) => {
     if (!wholeIn(item.at, 0, moments.get(id))) throw new RangeError(`A layer change in "${id}" is past the end of that Moment.`);
     if (!wholeIn(item.fadeMs, 0, TIMELINE_MAX_FADE_MS)) throw new RangeError(`A layer change in "${id}" must fade over 0 to ${TIMELINE_MAX_FADE_MS} milliseconds.`);
+    if (item.kind !== undefined && !TIMELINE_CUE_KINDS.includes(item.kind)) throw new RangeError(`A layer change in "${id}" must mix as a wipe or a dissolve, or leave the kind out.`);
+    const mix = { ...(item.kind ? { kind: item.kind } : {}), ...wipeDir(item, item.kind, `a layer change in "${id}"`) };
     const moment = looks.find(entry => entry.id === id);
     const set = moment?.zoneSet ? zoneSets[moment.zoneSet - 1] || [] : zones;
     const zone = sanitizeId(item.zone);
@@ -258,7 +270,7 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
     const [clean] = normalizeLookZones([{ ...item.look, id: 'cue' }], limits, reactionCount);
     if (!clean) throw new RangeError(`A layer change in "${id}" names a pattern this card does not have.`);
     const { id: _id, label: _label, mirrorOf: _mirrorOf, mirrorFlip: _mirrorFlip, ...look } = clean;
-    return { id, at: item.at, zone, fadeMs: item.fadeMs, look };
+    return { id, at: item.at, zone, fadeMs: item.fadeMs, ...mix, look };
   });
 
   const rawPoints = list('bright', 'brightness point');
@@ -269,13 +281,22 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
     return { id, at: item.at, level: item.level };
   });
 
-  if (!fades.length && !cues.length && !bright.length && end === 'repeat') return null;
+  const rawSpeed = list('speed', 'speed point');
+  if (rawSpeed.length > speedRoom) throw new RangeError(`This project uses ${rawSpeed.length} speed points. This card holds ${speedRoom} right now.`);
+  const speed = rawSpeed.map(({ item, id }) => {
+    if (!wholeIn(item.at, 0, moments.get(id))) throw new RangeError(`A speed point in "${id}" is past the end of that Moment.`);
+    if (!wholeIn(item.rate, 25, 400)) throw new RangeError(`A speed point in "${id}" must be 25 to 400 percent.`);
+    return { id, at: item.at, rate: item.rate };
+  });
+
+  if (!fades.length && !cues.length && !bright.length && !speed.length && end === 'repeat') return null;
   return {
     v: 1,
     end,
     ...(fades.length ? { fades } : {}),
     ...(cues.length ? { cues } : {}),
     ...(bright.length ? { bright } : {}),
+    ...(speed.length ? { speed } : {}),
   };
 }
 

@@ -15,8 +15,11 @@ shows. A phrase written as `="Word"` matches only a string that is exactly that 
 | The screen where you make looks | Looks | `Patterns & Looks`, `Patterns &amp; Looks`, `="Patterns"` | The menu item and page heading. Patterns stay patterns inside it. |
 | Joining a card to Studio | Connect | `Pair` | One verb for every way of reaching the card (Wi-Fi, USB, card page). |
 | The wire a strip plugs into | Output | `GPIO` | Owners see "Output 1". The GPIO number is a small detail beside it (`Output 1 · GPIO 16`), shown by one formatter, never as the label. |
-| The playlist drawn in time | Timeline | (the Timeline itself never says Playlist) | The bar under the Layout canvas: Moments in a row, the layers of the selected Moment, and a Brightness line. It edits the same stored list the Playlist screen shows. Code, routes and wire keys keep `playlist`. |
+| The playlist drawn in time | Timeline | (the Timeline itself never says Playlist) | The bar under the Layout canvas: Moments in a row, the layers of the selected Moment, a Brightness line and a Speed line. It edits the same stored list the Playlist screen shows. Code, routes and wire keys keep `playlist`. |
 | One look placed in the Timeline | Moment | (none) | A comp, saved look, pattern or recording with a length, a fade into it, layer changes and a brightness line. A layer's own stretch inside a Moment is a change. |
+| A fade that sweeps along the lights | Wipe | (none) | A fade where the new picture arrives light by light instead of all at once, in one of four directions: Forward, Backward, From the middle, From the ends. Part of a Moment's fade or a layer change. |
+| A fade that scatters | Dissolve | (none) | A fade where each light changes at its own moment, in a fixed scattered order. The same on the card and in Studio. |
+| How fast a Moment's patterns run | Speed line | (none) | A line of points on a Moment, 25 to 400 percent, 100 in the middle. It speeds up or slows down the patterns, never the Moment's length or fades. |
 
 ## Words that keep their meaning
 
