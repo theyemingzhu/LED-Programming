@@ -82,10 +82,14 @@ export function useTimelineStore() {
     recordings: sequenceAssets.map(asset => ({ id: asset.id, name: asset.label || asset.id })),
   }), [arrangements, savedLooks, sequenceAssets]);
 
-  /** Add a Moment made from { kind: 'comp'|'look'|'pattern'|'recording', id }, before `index` (the end when omitted). */
+  /**
+   * Add a Moment made from { kind: 'comp'|'look'|'pattern'|'recording', id, label?, tuning? }, before `index` (the end when omitted).
+   * Returns the new Moment's id, or false when nothing was added.
+   */
   const addMoment = useCallback((source, index = null) => {
     if (!source?.id) return false;
-    return edit(current => {
+    let addedId = '';
+    const written = edit(current => {
       // The untouched default patterns are not an authored timeline: the first thing added starts one.
       const list = latest.current.implicit ? [] : current;
       let item = null;
@@ -95,10 +99,14 @@ export function useTimelineStore() {
       else if (source.kind === 'recording') item = makeSequencePlaylistItem(sequenceAssets.find(asset => asset.id === source.id));
       if (!item) return current;
       if (source.kind !== 'comp') item = stampArrangement(item, arrangements, layoutGroupings);
-      item = { ...item, id: freshId(list, item.id) };
+      const tuning = normalizePlaylistTuning(source.tuning);
+      const label = typeof source.label === 'string' ? source.label.trim() : '';
+      item = { ...item, ...(label ? { label } : {}), ...(tuning ? { tuning } : {}), id: freshId(list, item.id) };
+      addedId = item.id;
       const at = index === null || index === undefined ? list.length : Math.max(0, Math.min(list.length, index));
       return [...list.slice(0, at), item, ...list.slice(at)];
     });
+    return written && addedId ? addedId : false;
   }, [edit, arrangements, savedLooks, sequenceAssets, layoutGroupings]);
 
   const removeMoment = useCallback(id => edit(list => list.filter(entry => entry.id !== id)), [edit]);
