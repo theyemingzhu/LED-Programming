@@ -173,6 +173,20 @@ What the card does:
   `next`, `previous`, and `{ "playlistGoto": <index> }`. Status adds
   `elapsedMs`, `held` and `momentId`.
 
+### Where the card departs from this
+
+- A layer mix starts from a copy of the layer's last frame, not from the outgoing zone look rendered live on its own clock. Layers whose look does not change are still left alone.
+- A layer change also mixes from a copy of the layer's last frame. Its look's `react` is read and checked but not played; the layer keeps the reaction its Moment gave it.
+- Because no second picture is drawn, a layer mix seldom costs frames. If one still runs under 20 frames a second for a second, every layer mix finishes as one held-picture mix over the longest time left.
+- A playlist entry whose look the card cannot play when the project is applied is not a Moment at all; it used to be skipped at play time.
+- `playlistGoto` counts Moments in the playing order (the shuffled order when the end is shuffle).
+- Status also reports `ended`, `position` and `momentCount`.
+- `playlist.fadeMs` now goes up to 60000 ms, like the per-Moment fades.
+- A layer change at 0 during a held-picture change takes effect under the held picture, with no mix of its own.
+- A dark fade cancels any mix still running; the outgoing look keeps playing until the halfway point.
+- A blacked-out card stays dark while its timer runs and comes back on whichever Moment is playing by then.
+- The blend into a different arrangement, a recording or a compiled pattern is mixed in the strip's colour order, after the output mapping.
+
 ## 5. Cards without the capability
 
 Studio sends today's playlist: lengths in whole seconds, one fade for all
@@ -185,3 +199,38 @@ card update.
 
 Time of day, a song track, a timeline inside each comp, a line for every
 dial, fade curve choices. Reasons are in the design doc.
+
+## 7. Bench run for 1.6.0
+
+Run on the physical test card before the release. Poll `/api/status` once a
+second through every step and note any reply slower than 0.2 s.
+
+1. A blend of 20 s between two looks on different arrangements: `/api/status`
+   keeps answering during the whole fade, the lights never freeze or go black,
+   and the picture moves smoothly from one to the other.
+2. Two Moments of the same comp where one layer changes look: only that layer
+   changes; the others keep moving without a jump or a restart.
+3. A layer change at 30 s with a 4 s fade: only that layer mixes, at 30 s.
+4. Blend from a comp to a recording and back: the held picture fades out
+   evenly with no black frame.
+5. Brightness points 100 at 0 and 40 at 20 s: the light dims along the line
+   and never rises above the owner's brightness or the power cap. Streamed
+   frames are not dimmed by it.
+6. A dark fade: down to black, the swap at the bottom, back up.
+7. Power-cycle the card with an enabled playlist: it comes up playing the first
+   Moment. Repeat with a forced crash loop: it comes up warm white and does
+   not play.
+8. Press the card button while a Moment plays: the next Moment comes in over
+   1 s and the timeline keeps playing. With the playlist stopped the button
+   picks the next look as before.
+9. Stay (`playlist: "pause"`) halfway through a Moment, wait a minute, Carry on
+   (`playlist: "play"`): `elapsedMs` resumes from where it stopped.
+10. `{ "playlistGoto": 99 }` answers 400 with its sentence; a valid place plays
+    from its beginning.
+11. During a change of every layer at once on the largest project the card
+    holds, the measured frame rate in `/api/status` stays at or above 20.
+12. Read `loopStackMinFree` and free heap (internal and PSRAM) before and after
+    an hour of playing; record both. The mix frames cost 6 bytes a pixel,
+    allocated once at boot.
+13. Save the largest project the card holds, with 96 layer changes and 64
+    brightness points: the save succeeds and reads back the same.
