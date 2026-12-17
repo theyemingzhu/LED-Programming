@@ -132,11 +132,11 @@ test('a double-click folds from Pattern\'s inner tabs, a dock tab and empty bar,
   await expect(page.getByTestId('comps-fold')).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('the divider between Pattern and Advanced moves nothing above it and trades their height', async ({ page }) => {
+test('the divider between Pattern and Motion moves nothing above it and trades their height', async ({ page }) => {
   await openArrange(page);
   const open = await tops(page);
   const pattern = await high(page, 'swatches');
-  const advanced = await high(page, 'advanced');
+  const advanced = await high(page, 'motion');
   await dragDivider(page, 'swatches', 50);
   const moved = await tops(page);
   expect(Math.abs(moved.layers - open.layers)).toBeLessThanOrEqual(1);
@@ -144,7 +144,7 @@ test('the divider between Pattern and Advanced moves nothing above it and trades
   expect(Math.abs(moved.swatches - open.swatches)).toBeLessThanOrEqual(1);
   const grown = (await high(page, 'swatches')) - pattern;
   expect(grown).toBeGreaterThanOrEqual(40);
-  expect(Math.abs((advanced - (await high(page, 'advanced'))) - grown)).toBeLessThanOrEqual(2);
+  expect(Math.abs((advanced - (await high(page, 'motion'))) - grown)).toBeLessThanOrEqual(2);
   // Upward, the other way, and the arrow keys move it 16 px a press.
   await dragDivider(page, 'swatches', -30);
   expect(Math.abs((await top(page, 'layers')) - open.layers)).toBeLessThanOrEqual(1);

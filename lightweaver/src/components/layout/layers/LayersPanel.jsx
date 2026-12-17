@@ -41,7 +41,8 @@ import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './us
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
-import { OverlaysPanel, PatternPanel, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
+import { OverlaysPanel, PatternPanel, editingSwatchOf, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
+import { MotionPanel } from './MotionPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
@@ -1901,6 +1902,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       : patternTarget.mirrorSource ? layerRef(patternTarget.mirrorSource.id) : stripRef(patternTarget.stripId);
   if (patternTargetRef && isLocked(patternTargetRef)) patternTarget = { kind: 'none' };
   // Flow is offered for one selected layer that plays; the canvas draws its arrow or centre.
+  // The swatch clicked while nothing is selected; Swatches sets it and Motion edits it.
+  const [swatchFocusId, setSwatchFocusId] = useState(null);
   const flowLayer = patternTarget.kind === 'layer' && layerCanFlow(grouping, patternTarget.layer.id) ? findLayer(grouping, patternTarget.layer.id) : null;
   const flowShownId = mode === 'arrange' && flowLayer?.flow ? flowLayer.id : null;
   useEffect(() => {
@@ -2249,7 +2252,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       {modeRow}
       <PanelDock>
       <DockPanel id="swatches" title="Swatches">
-      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update} flowLayer={flowLayer}
+      <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update}
+                    focusId={swatchFocusId} onFocusId={setSwatchFocusId}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu} swatchActions={swatchActions}
                     onExplore={strips.length ? openExplore : null} beforeNew={() => exploreCloseRef.current?.()}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}/>
@@ -2263,6 +2267,11 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                                                              onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
                                presets: presetSwatches(savedOverlayPresets(groupings)),
                                handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
+      </DockPanel>
+
+      <DockPanel id="motion" title="Motion">
+      <MotionPanel groupingId={grouping.id} update={update} flowLayer={flowLayer} onEditSwatch={setEditingSwatch}
+                   swatch={editingSwatchOf(groupings, patternTarget, swatchFocusId)}/>
       </DockPanel>
 
       <DockPanel id="comps" title="Comps" resize={false}>

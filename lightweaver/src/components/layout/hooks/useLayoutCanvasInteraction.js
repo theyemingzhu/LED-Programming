@@ -96,6 +96,11 @@ const NUDGE_MERGE_MS = 800;
 const PASTE_STEP = 10;
 
 const BOUNDING_BOX_KEY = 'lw_layout_bounding_box_v1';
+// "Show selection on canvas" (View menu). Off keeps only the thin outline beside the selected strip, like Illustrator's Hide Edges.
+export const SHOW_SELECTION_KEY = 'lw_layout_show_selection_v1';
+function readShowSelection() {
+  try { return window.localStorage.getItem(SHOW_SELECTION_KEY) !== 'off'; } catch { return true; }
+}
 function readBoundingBox() {
   try { return window.localStorage.getItem(BOUNDING_BOX_KEY) !== 'off'; } catch { return true; }
 }
@@ -303,6 +308,11 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const setBoundingBox = useCallback(next => {
     setBoundingBoxState(next);
     try { window.localStorage.setItem(BOUNDING_BOX_KEY, next ? 'on' : 'off'); } catch { /* Kept for this visit. */ }
+  }, []);
+  const [showSelection, setShowSelectionState] = useState(readShowSelection);
+  const setShowSelection = useCallback(next => {
+    setShowSelectionState(next);
+    try { window.localStorage.setItem(SHOW_SELECTION_KEY, next ? 'on' : 'off'); } catch { /* Kept for this visit. */ }
   }, []);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
@@ -1858,7 +1868,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     movingStripIds,
     reflectDrag, reflectPending, applyReflect, cancelReflect,
     selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
-    boundingBox, setBoundingBox,
+    boundingBox, setBoundingBox, showSelection, setShowSelection,
     stripEndHandles, endDrag, startStripEndDrag,
     stripDragSuppressClickRef,
     // svg handlers

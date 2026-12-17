@@ -6,7 +6,7 @@ import {
 } from './sideRail.js';
 
 test('Arrange shows the docked panels in the dock order, and skips floating ones', () => {
-  assert.deepEqual(railItems('arrange', defaultDock()).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'advanced']);
+  assert.deepEqual(railItems('arrange', defaultDock()).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   const dock = { ...defaultDock(), order: ['swatches', 'overlays', 'layers', 'comps', 'advanced'], floating: { layers: { x: 1, y: 1, w: 300, h: null } } };
   assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['swatches', 'overlays', 'comps', 'advanced']);
   assert.equal(railItems('arrange', dock)[0].title, 'Swatches');
@@ -14,9 +14,9 @@ test('Arrange shows the docked panels in the dock order, and skips floating ones
 });
 
 test('a closed panel, and one floating in a stack, have no rail icon', () => {
-  assert.deepEqual(railItems('arrange', closePanel(defaultDock(), 'overlays')).map(item => item.id), ['layers', 'comps', 'swatches', 'advanced']);
+  assert.deepEqual(railItems('arrange', closePanel(defaultDock(), 'overlays')).map(item => item.id), ['layers', 'comps', 'swatches', 'motion', 'advanced']);
   const stacked = stackFrame(floatPanel(defaultDock(), 'layers', { x: 1, y: 1, w: 300, h: null }), 'advanced', 'layers', 'below');
-  assert.deepEqual(railItems('arrange', stacked).map(item => item.id), ['comps', 'swatches', 'overlays']);
+  assert.deepEqual(railItems('arrange', stacked).map(item => item.id), ['comps', 'swatches', 'overlays', 'motion']);
 });
 
 test('Wiring shows one icon', () => {
@@ -76,7 +76,7 @@ test('collapsed is remembered as 1 and absent', () => {
 
 test('a grouped panel keeps its rail icon, and the flyout shows its frame\'s active tab', () => {
   let dock = joinGroup(defaultDock(), 'advanced', 'swatches');
-  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'advanced']);
+  assert.deepEqual(railItems('arrange', dock).map(item => item.id), ['layers', 'comps', 'swatches', 'overlays', 'advanced', 'motion']);
   assert.equal(flyoutPanel(dock, 'swatches'), 'advanced');
   dock = setActiveTab(dock, 'swatches');
   assert.equal(flyoutPanel(dock, 'advanced'), 'swatches');
@@ -84,5 +84,5 @@ test('a grouped panel keeps its rail icon, and the flyout shows its frame\'s act
   assert.equal(flyoutPanel(dock, null), null);
   // A floating frame takes all its icons off the rail.
   const floating = { ...dock, floating: { swatches: { x: 1, y: 1, w: 300, h: null } } };
-  assert.deepEqual(railItems('arrange', floating).map(item => item.id), ['layers', 'comps']);
+  assert.deepEqual(railItems('arrange', floating).map(item => item.id), ['layers', 'comps', 'motion']);
 });

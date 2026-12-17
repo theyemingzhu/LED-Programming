@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 
+// The selection is drawn in full only while the pointer is over the canvas (a side panel or the top bar is not).
+const overCanvas = (page: any) => page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
+
 async function createTwoLineStrips(page: any) {
   await page.goto('/#screen=layout');
   await page.evaluate(() => localStorage.clear());
@@ -8,6 +11,7 @@ async function createTwoLineStrips(page: any) {
   await page.getByTestId('layout-add-strip').click();
   await page.getByTestId('layout-add-strip-chooser').getByRole('button', { name: 'Line', exact: true }).click();
   await page.locator('.la-strip-row').first().click({ position: { x: 8, y: 8 } });
+  await overCanvas(page);
 }
 
 async function screenSize(locator: any, property: string) {
@@ -33,11 +37,13 @@ test('selected identity stays compact and its overlays leave the strip grabbable
   await expect(hit).toHaveCSS('cursor', 'grab');
   for (const zoomedOut of [false, true]) {
     if (zoomedOut) for (let i = 0; i < 8; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await overCanvas(page);
     expect(await screenSize(halo, 'stroke-width')).toBeCloseTo(4.5, 1);
     expect(await screenSize(core, 'stroke-width')).toBeCloseTo(2.25, 1);
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
   }
   await page.getByRole('button', { name: 'Fit all', exact: true }).click();
+  await overCanvas(page);
   const box = await hit.boundingBox();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
   await page.mouse.down();
@@ -55,6 +61,7 @@ async function nameSelectedStrip(page: Page, name: string) {
   const nameInput = firstRow.locator('input').first();
   await nameInput.fill(name);
   await nameInput.press('Enter');
+  await overCanvas(page);
 }
 
 for (const viewport of [
@@ -93,6 +100,7 @@ for (const viewport of [
       await page.keyboard.up('Space');
       await expect(svg).not.toHaveAttribute('viewBox', viewBox!);
       await page.locator('.la-strip-row .layer-name').first().click();
+      await overCanvas(page);
       await expect(svg).not.toHaveAttribute('viewBox', viewBox!);
       await expect(label).toHaveAttribute('data-selected', 'true');
       await expect(chip).toBeInViewport();
@@ -106,6 +114,7 @@ async function zoomToTerminal(page: any, controlTitle: string) {
   for (let index = 0; index < 80; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
     await zoomControl.click();
+    await overCanvas(page);
     try {
       await expect.poll(() => svg.getAttribute('viewBox'), {
         timeout: 1000,
@@ -132,6 +141,7 @@ async function fitSelectionView(page: any) {
   for (let index = 0; index < 10; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
     await fitAll.click();
+    await overCanvas(page);
     try {
       await expect.poll(() => svg.getAttribute('viewBox'), {
         timeout: 1000,

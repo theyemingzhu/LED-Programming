@@ -40,6 +40,8 @@ test('a strip callout keeps its name on one line without pitch', async ({ page }
   await expect(page.locator('.lw-strip-callout')).toHaveCount(0);
 
   await addLine(page);
+  // The selected strip's name chip shows while the pointer is over the canvas.
+  await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
   const callout = page.locator('.lw-strip-callout').first();
   await expect(callout).toBeVisible();
   await expect(callout.locator('line')).toHaveCount(0);

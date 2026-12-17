@@ -71,7 +71,7 @@ test('Layers stays where it is, and no panel changes height, whatever is clicked
 
 test('the dock starts in the order layers, comps, patterns, advanced', async ({ page }) => {
   await openArrange(page);
-  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   // Title bars are no taller than before.
   expect((await bar(page, 'layers').boundingBox())!.height).toBe(26);
   await expect(page.getByTestId('comps-titlebar')).toContainText('Comps');
@@ -84,9 +84,9 @@ test('dragging the Pattern bar above Comps reorders the dock and survives a relo
   await expect(page.getByTestId('dock-insertion-line')).toBeVisible();
   await expect(page.getByTestId('dock-ghost')).toBeVisible();
   await page.mouse.up();
-  await expect.poll(() => order(page)).toEqual(['layers', 'swatches', 'comps', 'advanced']);
+  await expect.poll(() => order(page)).toEqual(['layers', 'swatches', 'comps', 'motion', 'advanced']);
   await reloadArrange(page);
-  expect(await order(page)).toEqual(['layers', 'swatches', 'comps', 'advanced']);
+  expect(await order(page)).toEqual(['layers', 'swatches', 'comps', 'motion', 'advanced']);
 });
 
 test('Escape cancels a drag and leaves the dock as it was', async ({ page }) => {
@@ -95,7 +95,7 @@ test('Escape cancels a drag and leaves the dock as it was', async ({ page }) => 
   await dragBar(page, 'swatches', { x: comps!.x + 100, y: comps!.y + 2 }, false);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   await expect(page.getByTestId('dock-ghost')).toHaveCount(0);
 });
 
@@ -104,7 +104,7 @@ test('dragging the Pattern bar onto the canvas floats it; a swatch dragged from 
   await dragBar(page, 'swatches', { x: 500, y: 300 });
   const floating = page.getByTestId('dock-panel-swatches');
   await expect(floating).toHaveAttribute('data-floating', 'true');
-  expect(await order(page)).toEqual(['layers', 'comps', 'advanced']);
+  expect(await order(page)).toEqual(['layers', 'comps', 'motion', 'advanced']);
   // It floats over the canvas, on top: the point under its bar is the panel.
   const box = await floating.boundingBox();
   const top = await page.evaluate(({ x, y }: { x: number; y: number }) => document.elementFromPoint(x, y)?.closest('[data-dock-panel]')?.getAttribute('data-dock-panel') ?? null,
@@ -135,7 +135,7 @@ test('the panel menu docks a floating panel, and resets everything', async ({ pa
   await expect(page.getByTestId('dock-menu-up-swatches')).toHaveCount(0);
   await page.getByTestId('dock-menu-dock-swatches').click();
   await expect(page.getByTestId('dock-panel-swatches')).not.toHaveAttribute('data-floating', 'true');
-  expect(await order(page)).toEqual(['layers', 'comps', 'advanced', 'swatches']);
+  expect(await order(page)).toEqual(['layers', 'comps', 'motion', 'advanced', 'swatches']);
 
   // The menu holds no reorder items: reordering is by dragging. It has the dock's own items and the panel's two.
   await page.getByTestId('dock-menu-layers').click();
@@ -146,7 +146,7 @@ test('the panel menu docks a floating panel, and resets everything', async ({ pa
 
   await page.getByTestId('dock-menu-layers').click();
   await page.getByTestId('dock-menu-reset-layers').click();
-  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
 });
 
 test('Comps folds on its own, and folding Layers no longer hides the arrangement tabs', async ({ page }) => {

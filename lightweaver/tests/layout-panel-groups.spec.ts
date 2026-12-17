@@ -208,7 +208,7 @@ test('Take out of group and dragging a tab out both undo it', async ({ page }) =
   await expect(page.getByTestId('dock-tabs-advanced').getByRole('tab')).toHaveCount(1);
   await expect(page.getByTestId('dock-tab-swatches')).toBeVisible();
   expect((await dockState(page)).groups.swatches.tabs).toEqual(['swatches', 'overlays']);
-  expect(await columnOrder(page)).toEqual(['layers', 'advanced', 'comps', 'swatches']);
+  expect(await columnOrder(page)).toEqual(['layers', 'advanced', 'comps', 'swatches', 'motion']);
 
   // Dropped over the canvas, a tab floats.
   await groupAdvancedIntoSwatches(page);

@@ -83,14 +83,15 @@
 .dock-menu-btn:hover, .dock-menu-btn[aria-expanded="true"] { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
 .dock-panel .pnl-fold:focus-visible, .dock-menu-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 
-/* What the bar used to say now opens the body: the thing the panel is acting on, small and quiet. */
-.ptn-target, .sadv-target { padding: var(--space-1) var(--space-2) 0; overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+/* What the panel is acting on is named at the left of its bottom bar, small and quiet, like the status in Illustrator's panel foot. */
+.ptn-target, .sadv-target { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.motion-empty { margin: 0; padding: var(--space-2); color: var(--text-lo); font-size: var(--text-small); }
 
 /* Bottom bars: one height, a ground a touch darker than the body, a hairline on top. Text left, icons right in 24px targets. Larger targets stay for touch. */
 @media (pointer: fine) and (min-width: 601px) {
-  .dock-panel .lyr-foot, .dock-panel .ptn-foot { box-sizing: border-box; height: calc(var(--space-1) * 6.5); min-height: 0; gap: 0; padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border); background: color-mix(in oklch, var(--bg-canvas) 35%, var(--bg-panel)); }
-  .dock-panel .lyr-foot .lyr-icon, .dock-panel .ptn-foot .ptn-tool { width: var(--space-6); height: var(--space-6); }
-  .dock-panel .lyr-foot .lyr-icon svg, .dock-panel .ptn-foot .ptn-tool svg { width: calc(var(--space-1) * 3.5); height: calc(var(--space-1) * 3.5); }
+  .dock-panel .lyr-foot, .dock-panel .ptn-foot, .dock-panel .sadv-foot { box-sizing: border-box; height: calc(var(--space-1) * 6.5); min-height: 0; gap: 0; padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border); background: color-mix(in oklch, var(--bg-canvas) 35%, var(--bg-panel)); }
+  .dock-panel .lyr-foot .lyr-icon, .dock-panel .ptn-foot .ptn-tool, .dock-panel .sadv-foot .sadv-icon { width: var(--space-6); height: var(--space-6); }
+  .dock-panel .lyr-foot .lyr-icon svg, .dock-panel .ptn-foot .ptn-tool svg, .dock-panel .sadv-foot .sadv-icon svg { width: calc(var(--space-1) * 3.5); height: calc(var(--space-1) * 3.5); }
   .dock-panel .lyr-foot-count, .dock-panel .lyr-foot-sub { color: var(--text-lo); font-size: var(--text-small); }
 }
 

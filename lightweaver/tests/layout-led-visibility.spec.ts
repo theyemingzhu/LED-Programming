@@ -20,6 +20,7 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   await page.locator('[data-testid^="divide-sections-"]').fill('4');
   await page.locator('[data-testid^="divide-commit-"]').click();
   await page.getByRole('button', { name: 'Fit all', exact: true }).click();
+  await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } }); // the selection shows in full while the pointer is over the canvas
 
   const rails = page.locator('[data-strip-identity]');
   await expect(rails).toHaveCount(4);
@@ -45,6 +46,7 @@ test('resting divided strips keep legible LEDs and a subdued selection ribbon at
   }
   expect(Number((await zoom.textContent())?.replace('%', ''))).toBeLessThanOrEqual(17);
   await expectLegibleDots();
+  await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
 
   const halo = page.getByTestId('selected-strip-halo');
   await expect(halo).toHaveAttribute('stroke', 'oklch(66% 0.025 75)');
