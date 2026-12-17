@@ -106,6 +106,21 @@
 
 /* ── The tools ────────────────────────────────────────────────────────── */
 .la-tool-group .tb-btn.icon svg { display: block; }
+/* Rotate and Reflect share one place: a corner triangle opens the pair. */
+.la-tool-pair { position: relative; display: inline-flex; }
+.la-tool-pair .la-tool-corner {
+  position: absolute; right: 0; bottom: 0; width: var(--space-2); height: var(--space-2); padding: 0; border: 0; background: transparent;
+  color: var(--text-mid); cursor: pointer;
+}
+.la-tool-pair .la-tool-corner::after {
+  content: ''; position: absolute; right: 0; bottom: 0;
+  border-style: solid; border-width: 0 0 var(--space-1) var(--space-1); border-color: transparent transparent currentColor transparent;
+}
+.la-tool-pair .la-tool-corner:hover, .la-tool-pair .la-tool-corner:focus-visible { color: var(--text-hi); }
+.la-tool-popout {
+  position: absolute; left: 100%; top: 0; z-index: 30; display: flex; gap: var(--space-1); margin-left: var(--space-1); padding: var(--space-1);
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r-md);
+}
 
 /* ── Tab hides the panels ─────────────────────────────────────────────── */
 .la .side,

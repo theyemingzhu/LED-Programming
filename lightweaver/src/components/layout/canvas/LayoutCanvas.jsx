@@ -36,7 +36,7 @@ import './symmetry-offer.css';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
-import { SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
+import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -297,7 +297,7 @@ export function LayoutCanvas({
     renderedBounds.h / baseBounds.h,
   );
   const {
-    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, stripEndHandles, endDrag,
+    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, scaleDrag, pivot, boundingBox = true, stripEndHandles, endDrag,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
     tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
@@ -305,7 +305,7 @@ export function LayoutCanvas({
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
     handleDragOver, handleDragLeave, handleDrop,
-    startStripMove, startSelectionRotate, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
+    startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
@@ -314,7 +314,8 @@ export function LayoutCanvas({
   const toolCursor = isPanning ? 'grabbing'
     : spaceHeld || tool === 'hand' ? 'grab'
       : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
-        : null;
+        : tool === 'scissors' || tool === 'rotate' ? 'crosshair'
+          : null;
   const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
   useLayoutEffect(() => {
@@ -615,7 +616,7 @@ export function LayoutCanvas({
               cursor: rotateDrag ? ROTATE_CURSOR_VALUE : firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
             onClick={handleSvgClick}
-            onClickCapture={tool !== 'select' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
+            onClickCapture={tool !== 'select' && tool !== 'direct' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
             onDoubleClick={handleSvgDblClick}
             onPointerMove={handleSvgMouseMove}
             onPointerDown={firstLedPicker ? undefined : handleCanvasPointerDown}
@@ -1539,8 +1540,10 @@ export function LayoutCanvas({
             )}
 
             {/* ── Selection box and rotate corners (Draw mode, Selection tool) ── */}
-            <SelectionBox box={selectionBox} rotateDrag={rotateDrag} unit={annotationScale}
-                          disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate}/>
+            <SelectionBox box={selectionBox} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
+                          showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
+                          disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
+            {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
             <StripEndHandles handles={stripEndHandles} endDrag={endDrag} unit={annotationScale}
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 

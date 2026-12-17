@@ -404,7 +404,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     fitAllGlide, zoomActual, zoomToSelection,
     computedViewBox, vbScale, rubberBand, cursorSvgPt,
     startStripMove, movingStripIds, stripDragSuppressClickRef,
-    selectionBox, rotateDrag, startSelectionRotate,
+    selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
+    boundingBox, setBoundingBox,
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
@@ -736,6 +737,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // them needs a key the browser already uses.
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
+    boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
@@ -814,7 +816,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     } : null,
     interaction: {
       isEditingGesture, isPanning, rubberBand, movingStripIds,
-      selectionBox, rotateDrag, stripEndHandles, endDrag,
+      selectionBox, rotateDrag, scaleDrag, pivot, boundingBox, stripEndHandles, endDrag,
       dragOver, cursorSvgPt, zoom, hoveredSubPathId,
       tool, spaceHeld, altHeld, guides, note,
     },
@@ -822,7 +824,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
       handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
       handleDragOver, handleDragLeave, handleDrop,
-      startStripMove, startSelectionRotate, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
+      startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
       togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
       onFitBoard: resetView,
       onFitGlide: fitAllGlide,
@@ -1020,7 +1022,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   );
   const drawButton = compact => !addStrip.enabled && (
     <button type="button" className={`tb-btn${compact ? ' icon' : ''}${drawMode ? ' active' : ''}`}
-            aria-pressed={drawMode} title="Draw a new LED strip path on the artwork."
+            aria-pressed={drawMode} title="Draw a new LED strip path on the artwork. (P)" aria-keyshortcuts="P"
             aria-label={compact ? (drawMode ? 'Drawing…' : 'Draw') : undefined}
             onClick={() => {
               if (!drawMode && state.starterLayoutActive) state.clearStarterLayout();

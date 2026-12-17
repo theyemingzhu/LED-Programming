@@ -14,7 +14,7 @@ const ROTATE_CURSOR = `url("data:image/svg+xml;utf8,${encodeURIComponent(
 )}") 12 12, crosshair`;
 export const ROTATE_CURSOR_VALUE = ROTATE_CURSOR;
 
-export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart }) {
+export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled, showHandles = true, scaling = true, onRotateStart, onScaleStart }) {
   const shown = rotateDrag?.box || box;
   if (!shown || !(unit > 0)) return null;
   const pad = PAD_PX * unit;
@@ -32,6 +32,17 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
   const zone = ZONE_PX * unit;
   const gap = ZONE_GAP_PX * unit;
   const turning = Boolean(rotateDrag);
+  const midX = (left + right) / 2;
+  const midY = (top + bottom) / 2;
+  // A side handle is only drawn when its side is long enough to hold one.
+  const sides = [
+    { id: 'n', x: midX, y: top, dx: 0, dy: -1, show: right - left >= 24 * unit, cursor: 'ns-resize' },
+    { id: 's', x: midX, y: bottom, dx: 0, dy: 1, show: right - left >= 24 * unit, cursor: 'ns-resize' },
+    { id: 'w', x: left, y: midY, dx: -1, dy: 0, show: bottom - top >= 24 * unit, cursor: 'ew-resize' },
+    { id: 'e', x: right, y: midY, dx: 1, dy: 0, show: bottom - top >= 24 * unit, cursor: 'ew-resize' },
+  ].filter(side => side.show);
+  const cornerCursor = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+  const handleGrab = (id, event) => onScaleStart?.(event, box, id);
   const readout = rotateDrag ? `${Number(rotateDrag.degrees.toFixed(1))}°` : '';
   return (
     <>
@@ -39,12 +50,32 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
          transform={turning ? `rotate(${rotateDrag.degrees} ${shown.cx} ${shown.cy})` : undefined}>
         <rect data-testid="selection-box-outline" x={left} y={top} width={right - left} height={bottom - top}
               fill="none" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
-        {corners.map(corner => (
+        {showHandles && sides.map(side => (
+          <g key={`s-${side.id}`}>
+            <rect data-testid={`selection-handle-${side.id}`}
+                  x={side.x - handle / 2} y={side.y - handle / 2} width={handle} height={handle}
+                  fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+            {/* The grab area leans outward so it never covers a strip lying on the box edge. */}
+            {scaling && <rect data-testid={`selection-scale-${side.id}`}
+                  x={side.x - handle / 2 + side.dx * 3 * unit} y={side.y - handle / 2 + side.dy * 3 * unit} width={handle} height={handle} fill="transparent"
+                  style={{ pointerEvents: disabled ? 'none' : 'all', cursor: side.cursor }}
+                  onPointerDown={event => handleGrab(side.id, event)}
+                  onClick={event => event.stopPropagation()}/>}
+          </g>
+        ))}
+        {showHandles && corners.map(corner => (
           <rect key={`h-${corner.id}`} data-testid={`selection-handle-${corner.id}`}
                 x={corner.x - handle / 2} y={corner.y - handle / 2} width={handle} height={handle}
                 fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
         ))}
-        {corners.map(corner => (
+        {showHandles && scaling && corners.map(corner => (
+          <rect key={`c-${corner.id}`} data-testid={`selection-scale-${corner.id}`}
+                x={corner.x - handle / 2} y={corner.y - handle / 2} width={handle} height={handle} fill="transparent"
+                style={{ pointerEvents: disabled ? 'none' : 'all', cursor: cornerCursor[corner.id] }}
+                onPointerDown={event => handleGrab(corner.id, event)}
+                onClick={event => event.stopPropagation()}/>
+        ))}
+        {showHandles && corners.map(corner => (
           <rect key={`r-${corner.id}`} data-testid={`selection-rotate-${corner.id}`}
                 x={corner.sx > 0 ? corner.x + gap : corner.x - gap - zone}
                 y={corner.sy > 0 ? corner.y + gap : corner.y - gap - zone}
@@ -62,7 +93,28 @@ export function SelectionBox({ box, rotateDrag, unit, disabled, onRotateStart })
                 fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{readout}</text>
         </g>
       )}
+      {scaleDrag?.pointer && (
+        <g data-testid="selection-scale-readout" pointerEvents="none">
+          <rect x={scaleDrag.pointer.x + 14 * unit} y={scaleDrag.pointer.y - 30 * unit} width={112 * unit} height={20 * unit} rx={4 * unit}
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+          <text x={scaleDrag.pointer.x + 70 * unit} y={scaleDrag.pointer.y - 16 * unit} textAnchor="middle"
+                fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{scaleDrag.size}</text>
+        </g>
+      )}
     </>
+  );
+}
+
+// The Rotate tool's pivot: a small crosshair that keeps its size at any zoom.
+export function PivotMark({ pivot, unit }) {
+  if (!pivot || !(unit > 0)) return null;
+  const arm = 7 * unit;
+  return (
+    <g data-testid="rotate-pivot" data-x={pivot.x} data-y={pivot.y} pointerEvents="none" stroke="var(--accent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" fill="none">
+      <line x1={pivot.x - arm} x2={pivot.x + arm} y1={pivot.y} y2={pivot.y} vectorEffect="non-scaling-stroke"/>
+      <line x1={pivot.x} x2={pivot.x} y1={pivot.y - arm} y2={pivot.y + arm} vectorEffect="non-scaling-stroke"/>
+      <circle cx={pivot.x} cy={pivot.y} r={3 * unit} vectorEffect="non-scaling-stroke"/>
+    </g>
   );
 }
 

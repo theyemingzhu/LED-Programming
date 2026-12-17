@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyMatrix, flipMatrix, movableSelection, rotateMatrix, rotatePoint, selectionMatrix,
+  applyMatrix, flipMatrix, formatBoxSize, scaleFromHandle, scaleMatrix, movableSelection, rotateMatrix, rotatePoint, selectionMatrix,
   snapAngleDeg, stripsBounds, transformPathData, transformStrip, transformStrips,
 } from './stripTransform.js';
 import { createLayoutState, makeLayoutSnapshot, undoLayout } from '../state/layoutReducer.js';
@@ -151,4 +151,82 @@ test('minTrimLength and formatStripLength', () => {
   near(minTrimLength(11, 4), 10 * 3 * 4);
   assert.equal(minTrimLength(1, 4, 60), 20);
   assert.equal(formatStripLength(3779.5, 3.7795), '1.00 m');
+});
+
+// ── Scale ────────────────────────────────────────────────────────────────────
+const box = { x: 100, y: 50, w: 200, h: 100 };
+
+test('scaleMatrix holds the anchor still', () => {
+  const m = scaleMatrix(2, 3, { x: 10, y: 20 });
+  nearPt(applyMatrix(m, { x: 10, y: 20 }), { x: 10, y: 20 });
+  nearPt(applyMatrix(m, { x: 20, y: 30 }), { x: 30, y: 50 });
+});
+
+test('a corner drag scales from the opposite corner', () => {
+  const r = scaleFromHandle(box, 'se', { x: 300, y: 150 }, { x: 400, y: 200 });
+  near(r.sx, 1.5); near(r.sy, 1.5);
+  nearPt(r.anchor, { x: 100, y: 50 });
+  near(r.width, 300); near(r.height, 150);
+  nearPt(applyMatrix(r.matrix, { x: 100, y: 50 }), { x: 100, y: 50 });
+  nearPt(applyMatrix(r.matrix, { x: 300, y: 150 }), { x: 400, y: 200 });
+});
+
+test('Shift keeps the proportions on a corner drag', () => {
+  const r = scaleFromHandle(box, 'se', { x: 300, y: 150 }, { x: 500, y: 160 }, { shift: true });
+  near(r.sx, r.sy);
+  near(r.width / r.height, box.w / box.h);
+  near(r.sx, 2);
+});
+
+test('Alt scales from the centre', () => {
+  const r = scaleFromHandle(box, 'se', { x: 300, y: 150 }, { x: 350, y: 175 }, { alt: true });
+  nearPt(r.anchor, { x: 200, y: 100 });
+  near(r.sx, 1.5); near(r.sy, 1.5);
+  nearPt(applyMatrix(r.matrix, { x: 200, y: 100 }), { x: 200, y: 100 });
+  nearPt(applyMatrix(r.matrix, { x: 300, y: 150 }), { x: 350, y: 175 });
+});
+
+test('a side handle moves one axis, and Shift lets the other follow', () => {
+  const side = scaleFromHandle(box, 'e', { x: 300, y: 100 }, { x: 400, y: 160 });
+  near(side.sx, 1.5); near(side.sy, 1);
+  const kept = scaleFromHandle(box, 'e', { x: 300, y: 100 }, { x: 400, y: 160 }, { shift: true });
+  near(kept.sx, 1.5); near(kept.sy, 1.5);
+  nearPt(kept.anchor, { x: 100, y: 100 });
+});
+
+test('dragging through the opposite side flips, and never reaches zero', () => {
+  const flipped = scaleFromHandle(box, 'e', { x: 300, y: 100 }, { x: 0, y: 100 });
+  assert.ok(flipped.sx < 0);
+  const tiny = scaleFromHandle(box, 'e', { x: 300, y: 100 }, { x: 100, y: 100 });
+  assert.ok(Math.abs(tiny.sx) >= 0.01);
+});
+
+test('a flat selection scales along its length only', () => {
+  const line = { x: 0, y: 40, w: 100, h: 0 };
+  const r = scaleFromHandle(line, 'se', { x: 100, y: 40 }, { x: 150, y: 90 });
+  near(r.sx, 1.5); near(r.sy, 1);
+});
+
+test('scaling moves path and pixels, leaves count, order and reversed alone', () => {
+  const s = strip('a', { reversed: true, svgLength: 20, pixels: [{ x: 30, y: 5 }, { x: 20, y: 5 }, { x: 10, y: 5 }] });
+  const r = transformStrip(s, scaleMatrix(2, 1, { x: 10, y: 5 }));
+  assert.equal(r.reversed, true);
+  assert.equal(r.pixelCount, 3);
+  nearPt(r.pixels[0], { x: 50, y: 5 });
+  nearPt(r.pixels[2], { x: 10, y: 5 });
+  assert.equal(r.pathData, 'M 0 0 L 40 0');
+  near(r.svgLength, 40);
+  assert.deepEqual(transformStrip(r, scaleMatrix(0.5, 1, { x: 10, y: 5 })).pathData, 'M 0 0 L 20 0');
+});
+
+test('arcs keep their shape under an even scale', () => {
+  const d = transformPathData('M 0 0 A 10 10 0 0 1 20 0', scaleMatrix(2, 2));
+  assert.equal(d, 'M 0 0 A 20 20 0 0 1 40 0');
+  const squashed = transformPathData('M 0 0 A 10 10 0 0 1 20 0', scaleMatrix(2, 0.5));
+  assert.equal(squashed, 'M 0 0 A 20 5 0 0 1 40 0');
+});
+
+test('box size prints in metres like a strip length', () => {
+  assert.equal(formatBoxSize(3779.5, 1889.75, 3.7795), '1.00 × 0.50 m');
+  assert.equal(formatBoxSize(37795, 3779.5, 3.7795), '10.0 × 1.00 m');
 });

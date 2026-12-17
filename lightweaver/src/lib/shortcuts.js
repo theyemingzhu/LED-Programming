@@ -88,6 +88,11 @@ export const SHORTCUT_GROUPS = [
     id: 'tools', title: 'Tools',
     items: [
       { id: 'tool-select', label: 'Selection', combos: ['V'] },
+      { id: 'tool-select-hold', label: 'Selection while held', combos: ['Mod'] },
+      { id: 'tool-direct', label: 'Direct Selection', combos: ['A'] },
+      { id: 'tool-scissors', label: 'Scissors', combos: ['C'] },
+      { id: 'tool-rotate', label: 'Rotate', combos: ['R'] },
+      { id: 'tool-reflect', label: 'Reflect', combos: ['O'] },
       { id: 'tool-hand', label: 'Hand', combos: ['H'] },
       { id: 'tool-hand-hold', label: 'Hand while held', combos: ['Space'] },
       { id: 'tool-zoom', label: 'Zoom (Alt-click zooms out)', combos: ['Z'] },
