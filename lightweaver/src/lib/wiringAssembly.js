@@ -1,3 +1,4 @@
+import { physicalStrips } from './stripTwins.js';
 const roundLength = value => Math.round(value * 10) / 10;
 
 function scaleInfo(physicalScale) {
@@ -38,7 +39,8 @@ function nextStrip(rows, index) {
   return null;
 }
 
-export function deriveWiringAssembly({ wiring, compiled, strips = [], physicalScale = null } = {}) {
+export function deriveWiringAssembly({ wiring, compiled, strips: rawStrips = [], physicalScale = null } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   if (!wiring?.locked) return { ok: false, errors: [{ code: 'wiring-unlocked', message: 'Lock verified wiring before opening the assembly map.' }], outputs: [] };
   if (!compiled?.ok) return { ok: false, errors: [{ code: 'compiler-invalid', message: 'The compiler must produce valid wiring before assembly instructions are available.' }], outputs: [] };
   if (!(compiled.sendReady === true || (wiring.verified === true && (wiring.runs || []).every(run => run.verified === true)))) {

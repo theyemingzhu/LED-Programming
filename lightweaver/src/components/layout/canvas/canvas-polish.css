@@ -161,3 +161,18 @@
   .lw-row-hover-halo { animation: lw-row-hover-in 120ms ease-out; }
 }
 @keyframes lw-row-hover-in { from { opacity: 0; } to { opacity: 0.3; } }
+
+/* ── The Reflect tool: its popover and the mirror line ────────────────── */
+.la-reflect-pop {
+  position: fixed; z-index: 40; width: calc(var(--space-12) * 6); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2);
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop, none);
+}
+.la-reflect-choice {
+  display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: var(--space-2);
+  background: var(--bg-panel); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer;
+}
+.la-reflect-choice:hover, .la-reflect-choice:focus-visible { border-color: var(--accent); }
+.la-reflect-label { font-weight: 600; }
+.la-reflect-help { color: var(--text-mid); font-size: var(--text-caption); }
+.la-reflect-cancel { align-self: flex-end; background: transparent; border: 0; color: var(--text-mid); cursor: pointer; padding: var(--space-1) var(--space-2); }
+.la-reflect-cancel:hover { color: var(--text-hi); }

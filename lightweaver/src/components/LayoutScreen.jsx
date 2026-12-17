@@ -405,6 +405,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     computedViewBox, vbScale, rubberBand, cursorSvgPt,
     startStripMove, movingStripIds, stripDragSuppressClickRef,
     selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
+    reflectDrag, reflectPending, applyReflect, cancelReflect,
     boundingBox, setBoundingBox,
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
@@ -817,6 +818,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     interaction: {
       isEditingGesture, isPanning, rubberBand, movingStripIds,
       selectionBox, rotateDrag, scaleDrag, pivot, boundingBox, stripEndHandles, endDrag,
+      reflectDrag, reflectPending, applyReflect, cancelReflect,
       dragOver, cursorSvgPt, zoom, hoveredSubPathId,
       tool, spaceHeld, altHeld, guides, note,
     },

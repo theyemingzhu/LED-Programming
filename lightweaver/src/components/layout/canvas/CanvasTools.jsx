@@ -22,7 +22,7 @@ const TOOLS = {
   direct: { id: 'direct', label: 'Direct Selection', register: 'tool-direct', note: ' Drag a strip end to trim or extend it.' },
   scissors: { id: 'scissors', label: 'Scissors', register: 'tool-scissors', note: ' Click a strip to cut it in two.' },
   rotate: { id: 'rotate', label: 'Rotate', register: 'tool-rotate', note: ' Click to set the pivot, then drag. Shift snaps to 15 degrees.' },
-  reflect: { id: 'reflect', label: 'Reflect', register: 'tool-reflect', note: ' Coming soon.', disabled: true },
+  reflect: { id: 'reflect', label: 'Reflect', register: 'tool-reflect', note: ' Select strips, then click and drag to set a mirror line. Shift snaps to 45 degrees.' },
   hand: { id: 'hand', label: 'Hand', register: 'tool-hand', note: ' Double-click fits everything.' },
   zoom: { id: 'zoom', label: 'Zoom', register: 'tool-zoom', note: ' Alt-click zooms out.' },
 };

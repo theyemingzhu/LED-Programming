@@ -110,6 +110,25 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
   let body = null;
   if (!strip) {
     body = <p className="sadv-empty" data-testid="strip-advanced-empty">{selectionCount > 1 ? 'Select one strip to see its settings.' : 'Select a strip to see its settings.'}</p>;
+  } else if (strip.twinOf) {
+    // A twin is a drawing of another strip wired in parallel. It holds no LEDs of
+    // its own, so there is no output, pin, count, length or divide to set here.
+    const info = actions.twinInfo?.(strip.id) || { sourceName: strip.twinOf, leds: Number(strip.pixelCount) || 0 };
+    body = (
+      <div className="sadv-body" data-testid="strip-advanced-body" data-twin="true">
+        <p className="sadv-note" data-testid="sadv-twin-info">
+          Twin of {info.sourceName}, same output. Adds no LEDs. It lights exactly like {info.sourceName}, and its {info.leds} LEDs still count toward the power estimate.
+        </p>
+        <div className="sadv-tools" role="group" aria-label="Twin tools">
+          <button type="button" className="sadv-link" data-testid="sadv-make-real"
+                  title="Stop mirroring the original. It becomes a strip with its own LEDs that you wire like any new strip."
+                  onClick={() => run(actions.makeReal?.(strip.id))}>Make it a real strip</button>
+          <span className="sadv-spacer"/>
+          <IconButton icon={Icon.trash} label="Remove twin" testId="sadv-remove" danger onClick={() => { if (!actions.remove?.(strip.id)) run('This twin could not be removed.'); }}/>
+        </div>
+        {error && <p className="sadv-error" role="alert" data-testid="sadv-error">{error}</p>}
+      </div>
+    );
   } else {
     const densityScope = actions.densityScope?.(strip.id) || '';
     const length = actions.lengthInfo?.(strip.id) || { metres: '', reason: '' };

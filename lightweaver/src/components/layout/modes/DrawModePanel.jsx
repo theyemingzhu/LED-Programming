@@ -8,6 +8,7 @@ import {
   TbIcon,
   InlineRename,
 } from '../shared/InspectorPrimitives.jsx';
+import { isTwin, physicalStrips } from '../../../lib/stripTwins.js';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { deriveCardAccess } from '../../../lib/cardAccess.js';
@@ -253,7 +254,7 @@ export function DrawModePanel({
   selectionInPanel = false,
 }) {
   const {
-    strips, layers, hidden, setHidden,
+    strips: allStrips, layers, hidden, setHidden,
     svgText, pxPerMm, density, viewBox,
     editCounts, setEditCounts, layerGroups, layerOrder,
     selectStrip, selectLayer, selectPaths, toggleStripSel,
@@ -298,6 +299,7 @@ export function DrawModePanel({
     kaleidoscopeResetNotices,
     projectWarnings, sectionFamilies, pushLayoutHistory, wiringCard, cancelSvgWire,
   } = state;
+  const strips = useMemo(() => physicalStrips(allStrips), [allStrips]); // twins add no LEDs and no wiring
   const {
     wiring, updateWiring, compiledWiring, standaloneController, setStandaloneController,
     patchBoard, setPatchBoard, portRoles, sectionTargets, layoutHistoryError,
@@ -1077,7 +1079,17 @@ export function DrawModePanel({
       return `strip-${max + 1}`;
     },
     removeInfo: stripId => (connectedFamilyForStrip(sectionFamilies, stripId) ? 'Merge this connected section first' : ''),
+    // A twin only mirrors another strip's drawing. These two are all it has in Advanced.
+    twinInfo: stripId => {
+      const twin = (allStrips || []).find(item => item.id === stripId);
+      if (!isTwin(twin)) return null;
+      const source = (allStrips || []).find(item => item.id === twin.twinOf);
+      return { sourceName: source?.name || twin.twinOf, leds: Number(twin.pixelCount) || 0 };
+    },
+    makeReal: stripId => (state.makeTwinReal?.(stripId) ? '' : 'This twin could not be made a real strip.'),
     remove: stripId => {
+      const isATwin = (allStrips || []).some(item => item.id === stripId && isTwin(item));
+      if (isATwin) { removeStrip(stripId); return true; }
       if (!stripById.get(stripId) || connectedFamilyForStrip(sectionFamilies, stripId)) return false;
       removeStrip(stripId);
       return true;

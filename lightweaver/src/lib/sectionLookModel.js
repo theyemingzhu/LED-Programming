@@ -5,6 +5,7 @@ import { derivePlaylistLookIds } from './cardPlaylist.js';
 import { compileWiring } from './wiringCompiler.js';
 import { normalizeStoredNativeColorJourney } from './colorJourneyNative.js';
 
+import { physicalStrips } from './stripTwins.js';
 export const ALL_SECTIONS_TARGET_ID = 'all';
 export const MAX_SAVED_LOOKS = 12;
 const PATTERN_LAB_CLASSIFICATIONS = new Set(['live-on-card', 'bake-to-card', 'simplify-for-card', 'studio-only']);
@@ -380,6 +381,7 @@ function normalizeSectionLooks(sectionLooks = {}) {
 }
 
 function totalStripPixels(strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return strips.reduce((sum, strip) => sum + (strip.pixelCount || strip.pixels?.length || 0), 0);
 }
 

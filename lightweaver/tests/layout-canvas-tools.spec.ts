@@ -221,7 +221,7 @@ test('Rotate without a pivot turns about the selection centre', async ({ page })
   expect(after.y + after.h / 2).toBeCloseTo(b.y + b.h / 2, 0);
 });
 
-test('Tool strip: new tools carry their letters, Reflect waits, Rotate and Reflect share a pop-out', async ({ page }) => {
+test('Tool strip: new tools carry their letters, Rotate and Reflect share a pop-out', async ({ page }) => {
   await openFence(page);
   await expect(page.getByTestId('layout-tool-select')).toHaveAttribute('title', /\(V\)/);
   await expect(page.getByTestId('layout-tool-direct')).toHaveAttribute('title', /\(A\)/);
@@ -229,7 +229,7 @@ test('Tool strip: new tools carry their letters, Reflect waits, Rotate and Refle
   await expect(page.getByTestId('layout-tool-rotate')).toHaveAttribute('title', /\(R\)/);
   await page.getByTestId('layout-tool-group-toggle').click();
   await expect(page.getByTestId('layout-tool-popout')).toBeVisible();
-  await expect(page.getByTestId('layout-tool-pop-reflect')).toBeDisabled();
+  await expect(page.getByTestId('layout-tool-pop-reflect')).toBeEnabled();
   await expect(page.getByTestId('layout-tool-pop-reflect')).toHaveAttribute('title', /\(O\)/);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('layout-tool-popout')).toHaveCount(0);

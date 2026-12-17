@@ -9,6 +9,7 @@ import {
 import { DEFAULT_CARD_VISUAL_LOOK, normalizeCardVisualLook } from './cardVisualLook.js';
 import { MAX_SAVED_LOOKS, normalizeSavedLooks } from './sectionLookModel.js';
 import { resolveSceneExpression } from './sceneExpression.js';
+import { physicalStrips } from './stripTwins.js';
 
 const CARD_COLOR_FIELDS = Object.freeze([
   'hueShift',
@@ -165,6 +166,7 @@ function stripLedCount(strip = {}) {
 }
 
 function validateExactPhysicalCoverage(strips, compiledWiring, reasons) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const expected = new Set();
   for (const strip of strips) {
     if (typeof strip?.id !== 'string' || !strip.id) continue;

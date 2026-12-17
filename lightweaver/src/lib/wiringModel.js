@@ -1,4 +1,5 @@
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
+import { physicalStrips } from './stripTwins.js';
 
 export const WIRING_VERSION = 1;
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -7,6 +8,7 @@ const integer = (value, fallback = 0) => Number.isFinite(Number(value)) ? Math.t
 const stripCount = strip => Math.max(0, integer(strip?.pixelCount ?? strip?.pixels?.length ?? strip?.leds, 0));
 
 export function makeDefaultWiring(strips = [], options = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const runs = strips.map(strip => ({
     id: `run-${strip.id}`,
     type: 'strip',
@@ -32,6 +34,7 @@ export function makeDefaultWiring(strips = [], options = {}) {
 // the input object itself when nothing needed to change, so callers can tell
 // "unchanged" from "repaired" by reference. Any repair reopens a locked plan.
 export function reconcileWiringToStrips(wiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const model = normalizeWiring(wiring);
   const before = JSON.stringify(model);
   const stripById = new Map(strips.map(strip => [String(strip.id), strip]));
@@ -124,6 +127,7 @@ export function reconcileWiringToStrips(wiring, strips = []) {
 }
 
 export function migrateWiring(wiring, strips = [], legacyPatchBoard = null, options = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (wiring && typeof wiring === 'object') return reconcileWiringToStrips(wiring, strips);
   if (!legacyPatchBoard?.patches?.length) return makeDefaultWiring(strips, options);
   const patchesById = new Map(legacyPatchBoard.patches.map(patch => [patch.id, patch]));
@@ -247,6 +251,7 @@ export function normalizeWiring(input = {}) {
 const error = (code, message, extra = {}) => ({ code, message, ...extra });
 
 export function validateWiring(wiring, strips = [], capabilities = CARD_HARDWARE_CAPABILITIES, options = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const rawRuns = Array.isArray(wiring?.runs) ? wiring.runs : [];
   const model = normalizeWiring(wiring);
   const errors = [];
@@ -430,6 +435,7 @@ export function groupOutputPins(pins = [], connectorPins = CARD_CONNECTOR_PINS) 
 // data pin. A split strip has several runs but one physical row, so it appears
 // once. Strips no output claims ride at the end of the first output.
 export function stripOrderByOutput(wiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const model = normalizeWiring(wiring);
   const stripIds = new Set(strips.map(strip => strip.id));
   const assigned = new Set();
@@ -452,6 +458,7 @@ export function stripOrderByOutput(wiring, strips = []) {
 // output, or null at either end. Moves never cross outputs (that is the GPIO
 // picker's job), so the output count cannot change and no pin is ever lost.
 export function stripMoveTarget(wiring, strips, stripId, direction) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const group = stripOrderByOutput(wiring, strips).find(item => item.stripIds.includes(stripId));
   if (!group) return null;
   const index = group.stripIds.indexOf(stripId);

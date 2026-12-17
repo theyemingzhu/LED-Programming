@@ -1,4 +1,5 @@
 import { getProjectStackReview, getProjectStackCompatibility } from './projectStacks.js';
+import { physicalStrips } from './stripTwins.js';
 import { CARD_HARDWARE_CAPABILITIES, DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, makeCardRuntimePackage, patchBoardToZones } from './cardRuntimeContract.js';
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
@@ -28,10 +29,12 @@ import { compileShapeNativeRecipe, isShapePatternId, runtimeConfigUsesShape, sha
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 
 export function totalProjectPixels(strips = []) {
+  strips = physicalStrips(strips);
   return strips.reduce((sum, strip) => sum + (strip.pixels?.length || strip.pixelCount || strip.leds || 0), 0);
 }
 
 export function totalPhysicalAddresses(patchBoard, strips = []) {
+  strips = physicalStrips(strips);
   const sourcePixels = totalProjectPixels(strips);
   return patchBoard ? Math.max(sourcePixels, chainAddressCount(patchBoard, strips)) : sourcePixels;
 }
@@ -43,7 +46,7 @@ export function buildCardRuntimePackageFromProject({
   projectFingerprint,
   productionJobId,
   productionJobDigest,
-  strips = [],
+  strips: allStrips = [],
   patchBoard = null,
   wiring = null,
   compiledWiring = null,
@@ -63,6 +66,8 @@ export function buildCardRuntimePackageFromProject({
   palette = null,
   standaloneController = {},
 } = {}) {
+  // A twin adds no LEDs, no output and no wiring: the card never hears of it.
+  const strips = physicalStrips(allStrips);
   const usesKaleidoscope = strips.some(strip => strip?.kaleidoscope?.enabled === true);
   if (usesKaleidoscope && !compiledWiring && !wiring) {
     throw new Error('Kaleidoscope card setup requires current project wiring so its standalone mapping can be compiled safely.');

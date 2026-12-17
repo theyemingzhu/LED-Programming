@@ -32,6 +32,7 @@ import {
   applyLayoutSnapshot,
   LAYOUT_HISTORY_LIMIT,
 } from './layoutReducer.js';
+import { isTwin, physicalStrips } from '../lib/stripTwins.js';
 import { normalizeSymmetry, removeStripsFromSymmetry } from '../lib/pieceSymmetry.js';
 import { groupingsForProject } from '../lib/groupings.js';
 import { resolveRotaryInputAction, selectFreshUsbRotaryEvents } from '../lib/usbRotaryInput.js';
@@ -170,24 +171,34 @@ function layoutRootReducer(state, action) {
     'layout/updatePatchBoard': 'route',
     'layout/replaceGeometry': 'geometry',
   };
-  const physicalChangeKind = action.changeKind ||
+  let physicalChangeKind = action.changeKind ||
     (action.type === 'compat/set' ? physicalChangeKindForCompatField(action.field) : physicalChangeKinds[action.type]);
+  // A twin is only a drawing: moving, turning or naming one, or adding one,
+  // changes no wiring, so it must not unlock or unverify the physical plan.
+  if (action.type === 'compat/set' && action.field === 'strips' && physicalChangeKind === 'geometry') {
+    const before = physicalStrips(state.strips);
+    const afterAll = typeof action.value === 'function' ? action.value(state.strips) : action.value;
+    const after = physicalStrips(afterAll);
+    if (Array.isArray(before) && Array.isArray(after) && before.length === after.length
+      && before.every((strip, index) => strip === after[index])
+      && (state.strips.some(isTwin) || (afterAll || []).some(isTwin))) physicalChangeKind = null;
+  }
   const boundary = prepareWiringForPhysicalEdit(state.wiring, { kind: physicalChangeKind, runIds: action.runIds });
   if (!boundary.ok) return state;
   const finishMutation = next => {
     const stripsChanged = next.strips !== state.strips;
     const boundaryWiring = stripsChanged
-      ? reconcileWiringToStrips(boundary.wiring, next.strips)
+      ? reconcileWiringToStrips(boundary.wiring, physicalStrips(next.strips))
       : boundary.wiring;
     // prepareWiringForPhysicalEdit hands back a fresh copy every time; only a
     // real change should make a new state.
     const withWiring = !sameWiring(boundaryWiring, state.wiring) ? { ...next, wiring: boundaryWiring } : next;
     const withBoardOnly = stripsChanged
-      ? { ...withWiring, patchBoard: normalizePatchBoard(withWiring.patchBoard, withWiring.strips) }
+      ? { ...withWiring, patchBoard: normalizePatchBoard(withWiring.patchBoard, physicalStrips(withWiring.strips)) }
       : withWiring;
     // Whatever path removed a strip (delete, merge, split, replace), its id
     // leaves its side here. A side left empty stays (the owner can refill it).
-    const liveIds = new Set(withBoardOnly.strips.map(strip => strip.id));
+    const liveIds = new Set(physicalStrips(withBoardOnly.strips).map(strip => strip.id));
     const withBoard = stripsChanged
       && (withBoardOnly.symmetry?.sides || []).some(side => side.stripIds.some(id => !liveIds.has(id)))
       ? { ...withBoardOnly, symmetry: normalizeSymmetry(withBoardOnly.symmetry, withBoardOnly.strips) }
@@ -500,7 +511,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
 
   // Live values read straight off the reducer state.
   const {
-    strips,
+    strips: allStrips,
     viewBox,
     svgText,
     hidden,
@@ -522,6 +533,12 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     starterPending,
     selection,
   } = layout;
+
+  // `strips` is the hardware: twins (strips that only mirror another strip's
+  // drawing) are left out, so every count, wiring list, export and card write
+  // that reads it ignores them. Only the Layout canvas reads `allStrips`.
+  // The same array when there are no twins, so old projects change nothing.
+  const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
 
   // Compat setters — same signatures as the old useState setters (value or
   // updater fn) so every existing screen keeps compiling unchanged.
@@ -1073,7 +1090,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       // Only written when the owner has kept a look, so a project without one saves exactly as before.
       ...designedLooksProjectFields(designedLooks),
       layout: {
-        strips, starterPending, viewBox, svgText, hidden, projectWarnings,
+        strips: allStrips, starterPending, viewBox, svgText, hidden, projectWarnings,
         layers: layoutLayers,
         density: layoutDensity,
         pxPerMm: layoutPxPerMm,
@@ -1127,7 +1144,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     // elsewhere with its looks intact. Absent when it uses none.
     return embedCustomPatterns(project);
   }, [
-    projectId, projectName, origin, cardBinding, expressionScenes, designedLooks, strips, starterPending, viewBox, svgText, hidden, projectWarnings, patchBoard, wiring,
+    projectId, projectName, origin, cardBinding, expressionScenes, designedLooks, strips, allStrips, starterPending, viewBox, svgText, hidden, projectWarnings, patchBoard, wiring,
     layoutLayers, layoutDensity, layoutPxPerMm, layoutEditCounts, layoutStripCountOverrides, layoutStripDensities, layoutLayerGroups, layoutGroupings, layoutSymmetry, layoutSymmetryOfferDismissed, sectionFamilies, layoutLayerOrder,
     activePatternId, palette, masterSpeed, masterBrightness, masterSaturation,
     masterHueShift, gammaEnabled, gammaValue, patternParams, bpm, symSettings,
@@ -1360,7 +1377,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   return (
     <ProjectContext.Provider value={{
       // Layout
-      strips, setStrips,
+      strips, allStrips, setStrips,
       starterPending,
       viewBox, setViewBox,
       svgText, setSvgText,

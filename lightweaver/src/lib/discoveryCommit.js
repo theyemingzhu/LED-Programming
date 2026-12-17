@@ -1,3 +1,4 @@
+import { physicalStrips } from './stripTwins.js';
 // Committing a discovery run into a project-shaped record the rest of Studio
 // already understands. Discovery never writes anything itself; here its findings
 // are turned into the three values a project needs built from either a fresh
@@ -37,7 +38,8 @@ export function isUncountedHeadroomCount(value) {
   return Math.trunc(Number(value) || 0) === BENCH_DEFAULT_PORT_PIXELS;
 }
 
-export function starterLedCountFromProject({ strips = [], portRoles = [] } = {}) {
+export function starterLedCountFromProject({ strips: rawStrips = [], portRoles = [] } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   const countedPorts = (Array.isArray(portRoles) ? portRoles : []).filter(entry => (
     entry?.role === PORT_ROLE_STRIP
     && Number(entry.pixelCount) > 0

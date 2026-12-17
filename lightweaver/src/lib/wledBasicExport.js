@@ -16,6 +16,7 @@ import {
   normalizeWledPhysicalControls,
 } from './wledControlContract.js';
 
+import { physicalStrips } from './stripTwins.js';
 export const WLED_BASIC_PACKAGE_VERSION = 1;
 export const WLED_BASIC_DEFAULT_PRESET_START = 1;
 export const WLED_BASIC_DEFAULT_PLAYLIST_SECONDS = 20;
@@ -248,6 +249,7 @@ export function makeWledBasicPresetsJson({
 }
 
 export function makeWledBasicSegments(strips = [], { maxSegments = 16 } = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const validStrips = strips.filter(strip => pixelCountForStrip(strip) > 0);
   if (validStrips.length === 0) {
     return [{ id: 0, n: 'All LEDs' }];
@@ -369,6 +371,7 @@ function uniqueIds(ids = []) {
 }
 
 function totalPixels(strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return strips.reduce((sum, strip) => sum + pixelCountForStrip(strip), 0);
 }
 

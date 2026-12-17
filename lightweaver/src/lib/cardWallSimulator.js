@@ -1,3 +1,4 @@
+import { physicalStrips } from './stripTwins.js';
 // A pure JS port of the card's logical-to-physical LED mapping, plus what the
 // Wire screen promises for the same wall. Comparing the two answers "will the
 // strips light up where the wiring says?" without a card on the bench.
@@ -60,6 +61,7 @@ function sourceOrder(run) {
 // reordered, and the compiler hands the card the opposite direction to
 // compensate, so the two flips cancel the same way here.
 export function expectedWall(compiledWiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const stripById = new Map(strips.map(strip => [strip.id, strip]));
   return (compiledWiring?.outputs || []).map(output => {
     const leds = [];
@@ -81,6 +83,7 @@ export function expectedWall(compiledWiring, strips = []) {
 }
 
 export function wallMatches(config, compiledWiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const actual = simulateWall(config);
   const expected = expectedWall(compiledWiring, strips);
   const mismatches = [];

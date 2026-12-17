@@ -1,4 +1,5 @@
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
+import { physicalStrips } from '../../../lib/stripTwins.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -139,9 +140,12 @@ export function nextCompNumber(groupings) {
 export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
-    strips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
+    strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     previewPlaying, togglePreviewPlaying, enableLightPreview,
   } = state;
+  // Twins only mirror a strip's drawing. They hold no LEDs and sit in no layer,
+  // row or count here; only the selected one reaches Advanced.
+  const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
   // The owner's first real edit in Arrange (a pattern dropped, a layer moved)
   // is what lets the lights follow. Opening Layout alone never touches the card.
@@ -169,7 +173,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const unsorted = unsortedStripIds(grouping, wireOrder).map(id => stripById.get(id)).filter(Boolean);
   const selectedIds = useMemo(() => new Set([...(selectedStripIds || []), selStripId].filter(Boolean)), [selectedStripIds, selStripId]);
 
-  const advancedStrip = selectedIds.size === 1 ? stripById.get([...selectedIds][0]) || null : null;
+  const advancedStrip = selectedIds.size === 1 ? (stripById.get([...selectedIds][0]) || (allStrips || []).find(strip => strip.id === [...selectedIds][0]) || null) : null;
   const [layerSel, setLayerSel] = useState(() => new Set());
   const [renaming, setRenaming] = useState(null); // { kind: 'strip' | 'layer' | 'grouping', id }
   const [optionsTarget, setOptionsTarget] = useState(null); // { kind: 'layer', id }: Layer options is open
@@ -1863,7 +1867,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const footKalAction = kaleidoscopeActionFor(selectionRefs());
   const hasLayers = grouping.layers.length > 0;
   const onlyOneLayer = liveLayerSel.length === 1;
-  const totalLeds = (state.strips || []).reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
+  const totalLeds = physicalStrips(state.strips || []).reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
   const kalLabel = footKalAction?.kind === 'remove' ? 'Remove Kaleidoscope' : 'Kaleidoscope';
   const kalTitle = footKalAction?.kind === 'remove' ? 'Remove Kaleidoscope: the layer and its strips stay.'
     : footKalAction?.kind === 'make' ? 'Make this layer a Kaleidoscope: its strips play as one strip, cut into equal parts.'

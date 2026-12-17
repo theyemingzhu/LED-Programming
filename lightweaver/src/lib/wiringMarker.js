@@ -1,5 +1,6 @@
 import { playbackSlotsInStripFrame, playbackSourceIndices } from './wiringCompiler.js';
 
+import { physicalStrips } from './stripTwins.js';
 // The wiring aid: while the owner sets pixel counts, a strip shows plain white
 // with its first pixel blue and its last pixel red (the bench test's colours),
 // so they can see where it starts, where it ends, and where it is cut or moved.
@@ -21,6 +22,7 @@ const pixelsIn = strip => (Array.isArray(strip?.pixels) ? strip.pixels.length : 
  * `selectedIds` may be a Set or an array.
  */
 export function wiringMarkerColours(strips = [], { selectedIds = null } = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const picked = new Set(selectedIds ? [...selectedIds].map(String) : []);
   const all = picked.size === 0;
   const result = new Map();
@@ -53,6 +55,7 @@ export function cutPreviewColours(count, afterLed) {
  * `cut` is `{ stripId, afterLed }`. Null when the strip is not there or the LED is not a real cut.
  */
 export function wiringMarkerWithCut(strips = [], cut = null) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!cut) return null;
   const strip = (strips || []).find(item => String(item.id) === String(cut.stripId));
   const colours = strip ? cutPreviewColours(pixelsIn(strip), cut.afterLed) : null;
@@ -73,6 +76,7 @@ const hex2 = value => value.toString(16).padStart(2, '0');
  * cannot be followed.
  */
 export function wiringMarkerPhysicalFrame(strips = [], compiledWiring = null, { selectedIds = null, level = WIRING_MARKER_DEFAULT_LEVEL } = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!compiledWiring?.ok || !Array.isArray(compiledWiring.pixels) || !compiledWiring.pixels.length) return [];
   const asked = Number.isFinite(Number(level)) ? Math.round(Number(level)) : WIRING_MARKER_DEFAULT_LEVEL;
   const value = Math.min(WIRING_MARKER_MAX_LEVEL, Math.max(0, asked));

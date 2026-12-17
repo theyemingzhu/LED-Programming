@@ -1,6 +1,7 @@
 import { sanitizeProjectId } from './projectIdentity.js';
 import { isUncountedHeadroomCount } from './discoveryCommit.js';
 
+import { physicalStrips } from './stripTwins.js';
 const CONNECTED_STATES = new Set(['connected-direct', 'connected-bridge']);
 
 const LABELS = Object.freeze({
@@ -160,6 +161,7 @@ export function directConnectHeading(state) {
 }
 
 function pixelCountFromStrips(strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return strips.reduce((sum, strip) => {
     const count = Math.trunc(Number(strip?.pixelCount ?? strip?.pixels?.length ?? strip?.leds) || 0);
     return sum + (count > 0 ? count : 0);

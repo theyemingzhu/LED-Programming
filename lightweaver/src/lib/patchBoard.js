@@ -1,4 +1,5 @@
 import { CARD_HARDWARE_CONTRACT } from './cardHardwareContract.js';
+import { physicalStrips } from './stripTwins.js';
 
 const DEFAULT_CHAIN_ID = 'main';
 export const DEFAULT_DATA_WIRE_COUNT = 1;
@@ -58,6 +59,7 @@ const patchForStrip = strip => ({
 });
 
 export function createDefaultPatchBoard(strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const patches = strips.map(strip => patchForStrip(strip));
 
   return {
@@ -75,6 +77,7 @@ export function createDefaultPatchBoard(strips = []) {
 }
 
 function ensureStripPatches(board, strips) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const chain = board.chains[0];
   const liveStripIds = new Set(strips.map(strip => strip.id));
   const removedPatchIds = new Set();
@@ -118,6 +121,7 @@ function ensureStripPatches(board, strips) {
 }
 
 export function normalizePatchBoard(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!board || !Array.isArray(board.patches) || !Array.isArray(board.chains)) {
     return createDefaultPatchBoard(strips);
   }
@@ -280,6 +284,7 @@ function expandOffPatch(patch, startIndex) {
 }
 
 export function expandPatchBoard(board, strips = [], globalPlayback = DEFAULT_PLAYBACK) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const normalized = normalizePatchBoard(board, strips);
   const patchesById = byId(normalized.patches);
   const stripsById = byId(strips);
@@ -545,6 +550,7 @@ export function sliceStripIntoPatchesPreservingRoute(board, strip, cutIndexes, o
 }
 
 function normalizeSegmentedStripRanges(board, strips) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   for (const strip of strips) {
     const patches = stripPatchesInVisualOrder(board, strip.id);
     if (patches.length <= 1) continue;
@@ -695,6 +701,7 @@ export function chainRowIds(board) {
 // given — strip patches are NOT auto-injected — so callers keep byte-identical
 // address sets regardless of which strips[] they pass for span resolution.
 export function chainPixelOffsets(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const patchesById = byId(Array.isArray(board?.patches) ? board.patches : []);
   const stripsById = byId(strips);
   const offsets = new Map();
@@ -713,6 +720,7 @@ export function chainPixelOffsets(board, strips = []) {
 }
 
 export function chainAddressCount(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const patchesById = byId(Array.isArray(board?.patches) ? board.patches : []);
   const stripsById = byId(strips);
   let total = 0;
@@ -731,6 +739,7 @@ export function chainAddressCount(board, strips = []) {
 // occurrence). Any strip with no patch in the chain is appended at the end so
 // UI lists never lose a strip.
 export function orderedStripIdsFromChain(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const normalized = normalizePatchBoard(board, strips);
   const patchesById = byId(normalized.patches);
   const chain = mainChain(normalized);
@@ -810,6 +819,7 @@ export function moveStripRowsInChain(board, draggedStripIds = [], targetStripId 
 // Bypasses physicalLocked the way sliceStripIntoPatchesPreservingRoute does.
 // Returns a new board.
 export function migrateChainToStripOrder(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const next = normalizePatchBoard(board, strips);
   const chain = mutableMainChain(next);
   const patchesById = byId(next.patches);
@@ -823,6 +833,7 @@ export function migrateChainToStripOrder(board, strips = []) {
 }
 
 export function validatePatchBoard(board, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const normalized = normalizePatchBoard(board, strips);
   const stripsById = byId(strips);
   const warnings = [];

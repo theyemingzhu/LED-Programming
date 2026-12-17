@@ -18,6 +18,7 @@
 
 import { compileWiring } from './wiringCompiler.js';
 import { normalizeMirrorSets } from './mirrorSetRules.js';
+import { physicalStrips } from './stripTwins.js';
 
 // Not 12: each side is one of the card's 12 sections (LW_MAX_ZONES), which
 // leaves no room for a strip on its own, and twelve sides with two looks
@@ -93,6 +94,7 @@ function makeSymmetry(fold, stripIdGroups, strips, { orientation, labels } = {})
 // strips that no longer exist. Empty sides are KEPT so the owner can fill them;
 // validateSymmetry reports them.
 export function normalizeSymmetry(value, strips = null) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!value || typeof value !== 'object') return null;
   const fold = Number(value.fold);
   if (!isFold(fold)) return null;
@@ -145,6 +147,7 @@ function tallyCompiledRanges(wiring, strips) {
 // its own coordinates inside the side's run. `options.sideReflections` carries
 // that fact; without it the old refusal stands.
 export function findSymmetryStructureErrors(sym, strips = [], { sideReflections = false } = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const errors = [];
   if (!sym || typeof sym !== 'object') return errors;
   const stripById = new Map((strips || []).map(strip => [String(strip?.id ?? ''), strip]));
