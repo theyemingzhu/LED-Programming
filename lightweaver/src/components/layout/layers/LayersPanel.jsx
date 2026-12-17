@@ -2280,10 +2280,6 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 aria-label={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'} title={treeCollapsed ? 'Open the Layers panel' : 'Fold the Layers panel away'}
                 onClick={() => setTreeCollapsed(!treeCollapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Layers"/>
-        <span className="pnl-sub">{layerCount === 1 ? '1 layer' : `${layerCount} layers`}
-          <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
-                title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
-        </span>
         <DockBarTools extra={[
           { key: 'collapse-all', label: 'Collapse all layers', run: () => setClosedIds(() => new Set(allLayers(grouping.layers).map(layer => layer.id))) },
           { key: 'expand-all', label: 'Expand all layers', run: () => setClosedIds(() => new Set()) },
@@ -2349,6 +2345,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         <span className="lyr-foot-count" data-testid="layer-totals" title="Every LED in the project">
           <span data-testid="layer-total-leds">{totalLeds}</span>
           <span className="lyr-foot-unit">LEDs</span>
+        </span>
+        <span className="lyr-foot-sub" data-testid="layers-sub">{layerCount === 1 ? '1 layer' : `${layerCount} layers`}
+          <span className={`lyr-parts${partsOver ? ' is-over' : ''}`} data-testid="layers-parts"
+                title={partsProblem ? (partsNotice || partsProblem.message) : partsOver ? (partsNotice || `A card plays up to ${PARTS_AT_ONCE} parts at once.`) : 'Parts this arrangement needs on the card, mirrors included.'}>{` · playing ${partsPlaying} of ${PARTS_AT_ONCE}`}</span>
         </span>
         <button type="button" className="lyr-icon" data-layer-new data-testid="layer-new" aria-label="New layer" title="New layer"
                 data-drop={drag?.allowed && drag.drop?.kind === 'new' || undefined} onClick={() => newLayer()}>{Icon.plus}</button>

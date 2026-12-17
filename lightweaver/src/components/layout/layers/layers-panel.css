@@ -737,7 +737,9 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 
 /* Arrange footer: the LED total as text on the left, three small icons on the right, one row. */
 .lyr-foot.lyr-foot-arrange { height: 26px; min-height: 26px; }
-.lyr-foot-arrange .lyr-icon { width: 22px; height: 22px; }
+.lyr-foot-arrange .lyr-icon { width: 24px; height: 24px; }
+.lyr-foot-count:has(+ .lyr-foot-sub) { flex: none; }
+.lyr-foot-sub { flex: 1; min-width: 0; margin-left: var(--space-2); overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
 .lyr-foot-arrange .lyr-foot-count { gap: 4px; }
 .lyr-foot-arrange .lyr-foot-count [data-testid="layer-total-leds"] { color: var(--text-hi); font-variant-numeric: tabular-nums; }
 .lyr-foot-unit { color: var(--text-lo); }

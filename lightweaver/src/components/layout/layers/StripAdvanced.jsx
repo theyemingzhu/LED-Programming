@@ -333,10 +333,9 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Advanced"/>
-        <span className="pnl-sub" title={strip?.name || ''}>{strip?.name || ''}</span>
         <DockBarTools/>
       </div>
-      {!collapsed && <div id="sadv-content">{body}</div>}
+      {!collapsed && <div id="sadv-content">{strip && <div className="sadv-target" data-testid="strip-advanced-target" title={strip.name}>{strip.name}</div>}{body}</div>}
     </section>
   );
 }

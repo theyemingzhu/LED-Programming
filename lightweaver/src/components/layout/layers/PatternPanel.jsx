@@ -388,13 +388,13 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 aria-label={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'} title={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Swatches"/>
-        <span className="pnl-sub" title={targetName}>{targetName}</span>
         <DockBarTools extra={viewItems}/>
       </div>
 
       {!collapsed && (
         <div className="ptn-body" id="ptn-body">
           <div className="ptn-tabpanel" id="ptn-panel-swatches">
+            {targetName && <div className="ptn-target" data-testid="pattern-target" title={targetName}>{targetName}</div>}
             {/* The swatches are one grid. Recently used is its first row: a row is always reserved, so
                 nothing below it moves when the first swatch is used, and a hairline sets it apart. */}
             <div className="ptn-swatches" data-testid="pattern-swatches" role="group" aria-label="Patterns" data-view={view}

@@ -123,20 +123,22 @@ test('Comps can host and join a frame too, and a frame showing Comps is only its
   expect(Math.abs((await page.getByTestId('dock-panel-comps').boundingBox())!.height - alone)).toBeLessThanOrEqual(2);
 });
 
-test('the grip is a grab target, a tab is only a tab, and the controls keep their own cursors', async ({ page }) => {
+test('the empty bar is a grab target, a tab is only a tab, and the controls keep their own cursors', async ({ page }) => {
   await openArrange(page);
   const cursors = await page.evaluate(() => {
     const bar = document.querySelector('[data-testid="dock-panel-layers"] .pnl-bar') as HTMLElement;
     const grip = getComputedStyle(bar, '::before');
     return {
-      gripWidth: Number.parseFloat(grip.width), gripCursor: grip.cursor, bar: getComputedStyle(bar).cursor,
+      gripWidth: Number.parseFloat(grip.width), gripEvents: grip.pointerEvents, bar: getComputedStyle(bar).cursor,
       tab: getComputedStyle(bar.querySelector('.dock-tab') as HTMLElement).cursor,
       fold: getComputedStyle(bar.querySelector('.pnl-fold') as HTMLElement).cursor,
       menu: getComputedStyle(bar.querySelector('.dock-menu-btn') as HTMLElement).cursor,
     };
   });
-  expect(cursors.gripWidth).toBeGreaterThanOrEqual(16);
-  expect(cursors.gripCursor).toBe('grab');
+  // No break-off button: at most a tiny decorative gripper, which takes no pointer.
+  expect(cursors.gripWidth).toBeLessThanOrEqual(8);
+  expect(cursors.gripEvents).toBe('none');
+  expect(cursors.bar).toBe('grab');
   expect(cursors.tab).toBe('default');
   expect(cursors.fold).toBe('pointer');
   expect(cursors.menu).toBe('pointer');
