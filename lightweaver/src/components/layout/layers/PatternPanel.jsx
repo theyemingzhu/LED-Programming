@@ -9,10 +9,8 @@ import {
 } from '../../../lib/controlScale.js';
 import { DockBarTools, DockTitle, useDockFold, useDockHidden } from './dock/PanelDock.jsx';
 import { activateDockTab } from './dock/panelDock.js';
-import { FlowRow } from './FlowRow.jsx';
-import { FeelRow } from './FeelRow.jsx';
 import { bandOfReact } from '../../../lib/soundSpread.js';
-import { SoundMark, SoundRow, reactsToSound } from './SoundRow.jsx';
+import { SoundMark, reactsToSound } from './SoundRow.jsx';
 
 // The Swatches panel (and, below it, the Overlays panel), laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -147,19 +145,39 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 // mirrorSource is the layer it shows, and picking a pattern applies to that layer.
 //
 // swatchDrag, from the Layers panel: { handlers(swatchId, label), suppressClickRef, draggingId }.
+// One swatch as the panels draw it, or null when the id names nothing.
+export function swatchEntry(groupings, swatchId) {
+  const found = swatchOf(groupings, swatchId);
+  const pattern = found ? REAL_PATTERN_BY_ID.get(found.patternId) : null;
+  return found && pattern ? { ...found, pattern, label: found.custom ? found.name : pattern.label } : null;
+}
+// What Feel and Sound edit: the selected layer's or strip's swatch, else the one focused while nothing is selected.
+export function editingSwatchOf(groupings, target, focusId) {
+  const isStrip = target.kind === 'strip-in-layer' || target.kind === 'loose-strip';
+  const mirrorSource = isStrip ? target.mirrorSource || null : null;
+  const layer = target.kind === 'layer' ? target.layer : mirrorSource;
+  const look = layer ? layer.look || null : isStrip ? target.look || null : null;
+  const canPick = target.kind === 'layer' ? !target.layer.mirrorOf : isStrip;
+  if (canPick) return look ? swatchEntry(groupings, look.swatchId) : null;
+  return target.kind === 'none' && focusId ? swatchEntry(groupings, focusId) : null;
+}
+
 // A swatch can be dragged onto a row; the Layers panel owns that drag.
 // groupings is the whole record: it holds the swatches. onEditSwatch(swatchId)
 // opens Swatch options (a double-click on a swatch).
 //
 // The placed look (the Overlays panel, below) has its own component, OverlaysPanel.
 //
-// flowLayer is the one selected layer that can take a Flow (lib/groupings.js layerCanFlow), or null.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, flowLayer = null, onExplore = null, beforeNew = null }) {
+// Flow, Feel and Sound live in the Motion panel (MotionPanel.jsx); it edits the swatch this panel focuses.
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, onExplore = null, beforeNew = null, focusId: focusIdProp, onFocusId = null }) {
   // The dock holds the fold; outside a dock it is remembered under its old key.
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [hoverId, setHoverId] = useState(null);
   // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
-  const [focusId, setFocusId] = useState(null);
+  // The dock's Motion panel edits it too, so the Layers panel can hold it (focusId and onFocusId).
+  const [ownFocusId, setOwnFocusId] = useState(null);
+  const focusId = focusIdProp === undefined ? ownFocusId : focusIdProp;
+  const setFocusId = onFocusId || setOwnFocusId;
   const [swatchH, setSwatchHState] = useState(readSwatchH);
   const [view, setViewState] = useState(readView);
   const cycleView = () => {
@@ -276,11 +294,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   };
 
   // One swatch as the panel draws it, or null when the id names nothing.
-  const entryOf = swatchId => {
-    const found = swatchOf(groupings, swatchId);
-    const pattern = found ? REAL_PATTERN_BY_ID.get(found.patternId) : null;
-    return found && pattern ? { ...found, pattern, label: found.custom ? found.name : pattern.label } : null;
-  };
+  const entryOf = swatchId => swatchEntry(groupings, swatchId);
   const own = look ? entryOf(look.swatchId) : null;
   const hovered = (canPick || target.kind === 'none') && hoverId ? entryOf(hoverId) : null;
   const focused = target.kind === 'none' && focusId ? entryOf(focusId) : null;
@@ -388,7 +402,6 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 aria-label={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'} title={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Swatches"/>
-        <span className="pnl-sub" title={targetName}>{targetName}</span>
         <DockBarTools extra={viewItems}/>
       </div>
 
@@ -423,20 +436,14 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
               </div>
             )}
-            {/* Flow: only for one selected layer that plays (not a mirror or a Kaleidoscope). */}
-            {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
-            {/* Feel: a slow movement over the selected swatch; every layer using the swatch follows. */}
             {focused && !canPick && <p className="ptn-card-note" data-testid="pattern-focus-hint">Drag it onto a layer, a strip or the Timeline</p>}
-            {editing && <FeelRow swatch={editing} update={update}/>}
-            {/* Sound: how the selected swatch answers the room; Listen and Test sound feed the preview. */}
-            {editing && <SoundRow swatch={editing} update={update} onOpenOptions={onEditSwatch}/>}
           </div>
           {/* The tool strip, pinned to the bottom of the body like the foot of Illustrator's Swatches panel. */}
           <div className="ptn-foot" role="toolbar" aria-label="Swatch tools" data-testid="pattern-foot"
 >
+            {targetName ? <span className="ptn-target" data-testid="pattern-target" title={targetName}>{targetName}</span> : <span className="pnl-fill"/>}
             <button type="button" className="ptn-tool" data-testid="pattern-view" data-view={view} aria-label={`Swatch view: ${viewLabel}. Switch to ${nextViewLabel}`}
                     title={`Swatch view: ${viewLabel}. Click for ${nextViewLabel}`} onClick={cycleView}>{Icon[`view-${view}`]}</button>
-            <span className="pnl-fill"/>
             {onEditSwatch && (
               <button type="button" className="ptn-tool" data-testid="pattern-new" aria-label="New pattern"
                       title="New pattern: build your own with layers and colours" onClick={newPattern}>{Icon.new}</button>

@@ -406,7 +406,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     startStripMove, movingStripIds, stripDragSuppressClickRef,
     selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
     reflectDrag, reflectPending, applyReflect, cancelReflect,
-    boundingBox, setBoundingBox,
+    boundingBox, setBoundingBox, showSelection, setShowSelection,
     stripEndHandles, endDrag, startStripEndDrag,
     handleSvgMouseDown, handleSvgClick, handleSvgDblClick, handleSvgMouseMove,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
@@ -739,6 +739,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
+    showSelection, onToggleShowSelection: () => setShowSelection(!showSelection),
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
@@ -817,7 +818,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     } : null,
     interaction: {
       isEditingGesture, isPanning, rubberBand, movingStripIds,
-      selectionBox, rotateDrag, scaleDrag, pivot, boundingBox, stripEndHandles, endDrag,
+      selectionBox, rotateDrag, scaleDrag, pivot, boundingBox, showSelection, stripEndHandles, endDrag,
       reflectDrag, reflectPending, applyReflect, cancelReflect,
       dragOver, cursorSvgPt, zoom, hoveredSubPathId,
       tool, spaceHeld, altHeld, guides, note,

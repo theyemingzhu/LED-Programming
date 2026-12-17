@@ -38,6 +38,7 @@ import './symmetry-offer.css';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
+import { offsetOutlinePath } from './selectionOutline.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 
@@ -303,7 +304,7 @@ export function LayoutCanvas({
     renderedBounds.h / baseBounds.h,
   );
   const {
-    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, scaleDrag, pivot, boundingBox = true, stripEndHandles, endDrag,
+    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, scaleDrag, pivot, boundingBox = true, showSelection = true, stripEndHandles, endDrag,
     reflectDrag = null, reflectPending = null, applyReflect, cancelReflect,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
     tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
@@ -413,6 +414,14 @@ export function LayoutCanvas({
   // Names are not drawn on every strip any more: each strip has a small numbered
   // dot at its first light, and a name chip shows for the selected and the hovered strip.
   const [hoverStripId, setHoverStripId] = useState(null);
+  // While the pointer is in a side panel or the timeline the selected strip only wears a thin outline beside it,
+  // so the lights can be watched while swatches are changed. The box, handles, name chip, LED 1 callout and the
+  // band come back when the pointer is over the canvas, and stay during any drag. "Show selection on canvas"
+  // off keeps the thin outline even then.
+  const [pointerOverCanvas, setPointerOverCanvas] = useState(false);
+  const draggingOnCanvas = Boolean(isEditingGesture || rotateDrag || scaleDrag || endDrag || reflectDrag);
+  const selectionEdges = showSelection && (pointerOverCanvas || draggingOnCanvas);
+  const calloutShown = showSelection && (draggingOnCanvas || (Boolean(hoverStripId) && (hoverStripId === selStripId || selectedStripIdSet.has(hoverStripId))));
   // The middle of everything that is showing: name chips sit away from it.
   const pieceCentre = useMemo(() => {
     let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
@@ -573,7 +582,8 @@ export function LayoutCanvas({
   return (
         <main className="body">
         <div className="dotgrid"/>
-        <div className="stage">
+        <div className="stage" data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
+             onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
         {layoutPreviewError && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,
@@ -900,7 +910,7 @@ export function LayoutCanvas({
                         strokeWidth={annotationScale * (inSelection ? 2 : 1.6)} fill="none"
                         pointerEvents="none"
                         opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
-                        style={{ filter: isSel && !isEditingGesture ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
+                        style={{ filter: isSel && !isEditingGesture && selectionEdges ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
                   {!isHid && rowHoverIds.has(s.id) && !dropHoverIds.has(s.id) && (
                     <path className="lw-row-hover-halo" data-testid={`row-hover-halo-${s.id}`}
                           d={s.pathData} fill="none" strokeWidth={annotationScale * 6}
@@ -947,7 +957,7 @@ export function LayoutCanvas({
                       opacity={0.42}
                     />
                   )}
-                  {isSel && !isHid && (
+                  {isSel && !isHid && selectionEdges && (
                     <>
                       {/* Thin translucent ribbon, not a thick tube — keeps LED dots readable */}
                       <path
@@ -1065,6 +1075,28 @@ export function LayoutCanvas({
               </g>
             )}
 
+            {/* The selection under the lights, never over them: the LED dots below are drawn after it. */}
+            {/* In Wiring the white chips with blue and red ends already show the selection, so the band steps aside. */}
+            {selectionEdges && selectedLedOutlines.filter(({ id }) => !markerShows(id)).map(({ id, band, bandWidth }) => (
+              <g key={id} className="lw-selected-leds" data-testid={`selected-leds-${id}`}
+                 fill="none" pointerEvents="none" aria-hidden="true">
+                {/* The selection colour used everywhere else on this canvas, as a soft band along the strip. */}
+                <path d={band} stroke="var(--accent-hi)" strokeWidth={bandWidth} strokeLinecap="round" strokeLinejoin="round" opacity={0.3}/>
+              </g>
+            ))}
+
+            {/* Pointer away from the canvas, or Show selection off: one 1px line beside the strip, nothing over its lights. */}
+            {!selectionEdges && !isEditingGesture && strips
+              .filter(strip => selectedStripIdSet.has(strip.id) && !hidden[strip.id] && !markerShows(strip.id))
+              .map(strip => {
+                const d = offsetOutlinePath(strip.pixels, annotationScale * 10);
+                return d ? (
+                  <path key={`${strip.id}-thin`} data-testid={`selected-outline-${strip.id}`} className="lw-selected-outline" d={d}
+                        fill="none" stroke="var(--accent-hi)" strokeWidth="1" vectorEffect="non-scaling-stroke"
+                        strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" aria-hidden="true"/>
+                ) : null;
+              })}
+
             {/* ── LED dots — dim hardware at rest, bright only when pattern is lit ── */}
             {showLedDots && strips.filter(s => !hidden[s.id]).map(s => (
               effectiveGlowMode === 'dots' ? (
@@ -1157,16 +1189,6 @@ export function LayoutCanvas({
                                const css = ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], '');
                                return css || null;
                              })}/>
-            ))}
-
-            {/* A separate layer keeps the selection visible through bloom and changing LED colors. */}
-            {/* In Wiring the white chips with blue and red ends already show the selection, so the band steps aside. */}
-            {selectedLedOutlines.filter(({ id }) => !markerShows(id)).map(({ id, band, bandWidth }) => (
-              <g key={id} className="lw-selected-leds" data-testid={`selected-leds-${id}`}
-                 fill="none" pointerEvents="none" aria-hidden="true">
-                {/* The selection colour used everywhere else on this canvas, as a soft band along the strip. */}
-                <path d={band} stroke="var(--accent-hi)" strokeWidth={bandWidth} strokeLinecap="round" strokeLinejoin="round" opacity={0.3}/>
-              </g>
             ))}
 
             {kaleidoscopeEditor && !isEditingGesture && (() => {
@@ -1326,7 +1348,7 @@ export function LayoutCanvas({
                 ? `${partName} · ${place.label}, ${place.position} of ${place.count} · ${s.pixelCount} LEDs`
                 : `${partName} · ${s.pixelCount} LEDs`;
               const dot = stripDotAt(s, annotationScale);
-              const showChip = s.id === selStripId || s.id === hoverStripId;
+              const showChip = (s.id === selStripId && selectionEdges) || s.id === hoverStripId;
               const chipText = place ? `${partName} · ${place.label}` : partName;
               const chipName = chipText.length > 24 ? `${chipText.slice(0, 23).trimEnd()}…` : chipText;
               // Leave room for the selected chip’s stroke within the 150px painted limit.
@@ -1390,7 +1412,7 @@ export function LayoutCanvas({
               );
             })}
 
-            {mode === 'draw' && !drawMode && selectedSeamPoint && !hidden[selectedPhysicalStrip.id] && (() => {
+            {mode === 'draw' && !drawMode && selectedSeamPoint && !hidden[selectedPhysicalStrip.id] && (calloutShown || firstLedPicker) && (() => {
               const { x, y } = selectedSeamPoint;
               const halfWidth = dataAngle == null ? 20 : 30;
               const left = (labelBounds.x - x) / annotationScale + halfWidth + 2;
@@ -1466,7 +1488,7 @@ export function LayoutCanvas({
             })}
 
             {/* ── Selection frame — mockup clay corner-tick frame (not a blue/green box) ── */}
-            {selStripId && !isEditingGesture && !markerShows(selStripId) && (() => {
+            {selStripId && !isEditingGesture && selectionEdges && !markerShows(selStripId) && (() => {
               const s = strips.find(st => st.id === selStripId);
               if (!s || !s.pixels?.length) return null;
               const xs = s.pixels.map(p => p.x);
@@ -1549,12 +1571,12 @@ export function LayoutCanvas({
             )}
 
             {/* ── Selection box and rotate corners (Draw mode, Selection tool) ── */}
-            <SelectionBox box={selectionBox} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
+            <SelectionBox box={selectionEdges ? selectionBox : null} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
                           showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
                           disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
             {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
             {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
-            <StripEndHandles handles={stripEndHandles} endDrag={endDrag} unit={annotationScale}
+            <StripEndHandles handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}

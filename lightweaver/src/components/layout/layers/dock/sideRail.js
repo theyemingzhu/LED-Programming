@@ -11,7 +11,7 @@ const FALLBACK_W = 1280;
 const FALLBACK_H = 800;
 export const SIDE_COLLAPSED_KEY = 'lw_layout_side_collapsed_v1';
 
-export const RAIL_TITLES = { wiring: 'Wiring', layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', advanced: 'Advanced' };
+export const RAIL_TITLES = { wiring: 'Wiring', layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced' };
 // Layers and Wiring use the height there is; the others keep their docked height.
 const TALL = new Set(['layers', 'wiring']);
 export const isTall = id => TALL.has(id);

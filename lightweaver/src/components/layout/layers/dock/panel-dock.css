@@ -44,48 +44,56 @@
   --dock-bar: var(--panel-band);
   position: relative;
   box-sizing: border-box;
-  gap: var(--space-1);
-  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: 0;
+  padding: 0 var(--space-1) 0 0;
   border-top: 0;
-  border-bottom: 1px solid color-mix(in oklch, black 38%, var(--dock-bar));
+  border-bottom: 1px solid var(--border);
   background: var(--dock-bar);
-  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--text-hi) 22%, transparent);
+  box-shadow: none;
   cursor: grab;
   touch-action: none;
 }
-.dock-panel .pnl-bar::before {
+/* A tiny Illustrator gripper, flush left: two short rows of dots. Decorative; the empty bar is what moves the group. */
+.dock-panel .pnl-bar:has(> .dock-tabs)::before {
   content: '';
   flex: none;
-  box-sizing: border-box;
-  width: var(--space-6);
-  align-self: stretch;
-  margin-left: calc(var(--space-1) * -1);
-  padding-inline: var(--space-1);
-  color: var(--text-mid);
-  background: radial-gradient(circle at center, currentColor 0.9px, transparent 1.3px) 0 0 / 4px 4px repeat;
-  background-clip: content-box;
-  background-origin: content-box;
-  opacity: 0.8;
-  cursor: grab;
+  align-self: center;
+  width: var(--space-2);
+  height: var(--space-1);
+  margin-inline: var(--space-1);
+  color: var(--text-lo);
+  background: radial-gradient(circle at center, currentColor 0.6px, transparent 1px) 0 0 / 3px 3px repeat;
+  opacity: 0.7;
+  pointer-events: none;
 }
-.dock-panel .pnl-bar:hover::before { opacity: 1; color: var(--text-hi); }
-/* The grip and the empty bar move the whole frame. A tab is only a tab (dragging it moves that one panel); fold, menu and resize keep their own cursors. */
+/* The empty bar moves the whole frame. A tab is only a tab (dragging it moves that one panel); fold, menu and resize keep their own cursors. */
 .dock-panel .pnl-bar .dock-tab, .dock-panel .pnl-bar .dock-tab * { cursor: default; }
 .dock-panel .pnl-bar .pnl-fold, .dock-panel .pnl-bar .dock-menu-btn, .dock-panel .pnl-bar .arr-btn-bar { cursor: pointer; }
 .dock-panel[data-dragging] .pnl-bar, body.is-dock-dragging, body.is-dock-dragging * { cursor: grabbing !important; }
-.dock-panel .pnl-title { font-weight: 600; color: var(--text-hi); }
-:root:not([data-theme="daylight"]) .dock-panel .pnl-title { color: color-mix(in oklch, var(--text-hi) 70%, white); }
+.dock-panel .pnl-title { font-weight: 500; color: var(--text-hi); }
 .dock-panel .pnl-sub { color: var(--text-hi); }
-.dock-panel .pnl-fold { min-width: var(--space-6); min-height: var(--space-6); color: var(--text-mid); }
-.dock-panel .pnl-fold:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
-.dock-panel .pnl-fold svg { width: 14px; height: calc(var(--space-1) * 3.5); stroke-width: 1.8; }
+/* Fold and menu: small, quiet and at the far right, fold first. Neither has a ground until hover. */
+.dock-panel .pnl-bar .pnl-fold { order: 8; margin-left: auto; width: var(--space-4); height: var(--space-4); min-width: 0; min-height: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); }
+.dock-panel .pnl-bar .pnl-fold:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
+.dock-panel .pnl-bar .pnl-fold svg { width: calc(var(--space-1) * 2.25); height: calc(var(--space-1) * 2.25); stroke-width: 1.8; }
 .dock-panel[data-floating] .pnl-bar { box-shadow: inset 0 2px 0 var(--accent-hi); }
 
-.dock-menu-btn { display: inline-grid; place-items: center; flex: none; width: 24px; height: var(--space-6); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); cursor: pointer; }
-.dock-menu-btn svg { width: 14px; height: calc(var(--space-1) * 3.5); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.dock-menu-btn { order: 9; display: inline-grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); margin-left: var(--space-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); cursor: pointer; }
+.dock-menu-btn svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .dock-menu-btn:hover, .dock-menu-btn[aria-expanded="true"] { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
 .dock-panel .pnl-fold:focus-visible, .dock-menu-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 
+/* What the panel is acting on is named at the left of its bottom bar, small and quiet, like the status in Illustrator's panel foot. */
+.ptn-target, .sadv-target { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.motion-empty { margin: 0; padding: var(--space-2); color: var(--text-lo); font-size: var(--text-small); }
+
+/* Bottom bars: one height, a ground a touch darker than the body, a hairline on top. Text left, icons right in 24px targets. Larger targets stay for touch. */
+@media (pointer: fine) and (min-width: 601px) {
+  .dock-panel .lyr-foot, .dock-panel .ptn-foot, .dock-panel .sadv-foot { box-sizing: border-box; height: calc(var(--space-1) * 6.5); min-height: 0; gap: 0; padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border); background: color-mix(in oklch, var(--bg-canvas) 35%, var(--bg-panel)); }
+  .dock-panel .lyr-foot .lyr-icon, .dock-panel .ptn-foot .ptn-tool, .dock-panel .sadv-foot .sadv-icon { width: var(--space-6); height: var(--space-6); }
+  .dock-panel .lyr-foot .lyr-icon svg, .dock-panel .ptn-foot .ptn-tool svg, .dock-panel .sadv-foot .sadv-icon svg { width: calc(var(--space-1) * 3.5); height: calc(var(--space-1) * 3.5); }
+  .dock-panel .lyr-foot-count, .dock-panel .lyr-foot-sub { color: var(--text-lo); font-size: var(--text-small); }
+}
 
 /* The Wiring and Arrange switch: fixed on top, two equal halves. */
 .lyr-modes { flex: none; }
@@ -104,23 +112,19 @@
 .dock-panel .arr-tab-name { min-width: 1ch; }
 
 /* ---- titles are tabs ----
-   The panel's name sits in a tab the colour of the panel body, so it reads as
-   the top of the panel under it; the rest of the bar stays the darker band. The
-   tab is as tall as the bar and covers the bar's bottom hairline, so no bar grew.
-   A frame with several panels shows one tab each, the shown one raised. */
-.dock-tabs { display: flex; flex: none; align-self: stretch; min-width: 0; margin-bottom: -1px; gap: 1px; }
+   Like Illustrator: the shown tab takes the colour of the panel body and is open into it
+   (it covers the bar's bottom line); the others are flat on the bar and quiet. */
+.dock-tabs { display: flex; flex: none; align-self: stretch; min-width: 0; margin-bottom: -1px; gap: 0; }
 .dock-tab {
-  display: inline-flex; align-items: center; align-self: stretch; box-sizing: border-box; min-width: 0; margin: 0; padding: 0 var(--space-3);
-  border: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: transparent; color: var(--text-mid); font: inherit; cursor: default;
+  display: inline-flex; align-items: center; align-self: stretch; box-sizing: border-box; min-width: 0; margin: 0; padding: 0 calc(var(--space-1) * 2.5);
+  border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; background: transparent; color: var(--text-lo); font: inherit; cursor: default;
 }
-.dock-tab:hover { background: color-mix(in oklch, var(--text-hi) 10%, transparent); }
-.dock-tab .pnl-title { font-weight: 500; color: var(--text-mid); }
-:root:not([data-theme="daylight"]) .dock-panel .dock-tab .pnl-title { color: var(--text-mid); }
+.dock-tab:hover { background: transparent; color: var(--text-hi); }
+.dock-tab .pnl-title, :root:not([data-theme="daylight"]) .dock-panel .dock-tab .pnl-title { font-size: var(--text-small); font-weight: 500; color: inherit; white-space: nowrap; }
 .dock-tab[aria-selected="true"], .dock-tab[aria-selected="true"]:hover {
   background: var(--bg-panel); color: var(--text-hi);
-  box-shadow: inset 0 1px 0 var(--border-soft), inset 1px 0 0 var(--border-soft), inset -1px 0 0 var(--border-soft);
+  box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border);
 }
-.dock-tab[aria-selected="true"] .pnl-title, :root:not([data-theme="daylight"]) .dock-panel .dock-tab[aria-selected="true"] .pnl-title { font-weight: 600; color: var(--text-hi); }
 .dock-tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 /* Only the shown panel of a frame is displayed; the others stay mounted. */
 .dock-panel[data-tab-hidden] { display: none !important; }
@@ -194,15 +198,17 @@
 .dock-resize { bottom: -2px; }
 /* A frame that clips its own content keeps the handle inside it. */
 .dock-panel[data-dock-panel="layers"] > .dock-resize { bottom: 0; }
-.dock-resize > span { position: absolute; left: 50%; top: 50%; width: 26px; height: calc(var(--space-1) * 0.75); transform: translate(-50%, -50%); border-radius: 2px; background: var(--text-lo); opacity: 0.55; transition: background 0.12s, opacity 0.12s, width 0.12s; }
-.dock-resize:hover > span, .dock-resize[data-active] > span, .dock-resize:focus-visible > span { width: 40px; background: var(--accent-hi); opacity: 1; }
+/* No visible grip, as in Illustrator: only a hairline appears when the edge is hovered or dragged. */
+.dock-resize > span { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px solid var(--accent-hi); transform: translateY(-50%); opacity: 0; transition: opacity 0.12s; }
+.dock-resize:hover > span, .dock-resize[data-active] > span, .dock-resize:focus-visible > span { opacity: 1; }
+.dock-resize:focus-visible > span { width: 40px; background: var(--accent-hi); opacity: 1; }
 .dock-resize:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 body.is-dock-resizing, body.is-dock-resizing * { cursor: row-resize !important; user-select: none; }
 
-/* The existing Pattern/Layers divider wears the same grip. */
+/* The existing Pattern/Layers divider is quiet the same way. */
 .dock-panel .ptn-resize { height: calc(var(--space-1) * 1.75); }
-.dock-panel .ptn-resize::after { left: 50%; right: auto; top: 50%; width: 26px; height: calc(var(--space-1) * 0.75); transform: translate(-50%, -50%); border-radius: 2px; background: var(--text-lo); opacity: 0.55; transition: background 0.12s, opacity 0.12s, width 0.12s; }
-.dock-panel .ptn-resize:hover::after, .dock-panel .ptn-resize[data-active]::after { width: 40px; height: calc(var(--space-1) * 0.75); background: var(--accent-hi); opacity: 1; }
+.dock-panel .ptn-resize::after { left: 0; right: 0; top: 50%; width: auto; height: 0; border-top: 1px solid var(--accent-hi); transform: translateY(-50%); border-radius: 0; background: none; opacity: 0; transition: opacity 0.12s; }
+.dock-panel .ptn-resize:hover::after, .dock-panel .ptn-resize[data-active]::after { opacity: 1; }
 
 /* ---- while dragging ---- */
 .dock-line { position: fixed; z-index: 86; height: calc(var(--space-1) * 0.5); border-radius: 1px; background: var(--accent-hi); box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent-hi) 35%, transparent); pointer-events: none; }
@@ -219,9 +225,10 @@ body.is-dock-resizing, body.is-dock-resizing * { cursor: row-resize !important; 
   .dock-panel .pnl-bar::before { display: none; }
 }
 @media (pointer: coarse), (max-width: 600px) {
-  .dock-menu-btn { width: 32px; height: var(--space-8); }
-  .dock-panel .pnl-fold { width: 36px; height: calc(var(--space-1) * 9); }
-  .dock-panel .pnl-fold svg { width: 14px; height: calc(var(--space-1) * 3.5); }
+  .dock-menu-btn { width: calc(var(--space-1) * 11); height: calc(var(--space-1) * 11); }
+  .dock-panel .pnl-bar .pnl-fold { width: calc(var(--space-1) * 11); height: calc(var(--space-1) * 11); }
+  .dock-panel .pnl-bar .pnl-fold svg { width: var(--space-3); height: var(--space-3); }
+  .dock-menu-btn svg { width: var(--space-4); height: var(--space-4); }
 }
 @media (prefers-reduced-motion: reduce) {
   .dock-resize > span, .dock-panel .ptn-resize::after { transition: none; }

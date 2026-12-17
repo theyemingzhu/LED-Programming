@@ -72,6 +72,9 @@ test('no sides: a numbered dot per strip in list order, no name boxes, a chip fo
   for (const [index, def] of LOTUS.entries()) await expect(dot(page, ids[def.name]).locator('text')).toHaveText(String(index + 1));
   await expect(page.locator('.lw-strip-chip')).toHaveCount(0);
   await page.locator('.la-strip-row', { hasText: 'Petal 2' }).first().click();
+  // Off the canvas the selected strip has no chip; over it, one.
+  await expect(page.locator('.lw-strip-chip')).toHaveCount(0);
+  await page.getByTestId('layout-stage').hover({ position: { x: 10, y: 10 } });
   await expect(page.locator('.lw-strip-chip')).toHaveCount(1);
   await expect(page.getByTestId(`strip-chip-${ids['Petal 2']}`)).toContainText('Petal 2');
   // The dot is small and the strip's own name stays in the accessible name.

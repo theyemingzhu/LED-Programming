@@ -816,6 +816,17 @@ test('resized geometry persists across reload', async ({ page }) => {
   await expect(readout).toContainText('m');
 });
 
+// A point on the strip's own path (a quarter of the way along), in screen pixels: the LED 1 callout shows while its strip is hovered.
+async function hoverStripAway(page: any, stripId: string) {
+  const at = await page.locator(`[data-strip-path="${stripId}"]`).evaluate((node: SVGPathElement) => {
+    const point = node.getPointAtLength(node.getTotalLength() * 0.25);
+    const matrix = node.getScreenCTM()!;
+    return { x: matrix.a * point.x + matrix.c * point.y + matrix.e, y: matrix.b * point.x + matrix.d * point.y + matrix.f };
+  });
+  await page.mouse.move(at.x - 4, at.y - 4);
+  await page.mouse.move(at.x, at.y);
+}
+
 test('Set first LED anchors the specifically clicked LED dot', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await gotoFreshLayout(page);
@@ -864,6 +875,7 @@ test('Set first LED anchors the specifically clicked LED dot', async ({ page }) 
     return layout?.wiring?.runs?.find((run: any) => run.source?.stripId === id)?.seamLed;
   }, stripId)).toBe(target.index);
   await expect(page.getByRole('button', { name: 'Set first LED' })).toBeVisible();
+  await hoverStripAway(page, stripId);
   await expect.poll(() => page.getByTestId('first-led-marker').evaluate(marker => {
     const transform = marker.transform.baseVal.consolidate()?.matrix;
     return transform ? [transform.e, transform.f] : null;
@@ -933,6 +945,7 @@ test('Set first LED targets the split run containing the clicked light', async (
     const runs = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout?.wiring?.runs || [];
     return [runs.find((run: any) => run.id === firstRunId)?.seamLed, runs.find((run: any) => run.id === secondRunId)?.seamLed];
   }, seeded)).toEqual([null, seeded.targetLed]);
+  await hoverStripAway(page, seeded.stripId);
   const marker = await page.getByTestId('first-led-marker').evaluate(node => {
     const matrix = node.transform.baseVal.consolidate()?.matrix;
     return matrix ? [matrix.e, matrix.f] : null;
@@ -980,6 +993,7 @@ test('the first LED marker starts at the data-input end of a reversed strip', as
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.la-strip-row').click();
 
+  await page.locator('[data-strip-path]').first().hover({ force: true }); // the LED 1 callout shows while its strip is hovered
   const marker = await page.getByTestId('first-led-marker').evaluate(node => {
     const matrix = node.transform.baseVal.consolidate()?.matrix;
     return matrix ? [matrix.e, matrix.f] : null;
@@ -992,6 +1006,7 @@ test('the selected first LED is the only endpoint marker in Draw mode', async ({
   await gotoFreshLayout(page);
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
 
+  await page.locator('[data-strip-path]').first().hover({ force: true }); // the LED 1 callout shows while its strip is hovered
   await expect(page.getByTestId('first-led-marker')).toBeVisible();
   await expect(page.locator('circle[fill="oklch(0.745 0.095 150)"]')).toHaveCount(0);
   await expect(page.locator('circle[stroke="oklch(0.800 0.130 72)"]')).toHaveCount(0);

@@ -68,7 +68,7 @@ test('Swatches and Overlays start as two tabs of one frame, Swatches shown', asy
   await expect(page.getByTestId('dock-tab-swatches')).toHaveAttribute('aria-selected', 'true');
   expect(await shown(page, 'swatches')).toBe(true);
   expect(await shown(page, 'overlays')).toBe(false);
-  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   // Nothing is stored until the first change; the tabs themselves are the proof.
   await expect(page.getByTestId('dock-tabs-swatches')).toBeVisible();
   await expect(page.getByTestId('dock-tab-swatches')).toHaveAttribute('aria-selected', 'true');
@@ -87,13 +87,13 @@ test('dragging the Overlays tab out makes its own docked frame', async ({ page }
   await page.mouse.up();
   await expect(page.getByTestId('dock-tabs-swatches').getByRole('tab')).toHaveCount(1);
   await expect(page.getByTestId('dock-tabs-overlays').getByRole('tab')).toHaveCount(1);
-  expect(await column(page)).toEqual(['layers', 'overlays', 'comps', 'swatches', 'advanced']);
+  expect(await column(page)).toEqual(['layers', 'overlays', 'comps', 'swatches', 'motion', 'advanced']);
   expect((await dockState(page)).groups).toEqual({});
   // Each frame has its own bar, fold and foot now.
   await expect(page.getByTestId('overlays-foot')).toBeVisible();
   await expect(page.getByTestId('pattern-foot')).toBeVisible();
   await reloadArrange(page);
-  expect(await column(page)).toEqual(['layers', 'overlays', 'comps', 'swatches', 'advanced']);
+  expect(await column(page)).toEqual(['layers', 'overlays', 'comps', 'swatches', 'motion', 'advanced']);
 });
 
 test('dragging the Layers tab onto another bar groups it, and Layers keeps working in a frame', async ({ page }) => {
@@ -119,24 +119,29 @@ test('Comps can host and join a frame too, and a frame showing Comps is only its
   const alone = (await page.getByTestId('dock-panel-comps').boundingBox())!.height;
   await dragGrip(page, 'advanced', await barEnd(page, 'comps'));
   await expect(page.getByTestId('dock-tabs-comps').getByRole('tab')).toHaveText(['Comps', 'Advanced']);
+  // A click within 60ms of a drop is the drop's own and is ignored.
+  await page.waitForTimeout(150);
   await page.getByTestId('dock-tab-comps').click();
+  await expect(page.getByTestId('dock-panel-comps')).toBeVisible();
   expect(Math.abs((await page.getByTestId('dock-panel-comps').boundingBox())!.height - alone)).toBeLessThanOrEqual(2);
 });
 
-test('the grip is a grab target, a tab is only a tab, and the controls keep their own cursors', async ({ page }) => {
+test('the empty bar is a grab target, a tab is only a tab, and the controls keep their own cursors', async ({ page }) => {
   await openArrange(page);
   const cursors = await page.evaluate(() => {
     const bar = document.querySelector('[data-testid="dock-panel-layers"] .pnl-bar') as HTMLElement;
     const grip = getComputedStyle(bar, '::before');
     return {
-      gripWidth: Number.parseFloat(grip.width), gripCursor: grip.cursor, bar: getComputedStyle(bar).cursor,
+      gripWidth: Number.parseFloat(grip.width), gripEvents: grip.pointerEvents, bar: getComputedStyle(bar).cursor,
       tab: getComputedStyle(bar.querySelector('.dock-tab') as HTMLElement).cursor,
       fold: getComputedStyle(bar.querySelector('.pnl-fold') as HTMLElement).cursor,
       menu: getComputedStyle(bar.querySelector('.dock-menu-btn') as HTMLElement).cursor,
     };
   });
-  expect(cursors.gripWidth).toBeGreaterThanOrEqual(16);
-  expect(cursors.gripCursor).toBe('grab');
+  // No break-off button: at most a tiny decorative gripper, which takes no pointer.
+  expect(cursors.gripWidth).toBeLessThanOrEqual(8);
+  expect(cursors.gripEvents).toBe('none');
+  expect(cursors.bar).toBe('grab');
   expect(cursors.tab).toBe('default');
   expect(cursors.fold).toBe('pointer');
   expect(cursors.menu).toBe('pointer');
@@ -168,7 +173,7 @@ test.describe('floating stacks', () => {
     expect(c.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
     expect(Math.abs(c.x - a.x)).toBeLessThanOrEqual(1);
     expect((await dockState(page)).stacks).toEqual({ advanced: ['advanced', 'comps'] });
-    expect(await column(page)).toEqual(['layers', 'swatches']);
+    expect(await column(page)).toEqual(['layers', 'swatches', 'motion']);
 
     // The top frame's grip moves the whole window.
     await dragGrip(page, 'advanced', { x: 300, y: 200 });
@@ -195,7 +200,7 @@ test.describe('floating stacks', () => {
     await page.getByTestId('dock-menu-comps').click();
     await page.getByTestId('dock-menu-dock-comps').click();
     await expect(page.locator('.dock-stack')).toHaveCount(0);
-    expect(await column(page)).toEqual(['layers', 'swatches', 'comps', 'advanced']);
+    expect(await column(page)).toEqual(['layers', 'swatches', 'motion', 'comps', 'advanced']);
     const state = await dockState(page);
     expect(state.stacks).toEqual({});
     expect(state.floating).toEqual({});
@@ -227,16 +232,16 @@ test('Close panel hides a panel and the Window menu opens it again where it was'
   await page.getByTestId('dock-menu-advanced').click();
   await page.getByTestId('dock-menu-close-advanced').click();
   await expect(page.getByTestId('dock-panel-advanced')).toHaveCount(0);
-  expect(await column(page)).toEqual(['layers', 'comps', 'swatches']);
+  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion']);
   expect((await dockState(page)).closed).toEqual({ advanced: true });
 
   await page.getByTestId('dock-window-menu').click();
   for (const id of ['layers', 'comps', 'swatches', 'overlays']) await expect(page.getByTestId(`dock-window-${id}`)).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('dock-window-advanced')).toHaveAttribute('aria-checked', 'false');
-  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Comps', 'Swatches', 'Overlays', 'Advanced', 'Tools']);
+  expect((await page.getByTestId('dock-window-list').getByRole('menuitemcheckbox').allTextContents()).map(t => t.replace(/[^A-Za-z]/g, ''))).toEqual(['Layers', 'Comps', 'Swatches', 'Overlays', 'Motion', 'Advanced', 'Tools']);
   await page.getByTestId('dock-window-advanced').click();
   await expect(page.getByTestId('dock-panel-advanced')).toBeVisible();
-  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
 
   // A tab of a frame: its frame stays, with the tab that is left, and it comes back as a tab.
   await page.getByTestId('dock-menu-swatches').click();
@@ -267,7 +272,7 @@ test('the Window menu closes a shown panel, lists Reset all panels, and Escape c
   await page.getByTestId('dock-window-menu').click();
   await page.getByTestId('dock-window-reset').click();
   await expect(page.getByTestId('dock-panel-comps')).toBeVisible();
-  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'advanced']);
+  expect(await column(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   expect((await dockState(page)).closed).toEqual({});
 });
 

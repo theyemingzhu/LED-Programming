@@ -13,6 +13,9 @@
 .sadv-icon.is-danger:hover:not(:disabled) { color: color-mix(in oklch, var(--danger) 75%, var(--text-hi)); }
 .sadv-icon-gap { width: var(--space-6); flex: none; }
 .sadv-tools { display: flex; align-items: center; gap: 2px; padding-top: var(--space-1); border-top: 1px solid var(--border-hair); margin-top: 2px; }
+/* The bottom bar: the strip's name at the left, its icon tools at the right. */
+.sadv-foot { display: flex; flex: none; align-items: center; gap: 2px; box-sizing: border-box; height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-2); border-top: 1px solid var(--border); background: color-mix(in oklch, var(--bg-canvas) 35%, var(--bg-panel)); }
+.sadv-foot .sadv-spacer { display: none; }
 .sadv-spacer { flex: 1; }
 .sadv-note { margin: 0 0 0 72px; color: var(--text-lo); font-size: var(--text-caption); }
 .sadv-error { margin: 0; color: color-mix(in oklch, var(--danger) 70%, var(--text-hi)); font-size: var(--text-caption); }

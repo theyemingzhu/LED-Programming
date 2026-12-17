@@ -70,6 +70,10 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, clas
                     data-testid="view-menu-bounding-box" onClick={() => { close(false); view.onToggleBoundingBox(); }}>
               <span>Show bounding box</span><span className="lw-zoom-check" aria-hidden="true">{view.boundingBox ? '✓' : ''}</span>
             </button>}
+            {view.onToggleShowSelection && <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.showSelection)} tabIndex={-1}
+                    data-testid="view-menu-selection" onClick={() => { close(false); view.onToggleShowSelection(); }}>
+              <span>Show selection on canvas</span><span className="lw-zoom-check" aria-hidden="true">{view.showSelection ? '✓' : ''}</span>
+            </button>}
             <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.panelsHidden)} tabIndex={-1}
                     data-testid="view-menu-panels" onClick={() => { close(false); view.onTogglePanels?.(); }}>
               <span>Hide panels</span><span className="lw-zoom-check" aria-hidden="true">{view.panelsHidden ? '✓' : ''}</span>

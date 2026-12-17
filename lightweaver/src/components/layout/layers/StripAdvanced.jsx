@@ -108,6 +108,8 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
   const run = message => { setError(message || ''); refresh(); };
 
   let body = null;
+  // The strip's icon tools sit in the bottom bar, after its name.
+  let tools = null;
   if (!strip) {
     body = <p className="sadv-empty" data-testid="strip-advanced-empty">{selectionCount > 1 ? 'Select one strip to see its settings.' : 'Select a strip to see its settings.'}</p>;
   } else if (strip.twinOf) {
@@ -119,16 +121,13 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
         <p className="sadv-note" data-testid="sadv-twin-info">
           Twin of {info.sourceName}, same output. Adds no LEDs. It lights exactly like {info.sourceName}, and its {info.leds} LEDs still count toward the power estimate.
         </p>
-        <div className="sadv-tools" role="group" aria-label="Twin tools">
-          <button type="button" className="sadv-link" data-testid="sadv-make-real"
-                  title="Stop mirroring the original. It becomes a strip with its own LEDs that you wire like any new strip."
-                  onClick={() => run(actions.makeReal?.(strip.id))}>Make it a real strip</button>
-          <span className="sadv-spacer"/>
-          <IconButton icon={Icon.trash} label="Remove twin" testId="sadv-remove" danger onClick={() => { if (!actions.remove?.(strip.id)) run('This twin could not be removed.'); }}/>
-        </div>
+        <button type="button" className="sadv-link" data-testid="sadv-make-real"
+                title="Stop mirroring the original. It becomes a strip with its own LEDs that you wire like any new strip."
+                onClick={() => run(actions.makeReal?.(strip.id))}>Make it a real strip</button>
         {error && <p className="sadv-error" role="alert" data-testid="sadv-error">{error}</p>}
       </div>
     );
+    tools = <IconButton icon={Icon.trash} label="Remove twin" testId="sadv-remove" danger onClick={() => { if (!actions.remove?.(strip.id)) run('This twin could not be removed.'); }}/>;
   } else {
     const densityScope = actions.densityScope?.(strip.id) || '';
     const length = actions.lengthInfo?.(strip.id) || { metres: '', reason: '' };
@@ -180,6 +179,19 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
       update(current => insertStripAfter(current, part.id, made), { history: false });
       run('');
     };
+
+    tools = (
+      <>
+        <IconButton icon={Icon.first} label="Set first light: then click the LED that should be number 1" testId="sadv-first-light"
+                    disabled={wiringLocked} onClick={firstLight}/>
+        <IconButton icon={Icon.flipPath} label={flipPathReason || 'Flip path: turns the drawn line around. The data direction is the flip on the strip row.'}
+                    testId="sadv-flip-path" disabled={Boolean(flipPathReason)} onClick={() => run(actions.flipPath?.(strip.id))}/>
+        <IconButton icon={Icon.duplicate} label="Duplicate strip" testId="sadv-duplicate" onClick={duplicateStrip}/>
+        <span className="sadv-spacer"/>
+        <IconButton icon={Icon.trash} label={removeReason || 'Remove strip'} testId="sadv-remove" danger
+                    disabled={wiringLocked || Boolean(removeReason)} onClick={removeStrip}/>
+      </>
+    );
 
     body = (
       <div className="sadv-body" data-testid="strip-advanced-body">
@@ -260,16 +272,6 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
           );
         })()}
 
-        <div className="sadv-tools" role="group" aria-label="Strip tools">
-          <IconButton icon={Icon.first} label="Set first light: then click the LED that should be number 1" testId="sadv-first-light"
-                      disabled={wiringLocked} onClick={firstLight}/>
-          <IconButton icon={Icon.flipPath} label={flipPathReason || 'Flip path: turns the drawn line around. The data direction is the flip on the strip row.'}
-                      testId="sadv-flip-path" disabled={Boolean(flipPathReason)} onClick={() => run(actions.flipPath?.(strip.id))}/>
-          <IconButton icon={Icon.duplicate} label="Duplicate strip" testId="sadv-duplicate" onClick={duplicateStrip}/>
-          <span className="sadv-spacer"/>
-          <IconButton icon={Icon.trash} label={removeReason || 'Remove strip'} testId="sadv-remove" danger
-                      disabled={wiringLocked || Boolean(removeReason)} onClick={removeStrip}/>
-        </div>
         {hint && <p className="sadv-note" role="status" data-testid="sadv-hint">{hint}</p>}
 
         {parts && (
@@ -333,10 +335,15 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
                 aria-label={collapsed ? 'Open Advanced' : 'Fold Advanced away'} title={collapsed ? 'Open Advanced' : 'Fold Advanced away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Advanced"/>
-        <span className="pnl-sub" title={strip?.name || ''}>{strip?.name || ''}</span>
         <DockBarTools/>
       </div>
       {!collapsed && <div id="sadv-content">{body}</div>}
+      {!collapsed && strip && (
+        <div className="sadv-foot" role="toolbar" aria-label="Strip tools" data-testid="strip-advanced-foot">
+          <span className="sadv-target" data-testid="strip-advanced-target" title={strip.name}>{strip.name}</span>
+          {tools}
+        </div>
+      )}
     </section>
   );
 }

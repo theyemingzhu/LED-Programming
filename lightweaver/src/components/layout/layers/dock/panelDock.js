@@ -5,7 +5,9 @@
 // No React here; PanelDock.jsx holds this in state and saves it.
 
 // The column is stacked from the top: a folded or resized panel never moves the ones above it.
-export const DOCK_IDS = ['layers', 'comps', 'swatches', 'overlays', 'advanced'];
+// Motion (Flow, Feel and Sound) sits below the Swatches frame as a frame of its own. A saved arrangement that does not
+// know it yet gains it there (normaliseDock puts a missing panel after the nearest earlier default one).
+export const DOCK_IDS = ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
 // v5: Swatches and Overlays are two panels (they were one, "patterns"), and stacks and closed panels are kept.
 // A v4 arrangement, then a v3 one with the old per-panel fold keys, is read once and carried over.
 export const DOCK_KEY = 'lw_layout_panel_dock_v5';
@@ -21,7 +23,7 @@ export const LEGACY_FOLD_KEYS = {
   advanced: 'lw_layout_advanced_collapsed',
 };
 // What each panel is called, in the Window menu and the rail.
-export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', advanced: 'Advanced' };
+export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced' };
 const OLD_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 // Comps is only a tab row: it has no height of its own to trade.
 export const NOT_RESIZABLE = ['comps'];
@@ -30,8 +32,8 @@ export const isResizable = id => DOCK_IDS.includes(id) && !NOT_RESIZABLE.include
 export const NOT_GROUPABLE = [];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
-// These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows, the name bar, Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { layers: 320, swatches: 288, overlays: 288, advanced: 196 };
+// These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Motion fits Flow with its fields, Feel and Sound.
+export const DOCKED_DEFAULT_H = { layers: 320, swatches: 200, overlays: 200, motion: 132, advanced: 196 };
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;
