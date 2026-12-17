@@ -106,6 +106,21 @@
 
 /* ── The tools ────────────────────────────────────────────────────────── */
 .la-tool-group .tb-btn.icon svg { display: block; }
+/* Rotate and Reflect share one place: a corner triangle opens the pair. */
+.la-tool-pair { position: relative; display: inline-flex; }
+.la-tool-pair .la-tool-corner {
+  position: absolute; right: 0; bottom: 0; width: var(--space-2); height: var(--space-2); padding: 0; border: 0; background: transparent;
+  color: var(--text-mid); cursor: pointer;
+}
+.la-tool-pair .la-tool-corner::after {
+  content: ''; position: absolute; right: 0; bottom: 0;
+  border-style: solid; border-width: 0 0 var(--space-1) var(--space-1); border-color: transparent transparent currentColor transparent;
+}
+.la-tool-pair .la-tool-corner:hover, .la-tool-pair .la-tool-corner:focus-visible { color: var(--text-hi); }
+.la-tool-popout {
+  position: absolute; left: 100%; top: 0; z-index: 30; display: flex; gap: var(--space-1); margin-left: var(--space-1); padding: var(--space-1);
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r-md);
+}
 
 /* ── Tab hides the panels ─────────────────────────────────────────────── */
 .la .side,
@@ -146,3 +161,18 @@
   .lw-row-hover-halo { animation: lw-row-hover-in 120ms ease-out; }
 }
 @keyframes lw-row-hover-in { from { opacity: 0; } to { opacity: 0.3; } }
+
+/* ── The Reflect tool: its popover and the mirror line ────────────────── */
+.la-reflect-pop {
+  position: fixed; z-index: 40; width: calc(var(--space-12) * 6); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2);
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop, none);
+}
+.la-reflect-choice {
+  display: flex; flex-direction: column; gap: var(--space-1); text-align: left; padding: var(--space-2);
+  background: var(--bg-panel); color: var(--text-hi); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer;
+}
+.la-reflect-choice:hover, .la-reflect-choice:focus-visible { border-color: var(--accent); }
+.la-reflect-label { font-weight: 600; }
+.la-reflect-help { color: var(--text-mid); font-size: var(--text-caption); }
+.la-reflect-cancel { align-self: flex-end; background: transparent; border: 0; color: var(--text-mid); cursor: pointer; padding: var(--space-1) var(--space-2); }
+.la-reflect-cancel:hover { color: var(--text-hi); }

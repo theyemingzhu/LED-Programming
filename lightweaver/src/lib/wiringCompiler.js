@@ -1,6 +1,7 @@
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
 import { compileCardKaleidoscopeMappings } from './cardKaleidoscope.js';
 import { validateWiring } from './wiringModel.js';
+import { physicalStrips } from './stripTwins.js';
 import { findSymmetryStructureErrors, normalizeSymmetry } from './pieceSymmetry.js';
 
 const stripCount = strip => Math.max(0, Math.trunc(Number(strip?.pixelCount ?? strip?.pixels?.length ?? strip?.leds ?? 0)));
@@ -97,6 +98,7 @@ export function pixelsInPlaybackOrder(compiled) {
 }
 
 export function playbackSlotsInStripFrame(compiled, strips, hidden = {}) {
+  strips = physicalStrips(strips);
   const starts = new Map();
   let start = 0;
   for (const strip of strips) {
@@ -121,7 +123,9 @@ export function compileWiring(options = {}) {
 
 // `sideReflections`: the card folds a strip with reflection points inside a
 // symmetry side (capability `sideReflections`), so such a strip may join a side.
-function compileWiringCore({ wiring, strips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES, sideReflections = false } = {}) {
+function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmetry = null, capabilities = CARD_HARDWARE_CAPABILITIES, sideReflections = false } = {}) {
+  // A twin is a drawing of a strip wired in parallel: no LEDs, no run, no zone.
+  const strips = physicalStrips(allStrips);
   const validation = validateWiring(wiring, strips, capabilities);
   const model = validation.wiring;
   const errors = [...validation.errors];

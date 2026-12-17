@@ -63,6 +63,7 @@ import { registerBuiltPatterns } from './builtPatternRegistry.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
+import { physicalStrips } from './stripTwins.js';
 
 export const GROUPINGS_VERSION = 3;
 
@@ -512,6 +513,7 @@ function normalizeStripLooks(raw, live) {
 // `strips`, when given, drops ids of strips that no longer exist. Layers are
 // kept even when empty: an empty layer is something the owner is still filling.
 export function normalizeGroupings(value, strips = null) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const live = Array.isArray(strips) ? new Set(strips.map(strip => strip.id)) : null;
   const groupingIds = new Set();
   const layerIds = new Set();
@@ -1403,6 +1405,7 @@ export function groupingsAreEmpty(state) {
 // What the project stores for a record: the normalised record, or undefined
 // when it is empty (the caller then leaves the key out).
 export function groupingsForProject(value, strips = null) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (value == null) return undefined;
   const state = normalizeGroupings(value, strips);
   return groupingsAreEmpty(state) ? undefined : state;

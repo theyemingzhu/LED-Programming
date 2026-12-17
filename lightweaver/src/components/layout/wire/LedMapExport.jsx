@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { physicalStrips } from '../../../lib/stripTwins.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { LED_MAP_FORMATS, download, ledMapPixels } from '../../../lib/export.js';
 
@@ -25,7 +26,7 @@ function fileStem(projectName) {
 }
 
 export function LedMapExport({ state }) {
-  const { strips } = state;
+  const strips = physicalStrips(state.strips);
   const { compiledWiring, projectName } = useProject();
   const map = useMemo(() => ledMapPixels(compiledWiring, strips), [compiledWiring, strips]);
   if (!map.pixels.length) return null;

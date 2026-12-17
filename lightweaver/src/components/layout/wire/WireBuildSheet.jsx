@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { physicalStrips } from '../../../lib/stripTwins.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { buildRunSheet, formatAmps, formatMillimetres } from '../../../lib/wireBuildSheet.js';
 import { formatSupplyRange } from '../../../lib/powerRecommendation.js';
@@ -33,7 +34,8 @@ function ScheduleRow({ row }) {
 }
 
 export function WireBuildSheet({ state }) {
-  const { strips, pxPerMm } = state;
+  const { pxPerMm } = state;
+  const strips = useMemo(() => physicalStrips(state.strips), [state.strips]);
   const { compiledWiring, standaloneController } = useProject();
 
   const sheet = useMemo(() => buildRunSheet({

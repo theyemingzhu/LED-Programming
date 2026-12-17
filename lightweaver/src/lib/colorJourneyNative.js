@@ -1,3 +1,4 @@
+import { physicalStrips } from './stripTwins.js';
 import {
   COLOR_JOURNEY_MAX_PHASE_ERROR_TICKS,
   COLOR_JOURNEY_MAX_PIXELS,
@@ -32,7 +33,8 @@ function hashText(value) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function colorJourneyLayoutKey({ strips = [], wiring = null } = {}) {
+export function colorJourneyLayoutKey({ strips: rawStrips = [], wiring = null } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   const geometry = strips.map(strip => ({
     id: strip.id,
     ...(strip.pathPlaybackFlipped === true ? { pathPlaybackFlipped: true } : {}),
@@ -66,7 +68,8 @@ export function normalizeStoredNativeColorJourney(value, expectedPixels = null) 
   return structuredClone(value);
 }
 
-export function nativeColorJourneySourcePhase16(nativeRecipe, { strips = [], wiring = null } = {}) {
+export function nativeColorJourneySourcePhase16(nativeRecipe, { strips: rawStrips = [], wiring = null } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   const native = normalizeStoredNativeColorJourney(nativeRecipe);
   const phase16 = expandColorJourneyPhases(native.journey).map(value => value.toString(16).padStart(4, '0')).join('');
   const compiled = compileWiring({ wiring, strips });
@@ -80,7 +83,8 @@ export function nativeColorJourneySourcePhase16(nativeRecipe, { strips = [], wir
   return strips.flatMap(strip => (strip.pixels || strip.pts || []).map((_, index) => bySource.get(`${strip.id}:${index}`) || '')).join('');
 }
 
-export function patternLabRecipeFromNativeColorJourney(nativeRecipe, { id = '', name = '', strips = [], wiring = null } = {}) {
+export function patternLabRecipeFromNativeColorJourney(nativeRecipe, { id = '', name = '', strips: rawStrips = [], wiring = null } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   const native = normalizeStoredNativeColorJourney(nativeRecipe);
   const character = ({ 0.12: 'restrained', 0.25: 'balanced', 0.42: 'expressive' })[native.journey.depth];
   return createPatternLabRecipe({

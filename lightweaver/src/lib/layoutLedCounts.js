@@ -1,8 +1,10 @@
 import { LED_COUNT_MAX } from './controlScale.js';
 
+import { physicalStrips } from './stripTwins.js';
 const formatted = value => Number(value).toLocaleString('en-US');
 
 export function allocateLedCountsByLength(strips = [], requestedTotal, maxPerStrip = LED_COUNT_MAX) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const total = Number(requestedTotal);
   const count = strips.length;
   if (!count) return { ok: false, error: 'Create at least one LED strip first.' };
@@ -52,6 +54,7 @@ export function allocateLedCountsByLength(strips = [], requestedTotal, maxPerStr
 }
 
 export function derivePxPerMmFromCounts(strips = [], { defaultDensity, stripDensities = {} } = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!strips.length) return null;
   let totalSvgLength = 0;
   let totalPhysicalMm = 0;

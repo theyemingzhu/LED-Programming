@@ -1,4 +1,5 @@
 import { nextStripNames } from '../../../lib/stripLabels.js';
+import { isTwin, physicalStrips } from '../../../lib/stripTwins.js';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -38,7 +39,7 @@ export function useLayoutState() {
   const project = useProject();
 
   const {
-    strips,             setStrips,
+    allStrips: strips,  setStrips,
     viewBox,            setViewBox,
     svgText,            setSvgText,
     hidden,             setHidden,
@@ -147,8 +148,10 @@ export function useLayoutState() {
 
   // ── Wire order comes from the patch-board chain ────────────────────────────
   const orderedStrips = useMemo(() => {
-    const byId = new Map(strips.map(s => [s.id, s]));
-    return orderedStripIdsFromChain(patchBoard, strips).map(id => byId.get(id)).filter(Boolean);
+    // Wire order is hardware order: twins hold no place in it.
+    const real = physicalStrips(strips);
+    const byId = new Map(real.map(s => [s.id, s]));
+    return orderedStripIdsFromChain(patchBoard, real).map(id => byId.get(id)).filter(Boolean);
   }, [patchBoard, strips]);
 
   // ── Shared entity helpers ──────────────────────────────────────────────────
@@ -202,6 +205,27 @@ export function useLayoutState() {
     color: s.color,
   });
 
+  // A twin always holds its source's LED count (the count is locked to the
+  // source) and cannot outlive it. Whatever changed a source, deleted it, or
+  // brought it back, the twins follow here without touching the card or the wiring.
+  useEffect(() => {
+    if (!strips.some(isTwin)) return;
+    const byId = new Map(strips.map(strip => [strip.id, strip]));
+    let changed = false;
+    const next = [];
+    for (const strip of strips) {
+      if (!isTwin(strip)) { next.push(strip); continue; }
+      const source = byId.get(strip.twinOf);
+      if (!source || isTwin(source)) { changed = true; continue; }
+      const count = Math.max(0, Math.trunc(Number(source.pixelCount ?? source.pixels?.length) || 0));
+      if (strip.pixelCount !== count || (strip.pixels || []).length !== count) {
+        changed = true;
+        next.push(rebuildStrip({ ...strip, pixelCount: count }));
+      } else next.push(strip);
+    }
+    if (changed) setStrips(next);
+  }, [strips]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Undo/redo aliases (single snapshot stack in ProjectContext).
   const doUndo = undoLayout;
   const doRedo = redoLayout;
@@ -210,7 +234,8 @@ export function useLayoutState() {
   const selLayer = layers.find(l => l.layerId === selLayerId) ?? null;
   const existingStrip = selLayer ? strips.find(s => stripSourceKey(s) === selLayer.layerId) : null;
 
-  const totalLeds = strips.reduce((n, s) => n + s.pixelCount, 0);
+  // LEDs the piece holds: a twin adds none.
+  const totalLeds = physicalStrips(strips).reduce((n, s) => n + s.pixelCount, 0);
   const starterLayoutActive = starterPending && !svgText && layers.length === 0 && !wiring.locked;
   const selectedStrips = useMemo(() => {
     const selected = new Set(selectedStripIds);

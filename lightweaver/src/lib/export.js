@@ -13,6 +13,7 @@
 import { expandPatchBoard } from './patchBoard.js';
 import { compileWiring, pixelsInPlaybackOrder } from './wiringCompiler.js';
 
+import { physicalStrips } from './stripTwins.js';
 /**
  * @typedef {{ x: number, y: number, index: number }} Pixel
  * @typedef {{ normalize?: boolean, scaleX?: number, scaleY?: number, offsetX?: number, offsetY?: number }} ExportOpts
@@ -171,6 +172,7 @@ export function toCSV(pixels) {
  * @returns {{ pixels: Pixel[], order: 'wiring' | 'drawing' }}
  */
 export function ledMapPixels(compiledWiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const wired = compiledWiring?.ok && compiledWiring.pixels?.length
     ? pixelsInPlaybackOrder(compiledWiring)
     : null;
@@ -196,6 +198,7 @@ export const LED_MAP_FORMATS = [
 ];
 
 export function pixelsFromStrips(strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const out = [];
   let index = 0;
   for (const strip of strips) {
@@ -214,10 +217,12 @@ export function pixelsFromStrips(strips = []) {
 }
 
 export function pixelsFromPatchBoard(patchBoard, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return expandPatchBoard(patchBoard, strips).pixels;
 }
 
 export function pixelsFromWiring(wiring, strips = [], groups = [], capabilities, options = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const compiled = compileWiring({ wiring, strips, groups, symmetry: options.symmetry || null, capabilities });
   if (!compiled.ok) throw new Error(compiled.errors.map(error => error.message).join(' '));
   if (options.requireSendReady === true && compiled.sendReady !== true) {
@@ -227,6 +232,7 @@ export function pixelsFromWiring(wiring, strips = [], groups = [], capabilities,
 }
 
 export function remapFrameToPatchBoard(framePixels = [], patchPixels = [], strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!patchPixels.length) return framePixels;
   const offsets = new Map();
   let offset = 0;
@@ -244,6 +250,7 @@ export function remapFrameToPatchBoard(framePixels = [], patchPixels = [], strip
 }
 
 export function remapFrameToWiring(framePixels = [], compiledWiring, strips = []) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return remapFrameToPatchBoard(framePixels, compiledWiring?.pixels || [], strips);
 }
 

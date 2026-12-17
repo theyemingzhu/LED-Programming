@@ -1,6 +1,7 @@
 import { confirmedBoardProfile } from './boardLedPins.js';
 import { displayStripName } from './stripLabels.js';
 import { wiringFingerprint } from './wiringModel.js';
+import { physicalStrips } from './stripTwins.js';
 
 const RECEIPT_PREFIX = 'lw-installer-wiring-v1:';
 
@@ -53,7 +54,8 @@ function connectorPositions(profile, gpio) {
   return positions;
 }
 
-export function deriveInstallerWiringSheet({ cardId, projectId, wiring, compiled, strips = [], sectionFamilies, profile }, storage = globalThis.localStorage) {
+export function deriveInstallerWiringSheet({ cardId, projectId, wiring, compiled, strips: rawStrips = [], sectionFamilies, profile }, storage = globalThis.localStorage) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   if (!compiled?.ok) return [];
   const checked = confirmedRuns({ cardId, projectId, wiring, profile }, storage);
   const names = new Map(strips.map(strip => [strip.id, displayStripName(strip, sectionFamilies)]));

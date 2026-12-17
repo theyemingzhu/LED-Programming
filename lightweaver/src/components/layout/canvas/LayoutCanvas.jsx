@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
+import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
 import {
@@ -36,7 +38,7 @@ import './symmetry-offer.css';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
-import { SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
+import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -162,7 +164,9 @@ export function LayoutCanvas({
     if (!(stripTints instanceof Map)) return gpioStripColors;
     return new Map(strips.map(strip => [strip.id, stripTints.get(strip.id) || gpioStripColors.get(strip.id)]));
   }, [strips, gpioStripColors, stripTints]);
-  const axisLine = useMemo(() => symmetryAxisLine(symmetry, strips.filter(strip => !hidden[strip.id])), [symmetry, strips, hidden]);
+  // Twins are drawn here but are not hardware: symmetry, overlays and flows read `hardware`.
+  const hardware = useMemo(() => physicalStrips(strips), [strips]);
+  const axisLine = useMemo(() => symmetryAxisLine(symmetry, hardware.filter(strip => !hidden[strip.id])), [symmetry, hardware, hidden]);
   const {
     effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev, directedGlow,
     showHeat, heatRadius = 0, showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
@@ -193,14 +197,14 @@ export function LayoutCanvas({
   const placedActive = Boolean(placedLook) && draw.mode === 'draw' && !draw.drawMode;
   // The open arrangement's overlays play over the strip patterns: inside a
   // frame the picture mixes in, outside it the patterns keep playing.
-  const overlayCanvas = useOverlayCanvas({ strips, enabled: !placedActive && draw.mode === 'draw' && !draw.drawMode });
+  const overlayCanvas = useOverlayCanvas({ strips: hardware, enabled: !placedActive && draw.mode === 'draw' && !draw.drawMode });
   const overlayActive = overlayCanvas.active;
   // The selected layer's flow: an arrow or a centre dot to drag.
-  const flowCanvas = useFlowCanvas({ strips, enabled: draw.mode === 'draw' && !draw.drawMode });
+  const flowCanvas = useFlowCanvas({ strips: hardware, enabled: draw.mode === 'draw' && !draw.drawMode });
   const placedTime = usePlacedLookClock(placedActive || overlayActive);
   const placedFrame = useMemo(
-    () => (placedActive ? placedLookFrame(placedLook, strips.filter(strip => !hidden[strip.id]), placedTime, { symmetry }).byStrip : null),
-    [placedActive, placedLook, strips, hidden, placedTime, symmetry],
+    () => (placedActive ? placedLookFrame(placedLook, hardware.filter(strip => !hidden[strip.id]), placedTime, { symmetry }).byStrip : null),
+    [placedActive, placedLook, hardware, hidden, placedTime, symmetry],
   );
   // Trails remember the frames before (lib/overlayEffects.js); the canvas
   // keeps that memory, and Live reads the same frame.
@@ -209,17 +213,19 @@ export function LayoutCanvas({
   const overlayFrame = useMemo(
     () => (overlayActive && overlayCanvas.showing.length
       ? mixOverlays({
-        baseByStrip: patternFrame, overlays: overlayCanvas.showing, strips: strips.filter(strip => !hidden[strip.id]),
+        baseByStrip: patternFrame, overlays: overlayCanvas.showing, strips: hardware.filter(strip => !hidden[strip.id]),
         t: placedTime, symmetry, grouping: overlayCanvas.grouping, trails: overlayTrailsRef.current,
       })
       : null),
-    [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, patternFrame, strips, hidden, placedTime, symmetry],
+    [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, patternFrame, hardware, hidden, placedTime, symmetry],
   );
   // (The look designer used to colour these dots too; it lives in Looks › Design now.)
   const litActive = placedActive || overlayActive;
   const effectiveShowLight = litActive || lightShown;
   const showLeds = litActive || ledsShown;
-  const layoutPatternFrame = placedFrame || overlayFrame || patternFrame;
+  // A twin shows its source's colours, LED for LED in the same order.
+  const baseFrame = placedFrame || overlayFrame || patternFrame;
+  const layoutPatternFrame = useMemo(() => withTwinFrames(baseFrame, strips), [baseFrame, strips]);
   // The Arrange "On the lights" stream reads this very frame, so the strip shows what the artwork shows.
   if (liveFrameRef) liveFrameRef.current = layoutPatternFrame;
   const {
@@ -274,18 +280,18 @@ export function LayoutCanvas({
   const canDragStrip = mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor && wireOverlayMode !== 'chop';
   // The offer is worked out only while it could be shown.
   const offerPossible = mode === 'draw' && !drawMode && !symmetry && !layoutSymmetryOfferDismissed
-    && typeof setLayoutSymmetry === 'function' && strips.length >= 2;
+    && typeof setLayoutSymmetry === 'function' && hardware.length >= 2;
   const offer = useMemo(() => {
     if (!offerPossible) return null;
     const box = svgText ? parsedVb(viewBox) : null;
-    const eligible = strips.filter(strip => !reflectionEditorPoints(strip).length);
+    const eligible = hardware.filter(strip => !reflectionEditorPoints(strip).length);
     const suggestion = suggestSymmetry(eligible, 2, box ? { centre: { x: box.x + box.w / 2, y: box.y + box.h / 2 } } : null);
     return worthOffering(suggestion, id => connectedFamilyForStrip(sectionFamilies, id)?.id || null) ? suggestion : null;
-  }, [offerPossible, strips, svgText, viewBox, sectionFamilies]);
+  }, [offerPossible, hardware, svgText, viewBox, sectionFamilies]);
   const applyOffer = () => {
     if (!offer) return;
     pushLayoutHistory?.();
-    setLayoutSymmetry({ ...setSymmetryFold(null, 2, strips, offer), orientation: offer.orientation });
+    setLayoutSymmetry({ ...setSymmetryFold(null, 2, hardware, offer), orientation: offer.orientation });
   };
   const baseBounds = parsedVb(viewBox);
   const renderedBounds = parsedVb(computedViewBox);
@@ -297,7 +303,8 @@ export function LayoutCanvas({
     renderedBounds.h / baseBounds.h,
   );
   const {
-    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, stripEndHandles, endDrag,
+    isEditingGesture, isPanning, rubberBand, movingStripIds, selectionBox, rotateDrag, scaleDrag, pivot, boundingBox = true, stripEndHandles, endDrag,
+    reflectDrag = null, reflectPending = null, applyReflect, cancelReflect,
     dragOver, cursorSvgPt, zoom, hoveredSubPathId,
     tool = 'select', spaceHeld = false, altHeld = false, guides = [], note = null,
   } = interaction;
@@ -305,7 +312,7 @@ export function LayoutCanvas({
     handleSvgClick, handleSvgDblClick, handleSvgMouseMove, handleSvgMouseDown,
     handleSvgMouseUp, handleSvgMouseLeave, handleContextMenu, handleWheel,
     handleDragOver, handleDragLeave, handleDrop,
-    startStripMove, startSelectionRotate, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
+    startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
@@ -314,7 +321,8 @@ export function LayoutCanvas({
   const toolCursor = isPanning ? 'grabbing'
     : spaceHeld || tool === 'hand' ? 'grab'
       : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
-        : null;
+        : tool === 'scissors' || tool === 'rotate' || tool === 'reflect' ? 'crosshair'
+          : null;
   const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
   useLayoutEffect(() => {
@@ -444,8 +452,8 @@ export function LayoutCanvas({
   useEffect(() => { if (!symmetry && symmetryFocus) setSymmetryFocus(null); }, [symmetry, symmetryFocus]);
   const focusFold = focusActive ? symmetry.fold : 0;
   const focusStrips = useMemo(
-    () => (focusActive ? strips.filter(strip => !hidden[strip.id] && !reflectionEditorPoints(strip).length) : []),
-    [focusActive, strips, hidden],
+    () => (focusActive ? hardware.filter(strip => !hidden[strip.id] && !reflectionEditorPoints(strip).length) : []),
+    [focusActive, hardware, hidden],
   );
   const focusHome = useMemo(() => {
     if (!focusActive) return null;
@@ -470,7 +478,7 @@ export function LayoutCanvas({
       ? suggestSymmetry(focusStrips, focusFold, { centre, pinned: true })
       : focusHome?.suggestion;
     if (!suggestion) return;
-    const next = { ...setSymmetryFold(symmetry, focusFold, strips, suggestion), orientation: suggestion.orientation };
+    const next = { ...setSymmetryFold(symmetry, focusFold, hardware, suggestion), orientation: suggestion.orientation };
     if (JSON.stringify(next) === JSON.stringify(symmetry)) return;
     pushLayoutHistory?.();
     setLayoutSymmetry(next);
@@ -615,7 +623,7 @@ export function LayoutCanvas({
               cursor: rotateDrag ? ROTATE_CURSOR_VALUE : firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
             onClick={handleSvgClick}
-            onClickCapture={tool !== 'select' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
+            onClickCapture={tool !== 'select' && tool !== 'direct' ? stopToolClick : addStrip?.open ? addStrip.onClickCapture : undefined}
             onDoubleClick={handleSvgDblClick}
             onPointerMove={handleSvgMouseMove}
             onPointerDown={firstLedPicker ? undefined : handleCanvasPointerDown}
@@ -886,7 +894,9 @@ export function LayoutCanvas({
                   <path d={s.pathData}
                         data-strip-identity={s.id}
                         data-selected={inSelection || undefined}
+                        data-twin={isTwin(s) ? s.twinOf : undefined}
                         stroke={railColor}
+                        strokeDasharray={isTwin(s) ? `${annotationScale * 5} ${annotationScale * 3}` : undefined}
                         strokeWidth={annotationScale * (inSelection ? 2 : 1.6)} fill="none"
                         pointerEvents="none"
                         opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
@@ -1539,8 +1549,11 @@ export function LayoutCanvas({
             )}
 
             {/* ── Selection box and rotate corners (Draw mode, Selection tool) ── */}
-            <SelectionBox box={selectionBox} rotateDrag={rotateDrag} unit={annotationScale}
-                          disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate}/>
+            <SelectionBox box={selectionBox} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
+                          showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
+                          disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
+            {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
+            {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
             <StripEndHandles handles={stripEndHandles} endDrag={endDrag} unit={annotationScale}
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 
@@ -1565,6 +1578,8 @@ export function LayoutCanvas({
             )}
           </svg>
 
+          {tool === 'reflect' && reflectPending && <ReflectPopover at={reflectPending.at} onChoose={applyReflect} onCancel={cancelReflect}/>}
+
           {/* ── Rubber-band lasso overlay (absolute inside viewport — position:fixed breaks with backdrop-filter ancestors) ── */}
           {addStrip?.readout && <AddStripReadout {...addStrip.readout}/>}
           {rubberBand && (
@@ -1588,7 +1603,7 @@ export function LayoutCanvas({
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}
 
         {offer && (
-          <SymmetryOffer suggestion={offer} strips={strips}
+          <SymmetryOffer suggestion={offer} strips={hardware}
                          onMirror={applyOffer}
                          onChoose={() => {
                            applyOffer();

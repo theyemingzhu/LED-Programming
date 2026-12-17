@@ -1,4 +1,5 @@
 import { formatGpio } from '../../../lib/cardPinout.js';
+import { physicalStrips, twinLedCount } from '../../../lib/stripTwins.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { CARD_HARDWARE_CAPABILITIES } from '../../../lib/cardRuntimeContract.js';
@@ -37,7 +38,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
     if (openOnEntry && advancedToolsRef.current) advancedToolsRef.current.open = true;
   }, [openOnEntry]);
   const {
-    strips, selStripId, pxPerMm,
+    strips: allStrips, selStripId, pxPerMm,
     selectedWireCut, nudgeSelectedWireCut, deleteSelectedWireCut,
     wireOverlayMode, setWireOverlayMode,
     setDrawMode, setGhostPt,
@@ -61,6 +62,9 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
   const [remappedOutput, setRemappedOutput] = useState(null);
   const [psuAmpsDraft, setPsuAmpsDraft] = useState(() => String(readPowerSupplySettings(standaloneController).psuAmps));
   const [milliampsDraft, setMilliampsDraft] = useState(() => String(readPowerSupplySettings(standaloneController).milliampsPerPixel));
+  // Twins are drawings only: no LEDs, no wiring. Power is the one thing they touch.
+  const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
+  const twinLeds = twinLedCount(allStrips);
   const stripsById = useMemo(() => new Map(strips.map(strip => [strip.id, strip])), [strips]);
   const runsById = useMemo(() => new Map(wiring.runs.map(run => [run.id, run])), [wiring.runs]);
   const mutate = (callback, options = {}) => {
@@ -229,9 +233,9 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
   // user-set supply settings) so the two panels never disagree about amps.
   const powerSettings = readPowerSupplySettings(standaloneController);
   const powerEstimate = useMemo(() => estimatePowerBudget({
-    led: { length: compiledWiring.totalPixels, maxBrightness: 255 },
+    led: { length: compiledWiring.totalPixels + twinLeds, maxBrightness: 255 },
     power: powerSettings,
-  }), [compiledWiring.totalPixels, powerSettings.psuAmps, powerSettings.milliampsPerPixel]);
+  }), [compiledWiring.totalPixels, twinLeds, powerSettings.psuAmps, powerSettings.milliampsPerPixel]);
   // Project hydration can land after mount (autosave/import load): follow the
   // stored settings unless the draft already parses to the same value, so
   // mid-typing edits are never clobbered.
@@ -247,7 +251,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
     ...next,
   }));
   const designPixels = designPixelTotal(strips);
-  const powerRange = recommendPowerRange({ ledCount: compiledWiring.totalPixels, milliampsPerPixel: powerSettings.milliampsPerPixel });
+  const powerRange = recommendPowerRange({ ledCount: compiledWiring.totalPixels + twinLeds, milliampsPerPixel: powerSettings.milliampsPerPixel });
   const showCountComparison = pinEvidence.lastCount > 0 && pinEvidence.lastCount !== designPixels;
   const needsAttention = pinEvidence.hasMismatch
     || tooManyOutputs

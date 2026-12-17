@@ -23,6 +23,7 @@
 //   Strips in no layer keep the zone they had, less any placed strip.
 //
 // Contract: docs/layout-layers-design.md, "How it plays on the card".
+import { physicalStrips } from './stripTwins.js';
 import { getCardPatternRuntimeId } from './cardPatternBank.js';
 import { isBuiltPatternId, normalizeBuiltPattern, BUILT_ID_PREFIX } from './builtPattern.js';
 import { flowIndexes, flowSampleCount } from './layerFlow.js';
@@ -144,7 +145,7 @@ export function cardNativeContext({ capabilities = null, strips = [], built = {}
   return {
     flow,
     recipes,
-    stripsById: new Map((strips || []).map(strip => [strip.id, strip])),
+    stripsById: new Map((physicalStrips(strips) || []).map(strip => [strip.id, strip])),
     playbackSource: () => (playback ||= playbackSourceIndices(compiled)),
     // The normalized recipe a `built:<hash>` id names, or null.
     recipe(id) {

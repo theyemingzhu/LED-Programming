@@ -1,5 +1,6 @@
 import { normalizeCardLedType } from './cardHardwareContract.js';
 
+import { physicalStrips } from './stripTwins.js';
 export const LWSEQ_HEADER_BYTES = 64;
 const LWSEQ_TOPOLOGY_OFFSET = 24;
 const LWSEQ_TOPOLOGY_MAGIC = [76, 87, 79, 80]; // LWOP
@@ -314,6 +315,7 @@ export function totalStandalonePixels(outputs = []) {
 }
 
 export function deriveStandaloneOutputsFromStrips(strips = [], configuredOutputs = DEFAULT_STANDALONE_OUTPUTS) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   const configuredWithPixels = normalizeStandaloneOutputs(configuredOutputs);
   if (configuredWithPixels.length > 0) return configuredWithPixels;
 

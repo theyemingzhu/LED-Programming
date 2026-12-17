@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
+import { physicalStrips, reflectLineFromDrag, withTwinIds } from '../../../lib/stripTwins.js';
 import { getLockedStripIds, subscribeLockedStripIds } from '../../../lib/layerLocks.js';
-import { endDragDelta, formatStripLength, minTrimLength, movableSelection, moveStripEnd, rotateMatrix, snapAngleDeg, stripEnds, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
+import { endDragDelta, formatBoxSize, formatStripLength, minTrimLength, movableSelection, moveStripEnd, rotateMatrix, scaleFromHandle, snapAngleDeg, stripEnds, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
 import { flushSync } from 'react-dom';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import {
@@ -94,6 +95,11 @@ const SNAP_SCREEN_PX = 6;
 const NUDGE_MERGE_MS = 800;
 const PASTE_STEP = 10;
 
+const BOUNDING_BOX_KEY = 'lw_layout_bounding_box_v1';
+function readBoundingBox() {
+  try { return window.localStorage.getItem(BOUNDING_BOX_KEY) !== 'off'; } catch { return true; }
+}
+
 function readSmartGuides() {
   try { return window.localStorage.getItem(SMART_GUIDES_KEY) !== 'off'; } catch { return true; }
 }
@@ -148,7 +154,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     stripsApi, artworkApi, wireApi,
   } = deps;
 
-  const { removeStrip, removeSelectedStrips, groupSelectedStrips, mergeSelectedStrips, setStripOffset } = stripsApi;
+  const { removeStrip, removeSelectedStrips, groupSelectedStrips, mergeSelectedStrips, setStripOffset, divideStripIntoSections } = stripsApi;
   const { deleteSelectedVectorPaths, deleteLayer, createLayerGroup, addAllStrips, artworkHTML } = artworkApi;
   const {
     wireOverlayMode, selectedWireCut,
@@ -280,12 +286,24 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // While the selection is being turned: { box, degrees, pointer } (box = the box when the turn began).
   const [rotateDrag, setRotateDrag] = useState(null);
   const [endDrag, setEndDrag] = useState(null);
+  const [scaleDrag, setScaleDrag] = useState(null);
+  const [pivot, setPivot] = useState(null);
 
   // ── Tools, held keys and small notes ───────────────────────────────────────
   // V is Selection, H the Hand (drag pans), Z the Zoom tool. Space is a Hand
   // that lasts only while it is held, so its state lives here to show the grab
   // cursor straight away.
-  const [tool, setToolState] = useState('select');
+  const [toolState, setToolState] = useState('select');
+  // Holding Cmd (Ctrl elsewhere) on its own lends the Selection tool until it
+  // is let go, like Illustrator. Any other key pressed meanwhile cancels it.
+  const [cmdSwitch, setCmdSwitch] = useState(false);
+  const cmdArmedRef = useRef(false);
+  const tool = cmdSwitch && toolState !== 'select' ? 'select' : toolState;
+  const [boundingBox, setBoundingBoxState] = useState(readBoundingBox);
+  const setBoundingBox = useCallback(next => {
+    setBoundingBoxState(next);
+    try { window.localStorage.setItem(BOUNDING_BOX_KEY, next ? 'on' : 'off'); } catch { /* Kept for this visit. */ }
+  }, []);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
   const [panelsHidden, setPanelsHidden] = useState(null); // null | 'all' | 'side'
@@ -551,7 +569,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     if (event.button !== 0 || drawMode || !svgRef.current) return;
     // The Hand, the Zoom tool and a held Space take the press for the canvas,
     // even over a strip: let it travel up to the canvas handler.
-    if (spaceRef.current || tool !== 'select') return;
+    if (spaceRef.current || (tool !== 'select' && tool !== 'direct')) return;
     if (event.shiftKey || event.metaKey || event.ctrlKey) {
       // The following click owns additive selection. Toggling here as well
       // makes a normal modified click toggle twice and appear to do nothing.
@@ -705,16 +723,20 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // (Draw mode, Selection tool). Hidden and locked strips are not part of it.
   const lockedStripIds = useSyncExternalStore(subscribeLockedStripIds, getLockedStripIds);
   const selectionBox = useMemo(() => {
-    if (mode !== 'draw' || drawMode || tool !== 'select') return null;
+    if (mode !== 'draw' || drawMode || (tool !== 'select' && tool !== 'rotate' && tool !== 'reflect')) return null;
     const chosen = movableSelection(strips, selectedStripIds, { hidden, locked: lockedStripIds });
     const bounds = chosen.length ? stripsBounds(chosen) : null;
     return bounds ? { ...bounds, ids: chosen.map(strip => strip.id) } : null;
   }, [mode, drawMode, tool, strips, selectedStripIds, hidden, lockedStripIds]);
 
+  // The pivot belongs to the strips it was set for; a new selection drops it.
+  const selectionKey = selectionBox ? selectionBox.ids.join(',') : '';
+  useEffect(() => { setPivot(null); }, [selectionKey, tool]);
+
   // A press just outside a corner turns every strip in the box about its
   // centre. Shift snaps to 15 degrees. The whole gesture is one undo step.
   const startSelectionRotate = useCallback((event, box) => {
-    if (event.button !== 0 || !svgRef.current || spaceRef.current || tool !== 'select' || !box) return;
+    if (event.button !== 0 || !svgRef.current || spaceRef.current || (tool !== 'select' && tool !== 'rotate') || !box) return;
     event.preventDefault();
     event.stopPropagation();
     const centre = { x: box.cx, y: box.cy };
@@ -763,22 +785,174 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     window.addEventListener('pointercancel', finish);
   }, [tool, pushLayoutHistory, setStrips]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A press on a handle of the box scales every strip in it. The opposite
+  // handle stays put (Alt: the centre), Shift keeps the proportions. Points and
+  // pixels move; LED count, order and direction do not. One undo step.
+  const startSelectionScale = useCallback((event, box, handle) => {
+    if (event.button !== 0 || !svgRef.current || spaceRef.current || tool !== 'select' || !box) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const idSet = new Set(box.ids);
+    const startMap = new Map(stripsRef.current.filter(strip => idSet.has(strip.id)).map(strip => [strip.id, strip]));
+    if (!startMap.size) return;
+    const bounds = { x: box.x, y: box.y, w: box.w, h: box.h };
+    const origin = svgPt(svgRef.current, event.clientX, event.clientY);
+    let pushed = false;
+    setMovingStripIds(box.ids);
+    stripDragSuppressClickRef.current = true;
+    const apply = (moveEvent) => {
+      const point = svgPt(svgRef.current, moveEvent.clientX, moveEvent.clientY);
+      const result = scaleFromHandle(bounds, handle, origin, point, { shift: moveEvent.shiftKey, alt: moveEvent.altKey });
+      if (!result) return;
+      setScaleDrag({ handle, size: formatBoxSize(result.width, result.height, pxPerMm), pointer: point });
+      if (Math.abs(result.sx - 1) < 1e-6 && Math.abs(result.sy - 1) < 1e-6 && !pushed) return;
+      if (!pushed) { pushLayoutHistory(); pushed = true; }
+      const next = stripsRef.current.map(strip => (startMap.has(strip.id) ? transformStrip(startMap.get(strip.id), result.matrix) : strip));
+      stripsRef.current = next;
+      setStrips(next);
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', apply);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      setScaleDrag(null);
+      setMovingStripIds([]);
+      setTimeout(() => { stripDragSuppressClickRef.current = false; }, 0);
+    };
+    window.addEventListener('pointermove', apply);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }, [tool, pxPerMm, pushLayoutHistory, setStrips]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The Rotate tool. A click sets the pivot; a drag turns the selection about
+  // the pivot (or about the selection's centre when none was clicked). Shift
+  // snaps to 15 degrees; the angle shows live. One undo step per drag.
+  const startRotateToolGesture = useCallback(event => {
+    if (event.button !== 0 || !svgRef.current || !selectionBox) return;
+    event.preventDefault();
+    const box = selectionBox;
+    const down = { clientX: event.clientX, clientY: event.clientY };
+    const downPoint = svgPt(svgRef.current, event.clientX, event.clientY);
+    let turning = false;
+    const onMove = moveEvent => {
+      if (turning) return;
+      if (Math.hypot(moveEvent.clientX - down.clientX, moveEvent.clientY - down.clientY) < 4) return;
+      turning = true;
+      cleanup();
+      const about = pivot || { x: box.cx, y: box.cy };
+      startSelectionRotate({ button: 0, ...down, preventDefault() {}, stopPropagation() {} }, { ...box, cx: about.x, cy: about.y });
+    };
+    const onUp = () => {
+      cleanup();
+      if (!turning) setPivot({ x: downPoint.x, y: downPoint.y });
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [selectionBox, pivot, startSelectionRotate]);
+
+  // ── The Reflect tool ─────────────────────────────────────────────────────
+  // One click sets a point on the mirror line and a drag turns the line about it
+  // (Shift snaps to 0, 45 and 90 degrees). A click with no drag is a vertical line.
+  // On release a small popover offers the three things reflecting can do; nothing
+  // changes until one is picked, and Escape cancels.
+  const [reflectDrag, setReflectDrag] = useState(null);
+  const [reflectPending, setReflectPending] = useState(null);
+  const reflectPendingRef = useRef(null);
+  reflectPendingRef.current = reflectPending;
+  const startReflectGesture = useCallback(event => {
+    if (event.button !== 0 || !svgRef.current) return;
+    event.preventDefault();
+    if (!selectionBox) {
+      showNote('Select a strip first, then click and drag to set the mirror line');
+      return;
+    }
+    const ids = selectionBox.ids;
+    const down = { clientX: event.clientX, clientY: event.clientY };
+    const start = svgPt(svgRef.current, event.clientX, event.clientY);
+    const lineAt = (moveEvent, point) => {
+      const moved = Math.hypot(moveEvent.clientX - down.clientX, moveEvent.clientY - down.clientY) >= 4;
+      return reflectLineFromDrag(start, moved ? point : start, { shift: moveEvent.shiftKey, minDrag: 0 });
+    };
+    let line = reflectLineFromDrag(start, start);
+    setReflectPending(null);
+    setReflectDrag(line);
+    const onMove = moveEvent => {
+      line = lineAt(moveEvent, svgPt(svgRef.current, moveEvent.clientX, moveEvent.clientY));
+      setReflectDrag(line);
+    };
+    const onUp = upEvent => {
+      cleanup();
+      line = lineAt(upEvent, svgPt(svgRef.current, upEvent.clientX, upEvent.clientY));
+      setReflectDrag(null);
+      setReflectPending({ line, ids, at: { x: upEvent.clientX, y: upEvent.clientY } });
+    };
+    const cancel = () => { cleanup(); setReflectDrag(null); };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cancel);
+  }, [selectionBox, showNote]);
+  // The line belongs to the strips and the tool it was set for.
+  useEffect(() => { setReflectPending(null); setReflectDrag(null); }, [selectionKey, tool]);
+  const cancelReflect = useCallback(() => setReflectPending(null), []);
+  const applyReflect = useCallback(mode => {
+    const pending = reflectPendingRef.current;
+    if (!pending) return;
+    setReflectPending(null);
+    const made = stripsApi.reflectStrips(pending.ids, pending.line, mode);
+    if (!made) { showNote('Nothing could be reflected. Hidden and locked strips stay where they are.'); return; }
+    const count = made.ids.length;
+    const noun = count === 1 ? 'strip' : 'strips';
+    if (mode === 'flip') showNote(`Flipped ${count === 1 ? made.names[0] : `${count} ${noun}`}. Same outputs, LED order unchanged.`, { undo: true });
+    else if (mode === 'twin') showNote(`Added ${count === 1 ? 'a twin' : `${count} twins`} on the same output. ${count === 1 ? 'It adds' : 'They add'} no LEDs.`, { undo: true });
+    else showNote(`Added ${count === 1 ? made.names[0] : `${count} new ${noun}`} with their own LEDs.`, { undo: true });
+  }, [stripsApi, showNote]);
+
+  // The Scissors tool: a click on a strip cuts it in two at the LED gap nearest
+  // the click. The halves stay chained on the same output and the LEDs are all
+  // still there (it is the Divide control with owner-picked counts).
+  const cutStripAtPoint = useCallback((strip, point) => {
+    const pixels = strip?.pixels || [];
+    if (pixels.length < 2) return false;
+    let gap = 0; let best = Infinity;
+    for (let index = 0; index < pixels.length - 1; index += 1) {
+      const distance = Math.hypot(point.x - (pixels[index].x + pixels[index + 1].x) / 2, point.y - (pixels[index].y + pixels[index + 1].y) / 2);
+      if (distance < best) { best = distance; gap = index; }
+    }
+    const made = divideStripIntoSections(strip.id, [gap + 1, pixels.length - gap - 1]);
+    if (made) showNote(`Cut ${strip.name || 'strip'} into two strips`, { undo: true });
+    else showNote(`${strip.name || 'This strip'} cannot be cut here`);
+    return Boolean(made);
+  }, [divideStripIntoSections, showNote]);
+
   // With exactly one strip chosen, each end gets a handle. Dragging one trims
   // the strip along its path or extends it along its last direction; the LED
   // count stays and the lights are spaced evenly over the new length. The
   // whole drag is one undo step.
   const stripEndHandles = useMemo(() => {
-    if (!selectionBox || selectionBox.ids.length !== 1) return null;
-    const strip = strips.find(item => item.id === selectionBox.ids[0]);
+    if (mode !== 'draw' || drawMode || (tool !== 'select' && tool !== 'direct')) return null;
+    const chosen = movableSelection(strips, selectedStripIds, { hidden, locked: lockedStripIds });
+    if (chosen.length !== 1) return null;
+    const strip = chosen[0];
     if (!strip || strip.closed || strip.isClosed) return null;
     const ends = stripEnds(strip.pathData);
     if (!ends) return null;
     const ox = strip.x || 0; const oy = strip.y || 0;
     return { id: strip.id, start: { x: ends.start.x + ox, y: ends.start.y + oy }, end: { x: ends.end.x + ox, y: ends.end.y + oy } };
-  }, [selectionBox, strips]);
+  }, [mode, drawMode, tool, strips, selectedStripIds, hidden, lockedStripIds]);
 
   const startStripEndDrag = useCallback((event, stripId, which) => {
-    if (event.button !== 0 || !svgRef.current || spaceRef.current || tool !== 'select') return;
+    if (event.button !== 0 || !svgRef.current || spaceRef.current || (tool !== 'select' && tool !== 'direct')) return;
     const from = stripsRef.current.find(item => item.id === stripId);
     if (!from || !stripEnds(from.pathData)) return;
     event.preventDefault();
@@ -986,9 +1160,17 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     return true;
   };
   // Delete with a way back: the note offers Undo for a few seconds.
-  const deleteWithNote = (names, remove, noun = 'strip') => {
+  // `ids` (strips only) lets the note name the twins that go with them.
+  const deleteWithNote = (names, remove, noun = 'strip', ids = null) => {
+    const twins = ids ? withTwinIds(stripsRef.current, ids).twins : [];
     remove();
-    const text = deletedNote(names, noun);
+    let text = deletedNote(names, noun);
+    if (text && twins.length) {
+      const list = twins.map(twin => twin.name || twin.id).join(', ');
+      text = names.filter(Boolean).length === 1
+        ? `${text} and its ${twins.length === 1 ? 'twin' : 'twins'}, ${list}`
+        : `${text} and ${twins.length} ${twins.length === 1 ? 'twin' : 'twins'}, ${list}`;
+    }
     if (text) showNote(text, { undo: true });
   };
   const penTool = () => {
@@ -1006,6 +1188,13 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       const lower = typeof key === 'string' && key.length === 1 ? key.toLowerCase() : key;
       const mod = hasMod(e);
       if (key === 'Alt') setAltHeld(true);
+      // A bare Cmd/Ctrl lends the Selection tool; any other key cancels it.
+      if (key === 'Meta' || key === 'Control') {
+        if (!e.repeat) { cmdArmedRef.current = true; setCmdSwitch(true); }
+      } else if (cmdArmedRef.current && key !== 'Shift' && key !== 'Alt') {
+        cmdArmedRef.current = false;
+        setCmdSwitch(false);
+      }
 
       // Fit is a viewport command, so it remains available while editing a field
       // and must win over the browser's own page-zoom reset (Cmd+0, Cmd+Alt+0).
@@ -1049,6 +1238,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
       // Escape steps back one level: a tool, then the pen, then the selection.
       if (key === 'Escape') {
+        if (reflectPending) { setReflectPending(null); return; }
         if (tool !== 'select') setToolState('select');
         else if (drawMode) { cancelActiveTool(); }
         else if (pendingDraw) { cancelDraw(); }
@@ -1116,14 +1306,14 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         if (pathSel.length > 0) {
           deleteWithNote(pathSel.length === 1 ? [pathSel[0].name || 'path'] : pathSel.map(path => path.name || 'path'), deleteSelectedVectorPaths, 'path');
         } else if (selectedStripIds.length > 1) {
-          deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips);
+          deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips, 'strip', selectedStripIds);
         } else if (selStripId) {
           // Deleting a whole-layer-backed strip deletes its source layer (and
           // with it the strip); any other strip is just removed.
           const selStrip = strips.find(s => s.id === selStripId);
           const sourceLayer = selStrip && layers.some(layer => layer.layerId === stripSourceKey(selStrip))
             ? stripSourceKey(selStrip) : null;
-          deleteWithNote([selStrip?.name || 'strip'], () => (sourceLayer ? deleteLayer(sourceLayer) : removeStrip(selStripId)));
+          deleteWithNote([selStrip?.name || 'strip'], () => (sourceLayer ? deleteLayer(sourceLayer) : removeStrip(selStripId)), 'strip', [selStripId]);
         } else if (selLayerId) {
           deleteWithNote([layers.find(layer => layer.layerId === selLayerId)?.name || 'layer'], () => deleteLayer(selLayerId));
         }
@@ -1135,6 +1325,10 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       switch (lower) {
         case '1': setMode('draw'); return;
         case 'v': setToolState('select'); cancelActiveTool(); return;
+        case 'a': setTool('direct'); cancelActiveTool(); return;
+        case 'c': setTool('scissors'); cancelActiveTool(); return;
+        case 'r': setTool('rotate'); cancelActiveTool(); return;
+        case 'o': setTool('reflect'); cancelActiveTool(); return;
         case 'h': setTool('hand'); return;
         case 'z': setTool('zoom'); return;
         case 'p': penTool(); return;
@@ -1150,8 +1344,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         case 'd': penTool(); break;
         case 'x':
           e.preventDefault();
-          if (selectedStripIds.length > 1) deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips);
-          else if (selStripId) deleteWithNote([strips.find(strip => strip.id === selStripId)?.name || 'strip'], () => removeStrip(selStripId));
+          if (selectedStripIds.length > 1) deleteWithNote(selectedStripList().map(strip => strip.name), removeSelectedStrips, 'strip', selectedStripIds);
+          else if (selStripId) deleteWithNote([strips.find(strip => strip.id === selStripId)?.name || 'strip'], () => removeStrip(selStripId), 'strip', [selStripId]);
           else if (pathSel.length > 0) deleteWithNote(pathSel.map(path => path.name || 'path'), deleteSelectedVectorPaths, 'path');
           else if (selLayerId) deleteWithNote([layers.find(layer => layer.layerId === selLayerId)?.name || 'layer'], () => deleteLayer(selLayerId));
           break;
@@ -1162,14 +1356,12 @@ export function useLayoutCanvasInteraction(ctx, deps) {
         case 'm':
           if (selectedStripIds.length > 1) mergeSelectedStrips();
           break;
-        case 'a':
-          if (layers.length > 0) addAllStrips();
-          break;
         default: break;
       }
     },
     up(e) {
       if (e.key === 'Alt') setAltHeld(false);
+      if (e.key === 'Meta' || e.key === 'Control') { cmdArmedRef.current = false; setCmdSwitch(false); }
       if (e.code === 'Space') {
         spaceRef.current = false;
         setSpaceHeld(false);
@@ -1179,6 +1371,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     },
     blur() {
       setAltHeld(false);
+      cmdArmedRef.current = false;
+      setCmdSwitch(false);
       if (spaceRef.current) {
         spaceRef.current = false;
         setSpaceHeld(false);
@@ -1235,42 +1429,44 @@ export function useLayoutCanvasInteraction(ctx, deps) {
 
   // ── Memoised visualisation data ────────────────────────────────────────────
   const isEditingGesture = movingStripIds.length > 0 || !!rubberBand;
+  // The preview plays on the hardware; a twin is painted from its source afterwards.
+  const hardware = useMemo(() => physicalStrips(strips), [strips]);
   const previewSegments = useMemo(() => layoutPreviewSegments({
-    strips, patchBoard, wiring, compiledWiring, sectionTargets, hidden, paletteForPattern: previewPalette,
-  }), [strips, patchBoard, wiring, compiledWiring, sectionTargets, hidden]);
+    strips: hardware, patchBoard, wiring, compiledWiring, sectionTargets, hidden, paletteForPattern: previewPalette,
+  }), [hardware, patchBoard, wiring, compiledWiring, sectionTargets, hidden]);
   // A side compiles to one card zone that runs through its strips in order,
   // so its preview segment already spans them. When the sides mirror, only
   // side 1 has a segment; its colours are copied onto the other sides below.
   // The grouping being looked at decides how the preview plays: each folder is
   // one line through its strips, in folder order.
   const { projectId } = useProject();
-  const [groupingState] = useGroupings(projectId, strips);
+  const [groupingState] = useGroupings(projectId, hardware);
   const renderSegments = useMemo(
     () => layoutRenderSegments(previewSegments, resolvedActiveGrouping(groupingState), { paletteForPattern: previewPalette }),
     [previewSegments, groupingState],
   );
-  const frameStrips = useMemo(() => layoutFrameStrips(renderSegments, strips, hidden), [renderSegments, strips, hidden]);
+  const frameStrips = useMemo(() => layoutFrameStrips(renderSegments, hardware, hidden), [renderSegments, hardware, hidden]);
   const perStripPalettes = useMemo(() => layoutPerStripPalettes(frameStrips), [frameStrips]);
   const paletteNorm = useMemo(() => normalizePalette(palette), [palette]);
   const gammaLUT = useMemo(() => buildGammaLut(gammaEnabled, gammaValue), [gammaEnabled, gammaValue]);
 
   const frameInputs = useMemo(() => layoutFrameInputs({
-    strips, frameStrips, renderSegments, perStripPalettes, paletteNorm, gammaLUT, symmetry, mirrorSides, hidden,
+    strips: hardware, frameStrips, renderSegments, perStripPalettes, paletteNorm, gammaLUT, symmetry, mirrorSides, hidden,
     pattern: { activePatternId, patternParams, bpm, masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings },
-  }), [strips, frameStrips, renderSegments, perStripPalettes, paletteNorm, gammaLUT,
+  }), [hardware, frameStrips, renderSegments, perStripPalettes, paletteNorm, gammaLUT,
     symmetry, mirrorSides, hidden, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   // The Timeline draws the same preview for any arrangement it names (and, for a
   // pattern Moment, any pattern): the inputs for a RESOLVED grouping (or null).
   const buildFrameInputsFor = useCallback((resolved, { patternId } = {}) => {
     const segments = layoutRenderSegments(previewSegments, resolved, { paletteForPattern: previewPalette });
-    const frameStripsFor = layoutFrameStrips(segments, strips, hidden);
+    const frameStripsFor = layoutFrameStrips(segments, hardware, hidden);
     return layoutFrameInputs({
-      strips, frameStrips: frameStripsFor, renderSegments: segments, perStripPalettes: layoutPerStripPalettes(frameStripsFor),
+      strips: hardware, frameStrips: frameStripsFor, renderSegments: segments, perStripPalettes: layoutPerStripPalettes(frameStripsFor),
       paletteNorm, gammaLUT, symmetry, mirrorSides, hidden,
       pattern: { activePatternId: patternId || activePatternId, patternParams, bpm, masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings },
     });
-  }, [previewSegments, strips, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
+  }, [previewSegments, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   const { frame: layoutPatternFrame, error: layoutPreviewError, retry: retryLayoutPreview } = useIsolatedLayoutFrame(
     frameInputs, showLight ? previewTime : 8.75, previewTime,
@@ -1443,6 +1639,22 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       zoomToolAt(e.clientX, e.clientY, e.altKey);
       return;
     }
+    // Scissors: a click on a strip cuts it. Rotate: a click sets the pivot, a drag turns.
+    if (tool === 'scissors' && e.button === 0 && !spaceRef.current) {
+      e.preventDefault();
+      const hit = e.target?.closest?.('[data-strip-path]')?.getAttribute('data-strip-path');
+      const strip = hit ? stripsRef.current.find(item => item.id === hit) : null;
+      if (strip && mode === 'draw') cutStripAtPoint(strip, svgPt(svgRef.current, e.clientX, e.clientY));
+      return;
+    }
+    if (tool === 'rotate' && e.button === 0 && !spaceRef.current) {
+      startRotateToolGesture(e);
+      return;
+    }
+    if (tool === 'reflect' && e.button === 0 && !spaceRef.current) {
+      startReflectGesture(e);
+      return;
+    }
     // Space held, or the Hand tool: a drag moves the artwork.
     if (spaceRef.current || tool === 'hand') {
       cancelGlide();
@@ -1489,7 +1701,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     if (isPanningRef.current) return;
     // A drag with the Hand, or a press of the Zoom tool, never changes the selection.
     if (panMovedRef.current) { panMovedRef.current = false; return; }
-    if (tool !== 'select' || spaceRef.current) return;
+    if ((tool !== 'select' && tool !== 'direct') || spaceRef.current) return;
     if (e.detail > 1) return;
     if (drawMode) {
       const pt = svgPt(svgRef.current, e.clientX, e.clientY);
@@ -1644,7 +1856,9 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     // strip move
     startStripMove,
     movingStripIds,
-    selectionBox, rotateDrag, startSelectionRotate,
+    reflectDrag, reflectPending, applyReflect, cancelReflect,
+    selectionBox, rotateDrag, startSelectionRotate, startSelectionScale, scaleDrag, pivot,
+    boundingBox, setBoundingBox,
     stripEndHandles, endDrag, startStripEndDrag,
     stripDragSuppressClickRef,
     // svg handlers

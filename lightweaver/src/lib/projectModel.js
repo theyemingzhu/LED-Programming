@@ -422,6 +422,10 @@ export function migrateStripIdNamespace(project) {
     }
     strip.id = next;
   }
+  // A twin names its source by id; the source's id just moved.
+  for (const strip of strips) {
+    if (typeof strip?.twinOf === 'string' && oldToNew.has(strip.twinOf)) strip.twinOf = oldToNew.get(strip.twinOf);
+  }
 
   // 2. Rewrite patch IDs, strip references, and chain rows together.
   if (Array.isArray(board?.patches)) {

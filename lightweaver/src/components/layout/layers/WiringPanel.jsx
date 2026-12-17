@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { physicalStrips } from '../../../lib/stripTwins.js';
 import { createPortal } from 'react-dom';
 import { pinGround, schematicStripColor } from '../shared/gpioColors.js';
 import { usePointerDrag, useRowShift } from './usePointerDrag.js';
@@ -230,9 +231,10 @@ function PinPopover({ free, taken, onPick, onClose, title = `New ${PIN_WORD}`, a
 
 export function WiringPanel({ state, actionsRef, locked, reveal = null, selectedPin = null, onSelectPin = null, onSplit, onCombine, onOpenOptions, onGuideStrip = null, liveSlot = null, livePhone = false, continueLive = false, onOwnerLiveOff = null }) {
   const {
-    strips, layers, gpioColors, hidden, setHidden, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
+    strips: allStrips, layers, gpioColors, hidden, setHidden, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     placeStripOnPath, pathSel, clearLayoutSelection, selectStrips,
   } = state;
+  const strips = useMemo(() => physicalStrips(allStrips), [allStrips]); // twins add no LEDs and no wiring
   const panelRef = useRef(null);
   const [renaming, setRenaming] = useState(null); // strip id
   // GPIOs the owner has added that hold no strip yet: they show as empty groups

@@ -15,6 +15,7 @@
 import { estimatePowerBudget } from './controllerProfiles.js';
 import { recommendPowerRange } from './powerRecommendation.js';
 import { readPowerSupplySettings } from './powerSupplySettings.js';
+import { physicalStrips } from './stripTwins.js';
 
 // DrawModePanel's own fallback, kept identical: 96 CSS px per inch over 25.4mm.
 const DEFAULT_PX_PER_MM = 3.7795;
@@ -50,7 +51,8 @@ export function stripPitchMm(strip, ledCount, pxPerMm) {
  * their own order with ranges counted off the same way — flagged `planned:
  * false` so the caller can say which it is showing.
  */
-export function buildStripSchedule({ strips = [], compiledWiring = null, pxPerMm = 0 } = {}) {
+export function buildStripSchedule({ strips: rawStrips = [], compiledWiring = null, pxPerMm = 0 } = {}) {
+  const strips = physicalStrips(rawStrips); // twins add no LEDs and no wiring
   const stripsById = new Map((strips || []).map(strip => [String(strip?.id), strip]));
   const rows = [];
 

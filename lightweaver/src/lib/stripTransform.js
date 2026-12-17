@@ -11,6 +11,29 @@ import { walkPath } from './stripScale.js';
 const fmt = n => Number.parseFloat(Number(n).toFixed(4)).toString();
 const SNAP_STEP_DEG = 15;
 
+
+// A scale about `anchor`: x' = anchor.x + sx·(x − anchor.x), likewise for y.
+export function scaleMatrix(sx, sy, anchor = { x: 0, y: 0 }) {
+  return { a: sx, b: 0, c: 0, d: sy, e: anchor.x * (1 - sx), f: anchor.y * (1 - sy) };
+}
+
+const isAxisScale = m => Math.abs(m.b) < 1e-12 && Math.abs(m.c) < 1e-12;
+
+// An arc's radii and tilt under a scale matrix. Exact for a uniform scale and
+// for ellipses lying along the axes; a tilted ellipse under an uneven scale is
+// approximated with the geometric mean (strip paths seldom hold such arcs).
+function scaleArc(rx, ry, tilt, m) {
+  const k = Math.abs(m.a); const l = Math.abs(m.d);
+  const mirrored = m.a * m.d < 0;
+  const raw = ((tilt % 180) + 180) % 180;
+  const rotation = mirrored ? ((180 - raw) % 180) : raw;
+  if (Math.abs(k - l) < 1e-9) return { rx: rx * k, ry: ry * k, rotation };
+  if (rotation < 1e-6 || Math.abs(rotation - 180) < 1e-6) return { rx: rx * k, ry: ry * l, rotation };
+  if (Math.abs(rotation - 90) < 1e-6) return { rx: rx * l, ry: ry * k, rotation };
+  const g = Math.sqrt(k * l);
+  return { rx: rx * g, ry: ry * g, rotation };
+}
+
 // x' = a·x + c·y + e,  y' = b·x + d·y + f
 export function rotateMatrix(radians, centre = { x: 0, y: 0 }) {
   const cos = Math.cos(radians);
@@ -58,6 +81,7 @@ export function transformPathData(d, m) {
   if (typeof d !== 'string' || !d.trim()) return d;
   const det = m.a * m.d - m.b * m.c;
   const phi = Math.atan2(m.b, m.a) * 180 / Math.PI;
+  const scaling = isAxisScale(m) && !(Math.abs(Math.abs(m.a) - 1) < 1e-9 && Math.abs(Math.abs(m.d) - 1) < 1e-9);
   const out = [];
   let curX = 0; let curY = 0; let startX = 0; let startY = 0;
   const pt = (x, y) => { const p = applyMatrix(m, { x, y }); return [fmt(p.x), fmt(p.y)]; };
@@ -74,10 +98,16 @@ export function transformPathData(d, m) {
       out.push('L', ...pt(curX, curY));
     } else if (upper === 'A') {
       const [ex, ey] = abs(nums[5], nums[6]);
+      const sweep = det < 0 ? 1 - nums[4] : nums[4];
+      if (scaling) {
+        const arc = scaleArc(nums[0], nums[1], nums[2], m);
+        out.push('A', fmt(arc.rx), fmt(arc.ry), fmt(arc.rotation), String(nums[3]), String(sweep), ...pt(ex, ey));
+        curX = ex; curY = ey;
+        return;
+      }
       // An ellipse turned half a circle is the same ellipse, so keep it in [0, 180).
       const turned = det < 0 ? phi - nums[2] : nums[2] + phi;
       const rotation = ((turned % 180) + 180) % 180;
-      const sweep = det < 0 ? 1 - nums[4] : nums[4];
       out.push('A', fmt(nums[0]), fmt(nums[1]), fmt(rotation), String(nums[3]), String(sweep), ...pt(ex, ey));
       curX = ex; curY = ey;
     } else {
@@ -102,6 +132,12 @@ export function transformStrip(strip, m) {
   }
   if (Array.isArray(strip.pixels)) {
     next.pixels = strip.pixels.map(px => ({ ...px, ...applyMatrix(m, px) }));
+  }
+  // A turn or a mirror keeps the length; a scale changes it.
+  const area = Math.abs(m.a * m.d - m.b * m.c);
+  if (Math.abs(area - 1) > 1e-9 && Number.isFinite(strip.svgLength)) {
+    const pieces = openPathPieces(next.pathData);
+    next.svgLength = pieces ? piecesLength(pieces) : strip.svgLength * Math.sqrt(area);
   }
   return next;
 }
@@ -348,4 +384,53 @@ export function formatStripLength(svgLength, pxPerMm) {
   const scale = Number.isFinite(pxPerMm) && pxPerMm > 0 ? pxPerMm : 3.7795;
   const metres = svgLength / scale / 1000;
   return `${metres >= 10 ? metres.toFixed(1) : metres.toFixed(2)} m`;
+}
+
+// ── Scale from a box handle ──────────────────────────────────────────────────
+// `box` is the selection's bounds { x, y, w, h }. `handle` is one of nw n ne e
+// se s sw w. `start` is where the press landed and `point` where the pointer is
+// now (both in screen space). Without Alt the opposite handle stays put; with
+// Alt the centre does. Shift keeps the proportions. Returns the matrix, the
+// factors, the anchor and the new size, or null when nothing can scale.
+const HANDLE_AXES = {
+  nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0],
+};
+export const SCALE_HANDLES = Object.keys(HANDLE_AXES);
+const MIN_SCALE = 0.01;
+
+export function scaleFromHandle(box, handle, start, point, { shift = false, alt = false } = {}) {
+  const axes = HANDLE_AXES[handle];
+  if (!box || !axes) return null;
+  const [ax, ay] = axes;
+  const cx = box.x + box.w / 2; const cy = box.y + box.h / 2;
+  const held = { x: ax < 0 ? box.x : ax > 0 ? box.x + box.w : cx, y: ay < 0 ? box.y : ay > 0 ? box.y + box.h : cy };
+  const anchor = alt ? { x: cx, y: cy } : { x: ax ? (ax < 0 ? box.x + box.w : box.x) : cx, y: ay ? (ay < 0 ? box.y + box.h : box.y) : cy };
+  const ratio = (axis, size) => {
+    const span = held[axis] - anchor[axis];
+    if (!ax && axis === 'x') return 1;
+    if (!ay && axis === 'y') return 1;
+    if (Math.abs(span) < 1e-9 || !(size > 0)) return 1;
+    const moved = held[axis] + (point[axis] - start[axis]) - anchor[axis];
+    const value = moved / span;
+    return Math.abs(value) < MIN_SCALE ? (value < 0 ? -MIN_SCALE : MIN_SCALE) : value;
+  };
+  let sx = ratio('x', box.w);
+  let sy = ratio('y', box.h);
+  if (shift) {
+    // A side handle moves one axis; with Shift the other follows it.
+    const along = ax && !ay ? sx : ay && !ax ? sy : (Math.abs(sx) >= Math.abs(sy) ? sx : sy);
+    const keepX = ax && ay ? Math.sign(sx) || 1 : 1;
+    const keepY = ax && ay ? Math.sign(sy) || 1 : 1;
+    if (ax && ay) { const mag = Math.max(Math.abs(sx), Math.abs(sy)); sx = keepX * mag; sy = keepY * mag; }
+    else { sx = along; sy = along; }
+  }
+  const matrix = scaleMatrix(sx, sy, anchor);
+  return { matrix, sx, sy, anchor, width: box.w * Math.abs(sx), height: box.h * Math.abs(sy) };
+}
+
+// A size as the app prints lengths: metres. "1.20 × 0.45 m".
+export function formatBoxSize(width, height, pxPerMm) {
+  const scale = Number.isFinite(pxPerMm) && pxPerMm > 0 ? pxPerMm : 3.7795;
+  const part = value => { const metres = value / scale / 1000; return metres >= 10 ? metres.toFixed(1) : metres.toFixed(2); };
+  return `${part(width)} × ${part(height)} m`;
 }

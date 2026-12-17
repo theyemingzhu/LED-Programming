@@ -1,6 +1,7 @@
 import { activeCardRequiresExactWrites } from './cardIdentity.js';
 import { pixelsToWledHexArray } from './wledPixels.js';
 
+import { physicalStrips } from './stripTwins.js';
 export const DEFAULT_WLED_PUSH_FPS = 25;
 export const DEFAULT_WLED_HTTP_TIMEOUT_MS = 3000;
 export const MAX_WLED_FRAME_PIXELS = 4096;
@@ -17,6 +18,7 @@ export function makeBlackoutFrame(pixelCount) {
 }
 
 export function makeWledSegments(strips = [], segmentMap = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   let cursor = 0;
   return strips.map((strip, i) => {
     const count = strip.pixels?.length || strip.pixelCount || 0;

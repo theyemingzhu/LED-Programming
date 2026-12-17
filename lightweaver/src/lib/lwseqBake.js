@@ -21,6 +21,7 @@ import {
 } from './standaloneController.js';
 import { OUTPUT_PLAYBACK_ORDER } from './wiringCompiler.js';
 import { normalizeProjectRenderStrips } from './renderGeometry.js';
+import { physicalStrips } from './stripTwins.js';
 
 export const MAX_BAKE_FPS = 24;
 const MAX_BAKE_DURATION_SECONDS = 15 * 60;
@@ -213,6 +214,7 @@ function safeCoordinate(value, label) {
 }
 
 function sourceStrips(strips, hidden = {}) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   if (!Array.isArray(strips) || !strips.length) throw new TypeError('Pattern Lab bake requires source strips');
   return strips.map((strip, stripIndex) => {
     const pixels = Array.isArray(strip?.pixels) ? strip.pixels : [];
@@ -508,6 +510,7 @@ function audioBandsAt(audioLanes, time) {
 }
 
 function renderStrips(strips) {
+  strips = physicalStrips(strips); // twins add no LEDs and no wiring
   return normalizeProjectRenderStrips(strips).map(strip => ({ ...strip, patternId: null }));
 }
 
