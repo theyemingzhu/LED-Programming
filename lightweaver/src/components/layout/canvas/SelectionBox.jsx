@@ -34,12 +34,17 @@ export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled
   const turning = Boolean(rotateDrag);
   const midX = (left + right) / 2;
   const midY = (top + bottom) / 2;
-  // A side handle is only drawn when its side is long enough to hold one.
+  // A side handle is only drawn when its side is long enough to hold one and
+  // the selection has real extent along the axis it scales. A flat strip has
+  // no height to scale, and a top or bottom handle would sit on the strip's
+  // own grab area, so dragging the strip would scale it instead of moving it.
+  const tallEnough = shown.h >= 24 * unit;
+  const wideEnough = shown.w >= 24 * unit;
   const sides = [
-    { id: 'n', x: midX, y: top, dx: 0, dy: -1, show: right - left >= 24 * unit, cursor: 'ns-resize' },
-    { id: 's', x: midX, y: bottom, dx: 0, dy: 1, show: right - left >= 24 * unit, cursor: 'ns-resize' },
-    { id: 'w', x: left, y: midY, dx: -1, dy: 0, show: bottom - top >= 24 * unit, cursor: 'ew-resize' },
-    { id: 'e', x: right, y: midY, dx: 1, dy: 0, show: bottom - top >= 24 * unit, cursor: 'ew-resize' },
+    { id: 'n', x: midX, y: top, dx: 0, dy: -1, show: tallEnough && right - left >= 24 * unit, cursor: 'ns-resize' },
+    { id: 's', x: midX, y: bottom, dx: 0, dy: 1, show: tallEnough && right - left >= 24 * unit, cursor: 'ns-resize' },
+    { id: 'w', x: left, y: midY, dx: -1, dy: 0, show: wideEnough && bottom - top >= 24 * unit, cursor: 'ew-resize' },
+    { id: 'e', x: right, y: midY, dx: 1, dy: 0, show: wideEnough && bottom - top >= 24 * unit, cursor: 'ew-resize' },
   ].filter(side => side.show);
   const cornerCursor = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
   const handleGrab = (id, event) => onScaleStart?.(event, box, id);
