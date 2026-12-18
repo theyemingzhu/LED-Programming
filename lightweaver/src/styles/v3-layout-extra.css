@@ -908,12 +908,14 @@
 
 /* The side panel can be dragged wider or narrower from its left edge. */
 @media (min-width: 901px) {
-  .la:not(.specs-open) { grid-template-columns: minmax(0, 1fr) var(--la-side-w, 320px); }
+  /* A second dock column sits left of the side panel's own: --la-side-extra is its width, so the canvas gives way and the panel's content keeps its width. */
+  .la:not(.specs-open) { grid-template-columns: minmax(0, 1fr) calc(var(--la-side-w, 320px) + var(--la-side-extra, 0px)); }
+  .la:not(.specs-open) .side { padding-left: var(--la-side-extra, 0px); }
 }
 .la .side { position: relative; }
 /* A 12 px target centred on the panel's edge (a grid item over the panel's column, because the panel clips its overflow), with a 2 px line on hover, drag or keyboard focus. The panel's own
    border is the quiet divider the rest of the time. Above the dock and the rail, so nothing covers it. */
-.la-side-resize { grid-area: side; position: relative; justify-self: start; align-self: stretch; z-index: 20; box-sizing: border-box; width: 12px; margin-left: -6px; cursor: col-resize; touch-action: none; }
+.la-side-resize { grid-area: side; position: relative; justify-self: start; align-self: stretch; z-index: 20; box-sizing: border-box; width: 12px; margin-left: calc(var(--la-side-extra, 0px) - 6px); cursor: col-resize; touch-action: none; }
 .la.la--side-hidden > .la-side-resize, .la.la--panels-hidden > .la-side-resize { display: none; }
 @media (max-width: 900px) { .la-side-resize { display: none; } }
 .la-side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: transparent; transition: background 0.12s; }
