@@ -236,6 +236,7 @@ test('Make a timeline for me: a length is shared by the Moments, and calm Moment
 test('Swatch options say the speed in seconds and offer gallery pace when it will look busy', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);
+  await page.getByTestId('pattern-swatch-aurora').click();
   await page.getByTestId('pattern-swatch-aurora').dblclick();
   await expect(page.getByTestId('swatch-options-dialog')).toBeVisible();
   const pace = page.getByTestId('swatch-options-dialog').getByTestId('look-pace');

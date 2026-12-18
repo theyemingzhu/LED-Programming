@@ -5,6 +5,7 @@ import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normaliz
 import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
 import { cardPlaysReactions, indexReactions } from './soundReaction.js';
+import { planCardEvolve } from './evolve.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zoneLooksFromZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
@@ -319,7 +320,9 @@ export function buildCardRuntimePackageFromProject({
   // Sound reactions: the card gets a table of the recipes in use and zones name
   // one by index, only if it reports `soundReactions`. Any other card has the
   // bytes removed, so its config is exactly what it was before reactions.
-  const reactionPlan = planCardReactions({ runtimeZones: cardZones, looks, capabilities: cardCapabilities });
+  // Evolve rides the same way: kept only for a card that plays it (lib/evolve.js).
+  const evolvePlan = planCardEvolve({ zones: cardZones, looks, capabilities: cardCapabilities });
+  const reactionPlan = planCardReactions({ runtimeZones: evolvePlan.zones, looks: evolvePlan.looks, capabilities: cardCapabilities });
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
