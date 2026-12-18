@@ -7,7 +7,7 @@
 // The column is stacked from the top: a folded or resized panel never moves the ones above it.
 // Motion (Flow, Feel and Sound) sits below the Swatches frame as a frame of its own. A saved arrangement that does not
 // know it yet gains it there (normaliseDock puts a missing panel after the nearest earlier default one).
-export const DOCK_IDS = ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
+export const DOCK_IDS = ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
 // v5: Swatches and Overlays are two panels (they were one, "patterns"), and stacks and closed panels are kept.
 // A v4 arrangement, then a v3 one with the old per-panel fold keys, is read once and carried over.
 export const DOCK_KEY = 'lw_layout_panel_dock_v5';
@@ -23,7 +23,7 @@ export const LEGACY_FOLD_KEYS = {
   advanced: 'lw_layout_advanced_collapsed',
 };
 // What each panel is called, in the Window menu and the rail.
-export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced' };
+export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced', properties: 'Properties' };
 const OLD_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 // Comps is only a tab row: it has no height of its own to trade.
 export const NOT_RESIZABLE = ['comps'];
@@ -33,7 +33,10 @@ export const NOT_GROUPABLE = [];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
 // These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Motion fits Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { layers: 300, swatches: 248, overlays: 200, motion: 120, advanced: 196 };
+export const DOCKED_DEFAULT_H = { layers: 300, properties: 180, swatches: 248, overlays: 200, motion: 120, advanced: 196 };
+
+// Panels that start closed: an arrangement saved before one existed gets it closed, so nobody's layout changes until they open it from the Window menu.
+export const CLOSED_BY_DEFAULT = ['properties'];
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;
@@ -54,7 +57,7 @@ export function defaultDock() {
   // rectangle is `floating[topHost]`; the others have none of their own.
   // closed: { [panelId]: true }. A closed panel is not drawn. It keeps its place in `order` and its group,
   // so opening it again puts it back where it was.
-  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: defaultGroups(), folded: {}, stacks: {}, closed: {} };
+  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: defaultGroups(), folded: {}, stacks: {}, closed: Object.fromEntries(CLOSED_BY_DEFAULT.map(id => [id, true])) };
 }
 export function resetDock() { return defaultDock(); }
 
@@ -113,8 +116,12 @@ export function normaliseDock(raw) {
     rest.splice(Math.min(base.order.indexOf(host), rest.length), 0, ...tabs);
     base.order = rest;
   }
-  if (plain(raw.closed)) {
-    for (const id of DOCK_IDS) if (raw.closed[id] === true) base.closed[id] = true;
+  // A saved arrangement decides for every panel it knew; one it did not know yet starts as the default says.
+  const knew = Array.isArray(raw.order) ? raw.order : [];
+  base.closed = {};
+  for (const id of DOCK_IDS) {
+    if (plain(raw.closed) && raw.closed[id] === true) base.closed[id] = true;
+    else if (!knew.includes(id) && CLOSED_BY_DEFAULT.includes(id)) base.closed[id] = true;
   }
   if (raw.floating && typeof raw.floating === 'object') {
     for (const id of DOCK_IDS) {

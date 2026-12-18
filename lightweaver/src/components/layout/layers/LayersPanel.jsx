@@ -44,6 +44,7 @@ import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { EmptyHint } from './EmptyHint.jsx';
 import { OverlaysPanel, PatternPanel, editingSwatchOf, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { MotionPanel } from './MotionPanel.jsx';
+import { PropertiesPanel } from './PropertiesPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
@@ -2393,6 +2394,14 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 onClick={() => (!liveLayerSel.length && selectedOverlay ? removeSelectedOverlay() : deleteLayers(liveLayerSel))}>{Icon.trash}</button>
       </div>
       </>}</DockFold>
+      </DockPanel>
+
+      <DockPanel id="properties" title="Properties">
+      <PropertiesPanel groupings={groupings} grouping={grouping} strips={strips} allStrips={allStrips} selectedIds={selectedIds} layerIds={liveLayerSel}
+                       pinOf={pinOf} actionsRef={actionsRef} update={update} renameStrip={renameStrip} transformSelection={state.transformSelection}
+                       wiringLocked={wiringLocked} lockedIds={strips.filter(strip => isLocked(stripRef(strip.id))).map(strip => strip.id)}
+                       hiddenIds={strips.filter(strip => hidden?.[strip.id]).map(strip => strip.id)}
+                       layerOfStrip={id => { const node = info.get(stripRef(id)); return node && !node.unsorted && node.parentId ? findLayer(grouping, node.parentId) : null; }}/>
       </DockPanel>
 
       <DockPanel id="advanced" title="Advanced">

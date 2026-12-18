@@ -16,6 +16,7 @@ const ICONS = {
   swatches: svg(<><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><path d="M9 11.500c1-1.500 2-1.500 2.250 0s1.500 1.500 2.250 0"/></>),
   overlays: svg(<><rect x="2.500" y="2.500" width="7.500" height="7.500" rx="1.500"/><rect x="6" y="6" width="7.500" height="7.500" rx="1.500"/></>),
   motion: svg(<><path d="M2 9.500c1.500-4.500 3-4.500 4.500 0s3 4.500 4.500 0"/><path d="M11 4.500h2.500M12.250 3.250v2.500"/><path d="M2.500 13h11"/></>),
+  properties: svg(<><rect x="2.500" y="2.500" width="11" height="11" rx="1.500"/><path d="M5 6h6M5 8.500h6M5 11h3.500"/></>),
   advanced: svg(<><path d="M2.500 4.500h11M2.500 8h11M2.500 11.500h11"/><circle cx="5.500" cy="4.500" r="1.500"/><circle cx="10.500" cy="8" r="1.500"/><circle cx="6.500" cy="11.500" r="1.500"/></>),
   wiring: svg(<><path d="M2 5h3.500v6H9V5h5"/><circle cx="2" cy="5" r="0.500"/><circle cx="14" cy="5" r="0.500"/></>),
   arrange: svg(<><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><rect x="9" y="9" width="4.500" height="4.500" rx="1"/></>),
