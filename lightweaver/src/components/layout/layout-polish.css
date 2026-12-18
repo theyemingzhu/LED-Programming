@@ -54,10 +54,12 @@
 .la-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .la-chip-line { display: block; padding: var(--space-1) var(--space-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* The readouts open upward. Collapsed they stay in the DOM, folded to zero height and hidden from the eye (not from tests). */
-.la-chip-more { display: grid; grid-template-rows: 0fr; width: 100%; visibility: hidden; transition: grid-template-rows var(--dur-out) var(--ease-out), visibility 0s linear var(--dur-out); }
+.la-chip-more { position: absolute; left: -1px; bottom: calc(100% + var(--space-1)); display: grid; grid-template-rows: 0fr; min-width: calc(100% + 2px); border: 1px solid var(--border); border-radius: var(--r-lg); background: color-mix(in oklch, var(--bg-panel) 92%, transparent); box-shadow: 0 2px 10px color-mix(in oklch, var(--bg-canvas) 60%, transparent); visibility: hidden; transition: grid-template-rows var(--dur-out) var(--ease-out), visibility 0s linear var(--dur-out); }
 .la-chip-more-in { min-height: 0; overflow: hidden; }
 .la-chip:hover > .la-chip-more, .la-chip:focus-within > .la-chip-more, .la-chip:focus > .la-chip-more { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; transition-duration: var(--dur-in); }
 .la-chip:hover, .la-chip:focus, .la-chip:focus-within { border-color: var(--border); }
+/* The readout opens above the chip, so the chip itself never changes size. */
+.la-chip-more-in { padding-bottom: var(--space-2); }
 .la-chip-more .la-overlay, .la .la-chip-more .la-overlay.tl, .la .la-chip-more .la-overlay.br { position: static; inset: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; text-align: left; pointer-events: auto; transition: none; }
 .la-chip-more .la-overlay.br { padding-top: var(--space-1); }
 .la-chip-more .la-overlay > div { justify-content: space-between; gap: var(--space-4); }
