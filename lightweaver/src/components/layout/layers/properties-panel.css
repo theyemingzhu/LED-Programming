@@ -1,0 +1,18 @@
+/* The Properties panel: small sections with caption labels, compact rows, boxed fields. */
+.prop-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-2) 0; }
+.prop-group { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-hair); }
+.prop-caption { color: var(--text-mid); font-size: var(--text-caption); text-transform: uppercase; letter-spacing: 0.04em; }
+.prop-row { display: grid; grid-template-columns: var(--space-12) minmax(0, 1fr); align-items: center; gap: var(--space-2); min-height: var(--row-h); }
+.prop-label { color: var(--text-mid); font-size: var(--text-caption); white-space: nowrap; }
+.prop-value { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.prop-text { color: var(--text-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.prop-muted { color: var(--text-mid); }
+.prop-input { flex: 1; }
+.prop-swatch { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.prop-chip { flex: none; width: var(--space-8); height: var(--space-3); border-radius: var(--r-md); border: 1px solid var(--border); }
+.prop-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.prop-btn { height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: inherit; font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
+.prop-btn:hover:not(:disabled) { background: var(--bg-elev); }
+.prop-btn:disabled { opacity: 0.5; cursor: default; }
+.prop-btn[aria-pressed="true"] { border-color: var(--accent-hi); }
+.prop-empty { padding: var(--space-2) 0; }

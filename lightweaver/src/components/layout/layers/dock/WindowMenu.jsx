@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DOCK_EVENT, DOCK_IDS, PANEL_TITLES, isClosed, readDock, resetDock, setPanelOpen } from './panelDock.js';
+import { createPortal } from 'react-dom';
+import { DOCK_EVENT, DOCK_IDS, PANEL_TITLES, isClosed, normaliseDock, readDock, resetDock, setPanelOpen } from './panelDock.js';
+import {
+  ESSENTIALS, NAME_MAX, SIDE_MAX_W, SIDE_MIN_W, SIDE_WIDTH_EVENT, SIDE_WIDTH_KEY, canDelete, cleanName, deleteWorkspace, nameProblem, readWorkspaces,
+  saveWorkspace, snapshotFor, switchWorkspace, workspaceNames, writeWorkspaces,
+} from './workspaces.js';
 import { runDockCommand } from './PanelDock.jsx';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
 
@@ -11,12 +16,61 @@ export const TOOLS_EVENT = 'lw:tools-strip';
 
 const readToolsOpen = () => { try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; } };
 
+const readSideWidth = () => {
+  try { const width = Number(window.localStorage.getItem(SIDE_WIDTH_KEY)); return width >= SIDE_MIN_W && width <= SIDE_MAX_W ? width : 0; } catch { return 0; }
+};
+
+// A small dialog for a workspace's name (to save) or to confirm a delete. Enter does it, Escape cancels.
+function WorkspaceDialog({ dialog, onSave, onDelete, onClose }) {
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState('');
+  const inputRef = useRef(null);
+  const confirmRef = useRef(null);
+  useEffect(() => { (dialog.kind === 'save' ? inputRef : confirmRef).current?.focus(); }, [dialog.kind]);
+  const submit = event => {
+    event?.preventDefault();
+    if (dialog.kind === 'delete') { onDelete(dialog.name); return; }
+    const found = nameProblem(name);
+    if (found) { setProblem(found); return; }
+    onSave(cleanName(name));
+  };
+  const onKeyDown = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+  };
+  const title = dialog.kind === 'save' ? 'Save workspace' : 'Delete workspace';
+  return createPortal(
+    <div className="dock-dialog-scrim" data-testid="workspace-dialog-scrim" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <form className="dock-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title" data-testid="workspace-dialog" onSubmit={submit} onKeyDown={onKeyDown}>
+        <h2 id="workspace-dialog-title" className="dock-dialog-title">{title}</h2>
+        {dialog.kind === 'save' ? (
+          <>
+            <label className="dock-dialog-label" htmlFor="workspace-name">Name</label>
+            <input ref={inputRef} id="workspace-name" className="dock-dialog-input" data-testid="workspace-name" type="text" value={name} maxLength={NAME_MAX}
+                   autoComplete="off" spellCheck={false} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'workspace-problem' : undefined}
+                   onChange={event => { setName(event.target.value); setProblem(''); }}/>
+            {problem && <p id="workspace-problem" className="dock-dialog-note" data-testid="workspace-problem" role="alert">{problem}</p>}
+          </>
+        ) : (
+          <p className="dock-dialog-text">Delete the workspace {dialog.name}? Your panels stay as they are.</p>
+        )}
+        <div className="dock-dialog-actions">
+          <button type="button" className="dock-dialog-btn" data-testid="workspace-cancel" onClick={onClose}>Cancel</button>
+          <button ref={confirmRef} type="submit" className="dock-dialog-btn is-primary" data-testid="workspace-confirm">{dialog.kind === 'save' ? 'Save' : 'Delete'}</button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
 const WindowGlyph = <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.500" y="3" width="11" height="10" rx="1.500"/><path d="M2.500 6h11M5 4.500h.01M7 4.500h.01"/></svg>;
 
 export function WindowMenu({ toolsAvailable = false }) {
   const [menu, setMenu] = useState(null); // { left, top } while open
   const [dock, setDock] = useState(readDock);
   const [toolsOpen, setToolsOpen] = useState(readToolsOpen);
+  const [workspaces, setWorkspaces] = useState(() => readWorkspaces(window.localStorage));
+  const [dialog, setDialog] = useState(null); // { kind: 'save' } or { kind: 'delete', name }
   const buttonRef = useRef(null);
   const listRef = useRef(null);
   const typeAhead = useRef({});
@@ -33,6 +87,7 @@ export function WindowMenu({ toolsAvailable = false }) {
     if (!menu) return undefined;
     setDock(readDock());
     setToolsOpen(readToolsOpen());
+    setWorkspaces(readWorkspaces(window.localStorage));
     const onDown = event => {
       if (listRef.current?.contains(event.target) || buttonRef.current?.contains(event.target)) return;
       close();
@@ -51,6 +106,29 @@ export function WindowMenu({ toolsAvailable = false }) {
     handleMenuKey(event, listRef.current, typeAhead.current);
   };
   const togglePanel = id => runDockCommand(current => setPanelOpen(current, id, isClosed(current, id)));
+  const keepWorkspaces = next => { setWorkspaces(next); writeWorkspaces(window.localStorage, next); };
+  // A workspace is the whole dock and the side panel's width. Putting one on screen is an ordinary dock change.
+  const applySnapshot = snapshot => {
+    if (!snapshot) return;
+    runDockCommand(() => normaliseDock(snapshot.dock));
+    try { window.dispatchEvent(new CustomEvent(SIDE_WIDTH_EVENT, { detail: { width: snapshot.sideW } })); } catch { /* No window: a test. */ }
+  };
+  const switchTo = name => {
+    const snapshot = snapshotFor(workspaces, name);
+    if (!snapshot) return;
+    keepWorkspaces(switchWorkspace(workspaces, name));
+    applySnapshot(snapshot);
+  };
+  const saveAs = name => {
+    keepWorkspaces(saveWorkspace(workspaces, name, readDock(), readSideWidth()));
+    setDialog(null);
+  };
+  const removeWorkspace = name => {
+    const next = deleteWorkspace(workspaces, name);
+    keepWorkspaces(next);
+    // The current one went: the arrangement stays as it is, and Essentials is the name it carries.
+    setDialog(null);
+  };
   const toggleTools = () => {
     try { window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { open: !readToolsOpen() } })); } catch { /* No window: a test. */ }
   };
@@ -78,8 +156,25 @@ export function WindowMenu({ toolsAvailable = false }) {
           <span className="dock-window-sep" role="separator"/>
           <button type="button" role="menuitem" className="arr-item" data-testid="dock-window-reset" tabIndex={-1}
                   onClick={() => { close(true); runDockCommand(() => resetDock()); }}>Reset all panels</button>
+          <span className="dock-window-sep" role="separator"/>
+          <span className="dock-window-label" role="presentation" data-testid="dock-workspace-current">Workspace: {workspaces.active}</span>
+          {workspaceNames(workspaces).map(name => (
+            <button key={name} type="button" role="menuitemradio" className="arr-item dock-window-item" data-testid={`dock-workspace-${name}`}
+                    aria-checked={workspaces.active === name} tabIndex={-1} onClick={() => { close(true); switchTo(name); }}>
+              <span>{name}</span><span className="dock-window-check" aria-hidden="true">{workspaces.active === name ? '✓' : ''}</span>
+            </button>
+          ))}
+          <button type="button" role="menuitem" className="arr-item" data-testid="dock-workspace-save" tabIndex={-1}
+                  onClick={() => { close(); setDialog({ kind: 'save' }); }}>Save workspace as...</button>
+          <button type="button" role="menuitem" className="arr-item" data-testid="dock-workspace-reset" tabIndex={-1}
+                  onClick={() => { close(true); applySnapshot(snapshotFor(workspaces, workspaces.active)); }}>Reset {workspaces.active}</button>
+          {canDelete(workspaces, workspaces.active) && (
+            <button type="button" role="menuitem" className="arr-item" data-testid="dock-workspace-delete" tabIndex={-1}
+                    onClick={() => { close(); setDialog({ kind: 'delete', name: workspaces.active }); }}>Delete workspace...</button>
+          )}
         </div>
       )}
+      {dialog && <WorkspaceDialog dialog={dialog} onSave={saveAs} onDelete={removeWorkspace} onClose={() => setDialog(null)}/>}
     </>
   );
 }

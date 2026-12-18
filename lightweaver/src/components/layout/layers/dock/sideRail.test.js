@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DOCKED_DEFAULT_H, closePanel, defaultDock, floatPanel, joinGroup, setActiveTab, stackFrame } from './panelDock.js';
+import { DOCKED_DEFAULT_H, closePanel, defaultDock, floatPanel, joinGroup, setActiveTab, setPanelOpen, stackFrame } from './panelDock.js';
 import {
   FLYOUT_MARGIN, SIDE_COLLAPSED_KEY, closesFlyout, flyoutRect, openFlyout, flyoutPanel, railItems, readCollapsed, writeCollapsed,
 } from './sideRail.js';
@@ -85,4 +85,10 @@ test('a grouped panel keeps its rail icon, and the flyout shows its frame\'s act
   // A floating frame takes all its icons off the rail.
   const floating = { ...dock, floating: { swatches: { x: 1, y: 1, w: 300, h: null } } };
   assert.deepEqual(railItems('arrange', floating).map(item => item.id), ['layers', 'comps', 'motion']);
+});
+
+test('Properties starts closed, so it has no rail icon until it is opened', () => {
+  assert.equal(railItems('arrange', defaultDock()).some(item => item.id === 'properties'), false);
+  const opened = railItems('arrange', setPanelOpen(defaultDock(), 'properties', true)).map(item => item.id);
+  assert.deepEqual(opened.slice(0, 3), ['layers', 'properties', 'comps']);
 });

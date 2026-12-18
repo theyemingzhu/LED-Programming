@@ -17,7 +17,7 @@ import {
 import { planStarterShapes, distributeLedCounts } from '../../../lib/primitiveStarters.js';
 import { scaleStripGeometry } from '../../../lib/stripScale.js';
 import { movableSelection, selectionMatrix, stripsBounds, transformStrip, transformStrips } from '../../../lib/stripTransform.js';
-import { isTwin, makeTwinStrip, reflectMatrix, twinsOfStrip, withTwinIds } from '../../../lib/stripTwins.js';
+import { isTwin, makeTwinStrip, physicalStrips, reflectMatrix, twinsOfStrip, withTwinIds } from '../../../lib/stripTwins.js';
 import { getLockedStripIds } from '../../../lib/layerLocks.js';
 import { moveStripRowsInChain, normalizePatchBoard } from '../../../lib/patchBoard.js';
 import { reprojectStripKaleidoscope } from '../../../lib/kaleidoscope.js';
@@ -34,6 +34,7 @@ import {
 import { convertExistingRunsToSections } from '../../../lib/sectionRunConversion.js';
 import { runSeparationMappingIssue } from './layoutRunSeparation.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
+import { placeMembersAfterSources, placeRunsAfterSources, uniqueReflectedName } from '../../../lib/reflectPlacement.js';
 import { insertStripAfter, renameStripLayers } from '../../../lib/groupings.js';
 import {
   connectedFamilyForStrip,
@@ -179,6 +180,25 @@ export function useLayoutStrips(ctx) {
     return true;
   }, [hidden, pushLayoutHistory, setStrips, stripsRef]);
 
+  // Wiring (one undo snapshot, recorded by updateWiring), layers and the group
+  // lists for strips that follow a source. `nextStrips` is the list after the add.
+  const placeNewStrips = useCallback((pairs, nextStrips) => {
+    const result = updateWiring(draft => {
+      if (draft.locked) {
+        draft.locked = false;
+        draft.verified = false;
+        draft.runs.forEach(run => { run.verified = false; });
+      }
+      placeRunsAfterSources(draft, pairs);
+    }, { changeKind: 'route', strips: physicalStrips(nextStrips) });
+    if (!result?.ok) return false;
+    setLayoutGroupings?.(current => (current?.groupings
+      ? pairs.reduce((state, pair) => insertStripAfter(state, pair.sourceId, pair.newId), current)
+      : current));
+    setLayerGroups(prev => placeMembersAfterSources(prev, pairs));
+    return true;
+  }, [updateWiring, setLayoutGroupings, setLayerGroups]);
+
   // The Reflect tool's three choices, each one undo step. `line` is { point, angle }.
   // 'flip': the strips move to their mirrored place (geometry only; same strips,
   // same outputs, LED order unchanged). 'twin': a drawing that mirrors a strip and
@@ -198,14 +218,17 @@ export function useLayoutStrips(ctx) {
       return { ids: chosen.map(strip => strip.id), names: chosen.map(strip => strip.name), twins: [] };
     }
     const seed = [...current];
+    const takenNames = current.map(strip => strip.name);
     const made = chosen.map(source => {
       const id = nextStripId(seed);
       seed.push({ id });
       if (mode === 'twin') return makeTwinStrip(source, matrix, { id, name: `${source.name} twin` });
       const mirrored = transformStrip(source, matrix);
+      const name = uniqueReflectedName(source.name, takenNames);
+      takenNames.push(name);
       return {
         ...mirrored,
-        id, name: `${source.name} reflected`, color: nextColor(),
+        id, name, color: nextColor(),
         sourceLayerId: null, sourcePathId: null, svgWiringLayerId: undefined, twinOf: undefined,
         kaleidoscope: undefined,
         pixels: (mirrored.pixels || []).slice(),
@@ -215,34 +238,36 @@ export function useLayoutStrips(ctx) {
       for (const key of Object.keys(clean)) if (clean[key] === undefined) delete clean[key];
       return clean;
     });
-    pushLayoutHistory();
     const bySource = new Map(chosen.map((source, index) => [source.id, made[index]]));
     const next = current.flatMap(strip => (bySource.has(strip.id) ? [strip, bySource.get(strip.id)] : [strip]));
+    if (mode === 'new') {
+      // Like Cut: the new strip sits right after its source, on its output, in its layer.
+      const pairs = chosen.map((source, index) => ({ sourceId: source.id, newId: made[index].id, pixelCount: made[index].pixelCount ?? made[index].pixels?.length ?? 0 }));
+      if (!placeNewStrips(pairs, next)) return null;
+      setStripDensities(prev => ({ ...prev, ...Object.fromEntries(chosen.map((source, index) => [made[index].id, densityFor(source.id)])) }));
+    } else {
+      pushLayoutHistory();
+    }
     stripsRef.current = next;
     setStrips(next);
-    if (mode === 'new') {
-      setStripDensities(prev => ({ ...prev, ...Object.fromEntries(chosen.map((source, index) => [made[index].id, densityFor(source.id)])) }));
-    }
     selectStrips(made.map(strip => strip.id));
     return { ids: made.map(strip => strip.id), names: made.map(strip => strip.name), twins: mode === 'twin' ? made : [] };
-  }, [hidden, pushLayoutHistory, setStrips, setStripDensities, stripsRef, nextColor, selectStrips, densityFor]);
+  }, [hidden, pushLayoutHistory, setStrips, setStripDensities, stripsRef, nextColor, selectStrips, densityFor, placeNewStrips]);
 
   // "Make it a real strip": the twin stops being a drawing of another strip and is
   // wired like any new strip. One undo step.
   const makeTwinReal = useCallback(id => {
     const twin = stripsRef.current.find(strip => strip.id === id);
     if (!isTwin(twin)) return false;
-    pushLayoutHistory();
-    const next = stripsRef.current.map(strip => {
-      if (strip.id !== id) return strip;
-      const { twinOf: _gone, ...rest } = strip;
-      return rest;
-    });
+    const { twinOf: sourceId, ...rest } = twin;
+    const next = stripsRef.current.map(strip => (strip.id === id ? rest : strip));
+    const pairs = [{ sourceId, newId: id, pixelCount: rest.pixelCount ?? rest.pixels?.length ?? 0 }];
+    if (!placeNewStrips(pairs, next)) return false;
     stripsRef.current = next;
     setStrips(next);
-    setStripDensities(prev => ({ ...prev, [id]: densityFor(twin.twinOf) }));
+    setStripDensities(prev => ({ ...prev, [id]: densityFor(sourceId) }));
     return true;
-  }, [pushLayoutHistory, setStrips, setStripDensities, stripsRef, densityFor]);
+  }, [setStrips, setStripDensities, stripsRef, densityFor, placeNewStrips]);
 
   const reverseStrip = (id) => {
     const newStrips = strips.map(s => s.id === id ? reverseStripPath(s) : s);

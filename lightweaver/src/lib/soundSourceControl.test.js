@@ -123,3 +123,72 @@ test('a test sound is not released when the tab hides', () => {
   assert.equal(timers.length, 0);
   assert.equal(control.getState().mode, 'test');
 });
+
+function inputHarness({ result = { ok: true } } = {}) {
+  const calls = { sources: [], levels: [], engines: [] };
+  let hiddenFn = null;
+  const doc = { hidden: false, addEventListener: (_, fn) => { hiddenFn = fn; } };
+  let timer = null;
+  const control = createSoundSourceControl({
+    applySource: source => calls.sources.push(source),
+    applyLevels: levels => calls.levels.push(levels),
+    createEngine: options => ({ options, start: async () => result, stop() {} }),
+    createOtherEngine: (mode, options) => {
+      const engine = { mode, options, stopped: 0, start: async () => result, stop() { this.stopped += 1; } };
+      calls.engines.push(engine);
+      return engine;
+    },
+    doc,
+    setTimer: fn => { timer = fn; return 1; },
+    clearTimer: () => { timer = null; },
+  });
+  return { control, calls, doc, hide: () => { doc.hidden = true; hiddenFn(); }, fire: () => timer?.() };
+}
+
+test('any input feeds the same three levels and is live to the store', async () => {
+  const { control, calls } = inputHarness();
+  await control.startInput('brain');
+  assert.equal(control.getState().mode, 'brain');
+  assert.deepEqual(calls.sources.at(-1), { kind: 'mic' });
+  calls.engines[0].options.onBands({ bass: 0.1, mid: 0.7, hi: 0.2, energy: 0.3 });
+  assert.deepEqual(calls.levels.at(-1), { bass: 0.1, mid: 0.7, hi: 0.2 });
+  control.stop();
+  assert.equal(control.getState().mode, 'off');
+  assert.equal(calls.engines[0].stopped, 1);
+});
+
+test('a file input remembers the file name, and a new file replaces the old', async () => {
+  const { control, calls } = inputHarness();
+  await control.startInput('file', { file: { name: 'Night tide.mp3' } });
+  assert.equal(control.getState().label, 'Night tide.mp3');
+  await control.startInput('file', { file: { name: 'Rain.mp4' } });
+  assert.equal(calls.engines[0].stopped, 1);
+  assert.equal(control.getState().label, 'Rain.mp4');
+});
+
+test('an input that fails shows its sentence and rests', async () => {
+  const { control } = inputHarness({ result: { ok: false, message: 'The headband did not connect.' } });
+  await control.startInput('brain');
+  assert.deepEqual(control.getState(), { mode: 'off', testKind: null, error: 'The headband did not connect.', label: '' });
+});
+
+test('a lost headband stops the input with its sentence', async () => {
+  const { control, calls } = inputHarness();
+  await control.startInput('brain');
+  calls.engines[0].options.onLost('The headband disconnected.');
+  assert.equal(control.getState().mode, 'off');
+  assert.equal(control.getState().error, 'The headband disconnected.');
+});
+
+test('the camera is let go in a hidden tab; Drift keeps going', async () => {
+  const camera = inputHarness();
+  await camera.control.startInput('camera');
+  camera.hide();
+  camera.fire();
+  assert.equal(camera.control.getState().mode, 'off');
+  const drift = inputHarness();
+  await drift.control.startInput('drift');
+  drift.hide();
+  drift.fire();
+  assert.equal(drift.control.getState().mode, 'drift');
+});
