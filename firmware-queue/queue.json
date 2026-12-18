@@ -20,6 +20,16 @@
         "kind": "branch",
         "branch": "claude/evolve-fw"
       }
+    },
+    {
+      "id": "sx0vyp-fw-patterns",
+      "what": "48 pattern names (Jellyfish, Deep Sea, Watercolor Wash and more) play as their own slow pattern that never repeats, where the card played Ocean or another of the first thirty under that name (capability patternBank 2).",
+      "why": "A card feature with no urgency; host tested against Studio but not yet compiled for the card or run on one, so it waits for the next card update and a bench run.",
+      "added": "2026-12-18",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/sx0vyp-fw-patterns"
+      }
     }
   ]
 }
