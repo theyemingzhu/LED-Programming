@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DOCKED_DEFAULT_H, DOCKED_MIN_H, DOCK_KEY, DOCK_KEY_V3, DOCK_KEY_V4, LEGACY_FOLD_KEYS, NOT_GROUPABLE, PATTERN_TAB_KEY,
+  DOCKED_DEFAULT_H, DOCK_IDS, DOCKED_MIN_H, DOCK_KEY, DOCK_KEY_V3, DOCK_KEY_V4, LEGACY_FOLD_KEYS, NOT_GROUPABLE, PATTERN_TAB_KEY,
   clampDivider, clampFloating, closePanel, defaultDock, dockedOrder, dockPanel, fillerHost, floatPanel, floatRectOf, frameHeight, frameIds,
   groupOf, hostOf, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, leaveStack, migrateDock, moveDocked, neighbourBelow,
+  SECOND_DEFAULT_W, SECOND_MAX_W, SECOND_MIN_W, columnOf, hasSecondColumn, iconicTop, isIconic, moveToSecond, secondOrder, setIconic, setSecondWidth, windowPanels,
   normaliseDock, openPanel, resetDock, setActiveTab, setFolded, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
 } from './panelDock.js';
 
@@ -12,7 +13,7 @@ const alone = () => normaliseDock({ groups: {} });
 const rect = (x = 5, y = 5, extra = {}) => ({ x, y, w: 300, h: null, ...extra });
 
 test('the default order is layers, comps, swatches, overlays, advanced, with Swatches and Overlays as tabs of one frame', () => {
-  assert.deepEqual(defaultDock().order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(defaultDock().order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   assert.deepEqual(defaultDock().groups, { swatches: { tabs: ['swatches', 'overlays'], active: 'swatches' } });
   assert.deepEqual(resetDock(), defaultDock());
   assert.deepEqual(dockedOrder(defaultDock()), ['layers', 'comps', 'swatches', 'motion', 'advanced']);
@@ -24,9 +25,9 @@ test('the default order is layers, comps, swatches, overlays, advanced, with Swa
 test('normalise drops unknown ids, repeats, and adds missing panels in their default place', () => {
   const state = normaliseDock({ order: ['advanced', 'bogus', 'layers', 'advanced'] });
   // advanced and layers keep the saved order; the missing ones go back after layers, tabs after their host.
-  assert.deepEqual(state.order, ['advanced', 'layers', 'comps', 'swatches', 'overlays', 'motion']);
-  assert.deepEqual(normaliseDock({ order: ['swatches', 'layers', 'advanced'] }).order, ['swatches', 'overlays', 'motion', 'layers', 'comps', 'advanced']);
-  assert.deepEqual(normaliseDock({ order: ['layers', 'advanced'] }).order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(state.order, ['advanced', 'layers', 'properties', 'comps', 'swatches', 'overlays', 'motion']);
+  assert.deepEqual(normaliseDock({ order: ['swatches', 'layers', 'advanced'] }).order, ['swatches', 'overlays', 'motion', 'layers', 'properties', 'comps', 'advanced']);
+  assert.deepEqual(normaliseDock({ order: ['layers', 'advanced'] }).order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
 });
 
 test('normalise survives garbage and clamps numbers', () => {
@@ -46,7 +47,7 @@ test('normalise survives garbage and clamps numbers', () => {
 test('moveDocked reorders and un-floats', () => {
   let state = alone();
   state = moveDocked(state, 'layers', 2);
-  assert.deepEqual(state.order, ['comps', 'swatches', 'layers', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(state.order, ['properties', 'comps', 'swatches', 'layers', 'overlays', 'motion', 'advanced']);
   state = floatPanel(state, 'comps', rect());
   assert.deepEqual(dockedOrder(state), ['swatches', 'layers', 'overlays', 'motion', 'advanced']);
   state = dockPanel(state, 'comps', 0);
@@ -90,13 +91,13 @@ test('the dock is saved under the v5 key; older keys are still known for the one
   assert.equal(DOCK_KEY_V3, 'lw_layout_panel_dock_v3');
   assert.deepEqual(defaultDock().folded, {});
   assert.deepEqual(defaultDock().stacks, {});
-  assert.deepEqual(defaultDock().closed, {});
+  assert.deepEqual(defaultDock().closed, { properties: true });
 });
 
 test('joinGroup puts a panel in another one\'s frame as its last tab and shows it', () => {
   const state = joinGroup(defaultDock(), 'advanced', 'swatches');
   assert.deepEqual(state.groups, { swatches: { tabs: ['swatches', 'overlays', 'advanced'], active: 'advanced' } });
-  assert.deepEqual(state.order, ['layers', 'comps', 'swatches', 'overlays', 'advanced', 'motion']);
+  assert.deepEqual(state.order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'advanced', 'motion']);
   assert.equal(hostOf(state, 'advanced'), 'swatches');
   assert.deepEqual(groupOf(state, 'advanced'), { host: 'swatches', tabs: ['swatches', 'overlays', 'advanced'], active: 'advanced' });
   assert.equal(groupOf(state, 'layers'), null);
@@ -113,13 +114,13 @@ test('any panel can join any frame and host one: Layers and Comps are no longer 
   const state = alone();
   const layersIn = joinGroup(state, 'layers', 'advanced');
   assert.deepEqual(layersIn.groups, { advanced: { tabs: ['advanced', 'layers'], active: 'layers' } });
-  assert.deepEqual(layersIn.order, ['comps', 'swatches', 'overlays', 'motion', 'advanced', 'layers']);
+  assert.deepEqual(layersIn.order, ['properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced', 'layers']);
   const compsHost = joinGroup(state, 'advanced', 'comps');
   assert.deepEqual(compsHost.groups.comps.tabs, ['comps', 'advanced']);
   // Layers hosting a frame, with Comps as a tab.
   const both = joinGroup(state, 'comps', 'layers');
   assert.deepEqual(both.groups.layers, { tabs: ['layers', 'comps'], active: 'comps' });
-  assert.deepEqual(both.order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(both.order, ['layers', 'comps', 'properties', 'swatches', 'overlays', 'motion', 'advanced']);
   assert.equal(joinGroup(state, 'swatches', 'swatches'), state);
 });
 
@@ -145,7 +146,7 @@ test('takeOut ends a two-tab group, keeps the panel docked after the frame, and 
   let state = defaultDock();
   const out = takeOut(state, 'overlays');
   assert.deepEqual(out.groups, {});
-  assert.deepEqual(out.order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(out.order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   assert.deepEqual(dockedOrder(out), ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   // The host leaves a floating frame: the other tab keeps floating at the same place.
   state = floatPanel(setHeight(state, 'swatches', 300), 'swatches', rect(9, 9));
@@ -159,10 +160,10 @@ test('takeOut ends a two-tab group, keeps the panel docked after the frame, and 
 
 test('moving a frame moves its tabs together, and takeOut then move sends one tab alone', () => {
   let state = moveDocked(defaultDock(), 'swatches', 0);
-  assert.deepEqual(state.order, ['swatches', 'overlays', 'layers', 'comps', 'motion', 'advanced']);
+  assert.deepEqual(state.order, ['swatches', 'overlays', 'layers', 'properties', 'comps', 'motion', 'advanced']);
   assert.deepEqual(dockedOrder(state), ['swatches', 'layers', 'comps', 'motion', 'advanced']);
   state = moveDocked(takeOut(state, 'overlays'), 'overlays', 4);
-  assert.deepEqual(state.order, ['swatches', 'layers', 'comps', 'motion', 'overlays', 'advanced']);
+  assert.deepEqual(state.order, ['swatches', 'layers', 'properties', 'comps', 'motion', 'overlays', 'advanced']);
   assert.deepEqual(state.groups, {});
 });
 
@@ -197,7 +198,7 @@ test('normalise repairs saved groups', () => {
   const apart = normaliseDock({ order: ['swatches', 'layers', 'comps', 'advanced'], groups: { swatches: { tabs: ['swatches', 'advanced'] } },
     floating: { advanced: rect(1, 1), swatches: rect(2, 2) } });
   // Overlays, missing from the saved order, comes back right after Swatches, the default panel before it.
-  assert.deepEqual(apart.order, ['swatches', 'advanced', 'overlays', 'motion', 'layers', 'comps']);
+  assert.deepEqual(apart.order, ['swatches', 'advanced', 'overlays', 'motion', 'layers', 'properties', 'comps']);
   assert.equal(apart.floating.advanced, undefined);
   assert.equal(apart.floating.swatches.x, 2);
   // Garbage in the groups field is the default (Swatches and Overlays together); an empty object is no groups at all.
@@ -262,7 +263,7 @@ test('takeOut keeps the fold with the frame and gives the leaver the same fold; 
 
 test('a reset clears every fold, stack and closed panel', () => {
   assert.deepEqual(resetDock().folded, {});
-  assert.deepEqual(resetDock().closed, {});
+  assert.deepEqual(resetDock().closed, { properties: true });
 });
 
 test('the filler is the last open resizable docked frame; folded and floating ones do not count', () => {
@@ -319,7 +320,7 @@ const memoryStorage = entries => {
 test('a v4 arrangement keeps the old Pattern panel\'s place, float rectangle, height and fold, as the Swatches and Overlays frame', () => {
   const v4 = { order: ['patterns', 'layers', 'comps', 'advanced'], floating: { patterns: rect(1, 2), advanced: rect(7, 8) }, heights: { patterns: 250 }, folded: { patterns: true, comps: true } };
   const state = migrateDock(memoryStorage({ [DOCK_KEY_V4]: JSON.stringify(v4) }));
-  assert.deepEqual(state.order, ['swatches', 'overlays', 'motion', 'layers', 'comps', 'advanced']);
+  assert.deepEqual(state.order, ['swatches', 'overlays', 'motion', 'layers', 'properties', 'comps', 'advanced']);
   assert.deepEqual(state.groups, { swatches: { tabs: ['swatches', 'overlays'], active: 'swatches' } });
   assert.deepEqual(state.floating.swatches, rect(1, 2));
   assert.equal(state.floating.advanced.x, 7);
@@ -346,7 +347,7 @@ test('a v4 frame that held the Pattern panel with another keeps both of its tabs
   const asTab = upgradeDock({ groups: { advanced: { tabs: ['advanced', 'patterns'], active: 'patterns' } }, floating: { advanced: rect(4, 4) } }, 'overlays');
   assert.deepEqual(asTab.groups, { advanced: { tabs: ['advanced', 'swatches', 'overlays'], active: 'overlays' } });
   assert.equal(asTab.floating.advanced.x, 4);
-  assert.deepEqual(asTab.order.slice(0, 6).sort(), ['advanced', 'comps', 'layers', 'motion', 'overlays', 'swatches']);
+  assert.deepEqual(asTab.order.slice(0, 7).sort(), ['advanced', 'comps', 'layers', 'motion', 'overlays', 'properties', 'swatches']);
 });
 
 test('a v4 state with Swatches or Overlays-free garbage still reads, and the v5 key wins over older ones', () => {
@@ -366,7 +367,7 @@ test('an arrangement from v3 and the old per-panel fold keys is carried over', (
   store.set(LEGACY_FOLD_KEYS.patterns, '1');
   store.set(LEGACY_FOLD_KEYS.layers, '0');
   const state = migrateDock(storage);
-  assert.deepEqual(state.order, ['swatches', 'overlays', 'motion', 'layers', 'comps', 'advanced']);
+  assert.deepEqual(state.order, ['swatches', 'overlays', 'motion', 'layers', 'properties', 'comps', 'advanced']);
   assert.equal(state.floating.advanced.x, 1);
   assert.equal(state.heights.swatches, 250);
   assert.deepEqual(state.folded, { swatches: true, comps: true });
@@ -384,7 +385,7 @@ test('an arrangement from v3 and the old per-panel fold keys is carried over', (
 test('closing a panel keeps its place and group; opening it again puts it back', () => {
   let state = closePanel(defaultDock(), 'overlays');
   assert.equal(isClosed(state, 'overlays'), true);
-  assert.deepEqual(state.closed, { overlays: true });
+  assert.deepEqual(state.closed, { overlays: true, properties: true });
   // It stays in the order and in its group, but the frame shows only what is open.
   assert.deepEqual(state.order, defaultDock().order);
   assert.deepEqual(frameIds(state, 'swatches'), ['swatches', 'overlays']);
@@ -393,7 +394,7 @@ test('closing a panel keeps its place and group; opening it again puts it back',
   assert.deepEqual(dockedOrder(state), ['layers', 'comps', 'swatches', 'motion', 'advanced']);
   assert.equal(closePanel(state, 'overlays'), state);
   state = openPanel(state, 'overlays');
-  assert.deepEqual(state.closed, {});
+  assert.deepEqual(state.closed, { properties: true });
   assert.deepEqual(groupOf(state, 'swatches'), { host: 'swatches', tabs: ['swatches', 'overlays'], active: 'overlays' });
   assert.equal(openPanel(state, 'overlays'), state);
   assert.equal(setPanelOpen(state, 'layers', false).closed.layers, true);
@@ -431,9 +432,14 @@ test('a closed panel keeps the float rectangle and fold of its frame, and a pane
 });
 
 test('normalise keeps closed only for known panels and ignores garbage', () => {
-  assert.deepEqual(normaliseDock({ closed: { layers: true, bogus: true, comps: 1 } }).closed, { layers: true });
-  assert.deepEqual(normaliseDock({ closed: 'x' }).closed, {});
-  assert.deepEqual(normaliseDock({ closed: [true] }).closed, {});
+  assert.deepEqual(normaliseDock({ closed: { layers: true, bogus: true, comps: 1 } }).closed, { layers: true, properties: true });
+  assert.deepEqual(normaliseDock({ closed: 'x' }).closed, { properties: true });
+  assert.deepEqual(normaliseDock({ closed: [true] }).closed, { properties: true });
+  // An arrangement that already lists Properties decides for itself: open stays open, closed stays closed.
+  assert.deepEqual(normaliseDock({ order: [...DOCK_IDS], closed: {} }).closed, {});
+  assert.deepEqual(normaliseDock({ order: [...DOCK_IDS], closed: { properties: true } }).closed, { properties: true });
+  // One saved before Properties existed gets it closed, so its layout does not change.
+  assert.deepEqual(normaliseDock({ order: ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced'] }).closed, { properties: true });
 });
 
 test('a tab dragged out of a frame whose other tab is closed leaves a closed panel alone, and the rest still work', () => {
@@ -583,11 +589,134 @@ test('normalise repairs saved stacks', () => {
 });
 
 test('Motion is a panel of its own: after Overlays by default, and a saved arrangement without it gains it there', () => {
-  assert.deepEqual(defaultDock().order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(defaultDock().order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   assert.equal(DOCKED_DEFAULT_H.motion > 0, true);
   const saved = normaliseDock({ order: ['layers', 'comps', 'swatches', 'overlays', 'advanced'], groups: { swatches: { tabs: ['swatches', 'overlays'], active: 'swatches' } } });
-  assert.deepEqual(saved.order, ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
+  assert.deepEqual(saved.order, ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced']);
   // Not a tab of the Swatches frame.
   assert.deepEqual(saved.groups.swatches.tabs, ['swatches', 'overlays']);
   assert.deepEqual(dockedOrder(saved), ['layers', 'comps', 'swatches', 'motion', 'advanced']);
+});
+
+// ---- icons ----
+
+test('a floating frame shrinks to icons and opens out again; a docked one cannot', () => {
+  const docked = alone();
+  assert.equal(setIconic(docked, 'layers', true), docked);
+  const floated = floatPanel(docked, 'layers', rect());
+  const iconic = setIconic(floated, 'layers', true);
+  assert.equal(isIconic(iconic, 'layers'), true);
+  assert.equal(iconicTop(iconic, 'layers'), 'layers');
+  assert.equal(setIconic(iconic, 'layers', true), iconic);
+  assert.equal(isIconic(setIconic(iconic, 'layers', false), 'layers'), false);
+});
+
+test('a stack shrinks as one window, and its icons are every panel of every frame', () => {
+  let state = floatPanel(floatPanel(normaliseDock({}), 'layers', rect(5, 5)), 'advanced', rect(400, 5));
+  state = stackFrame(state, 'advanced', 'layers', 'below');
+  assert.deepEqual(windowPanels(state, 'layers'), ['layers', 'advanced']);
+  const iconic = setIconic(state, 'advanced', true);
+  assert.equal(iconicTop(iconic, 'advanced'), 'layers');
+  assert.equal(iconicTop(iconic, 'layers'), 'layers');
+  // The window's top leaves: the strip follows the window to the next frame.
+  const left = leaveStack(iconic, 'layers');
+  assert.equal(isIconic(left, 'advanced'), true);
+  assert.equal(isIconic(left, 'layers'), false);
+});
+
+test('a frame in a tab group lists every tab as an icon', () => {
+  const floated = floatPanel(normaliseDock({}), 'swatches', rect());
+  assert.deepEqual(windowPanels(floated, 'swatches'), ['swatches', 'overlays']);
+});
+
+test('docking an iconic window drops the icons', () => {
+  const iconic = setIconic(floatPanel(alone(), 'layers', rect()), 'layers', true);
+  const docked = moveDocked(iconic, 'layers', 0);
+  assert.deepEqual(docked.iconic, {});
+  // Floated again later it is a full frame.
+  assert.equal(isIconic(floatPanel(docked, 'layers', rect()), 'layers'), false);
+});
+
+test('normalise keeps icons only for a window that floats, and old saves without them stay valid', () => {
+  const state = normaliseDock({ groups: {}, floating: { layers: rect() }, iconic: { layers: true, advanced: true, bogus: true } });
+  assert.deepEqual(state.iconic, { layers: true });
+  assert.deepEqual(normaliseDock({ groups: {} }).iconic, {});
+  assert.deepEqual(normaliseDock({ groups: {}, iconic: 'x' }).iconic, {});
+});
+
+// ---- the second column ----
+
+test('a second column starts empty, comes with the first panel docked into it, and goes with the last', () => {
+  const state = defaultDock();
+  assert.equal(hasSecondColumn(state), false);
+  assert.deepEqual(state.columns, { second: [], secondW: SECOND_DEFAULT_W });
+  const one = moveToSecond(state, 'motion', 0);
+  assert.equal(hasSecondColumn(one), true);
+  assert.deepEqual(secondOrder(one), ['motion']);
+  assert.equal(columnOf(one, 'motion'), 'second');
+  assert.equal(dockedOrder(one).includes('motion'), false);
+  const two = moveToSecond(one, 'advanced', 0);
+  assert.deepEqual(secondOrder(two), ['advanced', 'motion']);
+  assert.deepEqual(secondOrder(moveToSecond(two, 'layers', 5)), ['advanced', 'motion', 'layers']);
+  // Out again, to the main column, one at a time.
+  const back = moveDocked(two, 'advanced', 0);
+  assert.deepEqual(secondOrder(back), ['motion']);
+  assert.equal(dockedOrder(back)[0], 'advanced');
+  const gone = moveDocked(back, 'motion', 1);
+  assert.equal(hasSecondColumn(gone), false);
+  assert.deepEqual(gone.columns.second, []);
+});
+
+test('a frame docked in the second column moves with its tabs, and a tab taken out stays in the column', () => {
+  let state = moveToSecond(defaultDock(), 'swatches', 0);
+  assert.deepEqual(secondOrder(state), ['swatches']);
+  assert.equal(dockedOrder(state).includes('overlays'), false);
+  state = takeOut(state, 'overlays');
+  assert.deepEqual(secondOrder(state), ['swatches', 'overlays']);
+  const rejoined = joinGroup(state, 'overlays', 'swatches');
+  assert.deepEqual(secondOrder(rejoined), ['swatches']);
+  // Taking out the host: the next tab leads and holds the place.
+  const host = takeOut(moveToSecond(defaultDock(), 'swatches', 0), 'swatches');
+  assert.deepEqual(secondOrder(host), ['overlays', 'swatches']);
+});
+
+test('a frame that floats leaves the second column, and a closed one keeps its place there', () => {
+  const two = moveToSecond(moveToSecond(defaultDock(), 'motion', 0), 'advanced', 1);
+  const floated = floatPanel(two, 'motion', rect());
+  assert.deepEqual(secondOrder(floated), ['advanced']);
+  assert.deepEqual(floated.columns.second, ['advanced']);
+  const closed = closePanel(two, 'advanced');
+  assert.deepEqual(secondOrder(closed), ['motion']);
+  assert.deepEqual(openPanel(closed, 'advanced').columns.second, ['motion', 'advanced']);
+  assert.deepEqual(secondOrder(openPanel(closed, 'advanced')), ['motion', 'advanced']);
+  // Closing the only panel leaves no column to draw; opening it brings it back where it was.
+  const lone = closePanel(moveToSecond(defaultDock(), 'motion', 0), 'motion');
+  assert.equal(hasSecondColumn(lone), false);
+  assert.equal(hasSecondColumn(openPanel(lone, 'motion')), true);
+});
+
+test('each column has its own filler and its own neighbour below', () => {
+  const state = moveToSecond(moveToSecond(defaultDock(), 'motion', 0), 'advanced', 1);
+  assert.equal(fillerHost(state, 'second'), 'advanced');
+  assert.equal(fillerHost(state), 'swatches');
+  assert.equal(neighbourBelow(state, 'motion'), 'advanced');
+  assert.equal(neighbourBelow(state, 'advanced'), null);
+  assert.equal(neighbourBelow(state, 'swatches'), null);
+  assert.equal(neighbourBelow(state, 'layers'), 'swatches');
+});
+
+test('the second column width is clamped and normalise drops what cannot be there', () => {
+  const state = moveToSecond(defaultDock(), 'motion', 0);
+  assert.equal(setSecondWidth(state, 10).columns.secondW, SECOND_MIN_W);
+  assert.equal(setSecondWidth(state, 9999).columns.secondW, SECOND_MAX_W);
+  assert.equal(setSecondWidth(state, 300).columns.secondW, 300);
+  assert.equal(setSecondWidth(state, SECOND_DEFAULT_W), state);
+  const raw = { groups: {}, floating: { advanced: rect() }, columns: { second: ['motion', 'bogus', 'motion', 'advanced', 'overlays'], secondW: 5000 } };
+  const clean = normaliseDock(raw);
+  assert.deepEqual(clean.columns, { second: ['motion', 'overlays'], secondW: SECOND_MAX_W });
+  // Old saves without columns stay valid.
+  assert.deepEqual(normaliseDock({ groups: {} }).columns, { second: [], secondW: SECOND_DEFAULT_W });
+  assert.deepEqual(normaliseDock({ groups: {}, columns: 'x' }).columns, { second: [], secondW: SECOND_DEFAULT_W });
+  // A tab of a group is not a host, so it cannot lead the column.
+  assert.deepEqual(normaliseDock({ columns: { second: ['overlays'] } }).columns.second, []);
 });

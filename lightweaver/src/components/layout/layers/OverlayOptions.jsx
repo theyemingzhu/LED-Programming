@@ -13,6 +13,8 @@ import { OverlayTargetsMenu } from './OverlaySettings.jsx';
 import { overlayHistoryStep } from './overlayStore.js';
 import { mediaDurationSeconds, overlayPictureKey } from '../../../lib/overlayMedia.js';
 import { readOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
+import { overlayLoopSample } from '../../../lib/overlayLoops.js';
+import { LOOP_SHELF_HELP, LOOP_SHELF_TITLE, loopPatch, loopShelf, leaveLoopPatch } from '../../../lib/overlayLoopShelf.js';
 
 // Overlay options: everything about one overlay in one box, the same kind of
 // box as Layer options (a plain dialog over the side panel, the artwork stays
@@ -114,6 +116,69 @@ function OverlayPreview({ overlay }) {
   }, [key]);
   return <canvas ref={canvasRef} className="oopt-preview" width={PREVIEW_CELLS * 8} height={28} data-testid="overlay-opt-preview"
                  role="img" aria-label={`${overlay.name}, as it plays`}/>;
+}
+
+
+// The Loops shelf: a card for each ready loop, drawn moving. One timer draws
+// every thumbnail (a small grid of the loop across a plain frame), still when
+// motion is reduced.
+const THUMB_W = 40;
+const THUMB_H = 26;
+function LoopThumb({ id, canvasRefs }) {
+  return <canvas ref={node => { if (node) canvasRefs.current.set(id, node); else canvasRefs.current.delete(id); }} className="oopt-loop-thumb"
+                 width={THUMB_W} height={THUMB_H} aria-hidden="true"/>;
+}
+
+function LoopShelf({ overlay, name, set }) {
+  const cards = loopShelf(overlay.picture);
+  const canvasRefs = useRef(new Map());
+  useEffect(() => {
+    const image = new ImageData(THUMB_W, THUMB_H);
+    const draw = t => {
+      for (const [id, canvas] of canvasRefs.current) {
+        const context = canvas.getContext?.('2d');
+        if (!context) continue;
+        for (let y = 0; y < THUMB_H; y += 1) {
+          for (let x = 0; x < THUMB_W; x += 1) {
+            const { rgb } = overlayLoopSample(id, (x + 0.5) / THUMB_W, (y + 0.5) / THUMB_H, t);
+            const at = (y * THUMB_W + x) * 4;
+            image.data[at] = rgb[0]; image.data[at + 1] = rgb[1]; image.data[at + 2] = rgb[2]; image.data[at + 3] = 255;
+          }
+        }
+        context.putImageData(image, 0, 0);
+      }
+    };
+    if (reducedMotion()) { draw(6); return undefined; }
+    let frameId = 0;
+    const start = performance.now();
+    let last = -1000;
+    const tick = time => {
+      if (time - last >= 120) { last = time; draw(6 + (time - start) / 1000); }
+      frameId = requestAnimationFrame(tick);
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, []);
+  const selected = cards.find(card => card.selected);
+  return (
+    <section className="oopt-section" aria-labelledby="oopt-loops" data-testid="overlay-loop-shelf">
+      <h3 id="oopt-loops" className="oopt-head">{LOOP_SHELF_TITLE}</h3>
+      <p className="oopt-help">{LOOP_SHELF_HELP}</p>
+      <div className="oopt-loops" role="group" aria-label={`Loops for ${name}`}>
+        {cards.map(card => (
+          <button key={card.id} type="button" className="oopt-loop" aria-pressed={card.selected} data-testid={`overlay-loop-${card.id}`}
+                  title={card.note} onClick={() => { const patch = loopPatch(overlay, card.id); if (patch) set(patch); }}>
+            <LoopThumb id={card.id} canvasRefs={canvasRefs}/>
+            <span className="oopt-loop-name">{card.name}</span>
+            {card.selected && <span className="oopt-loop-state" data-testid={`overlay-loop-${card.id}-selected`}>Playing</span>}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <button type="button" className="oopt-chip is-quiet oopt-loops-off" data-testid="overlay-loop-remove" onClick={() => set(leaveLoopPatch(overlay))}>Use a pattern instead</button>
+      )}
+    </section>
+  );
 }
 
 // The presets: built in, then the owner's own, then Save as preset...
@@ -219,6 +284,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const L = OVERLAY_EFFECT_LIMITS;
   const speed = overlaySpeed(overlay);
   const isClip = picture.mode === 'media';
+  const isLoop = picture.mode === 'loop';
   const chooseClip = async file => {
     if (!file) return;
     setClipState({ busy: true, error: '' });
@@ -250,6 +316,8 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
           <Presets overlay={overlay} groupings={groupings} update={update} change={{ groupingId }}/>
         </div>
 
+        <LoopShelf overlay={overlay} name={name} set={set}/>
+
         <section className="oopt-section" aria-labelledby="oopt-picture">
           <h3 id="oopt-picture" className="oopt-head">Picture</h3>
           <div className="oopt-grid">
@@ -272,7 +340,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
               </span>
             </Row>
             {clipState.error && <p className="oopt-label" role="alert" data-testid="overlay-opt-clip-error">{clipState.error}</p>}
-            {!isClip && (<>
+            {!isClip && !isLoop && (<>
             <Row label="Kind">
               <span className="ptn-seg oopt-seg" role="group" aria-label={`Kind of ${name}`}>
                 {[['sweep', 'Sweep'], ['rings', 'Rings']].map(([mode, label]) => (
@@ -311,7 +379,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
         <section className="oopt-section" aria-labelledby="oopt-motion">
           <h3 id="oopt-motion" className="oopt-head">Motion</h3>
           <div className="oopt-grid">
-            {!isClip && <>
+            {!isClip && !isLoop && <>
             <Slider id="speed" label="Speed" name={name} min={0} max={100} value={Math.round(speed * 100)} text={percent(speed)}
                     onChange={value => set(overlaySpeedPatch(overlay, value / 100), true)}/>
             <Row label="Reverse" htmlFor="oopt-reverse">

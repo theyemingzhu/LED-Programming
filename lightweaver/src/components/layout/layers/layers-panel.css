@@ -1065,3 +1065,8 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .ptn-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* The reserved Recent row says what it is for until the first swatch is used. */
 .ptn-recent-row:empty::before { content: "Swatches you use show up here"; grid-column: 1 / -1; align-self: center; color: var(--text-faint); font-size: var(--text-small); }
+
+/* A twin's row sits under its source: no LEDs of its own, so the count column says "parallel". */
+.lyr-row-twin .lyr-name { color: var(--text-mid); }
+.lyr-twin-mark { flex: none; margin-right: var(--space-1); color: var(--text-lo); font-size: var(--text-small); }
+.lyr-parallel { flex: none; margin-left: auto; padding-right: var(--space-1); color: var(--text-lo); font-size: var(--text-caption); white-space: nowrap; }

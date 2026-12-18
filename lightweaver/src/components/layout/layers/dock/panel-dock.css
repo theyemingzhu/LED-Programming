@@ -241,3 +241,90 @@ body.is-dock-resizing, body.is-dock-resizing * { cursor: row-resize !important; 
   .dock-panel[data-floating] { animation: dock-float-in 140ms ease-out; }
   @keyframes dock-float-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
 }
+
+/* ---- shrink to icons ---- */
+/* A floating window shrunk to icons shows only its strip; a panel pulled out of the strip is the same element, fixed beside it. */
+.dock-panel[data-iconic]:not([data-flyout]) { display: none !important; }
+.dock-stack[data-iconic] { display: contents; animation: none; }
+.dock-panel[data-iconic][data-flyout] {
+  position: fixed;
+  z-index: 36;
+  box-sizing: border-box;
+  max-height: calc(100vh - var(--space-4));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-canvas) 70%, transparent), 0 0 0 1px color-mix(in oklch, var(--accent-hi) 25%, transparent);
+}
+.dock-panel[data-iconic][data-flyout] > section { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.dock-iconic {
+  position: fixed;
+  z-index: 35;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: calc(var(--space-1) * 10);
+  max-height: calc(100vh - var(--space-4));
+  padding: 0 0 var(--space-1);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-canvas) 70%, transparent), 0 0 0 1px color-mix(in oklch, var(--accent-hi) 25%, transparent);
+}
+.dock-iconic-grip { flex: none; align-self: stretch; height: var(--space-3); background: var(--panel-band); box-shadow: inset 0 2px 0 var(--accent-hi); cursor: grab; touch-action: none; }
+.dock-iconic-btn { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: calc(var(--space-1) * 8); height: calc(var(--space-1) * 8); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-mid); cursor: pointer; }
+.dock-iconic-btn svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.dock-iconic-btn:hover { background: var(--bg-elev-2); color: var(--text-hi); }
+.dock-iconic-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-hi); }
+.dock-iconic-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.dock-iconic-letter { font-size: var(--text-small); font-weight: 600; }
+.dock-iconic-sep { width: calc(var(--space-1) * 5); height: 0; border-top: 1px solid var(--border-soft); }
+.dock-shrink-btn { order: 9; display: inline-grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); margin-left: var(--space-1); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-lo); cursor: pointer; }
+.dock-shrink-btn svg { width: var(--space-3); height: var(--space-3); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dock-shrink-btn:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); color: var(--text-hi); }
+.dock-shrink-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+@media (pointer: coarse), (max-width: 600px) {
+  .dock-shrink-btn { width: calc(var(--space-1) * 11); height: calc(var(--space-1) * 11); }
+}
+
+/* ---- the second column ---- */
+/* Fixed beside the main column (its left, top and height are measured from it); the side panel's grid column is widened by the same
+   width, so the canvas gives way. It has a dock of its own inside. */
+.dock-second-col { position: fixed; z-index: 30; box-sizing: border-box; display: flex; min-width: 0; min-height: 0; background: var(--bg-panel); border-left: 1px solid var(--border-hair); }
+.dock-second-col > .dock { flex: 1 1 0; min-width: 0; }
+.dock-col-resize { position: absolute; left: calc(var(--space-1) * -1); top: 0; bottom: 0; z-index: 3; width: calc(var(--space-1) * 2); cursor: col-resize; touch-action: none; }
+.dock-col-resize > span { position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--accent-hi); opacity: 0; transition: opacity 0.12s; }
+.dock-col-resize:hover > span, .dock-col-resize[data-active] > span, .dock-col-resize:focus-visible > span { opacity: 1; }
+.dock-col-resize:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+body.is-dock-col-resizing, body.is-dock-col-resizing * { cursor: col-resize !important; user-select: none; }
+/* A drop along the main column's left edge starts the second column: a band there, like the stack target. */
+.dock-column-target { position: fixed; z-index: 86; box-sizing: border-box; border: 1px solid var(--accent-line); border-radius: 2px; background: color-mix(in oklch, var(--accent-hi) 55%, transparent); pointer-events: none; }
+/* The collapsed rail pulls panels out of whichever column they were in: the boxes step aside and the panels follow the rail's own rules. */
+@media (min-width: 901px) {
+  .la--rail:not(.specs-open) .dock-second-col, .la--rail:not(.specs-open) .dock-second-col > .dock { display: contents; }
+  .la--rail .dock-col-resize { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-col-resize > span { transition: none; }
+}
+
+/* ---- workspaces: the Window menu's label and its small name dialog ---- */
+.dock-window-label { display: block; padding: var(--space-1) var(--space-3); color: var(--text-lo); font-size: var(--text-caption); }
+.dock-dialog-scrim { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; background: color-mix(in srgb, var(--bg-canvas) 55%, transparent); }
+.dock-dialog { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); width: min(calc(var(--space-1) * 80), calc(100vw - var(--space-6))); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-hi); box-shadow: 0 10px 28px color-mix(in srgb, var(--bg-canvas) 70%, transparent); }
+.dock-dialog-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
+.dock-dialog-label { color: var(--text-mid); font-size: var(--text-small); }
+.dock-dialog-input { box-sizing: border-box; width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-hi); font: inherit; }
+.dock-dialog-input:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.dock-dialog-input[aria-invalid="true"] { border-color: var(--danger); }
+.dock-dialog-note, .dock-dialog-text { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
+.dock-dialog-note { color: var(--danger); }
+.dock-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+.dock-dialog-btn { padding: var(--space-1) var(--space-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev); color: var(--text-hi); font: inherit; cursor: pointer; }
+.dock-dialog-btn:hover { background: var(--bg-elev-2); }
+.dock-dialog-btn.is-primary { border-color: var(--accent-line); }
+.dock-dialog-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
