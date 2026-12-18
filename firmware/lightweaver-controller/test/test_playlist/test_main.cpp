@@ -317,7 +317,12 @@ void test_client_origin_routes() {
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("GET", "/api/config"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("GET", "/api/reboot"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("POST", "/api/wiring/activate"));
-  TEST_ASSERT_FALSE(clientHttpRouteAllowed("POST", "/api/owner/capability"));
+  // 1.7.0: Play with light lets the phone player take the owner permission and stream frames.
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/owner/capability"));
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/stream/lease"));
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/stream/frame"));
+  TEST_ASSERT_TRUE(clientHttpRouteAllowed("POST", "/api/stream/stop"));
+  TEST_ASSERT_FALSE(clientHttpRouteAllowed("GET", "/api/owner/capability"));
   TEST_ASSERT_TRUE(clientHttpRouteAllowed("OPTIONS", "/api/config"));
   TEST_ASSERT_FALSE(clientHttpRouteAllowed("OPTIONS", "/api/reboot"));
 }
