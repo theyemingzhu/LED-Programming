@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 #include "LightweaverSmoothDim.h"
-=======
 #include "LightweaverEvolve.h"
->>>>>>> origin/claude/evolve-fw
 #include "LightweaverSharedClock.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
