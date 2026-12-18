@@ -30,6 +30,7 @@ import { playbackSlotsInStripFrame } from './wiringCompiler.js';
 import { applySymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 import { normalizeOverlayMedia, overlayMediaSample } from './overlayMedia.js';
+import { isOverlayLoopId, overlayLoopSample } from './overlayLoops.js';
 import { LWSEQ_HEADER_BYTES, LWSEQ_MAX_PIXELS, assertLwseqPixelCount, toLwseqBytes } from './standaloneController.js';
 
 // The same two limits the other recorders use. Kept as literals so this file
@@ -98,10 +99,12 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
   const limits = PLACED_LOOK_LIMITS;
   // A GIF or video strip (lib/overlayMedia.js); without a whole strip it is a rings picture.
   const media = raw.mode === 'media' ? normalizeOverlayMedia(raw.media) : null;
+  // A ready loop from the Loop library (lib/overlayLoops.js): only its id is kept.
+  const loop = !media && raw.mode === 'loop' && isOverlayLoopId(raw.loop) ? raw.loop : null;
   const coloursIn = Array.isArray(raw.colours) ? raw.colours : [];
   return {
     kind: 'placed',
-    mode: media ? 'media' : raw.mode === 'sweep' ? 'sweep' : 'rings',
+    mode: media ? 'media' : loop ? 'loop' : raw.mode === 'sweep' ? 'sweep' : 'rings',
     frame: {
       x: number(rawFrame.x, home.x),
       y: number(rawFrame.y, home.y),
@@ -120,6 +123,7 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
     reverse: raw.reverse === true,
     alikeOnSides: raw.alikeOnSides !== false,
     ...(media ? { media } : {}),
+    ...(loop ? { loop } : {}),
   };
 }
 
@@ -176,6 +180,10 @@ function colourAtPhase(look, point, phase) {
     const hit = u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayMediaSample(look.media, u, v, phase);
     return hit ? hit.rgb : null;
   }
+  if (look.mode === 'loop') {
+    const hit = u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayLoopSample(look.loop, u, v, phase);
+    return hit ? hit.rgb : null;
+  }
   const hit = levelAt(look, u, v, phase);
   if (!hit) return null;
   const [a, b] = look.colours;
@@ -202,6 +210,9 @@ export function placedLookSample(look, point, t = 0) {
   const { u, v } = toPlacedFrame(look, point);
   if (look.mode === 'media') {
     return u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayMediaSample(look.media, u, v, t);
+  }
+  if (look.mode === 'loop') {
+    return u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayLoopSample(look.loop, u, v, t);
   }
   const hit = levelAt(look, u, v, t * look.speed);
   if (!hit) return null;

@@ -88,3 +88,16 @@
   .oopt-chip, .oopt-control, .oopt-seg button, .oopt-well { min-height: var(--control-h); }
   .oopt-chip-remove { display: inline-flex; align-items: center; justify-content: center; }
 }
+
+/* The Loops shelf: a card for each ready moving picture. */
+.oopt-help { margin: 0 0 var(--space-2); color: var(--text-lo); font-size: var(--text-small); }
+.oopt-loops { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--space-12), 1fr)); gap: var(--space-2); }
+@supports (width: min(100%, 1px)) { .oopt-loops { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr)); } }
+.oopt-loop { position: relative; display: grid; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--control-fill); color: var(--text-mid); font-size: var(--text-small); text-align: left; cursor: pointer; }
+.oopt-loop:hover { background: var(--control-hover); color: var(--text-hi); }
+.oopt-loop[aria-pressed="true"] { border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); box-shadow: 0 0 0 1px var(--control-selected-edge); }
+.oopt-loop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.oopt-loop-thumb { display: block; width: 100%; aspect-ratio: 40 / 26; border-radius: var(--r-sm, var(--r-md)); background: var(--bg-canvas); }
+.oopt-loop-name { padding: 0 var(--space-1) var(--space-1); font-weight: 600; }
+.oopt-loop-state { position: absolute; top: var(--space-2); right: var(--space-2); padding: 0 var(--space-2); border-radius: var(--r-md); background: var(--bg-app); color: var(--text-hi); font-size: var(--text-small); }
+.oopt-loops-off { margin-top: var(--space-2); }
