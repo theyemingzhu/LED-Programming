@@ -1,0 +1,122 @@
+import { test, expect } from '@playwright/test';
+
+// Canvas chrome (round one of the visual upgrades): the Control bar says what is
+// selected and edits it, rulers in mm make guides, and one status bar along the
+// bottom says the zoom, the cursor and the selection.
+
+const saved = (page: any) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
+
+async function openFence(page: any) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await expect(page.getByTestId('mode-arrange')).toBeVisible();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBe(1);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
+    const template = project.layout.strips[0];
+    const strips: any[] = []; const runs: any[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const x = 90 + i * 65 + (i >= 4 ? 40 : 0);
+      const pixels = Array.from({ length: 20 }, (_, led) => ({ x, y: 50 + led * 15, index: 0 }));
+      strips.push({ ...template, id: `strip-${i + 1}`, name: `Bar ${i + 1}`, pathData: `M ${x} 50 L ${x} 335`, svgLength: 285, pixelCount: 20, pixels });
+      runs.push({ id: `run-strip-${i + 1}`, type: 'strip', verified: false, source: { stripId: `strip-${i + 1}`, from: 0, to: 19 }, directionPolicy: 'flexible', physicalDirection: 'source-forward', seamLed: null });
+    }
+    project.layout.strips = strips;
+    project.layout.wiring = { ...project.layout.wiring, runs, outputs: [
+      { id: 'out1', name: 'Output 1', pin: 16, runIds: runs.slice(0, 4).map(run => run.id) },
+      { id: 'out2', name: 'Output 2', pin: 17, runIds: runs.slice(4).map(run => run.id) },
+    ] };
+    const layer = (id: string, name: string, ids: number[], swatchId: string) => ({ id, name, mirrorOf: null, look: { swatchId }, children: ids.map(n => ({ stripId: `strip-${n}` })) });
+    project.layout.groupings = { version: 3, activeId: 'g1', swatches: {}, groupings: [{ id: 'g1', name: 'Fence', seeded: true, stripLooks: {}, layers: [
+      layer('l1', 'Left bars', [1, 2, 3, 4], 'plasma'), layer('l2', 'Right bars', [5, 6, 7, 8], 'rainbow'),
+    ] }] };
+    const text = JSON.stringify(project);
+    localStorage.setItem('lw_autosave_v3', text);
+    localStorage.setItem('lw_autosave_v3_backup', text);
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
+  await expect(page.getByTestId('layer-row-l1')).toBeVisible();
+}
+
+
+test('the Control bar follows the selection and its LED field edits the strip', async ({ page }) => {
+  await openFence(page);
+  const bar = page.getByTestId('control-bar');
+  await expect(bar).toHaveAttribute('data-kind', 'none');
+  await expect(page.getByTestId('control-bar-name')).toHaveText('No selection');
+  await expect(page.getByTestId('control-bar-artboard')).toContainText('mm');
+
+  await page.getByTestId('layer-row-l1').click();
+  await expect(bar).toHaveAttribute('data-kind', 'layer');
+  await expect(page.getByTestId('control-bar-name')).toHaveText('Left bars');
+  await expect(page.getByTestId('control-bar-layer-leds')).toHaveText('80');
+
+  const chips = page.locator('[data-strip-chips="strip-3"]').first();
+  const box = (await chips.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(bar).toHaveAttribute('data-kind', 'strip');
+  await expect(page.getByTestId('control-bar-name')).toHaveText('Bar 3');
+  await expect(page.getByTestId('canvas-status-selection')).toHaveText('Bar 3 · 20 LEDs');
+
+  const leds = page.getByTestId('control-bar-leds');
+  await leds.fill('24');
+  await leds.press('Enter');
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.find((s: any) => s.id === 'strip-3')?.pixelCount).toBe(24);
+  await expect(page.getByTestId('canvas-status-selection')).toHaveText('Bar 3 · 24 LEDs');
+});
+
+test('a guide is dragged out of the ruler, moved, and cleared from the View menu', async ({ page }) => {
+  await openFence(page);
+  const ruler = page.getByTestId('canvas-ruler-top');
+  await expect(ruler).toBeVisible();
+  await expect(page.getByTestId('canvas-ruler-left')).toBeVisible();
+  const rb = (await ruler.boundingBox())!;
+  await page.mouse.move(rb.x + 200, rb.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + 200, rb.y + 150, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('canvas-guide')).toHaveCount(1);
+
+  // The status bar reads the cursor in millimetres.
+  await page.mouse.move(rb.x + 300, rb.y + 300);
+  await expect(page.getByTestId('canvas-status-cursor')).toContainText('mm');
+  await expect(page.getByTestId('canvas-status-cursor')).toContainText('X');
+
+  // Dragged back onto its ruler, a guide goes away.
+  const guide = page.getByTestId('canvas-guide');
+  const gb = (await guide.boundingBox())!;
+  await page.mouse.move(gb.x + 300, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + 300, rb.y + 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('canvas-guide')).toHaveCount(0);
+
+  await page.mouse.move(rb.x + 260, rb.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + 260, rb.y + 180, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('canvas-guide')).toHaveCount(1);
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('view-menu-clear-guides').click();
+  await expect(page.getByTestId('canvas-guide')).toHaveCount(0);
+
+  // Rulers can be turned off from the View menu, and stay off.
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('view-menu-rulers').click();
+  await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('control-bar')).toBeVisible();
+  await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(0);
+});
+
+test('the artboard sits on the pasteboard and the lit canvas throws a wash of light', async ({ page }) => {
+  await openFence(page);
+  await expect(page.getByTestId('layout-artboard')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Light', exact: true }).first().click();
+  await expect(page.getByTestId('layout-light-wash')).toHaveCount(1);
+});

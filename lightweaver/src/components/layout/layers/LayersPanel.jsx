@@ -47,6 +47,8 @@ import { MotionPanel } from './MotionPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
+import { ControlBar } from './ControlBar.jsx';
+import { artboardLabel } from '../../../lib/canvasChrome.js';
 import { RowDragGhost } from './RowDragGhost.jsx';
 import { SelectionSection } from './SelectionSection.jsx';
 import { SwatchOptions } from './SwatchOptions.jsx';
@@ -139,7 +141,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -2242,6 +2244,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        }));
                        return '';
                      }}/>
+        <ControlBar slot={controlSlot} strip={advancedStrip} selectionCount={selectedIds.size} selectedIds={selectedIds}
+                  layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
+                  grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
+                  actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
+                  onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
+                  onEditSwatch={setEditingSwatch}/>
         {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
                        wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
         {optionsTarget && (
@@ -2400,6 +2408,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                      wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>
       </DockPanel>
       </PanelDock>
+      <ControlBar slot={controlSlot} strip={advancedStrip} selectionCount={selectedIds.size} selectedIds={selectedIds}
+                  layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
+                  grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
+                  actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
+                  onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
+                  onEditSwatch={setEditingSwatch}/>
       <LiveSwitch slot={liveSlot} phone={livePhone} testId="arrange-live" on={liveWanted}
                   sending={liveWanted && live?.state === 'live' && live?.delivered === true} problem={liveProblem}
                   disabled={live?.state === 'stopping'} blocked={Boolean(liveReason) && !liveWanted}

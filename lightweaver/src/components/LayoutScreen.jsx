@@ -56,10 +56,12 @@ import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { takeLedTotal } from '../lib/ledCountHandoff.js';
 import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
+import './layout/layout-type.css';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
 // side column's top row.
+const RULERS_KEY = 'lw_layout_rulers_v1';
 const projectKey = projectId => String(projectId || 'default');
 const modeKey = projectId => `lw_layout_mode:${projectKey(projectId)}`;
 const lockKey = projectId => `lw_layout_wiring_locked:${projectKey(projectId)}`;
@@ -238,6 +240,17 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [liveSlot, setLiveSlot] = useState(null);
   // Where Explore (the wall of variations) covers the canvas stage.
   const [exploreSlot, setExploreSlot] = useState(null);
+  // Where the Layers panel draws the Control bar, across the top of the canvas.
+  const [controlSlot, setControlSlot] = useState(null);
+  // Rulers along the canvas edges (View menu). On unless turned off.
+  const [rulers, setRulersState] = useState(() => { try { return window.localStorage.getItem(RULERS_KEY) !== '0'; } catch { return true; } });
+  const [guideCount, setGuideCount] = useState(0);
+  useEffect(() => {
+    const onCount = event => setGuideCount(Number(event.detail?.count) || 0);
+    window.addEventListener('lw:guides-count', onCount);
+    return () => window.removeEventListener('lw:guides-count', onCount);
+  }, []);
+  const setRulers = on => { setRulersState(on); try { window.localStorage.setItem(RULERS_KEY, on ? '1' : '0'); } catch { /* this visit only */ } };
   // The strip the guided placement in Wiring is lighting, or null.
   const [guideStripId, setGuideStripId] = useState(null);
   // Where Strip options would cut a strip ({ stripId, afterLed }) while its Divide at LED field is in use, or null.
@@ -749,6 +762,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // them needs a key the browser already uses.
   // Lights down: the chrome dims while a look plays and nothing moves.
   const lightsDown = useLightsDown({ playing: Boolean(previewPlaying) });
+  // Desktop canvas chrome: Control bar, rulers and status bar (canvas-chrome.css).
+  const canvasChrome = !phone && !installerSetup;
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
@@ -757,8 +772,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
     lightsDown: lightsDown.enabled, onToggleLightsDown: () => lightsDown.setEnabled(!lightsDown.enabled),
+    rulers: canvasChrome && rulers, onToggleRulers: canvasChrome ? () => setRulers(!rulers) : null,
+    onClearGuides: canvasChrome && rulers && guideCount > 0 ? () => window.dispatchEvent(new Event('lw:clear-guides')) : null,
   };
   const canvasProps = {
+    chrome: canvasChrome ? {
+      controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
+      rulers, pxPerMm: state.pxPerMm, projectId,
+    } : null,
     liveFrameRef,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
     strips: canvasStrips, layers, hidden, gpioColors: state.gpioColors, stripTints,
@@ -1276,7 +1297,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
