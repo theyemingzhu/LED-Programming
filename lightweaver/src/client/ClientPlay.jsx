@@ -35,7 +35,8 @@ export default function ClientPlay({ session, status, controls, palette, lookNam
     const ctx = canvas?.getContext?.('2d');
     if (!ctx) return;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#15120f';
+    const css = getComputedStyle(canvas);
+    ctx.fillStyle = css.getPropertyValue('--bg-canvas').trim() || 'black';
     ctx.fillRect(0, 0, W, H);
     const { positions, rows } = runRef.current?.paint || preview;
     const radius = Math.max(4, Math.min(16, (W / Math.max(8, Math.ceil(positions.length / Math.max(1, rows)))) * 0.42));
@@ -44,7 +45,7 @@ export default function ClientPlay({ session, status, controls, palette, lookNam
       const glow = Math.min(1, (rgb[0] + rgb[1] + rgb[2]) / 300);
       const x = position.x * W; const y = position.y * H;
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = '#3b342c';
+      ctx.fillStyle = css.getPropertyValue('--border').trim() || 'dimgray';
       ctx.beginPath(); ctx.arc(x, y, radius * 0.45, 0, 7); ctx.fill();
       if (glow > 0.02) {
         ctx.globalCompositeOperation = 'lighter';

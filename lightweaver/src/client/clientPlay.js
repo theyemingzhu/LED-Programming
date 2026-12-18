@@ -19,7 +19,9 @@ export const MAX_POINTS = 160;         // two fingers for 1.5 s at 28 fps is abo
 export const AMBIENT_LEVEL = 0.16;     // the soft glow underneath, as a share of full colour
 const ASPECT = 1.6;                    // the drawn map is 1.6 times wider than tall
 const BRUSH = 0.17;                    // brush radius in map heights (wider on a map of few rows, so a touch always reaches a row)
-const WARM = ['#ffb347', '#ff7a59', '#e84a8a', '#7a5cff', '#3fb6ff'];
+// LED colours (light, not interface): amber, coral, rose, violet, sky.
+const WARM = [[255, 179, 71], [255, 122, 89], [232, 74, 138], [122, 92, 255], [63, 182, 255]]
+  .map(rgb => `#${rgb.map(v => v.toString(16).padStart(2, '0')).join('')}`);
 export const DEFAULT_PALETTE = WARM;
 
 // ---- the card gate ----
