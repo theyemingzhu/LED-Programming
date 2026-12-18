@@ -74,7 +74,10 @@ export function PropertiesPanel({
 
   const stripList = useMemo(() => [...selectedIds].map(id => (strips || []).find(strip => strip.id === id)).filter(Boolean), [selectedIds, strips]);
   const lone = layerIds.length === 0 && stripList.length === 1 ? stripList[0] : (layerIds.length === 0 && selectedIds.size === 1 ? (allStrips || []).find(strip => strip.id === [...selectedIds][0]) || null : null);
-  const layer = layerIds.length === 1 && stripList.length === 0 ? findLayer(grouping, layerIds[0]) : null;
+  // Selecting a layer row also selects its strips; it still reads as one layer while every selected strip is in it.
+  const picked = layerIds.length === 1 ? findLayer(grouping, layerIds[0]) : null;
+  const inPicked = picked ? new Set(stripIdsIn(picked)) : null;
+  const layer = picked && [...selectedIds].every(id => inPicked.has(id)) ? picked : null;
   const swatchOf = look => (look?.swatchId ? swatchEntry(groupings, look.swatchId) : null);
   const total = list => list.reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
 
