@@ -45,6 +45,7 @@
 .lw-menubar-heading { padding-inline: var(--space-2); padding-block: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-micro); }
 
 /* On a narrower header the menus give way to the project name first. */
-@media (max-width: 1239px) { .top-menus { display: none; } }
+/* The menus need about 330 px beside the crumb and the header tools: below 1360 px the header keeps its old room and the menus wait. */
+@media (max-width: 1359px) { .top-menus { display: none; } }
 /* With the menus in the header, the wordmark steps back to the logo alone, as Illustrator's own bar has no name. */
-.topbar:has(.lw-menubar) .brand .name { display: none; }
+@media (min-width: 1360px) { .topbar:has(.lw-menubar) .brand .name { display: none; } }

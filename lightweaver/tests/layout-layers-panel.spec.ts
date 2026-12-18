@@ -540,15 +540,16 @@ test('Arrange has a Live key in the toolbar that waits for a card', async ({ pag
   await expect(page.getByTestId('arrange-live-lights-state')).toHaveText('Connect the card to see this on the strips.');
 });
 
-test('the Arrange footer is a total and three icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
+test('the Arrange footer is a total and four icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
   await expect(foot.getByTestId('layer-total-leds')).toHaveText(/^\d+$/);
   await expect(foot.getByTestId('layer-totals')).toContainText('LEDs');
   await expect(foot.locator('input')).toHaveCount(0);
-  await expect(foot.getByRole('button')).toHaveCount(3);
+  await expect(foot.getByRole('button')).toHaveCount(4);
   await expect(foot.getByTestId('layer-new')).toBeVisible();
+  await expect(foot.getByTestId('layer-new-overlay')).toBeVisible();
   await expect(foot.getByTestId('layer-kaleidoscope')).toBeVisible();
   await expect(foot.getByTestId('layer-delete')).toBeVisible();
   expect((await foot.boundingBox())!.height).toBeLessThanOrEqual(27);
