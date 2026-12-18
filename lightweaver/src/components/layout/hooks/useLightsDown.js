@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { LIGHTS_DOWN_IDLE_MS, readLightsDown, writeLightsDown } from '../../../lib/lightsDown.js';
+import { LIGHTS_DOWN_IDLE_MS, readLightsDown } from '../../../lib/lightsDown.js';
+import { WORKSPACE_PREFS_EVENT, setLightsDownEnabled } from '../../../lib/workspacePrefs.js';
 
 // Lights down: while a look plays and nobody moves or types for a few seconds,
 // the Layout chrome dims like a room going dark, so the light is what you see.
@@ -13,7 +14,13 @@ const somethingOpen = () => Boolean(document.querySelector(OPEN_THINGS));
 export function useLightsDown({ playing }) {
   const [enabled, setEnabledState] = useState(readLightsDown);
   const [dim, setDim] = useState(false);
-  const setEnabled = on => { setEnabledState(on); writeLightsDown(on); };
+  // Preferences writes the same setting; keep this in step with it.
+  useEffect(() => {
+    const sync = () => setEnabledState(readLightsDown());
+    window.addEventListener(WORKSPACE_PREFS_EVENT, sync);
+    return () => window.removeEventListener(WORKSPACE_PREFS_EVENT, sync);
+  }, []);
+  const setEnabled = on => { setEnabledState(on); setLightsDownEnabled(on); };
 
   useEffect(() => {
     if (!enabled || !playing) { setDim(false); return undefined; }

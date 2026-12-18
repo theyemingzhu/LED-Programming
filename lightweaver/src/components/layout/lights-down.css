@@ -5,7 +5,9 @@
 .la .la-side-resize, .la .lw-zoom-menu, .la .la-overlay { transition: opacity 300ms ease; }
 .la--lights-down .side, .la--lights-down .la-tool-strip, .la--lights-down .toolbar, .la--lights-down .tl, .la--lights-down .dotgrid,
 .la--lights-down .la-side-resize, .la--lights-down .la-overlay,
-.la-workspace-toolbar.la--lights-down { opacity: 0.35; transition-duration: 900ms; }
+.la-workspace-toolbar.la--lights-down { opacity: var(--lights-down-opacity, 0.35); transition-duration: 900ms; }
+/* Preferences > Workspace sets how far: Gentle holds the chrome at 55%, Deep (the default) at 35%. */
+:root[data-lights-down="gentle"] { --lights-down-opacity: 0.55; }
 /* The canvas darkens a touch under the strips, and the light pool blooms a little more. */
 .la .body::before { content: ''; position: absolute; inset: 0; background: var(--bg-canvas); opacity: 0; pointer-events: none; transition: opacity 300ms ease; }
 .la--lights-down .body::before { opacity: 0.6; transition-duration: 900ms; }

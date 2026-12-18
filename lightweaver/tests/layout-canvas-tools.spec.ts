@@ -170,6 +170,14 @@ test('Scissors: C cuts a strip at the nearest LED gap, keeps the LEDs and the ou
   expect(parts).toHaveLength(2);
   expect(parts[0].pixelCount).toBeLessThan(parts[1].pixelCount);
   expect(parts[0].pixelCount + parts[1].pixelCount).toBe(20);
+  // Named 1A and 1B, and sitting where Bar 1 sat: same layer, first in the list, in order.
+  expect(parts.map((strip: any) => strip.name)).toEqual(['Bar 1A', 'Bar 1B']);
+  const left = layout.groupings.groupings[0].layers[0].children.map((node: any) => node.stripId);
+  expect(left).toEqual([parts[0].id, parts[1].id, 'strip-2', 'strip-3', 'strip-4']);
+  const rows = page.getByTestId('layers-panel').locator('[data-layer-ref^="strip:"]');
+  await expect(rows.nth(0)).toContainText('Bar 1A');
+  await expect(rows.nth(1)).toContainText('Bar 1B');
+  await expect(rows.nth(2)).toContainText('Bar 2');
   const out = layout.wiring.outputs[0].runIds.map((id: string) => layout.wiring.runs.find((run: any) => run.id === id).source.stripId);
   const first = out.indexOf(parts[0].id);
   expect(out[first + 1]).toBe(parts[1].id);
@@ -177,6 +185,8 @@ test('Scissors: C cuts a strip at the nearest LED gap, keeps the LEDs and the ou
   await page.getByTestId('canvas-note').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await project(page)).strips.length).toBe(8);
   expect(await total()).toBe(160);
+  expect((await project(page)).groupings.groupings[0].layers[0].children.map((node: any) => node.stripId))
+    .toEqual(['strip-1', 'strip-2', 'strip-3', 'strip-4']);
 });
 
 test('Rotate: R, a click sets the pivot, a drag turns about it', async ({ page }) => {

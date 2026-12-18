@@ -64,7 +64,7 @@ test('Selection box: appears around two selected strips, keeps its size when zoo
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
   await selectTwo(page);
   await expect(page.getByTestId('selection-box-outline')).toHaveCSS('pointer-events', 'none');
-  await expect(page.getByTestId('selection-box-outline')).toHaveAttribute('stroke', 'var(--accent)');
+  await expect(page.getByTestId('selection-box-outline')).toHaveAttribute('stroke', /^oklch\(/);
   for (const corner of ['nw', 'ne', 'se', 'sw']) await expect(page.getByTestId(`selection-handle-${corner}`)).toBeVisible();
   const handleWidth = async () => (await page.getByTestId('selection-handle-nw').boundingBox()).width;
   const before = await handleWidth();

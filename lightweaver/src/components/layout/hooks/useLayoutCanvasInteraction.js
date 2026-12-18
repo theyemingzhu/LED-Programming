@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useSyncExternalStore } from 'react';
+import { SHOW_SELECTION_KEY, WORKSPACE_PREFS_EVENT, readShowSelectionPref, setShowSelectionPref } from '../../../lib/workspacePrefs.js';
 import { physicalStrips, reflectLineFromDrag, withTwinIds } from '../../../lib/stripTwins.js';
 import { getLockedStripIds, subscribeLockedStripIds } from '../../../lib/layerLocks.js';
 import { endDragDelta, formatBoxSize, formatStripLength, minTrimLength, movableSelection, moveStripEnd, rotateMatrix, scaleFromHandle, snapAngleDeg, stripEnds, stripsBounds, transformStrip } from '../../../lib/stripTransform.js';
@@ -98,10 +99,8 @@ const PASTE_STEP = 10;
 
 const BOUNDING_BOX_KEY = 'lw_layout_bounding_box_v1';
 // "Show selection on canvas" (View menu). Off keeps only the thin outline beside the selected strip, like Illustrator's Hide Edges.
-export const SHOW_SELECTION_KEY = 'lw_layout_show_selection_v1';
-function readShowSelection() {
-  try { return window.localStorage.getItem(SHOW_SELECTION_KEY) !== 'off'; } catch { return true; }
-}
+export { SHOW_SELECTION_KEY };
+const readShowSelection = readShowSelectionPref;
 function readBoundingBox() {
   try { return window.localStorage.getItem(BOUNDING_BOX_KEY) !== 'off'; } catch { return true; }
 }
@@ -313,7 +312,13 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const [showSelection, setShowSelectionState] = useState(readShowSelection);
   const setShowSelection = useCallback(next => {
     setShowSelectionState(next);
-    try { window.localStorage.setItem(SHOW_SELECTION_KEY, next ? 'on' : 'off'); } catch { /* Kept for this visit. */ }
+    setShowSelectionPref(next);
+  }, []);
+  // Preferences writes the same setting; keep the canvas in step with it.
+  useEffect(() => {
+    const sync = () => setShowSelectionState(readShowSelection());
+    window.addEventListener(WORKSPACE_PREFS_EVENT, sync);
+    return () => window.removeEventListener(WORKSPACE_PREFS_EVENT, sync);
   }, []);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
@@ -940,7 +945,7 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       const distance = Math.hypot(point.x - (pixels[index].x + pixels[index + 1].x) / 2, point.y - (pixels[index].y + pixels[index + 1].y) / 2);
       if (distance < best) { best = distance; gap = index; }
     }
-    const made = divideStripIntoSections(strip.id, [gap + 1, pixels.length - gap - 1]);
+    const made = divideStripIntoSections(strip.id, [gap + 1, pixels.length - gap - 1], { cut: true });
     if (made) showNote(`Cut ${strip.name || 'strip'} into two strips`, { undo: true });
     else showNote(`${strip.name || 'This strip'} cannot be cut here`);
     return Boolean(made);

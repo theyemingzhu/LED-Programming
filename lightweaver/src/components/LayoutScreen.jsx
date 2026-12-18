@@ -55,6 +55,7 @@ import { STRIP_DISCOVERY_ROUTE } from '../lib/cardAction.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { takeLedTotal } from '../lib/ledCountHandoff.js';
 import { displayStripName } from '../lib/stripLabels.js';
+import './layout/layout-polish.css';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
@@ -609,6 +610,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     state, enabled: !legacyDefault, wiring, standaloneController, wiringActionsRef,
     suspended: Boolean(firstLedPicker) || Boolean(kaleidoscopeEditor),
   });
+  // An empty Layers panel offers "Add a strip": it opens the same tool as the toolbar button.
+  const addStripRef = useRef(addStrip);
+  addStripRef.current = addStrip;
+  useEffect(() => {
+    const open = () => { if (!addStripRef.current.open) addStripRef.current.toggle(); };
+    window.addEventListener('lw:add-strip', open);
+    return () => window.removeEventListener('lw:add-strip', open);
+  }, []);
   // Drawing that belongs to the older inspector: the pen is the tool's own.
   const legacyDrawMode = drawMode && !addStrip.penActive;
   const starterGhostVisible = state.starterLayoutActive && mode === 'draw' && !drawMode && !state.pendingDraw;

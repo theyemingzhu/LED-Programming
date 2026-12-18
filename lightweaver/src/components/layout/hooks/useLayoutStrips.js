@@ -23,6 +23,7 @@ import { moveStripRowsInChain, normalizePatchBoard } from '../../../lib/patchBoa
 import { reprojectStripKaleidoscope } from '../../../lib/kaleidoscope.js';
 import {
   nextSplitName,
+  nextCutNames,
   nextSplitNames,
   planStripSplitCounts,
   planStripSplitFromCounts,
@@ -33,7 +34,7 @@ import {
 import { convertExistingRunsToSections } from '../../../lib/sectionRunConversion.js';
 import { runSeparationMappingIssue } from './layoutRunSeparation.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { renameStripLayers } from '../../../lib/groupings.js';
+import { insertStripAfter, renameStripLayers } from '../../../lib/groupings.js';
 import {
   connectedFamilyForStrip,
   createSectionFamily,
@@ -520,10 +521,10 @@ export function useLayoutStrips(ctx) {
   // byte-for-byte by tests/layout-strip-split.spec.ts for the existing
   // "Split into two" control. This function powers a separate "Divide"
   // control with its own owner-picked section count and its own naming rule
-  // (nextSplitNames — every piece suffixed 1..N, including piece 1).
+  // (nextCutNames — "Strip 2" becomes "Strip 2A", "Strip 2B").
   // `sections` is a count (the even plan) or an array of the owner's own
   // counts (uneven divide); both resolve to the same plan shape.
-  const divideStripIntoSections = useCallback((id, sections) => {
+  const divideStripIntoSections = useCallback((id, sections, { cut = false } = {}) => {
     const source = strips.find(st => st.id === id);
     if (!source) return null;
     const counts = Array.isArray(sections)
@@ -553,9 +554,15 @@ export function useLayoutStrips(ctx) {
       newIds.push(newId);
       pool = [...pool, { id: newId }];
     }
-    const names = isGeneratedStripName(source.name, projectName)
-      ? nextStripNames(strips, counts.counts.length, id)
-      : nextSplitNames(source.name, counts.counts.length, strips.map(st => st.name));
+    // A cut ("Cut after LED", the Scissors tool) names its halves from the strip's own name:
+    // "Strip 2" -> "Strip 2A", "Strip 2B", and a cut of "Strip 2A" -> "Strip 2A1", "Strip 2A2"
+    // (rule: nextCutNames in lib/stripSplit.js). Dividing into N sections keeps its own numbered
+    // naming, which the connected "Part N" display is built on.
+    const names = cut
+      ? nextCutNames(source.name, counts.counts.length, strips.filter(st => st.id !== id).map(st => st.name))
+      : isGeneratedStripName(source.name, projectName)
+        ? nextStripNames(strips, counts.counts.length, id)
+        : nextSplitNames(source.name, counts.counts.length, strips.map(st => st.name));
 
     // The palette cursor restarts after restoration. Skip sibling colors so
     // a newly divided card strip cannot start with two identical sections.
@@ -639,6 +646,18 @@ export function useLayoutStrips(ctx) {
     // geometry or density changes, so one Undo restores the whole strip.
     setStrips(prev => prev.flatMap(st => (st.id === id ? pieces : [st])));
     keepPiecesInSide(id, newIds);
+    // Every list that names the original names its pieces right after it, in
+    // order (same undo step: updateWiring recorded the one snapshot above).
+    setLayoutGroupings?.(current => (current?.groupings
+      ? newIds.reduce((state, newId, index) => insertStripAfter(state, index ? newIds[index - 1] : id, newId), current)
+      : current));
+    setLayerGroups(prev => prev.map(group => {
+      const members = group.members || [];
+      const at = members.findIndex(member => (member.stripId || member.pathId) === id);
+      if (at < 0) return group;
+      const added = newIds.map(newId => ({ ...members[at], stripId: newId, pathId: newId, layerId: newId }));
+      return { ...group, members: [...members.slice(0, at + 1), ...added, ...members.slice(at + 1)] };
+    }));
     setSectionFamilies(prev => [
       ...prev.filter(family => !family.memberIds?.includes(id)),
       createSectionFamily(source, pieces, { splitReversed }),

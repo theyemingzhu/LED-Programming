@@ -61,8 +61,8 @@
 .tl-engaged { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding-left: var(--space-2); color: var(--text-hi); font-size: var(--text-caption); white-space: nowrap; }
 .tl-card { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; padding: 0 var(--space-2); height: calc(var(--space-1) * 5.5); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-hi); font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
 .tl-card:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); }
-.tl-dot { width: 6px; block-size: 6px; border-radius: 50%; background: var(--warn); }
-.tl-card.is-on .tl-dot { background: var(--ok); }
+.tl-dot { width: 6px; block-size: 6px; border-radius: 50%; background: var(--idle); }
+.tl-card.is-on .tl-dot { background: var(--live); }
 
 /* ---- body: one scroller, rows are a label column and a track ---- */
 .tl-body { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--bg-canvas); }
@@ -152,8 +152,8 @@
 
 /* ---- playhead ---- */
 .tl-playhead { position: absolute; z-index: 3; top: 0; bottom: 0; width: 0; pointer-events: none; }
-.tl-playhead::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: var(--text-hi); }
-.tl-playhead i { position: absolute; left: -5px; top: 0; width: 10px; block-size: 8px; background: var(--text-hi); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.tl-playhead::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: var(--live); }
+.tl-playhead i { position: absolute; left: -5px; top: 0; width: 10px; block-size: 8px; background: var(--live); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 
 /* ---- empty, list, menus ---- */
 .tl-empty { display: grid; place-items: center; block-size: 100%; min-height: calc(var(--space-1) * 14); border: 1px dashed var(--border-soft); margin: var(--space-2); border-radius: var(--r-md); color: var(--text-lo); }

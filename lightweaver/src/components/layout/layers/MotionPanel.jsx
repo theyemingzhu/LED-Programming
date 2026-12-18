@@ -1,4 +1,5 @@
 import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
+import { EmptyHint } from './EmptyHint.jsx';
 import { FlowRow } from './FlowRow.jsx';
 import { FeelRow } from './FeelRow.jsx';
 import { SoundRow } from './SoundRow.jsx';
@@ -12,7 +13,7 @@ import { SoundRow } from './SoundRow.jsx';
 const COLLAPSED_KEY = 'lw_layout_motion_panel_collapsed';
 const chevron = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>;
 
-export function MotionPanel({ groupingId, update, flowLayer = null, swatch = null, onEditSwatch = null }) {
+export function MotionPanel({ groupingId, update, flowLayer = null, swatch = null, onEditSwatch = null, onSelectLayer = null }) {
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const hasRows = Boolean(flowLayer || swatch);
   return (
@@ -29,7 +30,8 @@ export function MotionPanel({ groupingId, update, flowLayer = null, swatch = nul
           {flowLayer && <FlowRow layer={flowLayer} groupingId={groupingId} update={update}/>}
           {swatch && <FeelRow swatch={swatch} update={update}/>}
           {swatch && <SoundRow swatch={swatch} update={update} onOpenOptions={onEditSwatch}/>}
-          {!hasRows && <p className="motion-empty" data-testid="motion-empty">Select a layer or a swatch to set how it moves.</p>}
+          {!hasRows && <EmptyHint className="motion-empty" testId="motion-empty"
+                                  action={onSelectLayer ? { label: 'Select a layer', testId: 'motion-select-layer', onClick: onSelectLayer } : null}>Select a layer or a swatch to set how it moves.</EmptyHint>}
           <div className="ptn-foot motion-foot" role="toolbar" aria-label="Motion tools" data-testid="motion-foot">
             {swatch
               ? <span className="ptn-target" data-testid="motion-target" title={swatch.label}>{swatch.label}</span>

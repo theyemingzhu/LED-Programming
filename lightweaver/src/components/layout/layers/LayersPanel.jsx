@@ -41,6 +41,7 @@ import { usePointerDrag, useRowShift, startTouchHold, HOVER_OPEN_MS } from './us
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
+import { EmptyHint } from './EmptyHint.jsx';
 import { OverlaysPanel, PatternPanel, editingSwatchOf, patternGradient, useRecentPatterns } from './PatternPanel.jsx';
 import { MotionPanel } from './MotionPanel.jsx';
 import { LayerOptions } from './LayerOptions.jsx';
@@ -1929,6 +1930,10 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     if (made.swatchId) setEditingSwatch(made.swatchId);
     return made.state;
   });
+  // The empty Motion and Advanced bodies offer this: pick the first layer (else the first strip) so they have something to show.
+  const selectFirstForPanels = (grouping.layers.length || strips.length)
+    ? () => applySelection([grouping.layers.length ? layerRef(grouping.layers[0].id) : stripRef(strips[0].id)])
+    : null;
   const selectNewLayer = layerId => { setLayerSel(new Set([layerId])); selectStrips?.([]); };
   const duplicateSelected = () => {
     if (liveLayerSel.length !== 1) return;
@@ -2150,6 +2155,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                 )}
               </button>;
             })}
+            {/* One comp: the quiet space beside its tab says what a second one is for, so no row is added. */}
+            {arrangementCount === 1 && (
+              <EmptyHint className="lw-empty--inline" testId="comps-empty" action={{ label: 'New comp', testId: 'comps-empty-new', title: 'A copy of this comp to try another arrangement', onClick: duplicateArrangement }}>
+                Copy it to try another.
+              </EmptyHint>
+            )}
           </div>
           <div className="arr-fixed">
             {hiddenN > 0 && <button type="button" className="arr-btn arr-overflow" data-testid="grouping-overflow" data-arr-menu data-arr-menu-button="overflow"
@@ -2231,7 +2242,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        }));
                        return '';
                      }}/>
-        {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update}
+        {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
                        wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
         {optionsTarget && (
           <LayerOptions groupings={groupings} resolved={resolved} onEditSwatch={editSwatchFromOptions}
@@ -2270,7 +2281,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       </DockPanel>
 
       <DockPanel id="motion" title="Motion">
-      <MotionPanel groupingId={grouping.id} update={update} flowLayer={flowLayer} onEditSwatch={setEditingSwatch}
+      <MotionPanel groupingId={grouping.id} update={update} flowLayer={flowLayer} onEditSwatch={setEditingSwatch} onSelectLayer={selectFirstForPanels}
                    swatch={editingSwatchOf(groupings, patternTarget, swatchFocusId)}/>
       </DockPanel>
 
@@ -2295,7 +2306,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         ]}/>
       </div>
 
-      {!treeCollapsed && <OverlaysSection grouping={grouping} rowProps={overlayRowProps}/>}
+      {!treeCollapsed && <OverlaysSection grouping={grouping} rowProps={overlayRowProps} onNew={newOverlay}/>}
 
       {!treeCollapsed && <div className="lyr-scroll" id="lyr-scroll"
                               onClick={event => {
@@ -2334,6 +2345,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               </Fragment>
             ))}</div>
           </div>
+        )}
+        {strips.length === 0 && !hasLayers && (
+          <EmptyHint testId="layers-empty"
+                     action={{ label: 'Add a strip', testId: 'layers-empty-add', onClick: () => window.dispatchEvent(new CustomEvent('lw:add-strip')) }}>
+            No strips yet. Draw or import one and it is listed here.
+          </EmptyHint>
         )}
         {unsorted.length === 0 && hasLayers && (
           <div className="lyr-unsorted lyr-unsorted-empty" data-layer-unsorted data-drop={drag?.allowed && drag.drop?.kind === 'unsorted' ? 'into' : undefined}>
@@ -2379,7 +2396,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       </DockPanel>
 
       <DockPanel id="advanced" title="Advanced">
-      <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update}
+      <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
                      wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>
       </DockPanel>
       </PanelDock>
