@@ -172,3 +172,63 @@ test('varyMoment gives a comp Moment 2 or 3 changes and leaves other Moments alo
   const only = [pattern];
   assert.equal(varyMoment(only, pattern.id, { layers: comps[0].layers, swatches }), only);
 });
+
+// --- pace and length (lib/patternPace.js) -----------------------------------
+const pacedComps = comps.map(comp => (comp.id === 'g1' ? { ...comp, looks: [{ patternId: 'plasma', speed: 1 }, { patternId: 'warm-fade', speed: 1 }] } : comp));
+const pacedPatterns = [{ id: 'aurora', name: 'Aurora', colours: ['#20ffa0'], looks: [{ patternId: 'aurora', speed: 1 }] }, { id: 'warm-fade', name: 'Warm', colours: ['#ffa040'], looks: [{ patternId: 'warm-fade', speed: 1 }] }];
+const paced = (character, seed = 0, extra = {}) => generateTimeline({ character, comps: pacedComps, savedLooks: [], patterns: pacedPatterns, swatches, seed, ...extra });
+
+test('calm and drift ease busy sources to gallery pace with a gentle speed line', () => {
+  for (const character of ['calm', 'drift']) {
+    for (let seed = 0; seed < 6; seed += 1) {
+      const { playlist } = paced(character, seed);
+      const valid = normalizeCardPlaylist(playlist, { fallbackPatternIds: ['aurora', 'warm-fade'] });
+      assert.equal(valid.length, playlist.length, 'the card playlist keeps every Moment');
+      for (const entry of playlist) {
+        const says = entry.groupingId === 'g1' || ['aurora', 'warm-fade'].includes(entry.patternId);
+        assert.equal(Boolean(entry.speed?.length), says, `${character} ${entry.id}: a line only when the source says what it plays`);
+        if (!says) continue;
+        for (const point of entry.speed) assert.ok(point.rate >= 25 && point.rate <= 100 && point.at >= 0 && point.at <= entry.dwellSeconds * 10);
+        assert.equal(entry.speed[0].rate, entry.speed[entry.speed.length - 1].rate, 'the line comes back to where it started');
+      }
+    }
+  }
+  const busy = paced('calm', 0).playlist.find(entry => entry.patternId === 'aurora' || entry.groupingId === 'g1');
+  assert.ok(busy.speed[0].rate < 100, 'a busy source is slowed');
+});
+
+test('lively keeps the pace it was given', () => {
+  assert.ok(paced('lively', 0).playlist.every(entry => !entry.speed));
+});
+
+test('sources that do not say what they play get no speed line (old behaviour)', () => {
+  assert.ok(make('calm', 0).playlist.every(entry => !entry.speed));
+});
+
+test('a length in minutes is shared by the Moments', () => {
+  for (const [character, minutes] of [['calm', 60], ['calm', 15], ['drift', 60], ['calm', 180]]) {
+    const { playlist, preview } = paced(character, 2, { minutes });
+    const total = playlist.reduce((sum, entry) => sum + entry.dwellSeconds, 0);
+    assert.ok(Math.abs(total - minutes * 60) <= playlist.length * 10, `${character} ${minutes}: ${total}`);
+    assert.ok(playlist.length <= GENERATED_ENTRY_LIMIT);
+    assert.deepEqual(preview.map(cell => cell.seconds), playlist.map(entry => entry.dwellSeconds));
+    for (const entry of playlist) {
+      for (const list of [entry.changes || [], entry.brightness || [], entry.speed || []]) {
+        for (const point of list) assert.ok(point.at <= entry.dwellSeconds * 10, 'times stay inside the Moment');
+      }
+    }
+    if (character === 'calm') assert.ok(noRepeats(playlist), 'no Moment twice in a row');
+  }
+});
+
+test('calm and drift leave out sources marked not calm; lively keeps them', () => {
+  const flashy = [{ id: 'aurora', name: 'Aurora', colours: ['#20ffa0'] }, { id: 'strobe', name: 'Strobe', colours: ['#ffffff'], calm: false }, { id: 'ember', name: 'Ember', colours: ['#ff4000'] }];
+  for (let seed = 0; seed < 8; seed += 1) {
+    for (const character of ['calm', 'drift']) {
+      const { playlist } = generateTimeline({ character, patterns: flashy, seed });
+      assert.ok(playlist.every(entry => entry.patternId !== 'strobe'), `${character} ${seed}`);
+    }
+  }
+  const lively = Array.from({ length: 8 }, (_, seed) => generateTimeline({ character: 'lively', patterns: flashy, seed }).playlist).flat();
+  assert.ok(lively.some(entry => entry.patternId === 'strobe'));
+});
