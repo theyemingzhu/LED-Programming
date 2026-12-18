@@ -11,8 +11,17 @@
      accent   — green text, lines and small marks
      selected — the chosen option in a set (control-selected-*)
      focus    — keyboard focus ring
-     live     — what is playing on the piece (ochre, --layer-1)
+     live     — what is playing on the piece (warm amber, --live)
      warn / ok / danger — state only
+
+   One accent per job (Layout, 2026-12-18). Three colours, three jobs, no overlap:
+     green  (--accent family, --control-selected-*) — SELECTED things only: the chosen
+            row, tab, tool or toggle. Never a plain button, never decoration.
+     amber  (--live family) — LIVE things only: Play/Pause while playing, the Live
+            button when on, a card that is connected and live, the timeline playhead.
+     brown  (--panel-band) — CHROME only: title bars and the bands around panels.
+   A per-item identity colour (a layer's tint, a GPIO tab) is allowed only as a small
+   mark (a dot or a thin bar), never as the fill of a whole control.
    ============================================================ */
 
 :root {
@@ -66,6 +75,11 @@
   --ok-dim: oklch(0.730 0.055 150 / 0.18);
   --danger: oklch(0.620 0.105 30);
   --warn:   oklch(0.745 0.075 70);
+  /* live: warm amber, the one colour for what is playing or connected right now */
+  --live:       oklch(0.790 0.125 72);
+  --live-soft:  oklch(0.790 0.125 72 / 0.16);
+  --live-line:  oklch(0.790 0.125 72 / 0.50);
+  --live-ink:   oklch(0.890 0.100 78);
   --idle:   oklch(0.545 0.013 88);
   --physical-start-marker: oklch(0.720 0.150 145);
   --physical-end-marker: oklch(0.665 0.190 28);
@@ -86,6 +100,17 @@
   --tag-icon: 12px;
   --control-h: 32px;
   --control-h-touch: 44px;
+  /* rows: Layers, Comps, Swatches (list) and Advanced share one height, one indent step and one hover */
+  --row-h: calc(var(--space-1) * 6.5);
+  --row-indent: var(--space-3);
+  --row-hover: var(--bg-elev);
+  /* quiet until needed: row and footer controls rest here and rise to full on panel hover or focus */
+  --quiet-rest: 0.45;
+  /* motion: ease out, 120ms in, 200ms out. Reduced motion zeroes them (see the end of this block). */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-in: 120ms;
+  --dur-out: 200ms;
+  --dur-quiet: 160ms;
   --lw-tap: var(--control-h);   /* every "tap-size" rule follows the control height: 32 desktop, 36 phone, 44 touch */
   --text-page-title: 22px;
   --text-title: 18px;
@@ -142,6 +167,7 @@
 
 /* Touch screens get 44px controls; desktop stays slim (28/32). */
 @media (pointer: coarse) { :root { --control-h: var(--control-h-touch); } }
+@media (prefers-reduced-motion: reduce) { :root { --dur-in: 0ms; --dur-out: 0ms; --dur-quiet: 0ms; } }
 /* Phones: every control 36px (Adrian, 2026-11-23), matching --lw-tap in lw-phone.css,
    and the phone title step is 17px (the phone scale: title 17, section 15, body 13, labels 11). */
 @media (max-width: 640px) { :root { --control-h: 36px; --control-h-sm: 36px; --text-title: 17px; } }
@@ -182,6 +208,10 @@
   --control-disabled-edge: oklch(0.865 0.010 80);
   --control-disabled-ink: oklch(0.490 0.010 75);
   --focus-ring: oklch(0.450 0.055 128);
+  --live: oklch(0.580 0.120 65);
+  --live-soft: oklch(0.580 0.120 65 / 0.16);
+  --live-line: oklch(0.580 0.120 65 / 0.50);
+  --live-ink: oklch(0.420 0.100 62);
   color-scheme: light;
 }
 

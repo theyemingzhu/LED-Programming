@@ -55,6 +55,7 @@ import { STRIP_DISCOVERY_ROUTE } from '../lib/cardAction.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { takeLedTotal } from '../lib/ledCountHandoff.js';
 import { displayStripName } from '../lib/stripLabels.js';
+import './layout/layout-polish.css';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the

@@ -1659,19 +1659,31 @@ export function LayoutCanvas({
           </div>
         )}
 
-        {/* ── Canvas corner readouts (mockup .la-overlay) ── */}
-        <div className="la-overlay tl">
-          <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
-          {layers.length > 0 && <div><span className="k">layers</span><span className="v">{layers.length}</span></div>}
-          <div><span className="k">strips</span><span className="v">{strips.length}</span></div>
-          <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
+        {/* ── One status chip, bottom left. Hovering or focusing it opens the full readouts upward.
+             They stay in the DOM (collapsed, not removed) so the old .la-overlay structure is unchanged. ── */}
+        <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
+          <div className="la-chip-more">
+            <div className="la-chip-more-in">
+              <div className="la-overlay tl">
+                <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
+                {layers.length > 0 && <div><span className="k">layers</span><span className="v">{layers.length}</span></div>}
+                <div><span className="k">strips</span><span className="v">{strips.length}</span></div>
+                <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
+              </div>
+              <div className="la-overlay br">
+                <div><span className="k">emit</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'omni' : `dir ${existingStrip.angle || 0}°`) : '—'}</span></div>
+                {cursorSvgPt && (
+                  <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
+                )}
+                <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span></div>
+              </div>
+            </div>
+          </div>
+          <span className="la-chip-line" data-testid="canvas-status-chip">
+            {totalLeds.toLocaleString()} {totalLeds === 1 ? 'LED' : 'LEDs'} · {strips.length} {strips.length === 1 ? 'strip' : 'strips'} · {Math.round(zoom * 100)}%
+          </span>
         </div>
-        <div className="la-overlay br">
-          <div><span className="k">emit</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'omni' : `dir ${existingStrip.angle || 0}°`) : '—'}</span></div>
-          {cursorSvgPt && (
-            <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
-          )}
-          <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span></div>
+        <div className="la-overlay la-fit-corner">
           <div className="la-canvas-view-actions">
             <button
               type="button"

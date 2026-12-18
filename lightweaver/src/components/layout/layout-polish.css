@@ -1,0 +1,101 @@
+/* Layout polish, round 2 (2026-12-18). Loaded after every other Layout stylesheet.
+   Tokens only; the colour rule (one accent per job) is written at the top of src/v3/v3-styles.css.
+   1 colours   2 quiet until needed   3 matching rows   4 status chip   5 soft edges   6 motion */
+
+/* ---- 1. One accent per job ---- */
+/* Playing is live (amber), not selected (green): Play/Pause and the Live key. */
+.la .la-preview-play.active, .la .la-preview-play.active:hover:not(:disabled),
+.la .la-live-btn.active, .la .la-live-btn.active:hover:not(:disabled) { background: var(--live-soft); border-color: var(--live-line); color: var(--live-ink); }
+.la-live-dot { background: var(--live); box-shadow: 0 0 6px color-mix(in oklab, var(--live) 60%, transparent); }
+.la-live-btn.is-problem .la-live-dot { background: currentColor; box-shadow: none; }
+/* Create line is an action, not a selection: a neutral raised button, no green fill. */
+.la-primitive-action .btn.primary { background: var(--control-fill); border-color: var(--control-edge); color: var(--text-hi); }
+.la-primitive-action .btn.primary:hover:not(:disabled) { background: var(--control-hover); }
+/* Comps tabs keep a tint each: a deliberate per-item identity (the spec "a colour of its own" protects it).
+   Calmed so it cannot read as a selection: a low wash on closed tabs, a little more on the open one,
+   no green anywhere. The open tab is told apart by its top edge and heavier text, not by a louder colour. */
+.dock-panel .arr-tab { background: color-mix(in oklch, var(--arr-tint, var(--bg-elev)) 30%, var(--bg-panel)); color: var(--text-mid); }
+.dock-panel .arr-tab.is-open { background: color-mix(in oklch, var(--arr-tint, var(--bg-panel)) 52%, var(--bg-panel)); border-top-color: var(--text-hi); color: var(--text-hi); font-weight: 500; }
+:root[data-theme="daylight"] .dock-panel .arr-tab { background: color-mix(in oklch, var(--arr-tint, var(--bg-elev)) 16%, var(--bg-panel)); }
+:root[data-theme="daylight"] .dock-panel .arr-tab.is-open { background: color-mix(in oklch, var(--arr-tint, var(--bg-panel)) 32%, var(--bg-panel)); }
+
+/* ---- 2. Quiet until needed ---- */
+@media (hover: hover) {
+  .dock-panel .lyr-foot .lyr-icon, .dock-panel .ptn-foot .ptn-tool, .dock-panel .sadv-foot .sadv-icon,
+  .dock-panel .lyr-row .lyr-eye, .dock-panel .lyr-row .lyr-lock, .dock-panel .lyr-row .lyr-target {
+    opacity: var(--quiet-rest);
+    transition: opacity var(--dur-quiet) var(--ease-out), background var(--dur-in) var(--ease-out), color var(--dur-in) var(--ease-out);
+  }
+  .dock-panel:hover .lyr-foot .lyr-icon, .dock-panel:hover .ptn-foot .ptn-tool, .dock-panel:hover .sadv-foot .sadv-icon,
+  .dock-panel:hover .lyr-row .lyr-eye, .dock-panel:hover .lyr-row .lyr-lock, .dock-panel:hover .lyr-row .lyr-target,
+  .dock-panel .lyr-foot .lyr-icon:focus-visible, .dock-panel .ptn-foot .ptn-tool:focus-visible, .dock-panel .sadv-foot .sadv-icon:focus-visible,
+  .dock-panel .lyr-row .lyr-eye:focus-visible, .dock-panel .lyr-row .lyr-lock:focus-visible, .dock-panel .lyr-row .lyr-target:focus-visible,
+  /* what is on stays full, so state is never hidden: a pressed tool, a hidden eye, a locked lock, the selected row's target */
+  .dock-panel [aria-pressed="true"].lyr-icon, .dock-panel [aria-pressed="true"].ptn-tool, .dock-panel [aria-pressed="true"].sadv-icon,
+  .dock-panel .lyr-row.is-hidden .lyr-eye, .dock-panel .lyr-row .lyr-lock.is-locked, .dock-panel .lyr-row .lyr-lock.is-inherited,
+  .dock-panel .lyr-row.is-selected .lyr-target { opacity: 1; }
+  .dock-panel .lyr-foot .lyr-icon:disabled, .dock-panel .ptn-foot .ptn-tool:disabled, .dock-panel .sadv-foot .sadv-icon:disabled { opacity: 0.35; }
+}
+
+/* ---- 3. Matching rows: one height, one indent step, one hover ---- */
+.dock-panel .lyr-row { min-height: var(--row-h); }
+.dock-panel .lyr-indent { width: calc(var(--depth, 0) * var(--row-indent)); }
+.dock-panel .arr-tabs { height: var(--row-h); }
+.dock-panel .arr-tab { height: var(--row-h); }
+.dock-panel .sadv-row { min-height: var(--row-h); padding-inline: var(--space-1); border-radius: var(--r-sm); }
+.dock-panel .ptn-swatches[data-view="list"] { --ptn-chip-h: var(--row-h); }
+.dock-panel .ptn-swatches[data-view="list"] > .ptn-swatch { min-height: var(--row-h); }
+.dock-panel .lyr-row:hover:not(.is-selected):not(.is-lifted),
+.dock-panel .sadv-row:hover,
+.dock-panel .ptn-swatches[data-view="list"] > .ptn-swatch:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--row-hover); }
+
+/* ---- 4. One status chip, bottom left of the canvas ---- */
+.la-chip { position: absolute; left: var(--space-6); bottom: var(--space-6); z-index: 4; display: flex; flex-direction: column; align-items: flex-start; max-width: calc(100% - var(--space-12)); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: color-mix(in oklch, var(--bg-panel) 82%, transparent); box-shadow: 0 2px 10px color-mix(in oklch, var(--bg-canvas) 60%, transparent); color: var(--text-mid); font-family: var(--font-mono); font-size: var(--text-caption); outline: none; backdrop-filter: blur(4px); }
+.la-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.la-chip-line { display: block; padding: var(--space-1) var(--space-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The readouts open upward. Collapsed they stay in the DOM, folded to zero height and hidden from the eye (not from tests). */
+.la-chip-more { display: grid; grid-template-rows: 0fr; width: 100%; visibility: hidden; transition: grid-template-rows var(--dur-out) var(--ease-out), visibility 0s linear var(--dur-out); }
+.la-chip-more-in { min-height: 0; overflow: hidden; }
+.la-chip:hover > .la-chip-more, .la-chip:focus-within > .la-chip-more, .la-chip:focus > .la-chip-more { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; transition-duration: var(--dur-in); }
+.la-chip:hover, .la-chip:focus, .la-chip:focus-within { border-color: var(--border); }
+.la-chip-more .la-overlay, .la .la-chip-more .la-overlay.tl, .la .la-chip-more .la-overlay.br { position: static; inset: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; text-align: left; pointer-events: auto; transition: none; }
+.la-chip-more .la-overlay.br { padding-top: var(--space-1); }
+.la-chip-more .la-overlay > div { justify-content: space-between; gap: var(--space-4); }
+.la .la-chip-more .la-overlay.tl, .la .la-chip-more .la-overlay.br > div:not(.la-canvas-view-actions) { display: flex; }
+.la .la-overlay.la-fit-corner { right: var(--space-3); bottom: var(--space-3); }
+/* On a phone the panel already shows the totals and the corners stay clear for the fingers (as the old readouts did). */
+@media (max-width: 640px) { .la .la-chip { display: none; } }
+.la--lights-down .la-chip { opacity: 0.35; transition: opacity 900ms ease; }
+
+/* ---- 5. Soft edges ---- */
+.dock-panel:not([data-floating]):not([data-stacked]) { border-radius: var(--r-lg); }
+.dock-panel:not([data-floating])::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 1px 2px color-mix(in oklch, var(--bg-canvas) 55%, transparent); pointer-events: none; }
+.dock-panel[data-floating], .dock-stack { border-radius: var(--r-lg); box-shadow: 0 12px 32px color-mix(in oklch, var(--bg-canvas) 75%, transparent), 0 2px 6px color-mix(in oklch, var(--bg-canvas) 50%, transparent); }
+/* The header's Layout tools read as one group: one height, one radius, quiet borders, icon buttons square. */
+.la.la--header .la-zoom, .la.la--header .tb-btn, .la.la--header .la-toolbar-end > .btn {
+  box-sizing: border-box; height: var(--control-h-sm); min-height: var(--control-h-sm); margin: 0; border: 1px solid var(--border-soft); border-radius: var(--r-md); background: transparent; color: var(--text-mid);
+}
+.la.la--header .la-zoom { padding: 0; gap: 0; } /* no overflow clip: the zoom menu opens from inside this group */
+.la.la--header .la-zoom > :first-child, .la.la--header .la-zoom > :first-child button { border-start-start-radius: var(--r-sm); border-end-start-radius: var(--r-sm); }
+.la.la--header .la-zoom > :last-child { border-start-end-radius: var(--r-sm); border-end-end-radius: var(--r-sm); }
+.la.la--header .la-zoom button { align-self: stretch; height: auto; border: 0; border-radius: 0; }
+.la.la--header .la-zoom button + button, .la.la--header .la-zoom .lw-zoom-menu + button { border-left: 1px solid var(--border-hair); }
+.la.la--header .tb-btn.icon, .la.la--header .la-toolbar-end > .btn.la-icon-btn { width: var(--control-h-sm); min-width: var(--control-h-sm); padding: 0; justify-content: center; }
+.la.la--header .tb-btn:hover:not(:disabled), .la.la--header .la-toolbar-end > .btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
+.la.la--header .tb-btn.active:not(.la-preview-play):not(.la-live-btn) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+.la.la--header .la-toolbar-end { gap: var(--space-1); }
+
+/* ---- 6. Motion with meaning ---- */
+/* A panel opens: its body eases in under the bar. (A fold removes the body, so only the opening is animated.) */
+.dock-panel .pnl-bar .pnl-fold svg, .dock-panel .lyr-arrow svg { transition: transform var(--dur-out) var(--ease-out); }
+.dock-panel .pnl-bar .pnl-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+@keyframes lw-unfold { from { opacity: 0; transform: translateY(calc(var(--space-1) * -1.5)); } to { opacity: 1; transform: none; } }
+@keyframes lw-drop-glow { 0% { box-shadow: inset 0 0 0 1px var(--text-hi), 0 0 var(--space-3) color-mix(in oklch, var(--text-hi) 40%, transparent); background: color-mix(in oklch, var(--text-hi) 16%, transparent); } 100% { box-shadow: inset 0 0 0 0 transparent, 0 0 0 transparent; } }
+@media (prefers-reduced-motion: no-preference) {
+  .dock-panel .ptn-body, .dock-panel .sadv > #sadv-content { animation: lw-unfold var(--dur-out) var(--ease-out) both; }
+  .lyr-row[data-pattern-landed] { animation: lw-drop-glow 400ms var(--ease-out) both; }
+  .dock-panel .lyr-row, .dock-panel .arr-tab, .dock-panel .sadv-row, .dock-panel .ptn-swatches[data-view="list"] > .ptn-swatch { transition: background var(--dur-in) var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .la-chip-more, .dock-panel .pnl-bar .pnl-fold svg { transition: none; }
+}
