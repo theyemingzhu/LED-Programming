@@ -26,26 +26,31 @@
 //   comets    up to six soft heads with tails that cross the line
 //   cells     panes: each pane changes colour and glow on its own
 //   gradient  a ramp along the line
+//   flames    separate flames along the line, each flickering on its own (bank 3)
 // The value is shaped (lo, hi, square, invert) into how strongly the layer
 // shows; the colour is the palette at c0 + cSpan * (c or v), plus a slow wander.
 
-export const PATTERN_BANK_VERSION = 2;
+// Bank 3 adds the warm patterns (candlelight, fireside, golden light, night),
+// the flames layer and the fade. A pattern's `bank` is the lowest card bank
+// that plays it; a card reporting less gets its `fallback`.
+export const PATTERN_BANK_VERSION = 3;
+export const PATTERN_BANK_FIRST = 2;
 export const BANK2_PREVIEW_PREFIX = 'lw2-';
 export const BANK2_LIMITS = Object.freeze({ layers: 3, palette: 6, comets: 6 });
 
-export const BANK2_KINDS = Object.freeze(['field', 'waves', 'sparks', 'comets', 'cells', 'gradient']);
+export const BANK2_KINDS = Object.freeze(['field', 'waves', 'sparks', 'comets', 'cells', 'gradient', 'flames']);
 export const BANK2_BLENDS = Object.freeze(['over', 'add', 'max', 'mul']);
-export const BANK2_FLAGS = Object.freeze({ mirror: 1, wrap: 2, oct2: 4, square: 8, invert: 16, sym: 32, both: 64 });
+export const BANK2_FLAGS = Object.freeze({ mirror: 1, wrap: 2, oct2: 4, square: 8, invert: 16, sym: 32, both: 64, gust: 128 });
 
 // The order of a layer's numbers, in the generated C++ table and in the Studio code.
 export const BANK2_LAYER_FIELDS = Object.freeze([
   'kind', 'blend', 'flags', 'scale', 'drift', 'evolve', 'aux', 'lo', 'hi', 'gain', 'floor',
-  'breathDepth', 'breathPeriod', 'sway', 'swayPeriod', 'c0', 'cSpan', 'cDrift', 'cPeriod', 'cSpin', 'cAlong', 'seed',
+  'breathDepth', 'breathPeriod', 'sway', 'swayPeriod', 'c0', 'cSpan', 'cDrift', 'cPeriod', 'cSpin', 'cAlong', 'seed', 'fade',
 ]);
 
 const DEFAULTS = Object.freeze({
   scale: 1, drift: 0, evolve: 0, aux: 0, lo: 0, hi: 0, gain: 1, floor: 0,
-  breathDepth: 0, breathPeriod: 20, sway: 0, swayPeriod: 40, c0: 0, cSpan: 1, cDrift: 0, cPeriod: 120, cSpin: 0, cAlong: 0,
+  breathDepth: 0, breathPeriod: 20, sway: 0, swayPeriod: 40, c0: 0, cSpan: 1, cDrift: 0, cPeriod: 120, cSpin: 0, cAlong: 0, fade: 0,
 });
 
 let seedCounter = 0;
@@ -60,15 +65,32 @@ const sparks = options => layer('sparks', options);
 const comets = options => layer('comets', options);
 const cells = options => layer('cells', options);
 const gradient = options => layer('gradient', options);
+// flames: scale = flames along the line, evolve = how fast they flicker,
+// aux = how wide a flame is in its space (0 to 1), drift = how deep the
+// flicker goes (0 steady, 1 down to nothing). Flag 'gust': now and then a
+// draught bends and dims every flame together.
+const flames = options => layer('flames', options);
+// `fade` on any layer: minutes over which it dims to nothing after the look
+// starts, sliding toward the deep end of the palette as it goes; then it stays
+// dark. The card counts real minutes since the pattern began on that zone
+// (speed does not stretch them). Studio has no look start, so its preview
+// runs the fade again every BANK2_PREVIEW_SETTLE_EXTRA seconds after the end.
+export const BANK2_PREVIEW_SETTLE_EXTRA = 600;
 
 // pace: what one "cycle" of the pattern is for lib/patternPace.js. None of
 // these repeats, so the cycle is how long its main movement takes.
-function pattern(id, fallback, palette, layers, pace) {
-  return Object.freeze({ id, fallback, palette: Object.freeze(palette), layers: Object.freeze(layers), pace: Object.freeze(pace) });
+// warm: bank 3 names. `meta` is { label, group, description, quiet? };
+// quiet marks a pattern that is dim and nearly still on purpose.
+function pattern(id, fallback, palette, layers, pace, meta = null) {
+  return Object.freeze({
+    id, fallback, bank: meta ? 3 : PATTERN_BANK_FIRST, palette: Object.freeze(palette), layers: Object.freeze(layers), pace: Object.freeze(pace),
+    ...(meta ? { warm: true, ...meta } : {}),
+  });
 }
 const drift = seconds => ({ kind: 'wave', cycle: seconds, noun: 'drift' });
 const colour = seconds => ({ kind: 'colour', cycle: seconds, noun: 'colour turn' });
 const twinkle = seconds => ({ kind: 'sparkle', cycle: seconds, noun: 'twinkle' });
+const flicker = seconds => ({ kind: 'sparkle', cycle: seconds, noun: 'flicker' });
 
 export const BANK2_PATTERNS = Object.freeze([
   // ── water
@@ -298,6 +320,111 @@ export const BANK2_PATTERNS = Object.freeze([
     comets({ scale: 5, drift: -0.03, evolve: 0.45, aux: 0.8, gain: 0.9, c0: 0.2, cSpan: 0.8 }),
     comets({ blend: 'add', scale: 3, drift: -0.05, evolve: 0.2, aux: 0.6, gain: 0.5, c0: 0.2, cSpan: 0.8 }),
   ], drift(33)),
+  // ── bank 3: warm light for living rooms and bedrooms. Amber, honey and
+  // copper only (blue stays well under red), slow, and nothing strobes.
+  // Candlelight
+  pattern('candle-cluster', 'candle', ['#120300', '#5a1400', '#c44a08', '#ff8c1a', '#ffb650'], [
+    field({ scale: 1.5, evolve: 0.05, floor: 1, gain: 0.2, c0: 0.1, cSpan: 0.3 }),
+    flames({ blend: 'add', scale: 5, drift: 0.6, evolve: 1.5, aux: 0.72, sway: 0.03, swayPeriod: 7, c0: 0.2, cSpan: 0.8 }),
+  ], flicker(3), { label: 'Candle cluster', group: 'Candlelight', description: 'Several separate flames, each flickering on its own.' }),
+  pattern('tea-lights', 'candle', ['#0a0200', '#4a1000', '#b03c04', '#f07a14', '#ffa63c'], [
+    field({ scale: 1.2, evolve: 0.02, floor: 1, gain: 0.05, c0: 0.2, cSpan: 0.2 }),
+    flames({ blend: 'add', scale: 9, drift: 0.22, evolve: 0.7, aux: 0.36, gain: 0.5, c0: 0.3, cSpan: 0.7 }),
+  ], flicker(7), { label: 'Tea lights', group: 'Candlelight', description: 'Tiny dim points of flame, barely trembling.', quiet: true }),
+  pattern('candle-draught', 'candle', ['#120300', '#5a1400', '#c44a08', '#ff8c1a', '#ffb650'], [
+    field({ scale: 1.3, evolve: 0.04, floor: 1, gain: 0.18, c0: 0.1, cSpan: 0.3 }),
+    flames({ blend: 'add', flags: ['gust'], scale: 4, drift: 0.3, evolve: 1.1, aux: 0.7, c0: 0.25, cSpan: 0.75 }),
+  ], flicker(4), { label: 'Candle in a draught', group: 'Candlelight', description: 'Steady flames, and now and then a gust that bends them all together.' }),
+  pattern('paper-lantern', 'candle', ['#2a0a00', '#8a2c04', '#e0701a', '#ffa040', '#ffbe6a'], [
+    gradient({ flags: ['mirror'], floor: 1, gain: 0.8, breathDepth: 0.12, breathPeriod: 6, sway: 0.08, swayPeriod: 9, c0: 0.8, cSpan: -0.6 }),
+    flames({ blend: 'add', scale: 1, drift: 0.3, evolve: 0.5, aux: 0.9, gain: 0.22, sway: 0.06, swayPeriod: 9, c0: 0.4, cSpan: 0.6 }),
+    field({ blend: 'mul', scale: 9, evolve: 0.004, lo: 0.2, hi: 0.9, gain: 0.18, c0: 0, cSpan: 0 }),
+  ], drift(9), { label: 'Paper lantern', group: 'Candlelight', description: 'A soft glow behind paper that sways a little.' }),
+  pattern('oil-lamp', 'candle', ['#3a1200', '#b85a08', '#f0921e', '#ffae3c'], [
+    field({ scale: 1, evolve: 0.02, floor: 1, gain: 0.88, breathDepth: 0.14, breathPeriod: 11, c0: 0.55, cSpan: 0.35 }),
+    field({ blend: 'add', scale: 3, evolve: 0.6, lo: 0.5, hi: 1, gain: 0.04, c0: 1, cSpan: 0 }),
+  ], { kind: 'breath', cycle: 22, noun: 'breath' }, { label: 'Oil lamp', group: 'Candlelight', description: 'Steady gold with a slow breath and almost no flicker.', quiet: true }),
+  pattern('votive-wall', 'candle', ['#140200', '#6a0e00', '#c23406', '#ff7a12', '#ffac40'], [
+    field({ scale: 2, evolve: 0.02, floor: 1, gain: 0.12, c0: 0.15, cSpan: 0.25 }),
+    flames({ blend: 'add', scale: 14, drift: 0.4, evolve: 1, aux: 0.5, gain: 0.85, c0: 0.3, cSpan: 0.7 }),
+    flames({ blend: 'max', scale: 9, drift: 0.3, evolve: 0.8, aux: 0.4, gain: 0.55, c0: 0.1, cSpan: 0.4 }),
+  ], flicker(4), { label: 'Votive wall', group: 'Candlelight', description: 'Rows of small flames, like the candles in a chapel.' }),
+  // Fireside
+  pattern('hearth', 'ember', ['#0c0100', '#4a0a00', '#a82a00', '#e85a06', '#ff9a28'], [
+    field({ flags: ['oct2'], scale: 5, drift: 0.004, evolve: 0.035, floor: 1, gain: 0.7, c0: -0.05, cSpan: 0.75 }),
+    field({ blend: 'mul', scale: 14, evolve: 0.02, lo: 0.3, hi: 0.8, gain: 0.5, c0: 0, cSpan: 0 }),
+    field({ blend: 'add', scale: 6, drift: 0.02, evolve: 0.14, lo: 0.7, hi: 0.92, gain: 0.5, c0: 0.6, cSpan: 0.4 }),
+  ], drift(28), { label: 'Hearth', group: 'Fireside', description: 'Low glowing coals, and now and then a lick of flame. Calmer than Fire.' }),
+  pattern('campfire', 'fire', ['#0a0100', '#5a0e00', '#c43a00', '#ff7a0a', '#ffb23c'], [
+    field({ flags: ['oct2'], scale: 4, drift: 0.03, evolve: 0.08, floor: 1, gain: 0.75, breathDepth: 0.25, breathPeriod: 5, c0: -0.1, cSpan: 0.8 }),
+    flames({ blend: 'add', scale: 3, drift: 0.7, evolve: 1.3, aux: 0.9, gain: 0.4, c0: 0.4, cSpan: 0.6 }),
+    comets({ blend: 'add', flags: ['sym'], scale: 4, drift: 0.035, evolve: 0.06, aux: 0.6, gain: 0.7, c0: 0.6, cSpan: 0.4 }),
+  ], flicker(4), { label: 'Campfire at night', group: 'Fireside', description: 'Embers and low flames, with sparks rising slowly.' }),
+  pattern('breathing-coals', 'ember', ['#100100', '#5a0c00', '#b02a00', '#f06008', '#ffa030'], [
+    field({ scale: 6, evolve: 0.02, floor: 1, gain: 0.55, c0: 0, cSpan: 0.55 }),
+    waves({ blend: 'add', scale: 1.1, drift: 0.035, evolve: -0.021, aux: 1.7, lo: 0.45, hi: 0.95, gain: 0.6, c0: 0.45, cSpan: 0.5 }),
+    field({ blend: 'mul', scale: 16, evolve: 0.01, lo: 0.3, hi: 0.8, gain: 0.45, c0: 0, cSpan: 0 }),
+  ], drift(28), { label: 'Breathing coals', group: 'Fireside', description: 'A glow that rolls slowly across a bed of coals.' }),
+  pattern('fire-to-embers', 'fire', ['#0c0100', '#4a0900', '#a82600', '#f05a04', '#ff9620', '#ffc050'], [
+    field({ scale: 5, evolve: 0.03, floor: 1, gain: 0.5, breathDepth: 0.3, breathPeriod: 9, c0: 0, cSpan: 0.6 }),
+    field({ flags: ['oct2'], scale: 3, drift: 0.12, evolve: 0.35, floor: 0.35, gain: 0.95, c0: 0.3, cSpan: 0.7, fade: 30 }),
+    flames({ blend: 'add', scale: 4, drift: 0.8, evolve: 1.5, aux: 0.9, gain: 0.45, c0: 0.5, cSpan: 0.5, fade: 30 }),
+  ], flicker(3), { label: 'Fire to embers', group: 'Fireside', description: 'A fire that settles to embers over about 30 minutes, then stays embers.' }),
+  pattern('firelight', 'fire', ['#2a0700', '#8a2600', '#d85c0a', '#ff8c20', '#ffb450'], [
+    field({ scale: 0.6, drift: 0.01, evolve: 0.5, floor: 1, gain: 0.85, breathDepth: 0.35, breathPeriod: 2.2, c0: 0.2, cSpan: 0.65 }),
+    field({ blend: 'mul', flags: ['oct2'], scale: 0.4, evolve: 1.3, lo: 0.2, hi: 0.9, gain: 0.25, c0: 0, cSpan: 0 }),
+    waves({ blend: 'add', scale: 0.7, drift: 0.03, evolve: -0.019, aux: 1.3, lo: 0.5, hi: 0.95, gain: 0.18, c0: 0.6, cSpan: 0.4 }),
+  ], flicker(2.2), { label: 'Firelight on wood', group: 'Fireside', description: 'Warm light washing over the whole piece, as if from a fire in the room.' }),
+  pattern('embers-drifting', 'ember', ['#080100', '#3a0800', '#a02800', '#f06a0a', '#ffae40'], [
+    field({ scale: 2, evolve: 0.02, floor: 1, gain: 0.3, c0: 0, cSpan: 0.4 }),
+    comets({ blend: 'add', flags: ['sym'], scale: 6, drift: 0.028, evolve: 0.05, aux: 0.7, gain: 0.9, breathDepth: 0.4, breathPeriod: 3, c0: 0.55, cSpan: 0.45 }),
+    sparks({ blend: 'add', evolve: 5, aux: 0.05, gain: 0.6, c0: 0.5, cSpan: 0.4 }),
+  ], drift(36), { label: 'Embers drifting', group: 'Fireside', description: 'Sparks rising through the piece and fading as they go.' }),
+  // Golden light
+  pattern('golden-hour', 'warm-fade', ['#7a3a04', '#c87410', '#f0a028', '#ffb640', '#ffc86a'], [
+    field({ flags: ['oct2'], scale: 1.4, drift: 0.008, evolve: 0.015, floor: 1, gain: 0.85, c0: -0.1, cSpan: 1.2, cDrift: 0.15, cPeriod: 160 }),
+    waves({ blend: 'add', scale: 0.9, drift: 0.01, evolve: -0.006, aux: 1.6, lo: 0.55, hi: 0.95, gain: 0.14, c0: 0.8, cSpan: 0.2 }),
+  ], drift(66), { label: 'Golden hour', group: 'Golden light', description: 'A slow drift of honey and gold.' }),
+  pattern('afterglow', 'sunset', ['#ffa028', '#f07830', '#e0584a', '#b03a4a', '#6e2034', '#44121f'], [
+    gradient({ floor: 1, gain: 0.85, sway: 0.1, swayPeriod: 80, c0: 0.25, cSpan: 0.5, cDrift: 0.25, cPeriod: 300 }),
+    field({ scale: 2, evolve: 0.012, lo: 0.4, hi: 0.85, gain: 0.35, c0: 0.2, cSpan: 0.7 }),
+  ], colour(300), { label: 'Afterglow', group: 'Golden light', description: 'Amber to rose to plum, very slowly, like the sky after sunset.' }),
+  pattern('liquid-amber', 'lava', ['#2c0c00', '#8a3804', '#d2760c', '#f8a020', '#ffc260'], [
+    field({ flags: ['oct2'], scale: 2, drift: 0.006, evolve: 0.03, floor: 1, gain: 0.8, c0: 0.05, cSpan: 0.7 }),
+    waves({ blend: 'add', flags: ['square'], scale: 3.1, drift: 0.02, evolve: -0.027, aux: 4.7, lo: 0.62, hi: 0.95, gain: 0.4, c0: 0.8, cSpan: 0.2 }),
+    field({ blend: 'add', scale: 9, evolve: 0.09, lo: 0.62, hi: 0.9, gain: 0.18, c0: 1, cSpan: 0 }),
+  ], drift(37), { label: 'Liquid amber', group: 'Golden light', description: 'Light through honey or whisky, with slow ripples of brightness.' }),
+  pattern('fairy-lights', 'candle', ['#0a0300', '#7a3204', '#e88a1a', '#ffb040', '#ffc468'], [
+    field({ scale: 1.5, evolve: 0.02, floor: 1, gain: 0.08, c0: 0.25, cSpan: 0.2 }),
+    flames({ blend: 'add', scale: 12, drift: 0.55, evolve: 0.35, aux: 0.42, gain: 0.9, c0: 0.25, cSpan: 0.75 }),
+  ], twinkle(5), { label: 'Fairy lights', group: 'Golden light', description: 'A string of warm bulbs, gently twinkling.' }),
+  pattern('edison-bulbs', 'candle', ['#1a0500', '#7a2600', '#e06c0a', '#ff9a24', '#ffb84e'], [
+    field({ scale: 1.5, evolve: 0.02, floor: 1, gain: 0.1, c0: 0.2, cSpan: 0.2 }),
+    flames({ blend: 'add', scale: 5, drift: 0.12, evolve: 2.2, aux: 0.95, gain: 0.92, c0: 0.15, cSpan: 0.85 }),
+  ], flicker(2), { label: 'Edison bulbs', group: 'Golden light', description: 'Filament bulbs glowing, with a tiny shimmer.' }),
+  pattern('moroccan-lantern', 'warm-fade', ['#3a0c00', '#a83206', '#e8700e', '#ffa230', '#d04a1a', '#ffbe5c'], [
+    field({ scale: 1.5, evolve: 0.015, floor: 1, gain: 0.25, c0: 0.1, cSpan: 0.3 }),
+    cells({ blend: 'add', scale: 7, evolve: 0.03, aux: 0.7, gain: 0.8, sway: 0.25, swayPeriod: 45, c0: 0.1, cSpan: 0.9 }),
+    field({ blend: 'mul', scale: 11, drift: 0.01, evolve: 0.02, lo: 0.35, hi: 0.8, gain: 0.4, c0: 0, cSpan: 0 }),
+  ], drift(33), { label: 'Moroccan lantern', group: 'Golden light', description: 'Warm patches of light, as through pierced metal, drifting slowly.' }),
+  pattern('autumn-leaves', 'sunset', ['#2a0800', '#8a1c04', '#d24a08', '#f08a14', '#c0320a', '#f8b030'], [
+    field({ scale: 1.5, evolve: 0.015, floor: 1, gain: 0.35, c0: 0, cSpan: 0.4 }),
+    comets({ flags: ['sym'], scale: 6, drift: -0.03, evolve: 0.09, aux: 0.8, gain: 0.9, c0: 0.25, cSpan: 0.75 }),
+    comets({ blend: 'add', flags: ['sym'], scale: 4, drift: -0.045, evolve: 0.06, aux: 0.6, gain: 0.45, c0: 0.3, cSpan: 0.7 }),
+  ], drift(33), { label: 'Autumn leaves', group: 'Golden light', description: 'Orange and red drifting down through the piece.' }),
+  pattern('copper-shimmer', 'warm-fade', ['#2a0e04', '#7a3412', '#b86a2c', '#e0904a', '#ffc07a'], [
+    field({ flags: ['oct2'], scale: 2, drift: 0.01, evolve: 0.02, floor: 1, gain: 0.8, c0: 0, cSpan: 0.7 }),
+    waves({ blend: 'add', flags: ['square'], scale: 4.3, drift: 0.035, evolve: -0.05, aux: 6.1, lo: 0.7, hi: 0.98, gain: 0.35, c0: 1, cSpan: 0 }),
+    sparks({ blend: 'add', evolve: 2.5, aux: 0.04, gain: 0.3, c0: 1, cSpan: 0 }),
+  ], drift(29), { label: 'Copper shimmer', group: 'Golden light', description: 'A faint metallic glint moving through warm copper tones.' }),
+  // Night
+  pattern('night-light', 'ember', ['#2a0a00', '#7a2a02', '#b8560a', '#d87a18'], [
+    field({ scale: 0.8, evolve: 0.012, floor: 1, gain: 0.2, breathDepth: 0.2, breathPeriod: 30, c0: 0.35, cSpan: 0.5 }),
+  ], drift(125), { label: 'Night light', group: 'Night', description: 'Very dim amber, almost still.', quiet: true }),
+  pattern('bedtime', 'ember', ['#8a1c00', '#c84a08', '#e8801a', '#ffa436', '#ffbc58'], [
+    field({ scale: 1, evolve: 0.012, floor: 1, gain: 0.8, breathDepth: 0.1, breathPeriod: 25, c0: 0.3, cSpan: 0.6, fade: 30 }),
+    field({ blend: 'add', scale: 2.5, evolve: 0.02, lo: 0.5, hi: 0.9, gain: 0.12, c0: 0.9, cSpan: 0, fade: 30 }),
+  ], drift(83), { label: 'Bedtime', group: 'Night', description: 'Warm light that dims to off over about 30 minutes, then stays off.' }),
 ]);
 
 export const BANK2_PATTERN_BY_ID = new Map(BANK2_PATTERNS.map(entry => [entry.id, entry]));
@@ -311,7 +438,17 @@ export function bank2IdFromPreviewId(previewId) {
 }
 
 /** Does this card play bank 2? (capability patternBank 2 or more.) */
-export const cardPlaysPatternBank2 = capabilities => Number(capabilities?.patternBank) >= PATTERN_BANK_VERSION;
+export const cardPlaysPatternBank2 = capabilities => Number(capabilities?.patternBank) >= PATTERN_BANK_FIRST;
+/** The bank a card plays: 1 (none of these names), 2, or 3 (the warm patterns too). */
+export function cardPatternBankLevel(capabilities) {
+  const reported = Math.floor(Number(capabilities?.patternBank));
+  return reported >= PATTERN_BANK_FIRST ? Math.min(reported, PATTERN_BANK_VERSION) : 1;
+}
+/** Seconds after which Studio's preview starts a fading pattern again; 0 when nothing fades. */
+export function bank2PreviewSettleSeconds(entry) {
+  const longest = Math.max(0, ...(entry?.layers || []).map(item => item.fade || 0));
+  return longest > 0 ? longest * 60 + BANK2_PREVIEW_SETTLE_EXTRA : 0;
+}
 
 const hexToRgb = hex => {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -325,7 +462,7 @@ export function bank2LayerRow(entry) {
     if (name === 'kind') return BANK2_KINDS.indexOf(entry.kind);
     if (name === 'blend') return BANK2_BLENDS.indexOf(entry.blend);
     if (name === 'flags') return flagBits(entry.flags);
-    if (name === 'seed') return entry.seed;
+    if (name === 'seed' || name === 'fade') return entry[name];
     return Math.fround(entry[name]);
   });
 }
@@ -349,6 +486,8 @@ function n2(ix, fx, iy, fy) {
 function ss(lo, hi, v) { const q = clamp((v - lo) / (hi - lo), 0, 1); return q * q * (3 - 2 * q); }
 const u0 = F(clamp(stripProgress, 0, 1));
 const T = t;
+const E = SETTLE > 0 ? T % SETTLE : T;
+const FR = [0.21, 1, 3.3], FW = [0.5, 0.32, 0.18];
 let R = 0, G = 0, B = 0;
 for (let k = 0; k < LAYERS.length; k++) {
   const L = LAYERS[k];
@@ -357,6 +496,8 @@ for (let k = 0; k < LAYERS.length; k++) {
   const sway = L[13] !== 0 ? F(L[13] * (tn(T / L[14], seed + 23) * 2 - 1)) : 0;
   let pal = L[17] !== 0 ? L[17] * (tn(T / L[18], seed + 37) * 2 - 1) : 0;
   if (L[19] !== 0) { const spin = T * L[19]; pal += F(spin - Math.floor(spin)); }
+  let fade = 1;
+  if (L[22] > 0) { const q = F(1 - min(1, E / (L[22] * 60))); fade = F(q * q); pal -= 0.3 * (1 - fade); }
   pal = F(pal);
   const uu = ((flags & 1) ? abs(2 * u0 - 1) : u0) + sway;
   let v = 0, c = -1;
@@ -412,6 +553,26 @@ for (let k = 0; k < LAYERS.length; k++) {
     const glow = ga + (lt(cell * 7 + 2, yi + 1) - ga) * fy;
     const e = min(f, 1 - f) * 2;
     v = (aux > 0 ? ss(0, aux, e) : 1) * (0.35 + 0.65 * glow);
+  } else if (kind === 6) {
+    const x = uu * scale + 0.0001; const cell = Math.floor(x); const fx = x - cell;
+    const gust = (flags & 128) ? F(ss(0.75, 0.95, tn(T / 9, seed + 7))) : 0;
+    let raw = 0, last = 0;
+    for (let o = 0; o < 3; o++) {
+      const K = T * (evolve * FR[o]) + o * 0.37 + seed * 0.11;
+      let ki = Math.floor(K); let ph = F(K - ki) + h3(cell, o, seed + 2);
+      if (ph >= 1) { ph -= 1; ki += 1; }
+      const a0 = h3(cell * 4 + o, ki, seed + 3);
+      last = a0 + (h3(cell * 4 + o, ki + 1, seed + 3) - a0) * fd(ph);
+      raw += FW[o] * last;
+    }
+    raw = clamp(raw + gust * (last - 0.5) * 0.6, 0, 1) * (1 - 0.4 * gust);
+    const lev = 1 - drift * (1 - raw) * (1 - raw);
+    const w = aux * 0.5 * (0.8 + 0.2 * raw);
+    const ctr = clamp(0.5 + (h3(cell, 0, seed + 1) - 0.5) * (1 - aux) + gust * 0.3, w, 1 - w);
+    const dq = (fx - ctr) / w; const q = 1 - dq * dq;
+    const shape = q > 0 ? q * q : 0;
+    v = shape * lev;
+    c = lev * (0.5 + 0.5 * shape);
   } else {
     const off = evolve > 0 ? F(aux * (tn(T * evolve, seed + 3) * 2 - 1)) : 0;
     v = clamp(uu * scale + off, 0, 1);
@@ -419,7 +580,7 @@ for (let k = 0; k < LAYERS.length; k++) {
   let s = L[8] > L[7] ? ss(L[7], L[8], v) : v;
   if (flags & 8) s *= s;
   if (flags & 16) s = 1 - s;
-  const a = clamp(L[9] * breath * (L[10] + (1 - L[10]) * s), 0, 1);
+  const a = clamp(L[9] * breath * fade * (L[10] + (1 - L[10]) * s), 0, 1);
   const p = L[15] + L[16] * (c < 0 ? v : c) + pal + L[20] * u0;
   let lo, hi, fr;
   if (flags & 2) {
@@ -445,8 +606,9 @@ export function bank2PatternCode(id) {
   const entry = BANK2_PATTERN_BY_ID.get(id);
   if (!entry) return '';
   if (!codeCache.has(id)) {
-    codeCache.set(id, `// ${id}: card pattern bank ${PATTERN_BANK_VERSION}. Generated from lib/cardPatternBank2.js; the card plays the same numbers.
+    codeCache.set(id, `// ${id}: card pattern bank ${entry.bank}. Generated from lib/cardPatternBank2.js; the card plays the same numbers.
 const PAL = ${JSON.stringify(entry.palette.map(hexToRgb))};
+const SETTLE = ${bank2PreviewSettleSeconds(entry)};
 const LAYERS = ${JSON.stringify(entry.layers.map(bank2LayerRow))};${ENGINE}`);
   }
   return codeCache.get(id);

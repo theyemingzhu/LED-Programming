@@ -1,7 +1,7 @@
 // Host side of pattern-bank-parity.mjs.
 //   --ids      print every bank 2 pattern id, one per line
-//   --cases    stdin lines "pattern clockMs count"; prints one line of hex rgb
-//              for `count` lights (light i at i / (count - 1), index i)
+//   --cases    stdin lines "pattern clockMs elapsedMs count"; prints one line
+//              of hex rgb for `count` lights (light i at i / (count - 1), index i)
 //   --render   the card's own entry point: renderProceduralPattern by id, with
 //              its checks; exits non-zero on failure
 #include <cstdio>
@@ -11,6 +11,7 @@
 
 #include "LightweaverPatterns.h"
 #include "LightweaverPatternBank.h"
+#include "LightweaverSharedClock.h"
 
 KaleidoscopeSample sampleKaleidoscope(const KaleidoscopeMappingConfig*, uint16_t) {
   return KaleidoscopeSample{};
@@ -37,8 +38,10 @@ static int runRender() {
     PatternModifiers mods;
     mods.hasPatternClock = true;
     mods.patternClockMs = 754321U;
+    mods.hasPatternElapsed = true;
+    mods.patternElapsedMs = 754321U;
     if (!renderProceduralPattern(name, leds, kPixels, 999U, mods)) return fail("render refused");
-    bankPrepare(id, 754321U, frame);
+    bankPrepare(id, 754321U, 754321U, frame);
     bool lit = false;
     for (uint16_t i = 0; i < kPixels; i++) {
       const BankRgb want = bankPixel(id, frame, float(i) / (kPixels - 1), i);
@@ -71,6 +74,47 @@ static int runRender() {
     mods.hueShift = 0;
     mods.patternClockMs = 0xFFFFFFFFU;
     if (!renderProceduralPattern(name, leds, kPixels, 999U, mods)) return fail("render refused at clock wrap");
+    // A pattern with a layer that fades: with no elapsed time it is as at the
+    // start; once every layer has faded it is dark, and stays dark for good.
+    bool fades = false, allFade = true;
+    for (uint8_t k = 0; k < kBankPatterns[id].layerCount; k++) {
+      if (kBankPatterns[id].layers[k].fade) fades = true; else allFade = false;
+    }
+    if (fades) {
+      CRGB start[kPixels], unknown[kPixels], late[kPixels], last[kPixels];
+      mods.patternClockMs = 754321U;
+      mods.patternElapsedMs = 0;
+      renderProceduralPattern(name, start, kPixels, 999U, mods);
+      mods.hasPatternElapsed = false;
+      renderProceduralPattern(name, unknown, kPixels, 999U, mods);
+      mods.hasPatternElapsed = true;
+      mods.patternElapsedMs = 6U * 3600U * 1000U;
+      renderProceduralPattern(name, late, kPixels, 999U, mods);
+      mods.patternElapsedMs = 0xFFFFFFFFU;
+      renderProceduralPattern(name, last, kPixels, 999U, mods);
+      bool startLit = false, lateLit = false;
+      for (uint16_t i = 0; i < kPixels; i++) {
+        if (start[i] != unknown[i]) return fail("no elapsed time is not the start");
+        if (late[i] != last[i]) return fail("a settled pattern changed");
+        startLit = startLit || start[i].r;
+        lateLit = lateLit || late[i].r || late[i].g || late[i].b;
+      }
+      if (!startLit) return fail("a fading pattern starts dark");
+      if (allFade && lateLit) return fail("a faded pattern is not dark");
+      if (!allFade && !lateLit) return fail("a settled pattern lost the layer that stays");
+    }
+  }
+  {
+    // Real time since a zone's pattern began: starts at 0, counts across the
+    // millis() wrap, stops at the top, and starts again on another pattern.
+    ZonePatternElapsed state;
+    const uint32_t bedtime = lwPatternKey("bedtime"), hearth = lwPatternKey("hearth");
+    if (bedtime == hearth) return fail("pattern keys collide");
+    if (lwPatternElapsedAdvance(state, bedtime, 0xFFFFFF00U) != 0) return fail("elapsed does not start at 0");
+    if (lwPatternElapsedAdvance(state, bedtime, 0x00000100U) != 0x200U) return fail("elapsed lost the millis wrap");
+    for (int i = 0; i < 5; i++) lwPatternElapsedAdvance(state, bedtime, state.lastNow + 0x40000000U);
+    if (lwPatternElapsedAdvance(state, bedtime, state.lastNow + 1000U) != 0xFFFFFFFFU) return fail("elapsed wrapped");
+    if (lwPatternElapsedAdvance(state, hearth, state.lastNow + 1000U) != 0) return fail("a new pattern did not start at 0");
   }
   CRGB one[4];
   PatternModifiers mods;
@@ -96,7 +140,7 @@ int main(int argc, char** argv) {
       const uint32_t started = micros();
       uint32_t sum = 0;
       for (uint32_t f = 0; f < 200; f++) {
-        bankPrepare(id, f * 33U, frame);
+        bankPrepare(id, f * 33U, f * 33U, frame);
         for (uint32_t i = 0; i < 1500; i++) sum += bankPixel(id, frame, i / 1499.0f, i).r;
       }
       std::printf("%-18s %.3f us per light (host) %u\n", bankPatternId(id), (micros() - started) / 300000.0, sum & 1U);
@@ -108,12 +152,12 @@ int main(int argc, char** argv) {
   BankFrame frame;
   while (std::fgets(line, sizeof line, stdin)) {
     char name[64];
-    unsigned long clockMs = 0;
+    unsigned long clockMs = 0, elapsedMs = 0;
     int count = 0;
-    if (std::sscanf(line, "%63s %lu %d", name, &clockMs, &count) != 3) continue;
+    if (std::sscanf(line, "%63s %lu %lu %d", name, &clockMs, &elapsedMs, &count) != 4) continue;
     const int16_t id = bankPatternIndex(name);
     if (id < 0) return 3;
-    bankPrepare(uint8_t(id), uint32_t(clockMs), frame);
+    bankPrepare(uint8_t(id), uint32_t(clockMs), uint32_t(elapsedMs), frame);
     for (int i = 0; i < count; i++) {
       const BankRgb rgb = bankPixel(uint8_t(id), frame, count > 1 ? float(i) / float(count - 1) : 0.5f, uint32_t(i));
       std::printf("%02x%02x%02x", rgb.r, rgb.g, rgb.b);

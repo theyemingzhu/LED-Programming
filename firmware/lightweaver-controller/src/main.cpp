@@ -481,6 +481,7 @@ bool renderRecoveryPattern(const String& id, CRGB* target, uint16_t count, uint3
 void applyLookToRuntimeZones(const LookConfig& look);
 static void swapRuntimeZoneSet(const LookConfig& look);
 static void resetZoneAnimationClocks();
+static void resetZonePatternElapsed();
 void applyLookZoneToRuntimeZone(ZoneConfig& zone, const LookZoneConfig& lookZone);
 void resolveActiveZoneMirrors(const RuntimeConfig& config, const LookConfig* look);
 static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookConfig* look);
@@ -1484,6 +1485,7 @@ void selectLook(int index) {
   closeSequence();
   currentLookIndex = nextIndex;
   blackedOut = false;
+  resetZonePatternElapsed();
   if (!startLook(currentLookIndex, &prepared)) return;
   if (runtimeConfig.provisionalProject)
     provisionalNativeArmedZones = nativeArmAllZones(runtimeConfig.zoneCount);
@@ -1507,6 +1509,10 @@ bool applyPreparedLookInstant(uint8_t nextIndex, PreparedSequence* prepared) {
   currentLookIndex = nextIndex;
   blackedOut = false;
   fadeScale = 1.0f;
+  // A person choosing a look, even the one already playing, starts its settle
+  // (Bedtime, Fire to embers) again. The timeline coming round to the same
+  // look does not.
+  resetZonePatternElapsed();
   if (!startLook(currentLookIndex, prepared)) return false;
   showLeds();
   return true;
@@ -1969,7 +1975,14 @@ bool renderZoneSlice(const ZoneConfig& zone, const LookConfig* look,
 // ran at 61% of its speed. At a 16 ms frame it would have paid out nothing.
 static ZoneAnimationClock zoneAnimationClocks[LW_MAX_ZONES];
 
+static ZonePatternElapsed zonePatternElapsed[LW_MAX_ZONES];
+
+static void resetZonePatternElapsed() {
+  for (uint8_t i = 0; i < LW_MAX_ZONES; i++) zonePatternElapsed[i] = ZonePatternElapsed{};
+}
+
 static void resetZoneAnimationClocks() {
+  resetZonePatternElapsed();
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) zoneAnimationClocks[i] = ZoneAnimationClock{};
 }
 
@@ -2066,6 +2079,11 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   }
   mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, clockSpeed);
   mods.hasPatternClock = true;
+  if (zoneIndex < LW_MAX_ZONES) {
+    mods.patternElapsedMs = lwPatternElapsedAdvance(
+        zonePatternElapsed[zoneIndex], lwPatternKey(zone.patternId.c_str()), now);
+    mods.hasPatternElapsed = true;
+  }
   {
     // Sound reaction: colour post-pass only; the clock above is already final.
     const lightweaver::SoundReactionEffect reaction = zoneReactionEffect(zoneIndex);
@@ -2941,6 +2959,7 @@ bool runtimeCommitPreparedPatternSelection() {
       break;
     case PreparedPatternSelectionKind::GlobalCompiledPattern:
       {
+      resetZonePatternElapsed();
       uint8_t affected = applyToZones("", [&](ZoneConfig& z) {
         z.patternId = preparedPatternSelection.patternId;
       });

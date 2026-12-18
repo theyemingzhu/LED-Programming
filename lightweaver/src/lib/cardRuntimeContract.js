@@ -117,7 +117,10 @@ export function normalizeInclusiveRange(from, to) {
 }
 
 // Keep implicit programs compatible with the existing installed pattern bank.
-export const DEFAULT_CARD_PATTERN_BANK = Object.freeze(CARD_PATTERN_BANK.filter(pattern => pattern.id !== WARM_FADE_PATTERN_ID && pattern.shape !== true));
+// The warm patterns of bank 3 (`ownName`) are chosen by name, never part of the
+// default set: an older card plays each as Candle, Ember or the like, so the
+// default dial cycle would only gain twenty-two near copies.
+export const DEFAULT_CARD_PATTERN_BANK = Object.freeze(CARD_PATTERN_BANK.filter(pattern => pattern.id !== WARM_FADE_PATTERN_ID && pattern.shape !== true && pattern.ownName !== true));
 
 export const DEFAULT_CARD_CONTROLS = Object.freeze({
   encoder: {

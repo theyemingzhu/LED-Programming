@@ -19,10 +19,10 @@ const connectedCapabilities = cardLink => {
   return capabilities && typeof capabilities === 'object' ? capabilities : null;
 };
 
-/** True when a card is connected, reported what it can do, and cannot do `name`. */
-export function cardLacksCapability(name, connected, cardLink) {
+/** True when a card is connected, reported what it can do, and cannot do `name` (at `level` or more). */
+export function cardLacksCapability(name, connected, cardLink, level = 1) {
   if (!name || !connected || !cardLink?.readiness) return false;
-  return !(Number(connectedCapabilities(cardLink)?.[name]) >= 1);
+  return !(Number(connectedCapabilities(cardLink)?.[name]) >= (Number(level) || 1));
 }
 
 const MIC = (

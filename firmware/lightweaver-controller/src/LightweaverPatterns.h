@@ -26,6 +26,12 @@ struct PatternModifiers {
   // of their own (one-shot renders, tests), where speed never changes mid-render.
   uint32_t patternClockMs = 0;
   bool hasPatternClock = false;
+  // Real milliseconds since this pattern began on its zone, never scaled by
+  // speed and never wrapping (it stops at the top). Only patterns that settle
+  // over minutes read it (pattern bank 3: Bedtime, Fire to embers). Without
+  // it they stay as they are at the start.
+  uint32_t patternElapsedMs = 0;
+  bool hasPatternElapsed = false;
   // Sound reaction (LightweaverSoundReaction.h), resolved by the caller for
   // this frame. Defaults are an exact no-op. Applied only in the colour
   // post-pass: never touches the pattern clock or speed.
