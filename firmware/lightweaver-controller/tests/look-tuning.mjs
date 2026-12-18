@@ -29,7 +29,8 @@ assert.match(startLook, /applyLookToRuntimeZones\(look\);\s*selectLookTuning\(lo
 assert.match(startLook, /applyLookToRuntimeZones\(look\);\s*selectLookTuning\(look.id\);\s*bool rendered = studioHoldsLeds \? runtimeConfig\.zoneCount > 0 : renderCurrentLook/);
 assert.match(brightness, /input.lookBrightness = [\s\S]*\*\s*liveLookTuning.brightnessScale/);
 assert.match(renderZone, /mods.speed = zone.speed \* speedScale/);
-assert.match(renderZone, /advanceZoneAnimationClock\(zoneIndex, now, mods.speed\)/);
+// The clock runs at the tuned speed (Evolve, when on, only leans it: tests/evolve.mjs).
+assert.match(renderZone, /float clockSpeed = mods.speed;[\s\S]*?advanceZoneAnimationClock\(zoneIndex, now, clockSpeed\)/);
 assert.match(renderZone, /wrapLookHue\(zone.hueShift, liveLookTuning.hueOffset\)/);
 assert.match(web, /key != "lookTuning"\) valid = false/);
 assert.match(web, /'expectedRevision','lookTuning'\]/);

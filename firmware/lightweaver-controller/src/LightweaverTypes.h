@@ -251,6 +251,9 @@ struct LookConfig {
   // zones[i], 0 = none. A side array parallel to zones[] so LookZoneConfig
   // keeps its size.
   uint8_t zoneReact[LW_MAX_ZONES] = {};
+  // Evolve (LightweaverEvolve.h): bit i set = zones[i] slowly changes its own
+  // pace and colour. A bitmask so the look grows by two bytes, not twelve.
+  uint16_t zoneEvolve = 0;
   lightweaver::NativeRecipe nativeRecipe;
 };
 
@@ -488,6 +491,8 @@ struct RuntimeConfig {
   uint8_t reactions[lightweaver::LW_MAX_REACTIONS][lightweaver::LW_REACTION_RECIPE_BYTES] = {};
   uint8_t reactionCount = 0;
   uint8_t zoneReact[LW_MAX_ZONES] = {};
+  // Evolve: bit i set = zones[i] slowly changes its own pace and colour.
+  uint16_t zoneEvolve = 0;
   // Zone sets 1..zoneSetCount (looks[].zoneSet = k plays zoneSets[k-1]).
   LwTable<ZoneSetConfig, LW_MAX_ZONE_SETS, 1> zoneSets;
   uint8_t zoneSetCount = 0;
