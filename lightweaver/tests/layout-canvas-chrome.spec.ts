@@ -143,3 +143,98 @@ test('with nothing selected the Control bar sets the artboard size in millimetre
   await expect.poll(async () => Number(await width.inputValue())).toBeLessThan(doubled / 2);
   await expect.poll(async () => Number(await height.inputValue())).not.toBe(150);
 });
+
+test.describe('round two: selection craft, LED detail, thumbnails, menus, field slider', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('a strip lights its path under the pointer, and dragging one measures the gap in mm', async ({ page }) => {
+    await openFence(page);
+    const chips = (id: string) => page.locator(`[data-strip-chips="${id}"]`).first();
+    const six = (await chips('strip-6').boundingBox())!;
+    await page.mouse.move(six.x + six.width / 2, six.y + six.height / 2);
+    await expect(page.getByTestId('hover-pre-strip-6')).toHaveCount(1);
+    await page.mouse.move(20, 20);
+    await expect(page.getByTestId('hover-pre-strip-6')).toHaveCount(0);
+
+    const four = (await chips('strip-4').boundingBox())!;
+    await page.mouse.move(four.x + four.width / 2, four.y + four.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(four.x + four.width / 2 + 20, four.y + four.height / 2 + 2, { steps: 8 });
+    const gap = page.getByTestId('smart-gap').first();
+    await expect(gap).toBeAttached();
+    await expect(gap).toHaveAttribute('data-mm', /^\d+(\.\d)? mm$/);
+    await page.mouse.up();
+    await expect(page.getByTestId('smart-gap')).toHaveCount(0);
+  });
+
+  test('far out a strip is one line of light; close in every LED shows its number', async ({ page }) => {
+    await openFence(page);
+    await expect(page.locator('[data-strip-chips="strip-1"]').first()).not.toHaveAttribute('data-detail', 'line');
+    await page.getByTestId('layout-canvas-zoom').click();
+    for (let i = 0; i < 8; i += 1) await page.keyboard.press('Control+Minus');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-strip-chips="strip-1"][data-detail="line"]')).toHaveCount(1);
+    for (let i = 0; i < 14; i += 1) await page.keyboard.press('Control+Equal');
+    await expect(page.getByTestId('led-numbers').first()).toBeAttached();
+  });
+
+  test('Layers rows carry thumbnails of their strips', async ({ page }) => {
+    await openFence(page);
+    await expect(page.getByTestId('layer-thumb-l1').locator('path')).toHaveCount(4);
+    await expect(page.getByTestId('strip-thumb-strip-1')).toHaveCount(1);
+  });
+
+  test('the menu bar runs the same commands as the buttons and panels', async ({ page }) => {
+    await openFence(page);
+    const bar = page.getByTestId('menu-bar');
+    await expect(bar).toBeVisible();
+    await expect(bar.getByRole('menuitem')).toHaveText(['File', 'Edit', 'Object', 'Select', 'View', 'Window', 'Help']);
+
+    // View > Rulers turns the rulers off, and the tick follows.
+    await page.getByTestId('menu-view').click();
+    await expect(page.getByTestId('menu-item-view-rulers')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('menu-item-view-rulers').click();
+    await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(0);
+    // Moving across the bar with a menu open opens the next one.
+    await page.getByTestId('menu-view').click();
+    await page.getByTestId('menu-window').hover();
+    await expect(page.getByTestId('menu-window-list')).toBeVisible();
+    await expect(page.getByTestId('menu-view-list')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('menu-window-list')).toHaveCount(0);
+
+    // Select > All, then Object > Rotate 90° right turns the strips.
+    await page.getByTestId('menu-select').click();
+    await page.getByTestId('menu-item-select-all').click();
+    await expect(page.getByTestId('canvas-status-selection')).toContainText('8');
+    const before = await saved(page);
+    await page.getByTestId('menu-object').click();
+    await page.getByTestId('menu-item-object-rotate-right').click();
+    await expect.poll(async () => JSON.stringify((await saved(page))?.layout?.strips?.[0]?.pixels?.[1])).not.toBe(JSON.stringify(before.layout.strips[0].pixels[1]));
+    // Edit > Undo puts it back.
+    await page.getByTestId('menu-edit').click();
+    await page.getByTestId('menu-item-edit-undo').click();
+    await expect.poll(async () => JSON.stringify((await saved(page))?.layout?.strips?.[0]?.pixels?.[1])).toBe(JSON.stringify(before.layout.strips[0].pixels[1]));
+  });
+
+  test('a number field with a range shows a slider that sets it', async ({ page }) => {
+    await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('aside.rail')).toBeVisible();
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'number'; input.min = '0'; input.max = '100'; input.step = '1'; input.value = '10';
+      input.setAttribute('data-testid', 'probe-field');
+      input.style.cssText = 'position:fixed;left:200px;top:200px;width:120px';
+      document.body.appendChild(input);
+    });
+    await page.getByTestId('probe-field').focus();
+    const slider = page.getByTestId('field-slider');
+    await expect(slider).toBeVisible();
+    const box = (await slider.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(async () => Number(await page.getByTestId('probe-field').inputValue())).toBeGreaterThan(60);
+    await expect(slider).toHaveCount(0);
+  });
+});

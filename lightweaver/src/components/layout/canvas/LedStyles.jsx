@@ -41,6 +41,44 @@ function tangents(pixels) {
   });
 }
 
+// How much of each LED to draw at this zoom, from the LED spacing in screen pixels:
+// 'line' when they blur into one line, 'chips' as usual, 'numbered' close in, where
+// every LED also shows its number and the way the data runs.
+export const LED_DETAIL_LINE_PX = 5;
+export const LED_DETAIL_NUMBERS_PX = 30;
+export function ledDetail(pitch, scale) {
+  if (!(pitch > 0) || !Number.isFinite(pitch) || !(scale > 0)) return 'chips';
+  const screen = pitch / scale;
+  if (screen < LED_DETAIL_LINE_PX) return 'line';
+  if (screen >= LED_DETAIL_NUMBERS_PX) return 'numbered';
+  return 'chips';
+}
+
+// Close in: the number of every LED beside it (LED 1 is the first light), and a
+// small chevron between neighbours pointing the way the data runs.
+function LedNumbers({ pixels, dirs, size, scale, pitch }) {
+  const font = Math.min(scale * 10, pitch * 0.32);
+  const off = size * 0.5 + font * 0.9;
+  const chev = Math.min(scale * 3.2, pitch * 0.1);
+  return (
+    <g className="lw-led-numbers" data-testid="led-numbers" aria-hidden="true">
+      {pixels.map((px, i) => {
+        const d = dirs[i];
+        const nx = -d.y; const ny = d.x;
+        return <text key={`n${i}`} className="lw-led-number" x={px.x + nx * off} y={px.y + ny * off} fontSize={font}
+                     textAnchor="middle" dominantBaseline="central">{i + 1}</text>;
+      })}
+      {pixels.slice(1).map((px, j) => {
+        const a = pixels[j];
+        const mx = (a.x + px.x) / 2; const my = (a.y + px.y) / 2;
+        const deg = Math.atan2(px.y - a.y, px.x - a.x) * 180 / Math.PI;
+        return <path key={`c${j}`} className="lw-led-chevron" transform={`translate(${mx} ${my}) rotate(${deg})`}
+                     d={`M${-chev * 0.5} ${-chev} L${chev * 0.5} 0 L${-chev * 0.5} ${chev}`} strokeWidth={scale * 1.1}/>;
+      })}
+    </g>
+  );
+}
+
 function pitchOf(pixels) {
   if (pixels.length < 2) return Infinity;
   let total = 0;
@@ -59,6 +97,25 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
   const pitch = pitchOf(pixels);
   const dirs = tangents(pixels);
   const wire = pixels.map((px, i) => `${i ? 'L' : 'M'}${px.x} ${px.y}`).join(' ');
+  // The wiring aid has to show every chip, however far out.
+  const detail = marked && ledDetail(pitch, scale) === 'line' ? 'chips' : ledDetail(pitch, scale);
+
+  // Far out the LEDs are closer than a few screen pixels: the strip reads as one
+  // continuous line of light, each stretch in its own LED's colour.
+  if (detail === 'line') {
+    const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    return (
+      <g pointerEvents="none" data-strip-chips={stripId} data-detail="line" strokeLinecap="round">
+        <path d={wire} fill="none" stroke={tint} strokeWidth={scale * 4.2} opacity={0.5}/>
+        {pixels.map((px, i) => {
+          const a = i ? mid(pixels[i - 1], px) : px;
+          const b = i < pixels.length - 1 ? mid(px, pixels[i + 1]) : px;
+          return <path key={i} d={`M${a.x} ${a.y} L${px.x} ${px.y} L${b.x} ${b.y}`} fill="none"
+                       stroke={colours[i] || DARK} strokeWidth={scale * 2.6}/>;
+        })}
+      </g>
+    );
+  }
 
   if (style === 'chip') {
     const size = Math.min(scale * 9, pitch * 0.72);
@@ -82,6 +139,7 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
             </>}
           </g>
         ))}
+        {detail === 'numbered' && <LedNumbers pixels={pixels} dirs={dirs} size={size} scale={scale} pitch={pitch}/>}
       </g>
     );
   }

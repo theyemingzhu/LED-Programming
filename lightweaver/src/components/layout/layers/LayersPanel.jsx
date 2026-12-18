@@ -49,6 +49,7 @@ import { LayerOptions } from './LayerOptions.jsx';
 import { showFlowFor } from './flowStore.js';
 import { StripAdvanced } from './StripAdvanced.jsx';
 import { ControlBar } from './ControlBar.jsx';
+import { LayerThumb, pieceBounds } from './LayerThumb.jsx';
 import { artboardLabel } from '../../../lib/canvasChrome.js';
 import { RowDragGhost } from './RowDragGhost.jsx';
 import { SelectionSection } from './SelectionSection.jsx';
@@ -487,6 +488,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // The tree, flattened once: where each node sits, and which rows show.
   const rows = useMemo(() => flattenGrouping(grouping), [grouping]);
   const tints = useMemo(() => arrangeTints(grouping, strips, gpioColors), [grouping, strips, gpioColors]);
+  // One frame for every thumbnail: the whole piece.
+  const thumbFrame = useMemo(() => pieceBounds(strips), [strips]);
   const stripNames = useMemo(() => Object.fromEntries((strips || []).map(strip => [strip.id, strip.name || strip.id])), [strips]);
   // The separately playing parts: players, strips with their own look, and strips in no layer. A card plays about 12.
   const partsMap = useMemo(() => compileGroupingMap(resolved, strips), [resolved, strips]);
@@ -1784,6 +1787,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                     onClick={event => { event.stopPropagation(); showInWiring(strip.id); }}>{outputNumberOf.get(pin) ?? pin}</button>}
         <span className="lyr-indent" aria-hidden="true"/>
         <span className="lyr-arrow-gap" aria-hidden="true"/>
+        <LayerThumb strips={[strip]} frame={thumbFrame} tint={tints.stripTints.get(strip.id)} testId={`strip-thumb-${strip.id}`}/>
         {offArtwork && <span className="lyr-unplaced-dot" data-testid={`layer-unplaced-${strip.id}`} title="Not on the artwork yet" role="img" aria-label="Not on the artwork yet"/>}
         {!offArtwork && strip.traceCheck && <span className="lyr-unplaced-dot is-check" data-testid={`layer-check-${strip.id}`} title="Placed by size. Check this strip is on the right line." role="img" aria-label="Check this strip is on the right line"/>}
         {isRenaming
@@ -1877,6 +1881,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
                   aria-label={`${open ? 'Close' : 'Open'} ${layer.name}`} title={open ? 'Close this layer' : 'Open this layer'}
                   onClick={event => { event.stopPropagation(); toggleOpen(layer.id); }}>{Icon.chevron}</button>
+          <LayerThumb strips={ids.map(id => stripById.get(id)).filter(Boolean)} frame={thumbFrame} tint={tints.layerTints.get(layer.id)} testId={`layer-thumb-${layer.id}`}/>
           {isRenaming
             ? <NameField value={layer.name} label={`New name for ${layer.name}`}
                          onCommit={name => update(current => renameLayer(current, grouping.id, layer.id, name))} onDone={() => setRenaming(null)}/>

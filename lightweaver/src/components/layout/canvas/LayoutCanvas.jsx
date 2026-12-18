@@ -980,6 +980,10 @@ export function LayoutCanvas({
                         pointerEvents="none"
                         opacity={isHid ? 0.25 : isMoving ? 0.95 : inSelection ? 0.95 : 0.85}
                         style={{ filter: isSel && !isEditingGesture && selectionEdges ? `drop-shadow(0 0 3px ${stripColor})` : 'none' }}/>
+                  {!isHid && hoverStripId === s.id && !inSelection && !isEditingGesture && !spaceHeld && (
+                    <path className="lw-hover-pre" data-testid={`hover-pre-${s.id}`} d={s.pathData}
+                          stroke={selectionColorOf(s.id)} strokeWidth={annotationScale * 2.5} aria-hidden="true"/>
+                  )}
                   {!isHid && rowHoverIds.has(s.id) && !dropHoverIds.has(s.id) && (
                     <path className="lw-row-hover-halo" data-testid={`row-hover-halo-${s.id}`}
                           d={s.pathData} fill="none" strokeWidth={annotationScale * 6}
@@ -1630,9 +1634,32 @@ export function LayoutCanvas({
                       pointerEvents="none"/>
             )}
             {/* Smart guides: thin lines while a dragged strip is snapped to another */}
-            {guides.map(guide => (guide.axis === 'x'
-              ? <line key={`x${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" x1={guide.pos} x2={guide.pos} y1={guide.from} y2={guide.to}/>
-              : <line key={`y${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" y1={guide.pos} y2={guide.pos} x1={guide.from} x2={guide.to}/>))}
+            {guides.map(guide => {
+              if (guide.axis === 'x') return <line key={`x${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" x1={guide.pos} x2={guide.pos} y1={guide.from} y2={guide.to}/>;
+              if (guide.axis === 'y') return <line key={`y${guide.pos}`} className="la-smart-guide" data-testid="smart-guide" y1={guide.pos} y2={guide.pos} x1={guide.from} x2={guide.to}/>;
+              // A measured gap: a line between the two, ticks at its ends, and the distance in mm.
+              const across = guide.axis === 'gapx';
+              const scale = Number(chrome?.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 3.7795;
+              const mm = (guide.to - guide.from) / scale;
+              const label = `${mm >= 100 ? Math.round(mm) : Math.round(mm * 10) / 10} mm`;
+              const u = annotationScale;
+              const mid = (guide.from + guide.to) / 2;
+              const [x1, y1, x2, y2] = across ? [guide.from, guide.pos, guide.to, guide.pos] : [guide.pos, guide.from, guide.pos, guide.to];
+              const tick = across
+                ? [`M ${x1} ${y1 - u * 4} V ${y1 + u * 4}`, `M ${x2} ${y2 - u * 4} V ${y2 + u * 4}`]
+                : [`M ${x1 - u * 4} ${y1} H ${x1 + u * 4}`, `M ${x2 - u * 4} ${y2} H ${x2 + u * 4}`];
+              const lx = across ? mid : guide.pos + u * 6;
+              const ly = across ? guide.pos - u * 6 : mid;
+              const w = u * (label.length * 5.6 + 8);
+              return (
+                <g key={`${guide.axis}${guide.from}`} className="la-gap-guide" data-testid="smart-gap" data-mm={label} pointerEvents="none">
+                  <line x1={x1} y1={y1} x2={x2} y2={y2}/>
+                  <path d={tick.join(' ')}/>
+                  <rect x={across ? lx - w / 2 : lx} y={ly - u * 7} width={w} height={u * 14} rx={u * 3}/>
+                  <text x={across ? lx : lx + w / 2} y={ly} fontSize={u * 9.5} textAnchor="middle" dominantBaseline="central">{label}</text>
+                </g>
+              );
+            })}
             {/* Draw cursor dot before first waypoint */}
             {drawMode && ghostPt && waypoints.length === 0 && (
               <circle cx={ghostPt.x} cy={ghostPt.y} r={vbScale * 3}
