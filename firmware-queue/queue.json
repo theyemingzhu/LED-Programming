@@ -20,6 +20,16 @@
         "kind": "branch",
         "branch": "claude/evolve-fw"
       }
+    },
+    {
+      "id": "smooth-dim",
+      "what": "Dim levels and slow fades on the card glide smoothly instead of stepping, because brightness is now applied at higher precision with dithering.",
+      "why": "It only changes how the lowest brightness looks at night, so it is not worth a signed card update on its own.",
+      "added": "2026-12-18",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/smooth-dim.patch"
+      }
     }
   ]
 }
