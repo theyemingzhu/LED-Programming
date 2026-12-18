@@ -1,5 +1,6 @@
 #include "LightweaverPatterns.h"
 #include "LightweaverColorJourney.h"
+#include "LightweaverPatternBank.h"
 #include "LightweaverShapeMap.h"
 #include "LightweaverShapePatterns.h"
 #include "LightweaverSoundLevels.h"
@@ -632,8 +633,42 @@ static bool isSupportedLegacyProceduralPattern(const String& patternId) {
          patternId == "wave";
 }
 
+// Pattern bank 2 (LightweaverPatternBank.h): built-in ids of their own.
+static_assert(LW_PATTERN_BANK_CAPABILITY == lightweaver::LW_PATTERN_BANK_VERSION,
+              "the reported capability must be the bank the table was generated for");
+static inline int16_t bankPatternIndexOf(const String& patternId) {
+  return lightweaver::bankPatternIndex(patternId.c_str());
+}
+
+bool isPatternBankPattern(const String& patternId) {
+  return bankPatternIndexOf(patternId) >= 0;
+}
+
+// One bank 2 pattern over a slice. Position comes through the same two
+// helpers every pattern uses, so continuous zones, flows and folds work.
+static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
+                              uint32_t now, const PatternModifiers& mods,
+                              const PatternCoordinateContext* context) {
+  static lightweaver::BankFrame frame;
+  lightweaver::bankPrepare(pattern, patternClock(now, mods), frame);
+  for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
+    const lightweaver::BankRgb rgb = lightweaver::bankPixel(
+        pattern, frame, patternUnitCoordinate(pixel, totalPixels, context),
+        patternSpatialIndex(pixel, context));
+    leds[pixel] = CRGB(rgb.r, rgb.g, rgb.b);
+    if (mods.hueShift != 0 && (rgb.r || rgb.g || rgb.b)) {
+      LwExactHsv hsv = rgbToExactHsv(leds[pixel]);
+      hsv.hue = shiftHue(hsv.hue, mods.hueShift);
+      leds[pixel] = exactHsvToRgb(hsv);
+    }
+  }
+  applyGlobalColorModifiers(leds, totalPixels, now, mods);
+  return true;
+}
+
 bool isSupportedProceduralPattern(const String& patternId) {
   return isSupportedLegacyProceduralPattern(patternId) ||
+         isPatternBankPattern(patternId) ||
          (!isSupportedPresetPattern(patternId) &&
           lightweaver::findNativeRecipe(patternId.c_str()) != nullptr);
 }
@@ -655,7 +690,8 @@ bool isSupportedPresetPattern(const String& patternId) {
 }
 
 bool isBuiltInPatternId(const String& patternId) {
-  return isSupportedLegacyProceduralPattern(patternId) || isSupportedPresetPattern(patternId);
+  return isSupportedLegacyProceduralPattern(patternId) || isSupportedPresetPattern(patternId) ||
+         isPatternBankPattern(patternId);
 }
 
 bool isSupportedCompiledPattern(const String& patternId) {
@@ -667,6 +703,10 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
                              const PatternCoordinateContext* context) {
   if (!isSupportedProceduralPattern(preset)) return false;
   if (!isSupportedLegacyProceduralPattern(preset)) {
+    const int16_t bankPattern = bankPatternIndexOf(preset);
+    if (bankPattern >= 0) {
+      return renderBankPattern(static_cast<uint8_t>(bankPattern), leds, totalPixels, now, mods, context);
+    }
     const lightweaver::NativeRecipe* recipe = lightweaver::findNativeRecipe(preset.c_str());
     return recipe ? renderNativeRecipe(*recipe, leds, totalPixels, now, mods, context) : false;
   }

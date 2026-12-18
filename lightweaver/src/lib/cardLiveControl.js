@@ -9,7 +9,7 @@ import {
   readStoredCardHost,
 } from './cardConnection.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
-import { getCardPatternRuntimeId, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
+import { getCardPatternLiveId, WARM_FADE_PATTERN_ID } from './cardPatternBank.js';
 import { WARM_FADE_UPDATE_MESSAGE } from './cardAction.js';
 import { DEFAULT_CARD_PATTERN_BANK, normalizeCardOutputSettings } from './cardRuntimeContract.js';
 import {
@@ -100,7 +100,7 @@ function liveProjectIdentity(project = {}) {
     startupLookId: String(startupLook?.id || startupPatternId).trim(),
     startupRuntimePatternId: (() => {
       const configuredRuntimeId = String(startupLook?.preset || startupLook?.patternId || startupPatternId).trim();
-      return getCardPatternRuntimeId(configuredRuntimeId) || configuredRuntimeId;
+      return getCardPatternLiveId(configuredRuntimeId) || configuredRuntimeId;
     })(),
     startupLook,
   };
@@ -315,7 +315,7 @@ export function requireLivePreviewAcknowledgement(response, look = {}, options =
 
   const requestedPatternId = String(look?.patternId || '').trim();
   const requestedRuntimePatternId = String(options.exactCardPatternId || '').trim()
-    || getCardPatternRuntimeId(requestedPatternId) || requestedPatternId;
+    || getCardPatternLiveId(requestedPatternId) || requestedPatternId;
   const echoedPatternId = String(response.appliedPatternId || '').trim();
   if ((!options.installedControlPatch || options.expectedControlPatch?.patternId) && requestedRuntimePatternId && echoedPatternId && requestedRuntimePatternId !== echoedPatternId) {
     throw previewAckError('preview-mismatch', 'The card runtime reported a different pattern.');
@@ -440,7 +440,7 @@ export function buildLivePreviewControlPayload(look = {}, options = {}) {
   if (exactCardPatternId && (!CARD_PATTERN_ID.test(exactCardPatternId) || exactCardPatternId !== String(look.patternId || '').trim())) {
     throw new CardPushError('invalid-pattern-id', 'The selected card pattern ID is invalid.');
   }
-  const runtimePatternId = exactCardPatternId || getCardPatternRuntimeId(normalized.patternId) || normalized.patternId;
+  const runtimePatternId = exactCardPatternId || getCardPatternLiveId(normalized.patternId) || normalized.patternId;
   const driftMin = Number(look.driftHueMin);
   const driftMax = Number(look.driftHueMax);
   const values = {
@@ -485,7 +485,7 @@ export function buildLivePreviewControlPayload(look = {}, options = {}) {
 
 function buildRecoverLightsPayload(look = {}) {
   const normalized = normalizeCardVisualLook(look);
-  const runtimePatternId = getCardPatternRuntimeId(normalized.patternId) || normalized.patternId;
+  const runtimePatternId = getCardPatternLiveId(normalized.patternId) || normalized.patternId;
   return {
     patternId: runtimePatternId,
     brightness: normalized.brightness,
@@ -1500,7 +1500,7 @@ export async function readBackLivePreview(look = {}, options = {}) {
   if (look?.blackout === true) return null;
   const requestedPatternId = String(look?.patternId || '').trim();
   const requestedRuntimePatternId = String(options.exactCardPatternId || '').trim()
-    || getCardPatternRuntimeId(requestedPatternId) || requestedPatternId;
+    || getCardPatternLiveId(requestedPatternId) || requestedPatternId;
   if (!requestedRuntimePatternId) return null;
 
   const patch = options.expectedControlPatch;

@@ -21,7 +21,8 @@
 import { isBuiltPatternId, normalizeBuiltPattern } from './builtPattern.js';
 import { builtRecipeFor } from './builtPatternRegistry.js';
 import { LOOK_SPEED_MIN } from './controlScale.js';
-import { CARD_PATTERN_BY_ID } from './cardPatternBank.js';
+import { CARD_PATTERN_BY_ID, connectedCardPatternBank } from './cardPatternBank.js';
+import { BANK2_PATTERN_BY_ID, PATTERN_BANK_VERSION } from './cardPatternBank2.js';
 
 const PHASE = 0.256; // seconds per timePhase16 divisor unit at 1x
 
@@ -109,7 +110,8 @@ export function basePace(patternId) {
     const recipe = builtRecipeFor(patternId);
     return recipe ? builtPace(recipe) : null;
   }
-  return BASE[runtimePatternId(patternId)] || null;
+  const played = runtimePatternId(patternId);
+  return BANK2_PATTERN_BY_ID.get(played)?.pace || BASE[played] || null;
 }
 
 /**
@@ -120,7 +122,10 @@ export function basePace(patternId) {
  */
 export function runtimePatternId(patternId) {
   if (typeof patternId !== 'string' || !patternId) return '';
-  const preset = CARD_PATTERN_BY_ID.get(patternId)?.preset;
+  const card = CARD_PATTERN_BY_ID.get(patternId);
+  // Connected to a card with pattern bank 2, a bank 2 name is its own pattern.
+  if (card?.nativeBank && connectedCardPatternBank() >= PATTERN_BANK_VERSION) return patternId;
+  const preset = card?.preset;
   return typeof preset === 'string' && preset ? preset : patternId;
 }
 

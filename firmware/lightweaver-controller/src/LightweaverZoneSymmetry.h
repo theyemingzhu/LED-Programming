@@ -83,6 +83,10 @@ constexpr uint8_t LW_FRAME_READBACK_HEADER_BYTES = 20;
 // and capabilities.soundLevels; Studio only emits a shape look or sends levels
 // to a card that reports them.
 constexpr uint8_t LW_SHAPE_PATTERNS_VERSION = 1;
+// Bank 2 pattern names (Jellyfish, Deep Sea...) play as their own patterns
+// (LightweaverPatternBank.h). Reported as capabilities.patternBank; a card
+// without it plays the older pattern Studio names as the fallback.
+constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 2;
 constexpr uint8_t LW_SOUND_LEVELS_VERSION = 1;
 
 // Stored as a zone INDEX plus flag bits, never as strings: ZoneConfig and

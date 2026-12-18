@@ -1070,3 +1070,29 @@ sign-in proves. Staff accounts still need Google.
 **Open:** nothing has run against the live registry. A holder whose registry
 email differs from an email already on a Lightweaver account gets no second
 account (one person, one account); they sign in the way they did before.
+
+## 2026-12-18 - Bank 2: 48 pattern names become their own pattern, as data
+
+**Topic:** Adrian finds the card patterns too fast and too alike. Measured: the
+first thirty are loops of 2 to 8 s at 1x, and 102 bank names were aliases of them.
+
+**Decision:** One new engine on the card and in Studio, with each pattern as a
+row of numbers (`docs/pattern-bank-2.md`). Time enters through hash noise, so
+nothing loops. Capability `patternBank: 2`; a card without it gets the old alias.
+
+**Rejected, with reasons:**
+- **Building them as the existing layered recipes.** That engine uses FastLED's
+  8-bit noise, which Studio does not have, so the preview could not match; it
+  wraps every hour; its sparkle is a hard on or off every 50 ms; and recipes
+  take registry slots and project bytes.
+- **One C++ function per pattern.** Code per name, and a second copy to keep in
+  step in Studio. The table is generated from Studio's file instead.
+- **Making Studio treat the names as real for every card.** Studio deploys in
+  minutes and the card update waits in the queue, so for weeks every card would
+  be an older card. Everything defaults to the old behaviour and follows the
+  card's capability.
+
+**Open:** not compiled for the ESP32 (the build tools could not be downloaded
+here) and not timed on a card. Callers of the config builder that pass no
+capabilities resolve the names the old way, so a bank 2 card may read back as
+"differs" from those paths (the same gap the 2026-12-01 entry names).

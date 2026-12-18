@@ -2,6 +2,7 @@ import { PATTERNS as LIBRARY_PATTERNS } from './patterns-library.js';
 import { PATTERN_PACK } from './patternPack.js';
 import { loadCustomPatterns } from './customPatterns.js';
 import { builtPatternEntry } from './builtPatternRegistry.js';
+import { bank2CardPatternEntry } from './cardPatternBank2Registry.js';
 
 // The library first, then the shape pack. Ids never collide (patternPack.test.js).
 const BUILT_IN_PATTERNS = [...LIBRARY_PATTERNS, ...PATTERN_PACK];
@@ -18,6 +19,9 @@ export function getPatternById(id, options = {}) {
   // A built id (Explore) is remembered by the built registry, not stored as a custom pattern.
   const built = builtPatternEntry(id);
   if (built) return built;
+  // 'lw2-<id>': a bank 2 card pattern as the card plays it (lib/cardPatternBank2.js).
+  const bank = bank2CardPatternEntry(id);
+  if (bank) return bank;
   return listPatterns(options).find(pattern => pattern.id === id) || null;
 }
 

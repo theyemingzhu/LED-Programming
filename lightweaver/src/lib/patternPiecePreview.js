@@ -4,11 +4,14 @@ import { applyLookColorModifiers } from './previewColorModifiers.js';
 import { normalizeReact } from './soundReaction.js';
 import { compileWiring, playbackSourceIndices } from './wiringCompiler.js';
 import { applyPreviewMirrors, sideFlippedByRule } from './mirrorFrame.js';
-import { getCardPatternById } from './cardPatternBank.js';
+import { bankPreviewPatternId, getCardPatternById } from './cardPatternBank.js';
 import { getPatternById } from './patternRegistry.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 
 export function resolvePreviewPatternId(patternId) {
+  // Connected to a card that plays bank 2: show what that card plays for the name.
+  const bank = bankPreviewPatternId(patternId);
+  if (bank) return bank;
   if (getPatternById(patternId)) return patternId;
   const card = getCardPatternById(patternId);
   const candidate = card?.previewPatternId || card?.preset;
