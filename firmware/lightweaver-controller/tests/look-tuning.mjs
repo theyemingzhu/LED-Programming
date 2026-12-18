@@ -20,7 +20,7 @@ const select = functionBody(main, 'void selectLookTuning(const String& patternId
 const setup = functionBody(main, 'void setup() {');
 const startLook = functionBody(main, 'bool startLook(uint8_t index, PreparedSequence* prepared) {');
 const renderZone = functionBody(main, 'bool renderZone(const ZoneConfig& zone,');
-const brightness = functionBody(main, 'uint8_t computeBrightnessByte() {');
+const brightness = functionBody(main, 'uint16_t computeBrightness16() {');
 
 assert.match(setup, /loadSavedLookTuning\(runtimeConfig\)/);
 assert.match(setup, /currentLookIndex = findStartupLook\(\)[\s\S]*startLook\(currentLookIndex\)[\s\S]*fadeTo\(1\.0f/);

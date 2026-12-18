@@ -185,7 +185,7 @@ function verifyOutputFunnelContracts() {
     'firmware should define a sole low-level physical transmitter');
   assert.match(main, /void\s+clearPhysicalLeds\s*\(/,
     'firmware should define a diagnostics-aware physical safety clear');
-  const brightness = extractFunction(main, 'computeBrightnessByte');
+  const brightness = extractFunction(main, 'computeBrightness16');
   const copy = extractFunction(main, 'copyLogicalToPhysicalLeds');
   const normalShow = extractFunction(main, 'showLeds');
   const physicalPush = extractFunction(main, 'pushPhysicalLeds');
@@ -209,7 +209,7 @@ function verifyOutputFunnelContracts() {
   }
   assert.match(
     brightness,
-    /composeOutputBrightness\s*\(\s*input\s*,\s*frameSourceIsStreaming\s*\(\s*\)\s*\?\s*OUTPUT_EXTERNAL\s*:\s*OUTPUT_LOCAL\s*\)/,
+    /composeOutputBrightness16\s*\(\s*input\s*,\s*frameSourceIsStreaming\s*\(\s*\)\s*\?\s*OUTPUT_EXTERNAL\s*:\s*OUTPUT_LOCAL\s*\)/,
     'streaming frames should use the external output class and local frames the local class',
   );
 
@@ -218,11 +218,11 @@ function verifyOutputFunnelContracts() {
   assert.doesNotMatch(copy, /\bleds\s*\[[^\]]+\]\s*=/,
     'the physical copy seam must not mutate the logical canvas');
 
-  assert.match(normalShow, /pushPhysicalLeds\s*\(\s*computeBrightnessByte\s*\(\s*\)/,
+  assert.match(normalShow, /pushPhysicalLeds\s*\(\s*computeBrightness16\s*\(\s*\)/,
     'normal showLeds should compose brightness before entering the physical funnel');
   assert.match(physicalPush, /copyLogicalToPhysicalLeds\s*\(\s*sourceClass\s*\)/,
     'the shared physical funnel should own the logical-to-physical copy');
-  assert.match(physicalPush, /transmitPhysicalLeds\s*\(\s*brightnessByte\s*,\s*sourceClass\s*\)/,
+  assert.match(physicalPush, /transmitPhysicalLeds\s*\(\s*master16\s*,\s*sourceClass\s*\)/,
     'normal output should delegate to the sole physical transmitter after copying');
   assert.match(physicalTransmit, /FastLED\.setBrightness\s*\(\s*brightnessByte\s*\)/,
     'the sole physical transmitter should own FastLED brightness');

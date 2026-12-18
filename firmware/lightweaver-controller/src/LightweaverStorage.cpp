@@ -1,3 +1,4 @@
+#include "LightweaverSmoothDim.h"
 #include "LightweaverSharedClock.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
@@ -4772,6 +4773,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["smoothDim"] = LW_SMOOTH_DIM_VERSION;
   doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;

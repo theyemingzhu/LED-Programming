@@ -19,6 +19,7 @@
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverOutputPolicy.h"
+#include "LightweaverSmoothDim.h"
 #include "LightweaverNativeArmPolicy.h"
 #include "LightweaverRestartPolicy.h"
 #include "LightweaverSequenceActivationPolicy.h"
@@ -484,8 +485,9 @@ bool renderMirrorZone(const ZoneConfig& zone, uint8_t zoneIndex);
 CRGB colorForPreset(const String& preset);
 void showLeds();
 void showLeds(uint8_t brightnessByte);
-void pushPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass);
-void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass);
+void pushPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass);
+void transmitPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass);
+void transmitPhysicalLeds(int brightnessByte, OutputSourceClass sourceClass);  // 0..255
 void clearPhysicalLeds();
 void recordPhysicalShow();
 void updateOutputTelemetry(uint32_t now);
@@ -494,6 +496,7 @@ bool isValidLedColorOrder(const String& order);
 uint8_t computeColorOrderCode(const String& order);
 void fadeTo(float target, uint16_t durationMs);
 uint8_t computeBrightnessByte();
+uint16_t computeBrightness16();
 float readBrightnessKnob();
 bool pinIsPressed(int pin);
 const char* controlEventLabel(ControlEventType event);
@@ -2387,21 +2390,29 @@ void fadeTo(float target, uint16_t durationMs) {
 
 void showLeds() {
   OutputSourceClass sourceClass = frameSourceIsStreaming() ? OUTPUT_EXTERNAL : OUTPUT_LOCAL;
-  pushPhysicalLeds(computeBrightnessByte(), sourceClass);
+  pushPhysicalLeds(computeBrightness16(), sourceClass);
 }
 
 void showLeds(uint8_t brightnessByte) {
-  pushPhysicalLeds(brightnessByte, OUTPUT_LOCAL);
+  pushPhysicalLeds(uint16_t(brightnessByte) * 257U, OUTPUT_LOCAL);
 }
 
-void pushPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass) {
+void pushPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass) {
   outputFrameCounter++;
   copyLogicalToPhysicalLeds(sourceClass);
   if (timelineRenderPass && sourceClass == OUTPUT_LOCAL) timelineMixPhysicalFrame();
-  transmitPhysicalLeds(brightnessByte, sourceClass);
+  transmitPhysicalLeds(master16, sourceClass);
 }
 
-void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass) {
+void transmitPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass) {
+  // Smooth dim: FastLED gets the smallest byte at or above the request and the
+  // remainder is applied to the pixels with temporal dithering (never raises).
+  const SmoothDimSplit dim = smoothDimSplit(master16);
+  const uint8_t brightnessByte = dim.byte;
+  outputDithering = FastLED.getFPS() >= 100;
+  if (dim.residual < 65535U && physicalLeds != nullptr) {
+    smoothDimApply(physicalLeds, allocatedPixels, dim.residual, outputDithering, outputFrameCounter);
+  }
   FastLED.setBrightness(brightnessByte);
   lastRequestedOutputBrightnessByte = brightnessByte;
   lastOutputBrightnessByte = brightnessByte;
@@ -2411,13 +2422,17 @@ void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass)
   }
   outputPowerLimited = lastOutputBrightnessByte < lastRequestedOutputBrightnessByte;
   lastOutputSourceClass = sourceClass;
-  outputDithering = FastLED.getFPS() >= 100;
   FastLED.setDither(outputDithering);
   const uint32_t showStartedUs = micros();
   FastLED.show();
   const uint32_t showUs = micros() - showStartedUs;
   if (showUs > outputTimingWindow.showMaxUs) outputTimingWindow.showMaxUs = showUs;
   recordPhysicalShow();
+}
+
+// Whole-byte callers (safety clears, beacon, discovery) keep their exact bytes.
+void transmitPhysicalLeds(int brightnessByte, OutputSourceClass sourceClass) {
+  transmitPhysicalLeds(uint16_t(constrain(brightnessByte, 0, 255) * 257), sourceClass);
 }
 
 void clearPhysicalLeds() {
@@ -2479,6 +2494,10 @@ bool isValidLedColorOrder(const String& order) {
 }
 
 uint8_t computeBrightnessByte() {
+  return uint8_t((uint32_t(computeBrightness16()) + 128U) / 257U);
+}
+
+uint16_t computeBrightness16() {
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
   input.lookBrightness = timelineMixedLookBrightness(
@@ -2489,7 +2508,7 @@ uint8_t computeBrightnessByte() {
   input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
   input.manualBrightness = manualBrightness;
   input.blackedOut = blackedOut;
-  return composeOutputBrightness(
+  return composeOutputBrightness16(
       input,
       frameSourceIsStreaming() ? OUTPUT_EXTERNAL : OUTPUT_LOCAL);
 }
@@ -3282,6 +3301,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["smoothDim"] = LW_SMOOTH_DIM_VERSION;
   doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
