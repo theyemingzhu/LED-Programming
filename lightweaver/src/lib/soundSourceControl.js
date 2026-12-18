@@ -1,11 +1,31 @@
-// The one sound source for the whole Studio session: this computer's microphone,
-// or a silent test sound. Every Sound row reads and drives this one thing, so two
-// rows never open two microphones. The levels go to soundLevelStore, which the
-// Layout preview samples; nothing here is React.
+// The one input for the whole Studio session: this computer's microphone, a
+// music or video file, a video's picture, the camera, a brainwave headband, the
+// generated Drift, or a silent test sound (lib/lightInputs.js lists them). Every
+// Sound row reads and drives this one thing, so two rows never open two
+// microphones. Whatever the input, it fills the same three levels, which go to
+// soundLevelStore (the Layout preview samples it, the card pump sends it to the
+// wall); nothing here is React.
 
 import { SILENT_BANDS, createLiveAudioBands } from './liveAudioBands.js';
 import { TEST_SOUNDS } from './soundReaction.js';
 import { pushSoundLevels, setSoundSource } from './soundLevelStore.js';
+import { PRIVATE_INPUTS, isLightInput } from './lightInputs.js';
+import { createMediaFileInput } from './inputMedia.js';
+import { createPictureInput } from './inputPicture.js';
+import { createBrainInput } from './inputBrain.js';
+import { createDriftInput } from './inputDrift.js';
+
+// The engine for every input other than the microphone. Each has the same
+// contract: start() resolves to { ok } or { ok: false, message }; stop() is safe
+// at any time.
+export function createInputEngine(mode, { file = null, onBands, onLost } = {}) {
+  if (mode === 'file') return createMediaFileInput({ file, onBands });
+  if (mode === 'picture') return createPictureInput({ file, onBands });
+  if (mode === 'camera') return createPictureInput({ onBands });
+  if (mode === 'brain') return createBrainInput({ onBands, onLost });
+  if (mode === 'drift') return createDriftInput({ onBands });
+  return null;
+}
 
 const TEST_ORDER = TEST_SOUNDS.map(entry => entry.id);
 
@@ -26,6 +46,7 @@ export function createSoundSourceControl({
     AudioContextCtor: globalThis.AudioContext || globalThis.webkitAudioContext,
     ...options,
   }),
+  createOtherEngine = createInputEngine,
   applySource = setSoundSource,
   applyLevels = pushSoundLevels,
   // A microphone left on in a tab nobody is looking at is let go after this long.
@@ -34,7 +55,8 @@ export function createSoundSourceControl({
   setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimer = handle => globalThis.clearTimeout(handle),
 } = {}) {
-  let state = { mode: 'off', testKind: null, error: '' };
+  // mode: 'off' | 'test' | an input id (lib/lightInputs.js). label: the file's name.
+  let state = { mode: 'off', testKind: null, error: '', label: '' };
   let engine = null;
   const listeners = new Set();
   // The full bands (with energy) of the microphone, for screens that draw them.
@@ -42,16 +64,17 @@ export function createSoundSourceControl({
   const tellBands = bands => { for (const listener of [...bandListeners]) listener(bands); };
 
   const set = next => {
-    if (next.mode === state.mode && next.testKind === state.testKind && next.error === state.error) return;
-    state = next;
+    const full = { label: '', ...next };
+    if (full.mode === state.mode && full.testKind === state.testKind && full.error === state.error && full.label === state.label) return;
+    state = full;
     for (const listener of [...listeners]) listener();
   };
   let hiddenTimer = null;
   const clearHidden = () => { if (hiddenTimer !== null) { clearTimer(hiddenTimer); hiddenTimer = null; } };
   const onVisibility = () => {
-    if (state.mode !== 'mic') { clearHidden(); return; }
+    if (!PRIVATE_INPUTS.includes(state.mode)) { clearHidden(); return; }
     if (doc?.hidden) {
-      if (hiddenTimer === null) hiddenTimer = setTimer(() => { hiddenTimer = null; if (state.mode === 'mic' && doc?.hidden) stopAll(); }, hiddenReleaseMs);
+      if (hiddenTimer === null) hiddenTimer = setTimer(() => { hiddenTimer = null; if (PRIVATE_INPUTS.includes(state.mode) && doc?.hidden) stopAll(); }, hiddenReleaseMs);
     } else clearHidden();
   };
   doc?.addEventListener?.('visibilitychange', onVisibility);
@@ -69,15 +92,29 @@ export function createSoundSourceControl({
     set({ mode: 'off', testKind: null, error: '' });
   }
 
-  async function startMic() {
-    if (state.mode === 'mic') return;
+  const feed = bands => { applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }); tellBands(bands); };
+
+  // Starts one input. The store hears every live input the same way (as 'mic':
+  // live levels pushed in); only a test sound is made inside the store.
+  async function startInput(mode, { file = null } = {}) {
+    if (!isLightInput(mode)) return;
+    if (state.mode === mode && !file) return;
     dropEngine();
-    const mine = createEngine({ onBands: bands => { applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }); tellBands(bands); } });
+    let mine = null;
+    const onLost = message => {
+      if (engine !== mine) return;
+      engine = null;
+      applySource({ kind: null });
+      set({ mode: 'off', testKind: null, error: message || '' });
+    };
+    mine = mode === 'mic' ? createEngine({ onBands: feed }) : createOtherEngine(mode, { file, onBands: feed, onLost });
+    if (!mine) return;
     engine = mine;
     applySource({ kind: 'mic' });
-    set({ mode: 'mic', testKind: null, error: '' });
+    set({ mode, testKind: null, error: '', label: file?.name ? String(file.name) : '' });
+    onVisibility();
     let result;
-    try { result = await mine.start(); } catch { result = { ok: false, message: "Studio can't hear: the microphone could not be started." }; }
+    try { result = await mine.start(); } catch { result = { ok: false, message: mode === 'mic' ? "Studio can't hear: the microphone could not be started." : 'That input could not be started.' }; }
     if (engine !== mine) return; // stopped or replaced while the browser was asking
     if (!result?.ok) {
       engine = null;
@@ -85,6 +122,7 @@ export function createSoundSourceControl({
       set({ mode: 'off', testKind: null, error: result?.message || '' });
     }
   }
+  const startMic = () => startInput('mic');
 
   function setTest(kind) {
     if (!TEST_ORDER.includes(kind)) { if (state.mode === 'test') stopAll(); return; }
@@ -101,6 +139,9 @@ export function createSoundSourceControl({
     startMic,
     stopMic() { if (state.mode === 'mic') stopAll(); },
     toggleMic() { if (state.mode === 'mic') stopAll(); else return startMic(); return undefined; },
+    startInput,
+    // Stops whatever input or test sound is on.
+    stop: stopAll,
     setTest,
     cycleTest() { setTest(nextTestKind(state.mode === 'test' ? state.testKind : null)); },
     clearError() { set({ ...state, error: '' }); },

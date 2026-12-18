@@ -3,6 +3,7 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysReactions } from '../lib/soundReaction.js';
 import { SILENT_BANDS } from '../lib/liveAudioBands.js';
 import { soundSource } from '../lib/soundSourceControl.js';
+import { lightInput } from '../lib/lightInputs.js';
 import { claimCardSoundPump } from '../lib/soundPumpClaim.js';
 import { sendCardBridgeRequest } from '../lib/cardBridge.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
@@ -42,7 +43,10 @@ const sameBands = (a, b) => a.bass === b.bass && a.mid === b.mid && a.hi === b.h
 export default function ListenToggle({ pattern, compReacts = false, connected, cardLink, cardHost }) {
   const { audioBands, setAudioBands } = useProject() || {};
   const source = useSyncExternalStore(soundSource.subscribe, soundSource.getState, soundSource.getState);
-  const listening = source.mode === 'mic';
+  // Any input counts (the Layout Sound row's "Listens to" menu may have picked
+  // a file, the camera, a headband or Drift); a silent test sound does not.
+  const input = lightInput(source.mode);
+  const listening = Boolean(input);
   const error = source.error || '';
   const live = { listening, error };
   const pumpRef = useRef(null);
@@ -111,10 +115,10 @@ export default function ListenToggle({ pattern, compReacts = false, connected, c
         type="button"
         className="btn pm-listen"
         aria-pressed={live.listening}
-        title={live.error || 'Let this hear the room through this computer\'s microphone'}
+        title={live.error || (input && input.id !== 'mic' ? `Following ${input.name}. Press to stop.` : 'Let this hear the room through this computer\'s microphone')}
         data-testid="pattern-listen"
-        onClick={() => { void soundSource.toggleMic(); }}
-      >{MIC}Listen</button>
+        onClick={() => { if (listening && input.id !== 'mic') soundSource.stop(); else void soundSource.toggleMic(); }}
+      >{MIC}{input && input.id !== 'mic' ? input.name : 'Listen'}</button>
       {live.error && <span className="pm-listen-note" role="status">{live.error}</span>}
       {!live.error && !live.listening && cardListens && <span className="pm-listen-note" role="status" data-testid="pattern-listen-card-mic">The card is listening through its own microphone.</span>}
       {!live.error && !needsUpdate && needsReactions && <span className="pm-listen-note" role="status" data-testid="pattern-listen-reactions-update">{SOUND_REACTIONS_UPDATE_MESSAGE}</span>}
