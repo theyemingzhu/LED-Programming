@@ -7,7 +7,7 @@
 // The column is stacked from the top: a folded or resized panel never moves the ones above it.
 // Motion (Flow, Feel and Sound) sits below the Swatches frame as a frame of its own. A saved arrangement that does not
 // know it yet gains it there (normaliseDock puts a missing panel after the nearest earlier default one).
-export const DOCK_IDS = ['layers', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
+export const DOCK_IDS = ['layers', 'properties', 'comps', 'swatches', 'overlays', 'motion', 'advanced'];
 // v5: Swatches and Overlays are two panels (they were one, "patterns"), and stacks and closed panels are kept.
 // A v4 arrangement, then a v3 one with the old per-panel fold keys, is read once and carried over.
 export const DOCK_KEY = 'lw_layout_panel_dock_v5';
@@ -23,7 +23,7 @@ export const LEGACY_FOLD_KEYS = {
   advanced: 'lw_layout_advanced_collapsed',
 };
 // What each panel is called, in the Window menu and the rail.
-export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced' };
+export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced', properties: 'Properties' };
 const OLD_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 // Comps is only a tab row: it has no height of its own to trade.
 export const NOT_RESIZABLE = ['comps'];
@@ -33,12 +33,19 @@ export const NOT_GROUPABLE = [];
 export const isGroupable = id => DOCK_IDS.includes(id) && !NOT_GROUPABLE.includes(id);
 // A docked panel keeps one height whatever it holds, and scrolls inside it.
 // These are the heights before the owner drags one. Comps is only its tab row. Swatches fits Recent, two swatch rows and the name bar; Motion fits Flow with its fields, Feel and Sound.
-export const DOCKED_DEFAULT_H = { layers: 300, swatches: 248, overlays: 200, motion: 120, advanced: 196 };
+export const DOCKED_DEFAULT_H = { layers: 300, properties: 180, swatches: 248, overlays: 200, motion: 120, advanced: 196 };
+
+// Panels that start closed: an arrangement saved before one existed gets it closed, so nobody's layout changes until they open it from the Window menu.
+export const CLOSED_BY_DEFAULT = ['properties'];
 
 export const FLOAT_MIN_W = 220;
 export const FLOAT_MAX_W = 560;
 export const FLOAT_MIN_H = 80;
 export const DOCKED_MIN_H = 60;
+// The second column, to the left of the main one: its width in px.
+export const SECOND_DEFAULT_W = 240;
+export const SECOND_MIN_W = 200;
+export const SECOND_MAX_W = 400;
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -54,7 +61,9 @@ export function defaultDock() {
   // rectangle is `floating[topHost]`; the others have none of their own.
   // closed: { [panelId]: true }. A closed panel is not drawn. It keeps its place in `order` and its group,
   // so opening it again puts it back where it was.
-  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: defaultGroups(), folded: {}, stacks: {}, closed: {} };
+  // iconic: { [topHost]: true }. A floating frame or stack shrunk to a strip of icons; the key is the window's top frame.
+  // columns: { second: [host, ...], secondW }. Frames docked in a second column to the left of the main one, top first.
+  return { order: [...DOCK_IDS], floating: {}, heights: {}, groups: defaultGroups(), folded: {}, stacks: {}, closed: Object.fromEntries(CLOSED_BY_DEFAULT.map(id => [id, true])), iconic: {}, columns: { second: [], secondW: SECOND_DEFAULT_W } };
 }
 export function resetDock() { return defaultDock(); }
 
@@ -113,8 +122,12 @@ export function normaliseDock(raw) {
     rest.splice(Math.min(base.order.indexOf(host), rest.length), 0, ...tabs);
     base.order = rest;
   }
-  if (plain(raw.closed)) {
-    for (const id of DOCK_IDS) if (raw.closed[id] === true) base.closed[id] = true;
+  // A saved arrangement decides for every panel it knew; one it did not know yet starts as the default says.
+  const knew = Array.isArray(raw.order) ? raw.order : [];
+  base.closed = {};
+  for (const id of DOCK_IDS) {
+    if (plain(raw.closed) && raw.closed[id] === true) base.closed[id] = true;
+    else if (!knew.includes(id) && CLOSED_BY_DEFAULT.includes(id)) base.closed[id] = true;
   }
   if (raw.floating && typeof raw.floating === 'object') {
     for (const id of DOCK_IDS) {
@@ -147,6 +160,17 @@ export function normaliseDock(raw) {
       const value = raw.heights[id];
       if (finite(value) && value > 0) base.heights[id] = Math.max(DOCKED_MIN_H, Math.round(value));
     }
+  }
+  if (plain(raw.iconic)) {
+    for (const id of DOCK_IDS) if (raw.iconic[id] === true && base.floating[id]) base.iconic[id] = true;
+  }
+  if (plain(raw.columns)) {
+    const list = Array.isArray(raw.columns.second) ? raw.columns.second : [];
+    const second = [];
+    for (const id of list) {
+      if (DOCK_IDS.includes(id) && hostOf(base, id) === id && !base.floating[id] && !stackOf(base, id) && !second.includes(id)) second.push(id);
+    }
+    base.columns = { second, secondW: finite(raw.columns.secondW) ? clamp(Math.round(raw.columns.secondW), SECOND_MIN_W, SECOND_MAX_W) : SECOND_DEFAULT_W };
   }
   if (raw.folded && typeof raw.folded === 'object' && !Array.isArray(raw.folded)) {
     for (const id of DOCK_IDS) {
@@ -231,16 +255,20 @@ export function leaveStack(state, id) {
   const stacks = { ...state.stacks };
   const floating = { ...state.floating };
   const rect = floating[stack.top];
+  const iconic = { ...(state.iconic || {}) };
+  const wasIconic = iconic[stack.top];
   delete stacks[stack.top];
   delete floating[stack.top];
+  delete iconic[stack.top];
   floating[remaining[0]] = rect;
+  if (wasIconic) iconic[remaining[0]] = true;
   if (remaining.length >= 2) stacks[remaining[0]] = remaining;
-  return { ...state, stacks, floating };
+  return { ...state, stacks, floating, iconic };
 }
 
-// Put a frame (a panel with the tabs it holds) at `index` among the docked frames. Also un-floats it.
-// A stack's top frame brings the whole stack, in its order; any other stacked frame leaves the stack alone.
-export function moveDocked(state, id, index) {
+// Put a frame (a panel with the tabs it holds) at `index` among the docked frames of a column ('main', or 'second').
+// Also un-floats it. A stack's top frame brings the whole stack, in its order; any other stacked frame leaves the stack alone.
+export function moveDocked(state, id, index, column = 'main') {
   if (!DOCK_IDS.includes(id)) return state;
   const host = hostOf(state, id);
   let current = state;
@@ -254,19 +282,95 @@ export function moveDocked(state, id, index) {
   const floating = { ...current.floating };
   const stacks = { ...current.stacks };
   hosts.forEach(each => { delete floating[each]; delete stacks[each]; });
-  const frames = frameHosts(current).filter(other => !hosts.includes(other) && !floating[other] && !stackOf({ ...current, stacks }, other));
+  const secondAll = (current.columns?.second || []).filter(each => !hosts.includes(each));
+  const columns = { second: secondAll, secondW: current.columns?.secondW ?? SECOND_DEFAULT_W };
+  if (column === 'second') {
+    const frames = secondAll.filter(other => visibleTabs(current, other).length);
+    const at = clamp(Math.round(index), 0, frames.length);
+    const before = frames[at] ?? null;
+    const list = [...secondAll];
+    list.splice(before ? list.indexOf(before) : list.length, 0, ...hosts);
+    return tidy({ ...current, floating, stacks, columns: { ...columns, second: list } });
+  }
+  const frames = frameHosts(current).filter(other => !hosts.includes(other) && !floating[other] && !stackOf({ ...current, stacks }, other) && !secondAll.includes(other));
   const at = clamp(Math.round(index), 0, frames.length);
   const before = frames[at] ?? null;
   const rest = current.order.filter(other => !unit.includes(other));
   const insertAt = before ? rest.indexOf(before) : rest.length;
   rest.splice(insertAt, 0, ...unit);
-  return { ...current, order: rest, floating, stacks };
+  return tidy({ ...current, order: rest, floating, stacks, columns });
 }
+// Dock a frame in the second column at `index`. A column with no frames comes into being with the first.
+export const moveToSecond = (state, id, index) => moveDocked(state, id, index, 'second');
 export const dockPanel = moveDocked;
 
 // The frames sitting in the dock, in order, each named by its host (floating ones, stacked or alone, are not in the column).
 export function dockedOrder(state) {
-  return frameHosts(state).filter(id => !isFloatingFrame(state, id));
+  const second = state.columns?.second || [];
+  return frameHosts(state).filter(id => !isFloatingFrame(state, id) && !second.includes(id));
+}
+// The frames docked in the second column, top first, each named by its host. Empty when there is no second column.
+export function secondOrder(state) {
+  return (state.columns?.second || []).filter(host => hostOf(state, host) === host && visibleTabs(state, host).length && !isFloatingFrame(state, host));
+}
+export const hasSecondColumn = state => secondOrder(state).length > 0;
+export const secondWidth = state => state.columns?.secondW ?? SECOND_DEFAULT_W;
+export function setSecondWidth(state, px) {
+  if (!finite(px)) return state;
+  const secondW = clamp(Math.round(px), SECOND_MIN_W, SECOND_MAX_W);
+  if (secondW === secondWidth(state)) return state;
+  return { ...state, columns: { second: state.columns?.second || [], secondW } };
+}
+// 'second' for a frame docked in the second column, else 'main'.
+export const columnOf = (state, id) => (secondOrder(state).includes(hostOf(state, id)) ? 'second' : 'main');
+// The frames of the column a frame sits in.
+export function columnHosts(state, id) {
+  return columnOf(state, id) === 'second' ? secondOrder(state) : dockedOrder(state);
+}
+
+// What a change leaves behind is tidied: a window that no longer floats is no longer icons, and a frame that
+// floats, or is no longer a host, is no longer in the second column.
+export function tidy(state) {
+  let next = state;
+  const iconic = state.iconic || {};
+  const stale = Object.keys(iconic).filter(key => !state.floating[key]);
+  if (stale.length) {
+    const copy = { ...iconic };
+    stale.forEach(key => { delete copy[key]; });
+    next = { ...next, iconic: copy };
+  }
+  const second = state.columns?.second;
+  if (second?.length) {
+    const keep = second.filter(host => DOCK_IDS.includes(host) && hostOf(state, host) === host && !state.floating[host] && !stackOf(state, host));
+    if (keep.length !== second.length) next = { ...next, columns: { ...state.columns, second: keep } };
+  }
+  return next;
+}
+
+// ---- icons ----
+
+// The key of the floating window a panel is in (its stack's top, or its own frame) when that window is shrunk to icons, else null.
+export function iconicTop(state, id) {
+  const stack = stackOf(state, id);
+  const top = stack ? stack.top : hostOf(state, id);
+  return state.iconic?.[top] && state.floating[top] ? top : null;
+}
+export const isIconic = (state, id) => iconicTop(state, id) != null;
+// Shrink a floating window to a strip of icons, or open it out again. Only a window that floats can.
+export function setIconic(state, id, value) {
+  if (!DOCK_IDS.includes(id)) return state;
+  const stack = stackOf(state, id);
+  const top = stack ? stack.top : hostOf(state, id);
+  if (!state.floating[top]) return state;
+  const iconic = { ...(state.iconic || {}) };
+  if (Boolean(iconic[top]) === Boolean(value)) return state;
+  if (value) iconic[top] = true; else delete iconic[top];
+  return { ...state, iconic };
+}
+// The panels of a window, in the order its icons show: each frame's tabs, top frame first, closed ones left out.
+export function windowPanels(state, top) {
+  const hosts = state.stacks?.[top] || [top];
+  return hosts.flatMap(host => visibleTabs(state, host));
 }
 
 // A host that changed (the one that led a frame left it): its place in the stacks and the window rectangle follow.
@@ -291,10 +395,12 @@ export function takeOut(state, id) {
   const floating = { ...state.floating };
   const heights = { ...state.heights };
   const folded = { ...state.folded };
+  const iconic = { ...(state.iconic || {}) };
   let stacks = state.stacks || {};
   const newHost = remaining[0];
   if (newHost !== group.host) {
     if (floating[group.host]) floating[newHost] = floating[group.host];
+    if (iconic[group.host]) { iconic[newHost] = true; delete iconic[group.host]; }
     if (heights[group.host] != null && heights[newHost] == null) heights[newHost] = heights[group.host];
     if (folded[group.host]) folded[newHost] = true;
     delete floating[group.host];
@@ -308,7 +414,15 @@ export function takeOut(state, id) {
   const rest = state.order.filter(other => other !== id);
   const last = Math.max(...remaining.map(tab => rest.indexOf(tab)));
   rest.splice(last + 1, 0, id);
-  return { ...state, order: rest, floating, heights, groups, folded, stacks };
+  // A frame in the second column leaves its tab right after it, in the same column.
+  let columns = state.columns;
+  const second = state.columns?.second || [];
+  if (second.includes(group.host)) {
+    const list = second.map(host => (host === group.host ? newHost : host));
+    list.splice(list.indexOf(newHost) + 1, 0, id);
+    columns = { ...state.columns, second: list };
+  }
+  return tidy({ ...state, order: rest, floating, heights, groups, folded, stacks, iconic, columns });
 }
 
 // Put `id` in the frame `targetId` is in, as its last tab, and show it.
@@ -329,7 +443,7 @@ export function joinGroup(state, id, targetId) {
   const rest = left.order.filter(other => other !== id);
   const last = Math.max(...tabs.filter(tab => tab !== id).map(tab => rest.indexOf(tab)));
   rest.splice(last + 1, 0, id);
-  return { ...left, order: rest, floating, folded, closed, groups: { ...left.groups, [host]: { tabs, active: id } } };
+  return tidy({ ...left, order: rest, floating, folded, closed, groups: { ...left.groups, [host]: { tabs, active: id } } });
 }
 
 // Show one tab of a frame. A closed tab is shown by opening it, not by this.
@@ -348,7 +462,7 @@ export function floatPanel(state, id, rect) {
   const stack = stackOf(state, host);
   if (stack && stack.top === host) return { ...state, floating: { ...state.floating, [host]: clean } };
   const left = leaveStack(state, host);
-  return { ...left, floating: { ...left.floating, [host]: clean } };
+  return tidy({ ...left, floating: { ...left.floating, [host]: clean } });
 }
 
 // Drop a frame (and the stack it leads) above or below a floating frame, in that frame's window. Does nothing for a
@@ -392,7 +506,11 @@ export function stackFrame(state, id, targetId, where) {
   delete floating[oldTop];
   floating[list[0]] = rect;
   stacks[list[0]] = list;
-  return { ...next, stacks, floating, heights };
+  const iconic = { ...(next.iconic || {}) };
+  const wasIconic = iconic[oldTop];
+  delete iconic[oldTop];
+  if (wasIconic) iconic[list[0]] = true;
+  return tidy({ ...next, stacks, floating, heights, iconic });
 }
 
 // ---- closed panels ----
@@ -454,13 +572,13 @@ export function setFolded(state, id, value) {
 export const frameResizable = (state, id) => isResizable(shownIn(state, id));
 
 // The frame that stretches to the dock's bottom: the last open, resizable frame in the column. Everything above it keeps its height.
-export function fillerHost(state) {
-  const open = dockedOrder(state).filter(host => frameResizable(state, host) && !isFolded(state, host));
+export function fillerHost(state, column = 'main') {
+  const open = (column === 'second' ? secondOrder(state) : dockedOrder(state)).filter(host => frameResizable(state, host) && !isFolded(state, host));
   return open.length ? open[open.length - 1] : null;
 }
 // The open resizable frame below a docked frame: the one a divider on its bottom edge trades with. Null when there is none.
 export function neighbourBelow(state, id) {
-  const column = dockedOrder(state);
+  const column = columnHosts(state, id);
   const at = column.indexOf(hostOf(state, id));
   if (at < 0) return null;
   return column.slice(at + 1).find(host => frameResizable(state, host) && !isFolded(state, host)) ?? null;

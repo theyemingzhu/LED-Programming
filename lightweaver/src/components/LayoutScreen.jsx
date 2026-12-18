@@ -13,6 +13,8 @@ import { tip } from '../lib/shortcuts.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
 import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
+import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
+import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
@@ -745,6 +747,17 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   };
   // The side panel can collapse to a strip of icons (desktop, never while Specs is open).
   const sideRail = useSideRail({ available: !phone && !installerSetup && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
+  // A second dock column beside the side panel widens the panel's grid column by its width, so the canvas gives way (and keeps its scale).
+  const secondExtra = useDockSecondWidth(!phone && !installerSetup && !specsOpen && layersAvailable && showLayers && !sideRail.on);
+  // A saved workspace sets the side panel's width.
+  useEffect(() => {
+    const onWidth = event => {
+      const width = Number(event.detail?.width);
+      saveSideWidth(width >= 280 && width <= 720 ? Math.round(width) : 0);
+    };
+    window.addEventListener(SIDE_WIDTH_EVENT, onWidth);
+    return () => window.removeEventListener(SIDE_WIDTH_EVENT, onWidth);
+  });
   // The View menu on the zoom percentage holds the canvas switches, so none of
   // them needs a key the browser already uses.
   // Lights down: the chrome dims while a look plays and nothing moves.
@@ -966,7 +979,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   ));
 
   // The width the side panel may take: 280 to 720, and never so wide the canvas is squeezed under 360.
-  const sideWidthLimit = () => Math.max(280, Math.min(720, window.innerWidth - 360));
+  const sideWidthLimit = () => Math.max(280, Math.min(720, window.innerWidth - 360 - secondExtra));
   const SIDE_KEY_STEP = 16;
   const sideEl = handle => handle.closest('.la').querySelector(':scope > .side');
   const onSideResizeKey = event => {
@@ -975,7 +988,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (!delta) return;
     event.preventDefault();
     event.stopPropagation();
-    const current = Math.round(sideEl(event.currentTarget).getBoundingClientRect().width);
+    const current = Math.round(sideEl(event.currentTarget).getBoundingClientRect().width) - secondExtra;
     saveSideWidth(Math.max(280, Math.min(sideWidthLimit(), current + delta)));
   };
   const startSideResize = event => {
@@ -1147,7 +1160,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     <div className="screen">
       <div className={`la mode-${mode}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
-           style={!phone && (sideWidth || sideRail.on) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...sideRail.style } : undefined}>
+           style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
