@@ -638,7 +638,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .ptn-recent-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-recent-chip-h); row-gap: 0; height: var(--ptn-recent-h); box-sizing: border-box; padding: var(--space-1) 0; border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
 /* Recent and its label stay put while the grid scrolls. */
 .ptn-recent-wrap { position: sticky; top: 0; z-index: 1; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-label-h) var(--ptn-recent-h); background: var(--bg-panel); }
-.ptn-recent-wrap > .ptn-group-label { padding-top: 0; }
+.ptn-recent-wrap > .ptn-group-label { padding-top: var(--space-1); }
 /* A section's small label in the grid. */
 .ptn-group-label { grid-column: 1 / -1; margin-bottom: calc(var(--space-1) * -1); box-sizing: border-box; height: var(--ptn-label-h); padding-top: var(--space-1); color: var(--text-lo); font-size: var(--text-micro); line-height: var(--space-3); letter-spacing: 0.02em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The X on an arrangement tab. It asks before deleting. */
@@ -1056,3 +1056,5 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .ptn-tool:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .ptn-tool:disabled { opacity: 0.4; }
 .ptn-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The reserved Recent row says what it is for until the first swatch is used. */
+.ptn-recent-row:empty::before { content: "Swatches you use show up here"; grid-column: 1 / -1; align-self: center; color: var(--text-faint); font-size: var(--text-small); }
