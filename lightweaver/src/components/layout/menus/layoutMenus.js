@@ -59,11 +59,17 @@ export function layoutMenus(c) {
       { id: 'view-light', label: 'Light', checked: c.showLight, run: c.toggleLight },
       { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
       { sep: true },
+      ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
       ...(c.onToggleRulers ? [{ id: 'view-rulers', label: 'Rulers', checked: c.rulers, run: c.onToggleRulers }] : []),
       ...(c.onClearGuides ? [{ id: 'view-clear-guides', label: 'Clear guides', run: c.onClearGuides }] : []),
       { id: 'view-smart-guides', label: 'Smart guides', checked: c.smartGuides, run: c.onToggleGuides },
       { id: 'view-bounding-box', label: 'Bounding box', checked: c.boundingBox, run: c.onToggleBoundingBox },
       { id: 'view-show-selection', label: 'Selection on canvas', checked: c.showSelection, run: c.onToggleShowSelection },
+      ...(c.setTheme ? [
+        { sep: true },
+        { id: 'view-theme-dark', label: 'Dark interface', radio: true, checked: c.theme !== 'daylight', run: () => c.setTheme('studio') },
+        { id: 'view-theme-light', label: 'Light interface', radio: true, checked: c.theme === 'daylight', run: () => c.setTheme('daylight') },
+      ] : []),
     ] },
     { id: 'window', label: 'Window', items: [
       { id: 'window-tools', label: 'Tools', checked: c.toolsOpen, run: () => c.setToolsOpen?.(!c.toolsOpen) },

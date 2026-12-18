@@ -202,6 +202,24 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(page.getByTestId('led-level-low')).toHaveAttribute('aria-checked', 'true');
   });
 
+  test('View turns the artboard off and switches the interface between dark and light', async ({ page }) => {
+    await openFence(page);
+    await expect(page.getByTestId('layout-artboard')).toHaveCount(1);
+    await page.getByTestId('menu-view').click();
+    await page.getByTestId('menu-item-view-artboard').click();
+    await expect(page.getByTestId('layout-artboard')).toHaveCount(0);
+    await page.getByTestId('menu-view').click();
+    await page.getByTestId('menu-item-view-theme-light').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'daylight');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'daylight');
+    await expect(page.getByTestId('layout-artboard')).toHaveCount(0);
+    await page.getByTestId('menu-view').click();
+    await expect(page.getByTestId('menu-item-view-theme-light')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('menu-item-view-theme-dark').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio');
+  });
+
   test('the menu bar runs the same commands as the buttons and panels', async ({ page }) => {
     await openFence(page);
     const bar = page.getByTestId('menu-bar');

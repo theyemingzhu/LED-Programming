@@ -1,3 +1,5 @@
+import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
@@ -834,10 +836,21 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   };
   // The menu bar in the app header: the same commands as the buttons, panels and keys.
   const [menuSlot, setMenuSlot] = useState(null);
+  const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  const [theme, setTheme] = useState(currentTheme);
+  useEffect(() => {
+    const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
+    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    window.addEventListener(ARTBOARD_EVENT, onArtboard);
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
+  }, []);
   useLayoutEffect(() => { setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null); }, [canvasChrome]);
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menus = menuSlot ? layoutMenus({
     ...viewOptions,
+    artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
+    theme, setTheme: value => setTheme(setStudioTheme(value)),
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),

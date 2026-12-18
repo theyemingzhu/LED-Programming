@@ -4,6 +4,7 @@
    Each part sets its own height variable; the stage fits what is left. */
 
 .la .body.has-status-bar { background: var(--pasteboard); }
+.la .body.has-status-bar.no-artboard { background: var(--bg-canvas); }
 .la .body.has-control-bar { --lw-cb-h: var(--control-bar-h); }
 .la .body.has-rulers { --lw-ruler: var(--ruler-size); }
 .la .body.has-status-bar { --lw-sb-h: var(--status-bar-h); }

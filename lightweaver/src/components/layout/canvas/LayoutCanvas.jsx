@@ -45,6 +45,7 @@ import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 import { LedLevelPicker } from './LedLevelPicker.jsx';
+import { ARTBOARD_EVENT, readArtboardShown } from '../../../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, ledPreviewLevel, readLedPreviewLevel, writeLedPreviewLevel } from '../../../lib/ledPreviewLevel.js';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
@@ -193,6 +194,13 @@ export function LayoutCanvas({
     return () => window.removeEventListener(LED_PREVIEW_EVENT, follow);
   }, []);
   const ledGlow = ledPreviewLevel(ledLevel).glow;
+  // View > Show artboard (view only).
+  const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  useEffect(() => {
+    const follow = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
+    window.addEventListener(ARTBOARD_EVENT, follow);
+    return () => window.removeEventListener(ARTBOARD_EVENT, follow);
+  }, []);
   const landedToken = patternLanded?.token ?? null;
   useEffect(() => {
     if (landedToken == null) return undefined;
@@ -625,7 +633,7 @@ export function LayoutCanvas({
     onFirstLedPick(strip.id, nearest.index);
   };
   return (
-        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${lightShown ? ' is-lit' : ''}`} data-led-level={ledLevel}>
+        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${chrome && !artboardShown ? ' no-artboard' : ''}${lightShown ? ' is-lit' : ''}`} data-led-level={ledLevel}>
         {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}/>}
         {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
@@ -720,7 +728,7 @@ export function LayoutCanvas({
             )}
 
             {/* ── The artboard: the piece's own rectangle, lifted off the darker pasteboard ── */}
-            {chrome && (() => {
+            {chrome && artboardShown && (() => {
               const vb = parsedVb(viewBox);
               if (!(vb.w > 0 && vb.h > 0)) return null;
               const mm = Number(chrome.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 0;
