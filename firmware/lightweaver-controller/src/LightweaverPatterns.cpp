@@ -650,7 +650,8 @@ static bool renderBankPattern(uint8_t pattern, CRGB* leds, uint16_t totalPixels,
                               uint32_t now, const PatternModifiers& mods,
                               const PatternCoordinateContext* context) {
   static lightweaver::BankFrame frame;
-  lightweaver::bankPrepare(pattern, patternClock(now, mods), frame);
+  lightweaver::bankPrepare(pattern, patternClock(now, mods),
+                           mods.hasPatternElapsed ? mods.patternElapsedMs : 0U, frame);
   for (uint16_t pixel = 0; pixel < totalPixels; pixel++) {
     const lightweaver::BankRgb rgb = lightweaver::bankPixel(
         pattern, frame, patternUnitCoordinate(pixel, totalPixels, context),

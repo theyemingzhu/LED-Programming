@@ -7,6 +7,7 @@ import {
   LIGHTWEAVER_APP_PARTITION_OFFSET,
   LIGHTWEAVER_APP_PARTITION_SIZE,
   USB_FIRMWARE_READ_CHUNK_SIZE,
+  currentSignedImageVerificationTimeoutMs,
   espCanReportFirmwareIdentity,
   parseLightweaverFirmwareIdentity,
   readLightweaverFirmwareIdentity,
@@ -225,7 +226,7 @@ test('the verified current release is identified after a slow first-chunk match 
   assert.equal(identity?.buildId, manifest.buildId);
   assert.equal(identity?.buildNumber, manifest.buildNumber);
   assert.equal(identity?.source, 'usb-flash');
-  assert.ok(clock > 25_000 && clock < 130_000);
+  assert.ok(clock > 25_000 && clock < currentSignedImageVerificationTimeoutMs(imageBytes.length));
   assert.ok(reads.length < LIGHTWEAVER_APP_PARTITION_SIZE / USB_FIRMWARE_READ_CHUNK_SIZE);
 });
 

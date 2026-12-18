@@ -53,6 +53,7 @@ void paint(CRGB value) { for (auto& pixel : canvas) pixel = value; }
 void fill_solid(CRGB* at, uint16_t count, CRGB value) { for (uint16_t i = 0; i < count; i++) at[i] = value; }
 uint8_t lwApplyZoneSet(ZoneConfig*, uint8_t, const ZoneConfig*, uint8_t count) { return count; }
 void resetZoneAnimationClocks() {}
+void resetZonePatternElapsed() {}
 void selectLookTuning(const String&) {}
 void closeSequence() {}
 bool openSequence(const LookConfig&, PreparedSequence*) { return true; }

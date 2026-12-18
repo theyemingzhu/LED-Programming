@@ -13,6 +13,11 @@
 // every per-light step is float. Studio runs the same maths
 // (bank2PatternCode); tests/pattern-bank-parity.mjs compares the two.
 // Capability: patternBank = LW_PATTERN_BANK_VERSION.
+//
+// Bank 3: the flames layer (separate flames, each flickering on its own) and
+// `fade` (a layer dims to nothing over that many minutes after the pattern
+// began, then stays dark). The fade reads `elapsedMs`, real time since the
+// pattern began, which the caller counts; the clock alone cannot say it.
 
 #include <cmath>
 #include <cstdint>
@@ -25,11 +30,11 @@ constexpr uint8_t kBankMaxPalette = 6;
 constexpr uint8_t kBankMaxComets = 6;
 constexpr uint8_t kBankSparkGroups = 8;
 
-enum : uint8_t { kBankField, kBankWaves, kBankSparks, kBankComets, kBankCells, kBankGradient };
+enum : uint8_t { kBankField, kBankWaves, kBankSparks, kBankComets, kBankCells, kBankGradient, kBankFlames };
 enum : uint8_t { kBankOver, kBankAdd, kBankMax, kBankMul };
 enum : uint8_t {
   kBankMirror = 1, kBankWrap = 2, kBankOct2 = 4, kBankSquare = 8,
-  kBankInvert = 16, kBankSym = 32, kBankBoth = 64,
+  kBankInvert = 16, kBankSym = 32, kBankBoth = 64, kBankGust = 128,
 };
 
 struct BankLayer {
@@ -38,6 +43,7 @@ struct BankLayer {
   float breathDepth, breathPeriod, sway, swayPeriod;
   float c0, cSpan, cDrift, cPeriod, cSpin, cAlong;
   uint16_t seed;
+  uint8_t fade;  // minutes; 0 = never
 };
 
 struct BankPattern {
@@ -64,7 +70,14 @@ struct BankLayerFrame {
   uint8_t cometCount;
   float lead;
   float gradientOffset;
+  int32_t flameK[3];
+  float flameF[3];
+  float gust;
+  float fade;
 };
+
+constexpr double kBankFlameRate[3] = {0.21, 1.0, 3.3};
+constexpr float kBankFlameWeight[3] = {0.5f, 0.32f, 0.18f};
 
 struct BankFrame { BankLayerFrame layers[kBankMaxLayers]; };
 
@@ -125,10 +138,12 @@ inline int16_t bankPatternIndex(const char* id) {
 }
 
 // Everything that depends on time only, once per frame.
-inline void bankPrepare(uint8_t pattern, uint32_t clockMs, BankFrame& frame) {
+// `elapsedMs`: real time since this pattern began (for `fade`).
+inline void bankPrepare(uint8_t pattern, uint32_t clockMs, uint32_t elapsedMs, BankFrame& frame) {
   if (pattern >= kBankPatternCount) return;
   const BankPattern& p = kBankPatterns[pattern];
   const double T = static_cast<double>(clockMs) / 1000.0;
+  const double E = static_cast<double>(elapsedMs) / 1000.0;
   for (uint8_t k = 0; k < p.layerCount; k++) {
     const BankLayer& L = p.layers[k];
     BankLayerFrame& f = frame.layers[k];
@@ -145,6 +160,13 @@ inline void bankPrepare(uint8_t pattern, uint32_t clockMs, BankFrame& frame) {
     if (L.cSpin != 0.0f) {
       const double spin = T * static_cast<double>(L.cSpin);
       pal += static_cast<float>(spin - std::floor(spin));
+    }
+    f.fade = 1.0f;
+    if (L.fade > 0) {
+      const double part = E / (static_cast<double>(L.fade) * 60.0);
+      const float q = static_cast<float>(1.0 - (part < 1.0 ? part : 1.0));
+      f.fade = q * q;
+      pal -= 0.3f * (1.0f - f.fade);
     }
     f.pal = pal;
     const double drift = static_cast<double>(L.drift);
@@ -188,6 +210,11 @@ inline void bankPrepare(uint8_t pattern, uint32_t clockMs, BankFrame& frame) {
       }
     } else if (L.kind == kBankCells) {
       bankSplit(T * evolve + seed * 0.37, f.yi, f.yf);
+    } else if (L.kind == kBankFlames) {
+      for (uint8_t o = 0; o < 3; o++) {
+        bankSplit(T * (evolve * kBankFlameRate[o]) + o * 0.37 + seed * 0.11, f.flameK[o], f.flameF[o]);
+      }
+      f.gust = (L.flags & kBankGust) ? bankSmooth(0.75f, 0.95f, bankTimeNoise(T / 9.0, seed + 7)) : 0.0f;
     } else {
       f.gradientOffset = L.evolve > 0.0f
           ? L.aux * (bankTimeNoise(T * evolve, seed + 3) * 2.0f - 1.0f)
@@ -260,13 +287,36 @@ inline BankRgb bankPixel(uint8_t pattern, const BankFrame& frame, float u, uint3
       const float glow = ga + (bankLattice(cell * 7 + 2, f.yi + 1) - ga) * fy;
       const float e = (fx < 1.0f - fx ? fx : 1.0f - fx) * 2.0f;
       v = (L.aux > 0.0f ? bankSmooth(0.0f, L.aux, e) : 1.0f) * (0.35f + 0.65f * glow);
+    } else if (L.kind == kBankFlames) {
+      const float x = uu * L.scale + 0.0001f;
+      const float cellF = std::floor(x);
+      const int32_t cell = static_cast<int32_t>(cellF);
+      const float fx = x - cellF;
+      float raw = 0.0f, last = 0.0f;
+      for (uint8_t o = 0; o < 3; o++) {
+        int32_t ki = f.flameK[o];
+        float ph = f.flameF[o] + bankHash3(cell, o, seed + 2);
+        if (ph >= 1.0f) { ph -= 1.0f; ki += 1; }
+        const float a0 = bankHash3(cell * 4 + o, ki, seed + 3);
+        last = a0 + (bankHash3(cell * 4 + o, ki + 1, seed + 3) - a0) * bankFade(ph);
+        raw += kBankFlameWeight[o] * last;
+      }
+      raw = bankClamp(raw + f.gust * (last - 0.5f) * 0.6f, 0.0f, 1.0f) * (1.0f - 0.4f * f.gust);
+      const float lev = 1.0f - L.drift * (1.0f - raw) * (1.0f - raw);
+      const float w = L.aux * 0.5f * (0.8f + 0.2f * raw);
+      const float centre = bankClamp(0.5f + (bankHash3(cell, 0, seed + 1) - 0.5f) * (1.0f - L.aux) + f.gust * 0.3f, w, 1.0f - w);
+      const float dq = (fx - centre) / w;
+      const float q = 1.0f - dq * dq;
+      const float shape = q > 0.0f ? q * q : 0.0f;
+      v = shape * lev;
+      c = lev * (0.5f + 0.5f * shape);
     } else {
       v = bankClamp(uu * L.scale + f.gradientOffset, 0.0f, 1.0f);
     }
     float s = L.hi > L.lo ? bankSmooth(L.lo, L.hi, v) : v;
     if (L.flags & kBankSquare) s *= s;
     if (L.flags & kBankInvert) s = 1.0f - s;
-    const float a = bankClamp(L.gain * f.breath * (L.floor + (1.0f - L.floor) * s), 0.0f, 1.0f);
+    const float a = bankClamp(L.gain * f.breath * f.fade * (L.floor + (1.0f - L.floor) * s), 0.0f, 1.0f);
     const float position = L.c0 + L.cSpan * (c < 0.0f ? v : c) + f.pal + L.cAlong * u0;
     int lo, hi; float fr;
     const int count = p.paletteCount;

@@ -12,12 +12,12 @@ export function bank2CardPatternEntry(previewId) {
   const id = bank2IdFromPreviewId(previewId);
   if (!id) return null;
   if (!entries.has(previewId)) {
-    const { palette } = BANK2_PATTERN_BY_ID.get(id);
+    const { palette, label } = BANK2_PATTERN_BY_ID.get(id);
     const pal = palette.slice(0, 4);
     entries.set(previewId, {
       id: previewId,
-      name: title(id),
-      label: title(id),
+      name: label || title(id),
+      label: label || title(id),
       desc: 'As the card plays it',
       cat: 'card',
       pal,
