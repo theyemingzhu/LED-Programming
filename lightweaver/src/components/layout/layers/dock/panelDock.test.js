@@ -4,6 +4,7 @@ import {
   DOCKED_DEFAULT_H, DOCKED_MIN_H, DOCK_KEY, DOCK_KEY_V3, DOCK_KEY_V4, LEGACY_FOLD_KEYS, NOT_GROUPABLE, PATTERN_TAB_KEY,
   clampDivider, clampFloating, closePanel, defaultDock, dockedOrder, dockPanel, fillerHost, floatPanel, floatRectOf, frameHeight, frameIds,
   groupOf, hostOf, insertionIndex, isClosed, isFloatingFrame, isFolded, isGroupable, joinGroup, leaveStack, migrateDock, moveDocked, neighbourBelow,
+  SECOND_DEFAULT_W, SECOND_MAX_W, SECOND_MIN_W, columnOf, hasSecondColumn, iconicTop, isIconic, moveToSecond, secondOrder, setIconic, setSecondWidth, windowPanels,
   normaliseDock, openPanel, resetDock, setActiveTab, setFolded, setHeight, setPanelOpen, shownIn, stackFrame, stackOf, takeOut, upgradeDock, visibleTabs,
 } from './panelDock.js';
 
@@ -590,4 +591,127 @@ test('Motion is a panel of its own: after Overlays by default, and a saved arran
   // Not a tab of the Swatches frame.
   assert.deepEqual(saved.groups.swatches.tabs, ['swatches', 'overlays']);
   assert.deepEqual(dockedOrder(saved), ['layers', 'comps', 'swatches', 'motion', 'advanced']);
+});
+
+// ---- icons ----
+
+test('a floating frame shrinks to icons and opens out again; a docked one cannot', () => {
+  const docked = alone();
+  assert.equal(setIconic(docked, 'layers', true), docked);
+  const floated = floatPanel(docked, 'layers', rect());
+  const iconic = setIconic(floated, 'layers', true);
+  assert.equal(isIconic(iconic, 'layers'), true);
+  assert.equal(iconicTop(iconic, 'layers'), 'layers');
+  assert.equal(setIconic(iconic, 'layers', true), iconic);
+  assert.equal(isIconic(setIconic(iconic, 'layers', false), 'layers'), false);
+});
+
+test('a stack shrinks as one window, and its icons are every panel of every frame', () => {
+  let state = floatPanel(floatPanel(normaliseDock({}), 'layers', rect(5, 5)), 'advanced', rect(400, 5));
+  state = stackFrame(state, 'advanced', 'layers', 'below');
+  assert.deepEqual(windowPanels(state, 'layers'), ['layers', 'advanced']);
+  const iconic = setIconic(state, 'advanced', true);
+  assert.equal(iconicTop(iconic, 'advanced'), 'layers');
+  assert.equal(iconicTop(iconic, 'layers'), 'layers');
+  // The window's top leaves: the strip follows the window to the next frame.
+  const left = leaveStack(iconic, 'layers');
+  assert.equal(isIconic(left, 'advanced'), true);
+  assert.equal(isIconic(left, 'layers'), false);
+});
+
+test('a frame in a tab group lists every tab as an icon', () => {
+  const floated = floatPanel(normaliseDock({}), 'swatches', rect());
+  assert.deepEqual(windowPanels(floated, 'swatches'), ['swatches', 'overlays']);
+});
+
+test('docking an iconic window drops the icons', () => {
+  const iconic = setIconic(floatPanel(alone(), 'layers', rect()), 'layers', true);
+  const docked = moveDocked(iconic, 'layers', 0);
+  assert.deepEqual(docked.iconic, {});
+  // Floated again later it is a full frame.
+  assert.equal(isIconic(floatPanel(docked, 'layers', rect()), 'layers'), false);
+});
+
+test('normalise keeps icons only for a window that floats, and old saves without them stay valid', () => {
+  const state = normaliseDock({ groups: {}, floating: { layers: rect() }, iconic: { layers: true, advanced: true, bogus: true } });
+  assert.deepEqual(state.iconic, { layers: true });
+  assert.deepEqual(normaliseDock({ groups: {} }).iconic, {});
+  assert.deepEqual(normaliseDock({ groups: {}, iconic: 'x' }).iconic, {});
+});
+
+// ---- the second column ----
+
+test('a second column starts empty, comes with the first panel docked into it, and goes with the last', () => {
+  const state = defaultDock();
+  assert.equal(hasSecondColumn(state), false);
+  assert.deepEqual(state.columns, { second: [], secondW: SECOND_DEFAULT_W });
+  const one = moveToSecond(state, 'motion', 0);
+  assert.equal(hasSecondColumn(one), true);
+  assert.deepEqual(secondOrder(one), ['motion']);
+  assert.equal(columnOf(one, 'motion'), 'second');
+  assert.equal(dockedOrder(one).includes('motion'), false);
+  const two = moveToSecond(one, 'advanced', 0);
+  assert.deepEqual(secondOrder(two), ['advanced', 'motion']);
+  assert.deepEqual(secondOrder(moveToSecond(two, 'layers', 5)), ['advanced', 'motion', 'layers']);
+  // Out again, to the main column, one at a time.
+  const back = moveDocked(two, 'advanced', 0);
+  assert.deepEqual(secondOrder(back), ['motion']);
+  assert.equal(dockedOrder(back)[0], 'advanced');
+  const gone = moveDocked(back, 'motion', 1);
+  assert.equal(hasSecondColumn(gone), false);
+  assert.deepEqual(gone.columns.second, []);
+});
+
+test('a frame docked in the second column moves with its tabs, and a tab taken out stays in the column', () => {
+  let state = moveToSecond(defaultDock(), 'swatches', 0);
+  assert.deepEqual(secondOrder(state), ['swatches']);
+  assert.equal(dockedOrder(state).includes('overlays'), false);
+  state = takeOut(state, 'overlays');
+  assert.deepEqual(secondOrder(state), ['swatches', 'overlays']);
+  const rejoined = joinGroup(state, 'overlays', 'swatches');
+  assert.deepEqual(secondOrder(rejoined), ['swatches']);
+  // Taking out the host: the next tab leads and holds the place.
+  const host = takeOut(moveToSecond(defaultDock(), 'swatches', 0), 'swatches');
+  assert.deepEqual(secondOrder(host), ['overlays', 'swatches']);
+});
+
+test('a frame that floats leaves the second column, and a closed one keeps its place there', () => {
+  const two = moveToSecond(moveToSecond(defaultDock(), 'motion', 0), 'advanced', 1);
+  const floated = floatPanel(two, 'motion', rect());
+  assert.deepEqual(secondOrder(floated), ['advanced']);
+  assert.deepEqual(floated.columns.second, ['advanced']);
+  const closed = closePanel(two, 'advanced');
+  assert.deepEqual(secondOrder(closed), ['motion']);
+  assert.deepEqual(openPanel(closed, 'advanced').columns.second, ['motion', 'advanced']);
+  assert.deepEqual(secondOrder(openPanel(closed, 'advanced')), ['motion', 'advanced']);
+  // Closing the only panel leaves no column to draw; opening it brings it back where it was.
+  const lone = closePanel(moveToSecond(defaultDock(), 'motion', 0), 'motion');
+  assert.equal(hasSecondColumn(lone), false);
+  assert.equal(hasSecondColumn(openPanel(lone, 'motion')), true);
+});
+
+test('each column has its own filler and its own neighbour below', () => {
+  const state = moveToSecond(moveToSecond(defaultDock(), 'motion', 0), 'advanced', 1);
+  assert.equal(fillerHost(state, 'second'), 'advanced');
+  assert.equal(fillerHost(state), 'swatches');
+  assert.equal(neighbourBelow(state, 'motion'), 'advanced');
+  assert.equal(neighbourBelow(state, 'advanced'), null);
+  assert.equal(neighbourBelow(state, 'swatches'), null);
+  assert.equal(neighbourBelow(state, 'layers'), 'swatches');
+});
+
+test('the second column width is clamped and normalise drops what cannot be there', () => {
+  const state = moveToSecond(defaultDock(), 'motion', 0);
+  assert.equal(setSecondWidth(state, 10).columns.secondW, SECOND_MIN_W);
+  assert.equal(setSecondWidth(state, 9999).columns.secondW, SECOND_MAX_W);
+  assert.equal(setSecondWidth(state, 300).columns.secondW, 300);
+  assert.equal(setSecondWidth(state, SECOND_DEFAULT_W), state);
+  const raw = { groups: {}, floating: { advanced: rect() }, columns: { second: ['motion', 'bogus', 'motion', 'advanced', 'overlays'], secondW: 5000 } };
+  const clean = normaliseDock(raw);
+  assert.deepEqual(clean.columns, { second: ['motion', 'overlays'], secondW: SECOND_MAX_W });
+  // Old saves without columns stay valid.
+  assert.deepEqual(normaliseDock({ groups: {} }).columns, { second: [], secondW: SECOND_DEFAULT_W });
+  assert.deepEqual(normaliseDock({ groups: {}, columns: 'x' }).columns, { second: [], secondW: SECOND_DEFAULT_W });
+  // A tab of a group is not a host, so it cannot lead the column.
+  assert.deepEqual(normaliseDock({ columns: { second: ['overlays'] } }).columns.second, []);
 });
