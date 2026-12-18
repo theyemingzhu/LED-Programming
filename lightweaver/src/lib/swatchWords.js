@@ -10,6 +10,7 @@ const FEEL_WORDS = {
   'deep-breathe': 'breathes deeply',
   wander: 'colours drift round the wheel',
   'breathe-wander': 'breathes as the colours drift',
+  evolve: 'slowly changes and never repeats',
 };
 
 export function speedWord(speed) {

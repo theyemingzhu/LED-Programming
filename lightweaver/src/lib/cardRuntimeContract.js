@@ -581,6 +581,7 @@ function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS, r
       ...normalizeBreatheSettings(z),
       customDrift: Boolean(z.customDrift),
       ...reactField(z, reactionCount),
+      ...(z.evolve === true ? { evolve: true } : {}),
       // `continuous`: the zone's ranges are ONE pattern run in range order.
       // `mirrorOf`/`mirrorFlip`: after rendering, copy the source zone's
       // logical pixels, stretched, reversed when flipped. Both are emitted
@@ -1047,6 +1048,7 @@ function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, react
     ...normalizeBreatheSettings(zone),
     customDrift: Boolean(zone.customDrift),
     ...reactField(zone, reactionCount),
+    ...(zone.evolve === true ? { evolve: true } : {}),
     ...mirrorFields(zone),
   })).filter(zone => zone.id && zone.patternId);
 }

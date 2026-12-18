@@ -1,3 +1,4 @@
+import { evolvedTime } from './evolve.js';
 import { DEFAULT_PARAMS, PALETTE_DEFAULT } from '../data.js';
 import { compile, evalPixel } from './patterns.js';
 import { getPatternById } from './patternRegistry.js';
@@ -240,9 +241,12 @@ export function renderPixelFrame({
     // Callers that render at one fixed speed (sequence baking, offline frame
     // audits) pass no phases and keep the direct product.
     const stripPhase = stripPhases?.get?.(s.id);
+    // Evolve (lib/evolve.js): a straight render uses the integral of the
+    // card's pace; a caller with phases bends the rate itself (PatternPreview).
+    const evolving = s.visualLook?.evolve === true || s.look?.evolve === true;
     const stripBase = Number.isFinite(stripPhase)
       ? stripPhase
-      : t * masterSpeed * (s.speed ?? 1);
+      : (evolving ? evolvedTime(t) : t) * masterSpeed * (s.speed ?? 1);
     const stripT = stripBase * (journey?.speed ?? 1);
     const stripTime = (stripT / 65.536) % 1;
     const stripFn = (s.patternId ? perStripFns.get(s.patternId) : null) ?? fnA;
