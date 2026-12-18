@@ -1,5 +1,5 @@
 import { publishLockedStripIds } from '../../../lib/layerLocks.js';
-import { physicalStrips } from '../../../lib/stripTwins.js';
+import { physicalStrips, twinsOfStrip } from '../../../lib/stripTwins.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import './layers-panel.css';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -1794,6 +1794,48 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     );
   };
 
+  // A twin has its own row under its source: same output, wired in parallel, no LEDs of its
+  // own. It is not in any layer and is not dragged; it follows its source.
+  const twinRows = (source, depth) => twinsOfStrip(allStrips, source.id).map(twin => {
+    const selected = selectedIds.has(twin.id);
+    const isRenaming = renaming?.kind === 'strip' && renaming.id === twin.id;
+    const pin = pinOf.get(source.id);
+    const help = `Twin of ${source.name}: same output, wired in parallel, adds no LEDs`;
+    const select = event => { event.stopPropagation(); selectStripRow(twin.id, event.shiftKey || event.metaKey || event.ctrlKey); };
+    return (
+      <div key={`twin-${twin.id}`} className={`lyr-row lyr-row-twin${selected ? ' is-selected' : ''}`}
+           role="treeitem" aria-level={depth + 1} aria-selected={selected} tabIndex={0}
+           data-twin-row={twin.id} data-testid={`layer-twin-${twin.id}`} style={{ '--depth': depth }} title={help}
+           onClick={select}
+           onContextMenu={event => {
+             selectStripRow(twin.id, false);
+             openMenuAt(event, [
+               { id: 'rename', label: 'Rename', run: () => setRenaming({ kind: 'strip', id: twin.id }) },
+               { id: 'remove-twin', label: 'Remove twin', run: () => state.removeStrip?.(twin.id) },
+               { id: 'make-own', label: 'Make it a strip of its own', run: () => state.makeTwinReal?.(twin.id) },
+             ]);
+           }}
+           onKeyDown={event => {
+             if (event.target !== event.currentTarget) return;
+             if (event.key === 'F2') { event.preventDefault(); setRenaming({ kind: 'strip', id: twin.id }); }
+             else if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); selectStripRow(twin.id, false); }
+           }}>
+        <span className="lyr-colorbar" style={{ background: tints.stripTints.get(source.id) }} aria-hidden="true"/>
+        <span className="lyr-eye" aria-hidden="true"/>
+        <span className="lyr-eye" aria-hidden="true"/>
+        <span className="lyr-tab is-mix" aria-hidden="true" title="Same output as its source">{pin == null ? '-' : (outputNumberOf.get(pin) ?? pin)}</span>
+        <span className="lyr-indent" aria-hidden="true"/>
+        <span className="lyr-arrow-gap" aria-hidden="true"/>
+        <span className="lyr-twin-mark" aria-hidden="true">{'\u2225'}</span>
+        {isRenaming
+          ? <NameField value={twin.name} label={`New name for ${twin.name}`}
+                       onCommit={name => renameStrip(twin.id, name)} onDone={() => setRenaming(null)}/>
+          : <span className="lyr-name" onDoubleClick={event => { event.stopPropagation(); setRenaming({ kind: 'strip', id: twin.id }); }}>{twin.name}</span>}
+        <span className="lyr-parallel" data-testid={`layer-twin-note-${twin.id}`}>parallel</span>
+      </div>
+    );
+  });
+
   const layerRow = (row, depth) => {
     const { layer } = row;
     const ref = layerRef(layer.id);
@@ -2310,7 +2352,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
 
       {!treeCollapsed && <div className="lyr-scroll" id="lyr-scroll"
                               onClick={event => {
-                                if (suppressClickRef.current || event.target.closest('[data-layer-ref], [data-overlay-id], button, input, select, textarea')) return;
+                                if (suppressClickRef.current || event.target.closest('[data-layer-ref], [data-twin-row], [data-overlay-id], button, input, select, textarea')) return;
                                 clearSelection();
                                 selectOverlay(null);
                               }}>
@@ -2318,7 +2360,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                 title="Order listed is the order it plays.">
           {visible.map(row => (
             <Fragment key={rowRef(row)}>
-              {row.type === 'layer' ? layerRow(row, row.depth) : (stripById.get(row.stripId) ? stripRow(stripById.get(row.stripId), row.depth) : null)}
+              {row.type === 'layer' ? layerRow(row, row.depth) : (stripById.get(row.stripId) ? <>{stripRow(stripById.get(row.stripId), row.depth)}{twinRows(stripById.get(row.stripId), row.depth + 1)}</> : null)}
               {/* Overlays on this layer or strip sit at the top of its children. */}
               {!(row.type === 'layer' && closed.has(row.layer.id)) && overlayRowsOf(rowRef(row), row.depth + 1)}
             </Fragment>
@@ -2341,6 +2383,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             <div role="tree" aria-label="Loose strips" aria-multiselectable="true">{unsorted.map(strip => (
               <Fragment key={strip.id}>
                 {stripRow(strip, 0)}
+                {twinRows(strip, 1)}
                 {overlayRowsOf(stripRef(strip.id), 1)}
               </Fragment>
             ))}</div>
