@@ -423,7 +423,7 @@
    app header, no toolbar row ─────────────────────────────────────────────── */
 .la.la--strip-layout:not(.la--slim) { grid-template-rows: 0 minmax(0, 1fr) auto; }
 .la.la--strip .body { margin-inline-start: calc(var(--control-h-sm) + var(--space-2)); }
-.la .la-tool-strip {
+:is(.la, .la-rail-tools) .la-tool-strip {
   grid-area: body;
   justify-self: start;
   align-self: stretch;
@@ -438,8 +438,8 @@
   background: var(--bg-panel);
   border-right: 1px solid var(--border-soft);
 }
-.la .la-tool-strip .tb-group { flex-direction: column; gap: var(--space-1); padding: 0; background: transparent; border: 0; }
-.la .la-tool-strip .tb-btn {
+:is(.la, .la-rail-tools) .la-tool-strip .tb-group { flex-direction: column; gap: var(--space-1); padding: 0; background: transparent; border: 0; }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn {
   display: inline-grid;
   place-items: center;
   box-sizing: border-box;
@@ -453,14 +453,14 @@
   color: var(--text-mid);
   box-shadow: none;
 }
-.la .la-tool-strip .tb-btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
-.la .la-tool-strip .tb-btn.active,
-.la .la-tool-strip .tb-btn.active:hover:not(:disabled) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
-.la .la-tool-strip .tb-btn:disabled { opacity: .4; background: transparent; border-color: transparent; color: var(--text-mid); }
-.la .la-tool-strip .tb-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
-.la .la-tool-strip .tb-btn svg { display: block; width: var(--space-4); height: var(--space-4); stroke: currentColor; }
-.la .la-tool-strip-gap { flex: 1 1 auto; }
-.la .la-tool-strip-sep { flex: none; width: var(--space-6); height: 0; margin-block: var(--space-1); border-top: 1px solid var(--border-soft); }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn.active,
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn.active:hover:not(:disabled) { background: var(--control-selected); border-color: var(--control-selected-edge); color: var(--control-selected-ink); }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn:disabled { opacity: .4; background: transparent; border-color: transparent; color: var(--text-mid); }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+:is(.la, .la-rail-tools) .la-tool-strip .tb-btn svg { display: block; width: var(--space-4); height: var(--space-4); stroke: currentColor; }
+:is(.la, .la-rail-tools) .la-tool-strip-gap { flex: 1 1 auto; }
+:is(.la, .la-rail-tools) .la-tool-strip-sep { flex: none; width: var(--space-6); height: 0; margin-block: var(--space-1); border-top: 1px solid var(--border-soft); }
 /* The Add strip tray opens beside the strip, level with its button. */
 .la.la--strip .add-strip-tray { left: var(--space-2); top: var(--space-2); max-width: calc(100% - var(--space-4)); }
 

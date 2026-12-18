@@ -163,6 +163,23 @@
   --stack-action-ink: color-mix(in oklab, var(--accent-hi) 65%, var(--text-hi));
   --stack-target-width: 8rem;
   --tool-side-width: 340px;                     /* a room tab's control column beside its stage (Looks › Design) */
+  /* Canvas chrome (Layout): Control bar, rulers, status bar, guides, artboard. */
+  --control-bar-h: 32px;
+  --ruler-size: 18px;
+  --status-bar-h: 24px;
+  --chrome-row-h: 22px;
+  --guide-hit: 7px;
+  --hair: 1px;
+  --grip-h: 10px;
+  --swatch-chip-w: 26px;
+  --swatch-chip-h: 12px;
+  --pasteboard: oklch(0.105 0.007 66);
+  --artboard: oklch(0.160 0.011 68);
+  --artboard-lit: oklch(0.070 0.005 66);
+  --artboard-edge: oklch(0.300 0.016 68);
+  --artboard-dot: oklch(0.255 0.014 68);
+  --artboard-shadow: oklch(0 0 0 / 0.45);
+  --guide: oklch(0.780 0.110 205);
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
 }
 
@@ -179,6 +196,13 @@
 
 
 :root[data-theme="daylight"] {
+  --pasteboard: oklch(0.860 0.012 78);
+  --artboard: oklch(0.985 0.005 82);
+  --artboard-lit: oklch(0.300 0.012 68);
+  --artboard-edge: oklch(0.720 0.014 78);
+  --artboard-dot: oklch(0.860 0.012 78);
+  --artboard-shadow: oklch(0.300 0.020 70 / 0.22);
+  --guide: oklch(0.560 0.130 220);
   --bg-app: oklch(0.965 0.010 82);
   --bg-canvas: oklch(0.925 0.012 78);
   --bg-panel: oklch(0.985 0.007 82);

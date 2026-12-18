@@ -72,6 +72,8 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
                   fill={BODY} stroke={tint} strokeWidth={size * (selected ? 0.14 : 0.09)}/>
             {colours[i] && <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.16} fill={colours[i]} opacity={0.38}/>}
             <circle r={win / 2} fill={colours[i] || DARK}/>
+            {/* The hot centre of a lit LED: its own colour run toward white, as the eye sees a real one. */}
+            {colours[i] && <circle r={win * 0.27} fill={`color-mix(in oklch, ${colours[i]} 45%, white)`} opacity={0.9}/>}
             {colours[i] && <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.45}/>}
             {/* An end pixel is the thing being looked for: a soft halo and a thin rounded frame in the chip's own shape make it findable under labels and selection marks without shouting. */}
             {END_MARK[markOf(i)] && <>

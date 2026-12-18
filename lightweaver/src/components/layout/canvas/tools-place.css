@@ -1,0 +1,73 @@
+/* Where the Layout tools sit (lib/toolsPlace.js): docked beside the canvas,
+   docked in the app's left bar under Play, or floating. A grip at the top
+   carries them, as Illustrator's Tools panel is carried by its title bar. */
+
+/* Slimmer strip: no panel band, hairline only, the close control stays out
+   of sight until the strip is hovered or focused. */
+.la .la-tool-strip--strip {
+  width: calc(var(--control-h-sm) + var(--space-1));
+  gap: var(--hair);
+  padding-block: var(--space-1);
+  background: var(--bg-app);
+  border-right: var(--hair) solid var(--border-hair);
+}
+.la.la--strip .body { margin-inline-start: calc(var(--control-h-sm) + var(--space-1)); }
+:is(.la, .la-rail-tools) .la-tool-strip .la-tool-strip-sep {
+  width: var(--space-4);
+  margin-block: var(--space-1);
+  border-top-color: var(--border-hair);
+}
+:is(.la, .la-rail-tools) .la-tool-strip .la-tool-strip-close { opacity: 0; transition: opacity .12s; }
+:is(.la, .la-rail-tools) .la-tool-strip:is(:hover, :focus-within) .la-tool-strip-close { opacity: 1; }
+
+/* The grip: a short double line, quiet until hovered. */
+.la-tool-strip .la-tool-strip-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: var(--grip-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none;
+}
+.la-tool-strip .la-tool-strip-grip svg { inline-size: var(--space-4); block-size: var(--space-2); fill: none; stroke: currentColor; stroke-width: 1.2; }
+.la-tool-strip .la-tool-strip-grip:hover { color: var(--text-mid); }
+.la-tool-strip .la-tool-strip-grip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.la-tool-strip.is-carried .la-tool-strip-grip { cursor: grabbing; }
+
+/* Floating: a small panel of its own, above the canvas and the panels. */
+.la .la-tool-strip--float {
+  position: fixed;
+  z-index: 60;
+  align-self: auto;
+  justify-self: auto;
+  block-size: auto;
+  max-block-size: calc(100vh - var(--space-6));
+  width: calc(var(--control-h-sm) + var(--space-2));
+  padding-block: 0 var(--space-1);
+  gap: var(--hair);
+  background: var(--bg-panel);
+  border: var(--hair) solid var(--border-soft);
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px var(--artboard-shadow);
+}
+.la .la-tool-strip--float .la-tool-strip-gap { display: none; }
+.la .la-tool-strip.is-carried { opacity: .9; pointer-events: auto; }
+
+/* Docked in the left bar, under the rooms. Shown only while Layout is open. */
+.rail .rail-tools { display: contents; }
+.rail:not([data-room="layout"]) .rail-tools { display: none; }
+.la-rail-tools { display: flex; flex-direction: column; align-items: center; inline-size: 100%; margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-top: var(--hair) solid var(--border-hair); }
+.la-rail-tools .la-tool-strip--rail {
+  width: auto;
+  align-self: center;
+  gap: var(--hair);
+  padding-block: 0;
+  background: transparent;
+  border: 0;
+}
+.la-rail-tools .la-tool-strip--rail .la-tool-strip-gap { display: none; }

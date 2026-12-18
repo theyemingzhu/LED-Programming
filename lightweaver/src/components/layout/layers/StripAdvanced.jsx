@@ -20,7 +20,7 @@ import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
 
 const COLLAPSED_KEY = 'lw_layout_advanced_collapsed';
 
-const Icon = {
+export const Icon = {
   chevron: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>,
   divide: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h3.5M10.5 8H14M8 3v10"/></svg>,
   cut: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.900 10 12 2.500M10.100 10 4 2.500"/></svg>,
@@ -53,7 +53,7 @@ export function clampCutAfter(text, count) {
 }
 
 // A number field that commits on blur or Enter.
-function NumberField({ value, shown = value, disabled, onCommit, testId, label, step = '1', min = '1', max, id }) {
+export function NumberField({ value, shown = value, disabled, onCommit, testId, label, step = '1', min = '1', max, id }) {
   const [draft, setDraft] = useState(null);
   useEffect(() => setDraft(null), [value]);
   const commit = () => {
