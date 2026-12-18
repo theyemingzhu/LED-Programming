@@ -339,7 +339,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .ptn-recent { display: contents; }
 .ptn-swatch.is-recent-last::after { content: ''; position: absolute; top: 0; bottom: 0; right: -2px; width: 1px; background: var(--border); pointer-events: none; }
 
-.ptn-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 7), 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--space-1); max-height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); padding: 0 var(--space-2) var(--space-2); overflow-y: auto; border-bottom: 1px solid var(--border-hair); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.ptn-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 7), 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--space-1); max-height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h) + var(--ptn-label-h)); padding: 0 var(--space-2) var(--space-2); overflow-y: auto; border-bottom: 1px solid var(--border-hair); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .ptn-swatches::-webkit-scrollbar { width: 8px; }
 .ptn-swatches::-webkit-scrollbar-track { background: transparent; }
 .ptn-swatches::-webkit-scrollbar-thumb { border-radius: var(--r-md); background: var(--border); }
@@ -635,7 +635,12 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 /* The first row of the grid: recently used swatches, on the grid's own columns (a subgrid), with a
    hairline under it. It keeps its height when empty, and it stays put while the grid scrolls.
    The panel renders only as many recents as the row has columns. */
-.ptn-recent-row { position: sticky; top: 0; z-index: 1; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-recent-chip-h); row-gap: 0; height: var(--ptn-recent-h); box-sizing: border-box; padding: var(--space-1) 0; border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
+.ptn-recent-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-recent-chip-h); row-gap: 0; height: var(--ptn-recent-h); box-sizing: border-box; padding: var(--space-1) 0; border-bottom: 1px solid var(--border-soft); background: var(--bg-panel); }
+/* Recent and its label stay put while the grid scrolls. */
+.ptn-recent-wrap { position: sticky; top: 0; z-index: 1; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: var(--ptn-label-h) var(--ptn-recent-h); background: var(--bg-panel); }
+.ptn-recent-wrap > .ptn-group-label { padding-top: 0; }
+/* A section's small label in the grid. */
+.ptn-group-label { grid-column: 1 / -1; margin-bottom: calc(var(--space-1) * -1); box-sizing: border-box; height: var(--ptn-label-h); padding-top: var(--space-1); color: var(--text-lo); font-size: var(--text-micro); line-height: var(--space-3); letter-spacing: 0.02em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The X on an arrangement tab. It asks before deleting. */
 .arr-tab-x { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 4px; border-radius: var(--r-sm); color: var(--text-lo); font-size: var(--text-body); line-height: 1; visibility: hidden; }
 .arr-tab.is-open .arr-tab-x, .arr-tab:hover .arr-tab-x { visibility: visible; }
@@ -978,7 +983,9 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
    Illustrator panel group. The buttons are .arr-tab, the same tab as Wiring and
    Arrange and the comp tabs, so they share its shape and its open-tab look;
    here they only fill the bar's height and drop the row's bottom hairline. */
-.ptn-swatches { --ptn-chip-h: calc(var(--space-1) * 5); --ptn-recent-chip-h: var(--ptn-chip-h); --ptn-recent-h: calc(var(--ptn-recent-chip-h) + var(--space-2) + 1px); }
+.ptn-swatches { --ptn-label-h: calc(var(--space-1) * 5); --ptn-chip-h: calc(var(--space-1) * 5); --ptn-recent-chip-h: var(--ptn-chip-h); --ptn-recent-h: calc(var(--ptn-recent-chip-h) + var(--space-2) + 1px); }
+/* Large tiles are about twice as wide as tall, so a gradient reads as one: five to a row on a 320px panel. */
+.ptn-swatches { --ptn-chip-h: calc(var(--space-1) * 7); --ptn-recent-chip-h: calc(var(--space-1) * 5); grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 13), 1fr)); }
 .ptn-swatches[data-view="small"] { --ptn-chip-h: calc(var(--space-1) * 3.5); grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-1) * 5), 1fr)); }
 .ptn-swatches[data-view="list"] { --ptn-chip-h: var(--space-6); --ptn-recent-chip-h: calc(var(--space-1) * 4); }
 .ptn[data-tabbed] .ptn-overlay-swatches { padding-top: var(--space-2); }
@@ -989,8 +996,8 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .ptn-tabs + .pnl-sub { flex: 1; margin-left: var(--space-1); padding-left: var(--space-2); border-left: 1px solid color-mix(in oklch, var(--text-hi) 28%, transparent); }
 /* Both tabs hold the same box at the same height: the overlay pictures take the
    Recent line's room too, so switching tabs never moves the panel's edge. */
-.ptn[data-tabbed] .ptn-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); }
-.ptn[data-tabbed] .ptn-overlay-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h)); max-height: none; }
+.ptn[data-tabbed] .ptn-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h) + var(--ptn-label-h)); }
+.ptn[data-tabbed] .ptn-overlay-swatches { height: calc(var(--ptn-swatch-h, 66px) + var(--space-3) + var(--ptn-recent-h) + var(--ptn-label-h)); max-height: none; }
 .ptn[data-tabbed] .ptn-overlay-swatches[data-rows="0"] { display: grid; height: var(--ptn-recent-h); padding: var(--space-1) var(--space-2) 0; overflow: hidden; border-bottom: 0; }
 .ptn-overlay-hint { display: flex; align-items: center; background: transparent; border-style: dashed; }
 .ptn-overlay-hint .ptn-name { background: transparent; color: var(--text-mid); font-weight: 500; }

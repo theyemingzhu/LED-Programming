@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
 import { starterRecipe } from '../../../lib/patternBuilder.js';
 import { REAL_PATTERNS, REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
@@ -11,6 +11,9 @@ import { DockBarTools, DockTitle, useDockFold, useDockHidden } from './dock/Pane
 import { activateDockTab } from './dock/panelDock.js';
 import { bandOfReact } from '../../../lib/soundSpread.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
+import { SwatchCard } from './SwatchCard.jsx';
+import { groupByFamily } from '../../../lib/swatchFamilies.js';
+import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
 
 // The Swatches panel (and, below it, the Overlays panel), laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -36,6 +39,8 @@ const VIEWS = [
   { id: 'list', label: 'List' },
 ];
 const VIEW_IDS = VIEWS.map(item => item.id);
+// How long the pointer rests on a swatch before it is tried on the canvas and its card opens.
+const REST_MS = 250;
 const LIST_RECENT_W = 28; // a recent chip in the list view, in px (7 x the 4px space-1)
 // The swatch box is resizable, in rows of swatches. The stored size counts a row as 33px,
 // which is only a unit: the real row height (chip plus gap) is measured, so the box always
@@ -45,7 +50,7 @@ const SWATCH_ROW = 33;
 // Zero rows is allowed: the panel is then its title bar and preview strip, and Layers has the room.
 const SWATCH_H_MIN = 0;
 const SWATCH_H_MAX = 20 * SWATCH_ROW;
-const SWATCH_H_DEFAULT = 2 * SWATCH_ROW;
+const SWATCH_H_DEFAULT = 4 * SWATCH_ROW;
 const clampSwatchH = value => Math.min(SWATCH_H_MAX, Math.max(SWATCH_H_MIN, Math.round(value)));
 
 export const DEFAULT_LOOK = { speed: 1, brightness: 1, hueShift: 0 };
@@ -173,6 +178,15 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // The dock holds the fold; outside a dock it is remembered under its old key.
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [hoverId, setHoverId] = useState(null);
+  // The swatch the pointer or keyboard focus has rested on: { id, el }. It is tried live on the canvas and shown on a card.
+  const [rest, setRest] = useState(null);
+  const restTimer = useRef(0);
+  const endRest = () => { window.clearTimeout(restTimer.current); setRest(null); };
+  const startRest = (id, el) => {
+    window.clearTimeout(restTimer.current);
+    restTimer.current = window.setTimeout(() => setRest({ id, el }), REST_MS);
+  };
+  useEffect(() => () => window.clearTimeout(restTimer.current), []);
   // The swatch focused by a click while nothing is selected: the name bar shows it and Feel and Sound edit it.
   // The dock's Motion panel edits it too, so the Layers panel can hold it (focusId and onFocusId).
   const [ownFocusId, setOwnFocusId] = useState(null);
@@ -238,7 +252,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     const box = swatchBoxRef.current;
     const chip = box?.querySelector(':scope > .ptn-swatch[aria-pressed="true"]');
     if (!box || !chip || hidden) return;
-    const pinned = box.querySelector(':scope > .ptn-recent-row')?.getBoundingClientRect().height || 0;
+    const pinned = box.querySelector(':scope > .ptn-recent-wrap')?.getBoundingClientRect().height || 0;
     const boxRect = box.getBoundingClientRect();
     const chipRect = chip.getBoundingClientRect();
     if (chipRect.top < boxRect.top + pinned) box.scrollTop -= boxRect.top + pinned - chipRect.top + 4;
@@ -301,6 +315,25 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // What Feel and Sound edit: the selected layer's or strip's swatch, else the focused one.
   const editing = canPick ? own : focused;
   const shown = hovered || own || focused;
+  // Trying a swatch: while one is rested on, the canvas plays it in place of the selected layer's or strip's own.
+  // Nothing is written; Escape, leaving, pressing, or a different selection puts the real look back.
+  const restEntry = rest ? entryOf(rest.id) : null;
+  const trialKind = layer ? 'layer' : stripId ? 'strip' : null;
+  const trialTarget = layer ? layer.id : stripId;
+  useEffect(() => {
+    if (restEntry && trialKind && trialTarget && canPick && restEntry.id !== look?.swatchId) {
+      setSwatchTrial({ groupingId, kind: trialKind, targetId: trialTarget, swatchId: restEntry.id });
+    } else clearSwatchTrial();
+  }, [restEntry?.id, trialKind, trialTarget, canPick, groupingId, look?.swatchId]);
+  useEffect(() => () => clearSwatchTrial(), []);
+  useEffect(() => {
+    if (!rest) return undefined;
+    const onKey = event => { if (event.key === 'Escape') endRest(); };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [rest]);
+  // A swatch that went away, or a hidden panel, must not leave a card behind.
+  useEffect(() => { if (hidden || collapsed) endRest(); }, [hidden, collapsed]);
   // Tell the Layers panel and the Timeline which swatch is hovered or focused, so they mark where it is used.
   const announced = hoverId || (target.kind === 'none' ? focusId : null) || null;
   const lastAnnounced = useRef(null);
@@ -337,10 +370,14 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     'data-dragging': swatchDrag?.draggingId === entry.id ? 'true' : undefined,
     'data-swatch-id': entry.id,
     draggable: false,
-    onMouseEnter: () => setHoverId(entry.id),
-    onMouseLeave: () => setHoverId(null),
-    onFocus: () => setHoverId(entry.id),
-    onBlur: () => setHoverId(null),
+    onMouseEnter: event => { setHoverId(entry.id); startRest(entry.id, event.currentTarget); },
+    onMouseLeave: () => { setHoverId(null); endRest(); },
+    onFocus: event => {
+      setHoverId(entry.id);
+      // A click focuses a button too; only keyboard focus opens the card on its own.
+      if (event.currentTarget.matches?.(':focus-visible')) startRest(entry.id, event.currentTarget);
+    },
+    onBlur: () => { setHoverId(null); endRest(); },
     onClick: () => { if (swatchDrag?.suppressClickRef.current) return; choose(entry.id); },
     onDoubleClick: () => onEditSwatch?.(entry.id),
     onContextMenu: event => onSwatchContext?.(event, entry),
@@ -359,7 +396,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const swatch = pattern => {
     const entry = entryOf(pattern.id);
     if (!entry) return null;
-    const face = swatchFace(entry, patternGradient(pattern, entry));
+    const face = swatchFace(entry, patternGradient(entry.pattern, entry));
     return (
       <button key={entry.id} {...swatchProps(entry)} className="ptn-swatch" aria-label={entry.label}
               data-testid={`pattern-swatch-${entry.id}`} style={face.style}>{face.children}</button>
@@ -375,6 +412,12 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     );
   };
 
+  // The grid's sections: the owner's own swatches, then the built-in ones by colour family.
+  const ownEntries = customSwatches(groupings).map(custom => entryOf(custom.id)).filter(Boolean);
+  const sections = [
+    ...(ownEntries.length ? [{ id: 'yours', label: 'Yours', items: ownEntries, custom: true }] : []),
+    ...groupByFamily(REAL_PATTERNS.map(pattern => entryOf(pattern.id)).filter(Boolean)),
+  ];
   const noneSwatch = (
     <button key="none" type="button" className="ptn-swatch ptn-swatch-none" disabled={!canPick}
             aria-label="No pattern of its own" title="No pattern of its own" aria-pressed={canPick && !look}
@@ -411,18 +454,26 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
             {/* The swatches are one grid. Recently used is its first row: a row is always reserved, so
                 nothing below it moves when the first swatch is used, and a hairline sets it apart. */}
             <div className="ptn-swatches" data-testid="pattern-swatches" role="group" aria-label="Patterns" data-view={view}
-                 ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={swatchBoxStyle}>
-              <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used">
-                {recentEntries.map(entry => (
-                  <button key={entry.id} {...swatchProps(entry)} title={`Recent: ${swatchProps(entry).title}`} className={`ptn-swatch${entry.custom ? ' is-custom' : ''}`}
-                          aria-label={`Recent: ${entry.label}`} data-testid={`pattern-recent-${entry.id}`}
-                          style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
-                ))}
+                 ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={swatchBoxStyle} onPointerDownCapture={endRest}>
+              <div className="ptn-recent-wrap">
+                <div className="ptn-group-label" data-testid="pattern-group-label" data-group="recent">Recent</div>
+                <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used">
+                  {recentEntries.map(entry => (
+                    <button key={entry.id} {...swatchProps(entry)} title={`Recent: ${swatchProps(entry).title}`} className={`ptn-swatch${entry.custom ? ' is-custom' : ''}`}
+                            aria-label={`Recent: ${entry.label}`} data-testid={`pattern-recent-${entry.id}`}
+                            style={{ background: patternGradient(entry.pattern, entry) }}>{marks(entry)}</button>
+                  ))}
+                </div>
               </div>
-              {noneSwatch}
-              {REAL_PATTERNS.map(swatch)}
-              {customSwatches(groupings).map(customSwatch)}
+              {sections.map((section, at) => (
+                <Fragment key={section.id}>
+                  <div className="ptn-group-label" data-testid="pattern-group-label" data-group={section.id}>{section.label}</div>
+                  {at === 0 && noneSwatch}
+                  {section.items.map(section.custom ? customSwatch : swatch)}
+                </Fragment>
+              ))}
             </div>
+            {rest && restEntry && rest.el?.isConnected && <SwatchCard entry={restEntry} anchor={rest.el} groupings={groupings}/>}
             {(canPick || focused) && (
               <div className="ptn-preview" data-testid="pattern-preview-strip">
                 {!shown && <span className="ptn-none" data-testid="pattern-preview-none">No pattern</span>}

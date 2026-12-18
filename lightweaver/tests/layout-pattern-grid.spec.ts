@@ -66,11 +66,15 @@ test('the swatches are a strict grid: same size, same gaps, rows that line up', 
   await page.getByTestId('layer-row-l1').click();
   for (const view of ['large', 'small']) {
     await expect(page.getByTestId('pattern-swatches')).toHaveAttribute('data-view', view);
-    const chips = await page.locator('[data-testid="pattern-swatches"] > .ptn-swatch').evaluateAll(nodes => nodes.map(node => {
+    // Rows line up within one section; a section label between sections adds its own height.
+    const all = await page.locator('[data-testid="pattern-swatches"] > .ptn-swatch').evaluateAll(nodes => nodes.map(node => {
       const rect = node.getBoundingClientRect();
       return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
     }));
-    expect(chips.length).toBeGreaterThan(12);
+    const secondLabel = await page.getByTestId('pattern-group-label').nth(2).evaluate(node => node.getBoundingClientRect().y);
+    const chips = all.filter(chip => chip.y < secondLabel);
+    expect(all.length).toBeGreaterThan(12);
+    expect(chips.length).toBeGreaterThan(5);
     for (const chip of chips) { expect(near(chip.w, chips[0].w)).toBe(true); expect(near(chip.h, chips[0].h)).toBe(true); }
     const tops = [...new Set(chips.map(chip => Math.round(chip.y)))].sort((a, b) => a - b);
     expect(tops.length).toBeGreaterThan(1);
@@ -81,7 +85,7 @@ test('the swatches are a strict grid: same size, same gaps, rows that line up', 
     // Equal gaps along a row.
     const first = chips.filter(chip => Math.round(chip.y) === tops[0]);
     for (let i = 1; i < first.length; i += 1) expect(near(first[i].x - first[i - 1].x - first[i - 1].w, 4)).toBe(true);
-    if (view === 'large') { expect(chips[0].w).toBeGreaterThan(24); expect(chips[0].w).toBeLessThan(40); expect(near(chips[0].h, 20)).toBe(true); }
+    if (view === 'large') { expect(chips[0].w).toBeGreaterThan(44); expect(chips[0].w).toBeLessThan(80); expect(near(chips[0].h, 28)).toBe(true); expect(chips[0].w / chips[0].h).toBeGreaterThan(1.7); }
     await page.getByTestId('pattern-view').click();
   }
 });
@@ -92,17 +96,20 @@ test('the recent row is always there: the first use of a swatch moves nothing be
   const recent = page.getByTestId('pattern-recent');
   await expect(recent).toHaveAttribute('aria-label', 'Recently used');
   await expect(recent.locator('button')).toHaveCount(0);
-  const before = { recent: await box(recent), none: await box(page.getByTestId('pattern-swatch-none')), fire: await box(page.getByTestId('pattern-swatch-fire')) };
+  await page.getByTestId('pattern-swatches').evaluate(node => { node.scrollTop = 0; });
+  // The first swatch after "none": in view, so choosing it scrolls nothing.
+  const firstId = (await page.locator('[data-testid="pattern-swatches"] > .ptn-swatch-none + .ptn-swatch').getAttribute('data-swatch-id'))!;
+  const before = { recent: await box(recent), none: await box(page.getByTestId('pattern-swatch-none')), fire: await box(page.getByTestId(`pattern-swatch-${firstId}`)) };
   expect(before.recent.height).toBeGreaterThan(20);
   expect(before.none.y).toBeGreaterThan(before.recent.y + before.recent.height - 1);
-  await page.getByTestId('pattern-swatch-fire').click();
+  await page.getByTestId(`pattern-swatch-${firstId}`).click();
   await expect(recent.locator('button')).toHaveCount(1);
-  await expect(page.getByTestId('pattern-recent-fire')).toHaveAttribute('title', /^Recent: /);
-  const after = { recent: await box(recent), none: await box(page.getByTestId('pattern-swatch-none')), fire: await box(page.getByTestId('pattern-swatch-fire')) };
+  await expect(page.getByTestId(`pattern-recent-${firstId}`)).toHaveAttribute('title', /^Recent: /);
+  const after = { recent: await box(recent), none: await box(page.getByTestId('pattern-swatch-none')), fire: await box(page.getByTestId(`pattern-swatch-${firstId}`)) };
   expect(after.recent).toEqual(before.recent);
   expect(after.none).toEqual(before.none);
   expect(after.fire).toEqual(before.fire);
-  await expect(page.getByText('Recent', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Recent', { exact: true })).toHaveCount(1); // the group label, nothing stray
 });
 
 test('the view switch cycles Grid large, Grid small and List, and is remembered', async ({ page }) => {

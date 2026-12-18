@@ -85,13 +85,14 @@ test('choosing a swatch never moves the swatches; recently used has its own line
   const row = page.locator('.lyr-scroll .lyr-row').first();
   await row.click();
   const swatch = page.getByTestId('pattern-swatch-plasma');
-  const before = await swatch.boundingBox();
+  // Swatches sit in colour families, so the second choice is in plasma's own family (Cool): nothing has to scroll.
   await swatch.click();
-  await page.getByTestId('pattern-swatch-fire').click();
+  const before = await swatch.boundingBox();
+  await page.getByTestId('pattern-swatch-ocean').click();
   const after = await swatch.boundingBox();
   expect(after).toEqual(before);
   await expect(page.getByTestId('pattern-recent').locator('.ptn-swatch')).toHaveCount(2);
-  await expect(row.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'fire');
+  await expect(row.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'ocean');
 });
 
 test('the Pattern panel has no sliders; a double-click on a layer opens the options box with the gradient, a copy and the original', async ({ page }) => {

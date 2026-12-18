@@ -48,6 +48,8 @@ import { useKaleidoscopeCalibration } from './layout/hooks/useKaleidoscopeCalibr
 import { estimateWiringFrameTiming } from '../lib/wiringFrameTiming.js';
 import { normalizeCardLedType } from '../lib/cardHardwareContract.js';
 import { DEFAULT_STANDALONE_LED } from '../lib/standaloneController.js';
+import { useLightsDown } from './layout/hooks/useLightsDown.js';
+import './layout/lights-down.css';
 import { createStudioRouteStore, isLayoutSpecsRoute } from '../lib/studioRoute.js';
 import { STRIP_DISCOVERY_ROUTE } from '../lib/cardAction.js';
 import { lifecycleLabel } from '../lib/projectLifecycle.js';
@@ -736,6 +738,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const sideRail = useSideRail({ available: !phone && !installerSetup && !specsOpen && layersAvailable && showLayers, mode: layersMode, sideWidth, onMode: chooseLayersMode });
   // The View menu on the zoom percentage holds the canvas switches, so none of
   // them needs a key the browser already uses.
+  // Lights down: the chrome dims while a look plays and nothing moves.
+  const lightsDown = useLightsDown({ playing: Boolean(previewPlaying) });
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
@@ -743,6 +747,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     panelsHidden, onTogglePanels: togglePanels,
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
+    lightsDown: lightsDown.enabled, onToggleLightsDown: () => lightsDown.setEnabled(!lightsDown.enabled),
   };
   const canvasProps = {
     liveFrameRef,
@@ -1131,7 +1136,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={`la mode-${mode}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...sideRail.style } : undefined}>
 
@@ -1159,7 +1164,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           </div>
         )}
         {toolStrip && headerSlot && createPortal(
-          <div className="la la--header toolbar la-workspace-toolbar">
+          <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
             {saveInToolbar && refreshWarning}
             {zoomGroup}
             {previewTools}

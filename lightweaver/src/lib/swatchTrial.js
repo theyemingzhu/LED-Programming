@@ -1,0 +1,34 @@
+// A swatch tried on the canvas without being chosen. The Swatches panel sets it
+// while the pointer rests on a swatch; the Layout preview reads it before the
+// real assignment. It lives here, outside the project: nothing is saved, nothing
+// enters history or undo, and clearing it puts the real look back.
+//
+//   { groupingId, kind: 'layer' | 'strip', targetId, swatchId }  or  null
+
+import { setLayerLook, setStripLook } from './groupings.js';
+
+let trial = null;
+const listeners = new Set();
+
+const same = (a, b) => (a === b) || (Boolean(a) && Boolean(b)
+  && a.groupingId === b.groupingId && a.kind === b.kind && a.targetId === b.targetId && a.swatchId === b.swatchId);
+
+export const getSwatchTrial = () => trial;
+export const subscribeSwatchTrial = listener => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+export function setSwatchTrial(next) {
+  const value = next && next.swatchId && next.targetId && (next.kind === 'layer' || next.kind === 'strip') ? { ...next } : null;
+  if (same(trial, value)) return;
+  trial = value;
+  listeners.forEach(listener => listener());
+}
+export const clearSwatchTrial = () => setSwatchTrial(null);
+
+// The groupings record as the preview should see it: the real one, or a copy in
+// which the tried swatch stands in for the target's look. Pure; the input is untouched.
+export function withSwatchTrial(state, tried) {
+  if (!tried || !state) return state;
+  return tried.kind === 'layer'
+    ? setLayerLook(state, tried.groupingId, tried.targetId, tried.swatchId)
+    : setStripLook(state, tried.groupingId, tried.targetId, tried.swatchId);
+}
