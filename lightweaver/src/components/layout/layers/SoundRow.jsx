@@ -4,12 +4,15 @@ import { REACTIONS, SOUND_REACTIONS_UPDATE_MESSAGE, cardPlaysReactions, normaliz
 import { soundSource, testSoundName } from '../../../lib/soundSourceControl.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
+import { InputMenu } from './InputMenu.jsx';
 import './flow-row.css';
 
 // A sound reaction is how a swatch answers the room: six ready-made choices in
 // one row, stored on the swatch like the Feel. Listen uses this computer's
-// microphone; Test sound is a silent stand-in that feeds the lights the same
-// way, so a reaction can be tried with no music and no permission.
+// microphone, or whatever is picked in its "Listens to" menu (a music or video
+// file, a video's picture, the camera, a brainwave headband, Drift); Test sound
+// is a silent stand-in that feeds the lights the same way, so a reaction can be
+// tried with no music and no permission.
 
 const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
 const SoundIcon = {
@@ -21,7 +24,6 @@ const SoundIcon = {
   full: svg(<path d="M4 13V7M8 13V3M12 13V9"/>),
 };
 const CUSTOM_ICON = svg(<path d="M3 5h5.500M11.500 5H13M3 11h1.500M7.500 11H13M10 3.500v3M6 9.500v3"/>);
-const MIC_ICON = svg(<><rect x="6" y="1.800" width="4" height="7" rx="2"/><path d="M3.500 7.500a4.500 4.500 0 0 0 9 0M8 12v2.200"/></>);
 const WAVE_ICON = svg(<path d="M1.500 8h2l1.500-4.500 2.500 9L10 5l1.500 3h3"/>);
 
 // The live three-bar meter. It reads the shared sound store from an animation
@@ -72,9 +74,8 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
     if (id === current) return;
     update(state => updateSwatch(state, swatch.id, { react: id }));
   };
-  const listening = source.mode === 'mic';
   const testing = source.mode === 'test';
-  const on = listening || testing;
+  const on = source.mode !== 'off';
   const testTitle = testing
     ? `Test sound: ${testSoundName(source.testKind)}. Silent, it only feeds the lights. Press for the next.`
     : 'Test sound: off. Silent, it only feeds the lights. Press to start.';
@@ -106,11 +107,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
             {on && <SoundMeter/>}
-            <button type="button" className="ptn-sound-tool" aria-pressed={listening} data-testid="sound-listen"
-                    title={listening ? "Stop listening through this computer's microphone" : "Listen through this computer's microphone"}
-                    aria-label="Listen" onClick={() => { void soundSource.toggleMic(); }}>
-              {MIC_ICON}
-            </button>
+            <InputMenu/>
             <button type="button" className="ptn-sound-tool" aria-pressed={testing} data-testid="sound-test"
                     data-test-kind={testing ? source.testKind : 'off'} title={testTitle} aria-label={testTitle}
                     onClick={() => soundSource.cycleTest()}>
