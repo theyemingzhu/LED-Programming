@@ -1,3 +1,4 @@
+import { evolvePace } from '../lib/evolve.js';
 import { useEffect, useRef, useMemo, useState } from 'react';
 import {
   buildGammaLut,
@@ -656,7 +657,8 @@ export function PatternPreview({
       const phases = p.stripPhases;
       const live = new Set();
       for (const s of p.visibleStrips || []) {
-        const rate = (p.masterSpeed ?? 1) * (s.speed ?? 1);
+        const evolving = s.visualLook?.evolve === true || s.look?.evolve === true;
+        const rate = (p.masterSpeed ?? 1) * (s.speed ?? 1) * (evolving ? evolvePace(renderTime * 1000) : 1);
         live.add(s.id);
         if (hasControlledTime) {
           phases.set(s.id, renderTime * rate);

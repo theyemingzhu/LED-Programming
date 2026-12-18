@@ -20,6 +20,7 @@
  * worth of work. See `hsv2rgbSpectrum` below for what this replaced and why.
  */
 
+import { evolveHue } from './evolve.js';
 import { resolveBreatheScale } from './breatheEnvelope.js';
 import { reactionEffect } from './soundReaction.js';
 
@@ -145,6 +146,7 @@ export function applyLookColorModifiers(pixels, tMs, look = {}, sound = null) {
     const speed = Number.isFinite(rawSpeed) ? Math.max(0.05, Math.min(3, rawSpeed)) : 1;
     hueShift += resolveDriftHue(tMs * speed) - customHue;
   }
+  if (look.evolve === true) hueShift += evolveHue(tMs);
 
   const reaction = look.react && sound ? reactionEffect(look.react, sound) : null;
   if (reaction) hueShift += reaction.hueShift;

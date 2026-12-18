@@ -8,6 +8,7 @@ export const FEELS = Object.freeze([
   Object.freeze({ id: 'deep-breathe', name: 'Deep breathe', description: 'Slower and deeper.' }),
   Object.freeze({ id: 'wander', name: 'Wander', description: 'Colours drift slowly round the wheel.' }),
   Object.freeze({ id: 'breathe-wander', name: 'Breathe and wander', description: 'Gentle breath with drifting colours.' }),
+  Object.freeze({ id: 'evolve', name: 'Evolve', description: 'The pace and colours slowly change, so it never repeats.' }),
 ]);
 
 export const DEFAULT_FEEL = 'still';
@@ -26,6 +27,8 @@ export function feelFields(id) {
     case 'deep-breathe': return { customBreathe: true, ...DEEP, customDrift: false };
     case 'wander': return { ...OFF, customDrift: true };
     case 'breathe-wander': return { customBreathe: true, ...GENTLE, customDrift: true };
+    // Plays on cards with the Evolve update; others play the pattern as it is.
+    case 'evolve': return { ...OFF, evolve: true };
     default: return { ...OFF };
   }
 }
@@ -34,6 +37,7 @@ export function feelFields(id) {
 export function feelOf(fields) {
   const breathe = Boolean(fields?.customBreathe);
   const drift = Boolean(fields?.customDrift);
+  if (fields?.evolve === true && !breathe && !drift) return 'evolve';
   if (!breathe) return drift ? 'wander' : 'still';
   const lower = Number(fields?.breatheLowerPct);
   const upper = Number(fields?.breatheUpperPct);

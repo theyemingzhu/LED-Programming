@@ -109,7 +109,7 @@ const sameRanges = (a, b) => a.length === b.length && a.every((range, i) => rang
 const lengthOf = ranges => ranges.reduce((sum, range) => sum + range.count, 0);
 
 const LOOK_KEYS = ['patternId', 'brightness', 'speed', 'hueShift', 'customHue', 'customSaturation', 'customBreathe',
-  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
+  'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react', 'evolve'];
 const lookFieldsOf = zone => Object.fromEntries(LOOK_KEYS.filter(key => zone?.[key] !== undefined).map(key => [key, zone[key]]));
 
 // A pattern kept from Explore has no zone form on the card yet: a comp using
@@ -214,7 +214,7 @@ function withLook(base, look, native = null) {
 // A sound reaction rides the same way, as its 11 card bytes in `react`; the
 // save indexes those into the card's `reactions` table (indexReactions) or, for a
 // card that does not play them, removes them.
-const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react'];
+const FEEL_KEYS = ['customBreathe', 'breatheLowerPct', 'breatheUpperPct', 'breatheCycleSeconds', 'customDrift', 'react', 'evolve'];
 const feelFieldsOf = look => Object.fromEntries(FEEL_KEYS.filter(key => look[key] !== undefined).map(key => [key, look[key]]));
 
 export class CardArrangementError extends Error {
@@ -772,5 +772,6 @@ export function zoneLooksFromZones(zones = []) {
     breatheCycleSeconds: zone.breatheCycleSeconds,
     customDrift: zone.customDrift,
     ...(zone.react ? { react: zone.react } : {}),
+    ...(zone.evolve === true ? { evolve: true } : {}),
   }));
 }
