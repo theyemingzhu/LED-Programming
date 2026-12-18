@@ -20,7 +20,7 @@ const root = resolve(here, '..');
 const studio = resolve(root, '../../lightweaver');
 const load = path => import(pathToFileURL(resolve(studio, path)).href);
 const { compile, evalPixel } = await load('src/lib/patterns.js');
-const { BANK2_PATTERNS, PATTERN_BANK_VERSION, bank2PatternCode } = await load('src/lib/cardPatternBank2.js');
+const { BANK2_PATTERNS, PATTERN_BANK_VERSION, bank2PatternCode, bank2PreviewSettleSeconds } = await load('src/lib/cardPatternBank2.js');
 const { patternBankTableSource } = await load('scripts/generate-pattern-bank-table.mjs');
 
 // The generated table is the one this Studio source gives.
@@ -39,7 +39,12 @@ const WITHIN = 2;
 const MIN_WITHIN_FRACTION = 0.999;
 // Milliseconds of the card's clock: start, odd moments, an hour, a day, three
 // weeks, and the last millisecond before the 32-bit clock wraps.
+// A pattern with a layer that fades also runs through its fade (4, 15 and 29
+// minutes) and past the end; the card is given the time since the look
+// started that Studio's preview uses (it runs the fade again, see
+// bank2PreviewSettleSeconds).
 const TIMES = [0, 7300, 61017, 3600000, 86400123, 1814400777, 4294967295];
+const FADE_TIMES = [240000, 900333, 1740000, 1800000, 2000000];
 const COUNTS = [1, 30, 97, 300];
 
 const temp = mkdtempSync(resolve(os.tmpdir(), 'lw-pattern-bank-'));
@@ -66,8 +71,10 @@ try {
     const { fn, error } = compile(bank2PatternCode(pattern.id));
     assert.equal(error, null, pattern.id);
     const cases = [];
-    for (const ms of TIMES) for (const count of COUNTS) cases.push({ ms, count });
-    const out = run(['--cases'], `${cases.map(c => `${pattern.id} ${c.ms} ${c.count}`).join('\n')}\n`).trim().split('\n');
+    const settle = bank2PreviewSettleSeconds(pattern);
+    const elapsed = ms => (settle > 0 ? Math.round(((ms / 1000) % settle) * 1000) : ms);
+    for (const ms of [...TIMES, ...(settle > 0 ? FADE_TIMES : [])]) for (const count of COUNTS) cases.push({ ms, count });
+    const out = run(['--cases'], `${cases.map(c => `${pattern.id} ${c.ms} ${elapsed(c.ms)} ${c.count}`).join('\n')}\n`).trim().split('\n');
     assert.equal(out.length, cases.length);
     let samples = 0; let within = 0; let max = 0; let worst = '';
     cases.forEach((c, n) => {

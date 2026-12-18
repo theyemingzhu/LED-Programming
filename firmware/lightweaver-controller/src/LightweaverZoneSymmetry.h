@@ -85,8 +85,10 @@ constexpr uint8_t LW_FRAME_READBACK_HEADER_BYTES = 20;
 constexpr uint8_t LW_SHAPE_PATTERNS_VERSION = 1;
 // Bank 2 pattern names (Jellyfish, Deep Sea...) play as their own patterns
 // (LightweaverPatternBank.h). Reported as capabilities.patternBank; a card
-// without it plays the older pattern Studio names as the fallback.
-constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 2;
+// without it plays the older pattern Studio names as the fallback. 3 adds the
+// warm patterns (Candle cluster, Hearth, Bedtime...); Studio sends those ids
+// only to a card that reports 3 or more.
+constexpr uint8_t LW_PATTERN_BANK_CAPABILITY = 3;
 constexpr uint8_t LW_SOUND_LEVELS_VERSION = 1;
 
 // Stored as a zone INDEX plus flag bits, never as strings: ZoneConfig and

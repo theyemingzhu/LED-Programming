@@ -68,3 +68,35 @@ inline void lwZoneClocksRequestSet(ZoneAnimationClock* clocks, uint8_t count, ui
     clocks[i].pendingAt = at;
   }
 }
+
+// Real time since a zone began the pattern it is playing. Speed does not scale
+// it and it never wraps: it stops at the top, so a pattern that has settled
+// (Bedtime, Fire to embers) stays settled however long the card runs. It
+// starts again when the zone's pattern changes, when the look is started
+// again, and when the card restarts.
+struct ZonePatternElapsed {
+  uint32_t key = 0;
+  uint32_t lastNow = 0;
+  uint32_t elapsedMs = 0;
+  bool started = false;
+};
+
+inline uint32_t lwPatternKey(const char* id) {
+  uint32_t hash = 2166136261U;
+  for (; id && *id; id++) hash = (hash ^ static_cast<uint8_t>(*id)) * 16777619U;
+  return hash;
+}
+
+inline uint32_t lwPatternElapsedAdvance(ZonePatternElapsed& state, uint32_t key, uint32_t now) {
+  if (!state.started || state.key != key) {
+    state.started = true;
+    state.key = key;
+    state.lastNow = now;
+    state.elapsedMs = 0;
+    return 0;
+  }
+  const uint32_t step = now - state.lastNow;
+  state.lastNow = now;
+  state.elapsedMs = step > 0xFFFFFFFFU - state.elapsedMs ? 0xFFFFFFFFU : state.elapsedMs + step;
+  return state.elapsedMs;
+}

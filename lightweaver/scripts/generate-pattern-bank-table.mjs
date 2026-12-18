@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { BANK2_PATTERNS, BANK2_LAYER_FIELDS, BANK2_LIMITS, PATTERN_BANK_VERSION, bank2LayerRow } from '../src/lib/cardPatternBank2.js';
 
 const target = resolve(import.meta.dirname, '../../firmware/lightweaver-controller/src/LightweaverPatternBankTable.h');
-const INTEGER_FIELDS = new Set(['kind', 'blend', 'flags', 'seed']);
+const INTEGER_FIELDS = new Set(['kind', 'blend', 'flags', 'seed', 'fade']);
 
 const floatLiteral = value => {
   const text = String(value);
