@@ -1,0 +1,33 @@
+/* One type and spacing system for the Layout workspace (round one of the
+   visual upgrades, 2026-12-18). Illustrator's rule: one face for the whole
+   interface, numbers in aligned columns, sentence-case labels, one icon weight.
+   - Numbers: the interface face with tabular figures, not a second (mono) face.
+     Code stays in the mono face.
+   - Three sizes only: --text-small for rows and fields, --text-caption for
+     labels and readouts, --text-body for titles.
+   - Section labels in sentence case, not spaced capitals.
+   - Every outline icon on a panel, bar or tool strip at one stroke weight. */
+
+.la, .status-bar, .lw-zoom-menu-list {
+  --font-mono: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.la :is(textarea, code, pre, .cm-editor, .pb-code, [data-code]) {
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+}
+
+.la :is(.lyr-section-head, .ovl-k, .pb-kicker, .lw-family-title > span:first-child) {
+  letter-spacing: 0.01em;
+  text-transform: none;
+  font-weight: 600;
+}
+
+.la :is(.lyr-icon, .sadv-icon, .cb-icon, .tb-btn, .la-tool-strip button, .dock-bar button, .lw-fold, .la-fit-board) svg {
+  stroke-width: 1.35;
+}
+
+/* Panel rows read as one rhythm: counts and values right-aligned in a column. */
+.la :is(.lyr-count, .layer-len, .lyr-leds) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

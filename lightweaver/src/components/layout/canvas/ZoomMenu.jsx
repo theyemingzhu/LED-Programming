@@ -74,6 +74,14 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, clas
                     data-testid="view-menu-selection" onClick={() => { close(false); view.onToggleShowSelection(); }}>
               <span>Show selection on canvas</span><span className="lw-zoom-check" aria-hidden="true">{view.showSelection ? '✓' : ''}</span>
             </button>}
+            {view.onToggleRulers && <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.rulers)} tabIndex={-1}
+                    data-testid="view-menu-rulers" onClick={() => { close(false); view.onToggleRulers(); }}>
+              <span>Rulers</span><span className="lw-zoom-check" aria-hidden="true">{view.rulers ? '✓' : ''}</span>
+            </button>}
+            {view.onClearGuides && <button type="button" role="menuitem" tabIndex={-1}
+                    data-testid="view-menu-clear-guides" onClick={() => { close(false); view.onClearGuides(); }}>
+              <span>Clear guides</span>
+            </button>}
             <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.panelsHidden)} tabIndex={-1}
                     data-testid="view-menu-panels" onClick={() => { close(false); view.onTogglePanels?.(); }}>
               <span>Hide panels</span><span className="lw-zoom-check" aria-hidden="true">{view.panelsHidden ? '✓' : ''}</span>

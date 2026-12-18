@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
+import { CanvasRulers } from './CanvasRulers.jsx';
+import './canvas-chrome.css';
 import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
 import { DOT_REACH, stripDotAt, stripOuterEnd } from '../../../lib/stripDots.js';
@@ -144,7 +146,11 @@ export function LayoutCanvas({
   // The Add strip tool (owners): { open, shapeToolActive, onPointerDownCapture,
   // onClickCapture, preview, readout, tray }. Null for the legacy toolbar.
   addStrip = null,
+  // Canvas chrome (canvas-chrome.css): the Control bar slot the Layers panel
+  // fills, the rulers and guides, and the status bar along the bottom.
+  chrome = null,
 }) {
+  const stageRef = useRef(null);
   const { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef } = refs;
   const { selStripId, selectedStripIds, selLayer, pathSel, selectedPathDecorations = [], existingStrip } = selection;
   // Symmetry: each side's strips wear its tint as a band and carry their flow
@@ -318,6 +324,21 @@ export function LayoutCanvas({
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
     onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
   } = interactionHandlers;
+  // Status bar readouts: the cursor in millimetres from the artboard's corner, and the selection in words.
+  const cursorMm = useMemo(() => {
+    const mm = Number(chrome?.pxPerMm);
+    if (!chrome || !cursorSvgPt || !(mm > 0)) return null;
+    const vb = parsedVb(viewBox);
+    return { x: Math.round((cursorSvgPt.x - vb.x) / mm), y: Math.round((cursorSvgPt.y - vb.y) / mm) };
+  }, [chrome, cursorSvgPt, viewBox]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selectionSummary = useMemo(() => {
+    const ids = new Set([...(selectedStripIds || []), selStripId].filter(Boolean));
+    if (ids.size === 0) return pathSel?.length ? `${pathSel.length} ${pathSel.length === 1 ? 'path' : 'paths'} selected` : 'No selection';
+    const chosen = strips.filter(strip => ids.has(strip.id));
+    const leds = chosen.reduce((sum, strip) => sum + (Number(strip.pixelCount) || 0), 0);
+    if (chosen.length === 1) return `${chosen[0].name} · ${leds} ${leds === 1 ? 'LED' : 'LEDs'}`;
+    return `${chosen.length} strips · ${leds.toLocaleString()} LEDs`;
+  }, [selectedStripIds, selStripId, pathSel, strips]);
   // The cursor the tool or held key asks for, over everything on the canvas.
   // Null leaves each element its usual one (a strip's grab, a path's pointer).
   const toolCursor = isPanning ? 'grabbing'
@@ -590,9 +611,11 @@ export function LayoutCanvas({
     onFirstLedPick(strip.id, nearest.index);
   };
   return (
-        <main className="body">
+        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${lightShown ? ' is-lit' : ''}`}>
+        {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}/>}
+        {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
-        <div className="stage" data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
+        <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
         {layoutPreviewError && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
@@ -668,6 +691,10 @@ export function LayoutCanvas({
               <filter id="lw-light-glow" x="-150%" y="-150%" width="400%" height="400%">
                 <feGaussianBlur stdDeviation={vbScale * 4}/>
               </filter>
+              {/* The wide, faint wash a lit strip throws on the wall around it. */}
+              <filter id="lw-light-wash" x="-300%" y="-300%" width="700%" height="700%">
+                <feGaussianBlur stdDeviation={vbScale * 14}/>
+              </filter>
               <radialGradient id="heat-grad" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stopColor="oklch(80% 0.2 30)" stopOpacity="1"/>
                 <stop offset="100%" stopColor="oklch(80% 0.2 30)" stopOpacity="0"/>
@@ -677,6 +704,30 @@ export function LayoutCanvas({
             {mode === 'wire' && compiledWiring && (
               <WiringCordOverlay compiled={compiledWiring} selectedRunId={selectedWiringRunId}/>
             )}
+
+            {/* ── The artboard: the piece's own rectangle, lifted off the darker pasteboard ── */}
+            {chrome && (() => {
+              const vb = parsedVb(viewBox);
+              if (!(vb.w > 0 && vb.h > 0)) return null;
+              const mm = Number(chrome.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 0;
+              // A dot every centimetre at the piece's real size; every 5 cm when that would crowd.
+              const cm = mm * 10;
+              const pitch = cm > 0 ? (cm / vbScale >= 9 ? cm : cm * 5) : 0;
+              return (
+                <g className="lw-artboard" data-testid="layout-artboard" pointerEvents="none">
+                  {pitch > 0 && (
+                    <defs>
+                      <pattern id="lw-artboard-grid" patternUnits="userSpaceOnUse" x={vb.x} y={vb.y} width={pitch} height={pitch}>
+                        <circle cx="0" cy="0" r={vbScale * 0.9} className="lw-artboard-dot"/>
+                      </pattern>
+                    </defs>
+                  )}
+                  <rect className="lw-artboard-sheet" x={vb.x} y={vb.y} width={vb.w} height={vb.h}/>
+                  {pitch > 0 && <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill="url(#lw-artboard-grid)" className="lw-artboard-grid"/>}
+                  <rect className="lw-artboard-edge" x={vb.x} y={vb.y} width={vb.w} height={vb.h} strokeWidth={vbScale}/>
+                </g>
+              );
+            })()}
 
             {/* ── Artwork background ── */}
             {artworkHTML && (
@@ -800,6 +851,14 @@ export function LayoutCanvas({
             ))}
 
             {/* ── Light visualization ── */}
+            {effectiveShowLight && !litActive && !directedGlow && (
+              <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
+                {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
+                  const stripFrame = layoutPatternFrame.get(s.id);
+                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={vbScale * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={0.11}/>;
+                }))}
+              </g>
+            )}
             {effectiveShowLight && !litActive && (
               <g filter={directedGlow ? undefined : 'url(#lw-light-glow)'} style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
@@ -818,9 +877,9 @@ export function LayoutCanvas({
                   return (
                     <circle key={`${s.id}-${i}`}
                             cx={pt.x} cy={pt.y}
-                            r={vbScale * 16}
+                            r={vbScale * 13}
                             fill={lightColor}
-                            opacity={0.15}/>
+                            opacity={0.2}/>
                   );
                 }))}
               </g>
@@ -1669,8 +1728,35 @@ export function LayoutCanvas({
           </div>
         )}
 
-        {/* ── One status chip, bottom left. Hovering or focusing it opens the full readouts upward.
-             They stay in the DOM (collapsed, not removed) so the old .la-overlay structure is unchanged. ── */}
+        {/* ── The status bar along the bottom of the canvas (Illustrator's status area):
+             zoom, cursor in mm, what is selected, and the counts. The counts keep
+             the old chip: hovering or focusing it opens the full readouts upward. ── */}
+        {chrome ? (
+          <div className="lw-status-bar" data-testid="canvas-status-bar" role="group" aria-label="Canvas status">
+            <span className="sb-seg sb-zoom"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span>
+            <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
+            <span className="sb-seg sb-selection" data-testid="canvas-status-selection">{selectionSummary}</span>
+            <span className="sb-grow"/>
+            <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
+              <div className="la-chip-more">
+                <div className="la-chip-more-in">
+                  <div className="la-overlay tl">
+                    <div><span className="k">artwork</span><span className="v">{parsedVb(viewBox).w} × {parsedVb(viewBox).h}</span></div>
+                    {layers.length > 0 && <div><span className="k">layers</span><span className="v">{layers.length}</span></div>}
+                    <div><span className="k">strips</span><span className="v">{strips.length}</span></div>
+                    <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
+                  </div>
+                  <div className="la-overlay br">
+                    <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'all around' : `${existingStrip.angle || 0}°`) : '—'}</span></div>
+                  </div>
+                </div>
+              </div>
+              <span className="la-chip-line" data-testid="canvas-status-chip">
+                {totalLeds.toLocaleString()} {totalLeds === 1 ? 'LED' : 'LEDs'} · {strips.length} {strips.length === 1 ? 'strip' : 'strips'}
+              </span>
+            </div>
+          </div>
+        ) : (
         <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
           <div className="la-chip-more">
             <div className="la-chip-more-in">
@@ -1693,6 +1779,7 @@ export function LayoutCanvas({
             {totalLeds.toLocaleString()} {totalLeds === 1 ? 'LED' : 'LEDs'} · {strips.length} {strips.length === 1 ? 'strip' : 'strips'} · {Math.round(zoom * 100)}%
           </span>
         </div>
+        )}
         <div className="la-overlay la-fit-corner">
           <div className="la-canvas-view-actions">
             <button

@@ -349,7 +349,7 @@ export function useLayoutState() {
   return {
     // context passthroughs the JSX reads directly
     strips, layers, hidden, setHidden,
-    viewBox, svgText, density, pxPerMm,
+    viewBox, setViewBox, svgText, density, pxPerMm,
     editCounts, setEditCounts, layerGroups, sectionFamilies, layerOrder, setLayers,
     patchBoard, wiringCard,
     selectStrip, selectStrips, selectLayer, selectPaths, toggleStripSel,

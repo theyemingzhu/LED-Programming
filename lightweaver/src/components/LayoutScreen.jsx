@@ -58,10 +58,14 @@ import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { takeLedTotal } from '../lib/ledCountHandoff.js';
 import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
+import './layout/layout-type.css';
+import './layout/canvas/tools-place.css';
+import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } from '../lib/toolsPlace.js';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
 // lock are remembered per project; the switch that picks them lives here, in the
 // side column's top row.
+const RULERS_KEY = 'lw_layout_rulers_v1';
 const projectKey = projectId => String(projectId || 'default');
 const modeKey = projectId => `lw_layout_mode:${projectKey(projectId)}`;
 const lockKey = projectId => `lw_layout_wiring_locked:${projectKey(projectId)}`;
@@ -198,7 +202,44 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     window.addEventListener('lw:tools-strip', onEvent);
     return () => window.removeEventListener('lw:tools-strip', onEvent);
   }, [setToolsOpen]);
-  const stripShown = toolStrip && toolsOpen;
+  // Where the tools sit (lib/toolsPlace.js): beside the canvas, in the app's left bar under Play,
+  // or floating. Drag the grip to move them, as Illustrator's Tools panel moves.
+  const [toolsPlace, setToolsPlaceState] = useState(readToolsPlace);
+  const setToolsPlace = useCallback(next => { setToolsPlaceState(next); writeToolsPlace(next); }, []);
+  useEffect(() => {
+    const onPlace = event => { if (event.detail?.mode) setToolsPlace({ ...readToolsPlace(), ...event.detail }); };
+    window.addEventListener(TOOLS_PLACE_EVENT, onPlace);
+    return () => window.removeEventListener(TOOLS_PLACE_EVENT, onPlace);
+  }, [setToolsPlace]);
+  const [railToolsSlot, setRailToolsSlot] = useState(null);
+  useLayoutEffect(() => { setRailToolsSlot(document.querySelector('[data-rail-tools]')); }, [toolsPlace.mode]);
+  const toolsMode = toolsPlace.mode === 'rail' && !railToolsSlot ? 'strip' : toolsPlace.mode;
+  const stripShown = toolStrip && toolsOpen && toolsMode === 'strip';
+  const toolsShown = toolStrip && toolsOpen;
+  const [toolsDrag, setToolsDrag] = useState(null); // { x, y } while the grip is carried
+  const startToolsDrag = event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const grip = event.currentTarget;
+    const panel = grip.closest('.la-tool-strip');
+    const box = panel?.getBoundingClientRect();
+    const offset = box ? { x: event.clientX - box.left, y: event.clientY - box.top } : { x: 8, y: 8 };
+    grip.setPointerCapture?.(event.pointerId);
+    const move = e => setToolsDrag({ x: e.clientX - offset.x, y: e.clientY - offset.y });
+    const up = e => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      setToolsDrag(null);
+      const rail = document.querySelector('[data-rail-tools]')?.closest('.rail')?.getBoundingClientRect();
+      const body = document.querySelector('.la .body')?.getBoundingClientRect();
+      setToolsPlace(toolsDropTarget({ x: e.clientX, y: e.clientY }, { rail, body, at: { x: e.clientX - offset.x, y: e.clientY - offset.y } }));
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+    move(event);
+  };
   const [headerSlot, setHeaderSlot] = useState(null);
   // The header has room for them only on a wide window; a narrower desktop keeps
   // the strip and a slim row for the rest.
@@ -240,6 +281,17 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [liveSlot, setLiveSlot] = useState(null);
   // Where Explore (the wall of variations) covers the canvas stage.
   const [exploreSlot, setExploreSlot] = useState(null);
+  // Where the Layers panel draws the Control bar, across the top of the canvas.
+  const [controlSlot, setControlSlot] = useState(null);
+  // Rulers along the canvas edges (View menu). On unless turned off.
+  const [rulers, setRulersState] = useState(() => { try { return window.localStorage.getItem(RULERS_KEY) !== '0'; } catch { return true; } });
+  const [guideCount, setGuideCount] = useState(0);
+  useEffect(() => {
+    const onCount = event => setGuideCount(Number(event.detail?.count) || 0);
+    window.addEventListener('lw:guides-count', onCount);
+    return () => window.removeEventListener('lw:guides-count', onCount);
+  }, []);
+  const setRulers = on => { setRulersState(on); try { window.localStorage.setItem(RULERS_KEY, on ? '1' : '0'); } catch { /* this visit only */ } };
   // The strip the guided placement in Wiring is lighting, or null.
   const [guideStripId, setGuideStripId] = useState(null);
   // Where Strip options would cut a strip ({ stripId, afterLed }) while its Divide at LED field is in use, or null.
@@ -762,6 +814,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // them needs a key the browser already uses.
   // Lights down: the chrome dims while a look plays and nothing moves.
   const lightsDown = useLightsDown({ playing: Boolean(previewPlaying) });
+  // Desktop canvas chrome: Control bar, rulers and status bar (canvas-chrome.css).
+  const canvasChrome = !phone && !installerSetup;
   const viewOptions = {
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
@@ -770,8 +824,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     railCollapsed: sideRail.on, onToggleRail: !phone && !specsOpen && layersAvailable && showLayers ? () => sideRail.setCollapsed(!sideRail.collapsed) : null,
     anyHidden: Object.values(hidden || {}).some(Boolean), onShowAll: showEverything,
     lightsDown: lightsDown.enabled, onToggleLightsDown: () => lightsDown.setEnabled(!lightsDown.enabled),
+    rulers: canvasChrome && rulers, onToggleRulers: canvasChrome ? () => setRulers(!rulers) : null,
+    onClearGuides: canvasChrome && rulers && guideCount > 0 ? () => window.dispatchEvent(new Event('lw:clear-guides')) : null,
   };
   const canvasProps = {
+    chrome: canvasChrome ? {
+      controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
+      rulers, pxPerMm: state.pxPerMm, projectId,
+    } : null,
     liveFrameRef,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
     strips: canvasStrips, layers, hidden, gpioColors: state.gpioColors, stripTints,
@@ -1164,8 +1224,20 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
         <input ref={fileRef} type="file" accept=".svg,.json,application/json,image/svg+xml" hidden onChange={handleFile}/>
 
-        {stripShown && (
-          <div className="la-tool-strip" role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip" data-panel-id="tools">
+        {toolsShown && (() => {
+          const carried = Boolean(toolsDrag);
+          const floating = carried || toolsMode === 'float';
+          const at = carried ? toolsDrag : toolsPlace;
+          const strip = (
+          <div className={`la-tool-strip la-tool-strip--${carried ? 'float' : toolsMode}${carried ? ' is-carried' : ''}`} role="toolbar" aria-orientation="vertical" aria-label="Layout tools" data-testid="layout-tool-strip" data-panel-id="tools"
+               data-place={carried ? 'float' : toolsMode}
+               style={floating ? { left: Math.max(0, at.x || 96), top: Math.max(0, at.y || 140) } : undefined}>
+            <button type="button" className="la-tool-strip-grip" data-testid="layout-tool-strip-grip"
+                    aria-label="Move tools: drag to float them, or onto the left bar or the canvas edge to dock them"
+                    title="Drag to move. Drop on the left bar or the canvas edge to dock."
+                    onPointerDown={startToolsDrag}>
+              <svg viewBox="0 0 16 6" aria-hidden="true"><path d="M2 1.5h12M2 4.5h12"/></svg>
+            </button>
             <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
@@ -1184,7 +1256,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 4.5 5 8l3.5 3.5M12 4.5 8.5 8l3.5 3.5"/></svg>
             </button>
           </div>
-        )}
+          );
+          return !carried && toolsMode === 'rail' && railToolsSlot ? createPortal(<div className="la-rail-tools">{strip}</div>, railToolsSlot) : strip;
+        })()}
         {toolStrip && headerSlot && createPortal(
           <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
             {saveInToolbar && refreshWarning}
@@ -1289,7 +1363,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         </WireHoverDescription>
         {phone && sideSwitch}
         <div className="la-mode-content is-draw" id="layout-inspector-content">
-          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
+          {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}

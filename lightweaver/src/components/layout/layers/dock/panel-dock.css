@@ -162,6 +162,7 @@
 .dock-window-btn:hover, .dock-window-btn[aria-expanded="true"] { background: var(--bg-elev-2); color: var(--text-hi); }
 .dock-window-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .dock-window-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.dock-window-item.dock-window-sub { padding-inline-start: var(--space-5); color: var(--text-mid); }
 .dock-window-check { flex: none; width: var(--space-4); color: var(--text-hi); text-align: right; }
 .dock-window-sep { display: block; height: 0; margin: var(--space-1) 0; border-top: 1px solid var(--border-soft); }
 .dock-menu .arr-item[aria-current="true"]::after { content: '✓'; margin-left: var(--space-2); color: var(--text-hi); }

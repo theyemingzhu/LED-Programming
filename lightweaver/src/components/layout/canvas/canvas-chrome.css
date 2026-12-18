@@ -1,0 +1,112 @@
+/* Canvas chrome, Illustrator's arrangement in Lightweaver's colours:
+   the Control bar on top, rulers on the top and left edges, the artboard
+   lifted off a darker pasteboard, and one status bar along the bottom.
+   Each part sets its own height variable; the stage fits what is left. */
+
+.la .body.has-status-bar { background: var(--pasteboard); }
+.la .body.has-control-bar { --lw-cb-h: var(--control-bar-h); }
+.la .body.has-rulers { --lw-ruler: var(--ruler-size); }
+.la .body.has-status-bar { --lw-sb-h: var(--status-bar-h); }
+.la .body.has-control-bar .stage,
+.la .body.has-rulers .stage,
+.la .body.has-status-bar .stage,
+.la .body.has-status-bar .dotgrid,
+.la .body .lw-guides {
+  top: calc(var(--lw-cb-h, 0px) + var(--lw-ruler, 0px));
+  left: var(--lw-ruler, 0px);
+  right: 0;
+  bottom: var(--lw-sb-h, 0px);
+}
+/* The artboard carries the grid now, at the piece's real scale. */
+.la .body.has-status-bar .dotgrid { display: none; }
+
+/* ── Control bar ─────────────────────────────────────────────────────── */
+.la .lw-control-slot {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 7;
+  height: var(--lw-cb-h);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-soft);
+}
+.la .lw-control-slot:empty { display: none; }
+
+/* ── Rulers and guides ───────────────────────────────────────────────── */
+.la .lw-ruler {
+  position: absolute; z-index: 6; display: block;
+  background: color-mix(in oklch, var(--bg-panel) 92%, var(--pasteboard));
+  touch-action: none;
+}
+.la .lw-ruler-top {
+  top: var(--lw-cb-h, 0px); left: var(--lw-ruler); width: calc(100% - var(--lw-ruler)); height: var(--lw-ruler); box-sizing: border-box;
+  border-bottom: 1px solid var(--border-soft); cursor: s-resize;
+}
+.la .lw-ruler-left {
+  top: calc(var(--lw-cb-h, 0px) + var(--lw-ruler)); left: 0; width: var(--lw-ruler); height: calc(100% - var(--lw-cb-h, 0%) - var(--lw-ruler) - var(--lw-sb-h, 0%)); box-sizing: border-box;
+  border-right: 1px solid var(--border-soft); cursor: e-resize;
+}
+.la .lw-ruler-corner {
+  position: absolute; z-index: 6; top: var(--lw-cb-h, 0px); left: 0;
+  display: grid; place-items: center; box-sizing: border-box;
+  width: var(--lw-ruler); height: var(--lw-ruler);
+  background: color-mix(in oklch, var(--bg-panel) 92%, var(--pasteboard));
+  border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
+  color: var(--text-faint); font-size: var(--text-micro); transform: scale(0.75);
+}
+.la .lw-guides { position: absolute; z-index: 5; overflow: hidden; pointer-events: none; }
+.la .lw-guide { position: absolute; pointer-events: auto; }
+.la .lw-guide::before { content: ""; position: absolute; background: var(--guide); opacity: 0.85; }
+.la .lw-guide-x { top: 0; bottom: 0; width: var(--guide-hit); margin-left: calc(var(--guide-hit) / -2); cursor: col-resize; }
+.la .lw-guide-x::before { top: 0; bottom: 0; left: calc(var(--guide-hit) / 2); width: var(--hair); }
+.la .lw-guide-y { left: 0; right: 0; height: var(--guide-hit); margin-top: calc(var(--guide-hit) / -2); cursor: row-resize; }
+.la .lw-guide-y::before { left: 0; right: 0; top: calc(var(--guide-hit) / 2); height: var(--hair); }
+.la .lw-guide.is-ghost { pointer-events: none; }
+.la .lw-guide.is-carried { opacity: 0; }
+.la .lw-guide-readout {
+  position: absolute; padding: 0 var(--space-1); border-radius: var(--r-sm);
+  background: var(--bg-panel); color: var(--text-hi); font-size: var(--text-caption); font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* ── Artboard ────────────────────────────────────────────────────────── */
+.lw-artboard-sheet {
+  fill: var(--artboard);
+  filter: drop-shadow(0 6px 18px var(--artboard-shadow)) drop-shadow(0 1px 2px var(--artboard-shadow));
+  transition: fill 0.25s var(--ease-out, ease);
+}
+.la .body.is-lit .lw-artboard-sheet { fill: var(--artboard-lit); }
+.lw-artboard-dot { fill: var(--artboard-dot); }
+.la .body.is-lit .lw-artboard-grid { opacity: 0.35; }
+.lw-artboard-edge { fill: none; stroke: var(--artboard-edge); vector-effect: non-scaling-stroke; stroke-width: var(--hair); }
+
+/* ── Status bar ──────────────────────────────────────────────────────── */
+.la .lw-status-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 13;
+  display: flex; align-items: center; gap: 0;
+  height: var(--lw-sb-h);
+  padding: 0 var(--space-1);
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-lo);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.la .lw-status-bar .sb-seg { display: inline-flex; align-items: center; block-size: 100%; padding: 0 var(--space-2); border-right: 1px solid var(--border-soft); }
+.la .lw-status-bar .sb-seg b { margin: 0 var(--space-1) 0 2px; color: var(--text-hi); font-weight: 500; }
+.la .lw-status-bar .sb-cursor { min-width: 15ch; }
+.la .lw-status-bar .sb-dim { color: var(--text-faint); }
+.la .lw-status-bar .sb-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-mid); border-right: 0; }
+.la .lw-status-bar .sb-grow { flex: 1 1 auto; }
+.la .lw-status-bar .lw-zoom-readout { height: var(--tag-h); min-width: 6ch; padding: 0 var(--space-1); font-size: var(--text-caption); }
+.la .lw-status-bar .la-chip {
+  position: relative; left: auto; bottom: auto; max-width: none;
+  border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none;
+  font-family: var(--font-ui);
+}
+.la .lw-status-bar .la-chip-line { padding: 0 var(--space-2); }
+.la .lw-status-bar .la-chip-more { left: auto; right: 0; min-width: 200px; }
+/* What floats on the canvas sits above the status bar, not under it. */
+.la .body.has-status-bar .la-overlay.la-fit-corner { bottom: calc(var(--lw-sb-h) + var(--space-2)); }
+.la .body.has-status-bar .la-canvas-note { bottom: calc(var(--lw-sb-h) + var(--space-3)); }
+.la .body.has-status-bar .la-symmetry-offer { bottom: calc(var(--lw-sb-h) + var(--space-4)); }
+.la .body.has-control-bar .la-show-panels { top: calc(var(--lw-cb-h) + var(--lw-ruler, 0px) + var(--space-2)); }
+.la .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }

@@ -30,7 +30,7 @@ test.describe('desktop', () => {
     const strip = page.getByTestId('layout-tool-strip');
     await expect(strip).toBeVisible();
     const stripBox = (await strip.boundingBox())!;
-    expect(Math.round(stripBox.width)).toBe(36);
+    expect(Math.round(stripBox.width)).toBe(32);
 
     const names = ['Selection', 'Hand', 'Zoom', 'Add strip', 'Import SVG', 'Undo', 'Redo'];
     const tops: number[] = [];
@@ -179,4 +179,54 @@ test('the strip closes from its own control and opens again from the Window menu
   await expect(page.getByTestId('layout-tool-strip')).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:tools-strip', { detail: { open: true } })));
   await expect(page.getByTestId('layout-tool-strip')).toBeVisible();
+});
+
+test('the tools tear off by their grip, float, and dock in the left bar or beside the canvas again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/#screen=layout');
+  await page.setInputFiles('input[accept^=".svg"]', {
+    name: 'line.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300mm" viewBox="0 0 300 100"><path d="M 20 50 H 280" fill="none" stroke="white"/></svg>'),
+  });
+  const strip = page.getByTestId('layout-tool-strip');
+  await expect(strip).toHaveAttribute('data-place', 'strip');
+  const body = page.locator('.la:not(.la--header) .body');
+  const docked = (await body.boundingBox())!;
+
+  // Carry it out over the canvas: it floats where it was dropped, and the canvas takes the strip's room.
+  const grip = (await page.getByTestId('layout-tool-strip-grip').boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(500, 300, { steps: 6 });
+  await page.mouse.move(520, 320, { steps: 2 });
+  await page.mouse.up();
+  await expect(strip).toHaveAttribute('data-place', 'float');
+  const floated = (await strip.boundingBox())!;
+  expect(floated.x).toBeGreaterThan(400);
+  expect((await body.boundingBox())!.x).toBeLessThan(docked.x);
+  await expect(strip.getByRole('button', { name: 'Selection', exact: true })).toBeVisible();
+
+  // It stays floating after a reload.
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'float');
+
+  // Dropped on the left bar it docks there, under the rooms.
+  const rail = (await page.locator('aside.rail').boundingBox())!;
+  const grip2 = (await page.getByTestId('layout-tool-strip-grip').boundingBox())!;
+  await page.mouse.move(grip2.x + grip2.width / 2, grip2.y + grip2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'rail');
+  await expect(page.locator('aside.rail').getByTestId('layout-tool-strip')).toBeVisible();
+  await page.locator('aside.rail').getByRole('button', { name: 'Hand', exact: true }).click();
+  await expect(page.locator('aside.rail').getByRole('button', { name: 'Hand', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // The Window menu puts it back beside the canvas.
+  await page.getByTestId('dock-window-menu').click();
+  await expect(page.getByTestId('dock-tools-rail')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('dock-tools-strip').click();
+  await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'strip');
+  expect(Math.abs((await body.boundingBox())!.x - docked.x)).toBeLessThan(1);
 });
