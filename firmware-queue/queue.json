@@ -1,15 +1,4 @@
 {
   "note": "Changes that are finished but are waiting for the next card update, because sending one costs a signed update to every card in a customer's home. Run \"npm run firmware:waiting\" to read this, and \"npm run firmware:release\" to carry it all at once.",
-  "waiting": [
-    {
-      "id": "sx0vyp-warm-patterns",
-      "what": "22 warm patterns for living rooms and bedrooms (candles, hearth, golden light, night light, Bedtime that dims to off over 30 minutes) play on the card as their own patterns.",
-      "why": "They need card pattern bank 3, and card update 1.7.0 is going out separately, so they ride in the update after it.",
-      "added": "2026-12-18",
-      "source": {
-        "kind": "branch",
-        "branch": "claude/sx0vyp-warm-patterns"
-      }
-    }
-  ]
+  "waiting": []
 }
