@@ -1,0 +1,18 @@
+/* Lights down: the chrome goes to a low glow while a look plays and nothing moves.
+   One class does it. It dims over 900ms, like a room going dark, and comes back over 300ms.
+   The LEDs and their glow are not in this list, so they stay at full strength. */
+.la .side, .la .la-tool-strip, .la .toolbar, .la .tl, .la .dotgrid, .la-workspace-toolbar,
+.la .la-side-resize, .la .lw-zoom-menu, .la .la-overlay { transition: opacity 300ms ease; }
+.la--lights-down .side, .la--lights-down .la-tool-strip, .la--lights-down .toolbar, .la--lights-down .tl, .la--lights-down .dotgrid,
+.la--lights-down .la-side-resize, .la--lights-down .la-overlay,
+.la-workspace-toolbar.la--lights-down { opacity: 0.35; transition-duration: 900ms; }
+/* The canvas darkens a touch under the strips, and the light pool blooms a little more. */
+.la .body::before { content: ''; position: absolute; inset: 0; background: var(--bg-canvas); opacity: 0; pointer-events: none; transition: opacity 300ms ease; }
+.la--lights-down .body::before { opacity: 0.6; transition-duration: 900ms; }
+.la--lights-down .body g[filter="url(#lw-light-glow)"] { filter: url(#lw-light-glow) brightness(1.25); }
+@media (prefers-reduced-motion: reduce) {
+  .la .side, .la .la-tool-strip, .la .toolbar, .la .tl, .la .dotgrid, .la-workspace-toolbar,
+  .la .la-side-resize, .la .lw-zoom-menu, .la .la-overlay, .la .body::before, .la--lights-down .body::before,
+  .la--lights-down .side, .la--lights-down .la-tool-strip, .la--lights-down .toolbar, .la--lights-down .tl,
+  .la--lights-down .dotgrid, .la--lights-down .la-overlay, .la-workspace-toolbar.la--lights-down { transition: none; }
+}

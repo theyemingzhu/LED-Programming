@@ -54,6 +54,7 @@ import { useProject } from '../../../state/ProjectContext.jsx';
 import { useIsolatedLayoutFrame } from './useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { resolvedActiveGrouping } from '../../../lib/groupings.js';
+import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../lib/swatchTrial.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
 import { useGroupings } from './useGroupings.js';
 
@@ -1451,9 +1452,12 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   // one line through its strips, in folder order.
   const { projectId } = useProject();
   const [groupingState] = useGroupings(projectId, hardware);
+  // A swatch the Swatches panel is only trying (the pointer rests on it) plays here in place of the real look.
+  // It is never written: not to the project, not to history.
+  const triedSwatch = useSyncExternalStore(subscribeSwatchTrial, getSwatchTrial, getSwatchTrial);
   const renderSegments = useMemo(
-    () => layoutRenderSegments(previewSegments, resolvedActiveGrouping(groupingState), { paletteForPattern: previewPalette }),
-    [previewSegments, groupingState],
+    () => layoutRenderSegments(previewSegments, resolvedActiveGrouping(withSwatchTrial(groupingState, triedSwatch)), { paletteForPattern: previewPalette }),
+    [previewSegments, groupingState, triedSwatch],
   );
   const frameStrips = useMemo(() => layoutFrameStrips(renderSegments, hardware, hidden), [renderSegments, hardware, hidden]);
   const perStripPalettes = useMemo(() => layoutPerStripPalettes(frameStrips), [frameStrips]);
