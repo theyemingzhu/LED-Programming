@@ -144,7 +144,7 @@ test('with nothing selected the Control bar sets the artboard size in millimetre
   await expect.poll(async () => Number(await height.inputValue())).not.toBe(150);
 });
 
-test.describe('round two: selection craft, LED detail, thumbnails, menus, field slider', () => {
+test.describe('round two: selection craft, LED detail, compact panels, menus, field slider', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test('a strip lights its path under the pointer, and dragging one measures the gap in mm', async ({ page }) => {
@@ -176,12 +176,20 @@ test.describe('round two: selection craft, LED detail, thumbnails, menus, field 
     await expect(page.locator('[data-strip-chips="strip-1"][data-detail="line"]')).toHaveCount(1);
     for (let i = 0; i < 14; i += 1) await page.keyboard.press('Control+Equal');
     await expect(page.getByTestId('led-numbers').first()).toBeAttached();
+    // Close in the LEDs grow with the zoom, so they stay what you see.
+    const chip = page.locator('[data-strip-chips="strip-1"] rect').first();
+    expect((await chip.boundingBox())!.width).toBeGreaterThan(20);
   });
 
-  test('Layers rows carry thumbnails of their strips', async ({ page }) => {
+  test('the Layers panel top stays compact: slim title bar, no empty Overlays row', async ({ page }) => {
     await openFence(page);
-    await expect(page.getByTestId('layer-thumb-l1').locator('path')).toHaveCount(4);
-    await expect(page.getByTestId('strip-thumb-strip-1')).toHaveCount(1);
+    const section = page.getByTestId('overlays-section');
+    await expect(section).toHaveAttribute('data-count', '0');
+    expect((await section.boundingBox())?.height ?? 0).toBeLessThan(2);
+    const bar = page.locator('.dock-panel[data-dock-panel="layers"] .pnl-bar').first();
+    expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(23);
+    await page.getByTestId('layer-new-overlay').click();
+    await expect(section).toHaveAttribute('data-count', '1');
   });
 
   test('the menu bar runs the same commands as the buttons and panels', async ({ page }) => {

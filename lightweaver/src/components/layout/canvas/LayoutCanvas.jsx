@@ -64,6 +64,7 @@ const PLACED_DARK_LED = 'oklch(46% 0.008 75)';
 const LANDED_RUN_MS = 700;
 // The LED 1 badge shares the first LED's blue, so the two read as one mark.
 const FIRST_LED_MARK = 'oklch(74% 0.14 145)';
+const LIGHT_SCREEN_PX = 2.4;
 
 // "Left side" -> "the left side"; "Side 1" -> "side 1".
 const sideNoun = label => `${/^side\b/i.test(label) ? '' : 'the '}${label.charAt(0).toLowerCase()}${label.slice(1)}`;
@@ -393,6 +394,9 @@ export function LayoutCanvas({
     };
   }, [vpRef]);
   const annotationScale = Math.max(renderedBounds.w / viewportSize.width, renderedBounds.h / viewportSize.height);
+  // Light keeps its on-screen size once zoomed in past the fit, so close up the LEDs stay
+  // the thing you see instead of drowning in a wash that grows with the zoom.
+  const lightPx = Math.min(vbScale, annotationScale * LIGHT_SCREEN_PX);
   const showLedDots = Boolean((showLeds || firstLedPicker || kaleidoscopeEditor) && !isEditingGesture);
   const selectedStripIdSet = useMemo(() => new Set(selectedStripIds), [selectedStripIds]);
   // A selected strip is drawn in its layer's colour (the bar on its Layers row). Strips of
@@ -689,11 +693,11 @@ export function LayoutCanvas({
               )}
               {/* Single filter for all ambient light — one blur op on the whole group, not per-element */}
               <filter id="lw-light-glow" x="-150%" y="-150%" width="400%" height="400%">
-                <feGaussianBlur stdDeviation={vbScale * 4}/>
+                <feGaussianBlur stdDeviation={lightPx * 4}/>
               </filter>
               {/* The wide, faint wash a lit strip throws on the wall around it. */}
               <filter id="lw-light-wash" x="-300%" y="-300%" width="700%" height="700%">
-                <feGaussianBlur stdDeviation={vbScale * 14}/>
+                <feGaussianBlur stdDeviation={lightPx * 14}/>
               </filter>
               <radialGradient id="heat-grad" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stopColor="oklch(80% 0.2 30)" stopOpacity="1"/>
@@ -855,7 +859,7 @@ export function LayoutCanvas({
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
-                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={vbScale * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={0.11}/>;
+                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={0.11}/>;
                 }))}
               </g>
             )}
@@ -864,7 +868,7 @@ export function LayoutCanvas({
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
                   const lightColor = rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color);
-                  const reach = vbScale * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
+                  const reach = lightPx * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
                   const intensity = s.id === selStripId ? 0.42 : 0.28;
                   if (directedGlow) {
                     const isOmni = s.emit === 'omni';
@@ -877,7 +881,7 @@ export function LayoutCanvas({
                   return (
                     <circle key={`${s.id}-${i}`}
                             cx={pt.x} cy={pt.y}
-                            r={vbScale * 13}
+                            r={lightPx * 13}
                             fill={lightColor}
                             opacity={0.2}/>
                   );

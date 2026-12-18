@@ -1071,5 +1071,3 @@ button.lyr-wire-pop-pin:hover, button.lyr-wire-pop-pin:focus-visible { border-co
 .lyr-twin-mark { flex: none; margin-right: var(--space-1); color: var(--text-lo); font-size: var(--text-small); }
 .lyr-parallel { flex: none; margin-left: auto; padding-right: var(--space-1); color: var(--text-lo); font-size: var(--text-caption); white-space: nowrap; }
 /* Row thumbnails: the piece in miniature with this row's strips in its colour. */
-.lyr svg.lyr-thumb, .lyr-thumb { flex: none; inline-size: var(--lyr-thumb-w); block-size: var(--lyr-thumb-h); margin-inline-end: var(--space-1); border: var(--hair) solid var(--border-hair); border-radius: var(--r-sm); background: var(--bg-app); }
-.lyr-row.is-hidden .lyr-thumb { opacity: .45; }

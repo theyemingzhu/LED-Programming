@@ -57,7 +57,7 @@ export function ledDetail(pitch, scale) {
 // Close in: the number of every LED beside it (LED 1 is the first light), and a
 // small chevron between neighbours pointing the way the data runs.
 function LedNumbers({ pixels, dirs, size, scale, pitch }) {
-  const font = Math.min(scale * 10, pitch * 0.32);
+  const font = Math.min(scale * 12, pitch * 0.3);
   const off = size * 0.5 + font * 0.9;
   const chev = Math.min(scale * 3.2, pitch * 0.1);
   return (
@@ -118,7 +118,8 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
   }
 
   if (style === 'chip') {
-    const size = Math.min(scale * 9, pitch * 0.72);
+    // Close in the chips grow with the zoom (up to 40 screen px) so each LED stays the thing you see.
+    const size = Math.min(Math.max(scale * 9, pitch * 0.32), scale * 40, pitch * 0.72);
     const win = size * 0.8;
     return (
       <g pointerEvents="none" data-strip-chips={stripId}>

@@ -95,6 +95,8 @@
   /* --- shared scales (the next pass moves screens onto these) --- */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
   --control-h-sm: 28px;
+  --dock-bar-h: 22px; /* Panel title bars: compact, like Illustrator. */
+  --mode-row-h: 24px;
   --tag-h: 18px;
   --badge-h: 16px;
   --tag-icon: 12px;
@@ -173,8 +175,6 @@
   --grip-h: 10px;
   --swatch-chip-w: 26px;
   --swatch-chip-h: 12px;
-  --lyr-thumb-w: 24px;
-  --lyr-thumb-h: 16px;
   --pasteboard: oklch(0.105 0.007 66);
   --artboard: oklch(0.160 0.011 68);
   --artboard-lit: oklch(0.070 0.005 66);
