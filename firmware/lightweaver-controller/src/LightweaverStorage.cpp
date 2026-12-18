@@ -4777,6 +4777,8 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
+  // Bank 2 pattern names play as their own patterns (LightweaverPatternBank.h).
+  doc["capabilities"]["patternBank"] = LW_PATTERN_BANK_CAPABILITY;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;

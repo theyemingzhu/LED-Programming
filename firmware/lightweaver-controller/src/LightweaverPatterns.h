@@ -58,6 +58,8 @@ bool isSupportedPresetPattern(const String& patternId);
 bool isSupportedCompiledPattern(const String& patternId);
 // Built-in (compiled procedural or preset) id, ignoring the recipe registry.
 bool isBuiltInPatternId(const String& patternId);
+// A pattern of bank 2 (LightweaverPatternBank.h, capability patternBank).
+bool isPatternBankPattern(const String& patternId);
 bool renderNativeRecipe(const lightweaver::NativeRecipe& recipe, CRGB* leds,
                         uint16_t totalPixels, uint32_t now,
                         const PatternModifiers& mods,
