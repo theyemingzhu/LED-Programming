@@ -358,6 +358,8 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 /* The pattern's name sits on the bar itself, on a small plate so it reads over any gradient. */
 .ptn-name { position: absolute; left: 4px; top: 50%; z-index: 1; max-width: calc(100% - 8px); padding: 1px var(--space-2); overflow: hidden; transform: translateY(-50%); border-radius: var(--r-md); background: color-mix(in oklch, var(--bg-canvas) 78%, transparent); color: var(--text-hi); font-size: var(--text-caption); font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .ptn-name:empty { display: none; }
+/* With nothing selected the strip shows the clicked swatch and, on the right, where it can go. */
+.ptn-preview-hint { position: absolute; right: var(--space-1); top: 50%; z-index: 1; max-width: calc(var(--space-12) * 4); padding: 0 var(--space-2); overflow: hidden; transform: translateY(-50%); border-radius: var(--r-md); background: color-mix(in oklch, var(--bg-canvas) 78%, transparent); color: var(--text-lo); font-size: var(--text-caption); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 
 /* The drag handle between the Pattern panel and the Layers title bar. */
 .ptn-resize { position: relative; flex: none; height: 6px; cursor: row-resize; touch-action: none; }

@@ -94,7 +94,7 @@ test('a swatch clicked with nothing selected is focused: name bar, Feel, Sound a
   await openLine(page);
   // Creating the line selected it; ctrl-click lets go, so nothing is selected.
   await page.locator('.lyr-scroll [data-testid^="layer-strip-"]').first().click({ modifiers: ['Control'] });
-  await expect(page.getByTestId('pattern-preview-strip')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-preview-none')).toHaveText('Click a swatch to preview it');
   await page.evaluate(() => {
     (window as any).__focus = [];
     window.addEventListener('lw:swatch-focus', (event: any) => (window as any).__focus.push(event.detail.swatchId));
