@@ -10,6 +10,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/timeline-remaining-null.patch"
       }
+    },
+    {
+      "id": "evolve-fw",
+      "what": "Evolve: a zone marked evolve slowly drifts its pace and colour on three slow clocks so a pattern never repeats exactly (capability evolve 1).",
+      "why": "Card feature with no urgency; compiled on the bench Mac (RAM 40.4%, flash 46.5%) and host-tested, waits for the next signed release.",
+      "added": "2026-12-18",
+      "source": {
+        "kind": "branch",
+        "branch": "claude/evolve-fw"
+      }
     }
   ]
 }
