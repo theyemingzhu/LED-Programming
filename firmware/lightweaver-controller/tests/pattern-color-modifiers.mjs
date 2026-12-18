@@ -45,7 +45,7 @@ assert.ok(renderZoneStart >= 0 && renderZoneEnd > renderZoneStart);
 const renderZone = runtime.slice(renderZoneStart, renderZoneEnd);
 assert.match(renderZone, /mods\.speed = zone\.speed \* speedScale;/,
   'each zone must preserve its authored speed as the base for whole-look tuning');
-assert.match(renderZone, /mods\.patternClockMs = advanceZoneAnimationClock\(zoneIndex, now, mods\.speed\);/,
+assert.match(renderZone, /float clockSpeed = mods\.speed;[\s\S]*?mods\.patternClockMs = advanceZoneAnimationClock\(zoneIndex, now, clockSpeed\);/,
   'each zone must integrate animation time at its effective tuned speed');
 assert.match(readFileSync(resolve(here, '../src/LightweaverSharedClock.h'), 'utf8'), /const uint32_t elapsed = now - clock\.lastNow;/,
   'the zone clock must integrate elapsed time so a speed change never teleports the pattern');
