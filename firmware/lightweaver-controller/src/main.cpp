@@ -35,6 +35,7 @@
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverSoundReaction.h"
+#include "LightweaverEvolve.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
@@ -197,6 +198,8 @@ bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
 // Sound reactions: the 1-based reactions[] index each runtime zone plays now
 // (0 = none). Rebuilt with the mirrors whenever a look starts.
 uint8_t activeZoneReact[LW_MAX_ZONES] = {};
+// Evolve: bit i set = runtime zone i plays with LightweaverEvolve's pace and hue.
+uint16_t activeZoneEvolve = 0;
 
 String pieceName = "Lightweaver";
 String runtimeMode = "sequence";
@@ -1749,6 +1752,7 @@ static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookCo
     const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0;
     activeZoneReact[zoneIndex] = live ? config.zoneReact[zoneIndex] : 0;
   }
+  activeZoneEvolve = activeZoneSet == 0 ? uint16_t(config.zoneEvolve & ((1u << config.zoneCount) - 1u)) : 0;
   if (look && look->hasZoneLooks && look->zoneCount > 0) {
     bool touched[LW_MAX_ZONES] = {};
     for (uint8_t lookZoneIndex = 0; lookZoneIndex < look->zoneCount; lookZoneIndex++) {
@@ -1757,6 +1761,8 @@ static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookCo
       if (target >= config.zoneCount) continue;
       touched[target] = true;
       activeZoneReact[target] = look->zoneReact[lookZoneIndex];
+      if (look->zoneEvolve & (1u << lookZoneIndex)) activeZoneEvolve |= uint16_t(1u << target);
+      else activeZoneEvolve &= uint16_t(~(1u << target));
     }
   }
 }
@@ -2051,7 +2057,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.customDrift = zone.customDrift;
   mods.driftHueMin = zone.driftHueMin;
   mods.driftHueMax = zone.driftHueMax;
-  mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, mods.speed);
+  // Evolve: the pace leans faster and slower on slow clocks before the zone's
+  // clock advances (so motion stays continuous), and the colours lean a little.
+  float clockSpeed = mods.speed;
+  if (zoneIndex < LW_MAX_ZONES && (activeZoneEvolve & (1u << zoneIndex))) {
+    clockSpeed *= lightweaver::evolvePace(now);
+    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(now));
+  }
+  mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, clockSpeed);
   mods.hasPatternClock = true;
   {
     // Sound reaction: colour post-pass only; the clock above is already final.
@@ -3310,6 +3323,7 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
@@ -4530,8 +4544,12 @@ String runtimePlaylistStatusJson() {
   const uint8_t idx = hasMoment ? timelineMomentEntry[moment] : 0;
   const uint32_t elapsed = hasMoment ? lwTimelineElapsed(timelinePlayer, timelineMoments, now) : 0;
   const bool playing = configured && runtimePlaylistPlaying();
+  // Time left counts down only while a Moment's timer runs. A Stay, the end of a
+  // hold, or a stopped playlist has no countdown, so it reports null, never 0
+  // (a 0 reads as a countdown that has run out).
+  const bool countingDown = playing && hasMoment && !timelinePlayer.finished;
   uint32_t remainingSeconds = 0;
-  if (playing && !timelinePlayer.finished) {
+  if (countingDown) {
     const uint32_t length = timelineMoments[moment].lengthMs;
     const uint32_t left = elapsed < length ? length - elapsed : 0;
     remainingSeconds = left / 1000;
@@ -4542,7 +4560,8 @@ String runtimePlaylistStatusJson() {
   doc["entryIndex"] = idx;
   doc["entryCount"] = entryCount;
   doc["patternId"] = (configured && entryCount) ? runtimeConfig.playlist.entries[idx].patternId : String("");
-  doc["remainingSeconds"] = remainingSeconds;
+  if (countingDown) doc["remainingSeconds"] = remainingSeconds;
+  else doc["remainingSeconds"] = nullptr;
   // Timeline additions (docs/timeline.md section 4).
   doc["momentId"] = hasMoment ? runtimeConfig.playlist.entries[idx].patternId : String("");
   doc["elapsedMs"] = elapsed;
@@ -4995,6 +5014,7 @@ String runtimeZonesJson() {
     // The installed reaction (1-based table index), only for the project's own
     // zones[]: a zone set's geometry has none. Emitted only when set.
     if (activeZoneSet == 0 && runtimeConfig.zoneReact[i] != 0) obj["react"] = runtimeConfig.zoneReact[i];
+    if (activeZoneSet == 0 && (runtimeConfig.zoneEvolve & (1u << i))) obj["evolve"] = true;
     // Symmetry sides, as installed (a look may override mirroring while it
     // plays). Emitted only when set, so a project without sides reads back
     // byte-for-byte as it did before the feature existed.

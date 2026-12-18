@@ -3805,6 +3805,7 @@ void handlePatterns() {
       z["customDrift"] = cfg.looks[i].zones[zoneIndex].customDrift;
       z["blackout"] = cfg.looks[i].zones[zoneIndex].blackout;
       if (cfg.looks[i].zoneReact[zoneIndex] != 0) z["react"] = cfg.looks[i].zoneReact[zoneIndex];
+      if (cfg.looks[i].zoneEvolve & (1u << zoneIndex)) z["evolve"] = true;
       const LookZoneConfig& lookZone = cfg.looks[i].zones[zoneIndex];
       if (lookZone.mirrorSource < cfg.zoneCount) {
         z["mirrorOf"] = cfg.zones[lookZone.mirrorSource].id;

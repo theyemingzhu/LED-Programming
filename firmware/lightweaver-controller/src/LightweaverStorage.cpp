@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 #include "LightweaverSmoothDim.h"
+=======
+#include "LightweaverEvolve.h"
+>>>>>>> origin/claude/evolve-fw
 #include "LightweaverSharedClock.h"
 #include "LightweaverPsramJson.h"
 #include "LightweaverStorage.h"
@@ -458,6 +462,7 @@ void resetLook(LookConfig& look) {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) resetLookZone(look.zones[i]);
   look.zoneCount = 0;
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) look.zoneReact[i] = 0;
+  look.zoneEvolve = 0;
   look.hasZoneLooks = false;
   look.hasNativeRecipe = false;
   lwResetInPlace(look.nativeRecipe);
@@ -645,6 +650,7 @@ void resetConfig(RuntimeConfig& config) {
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) resetZone(config.zones[i]);
   config.zoneCount = 0;
   for (uint8_t i = 0; i < LW_MAX_ZONES; i++) config.zoneReact[i] = 0;
+  config.zoneEvolve = 0;
   config.reactionCount = 0;
   for (uint8_t r = 0; r < lightweaver::LW_MAX_REACTIONS; r++) {
     for (uint8_t b = 0; b < lightweaver::LW_REACTION_RECIPE_BYTES; b++) config.reactions[r][b] = 0;
@@ -1547,6 +1553,8 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
         zone.mirrorSource = LW_ZONE_NO_MIRROR;
         zone.symmetryFlags = (zoneJson["mirrorFlip"] | false) ? LW_ZONE_FLAG_MIRROR_FLIP : 0;
         look.zoneReact[look.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
+        if (zoneJson["evolve"] | false) look.zoneEvolve |= uint16_t(1u << look.zoneCount);
+        else look.zoneEvolve &= uint16_t(~(1u << look.zoneCount));
         if (zone.id.length() > 0 && zone.patternId.length() > 0) look.zoneCount++;
       }
     }
@@ -1583,6 +1591,8 @@ void applyJsonToConfig(JsonDocument& doc, RuntimeConfig& config, RuntimeSource s
       zone.mirrorSource = LW_ZONE_NO_MIRROR;
       zone.symmetryFlags = 0;
       config.zoneReact[config.zoneCount] = reactIndexFromJson(zoneJson["react"], config.reactionCount);
+      if (zoneJson["evolve"] | false) config.zoneEvolve |= uint16_t(1u << config.zoneCount);
+      else config.zoneEvolve &= uint16_t(~(1u << config.zoneCount));
       if (zoneJson["continuous"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_CONTINUOUS;
       if (zoneJson["mirrorFlip"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_MIRROR_FLIP;
       if (zoneJson["sourceOnly"] | false) zone.symmetryFlags |= LW_ZONE_FLAG_SOURCE_ONLY;
@@ -4782,6 +4792,7 @@ String runtimeStatusJson(const RuntimeConfig& config, ErrorCode errorCode, uint1
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
