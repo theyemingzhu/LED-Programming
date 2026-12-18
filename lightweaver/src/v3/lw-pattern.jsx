@@ -164,6 +164,7 @@ import { CompSections, CompShelf, CompTunePane, compPlayers, compPreviewSegments
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
 import './patterns-studio.css';
+import { PaceLine } from '../components/layout/layers/PatternPanel.jsx';
 import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 
@@ -4311,6 +4312,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <Slider k="Saturation" hint="How much colour" v={`${satPct}%`} value={look.customSaturation} min={0} max={255} step={1} testId="look-saturation" onChange={(customSaturation) => updatePreviewLook({ customSaturation })} />
                   <Slider k="Brightness" hint="Overall output level" v={`${briPct}%`} value={look.brightness} min={0.05} max={1} step={0.01} testId="look-brightness" onChange={(brightness) => updatePreviewLook({ brightness })} />
                   <Slider k="Speed" hint="How fast it moves" v={`${spd.toFixed(2)}×`} value={speedSlider} min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1} testId="look-speed" onChange={(position) => updatePreviewLook({ speed: sliderValueToLookSpeed(position) })} />
+                  <PaceLine prefix="comp" look={look} testIds={false} onChange={updatePreviewLook} />
                   <button
                     type="button"
                     className="btn"

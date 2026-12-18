@@ -12,11 +12,20 @@
 //   savedLooks  { id, name, colours? }
 //   patterns    { id, name, colours? }
 //   swatches    { id, name?, colours? }   what a layer change can switch to
+// A comp, look or pattern marked `calm: false` is left out of calm and drift loops.
+//
+// Any source may also carry `looks: [{ patternId, speed }]`, what it plays.
+// When it does, a calm or drifting loop slows each Moment towards gallery pace
+// (lib/patternPace.js) with a speed line that eases a little slower through
+// the middle of the Moment and back, so a pattern never moves the same way for
+// long. A loop may be given a length in `minutes`: the Moments then share it.
 
 import {
-  CARD_PLAYLIST_ENTRY_LIMIT, MAX_MOMENT_CHANGES, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem,
+  CARD_PLAYLIST_ENTRY_LIMIT, MAX_MOMENT_CHANGES, MAX_PLAYLIST_DWELL_SECONDS, MIN_MOMENT_SPEED,
+  makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem,
 } from './cardPlaylist.js';
 import { compPlayerLayers } from './timeline.js';
+import { busiestRatio } from './patternPace.js';
 
 // Every card takes this many entries (the legacy table limit).
 export const GENERATED_ENTRY_LIMIT = Math.min(16, CARD_PLAYLIST_ENTRY_LIMIT || 16);
@@ -72,11 +81,14 @@ const hueGap = (a, b) => {
 
 // --- choosing and ordering sources ----------------------------------------
 
-function sourcePool({ comps = [], savedLooks = [], patterns = [] }) {
+// A source marked `calm: false` (it strobes, steps or flashes by nature) is left
+// out of calm and drifting loops.
+function sourcePool({ comps = [], savedLooks = [], patterns = [] }, character = 'calm') {
   const pool = [];
-  for (const comp of comps) if (comp?.id && makeCompPlaylistItem({ id: comp.id, name: comp.name })) pool.push({ tier: 0, kind: 'comp', ...comp });
-  for (const look of savedLooks) if (look?.id && makeComboPlaylistItem({ id: look.id, label: look.name })) pool.push({ tier: 1, kind: 'look', ...look });
-  for (const pattern of patterns) if (pattern?.id && makePatternPlaylistItem(pattern.id)) pool.push({ tier: 2, kind: 'pattern', ...pattern });
+  const fits = source => character === 'lively' || source?.calm !== false;
+  for (const comp of comps) if (comp?.id && fits(comp) && makeCompPlaylistItem({ id: comp.id, name: comp.name })) pool.push({ tier: 0, kind: 'comp', ...comp });
+  for (const look of savedLooks) if (look?.id && fits(look) && makeComboPlaylistItem({ id: look.id, label: look.name })) pool.push({ tier: 1, kind: 'look', ...look });
+  for (const pattern of patterns) if (pattern?.id && fits(pattern) && makePatternPlaylistItem(pattern.id)) pool.push({ tier: 2, kind: 'pattern', ...pattern });
   return pool;
 }
 const keyOf = source => `${source.kind}:${source.id}`;
@@ -196,19 +208,77 @@ function calmBrightness(entries, low) {
   });
 }
 
+// --- pace and length -------------------------------------------------------
+
+// Lengths offered for "Make a timeline for me"; null keeps each character's own.
+export const LENGTHS = Object.freeze([
+  Object.freeze({ id: 'hour', minutes: 60, name: 'An hour' }),
+  Object.freeze({ id: 'quarter', minutes: 15, name: '15 minutes' }),
+  Object.freeze({ id: 'evening', minutes: 180, name: 'All evening' }),
+  Object.freeze({ id: 'loop', minutes: null, name: 'Short loop' }),
+]);
+// How long a Moment of each character usually lasts, for choosing how many fit a length.
+const TYPICAL_SECONDS = { calm: 300, drift: 180 };
+export const MIN_GENERATED_SECONDS = 20;
+
+/** The number of Moments a length wants, within the card's limit; null for no length. */
+export function momentCountFor(character, minutes) {
+  if (!Number.isFinite(minutes) || minutes <= 0 || !TYPICAL_SECONDS[character]) return null;
+  return Math.max(3, Math.min(GENERATED_ENTRY_LIMIT, Math.round((minutes * 60) / TYPICAL_SECONDS[character])));
+}
+
+// Stretch or shrink every Moment (and the times inside it) so they add up to `minutes`.
+export function fitToMinutes(entries, minutes) {
+  if (!entries.length || !Number.isFinite(minutes) || minutes <= 0) return entries;
+  const total = entries.reduce((sum, entry) => sum + entry.dwellSeconds, 0);
+  const factor = (minutes * 60) / Math.max(1, total);
+  const lengths = entries.map(entry => Math.max(MIN_GENERATED_SECONDS, Math.min(MAX_PLAYLIST_DWELL_SECONDS, Math.round((entry.dwellSeconds * factor) / 10) * 10)));
+  return entries.map((entry, index) => {
+    const dwellSeconds = lengths[index];
+    const scale = dwellSeconds / entry.dwellSeconds;
+    const tenths = dwellSeconds * 10;
+    const fit = list => list.map(item => ({ ...item, at: Math.min(tenths, Math.round((item.at * scale) / 50) * 50) }));
+    return {
+      ...entry, dwellSeconds,
+      ...(entry.changes ? { changes: fit(entry.changes) } : {}),
+      ...(entry.brightness ? { brightness: fit(entry.brightness) } : {}),
+      ...(entry.speed ? { speed: fit(entry.speed) } : {}),
+    };
+  });
+}
+
+// The rate (percent) that brings a source to gallery pace: only ever slower,
+// never below the card's slowest. Null when the source does not say what it plays.
+export function galleryRate(source) {
+  const ratio = busiestRatio(source?.looks);
+  if (ratio === null) return null;
+  return Math.max(MIN_MOMENT_SPEED, Math.min(100, Math.round(100 * ratio)));
+}
+
+// A speed line that starts at `rate`, eases 10 to 30 percent slower somewhere
+// through the middle, and comes back by the end.
+export function pacedSpeedLine(rate, dwellSeconds, random) {
+  if (!Number.isFinite(rate)) return [];
+  const tenths = dwellSeconds * 10;
+  const low = Math.max(MIN_MOMENT_SPEED, Math.round(rate * (0.7 + random() * 0.2)));
+  if (low >= rate) return [{ at: 0, rate }];
+  const middle = Math.round((tenths * (0.35 + random() * 0.3)) / 50) * 50;
+  return [{ at: 0, rate }, { at: middle, rate: low }, { at: tenths, rate }];
+}
+
 // --- the three characters --------------------------------------------------
 
 /**
- * generateTimeline({ character, comps, savedLooks, patterns, swatches, seed })
+ * generateTimeline({ character, comps, savedLooks, patterns, swatches, seed, minutes })
  *   -> { playlist, timing: { end, fadeMs }, preview: [{ id, seconds, colours }] }
  * An empty playlist when there is nothing to build from.
  */
-export function generateTimeline({ character = 'calm', comps = [], savedLooks = [], patterns = [], swatches = [], seed = 0 } = {}) {
+export function generateTimeline({ character = 'calm', comps = [], savedLooks = [], patterns = [], swatches = [], seed = 0, minutes = null } = {}) {
   const random = seededRandom(seed * 7 + CHARACTERS.indexOf(character) + 1);
   // Wipes and dissolves are chosen from a stream of their own, so the loop
   // itself (sources, lengths, order, changes) is the one it always was.
   const mixRandom = seededRandom(seed * 13 + CHARACTERS.indexOf(character) + 101);
-  const pool = sourcePool({ comps, savedLooks, patterns });
+  const pool = sourcePool({ comps, savedLooks, patterns }, character);
   const empty = { playlist: [], timing: { end: 'repeat', fadeMs: 1500 }, preview: [] };
   if (!pool.length) return empty;
   const used = new Set();
@@ -220,7 +290,7 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
     const compPool = pool.filter(item => item.kind === 'comp');
     const comp = compPool.find(item => item.open) || compPool.reduce((best, item) => ((item.layers?.length || 0) > (best?.layers?.length || -1) ? item : best), null);
     if (comp) {
-      const count = Math.min(GENERATED_ENTRY_LIMIT, between(random, 3, 5));
+      const count = momentCountFor('drift', minutes) ?? Math.min(GENERATED_ENTRY_LIMIT, between(random, 3, 5));
       let hue = hueOfColours(comp.colours) ?? 0;
       const turn = random() < 0.5 ? 1 : -1;
       for (let i = 0; i < count; i += 1) {
@@ -239,7 +309,7 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
   }
   if (!entries.length) {
     const calm = character === 'calm';
-    const count = Math.min(GENERATED_ENTRY_LIMIT, calm ? between(random, 4, 6) : character === 'drift' ? between(random, 3, 5) : between(random, 6, 10));
+    const count = momentCountFor(character, minutes) ?? Math.min(GENERATED_ENTRY_LIMIT, calm ? between(random, 4, 6) : character === 'drift' ? between(random, 3, 5) : between(random, 6, 10));
     sources = orderSources(pickSources(pool, count, random), random);
     const slow = calm || character === 'drift';
     entries = sources.map((source, index) => {
@@ -249,6 +319,7 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
       return { ...withFade(base, calm ? 20000 : slow ? 15000 : 2000), dwellSeconds };
     }).filter(Boolean);
     timing = { end: 'repeat', fadeMs: calm ? 20000 : slow ? 15000 : 2000 };
+    if (calm && TYPICAL_SECONDS[character]) entries = fitToMinutes(entries, minutes);
     if (calm && entries.length) entries = calmBrightness(entries, between(random, 50, 60));
     // A lively loop mixes in some Wipes and Dissolves; a calm one stays a Blend.
     if (character === 'lively') {
@@ -259,6 +330,17 @@ export function generateTimeline({ character = 'calm', comps = [], savedLooks = 
         return entry;
       });
     }
+  }
+  if (character === 'drift') entries = fitToMinutes(entries, minutes);
+  // Calm and drifting loops ease each Moment to gallery pace, from a stream of
+  // their own so the loop itself stays the one it always was.
+  if (character !== 'lively') {
+    const paceRandom = seededRandom(seed * 17 + CHARACTERS.indexOf(character) + 211);
+    entries = entries.map((entry, index) => {
+      const rate = galleryRate(sources[index]);
+      const speed = pacedSpeedLine(rate, entry.dwellSeconds, paceRandom);
+      return speed.length ? { ...entry, speed } : entry;
+    });
   }
   entries = entries.slice(0, GENERATED_ENTRY_LIMIT);
   return {

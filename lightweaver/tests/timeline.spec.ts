@@ -214,3 +214,34 @@ test('Wipe from the middle and a speed line are kept in the playlist across a re
   expect(after[1].fade).toMatchObject({ kind: 'wipe', dir: 'out' });
   expect(after[1].speed).toEqual(speed);
 });
+
+test('Make a timeline for me: a length is shared by the Moments, and calm Moments ease to gallery pace', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-make').click();
+  await page.getByTestId('timeline-make-length-quarter').click();
+  await expect(page.getByTestId('timeline-make-length-quarter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('timeline-make-total')).toContainText('15 min');
+  await page.getByTestId('timeline-make-use').click();
+  await expect.poll(async () => (await playlist(page)).length).toBeGreaterThanOrEqual(3);
+  const made = await playlist(page);
+  const total = made.reduce((sum: number, entry: any) => sum + entry.dwellSeconds, 0);
+  expect(Math.abs(total - 900)).toBeLessThanOrEqual(made.length * 10);
+  // The comps play Ocean and Aurora at 1x, far faster than a wall wants: they are slowed.
+  const comps = made.filter((entry: any) => entry.type === 'comp');
+  expect(comps.length).toBeGreaterThan(0);
+  for (const entry of comps) expect(entry.speed?.[0]?.rate).toBeLessThan(100);
+});
+
+test('Swatch options say the speed in seconds and offer gallery pace when it will look busy', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('pattern-swatch-aurora').dblclick();
+  await expect(page.getByTestId('swatch-options-dialog')).toBeVisible();
+  const pace = page.getByTestId('swatch-options-dialog').getByTestId('look-pace');
+  await expect(pace).toContainText('One wave every 4.6 s, restless.');
+  await page.getByTestId('look-gallery-pace').click();
+  await expect(pace).toHaveText('One wave every 24 s, calm.');
+  await expect(page.getByTestId('look-gallery-pace')).toHaveCount(0);
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.swatches?.aurora?.speed).toBe(0.19);
+});

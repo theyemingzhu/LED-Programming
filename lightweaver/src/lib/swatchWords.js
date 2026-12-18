@@ -3,6 +3,7 @@
 
 import { FEELS, feelOf } from './swatchFeel.js';
 import { REACTIONS, normalizeReact } from './soundReaction.js';
+import { paceOf } from './patternPace.js';
 
 const FEEL_WORDS = {
   breathe: 'breathes gently',
@@ -32,6 +33,9 @@ export function soundWord(react) {
 // "Drifts slowly, breathes gently, answers sound (pulse)."
 export function swatchMotionLine(swatch) {
   const feel = swatch?.feel && FEELS.some(item => item.id === swatch.feel) ? swatch.feel : feelOf(swatch);
-  const parts = [speedWord(swatch?.speed), FEEL_WORDS[feel], soundWord(swatch?.react)].filter(Boolean);
+  // A pattern whose pace Studio knows says it in seconds ("One wave every 24 s, calm").
+  const pace = swatch?.patternId ? paceOf(swatch.patternId, swatch.speed ?? 1) : null;
+  const first = pace ? `${pace.sentence.replace(/\.$/, '')}, ${pace.feel}` : speedWord(swatch?.speed);
+  const parts = [first, FEEL_WORDS[feel], soundWord(swatch?.react)].filter(Boolean);
   return `${parts.join(', ')}.`;
 }
