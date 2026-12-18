@@ -39,10 +39,19 @@ const SIGNED_HISTORICAL_IMAGES = Object.freeze([
 // At 921600 baud, reading the signed 2.28 MB app can exceed the ordinary
 // 25-second exploratory scan. Only an exact candidate gets this total bound.
 const SIGNED_IMAGE_VERIFICATION_TIMEOUT_MS = 60_000;
-// The current signed app is about 2.3 MB. A 921600-baud card observed at
-// roughly 25 KB/s needs more than the exploratory 25 seconds to read it back.
-// This longer bound applies only after its authenticated first chunk matches.
-const CURRENT_SIGNED_IMAGE_VERIFICATION_TIMEOUT_MS = 130_000;
+// A 921600-baud card observed at roughly 25 KB/s needs more than the
+// exploratory 25 seconds to read the current signed app back, and the app
+// grows with each release (2.3 MB at 1.5.0, 3.2 MB at 1.8.0). The bound
+// follows the image size at 20 KB/s on top of the exploratory scan, and never
+// drops below the 130 seconds earlier releases had. It applies only after the
+// authenticated first chunk matches.
+const CURRENT_SIGNED_IMAGE_VERIFICATION_MIN_MS = 130_000;
+const CURRENT_SIGNED_IMAGE_READ_BYTES_PER_SECOND = 20_000;
+export function currentSignedImageVerificationTimeoutMs(size) {
+  const bytes = Number.isFinite(size) && size > 0 ? size : 0;
+  return Math.max(CURRENT_SIGNED_IMAGE_VERIFICATION_MIN_MS,
+    USB_FIRMWARE_READ_TIMEOUT_MS + Math.ceil(bytes / CURRENT_SIGNED_IMAGE_READ_BYTES_PER_SECOND) * 1_000);
+}
 const INSPECTION_PACKET_TIMEOUT_MS = 5_000;
 
 const ENVELOPE_OVERLAP = 1024;
@@ -98,7 +107,7 @@ async function currentSignedImageCandidate(release) {
     chunkOffset: 0,
     chunkSha256: await sha256Hex(imageBytes.subarray(0, USB_FIRMWARE_READ_CHUNK_SIZE)),
     tableSha256: ticket.partition.tableSha256,
-    verificationTimeoutMs: CURRENT_SIGNED_IMAGE_VERIFICATION_TIMEOUT_MS,
+    verificationTimeoutMs: currentSignedImageVerificationTimeoutMs(imageBytes.length),
   };
 }
 
