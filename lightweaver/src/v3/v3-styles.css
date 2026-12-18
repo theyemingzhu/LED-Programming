@@ -169,6 +169,8 @@
   --control-bar-h: 32px;
   --ruler-size: 18px;
   --status-bar-h: 24px;
+  --led-level-bar-w: 3px; /* LED brightness picker: one bar per level */
+  --led-level-bar-step: 3px;
   --chrome-row-h: 22px;
   --guide-hit: 7px;
   --hair: 1px;

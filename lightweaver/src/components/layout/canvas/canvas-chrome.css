@@ -110,3 +110,22 @@
 .la .body.has-status-bar .la-symmetry-offer { bottom: calc(var(--lw-sb-h) + var(--space-4)); }
 .la .body.has-control-bar .la-show-panels { top: calc(var(--lw-cb-h) + var(--lw-ruler, 0px) + var(--space-2)); }
 .la .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }
+
+/* LED brightness on the canvas: four tiny bars rising left to right, lit up to the chosen level. View only. */
+.la .lw-status-bar .sb-led-level { border-left: 1px solid var(--border-soft); }
+.la .lw-led-level { display: inline-flex; align-items: flex-end; gap: calc(var(--space-1) / 2); block-size: var(--tag-h); }
+.la .lw-led-level button {
+  inline-size: calc(var(--led-level-bar-w) + var(--space-1)); block-size: 100%; margin: 0; padding: 0 calc(var(--space-1) / 2); border: 0; background: transparent; cursor: pointer;
+  display: inline-flex; align-items: flex-end;
+}
+.la .lw-led-level button::before {
+  content: ''; display: block; inline-size: var(--led-level-bar-w); block-size: calc(var(--led-level-bar-step) * (var(--bar) + 1));
+  border-radius: 1px; background: color-mix(in oklch, var(--text-lo) 45%, transparent);
+}
+.la .lw-led-level button[data-on]::before { background: var(--text-hi); }
+.la .lw-led-level button:hover::before { background: var(--accent-hi); }
+.la .lw-led-level button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; border-radius: var(--r-sm); }
+/* The chips themselves follow the level too. */
+.la .body[data-led-level="low"] [data-strip-chips] { filter: brightness(0.6); }
+.la .body[data-led-level="medium"] [data-strip-chips] { filter: brightness(0.8); }
+.la .body[data-led-level="high"] [data-strip-chips] { filter: brightness(1.25) saturate(1.1); }

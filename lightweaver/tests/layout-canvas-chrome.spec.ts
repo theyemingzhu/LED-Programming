@@ -192,6 +192,16 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(section).toHaveAttribute('data-count', '1');
   });
 
+  test('a tiny picker in the status bar sets how bright the LEDs look, and it is kept', async ({ page }) => {
+    await openFence(page);
+    const picker = page.getByTestId('led-level');
+    await expect(picker.getByRole('radio', { checked: true })).toHaveAttribute('aria-label', 'Normal');
+    await page.getByTestId('led-level-low').click();
+    await expect(page.locator('main.body[data-led-level="low"]')).toHaveCount(1);
+    await page.reload();
+    await expect(page.getByTestId('led-level-low')).toHaveAttribute('aria-checked', 'true');
+  });
+
   test('the menu bar runs the same commands as the buttons and panels', async ({ page }) => {
     await openFence(page);
     const bar = page.getByTestId('menu-bar');

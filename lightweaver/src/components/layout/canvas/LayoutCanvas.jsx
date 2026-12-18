@@ -44,6 +44,8 @@ import { offsetOutlinePath } from './selectionOutline.js';
 import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
+import { LedLevelPicker } from './LedLevelPicker.jsx';
+import { LED_PREVIEW_EVENT, ledPreviewLevel, readLedPreviewLevel, writeLedPreviewLevel } from '../../../lib/ledPreviewLevel.js';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
 // a plain grey dot, not the strip's own warm colour, which would read as lit.
@@ -183,6 +185,14 @@ export function LayoutCanvas({
   } = lightPreview;
   // A pattern that just landed shows for LANDED_RUN_MS, then its token is spent.
   const [spentLandToken, setSpentLandToken] = useState(null);
+  // How bright the LEDs look on the canvas (view only; the card is not changed).
+  const [ledLevel, setLedLevel] = useState(readLedPreviewLevel);
+  useEffect(() => {
+    const follow = event => setLedLevel(event.detail?.level || readLedPreviewLevel());
+    window.addEventListener(LED_PREVIEW_EVENT, follow);
+    return () => window.removeEventListener(LED_PREVIEW_EVENT, follow);
+  }, []);
+  const ledGlow = ledPreviewLevel(ledLevel).glow;
   const landedToken = patternLanded?.token ?? null;
   useEffect(() => {
     if (landedToken == null) return undefined;
@@ -615,7 +625,7 @@ export function LayoutCanvas({
     onFirstLedPick(strip.id, nearest.index);
   };
   return (
-        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${lightShown ? ' is-lit' : ''}`}>
+        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${lightShown ? ' is-lit' : ''}`} data-led-level={ledLevel}>
         {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}/>}
         {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
@@ -859,7 +869,7 @@ export function LayoutCanvas({
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
-                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={0.11}/>;
+                  return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={Math.min(1, 0.11 * ledGlow)}/>;
                 }))}
               </g>
             )}
@@ -869,7 +879,7 @@ export function LayoutCanvas({
                   const stripFrame = layoutPatternFrame.get(s.id);
                   const lightColor = rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color);
                   const reach = lightPx * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
-                  const intensity = s.id === selStripId ? 0.42 : 0.28;
+                  const intensity = Math.min(1, (s.id === selStripId ? 0.42 : 0.28) * ledGlow);
                   if (directedGlow) {
                     const isOmni = s.emit === 'omni';
                     const tangentAngle = Math.atan2(pt.ty || 0, pt.tx || 1) * 180 / Math.PI + 90;
@@ -883,7 +893,7 @@ export function LayoutCanvas({
                             cx={pt.x} cy={pt.y}
                             r={lightPx * 13}
                             fill={lightColor}
-                            opacity={0.2}/>
+                            opacity={Math.min(1, 0.2 * ledGlow)}/>
                   );
                 }))}
               </g>
@@ -1768,6 +1778,7 @@ export function LayoutCanvas({
             <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
             <span className="sb-seg sb-selection" data-testid="canvas-status-selection">{selectionSummary}</span>
             <span className="sb-grow"/>
+            <span className="sb-seg sb-led-level"><LedLevelPicker level={ledLevel} onChange={level => setLedLevel(writeLedPreviewLevel(level))}/></span>
             <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
               <div className="la-chip-more">
                 <div className="la-chip-more-in">
