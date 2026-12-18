@@ -305,6 +305,10 @@
 .comp-tune[open] > summary { color: var(--text-hi); }
 .comp-slider { display: grid; grid-template-columns: 72px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-top: 3px; }
 .comp-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
+.comp-pace { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px var(--space-2); margin: 2px 0 0; color: var(--text-lo); font-size: var(--text-caption); }
+.comp-pace.is-busy { color: var(--text-mid); }
+.comp-pace-btn { min-height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: transparent; color: var(--text-hi); font-size: var(--text-caption); }
+.comp-pace-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .comp-note { order: 5; margin: 0; padding: 6px 9px 8px; color: var(--text-lo); font-size: 12px; }
 
 .pm.pm-workspace.pm-studio .pm-bank-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-2); margin-bottom: var(--space-2); padding-bottom: var(--space-2); }

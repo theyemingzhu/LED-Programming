@@ -14,6 +14,7 @@ import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { SwatchCard } from './SwatchCard.jsx';
 import { groupByFamily } from '../../../lib/swatchFamilies.js';
 import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
+import { paceOf, paceWords } from '../../../lib/patternPace.js';
 
 // The Swatches panel (and, below it, the Overlays panel), laid out like Illustrator's Color panel. The swatches are
 // light patterns instead of colours, and they are global swatches: picking one
@@ -122,6 +123,25 @@ export function LookSlider({ prefix, label, testId, value, min, max, step, shown
   );
 }
 
+// What the speed means on the wall, in seconds (lib/patternPace.js), and when
+// it will read as busy, one button that slows it to gallery pace. Nothing for a
+// pattern whose pace Studio does not know.
+export function PaceLine({ prefix, look, disabled, testIds = true, onChange }) {
+  const pace = look?.patternId ? paceOf(look.patternId, look.speed) : null;
+  if (!pace) return null;
+  const offer = pace.busy && !pace.atGallery;
+  return (
+    <p className={`${prefix}-pace${offer ? ' is-busy' : ''}`} data-testid={testIds ? 'pattern-pace' : 'look-pace'} data-feel={pace.feel}>
+      <span>{paceWords(pace)}{offer ? ' Busy on a wall.' : ''}</span>
+      {offer && (
+        <button type="button" className={`${prefix}-pace-btn`} disabled={disabled} data-testid="look-gallery-pace"
+                title={`Slow to ${paceOf(look.patternId, pace.gallerySpeed).short}, calm on a wall`}
+                onClick={() => onChange({ speed: pace.gallerySpeed })}>Gallery pace</button>
+      )}
+    </p>
+  );
+}
+
 // The three look sliders for one look, as the Patterns screen words them.
 export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel = 'Speed', onChange }) {
   const current = look || { patternId: '', ...DEFAULT_LOOK };
@@ -130,6 +150,7 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
       <LookSlider prefix={prefix} label={speedLabel} testId={testIds ? 'pattern-speed' : undefined} value={lookSpeedToSliderValue(current.speed)}
                   min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1} shown={`${current.speed.toFixed(2)}×`} disabled={disabled}
                   onChange={position => onChange({ speed: sliderValueToLookSpeed(position) })}/>
+      <PaceLine prefix={prefix} look={current} disabled={disabled} testIds={testIds} onChange={onChange}/>
       <LookSlider prefix={prefix} label="Brightness" testId={testIds ? 'pattern-brightness' : undefined} value={current.brightness}
                   min={0.05} max={1} step={0.01} shown={`${Math.round(current.brightness * 100)}%`} disabled={disabled}
                   onChange={brightness => onChange({ brightness })}/>

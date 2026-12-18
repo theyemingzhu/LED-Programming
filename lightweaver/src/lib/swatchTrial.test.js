@@ -41,4 +41,6 @@ test('a motion line is built from speed, feel and sound', () => {
   assert.equal(speedWord(3), 'Moves quickly');
   assert.equal(swatchMotionLine({ speed: 1 }), 'Moves steadily.');
   assert.equal(swatchMotionLine({ speed: 0.4, feel: 'breathe', react: 'pulse' }), 'Drifts slowly, breathes gently, answers sound (pulse).');
+  assert.equal(swatchMotionLine({ patternId: 'aurora', speed: 1 }), 'One wave every 4.6 s, restless.');
+  assert.equal(swatchMotionLine({ patternId: 'aurora', speed: 0.19, feel: 'breathe' }), 'One wave every 24 s, calm, breathes gently.');
 });

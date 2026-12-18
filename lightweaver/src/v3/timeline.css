@@ -197,6 +197,13 @@
 .tl-make-card:focus-visible, .tl-make-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
 .tl-make-strip { display: flex; gap: 2px; height: calc(var(--space-1) * 4); margin-bottom: var(--space-1); }
 .tl-make-strip i { flex-basis: 0; min-width: 2px; border-radius: 2px; background: var(--bg-elev-2); }
+.tl-make-length { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 0 var(--space-3) var(--space-2); }
+.tl-make-length-label { color: var(--text-mid); font-size: var(--text-small); }
+.tl-make-length-btn { padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--r-md); background: transparent; color: var(--text-mid); font-size: var(--text-small); cursor: pointer; }
+.tl-make-length-btn:hover { background: var(--bg-sel); }
+.tl-make-length-btn.is-picked { border-color: var(--accent-hi); color: var(--text-hi); }
+.tl-make-length-btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.tl-make-length-total { margin-left: auto; color: var(--text-lo); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .tl-make-foot { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
 .tl-make-note { flex: 1; margin: 0; color: var(--text-mid); font-size: var(--text-small); }
 .tl-make-empty { margin: 0; padding: var(--space-4) var(--space-3); color: var(--text-mid); font-size: var(--text-small); }
