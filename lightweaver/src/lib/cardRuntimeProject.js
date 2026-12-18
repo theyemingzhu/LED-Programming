@@ -3,7 +3,7 @@ import { physicalStrips } from './stripTwins.js';
 import { CARD_HARDWARE_CAPABILITIES, DEFAULT_CARD_CONTROLS, DEFAULT_CARD_LED, DEFAULT_CARD_PATTERN_BANK, makeCardRuntimePackage, patchBoardToZones } from './cardRuntimeContract.js';
 import { DEFAULT_STANDALONE_OUTPUTS, deriveStandaloneOutputsFromStrips, normalizeStandaloneOutputs, totalStandalonePixels } from './standaloneController.js';
 import { normalizeCardVisualLook } from './cardVisualLook.js';
-import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns } from './cardPatternBank.js';
+import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns, withCardPatternBank } from './cardPatternBank.js';
 import { cardPlaysReactions, indexReactions } from './soundReaction.js';
 import { planCardEvolve } from './evolve.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zoneLooksFromZones, zonesGeometryKey } from './cardArrangement.js';
@@ -40,7 +40,14 @@ export function totalPhysicalAddresses(patchBoard, strips = []) {
   return patchBoard ? Math.max(sourcePixels, chainAddressCount(patchBoard, strips)) : sourcePixels;
 }
 
-export function buildCardRuntimePackageFromProject({
+// Bank 2 pattern names (lib/cardPatternBank2.js) go to the card as themselves
+// only when it reports `patternBank`; any other card gets the older pattern
+// each name falls back to, exactly as before bank 2.
+export function buildCardRuntimePackageFromProject(project = {}) {
+  return withCardPatternBank(project?.cardCapabilities, () => buildCardRuntimePackage(project));
+}
+
+function buildCardRuntimePackage({
   projectId = '',
   projectName = 'Lightweaver Piece',
   projectRevision,

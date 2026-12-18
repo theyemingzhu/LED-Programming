@@ -20,7 +20,7 @@ const select = functionBody(main, 'void selectLookTuning(const String& patternId
 const setup = functionBody(main, 'void setup() {');
 const startLook = functionBody(main, 'bool startLook(uint8_t index, PreparedSequence* prepared) {');
 const renderZone = functionBody(main, 'bool renderZone(const ZoneConfig& zone,');
-const brightness = functionBody(main, 'uint8_t computeBrightnessByte() {');
+const brightness = functionBody(main, 'uint16_t computeBrightness16() {');
 
 assert.match(setup, /loadSavedLookTuning\(runtimeConfig\)/);
 assert.match(setup, /currentLookIndex = findStartupLook\(\)[\s\S]*startLook\(currentLookIndex\)[\s\S]*fadeTo\(1\.0f/);
@@ -29,7 +29,8 @@ assert.match(startLook, /applyLookToRuntimeZones\(look\);\s*selectLookTuning\(lo
 assert.match(startLook, /applyLookToRuntimeZones\(look\);\s*selectLookTuning\(look.id\);\s*bool rendered = studioHoldsLeds \? runtimeConfig\.zoneCount > 0 : renderCurrentLook/);
 assert.match(brightness, /input.lookBrightness = [\s\S]*\*\s*liveLookTuning.brightnessScale/);
 assert.match(renderZone, /mods.speed = zone.speed \* speedScale/);
-assert.match(renderZone, /advanceZoneAnimationClock\(zoneIndex, now, mods.speed\)/);
+// The clock runs at the tuned speed (Evolve, when on, only leans it: tests/evolve.mjs).
+assert.match(renderZone, /float clockSpeed = mods.speed;[\s\S]*?advanceZoneAnimationClock\(zoneIndex, now, clockSpeed\)/);
 assert.match(renderZone, /wrapLookHue\(zone.hueShift, liveLookTuning.hueOffset\)/);
 assert.match(web, /key != "lookTuning"\) valid = false/);
 assert.match(web, /'expectedRevision','lookTuning'\]/);

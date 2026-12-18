@@ -160,6 +160,7 @@ import { deriveCardSessionView } from '../lib/cardSessionView.js';
 import { cardSurfaceForLifecycle } from '../lib/cardActionAuthority.js';
 import { activeLightTestPhase, getLightTestActivity, subscribeLightTestActivity } from '../lib/lightTestActivity.js';
 import { reconcileCardProjectFingerprint } from '../lib/cardProjectResolver.js';
+import { noteConnectedCardPatternBank } from '../lib/cardPatternBank.js';
 import { connectedCardCapabilities, connectedCardConfigLimitBytes, connectedCardEvidence, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { applyTypedLedCountToCard } from '../lib/applyLedCountToCard.js';
 import { cardSaveProjectFromSnapshot } from '../lib/cardSaveProject.js';
@@ -1666,6 +1667,8 @@ function Shell({ offlineUpdateController = null }) {
   // What the connected card can hold shapes the fingerprint of a project with
   // several arrangements (zone sets), so the memo below depends on it.
   const lifecycleCardCapabilitiesKey = JSON.stringify(connectedCardCapabilities(cardLink) || null);
+  // Previews and live controls follow the connected card's pattern bank (lib/cardPatternBank.js).
+  noteConnectedCardPatternBank(connectedCardCapabilities(cardLink));
   const lifecycleCardFingerprint = String(cardLink.readiness?.projectFingerprint || '');
   const lifecycleProject = useMemo(() => {
     const project = serializeProject();

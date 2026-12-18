@@ -17,7 +17,7 @@ import { REAL_PATTERNS, REAL_PATTERN_BY_ID, adaptPattern, adaptSavedLook, defaul
 import { useProject } from '../state/ProjectContext.jsx';
 import ListenToggle, { cardLacksCapability } from './ListenToggle.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
-import { getCardPatternById } from '../lib/cardPatternBank.js';
+import { bankPreviewPatternId, getCardPatternById } from '../lib/cardPatternBank.js';
 import { getPatternById } from '../lib/patternRegistry.js';
 import { CUSTOM_PATTERNS_EVENT, loadCustomPatterns } from '../lib/customPatterns.js';
 import { compilePattern, normalizePalette, renderPixelFrame } from '../lib/frameEngine.js';
@@ -337,6 +337,9 @@ function writeSectionDisplayOrder(projectId, ids) {
   // directly (sparkle, aurora…) or point at one via previewPatternId/preset.
   function resolveCodePatternId(patternId) {
     if (!patternId) return null;
+    // Connected to a card that plays bank 2: show what that card plays for the name.
+    const bank = bankPreviewPatternId(patternId);
+    if (bank) return bank;
     if (getPatternById(patternId)) return patternId;
     const card = getCardPatternById(patternId);
     const candidate = card?.previewPatternId || card?.preset;

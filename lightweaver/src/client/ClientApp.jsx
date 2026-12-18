@@ -8,10 +8,11 @@ import { createPieceApi } from './pieceApi.js';
 import { pieceHostFields } from './pieceHost.js';
 import { pieceRecordUrl, yourPiecesHash } from '../lib/pieceLinks.js';
 import { NEEDS_CARD_UPDATE_SENTENCE, cardCanLoadProject } from './clientProjectGate.js';
-import { lookSwatch } from './lookSwatch.js';
+import { lookPalette, lookSwatch } from './lookSwatch.js';
 import { clock, leftLine, nowLine, playingControl, playingHeading, playingSubheading, playingView } from './playingModel.js';
 import { ClientListen } from './ClientListen.jsx';
 import { cardTakesPlayerSound } from './clientSound.js';
+const ClientPlay = React.lazy(() => import('./ClientPlay.jsx'));
 import './client.css';
 
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
@@ -379,6 +380,7 @@ export default function ClientApp() {
           <button aria-current={tab === 'looks' ? 'page' : undefined} onClick={() => setTab('looks')}>Looks</button>
           <button aria-current={tab === 'tuning' ? 'page' : undefined} onClick={() => setTab('tuning')}>Tuning</button>
           <button aria-current={tab === 'playing' ? 'page' : undefined} onClick={() => setTab('playing')}>Playing</button>
+          <button aria-current={tab === 'play' ? 'page' : undefined} data-testid="player-tab-play" onClick={() => setTab('play')}>Play</button>
         </nav>
         <div className="cl-sr-only" role="status">{switching ? `Switching to ${switching.label}…` : active ? `${activeLabel}: ${active.label}` : ''}{blackout ? '. Lights off.' : ''}</div>
         {tab === 'looks' && <section aria-label="Installed looks">
@@ -403,6 +405,9 @@ export default function ClientApp() {
             })}
           </div>
         </section>}
+        {tab === 'play' && <React.Suspense fallback={<p className="cl-hint" role="status">Opening Play…</p>}>
+          <ClientPlay session={session} status={data.status} controls={data.controls} palette={lookPalette(active, bank)} lookName={active?.label || ''} />
+        </React.Suspense>}
         {tab === 'tuning' && <section className="cl-tuning" aria-labelledby="tuning-title">
           <h2 id="tuning-title">{active?.label || 'Current look'}</h2>
           {tuning?.motion ? <div className="cl-tuning-sliders" key={tuning.session}>

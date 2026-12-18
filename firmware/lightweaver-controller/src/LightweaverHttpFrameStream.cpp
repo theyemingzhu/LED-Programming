@@ -14,6 +14,7 @@
 #include "LightweaverCardStudio.h"
 #include "LightweaverFrameSource.h"
 #include "LightweaverFrameSourcePolicy.h"
+#include "LightweaverClientPolicy.h"
 
 namespace {
 WebServer* g_streamServer = nullptr;
@@ -33,7 +34,7 @@ uint32_t g_streamNextSequence = 1;
 void sendStreamCors() {
   lightweaverCrashNoteActivity(g_streamServer->uri().c_str());
   const String origin = g_streamServer->header("Origin");
-  if (corsOriginAllowed(origin)) {
+  if (corsOriginAllowed(origin) || clientStreamOriginAllowed(origin.c_str())) {
     g_streamServer->sendHeader("Access-Control-Allow-Origin", origin);
     g_streamServer->sendHeader("Vary", "Origin");
     g_streamServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");

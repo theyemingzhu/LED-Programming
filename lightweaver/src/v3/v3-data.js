@@ -9,6 +9,7 @@ import {
   getCardPatternFingerprint,
 } from '../lib/cardPatternBank.js';
 import { builtPatternEntry } from '../lib/builtPatternRegistry.js';
+import { bank2CardPatternEntry } from '../lib/cardPatternBank2Registry.js';
 
 const TEMPO_TO_SP = { Slow: 'SLOW', Medium: 'MED', Fast: 'FAST' };
 
@@ -60,8 +61,8 @@ export const REAL_PATTERNS = CARD_PATTERN_BANK.map(adaptPattern);
 // built registry, so every Layout lookup (swatch gradients, labels) reads them
 // the same way as a bank pattern without each call site knowing the difference.
 class PatternMap extends Map {
-  get(id) { return super.get(id) ?? builtPatternEntry(id) ?? undefined; }
-  has(id) { return super.has(id) || Boolean(builtPatternEntry(id)); }
+  get(id) { return super.get(id) ?? builtPatternEntry(id) ?? bank2CardPatternEntry(id) ?? undefined; }
+  has(id) { return super.has(id) || Boolean(builtPatternEntry(id)) || Boolean(bank2CardPatternEntry(id)); }
 }
 export const REAL_PATTERN_BY_ID = new PatternMap(REAL_PATTERNS.map(p => [p.id, p]));
 

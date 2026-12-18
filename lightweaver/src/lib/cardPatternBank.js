@@ -1,4 +1,5 @@
 import { PATTERN_PACK } from './patternPack.js';
+import { BANK2_PATTERN_BY_ID, PATTERN_BANK_VERSION, bank2PreviewId, cardPlaysPatternBank2 } from './cardPatternBank2.js';
 
 export const WARM_FADE_PATTERN_ID = 'warm-fade';
 
@@ -226,7 +227,7 @@ export const CORE_CARD_PATTERN_BANK = Object.freeze([
   },
 ]);
 
-const EXTENDED_CARD_PATTERN_BANK = Object.freeze([
+const EXTENDED_ALIAS_BANK = Object.freeze([
   { id: 'gradient', label: 'Gradient', description: 'Static colour gradient from palette start to end', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'linear-gradient(90deg,#ef476f,#ffd166,#06d6a0,#118ab2)' },
   { id: 'debug-xy', label: 'XY Position Map', description: 'Developer tool: x maps to hue, y to brightness', mode: 'procedural', preset: 'aurora', previewPatternId: 'aurora', preview: 'linear-gradient(135deg,#ff0000,#00ff00,#0000ff)' },
   { id: 'glitch', label: 'Glitch', description: 'Digital corruption - random color jumps and block freezes', mode: 'procedural', preset: 'matrix', previewPatternId: 'matrix', preview: 'linear-gradient(90deg,#00ffff 0% 15%,#ff00ff 15% 30%,#000000 30% 45%,#ffff00 45% 60%,#ff0000 60% 75%,#00ffff 75% 100%)' },
@@ -330,6 +331,17 @@ const EXTENDED_CARD_PATTERN_BANK = Object.freeze([
   { id: 'oil-painting', label: 'Oil Painting', description: 'Thick impasto brushstrokes with rich texture', mode: 'procedural', preset: 'lava', previewPatternId: 'lava', preview: 'conic-gradient(from 20deg, #cc3322, #ee8833, #ddcc22, #22aa44, #2244cc, #aa22cc, #cc3322)' },
   { id: 'sunrise-horizon', label: 'Sunrise Horizon', description: 'Dramatic sunrise with god rays and warm sky gradient', mode: 'procedural', preset: 'fire', previewPatternId: 'fire', preview: 'linear-gradient(180deg, #220022 0%, #aa2200 30%, #ff6600 60%, #ffcc00 80%, #ffff88 100%)' },
 ]);
+
+// Pattern bank 2 (lib/cardPatternBank2.js): names that are a pattern of their
+// own on a card that reports `patternBank` 2 or more. Each keeps its `preset`,
+// the older pattern a card without bank 2 plays under that name, so ids stay
+// stable and every card plays something for them. `bankPreviewPatternId` is
+// the Studio source for exactly what a bank 2 card plays.
+const EXTENDED_CARD_PATTERN_BANK = Object.freeze(EXTENDED_ALIAS_BANK.map(pattern => (
+  BANK2_PATTERN_BY_ID.has(pattern.id)
+    ? Object.freeze({ ...pattern, nativeBank: PATTERN_BANK_VERSION, bankPreviewPatternId: bank2PreviewId(pattern.id) })
+    : pattern
+)));
 
 // Pack 1 (shape-1): ten patterns the card plays natively from a shape recipe
 // (lib/shapePatternNative.js), never as a plain preset. They have no `preset`,
@@ -615,10 +627,57 @@ export function getCardPatternById(id) {
   return CARD_PATTERN_BY_ID.get(String(id || '').trim().toLowerCase()) || null;
 }
 
+// Which bank the config being built is for. A config is built in one
+// synchronous call (buildCardRuntimePackageFromProject), and the alias is
+// resolved in a dozen places under it, so the card's bank is set around that
+// call instead of being handed to each one. Outside such a call it is 1: every
+// name resolves to the pattern every card plays.
+let wirePatternBank = 1;
+
+/** Run `build` with pattern names resolved for a card with these capabilities. */
+export function withCardPatternBank(capabilities, build) {
+  const before = wirePatternBank;
+  wirePatternBank = cardPlaysPatternBank2(capabilities) ? PATTERN_BANK_VERSION : 1;
+  try { return build(); } finally { wirePatternBank = before; }
+}
+
+// The bank of the card Studio is connected to, for previews: what the screen
+// shows should be what that card plays. Set by the app when the card's
+// capabilities are read; 1 with no card or an older card.
+let connectedPatternBank = 1;
+export function noteConnectedCardPatternBank(capabilities) {
+  connectedPatternBank = cardPlaysPatternBank2(capabilities) ? PATTERN_BANK_VERSION : 1;
+}
+export const connectedCardPatternBank = () => connectedPatternBank;
+
+/** Does a card with these capabilities play this name as its own pattern? */
+export function cardPlaysOwnPattern(patternOrId, capabilities) {
+  const pattern = typeof patternOrId === 'object' && patternOrId ? patternOrId : getCardPatternById(patternOrId);
+  return Boolean(pattern?.nativeBank) && cardPlaysPatternBank2(capabilities);
+}
+
+/**
+ * The Studio pattern id that shows what the card plays for a bank 2 name
+ * ('lw2-jellyfish'), or null when the card (or `bank`) does not play bank 2 or
+ * the name is not in it.
+ */
+export function bankPreviewPatternId(patternId, bank = connectedPatternBank) {
+  if (bank < PATTERN_BANK_VERSION) return null;
+  return getCardPatternById(patternId)?.bankPreviewPatternId || null;
+}
+
+/** The id to send in a live control to the connected card: its own pattern on a bank 2 card. */
+export function getCardPatternLiveId(patternOrId) {
+  const pattern = typeof patternOrId === 'object' && patternOrId ? patternOrId : getCardPatternById(patternOrId);
+  if (pattern?.nativeBank && connectedPatternBank >= pattern.nativeBank) return pattern.id;
+  return getCardPatternRuntimeId(patternOrId);
+}
+
 export function getCardPatternRuntimeId(patternOrId) {
   const pattern = typeof patternOrId === 'object' && patternOrId
     ? patternOrId
     : getCardPatternById(patternOrId);
+  if (pattern?.nativeBank && wirePatternBank >= pattern.nativeBank) return pattern.id;
   return String(
     pattern?.preset ||
     pattern?.runtimePatternId ||
@@ -634,7 +693,9 @@ export function orderedCardPatterns(ids = []) {
     .filter(Boolean))];
   // A shape pattern is never sent as a plain preset: it plays from its recipe.
   const selected = requested.map(getCardPatternById).filter(pattern => pattern && pattern.shape !== true);
-  return selected.length ? selected : PRESET_CARD_PATTERN_BANK;
+  // For a bank 2 card a bank 2 name is listed as itself, not as its fallback.
+  const forCard = pattern => (pattern.nativeBank && wirePatternBank >= pattern.nativeBank ? { ...pattern, preset: pattern.id } : pattern);
+  return selected.length ? selected.map(forCard) : PRESET_CARD_PATTERN_BANK;
 }
 
 export function getCardPatternFingerprint(patternOrId) {

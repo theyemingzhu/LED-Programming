@@ -67,7 +67,7 @@ assert.ok(discoveryFrameStart > -1 && discoveryFrameEnd > discoveryFrameStart);
 const discoveryFrame = main.slice(discoveryFrameStart, discoveryFrameEnd);
 assert.match(discoveryFrame, /transmitPhysicalLeds\(LW_DISCOVERY_BRIGHTNESS/,
   'discovery frames must transmit at the capped discovery brightness');
-assert.match(main, /void transmitPhysicalLeds\(uint8_t brightnessByte[^]*?FastLED\.setBrightness\(brightnessByte\)/,
+assert.match(main, /void transmitPhysicalLeds\((?:uint8_t brightnessByte|uint16_t master16)[^]*?FastLED\.setBrightness\(brightnessByte\)/,
   'the central transmit path must apply the requested brightness byte');
 
 const safeDiscoveryStart = main.indexOf('String runtimeSafeDiscoveryOutput(uint8_t stepIndex)');

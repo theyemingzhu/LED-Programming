@@ -15,9 +15,11 @@ try {
   // The queued client-project-load change also opens POST /api/config for this
   // origin (capability clientProjectLoad). When it is in the tree, it is allowed.
   const withConfig = /"\/api\/config"/.test(readFileSync(resolve(root, 'src/LightweaverClientPolicy.h'), 'utf8'));
-  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : [])];
+  const POST = ['/api/sound/levels', '/api/control', '/api/client-playlist', '/api/client-pattern', ...(withConfig ? ['/api/config'] : []),
+    // Play with light (capability clientFrameStream): the owner permission and the frame stream.
+    '/api/owner/capability', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop'];
   const probes = [...(withConfig ? [] : ['/api/config']), '/api/frame', '/api/sound', '/api/sound/levels/', '/api/sound/levelz', '/api/exact/v1/sound/levels',
-    '/api/reboot', '/api/clear-project', '/api/card-name', '/api/stream/start', '/api/media/begin', '/api/owner/capability', '/api/rename'];
+    '/api/reboot', '/api/clear-project', '/api/card-name', '/api/stream/start', '/api/media/begin', '/api/rename'];
   const all = [...new Set([...GET, ...POST, ...probes])];
   const lines = [];
   for (const method of ['GET', 'POST', 'OPTIONS', 'PUT']) for (const uri of all) lines.push([method, uri]);
