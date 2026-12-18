@@ -10,6 +10,8 @@ const CONFIG_WRITE_TIMEOUT_MS = 20000;
 
 export async function connectClient(host, { bridge = false, expectedCardId = '' } = {}) {
   let request;
+  // The direct card authority, kept for Play (frame streaming). The card page relay cannot hold a stream.
+  let directAuthority = null;
   if (bridge) {
     const acquisition = acquireCardBridgeFromGesture(host, { acceptDiscovered: true });
     await acquisition.ready;
@@ -40,6 +42,7 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
         ? 'A different card answered. Your paired lights have not been changed.'
         : 'Your lights could not be reached. Join their Wi-Fi and try again.');
     }
+    directAuthority = authority;
     request = (path, options) => authority.request(path, { signal: AbortSignal.timeout(5000), ...options });
   }
   const status = validateClientStatus(await request('/api/status'), { cardId: expectedCardId });
@@ -47,6 +50,7 @@ export async function connectClient(host, { bridge = false, expectedCardId = '' 
   const session = { host, identity, request, mode: bridge ? 'Card page' : 'Local network', status };
   // Sound levels from the phone's microphone (only offered for a card that says it takes them from this page).
   session.soundTransport = bridge ? 'bridge' : 'http';
+  session.playAuthority = directAuthority;
   session.sendLevels = levels => (bridge
     ? sendCardBridgeRequest('levels', { levels }, { host, timeoutMs: 1500 })
     : request('/api/sound/levels', { method: 'POST', body: { l: levels } }));

@@ -3323,6 +3323,7 @@ String runtimeFirmwareInfo() {
   doc["cardName"] = runtimeCardName();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
+  doc["capabilities"]["clientFrameStream"] = 1;
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
