@@ -62,6 +62,9 @@ export function createLiveAudioBands({
   requestFrame = callback => globalThis.requestAnimationFrame(callback),
   cancelFrame = handle => globalThis.cancelAnimationFrame(handle),
   createFeatures = createShowAudioFeatures,
+  // Another sound in place of the microphone (a music or video file):
+  // async context => ({ source, release }). The analyser hears `source`.
+  openInput = null,
 } = {}) {
   let generation = 0;
   let session = null;
@@ -72,6 +75,7 @@ export function createLiveAudioBands({
     try { active.source?.disconnect?.(); } catch { /* already gone */ }
     try { active.analyser?.disconnect?.(); } catch { /* already gone */ }
     try { active.stream?.getTracks?.().forEach(track => track.stop()); } catch { /* already gone */ }
+    try { active.releaseInput?.(); } catch { /* already gone */ }
     try {
       const closing = active.context?.close?.();
       if (closing && typeof closing.catch === 'function') closing.catch(() => {});
@@ -86,20 +90,26 @@ export function createLiveAudioBands({
 
   async function start() {
     if (session) return { ok: true };
-    if (typeof getUserMedia !== 'function' || typeof AudioContextCtor !== 'function') {
+    if ((typeof getUserMedia !== 'function' && typeof openInput !== 'function') || typeof AudioContextCtor !== 'function') {
       return fail({ name: 'NotSupportedError' });
     }
     const mine = ++generation;
-    const active = { context: null, stream: null, source: null, analyser: null, frame: null };
+    const active = { context: null, stream: null, source: null, analyser: null, frame: null, releaseInput: null };
     session = active;
     try {
       // The context is created before the permission prompt: on iOS a context
       // made after an await never leaves the suspended state.
       active.context = new AudioContextCtor();
       try { await active.context.resume?.(); } catch { /* resumes on the next gesture */ }
-      active.stream = await getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
+      let opened = null;
+      if (typeof openInput === 'function') {
+        opened = await openInput(active.context);
+        active.releaseInput = opened?.release || null;
+      } else {
+        active.stream = await getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        });
+      }
       if (generation !== mine || session !== active) {
         // stop() was pressed while the prompt was open.
         release(active);
@@ -108,7 +118,7 @@ export function createLiveAudioBands({
       active.analyser = active.context.createAnalyser();
       active.analyser.fftSize = FFT_SIZE;
       active.analyser.smoothingTimeConstant = 0.15;
-      active.source = active.context.createMediaStreamSource(active.stream);
+      active.source = opened ? opened.source : active.context.createMediaStreamSource(active.stream);
       active.source.connect(active.analyser);
       const features = createFeatures({ sampleRate: active.context.sampleRate, fftSize: FFT_SIZE });
       let lastTick = now();
