@@ -347,6 +347,9 @@ What the card does:
 - `/api/control`: `playlist` accepts `play` (Carry on), `pause` (Stay),
   `next`, `previous`, and `{ "playlistGoto": <index> }`. Status adds
   `elapsedMs`, `held` and `momentId`.
+- Status `remainingSeconds` is the whole seconds left of the Moment while its
+  timer runs, and `null` when nothing counts down: a Stay, a `hold` end that
+  has reached its end, or a stopped playlist. 1.5.x reported 0 in those cases.
 
 ### Where the card departs from this
 

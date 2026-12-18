@@ -33,7 +33,7 @@ inline float clampOutputUnit(float value) {
   return value >= 1.0f ? 1.0f : value;
 }
 
-inline uint8_t composeOutputBrightness(
+inline uint16_t composeOutputBrightness16(
     const OutputBrightnessInputs& input,
     OutputSourceClass source) {
   if (input.blackedOut) return 0;
@@ -47,5 +47,13 @@ inline uint8_t composeOutputBrightness(
              clampOutputUnit(input.timelineLevel);
   }
 
-  return static_cast<uint8_t>(std::lround(clampOutputUnit(scale) * 255.0f));
+  return static_cast<uint16_t>(std::lround(clampOutputUnit(scale) * 65535.0f));
+}
+
+inline uint8_t composeOutputBrightness(
+    const OutputBrightnessInputs& input,
+    OutputSourceClass source) {
+  // The byte the owner-visible reports use; same rounding as before.
+  const uint16_t master16 = composeOutputBrightness16(input, source);
+  return static_cast<uint8_t>(std::lround(float(master16) / 257.0f));
 }

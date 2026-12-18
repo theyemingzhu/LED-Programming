@@ -1,5 +1,6 @@
 #include "LightweaverCrashNote.h"
 #include "LightweaverOwnerCapability.h"
+#include "LightweaverClientPolicy.h"
 
 namespace {
 LightweaverOwnerCapability g_ownerCapability;
@@ -126,7 +127,7 @@ bool g_ownerBodyRejected = false;
 void sendOwnerCors() {
   lightweaverCrashNoteActivity(g_ownerServer->uri().c_str());
   String origin = g_ownerServer->header("Origin");
-  if (corsOriginAllowed(origin)) {
+  if (corsOriginAllowed(origin) || clientStreamOriginAllowed(origin.c_str())) {
     g_ownerServer->sendHeader("Access-Control-Allow-Origin", origin);
     g_ownerServer->sendHeader("Vary", "Origin");
     g_ownerServer->sendHeader("Access-Control-Allow-Headers", "Content-Type,X-Lightweaver-Card-Id,X-Lightweaver-Boot-Id,X-Lightweaver-Owner-Session,X-Lightweaver-Operation-Generation,X-Lightweaver-Expected-Head,X-Lightweaver-Capability");
@@ -137,7 +138,7 @@ void sendOwnerCors() {
 }
 
 bool ownerOriginAllowed(const String& origin, const String& host) {
-  if (corsOriginAllowed(origin)) return true;
+  if (corsOriginAllowed(origin) || clientStreamOriginAllowed(origin.c_str())) return true;
   return origin == String("http://") + host;
 }
 

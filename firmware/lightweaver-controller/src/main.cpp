@@ -19,6 +19,7 @@
 #include "LightweaverFirmwareBootHealth.h"
 #include "LightweaverFirmwareUpdate.h"
 #include "LightweaverOutputPolicy.h"
+#include "LightweaverSmoothDim.h"
 #include "LightweaverNativeArmPolicy.h"
 #include "LightweaverRestartPolicy.h"
 #include "LightweaverSequenceActivationPolicy.h"
@@ -34,6 +35,7 @@
 #include "LightweaverMic.h"
 #include "LightweaverSoundLevels.h"
 #include "LightweaverSoundReaction.h"
+#include "LightweaverEvolve.h"
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverExactWritePolicy.h"
 #include "LightweaverCardNamePolicy.h"
@@ -196,6 +198,8 @@ bool activeZoneMirrorFlip[LW_MAX_ZONES] = {};
 // Sound reactions: the 1-based reactions[] index each runtime zone plays now
 // (0 = none). Rebuilt with the mirrors whenever a look starts.
 uint8_t activeZoneReact[LW_MAX_ZONES] = {};
+// Evolve: bit i set = runtime zone i plays with LightweaverEvolve's pace and hue.
+uint16_t activeZoneEvolve = 0;
 
 String pieceName = "Lightweaver";
 String runtimeMode = "sequence";
@@ -484,8 +488,9 @@ bool renderMirrorZone(const ZoneConfig& zone, uint8_t zoneIndex);
 CRGB colorForPreset(const String& preset);
 void showLeds();
 void showLeds(uint8_t brightnessByte);
-void pushPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass);
-void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass);
+void pushPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass);
+void transmitPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass);
+void transmitPhysicalLeds(int brightnessByte, OutputSourceClass sourceClass);  // 0..255
 void clearPhysicalLeds();
 void recordPhysicalShow();
 void updateOutputTelemetry(uint32_t now);
@@ -494,6 +499,7 @@ bool isValidLedColorOrder(const String& order);
 uint8_t computeColorOrderCode(const String& order);
 void fadeTo(float target, uint16_t durationMs);
 uint8_t computeBrightnessByte();
+uint16_t computeBrightness16();
 float readBrightnessKnob();
 bool pinIsPressed(int pin);
 const char* controlEventLabel(ControlEventType event);
@@ -1746,6 +1752,7 @@ static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookCo
     const bool live = zoneIndex < config.zoneCount && activeZoneSet == 0;
     activeZoneReact[zoneIndex] = live ? config.zoneReact[zoneIndex] : 0;
   }
+  activeZoneEvolve = activeZoneSet == 0 ? uint16_t(config.zoneEvolve & ((1u << config.zoneCount) - 1u)) : 0;
   if (look && look->hasZoneLooks && look->zoneCount > 0) {
     bool touched[LW_MAX_ZONES] = {};
     for (uint8_t lookZoneIndex = 0; lookZoneIndex < look->zoneCount; lookZoneIndex++) {
@@ -1754,6 +1761,8 @@ static void resolveActiveZoneReactions(const RuntimeConfig& config, const LookCo
       if (target >= config.zoneCount) continue;
       touched[target] = true;
       activeZoneReact[target] = look->zoneReact[lookZoneIndex];
+      if (look->zoneEvolve & (1u << lookZoneIndex)) activeZoneEvolve |= uint16_t(1u << target);
+      else activeZoneEvolve &= uint16_t(~(1u << target));
     }
   }
 }
@@ -2048,7 +2057,14 @@ bool renderZone(const ZoneConfig& zone, uint8_t zoneIndex, uint32_t now, float s
   mods.customDrift = zone.customDrift;
   mods.driftHueMin = zone.driftHueMin;
   mods.driftHueMax = zone.driftHueMax;
-  mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, mods.speed);
+  // Evolve: the pace leans faster and slower on slow clocks before the zone's
+  // clock advances (so motion stays continuous), and the colours lean a little.
+  float clockSpeed = mods.speed;
+  if (zoneIndex < LW_MAX_ZONES && (activeZoneEvolve & (1u << zoneIndex))) {
+    clockSpeed *= lightweaver::evolvePace(now);
+    mods.hueShift = wrapLookHue(mods.hueShift, lightweaver::evolveHue(now));
+  }
+  mods.patternClockMs = advanceZoneAnimationClock(zoneIndex, now, clockSpeed);
   mods.hasPatternClock = true;
   {
     // Sound reaction: colour post-pass only; the clock above is already final.
@@ -2387,21 +2403,29 @@ void fadeTo(float target, uint16_t durationMs) {
 
 void showLeds() {
   OutputSourceClass sourceClass = frameSourceIsStreaming() ? OUTPUT_EXTERNAL : OUTPUT_LOCAL;
-  pushPhysicalLeds(computeBrightnessByte(), sourceClass);
+  pushPhysicalLeds(computeBrightness16(), sourceClass);
 }
 
 void showLeds(uint8_t brightnessByte) {
-  pushPhysicalLeds(brightnessByte, OUTPUT_LOCAL);
+  pushPhysicalLeds(uint16_t(brightnessByte) * 257U, OUTPUT_LOCAL);
 }
 
-void pushPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass) {
+void pushPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass) {
   outputFrameCounter++;
   copyLogicalToPhysicalLeds(sourceClass);
   if (timelineRenderPass && sourceClass == OUTPUT_LOCAL) timelineMixPhysicalFrame();
-  transmitPhysicalLeds(brightnessByte, sourceClass);
+  transmitPhysicalLeds(master16, sourceClass);
 }
 
-void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass) {
+void transmitPhysicalLeds(uint16_t master16, OutputSourceClass sourceClass) {
+  // Smooth dim: FastLED gets the smallest byte at or above the request and the
+  // remainder is applied to the pixels with temporal dithering (never raises).
+  const SmoothDimSplit dim = smoothDimSplit(master16);
+  const uint8_t brightnessByte = dim.byte;
+  outputDithering = FastLED.getFPS() >= 100;
+  if (dim.residual < 65535U && physicalLeds != nullptr) {
+    smoothDimApply(physicalLeds, allocatedPixels, dim.residual, outputDithering, outputFrameCounter);
+  }
   FastLED.setBrightness(brightnessByte);
   lastRequestedOutputBrightnessByte = brightnessByte;
   lastOutputBrightnessByte = brightnessByte;
@@ -2411,13 +2435,17 @@ void transmitPhysicalLeds(uint8_t brightnessByte, OutputSourceClass sourceClass)
   }
   outputPowerLimited = lastOutputBrightnessByte < lastRequestedOutputBrightnessByte;
   lastOutputSourceClass = sourceClass;
-  outputDithering = FastLED.getFPS() >= 100;
   FastLED.setDither(outputDithering);
   const uint32_t showStartedUs = micros();
   FastLED.show();
   const uint32_t showUs = micros() - showStartedUs;
   if (showUs > outputTimingWindow.showMaxUs) outputTimingWindow.showMaxUs = showUs;
   recordPhysicalShow();
+}
+
+// Whole-byte callers (safety clears, beacon, discovery) keep their exact bytes.
+void transmitPhysicalLeds(int brightnessByte, OutputSourceClass sourceClass) {
+  transmitPhysicalLeds(uint16_t(constrain(brightnessByte, 0, 255) * 257), sourceClass);
 }
 
 void clearPhysicalLeds() {
@@ -2479,6 +2507,10 @@ bool isValidLedColorOrder(const String& order) {
 }
 
 uint8_t computeBrightnessByte() {
+  return uint8_t((uint32_t(computeBrightness16()) + 128U) / 257U);
+}
+
+uint16_t computeBrightness16() {
   OutputBrightnessInputs input{};
   input.brightnessLimit = brightnessLimit;
   input.lookBrightness = timelineMixedLookBrightness(
@@ -2489,7 +2521,7 @@ uint8_t computeBrightnessByte() {
   input.knob = int32_t(recoveryBrightnessBypassUntilMs - millis()) > 0 ? 1.0f : readBrightnessKnob();
   input.manualBrightness = manualBrightness;
   input.blackedOut = blackedOut;
-  return composeOutputBrightness(
+  return composeOutputBrightness16(
       input,
       frameSourceIsStreaming() ? OUTPUT_EXTERNAL : OUTPUT_LOCAL);
 }
@@ -3282,12 +3314,16 @@ String runtimeFirmwareInfo() {
   doc["capabilities"]["layerFlow"] = LW_LAYER_FLOW_VERSION;
   doc["capabilities"]["layerRecipes"] = LW_LAYER_RECIPES_VERSION;
   doc["capabilities"]["frameReadback"] = LW_FRAME_READBACK_VERSION;
+  doc["capabilities"]["smoothDim"] = LW_SMOOTH_DIM_VERSION;
   doc["capabilities"]["studioStreamPriority"] = LW_STUDIO_STREAM_PRIORITY_VERSION;
   doc["capabilities"]["configFileStore"] = lightweaver::kConfigFileStoreVersion;
   doc["capabilities"]["shapePatterns"] = LW_SHAPE_PATTERNS_VERSION;
+  // Bank 2 pattern names play as their own patterns (LightweaverPatternBank.h).
+  doc["capabilities"]["patternBank"] = LW_PATTERN_BANK_CAPABILITY;
   doc["capabilities"]["soundLevels"] = LW_SOUND_LEVELS_VERSION;
   doc["capabilities"]["cardMic"] = LW_CARD_MIC_VERSION;
   doc["capabilities"]["soundReactions"] = lightweaver::LW_SOUND_REACTIONS_VERSION;
+  doc["capabilities"]["evolve"] = lightweaver::LW_EVOLVE_VERSION;
   doc["capabilities"]["clientSoundLevels"] = 1;
   doc["capabilities"]["cardName"] = lightweaver::kCardNameVersion;
   doc["capabilities"]["sharedClock"] = LW_SHARED_CLOCK_VERSION;
@@ -3301,6 +3337,7 @@ String runtimeFirmwareInfo() {
   doc["cardName"] = runtimeCardName();
   doc["capabilities"]["warmFade"] = 1;
   doc["capabilities"]["clientProjectLoad"] = 1;
+  doc["capabilities"]["clientFrameStream"] = 1;
   lightweaverReportRecordedMedia(doc["capabilities"].as<JsonObject>());
   doc["capabilities"]["firmwareUpdate"]["version"] = LW_FIRMWARE_UPDATE_VERSION;
   doc["capabilities"]["firmwareUpdate"]["network"] = true;
@@ -4507,8 +4544,12 @@ String runtimePlaylistStatusJson() {
   const uint8_t idx = hasMoment ? timelineMomentEntry[moment] : 0;
   const uint32_t elapsed = hasMoment ? lwTimelineElapsed(timelinePlayer, timelineMoments, now) : 0;
   const bool playing = configured && runtimePlaylistPlaying();
+  // Time left counts down only while a Moment's timer runs. A Stay, the end of a
+  // hold, or a stopped playlist has no countdown, so it reports null, never 0
+  // (a 0 reads as a countdown that has run out).
+  const bool countingDown = playing && hasMoment && !timelinePlayer.finished;
   uint32_t remainingSeconds = 0;
-  if (playing && !timelinePlayer.finished) {
+  if (countingDown) {
     const uint32_t length = timelineMoments[moment].lengthMs;
     const uint32_t left = elapsed < length ? length - elapsed : 0;
     remainingSeconds = left / 1000;
@@ -4519,7 +4560,8 @@ String runtimePlaylistStatusJson() {
   doc["entryIndex"] = idx;
   doc["entryCount"] = entryCount;
   doc["patternId"] = (configured && entryCount) ? runtimeConfig.playlist.entries[idx].patternId : String("");
-  doc["remainingSeconds"] = remainingSeconds;
+  if (countingDown) doc["remainingSeconds"] = remainingSeconds;
+  else doc["remainingSeconds"] = nullptr;
   // Timeline additions (docs/timeline.md section 4).
   doc["momentId"] = hasMoment ? runtimeConfig.playlist.entries[idx].patternId : String("");
   doc["elapsedMs"] = elapsed;
@@ -4972,6 +5014,7 @@ String runtimeZonesJson() {
     // The installed reaction (1-based table index), only for the project's own
     // zones[]: a zone set's geometry has none. Emitted only when set.
     if (activeZoneSet == 0 && runtimeConfig.zoneReact[i] != 0) obj["react"] = runtimeConfig.zoneReact[i];
+    if (activeZoneSet == 0 && (runtimeConfig.zoneEvolve & (1u << i))) obj["evolve"] = true;
     // Symmetry sides, as installed (a look may override mirroring while it
     // plays). Emitted only when set, so a project without sides reads back
     // byte-for-byte as it did before the feature existed.

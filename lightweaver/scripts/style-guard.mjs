@@ -44,7 +44,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', '.next', 'co
   'playwright-report', 'tests', 'test', '__tests__', 'vendor', 'fonts', 'images', 'img', 'assets']);
 // Generated / converter output and vendored sheets: listed in the PR, never rewritten. Glob-ish prefixes.
 // Lightweaver: LED pattern colour data (content, not interface) and the firmware's own visitor page.
-const EXEMPT_PREFIXES = ['**/generated/', '**/*.min.', '**/*.test.', '**/*.spec.', '**/*.d.ts', 'src/lib/cardPatternBank.', 'src/lib/patterns-library.', 'src/visitor/'];
+const EXEMPT_PREFIXES = ['**/generated/', '**/*.min.', '**/*.test.', '**/*.spec.', '**/*.d.ts', 'src/lib/cardPatternBank', 'src/lib/patterns-library.', 'src/visitor/'];
 // Opt-in extra kinds (Teajia #450, AW d761fda). Turn on in a project that has finished
 // its build; adding one later means re-running --write once (--allow-raise).
 //   'stock'    Tailwind built-in colours (text-white, bg-black, red-700) counted as colours

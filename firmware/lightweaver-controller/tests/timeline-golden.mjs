@@ -145,7 +145,7 @@ const moveTo = functionBody(main, 'static bool timelineMoveTo(', 'main.cpp');
 assert.match(moveTo, /lwTimelineNext\([^;]*, shown\);/);
 assert.match(moveTo, /lwTimelinePrevious\([^;]*, shown\);/);
 assert.match(moveTo, /lwTimelineGoto\([^;]*, shown\);/);
-assert.match(functionBody(main, 'uint8_t computeBrightnessByte(', 'main.cpp'), /input\.timelineLevel = timelineOutputLevel\(\);/);
+assert.match(functionBody(main, 'uint16_t computeBrightness16(', 'main.cpp'), /input\.timelineLevel = timelineOutputLevel\(\);/);
 
 // The card button: next Moment while one plays, next look otherwise.
 assert.match(functionBody(main, 'void handleControlEvent(', 'main.cpp'),
