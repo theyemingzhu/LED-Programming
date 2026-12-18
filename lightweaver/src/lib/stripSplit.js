@@ -208,3 +208,32 @@ export function nextSplitNames(baseName, count, takenNames = []) {
   }
   return names;
 }
+
+// Names for the pieces of a CUT or DIVIDE ("Strip 2" -> "Strip 2A", "Strip 2B").
+// The rule alternates so a name always says how it was made and never repeats:
+//   - a name ending in a cut letter after a digit ("Strip 2A") takes numbers:
+//     "Strip 2A1", "Strip 2A2";
+//   - a name ending in a digit ("Strip 2", "Strip 2A1") takes letters:
+//     "Strip 2A", "Strip 2B", ... then "AA", "AB" after Z;
+//   - any other name ("Ring") takes a space and letters: "Ring A", "Ring B".
+// A name already taken by another strip is skipped, never reused.
+const cutLetters = index => {
+  let n = index; let out = '';
+  do { out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return out;
+};
+export function nextCutNames(baseName, count, takenNames = []) {
+  const taken = new Set(takenNames);
+  const base = String(baseName || 'Strip').trim() || 'Strip';
+  const numbered = /\d[A-Z]+$/.test(base);
+  const lettered = /\d$/.test(base);
+  const names = [];
+  for (let index = 0; names.length < count; index += 1) {
+    const tag = numbered ? String(index + 1) : cutLetters(index);
+    const candidate = numbered || lettered ? `${base}${tag}` : `${base} ${tag}`;
+    if (taken.has(candidate)) continue;
+    taken.add(candidate);
+    names.push(candidate);
+  }
+  return names;
+}

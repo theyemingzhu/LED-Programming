@@ -1051,7 +1051,7 @@ export function DrawModePanel({
     },
     // An equal split. Returns { error, ids }: the new strips' ids, in order, so the caller can place them.
     // `counts` (optional) is an uneven plan: one LED count per section, adding up to the strip.
-    divide: (stripId, sections, counts) => {
+    divide: (stripId, sections, counts, options) => {
       const strip = stripById.get(stripId);
       const count = Number(sections);
       if (!strip) return { error: 'This strip is not in the project', ids: [] };
@@ -1061,7 +1061,7 @@ export function DrawModePanel({
         return { error: `Enter a whole number from 2 to ${divideSectionsCap(strip)}.`, ids: [] };
       }
       const plan = Array.isArray(counts) && counts.length === count ? planStripSplitFromCounts(strip.pixelCount, counts, cardTables.limits.zones) : null;
-      const divided = divideStripIntoSections(stripId, plan?.counts || planStripSplitCounts(strip.pixelCount, count, cardTables.limits.zones)?.counts || count);
+      const divided = divideStripIntoSections(stripId, plan?.counts || planStripSplitCounts(strip.pixelCount, count, cardTables.limits.zones)?.counts || count, { cut: Boolean(options?.cut) });
       if (!divided) return { error: 'This strip could not be divided. Check its path and runs in Advanced wiring, then try again.', ids: [] };
       return { error: '', ids: divided };
     },

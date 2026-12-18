@@ -1,4 +1,5 @@
 import { playheadTarget } from './timelineKeys.js';
+import { EmptyHint } from '../layers/EmptyHint.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useCardStatus } from '../../../hooks/useCardStatus.js';
@@ -352,7 +353,10 @@ export function TimelineBar({ state }) {
             <div className="tl-empty" data-testid="timeline-empty" data-timeline-drop="moments"
                  onDragOver={event => { if (Array.from(event.dataTransfer.types).includes('application/x-lightweaver-comp')) event.preventDefault(); }}
                  onDrop={event => { const id = event.dataTransfer.getData('application/x-lightweaver-comp'); if (id) { event.preventDefault(); store.addMoment({ kind: 'comp', id }, 0); } }}>
-              <p>Drag a comp or a swatch here to start a timeline.</p>
+              <EmptyHint testId="timeline-empty-hint"
+                         action={arrangements?.activeId ? { label: 'Add the open comp', testId: 'timeline-empty-add', onClick: () => store.addMoment({ kind: 'comp', id: arrangements.activeId }, 0) } : null}>
+                Drag a comp or a swatch here to start a timeline.
+              </EmptyHint>
             </div>
           )}
           {hasMoments && narrow && <MomentList moments={moments} arrangements={arrangements} selectedId={selectedId} onSelect={select} actions={actions} onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })}/>}

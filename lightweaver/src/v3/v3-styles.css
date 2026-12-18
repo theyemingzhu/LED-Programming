@@ -103,6 +103,7 @@
   /* rows: Layers, Comps, Swatches (list) and Advanced share one height, one indent step and one hover */
   --row-h: calc(var(--space-1) * 6.5);
   --row-indent: var(--space-3);
+  /* Workspace comfort (Preferences): the page root carries data-density and data-text. */
   --row-hover: var(--bg-elev);
   /* quiet until needed: row and footer controls rest here and rise to full on panel hover or focus */
   --quiet-rest: 0.45;
@@ -114,13 +115,13 @@
   --lw-tap: var(--control-h);   /* every "tap-size" rule follows the control height: 32 desktop, 36 phone, 44 touch */
   --text-page-title: 22px;
   --text-title: 18px;
-  --text-section: 15px;
-  --text-card-title: 13px;
-  --text-body: 13px;
-  --text-control: 13px;
-  --text-small: 12px;
-  --text-caption: 11px;
-  --text-micro: 11px;  /* functional text never below 11px (was 10px) */
+  --text-section: calc(15px * var(--text-scale, 1));
+  --text-card-title: calc(13px * var(--text-scale, 1));
+  --text-body: calc(13px * var(--text-scale, 1));
+  --text-control: calc(13px * var(--text-scale, 1));
+  --text-small: calc(12px * var(--text-scale, 1));
+  --text-caption: calc(11px * var(--text-scale, 1));
+  --text-micro: calc(11px * var(--text-scale, 1));  /* functional text never below 11px (was 10px) */
 
   /* --- type --- */
   /* Sign-in window art: walnut, moss and ember (sign-in-dialog.css). */
@@ -164,6 +165,10 @@
   --tool-side-width: 340px;                     /* a room tab's control column beside its stage (Looks › Design) */
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
 }
+
+/* Workspace comfort (Preferences > Workspace). Compact is the default and needs no rule. */
+:root[data-density="comfortable"] { --row-h: calc(var(--space-1) * 8); --row-indent: var(--space-4); }
+:root[data-text="larger"] { --text-scale: 1.1; }
 
 /* Touch screens get 44px controls; desktop stays slim (28/32). */
 @media (pointer: coarse) { :root { --control-h: var(--control-h-touch); } }

@@ -61,3 +61,13 @@ export function wiringTints(gpioColors) {
   }
   return tints;
 }
+
+// Selection wears the colour of the layer the strip is in (the colour bar on its
+// Layers row), lifted so it reads on the dark canvas. Same hue, same chroma floor.
+const SELECTION_LIGHTNESS = 0.8;
+const SELECTION_CHROMA = 0.09;
+export function selectionTint(tint) {
+  const match = /^oklch\(\s*[\d.]+%?\s+([\d.]+)\s+([\d.]+)/.exec(String(tint || ''));
+  if (!match) return 'var(--accent-hi)';
+  return `oklch(${SELECTION_LIGHTNESS} ${Math.max(Number(match[1]), SELECTION_CHROMA)} ${match[2]})`;
+}

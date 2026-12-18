@@ -14,7 +14,7 @@ const ROTATE_CURSOR = `url("data:image/svg+xml;utf8,${encodeURIComponent(
 )}") 12 12, crosshair`;
 export const ROTATE_CURSOR_VALUE = ROTATE_CURSOR;
 
-export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled, showHandles = true, scaling = true, onRotateStart, onScaleStart }) {
+export function SelectionBox({ color = 'var(--accent)', box, rotateDrag, scaleDrag = null, unit, disabled, showHandles = true, scaling = true, onRotateStart, onScaleStart }) {
   const shown = rotateDrag?.box || box;
   if (!shown || !(unit > 0)) return null;
   const pad = PAD_PX * unit;
@@ -54,12 +54,12 @@ export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled
       <g data-testid="selection-box" data-rotating={turning || undefined}
          transform={turning ? `rotate(${rotateDrag.degrees} ${shown.cx} ${shown.cy})` : undefined}>
         <rect data-testid="selection-box-outline" x={left} y={top} width={right - left} height={bottom - top}
-              fill="none" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+              fill="none" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
         {showHandles && sides.map(side => (
           <g key={`s-${side.id}`}>
             <rect data-testid={`selection-handle-${side.id}`}
                   x={side.x - handle / 2} y={side.y - handle / 2} width={handle} height={handle}
-                  fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+                  fill="var(--bg-panel)" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
             {/* The grab area leans outward so it never covers a strip lying on the box edge. */}
             {scaling && <rect data-testid={`selection-scale-${side.id}`}
                   x={side.x - handle / 2 + side.dx * 3 * unit} y={side.y - handle / 2 + side.dy * 3 * unit} width={handle} height={handle} fill="transparent"
@@ -71,7 +71,7 @@ export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled
         {showHandles && corners.map(corner => (
           <rect key={`h-${corner.id}`} data-testid={`selection-handle-${corner.id}`}
                 x={corner.x - handle / 2} y={corner.y - handle / 2} width={handle} height={handle}
-                fill="var(--bg-panel)" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+                fill="var(--bg-panel)" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
         ))}
         {showHandles && scaling && corners.map(corner => (
           <rect key={`c-${corner.id}`} data-testid={`selection-scale-${corner.id}`}
@@ -93,7 +93,7 @@ export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled
       {turning && rotateDrag.pointer && (
         <g data-testid="selection-rotate-readout" pointerEvents="none">
           <rect x={rotateDrag.pointer.x + 14 * unit} y={rotateDrag.pointer.y - 30 * unit} width={54 * unit} height={20 * unit} rx={4 * unit}
-                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke"/>
           <text x={rotateDrag.pointer.x + 41 * unit} y={rotateDrag.pointer.y - 16 * unit} textAnchor="middle"
                 fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{readout}</text>
         </g>
@@ -101,7 +101,7 @@ export function SelectionBox({ box, rotateDrag, scaleDrag = null, unit, disabled
       {scaleDrag?.pointer && (
         <g data-testid="selection-scale-readout" pointerEvents="none">
           <rect x={scaleDrag.pointer.x + 14 * unit} y={scaleDrag.pointer.y - 30 * unit} width={112 * unit} height={20 * unit} rx={4 * unit}
-                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke"/>
           <text x={scaleDrag.pointer.x + 70 * unit} y={scaleDrag.pointer.y - 16 * unit} textAnchor="middle"
                 fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{scaleDrag.size}</text>
         </g>
@@ -128,14 +128,14 @@ export function PivotMark({ pivot, unit }) {
 const END_DOT_PX = 4.5;
 const END_HIT_PX = 8;
 
-export function StripEndHandles({ handles, endDrag, unit, disabled, onStart }) {
+export function StripEndHandles({ color = 'var(--accent)', handles, endDrag, unit, disabled, onStart }) {
   if (!handles || !(unit > 0)) return null;
   const ends = [{ which: 'start', label: 'Start of the strip', ...handles.start }, { which: 'end', label: 'End of the strip', ...handles.end }];
   return (
     <>
       {ends.map(end => (
         <g key={end.which} data-testid={`strip-end-${end.which}`} data-dragging={endDrag?.which === end.which || undefined}>
-          <circle cx={end.x} cy={end.y} r={END_DOT_PX * unit} fill="var(--bg-panel)" stroke="var(--accent)"
+          <circle cx={end.x} cy={end.y} r={END_DOT_PX * unit} fill="var(--bg-panel)" stroke={color}
                   strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
           <circle data-testid={`strip-end-hit-${end.which}`} cx={end.x} cy={end.y} r={END_HIT_PX * unit} fill="transparent"
                   aria-label={`Drag to trim or extend: ${end.label}`}
@@ -147,7 +147,7 @@ export function StripEndHandles({ handles, endDrag, unit, disabled, onStart }) {
       {endDrag?.pointer && (
         <g data-testid="strip-end-readout" pointerEvents="none">
           <rect x={endDrag.pointer.x + 14 * unit} y={endDrag.pointer.y - 30 * unit} width={64 * unit} height={20 * unit} rx={4 * unit}
-                fill="var(--bg-panel)" fillOpacity="0.92" stroke="var(--accent)" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+                fill="var(--bg-panel)" fillOpacity="0.92" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke"/>
           <text x={endDrag.pointer.x + 46 * unit} y={endDrag.pointer.y - 16 * unit} textAnchor="middle"
                 fontSize={12 * unit} fill="white" fontFamily="var(--font-ui, sans-serif)">{endDrag.length}</text>
         </g>

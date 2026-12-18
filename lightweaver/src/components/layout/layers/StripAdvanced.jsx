@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { insertStripAfter } from '../../../lib/groupings.js';
+import { rangeFillProps } from '../../../lib/rangeFill.js';
+import { LED_COUNT_MAX } from '../../../lib/controlScale.js';
+import { EmptyHint } from './EmptyHint.jsx';
 import { DensitySelect } from './LayerOptions.jsx';
 import './strip-advanced.css';
 import { DockBarTools, DockTitle, useDockFold } from './dock/PanelDock.jsx';
@@ -50,7 +53,7 @@ export function clampCutAfter(text, count) {
 }
 
 // A number field that commits on blur or Enter.
-function NumberField({ value, shown = value, disabled, onCommit, testId, label, step = '1', min = '1' }) {
+function NumberField({ value, shown = value, disabled, onCommit, testId, label, step = '1', min = '1', max, id }) {
   const [draft, setDraft] = useState(null);
   useEffect(() => setDraft(null), [value]);
   const commit = () => {
@@ -58,8 +61,10 @@ function NumberField({ value, shown = value, disabled, onCommit, testId, label, 
     setDraft(null);
     if (had !== null && String(had).trim() !== '' && Number(had) !== Number(value)) onCommit(Number(had));
   };
-  return <input className="lopt-input lopt-number sadv-num" type="number" min={min} step={step} inputMode={step === '1' ? 'numeric' : 'decimal'}
-    value={draft ?? shown} data-testid={testId} aria-label={label} disabled={disabled}
+  const shownValue = draft ?? shown;
+  return <input id={id} className="lopt-input lopt-number sadv-num" type="number" min={min} max={max} step={step} inputMode={step === '1' ? 'numeric' : 'decimal'}
+    {...rangeFillProps(shownValue, min, max)}
+    value={shownValue} data-testid={testId} aria-label={label} disabled={disabled}
     onFocus={event => event.target.select()} onChange={event => setDraft(event.target.value)} onBlur={commit}
     onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/>;
 }
@@ -71,7 +76,7 @@ function IconButton({ icon, label, testId, onClick, disabled, danger = false }) 
   );
 }
 
-export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, wiringLocked = false, onCutPreview = null, reveal = 0 }) {
+export function StripAdvanced({ onSelectFirst = null, strip, selectionCount = 0, actionsRef, update, wiringLocked = false, onCutPreview = null, reveal = 0 }) {
   // The dock holds the fold; in Wiring, outside the dock, it is remembered under its old key.
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const sectionRef = useRef(null);
@@ -111,7 +116,12 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
   // The strip's icon tools sit in the bottom bar, after its name.
   let tools = null;
   if (!strip) {
-    body = <p className="sadv-empty" data-testid="strip-advanced-empty">{selectionCount > 1 ? 'Select one strip to see its settings.' : 'Select a strip to see its settings.'}</p>;
+    body = (
+      <EmptyHint className="sadv-empty" testId="strip-advanced-empty"
+                 action={onSelectFirst ? { label: 'Select a strip', testId: 'sadv-empty-select', onClick: onSelectFirst } : null}>
+        {selectionCount > 1 ? 'Select one strip to see its settings.' : 'Select a strip to see its settings.'}
+      </EmptyHint>
+    );
   } else if (strip.twinOf) {
     // A twin is a drawing of another strip wired in parallel. It holds no LEDs of
     // its own, so there is no output, pin, count, length or divide to set here.
@@ -132,6 +142,8 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
     const densityScope = actions.densityScope?.(strip.id) || '';
     const length = actions.lengthInfo?.(strip.id) || { metres: '', reason: '' };
     const lengthOff = wiringLocked || Boolean(length.reason);
+    // Length and LED count move together at one density, so the longest strip is the one at the LED limit.
+    const lengthMax = Number(length.metres) > 0 && stripLedCount > 0 ? Number(length.metres) * LED_COUNT_MAX / stripLedCount : undefined;
     const divideInfo = actions.divideInfo?.(strip.id) || { can: false, reason: '', max: 2 };
     const divideMax = Math.max(2, divideInfo.max || 2);
     const divideValue = Math.min(divideMax, Math.max(2, Math.trunc(Number(sections)) || 2));
@@ -145,8 +157,8 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
     const reflectionPoints = actions.reflectionPoints?.(strip.id) || [];
     const hasReflection = Boolean(actions.hasReflection?.(strip.id));
 
-    const divideStrip = (count, counts) => {
-      const made = actions.divide?.(strip.id, count, counts);
+    const divideStrip = (count, counts, options) => {
+      const made = actions.divide?.(strip.id, count, counts, options);
       if (!made || made.error) { run(made?.error || 'This strip could not be divided.'); return; }
       // Each new section sits right after the one before it, in every arrangement.
       // Part of the same edit as the divide, so one Undo takes both back.
@@ -156,7 +168,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
     const divideHere = () => {
       if (!cutAfter) return;
       setCutActive(false);
-      divideStrip(2, [cutAfter, stripLedCount - cutAfter]);
+      divideStrip(2, [cutAfter, stripLedCount - cutAfter], { cut: true });
     };
     const firstLight = () => {
       const message = actions.startFirstLightPick?.(strip.id);
@@ -204,12 +216,12 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
         {densityScope && <p className="sadv-note" data-testid="sadv-density-scope">Shared by every part of {densityScope}.</p>}
 
         <div className="sadv-row">
-          <span className="sadv-label">Length</span>
+          <label className="sadv-label" htmlFor="sadv-length-input">Length</label>
           <span className="sadv-controls">
             <IconButton icon={Icon.minus} label="Make the strip 10% shorter" testId="sadv-length-down" disabled={lengthOff}
                         onClick={() => run(actions.scaleLength?.(strip.id, -1))}/>
             <NumberField value={length.metres} shown={Number.isFinite(Number(length.metres)) && length.metres !== '' ? Number(length.metres).toFixed(2) : ''}
-                         step="0.01" min="0.01" testId="sadv-length" label="Length in meters" disabled={lengthOff}
+                         step="0.01" min="0.01" max={lengthMax} id="sadv-length-input" testId="sadv-length" label="Length in meters" disabled={lengthOff}
                          onCommit={metres => run(actions.setLength?.(strip.id, metres))}/>
             <span className="sadv-unit">m</span>
             <IconButton icon={Icon.plus} label="Make the strip 10% longer" testId="sadv-length-up" disabled={lengthOff}
@@ -219,10 +231,11 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
         {length.reason && <p className="sadv-note">{length.reason}.</p>}
 
         <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-divide-count">Divide</label>
+          <label className="sadv-label" htmlFor="sadv-divide-count" title="Divide: cut into equal connected sections">Split into</label>
           <span className="sadv-controls">
             <input id="sadv-divide-count" className="lopt-input lopt-number sadv-num" type="number" min="2" max={divideMax} step="1" inputMode="numeric"
                    data-testid="sadv-divide-count" aria-label="Number of equal sections" value={sections}
+                   {...rangeFillProps(sections, 2, divideMax)}
                    disabled={wiringLocked || !divideInfo.can}
                    onFocus={event => event.target.select()} onChange={event => setSections(event.target.value)}
                    onBlur={() => setSections(String(divideValue))}
@@ -233,15 +246,15 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
           </span>
         </div>
         <div className="sadv-row">
-          <label className="sadv-label" htmlFor="sadv-divide-at">Cut after</label>
+          <label className="sadv-label" htmlFor="sadv-divide-at" title="Cut after: divide into two parts after this LED">Cut after LED</label>
           <span className="sadv-controls">
             <input id="sadv-divide-at" className="lopt-input lopt-number sadv-num" type="number" min="1" max={Math.max(1, stripLedCount - 1)} step="1" inputMode="numeric"
                    data-testid="sadv-divide-at" aria-label="LED to divide after" value={cutDraft} disabled={divideAtOff}
+                   {...rangeFillProps(cutDraft, 1, Math.max(1, stripLedCount - 1))}
                    onFocus={event => { event.target.select(); setCutActive(true); }}
                    onChange={event => { setCutDraft(event.target.value); setCutActive(true); }}
                    onBlur={() => { setCutActive(false); setCutDraft(String(cutAfter || defaultCutAfter(stripLedCount))); }}
                    onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); divideHere(); } }}/>
-            <span className="sadv-unit">LED</span>
             <IconButton icon={Icon.cut} label={divideAtReason || 'Divide into two parts after this LED'} testId="sadv-divide-here"
                         disabled={divideAtOff || !cutAfter} onClick={divideHere}/>
           </span>
@@ -253,7 +266,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
           const angle = Number.isFinite(Number(strip.angle)) ? Number(strip.angle) : 0;
           return (
             <div className="sadv-row" data-testid="sadv-facing">
-              <span className="sadv-label">Faces</span>
+              <label className="sadv-label" htmlFor="sadv-facing-input" title="Which way the LEDs point (faces)">Facing</label>
               <span className="sadv-controls">
                 <button type="button" className="lyr-icon sadv-icon" data-testid="sadv-facing-omni" aria-pressed={omni}
                         aria-label={omni ? 'Light shines all around. Click to point it one way.' : 'Light points one way. Click to make it shine all around.'}
@@ -261,7 +274,7 @@ export function StripAdvanced({ strip, selectionCount = 0, actionsRef, update, w
                         onClick={() => run(actions.setFacing(strip.id, { emit: omni ? 'dir' : 'omni' }))}>
                   {omni ? Icon.omni : <span className="sadv-facing-arrow" style={{ transform: `rotate(${angle}deg)` }}>{Icon.facing}</span>}
                 </button>
-                <NumberField value={angle} step="1" min="-180" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
+                <NumberField value={angle} step="1" min="-180" max="180" id="sadv-facing-input" testId="sadv-facing-angle" label="Direction in degrees, 0 is up, 90 is right"
                              disabled={omni} onCommit={degrees => {
                                const next = normalizeFacingAngle(degrees);
                                if (next !== null) run(actions.setFacing(strip.id, { angle: next }));

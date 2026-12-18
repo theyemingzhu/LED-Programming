@@ -85,7 +85,6 @@
 
 /* What the panel is acting on is named at the left of its bottom bar, small and quiet, like the status in Illustrator's panel foot. */
 .ptn-target, .sadv-target { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-lo); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
-.motion-empty { margin: 0; padding: var(--space-2); color: var(--text-lo); font-size: var(--text-small); }
 
 /* Bottom bars: one height, a ground a touch darker than the body, a hairline on top. Text left, icons right in 24px targets. Larger targets stay for touch. */
 @media (pointer: fine) and (min-width: 601px) {

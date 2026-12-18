@@ -137,7 +137,7 @@ export function OverlayRow({
  * `rowProps(overlay)` gives each row what LayersPanel passes (selection,
  * drag, names).
  */
-export function OverlaysSection({ grouping, rowProps = () => ({}) }) {
+export function OverlaysSection({ grouping, rowProps = () => ({}), onNew = null }) {
   const overlays = overlaysOf(grouping);
   const onEverything = overlays.filter(overlayOnEverything);
   const head = (
@@ -148,6 +148,9 @@ export function OverlaysSection({ grouping, rowProps = () => ({}) }) {
         {onEverything.length ? '' : overlays.length ? 'On everything: drag one here' : 'Drop a picture swatch on the artwork'}
       </span>
       {overlays.length > 0 && <span className="ovl-count">{overlays.length}/{MAX_OVERLAYS}</span>}
+      {overlays.length === 0 && onNew && (
+        <button type="button" className="lw-empty-action" data-testid="overlays-empty-new" title="Put a picture over the strips" onClick={onNew}>New overlay</button>
+      )}
     </div>
   );
   return (

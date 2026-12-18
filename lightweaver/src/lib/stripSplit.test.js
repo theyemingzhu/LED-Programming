@@ -6,6 +6,7 @@ import {
   MAX_SPLIT_SECTIONS,
   applyStripSplitCount,
   nextSplitNames,
+  nextCutNames,
   planStripSplitCounts,
   planStripSplitFromCounts,
   planSectionsAtRunBoundaries,
@@ -149,4 +150,13 @@ test('applyStripSplitCount keeps the total by balancing the neighbour, floors at
   assert.deepEqual(applyStripSplitCount([10, 18, 13], 1, 'x'), [10, 18, 13], 'a non-number changes nothing');
   const total = counts => counts.reduce((sum, value) => sum + value, 0);
   assert.equal(total(applyStripSplitCount([11, 10, 10, 10], 3, 3)), 41);
+});
+
+test('nextCutNames: digits take letters, cut letters take numbers, plain words take a spaced letter', () => {
+  assert.deepEqual(nextCutNames('Strip 2', 2, []), ['Strip 2A', 'Strip 2B']);
+  assert.deepEqual(nextCutNames('Strip 2A', 2, []), ['Strip 2A1', 'Strip 2A2']);
+  assert.deepEqual(nextCutNames('Strip 2A1', 2, []), ['Strip 2A1A', 'Strip 2A1B']);
+  assert.deepEqual(nextCutNames('Ring', 3, []), ['Ring A', 'Ring B', 'Ring C']);
+  assert.deepEqual(nextCutNames('Strip 2', 2, ['Strip 2A']), ['Strip 2B', 'Strip 2C']);
+  assert.equal(nextCutNames('Strip 2', 28, []).at(-1), 'Strip 2AB');
 });

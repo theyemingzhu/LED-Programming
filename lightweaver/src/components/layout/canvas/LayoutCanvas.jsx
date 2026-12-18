@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
 import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
@@ -39,6 +39,7 @@ import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
 import { offsetOutlinePath } from './selectionOutline.js';
+import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
 
@@ -373,6 +374,15 @@ export function LayoutCanvas({
   const annotationScale = Math.max(renderedBounds.w / viewportSize.width, renderedBounds.h / viewportSize.height);
   const showLedDots = Boolean((showLeds || firstLedPicker || kaleidoscopeEditor) && !isEditingGesture);
   const selectedStripIdSet = useMemo(() => new Set(selectedStripIds), [selectedStripIds]);
+  // A selected strip is drawn in its layer's colour (the bar on its Layers row). Strips of
+  // several layers keep their own outlines; the box around them is neutral.
+  const selectionColorOf = useCallback(stripId => selectionTint(
+    stripTints instanceof Map && stripTints.has(stripId) ? stripTints.get(stripId) : schematicColors.get(stripId),
+  ), [stripTints, schematicColors]);
+  const selectionBoxColor = useMemo(() => {
+    const colors = new Set([...selectedStripIdSet].map(selectionColorOf));
+    return colors.size === 1 ? [...colors][0] : 'var(--text-mid)';
+  }, [selectedStripIdSet, selectionColorOf]);
   const selectedDotRadius = annotationScale * 5.8;
   const selectedBloomRadius = Math.max(vbScale * 3.1, annotationScale * 4.5);
   // True when the wiring aid paints this strip (white, blue first, red last).
@@ -1081,7 +1091,7 @@ export function LayoutCanvas({
               <g key={id} className="lw-selected-leds" data-testid={`selected-leds-${id}`}
                  fill="none" pointerEvents="none" aria-hidden="true">
                 {/* The selection colour used everywhere else on this canvas, as a soft band along the strip. */}
-                <path d={band} stroke="var(--accent-hi)" strokeWidth={bandWidth} strokeLinecap="round" strokeLinejoin="round" opacity={0.3}/>
+                <path d={band} stroke={selectionColorOf(id)} strokeWidth={bandWidth} strokeLinecap="round" strokeLinejoin="round" opacity={0.3}/>
               </g>
             ))}
 
@@ -1092,7 +1102,7 @@ export function LayoutCanvas({
                 const d = offsetOutlinePath(strip.pixels, annotationScale * 10);
                 return d ? (
                   <path key={`${strip.id}-thin`} data-testid={`selected-outline-${strip.id}`} className="lw-selected-outline" d={d}
-                        fill="none" stroke="var(--accent-hi)" strokeWidth="1" vectorEffect="non-scaling-stroke"
+                        fill="none" stroke={selectionColorOf(strip.id)} strokeWidth="1" vectorEffect="non-scaling-stroke"
                         strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" aria-hidden="true"/>
                 ) : null;
               })}
@@ -1571,12 +1581,12 @@ export function LayoutCanvas({
             )}
 
             {/* ── Selection box and rotate corners (Draw mode, Selection tool) ── */}
-            <SelectionBox box={selectionEdges ? selectionBox : null} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
+            <SelectionBox color={selectionBoxColor} box={selectionEdges ? selectionBox : null} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
                           showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
                           disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
             {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
             {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
-            <StripEndHandles handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}
+            <StripEndHandles color={stripEndHandles ? selectionColorOf(stripEndHandles.id) : undefined} handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}
                              disabled={spaceHeld || isPanning || Boolean(rotateDrag)} onStart={startStripEndDrag}/>
 
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}
@@ -1671,7 +1681,7 @@ export function LayoutCanvas({
                 <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
               </div>
               <div className="la-overlay br">
-                <div><span className="k">emit</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'omni' : `dir ${existingStrip.angle || 0}°`) : '—'}</span></div>
+                <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'all around' : `${existingStrip.angle || 0}°`) : '—'}</span></div>
                 {cursorSvgPt && (
                   <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
                 )}

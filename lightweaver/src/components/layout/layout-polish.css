@@ -99,3 +99,23 @@
 @media (prefers-reduced-motion: reduce) {
   .la-chip-more, .dock-panel .pnl-bar .pnl-fold svg { transition: none; }
 }
+
+/* ---- 7. Numbers you scrub: where the value sits in its range ---- */
+/* A 2px line inside the bottom of the box, grown from the left, in the accent at low strength. The box stays clear. */
+input[data-range-fill][type="number"] {
+  background-image: linear-gradient(color-mix(in oklch, var(--accent) 40%, transparent), color-mix(in oklch, var(--accent) 40%, transparent));
+  background-repeat: no-repeat; background-position: left bottom; background-size: var(--fill, 0%) 2px;
+  background-origin: padding-box; background-clip: padding-box;
+}
+input[data-range-fill][type="number"]:disabled { background-image: none; }
+
+/* ---- 8. Empty states that teach: one sentence, one button ---- */
+.lw-empty { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); color: var(--text-faint); font-size: var(--text-small); }
+.lw-empty-text { flex: 1 1 auto; min-width: 0; }
+.lw-empty-action { flex: none; min-height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: inherit; cursor: pointer; }
+.lw-empty-action:hover { background: var(--control-hover); border-color: var(--control-edge); color: var(--text-hi); }
+.lw-empty-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* In a tab row the hint sits in the empty space beside the tab and adds no height. */
+.lw-empty--inline { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; padding: 0 var(--space-2); background: var(--bg-elev); }
+.lw-empty--inline .lw-empty-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lw-empty--inline .lw-empty-action { min-height: 0; height: calc(var(--row-h) - var(--space-1)); }

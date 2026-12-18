@@ -41,6 +41,7 @@ import { StackSectionLink } from '../components/patterns/StackSectionLink.jsx';
 import { PrivacyHelpLink } from '../components/pieces/PrivacyHelpLink.jsx';
 import { useInstallApp } from '../hooks/useInstallApp.js';
 import { formatCombo } from '../lib/shortcuts.js';
+import { WorkspacePrefsSection } from './lw-workspace-prefs.jsx';
 
 const SettingsFieldContext = createContext(null);
 
@@ -478,6 +479,8 @@ const SettingsFieldContext = createContext(null);
                   <Row label="Default BPM" hint="Used for beat-quantized clip recording"><FieldInput className="num-input" type="number" value={bpm} onChange={(e) => setBpm(+e.target.value)} /></Row>
                   <Row label="Show duration" hint="Total timeline length"><div className="set-v-inline"><FieldInput className="num-input" type="number" value={showDuration} onChange={(e) => setShowDuration(+e.target.value)} /><span className="set-u">sec</span></div></Row>
                 </section>}
+
+                {showPreferences && <WorkspacePrefsSection />}
 
                 {showPreferences && <section className="card set-card">
                   <div className="sec-h"><span className="t">Pattern palette</span><span className="m">read by all patterns</span></div>
