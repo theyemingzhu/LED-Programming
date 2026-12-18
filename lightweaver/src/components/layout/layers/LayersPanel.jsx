@@ -1779,7 +1779,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         {pin == null
           ? <span className="lyr-tab is-mix" title="Not on an output yet" aria-hidden="true">-</span>
           : <button type="button" className="lyr-tab lyr-pin" data-no-drag tabIndex={-1} data-testid={`layer-pin-${strip.id}`}
-                    style={{ background: schematicStripColor(strip, gpioColors) }} aria-label={`${pinName(pin)}. Show ${strip.name} in Wiring`}
+                    style={{ '--tab': schematicStripColor(strip, gpioColors) }} aria-label={`${pinName(pin)}. Show ${strip.name} in Wiring`}
                     title={`${pinName(pin)}. Click to see it in Wiring.`}
                     onClick={event => { event.stopPropagation(); showInWiring(strip.id); }}>{outputNumberOf.get(pin) ?? pin}</button>}
         <span className="lyr-indent" aria-hidden="true"/>
@@ -1871,7 +1871,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           {chip.kind === 'empty'
             ? <span className="lyr-tab is-empty" title={chip.title} aria-hidden="true"/>
             : chip.kind === 'pin'
-              ? <span className="lyr-tab" style={{ background: chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
+              ? <span className="lyr-tab" style={{ '--tab': chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
               : <span className="lyr-tab is-mix" title={chip.title} aria-hidden="true">mix</span>}
           <span className="lyr-indent" aria-hidden="true"/>
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
