@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { allLayers, findLayer, stripIdsIn } from '../../../lib/groupings.js';
-import { lookForStrip } from '../../../lib/canvasChrome.js';
+import { fittedViewBox, lookForStrip, resizedViewBox } from '../../../lib/canvasChrome.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { patternGradient } from './PatternPanel.jsx';
 import { pinName } from './WiringPanel.jsx';
@@ -43,6 +43,7 @@ function Field({ label, children, title }) {
 export function ControlBar({
   slot, strip, selectionCount = 0, selectedIds, layerId = null, grouping, resolved, stripById,
   outputNumberOf, pinOf, actionsRef, wiringLocked = false, onOptions, onLayerOptions, onEditSwatch, artboard,
+  viewBox, pxPerMm, setViewBox, allStrips,
 }) {
   // The actions read the project as it is now; read again after one runs.
   const [, setTick] = useState(0);
@@ -141,7 +142,29 @@ export function ControlBar({
     body = <>
       <span className="cb-name cb-none" data-testid="control-bar-name">No selection</span>
       <Sep/>
-      {artboard && <Field label="Artboard"><span className="cb-value" data-testid="control-bar-artboard">{artboard}</span></Field>}
+      {(() => {
+        // The artboard is the piece's own rectangle, in millimetres at its real size.
+        const parts = String(viewBox || '').trim().split(/[\s,]+/).map(Number);
+        const mm = Number(pxPerMm);
+        if (!setViewBox || parts.length !== 4 || !(mm > 0)) {
+          return artboard ? <Field label="Artboard"><span className="cb-value" data-testid="control-bar-artboard">{artboard}</span></Field> : null;
+        }
+        const w = Math.round(parts[2] / mm); const h = Math.round(parts[3] / mm);
+        const resize = (nw, nh) => { const next = resizedViewBox(viewBox, mm, nw, nh); if (next) setViewBox(next); };
+        const fit = fittedViewBox(allStrips, mm);
+        return <>
+          <Field label="Artboard" title="The size of the piece, in millimetres">
+            <span className="cb-artboard" data-testid="control-bar-artboard">
+              <NumberField value={w} min="10" testId="control-bar-artboard-w" label="Artboard width in millimetres" onCommit={next => resize(next, h)}/>
+              <span className="cb-unit">×</span>
+              <NumberField value={h} min="10" testId="control-bar-artboard-h" label="Artboard height in millimetres" onCommit={next => resize(w, next)}/>
+              <span className="cb-unit">mm</span>
+            </span>
+          </Field>
+          <button type="button" className="cb-text" data-testid="control-bar-artboard-fit" disabled={!fit}
+                  title="Fit the artboard around every LED, with 20 mm to spare" onClick={() => fit && setViewBox(fit)}>Fit to strips</button>
+        </>;
+      })()}
       <Field label="Layers"><span className="cb-value">{layers}</span></Field>
     </>;
   }

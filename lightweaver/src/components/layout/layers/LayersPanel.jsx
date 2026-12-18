@@ -2291,6 +2291,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
                   grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
                   actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
+                  viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
                   onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
                   onEditSwatch={setEditingSwatch}/>
         {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
@@ -2464,6 +2465,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
                   grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
                   actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
+                  viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
                   onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
                   onEditSwatch={setEditingSwatch}/>
       <LiveSwitch slot={liveSlot} phone={livePhone} testId="arrange-live" on={liveWanted}

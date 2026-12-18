@@ -120,3 +120,26 @@ test('the artboard sits on the pasteboard and the lit canvas throws a wash of li
   await page.getByRole('button', { name: 'Light', exact: true }).first().click();
   await expect(page.getByTestId('layout-light-wash')).toHaveCount(1);
 });
+
+test('with nothing selected the Control bar sets the artboard size in millimetres', async ({ page }) => {
+  await openFence(page);
+  const width = page.getByTestId('control-bar-artboard-w');
+  const height = page.getByTestId('control-bar-artboard-h');
+  await expect(width).toBeVisible();
+  const sheet = page.getByTestId('layout-artboard').locator('rect').first();
+  const before = Number(await sheet.getAttribute('width'));
+
+  const doubled = Number(await width.inputValue()) * 2;
+  await width.fill(String(doubled));
+  await width.press('Enter');
+  await expect.poll(async () => Number(await sheet.getAttribute('width'))).toBeGreaterThan(before * 1.9);
+  await height.fill('150');
+  await height.press('Enter');
+  await expect(height).toHaveValue('150');
+  await expect.poll(async () => (await saved(page))?.layout?.viewBox).toBeTruthy();
+
+  // Fit to strips wraps the artboard around every LED with a margin.
+  await page.getByTestId('control-bar-artboard-fit').click();
+  await expect.poll(async () => Number(await width.inputValue())).toBeLessThan(doubled / 2);
+  await expect.poll(async () => Number(await height.inputValue())).not.toBe(150);
+});

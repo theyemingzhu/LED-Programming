@@ -7,12 +7,16 @@ import {
 } from './workspaces.js';
 import { runDockCommand } from './PanelDock.jsx';
 import { handleMenuKey } from '../../../../lib/menuNav.js';
+import { TOOLS_PLACE_EVENT, readToolsPlace } from '../../../../lib/toolsPlace.js';
 
 // The Window menu, like Illustrator's: every panel by name with a tick when it is shown. Choosing a shown
 // panel closes it; choosing a closed one opens it again where it was. Tools is the strip beside the canvas:
 // it is not part of the dock, so it is read from its own key and changed by the event its screen listens for.
 export const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
 export const TOOLS_EVENT = 'lw:tools-strip';
+
+// Where the tools sit, as three choices under Tools (dragging the grip does the same).
+const TOOLS_PLACES = [['strip', 'Beside the canvas'], ['rail', 'In the left bar'], ['float', 'Floating']];
 
 const readToolsOpen = () => { try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; } };
 
@@ -129,6 +133,9 @@ export function WindowMenu({ toolsAvailable = false }) {
     // The current one went: the arrangement stays as it is, and Essentials is the name it carries.
     setDialog(null);
   };
+  const placeTools = mode => {
+    try { window.dispatchEvent(new CustomEvent(TOOLS_PLACE_EVENT, { detail: { mode } })); } catch { /* No window: a test. */ }
+  };
   const toggleTools = () => {
     try { window.dispatchEvent(new CustomEvent(TOOLS_EVENT, { detail: { open: !readToolsOpen() } })); } catch { /* No window: a test. */ }
   };
@@ -153,6 +160,15 @@ export function WindowMenu({ toolsAvailable = false }) {
               <span>Tools</span><span className="dock-window-check" aria-hidden="true">{toolsOpen ? '✓' : ''}</span>
             </button>
           )}
+          {toolsAvailable && toolsOpen && TOOLS_PLACES.map(([mode, label]) => {
+            const on = readToolsPlace().mode === mode;
+            return (
+              <button key={mode} type="button" role="menuitemradio" className="arr-item dock-window-item dock-window-sub" data-testid={`dock-tools-${mode}`}
+                      aria-checked={on} tabIndex={-1} onClick={() => { close(true); placeTools(mode); }}>
+                <span>{label}</span><span className="dock-window-check" aria-hidden="true">{on ? '•' : ''}</span>
+              </button>
+            );
+          })}
           <span className="dock-window-sep" role="separator"/>
           <button type="button" role="menuitem" className="arr-item" data-testid="dock-window-reset" tabIndex={-1}
                   onClick={() => { close(true); runDockCommand(() => resetDock()); }}>Reset all panels</button>

@@ -33,3 +33,29 @@ export function lookForStrip(grouping, stripId) {
   walk(grouping.layers, null);
   return found;
 }
+
+// A viewBox resized to `widthMm` × `heightMm`, keeping its top-left corner, or null.
+export function resizedViewBox(viewBox, pxPerMm, widthMm, heightMm) {
+  const parts = String(viewBox || '').trim().split(/[\s,]+/).map(Number);
+  const scale = Number(pxPerMm);
+  const w = Number(widthMm); const h = Number(heightMm);
+  if (parts.length !== 4 || !parts.every(Number.isFinite) || !(scale > 0) || !(w >= 10) || !(h >= 10)) return null;
+  const round = value => Math.round(value * 100) / 100;
+  return `${round(parts[0])} ${round(parts[1])} ${round(w * scale)} ${round(h * scale)}`;
+}
+
+// The artboard fitted around every LED with `marginMm` to spare, or null when there are none.
+export function fittedViewBox(strips, pxPerMm, marginMm = 20) {
+  const scale = Number(pxPerMm) > 0 ? Number(pxPerMm) : 1;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (const strip of strips || []) {
+    for (const px of strip?.pixels || []) {
+      if (!Number.isFinite(px?.x) || !Number.isFinite(px?.y)) continue;
+      x0 = Math.min(x0, px.x); y0 = Math.min(y0, px.y); x1 = Math.max(x1, px.x); y1 = Math.max(y1, px.y);
+    }
+  }
+  if (!Number.isFinite(x0)) return null;
+  const pad = marginMm * scale;
+  const round = value => Math.round(value * 100) / 100;
+  return `${round(x0 - pad)} ${round(y0 - pad)} ${round(x1 - x0 + pad * 2)} ${round(y1 - y0 + pad * 2)}`;
+}

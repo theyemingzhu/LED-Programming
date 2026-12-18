@@ -62,3 +62,4 @@
 }
 .lw-control-bar .cb-text:hover { background: var(--row-hover); color: var(--text-hi); }
 .lw-control-bar .cb-message { overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--text-mid)); }
+.lw-control-bar .cb-artboard { display: inline-flex; align-items: center; gap: var(--space-1); }

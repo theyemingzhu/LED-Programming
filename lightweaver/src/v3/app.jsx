@@ -608,8 +608,10 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
     );
   };
   return (
-    <aside className="rail">
+    <aside className="rail" data-room={currentRoom || undefined}>
       {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(item)}
+      {/* Layout's tools can dock here, under Play (lib/toolsPlace.js). */}
+      {!readOnly && <div className="rail-tools" data-rail-tools="" />}
       <div className="spring" />
       {/* Workshop entry for manufacturing workers who type the bare domain.
           Kept at the bottom, visually secondary, and NOT part of the normal
