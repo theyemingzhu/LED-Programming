@@ -42,6 +42,7 @@ import {
 } from './overlayEffects.js';
 import { findLayer, layerRef, parseRef, stripIdsIn, stripRef } from './groupings.js';
 import { mediaDurationSeconds, overlayPictureKey } from './overlayMedia.js';
+import { OVERLAY_LOOP_SECONDS, overlayLoopById } from './overlayLoops.js';
 import { mirrorSourceIndex, planSymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 
@@ -65,6 +66,7 @@ const capital = word => (word ? word.charAt(0).toUpperCase() + word.slice(1) : '
 /** A default name from the picture: "Rings" or "Sweep". */
 export function overlayDefaultName(picture, palette = '') {
   if (picture?.mode === 'media') return text(picture.media?.name).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip';
+  if (picture?.mode === 'loop') return overlayLoopById(picture.loop)?.name || 'Loop';
   const mode = picture?.mode === 'sweep' ? 'sweep' : 'rings';
   return palette ? `${capital(palette)} ${mode}` : capital(mode);
 }
@@ -329,10 +331,11 @@ export function overlaySampler(overlay, strips, { symmetry = null, loopSeconds =
   const processed = recolour ? t => raw(t).map(recolour) : raw;
   // A clip always closes its loop: it runs on its own length, which the
   // recording's seconds rarely hold a whole number of times.
-  const isClip = picture.mode === 'media';
+  const isClip = picture.mode === 'media' || picture.mode === 'loop';
   if (!(loopSeconds > 0) || !(hasOverlayEffects(overlay) || isClip)) return processed;
   const L = loopSeconds;
-  const passesPerSecond = isClip ? (effects?.slow ?? 1) / Math.max(0.001, mediaDurationSeconds(picture.media)) : (picture.speed || 0) * (effects?.slow ?? 1);
+  const length = picture.mode === 'loop' ? OVERLAY_LOOP_SECONDS : mediaDurationSeconds(picture.media);
+  const passesPerSecond = isClip ? (effects?.slow ?? 1) / Math.max(0.001, length) : (picture.speed || 0) * (effects?.slow ?? 1);
   const plan = overlayLoopPlan(passesPerSecond, L);
   return t => {
     const at = ((t % L) + L) % L;
