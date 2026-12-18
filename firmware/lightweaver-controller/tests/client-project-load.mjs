@@ -33,6 +33,9 @@ assert.deepEqual([...allowed].sort(), [
   'OPTIONS /api/client-pattern', 'OPTIONS /api/client-playlist', 'OPTIONS /api/config', 'OPTIONS /api/control', 'OPTIONS /api/firmware-info', 'OPTIONS /api/patterns',
   'OPTIONS /api/status', 'OPTIONS /api/zones',
   'POST /api/client-pattern', 'POST /api/client-playlist', 'POST /api/config', 'POST /api/control',
+  // Play with light (clientFrameStream), tested in client-frame-stream.mjs.
+  'OPTIONS /api/owner/capability', 'OPTIONS /api/stream/frame',
+  'POST /api/owner/capability', 'POST /api/stream/frame',
 ].sort());
 assert.ok(!allowed.has('GET /api/config'), 'the page may write a project, never read the whole config');
 

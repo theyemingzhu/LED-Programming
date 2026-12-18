@@ -13,13 +13,22 @@ function paletteOf(id, bank) {
   return Array.isArray(palette) ? palette.filter(color => typeof color === 'string' && HEX.test(color)) : [];
 }
 
-export function lookSwatch(pattern, bank) {
+// The colours a look is made of, in order, as '#rrggbb' strings; [] when the bank does not know them.
+export function lookPalette(pattern, bank) {
+  return lookSources(pattern, bank).flat().filter(color => /^#[0-9a-f]{6}$/i.test(color));
+}
+
+function lookSources(pattern, bank) {
   const ids = [];
   for (const zone of Array.isArray(pattern?.zones) ? pattern.zones : []) {
     if (zone?.patternId && !ids.includes(zone.patternId)) ids.push(zone.patternId);
   }
   if (pattern?.id && !ids.includes(pattern.id)) ids.push(pattern.id);
-  const sources = ids.map(id => paletteOf(id, bank)).filter(palette => palette.length);
+  return ids.map(id => paletteOf(id, bank)).filter(palette => palette.length);
+}
+
+export function lookSwatch(pattern, bank) {
+  const sources = lookSources(pattern, bank);
   if (!sources.length) return NEUTRAL;
   // One look with several patterns shows a slice of each; a single pattern shows its whole palette.
   const per = sources.length === 1 ? MAX_STOPS : Math.max(2, Math.floor(MAX_STOPS / sources.length));
