@@ -495,20 +495,22 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               ))}
             </div>
             {rest && restEntry && rest.el?.isConnected && <SwatchCard entry={restEntry} anchor={rest.el} groupings={groupings}/>}
-            {(canPick || focused) && (
-              <div className="ptn-preview" data-testid="pattern-preview-strip">
-                {!shown && <span className="ptn-none" data-testid="pattern-preview-none">No pattern</span>}
-                {shown && (
-                  <div className="ptn-preview-fill" aria-hidden="true" style={{
-                    background: `linear-gradient(90deg, ${[...shown.pattern.pal, ...shown.pattern.pal].join(', ')})`,
-                    animationDuration: `${duration}s`,
-                    filter: `brightness(${shown.brightness}) hue-rotate(${degrees}deg)`,
-                  }}/>
-                )}
-                <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
-              </div>
-            )}
-            {focused && !canPick && <p className="ptn-card-note" data-testid="pattern-focus-hint">Drag it onto a layer, a strip or the Timeline</p>}
+            {/* The preview strip is always there, so the panel is one height whatever is selected: the first
+                click of a double-click on a swatch fills it and must not shrink the grid under the pointer. */}
+            <div className="ptn-preview" data-testid="pattern-preview-strip" data-empty={shown ? undefined : 'true'}>
+              {!shown && <span className="ptn-none" data-testid="pattern-preview-none">{canPick ? 'No pattern' : 'Click a swatch to preview it'}</span>}
+              {shown && (
+                <div className="ptn-preview-fill" aria-hidden="true" style={{
+                  background: `linear-gradient(90deg, ${[...shown.pattern.pal, ...shown.pattern.pal].join(', ')})`,
+                  animationDuration: `${duration}s`,
+                  filter: `brightness(${shown.brightness}) hue-rotate(${degrees}deg)`,
+                }}/>
+              )}
+              <span className="ptn-name" data-testid="pattern-name" aria-live="polite">{nameLine}</span>
+              {focused && !canPick && (
+                <span className="ptn-preview-hint" data-testid="pattern-focus-hint" title="Drag it onto a layer, a strip or the Timeline">Drag it onto a layer, a strip or the Timeline</span>
+              )}
+            </div>
           </div>
           {/* The tool strip, pinned to the bottom of the body like the foot of Illustrator's Swatches panel. */}
           <div className="ptn-foot" role="toolbar" aria-label="Swatch tools" data-testid="pattern-foot"

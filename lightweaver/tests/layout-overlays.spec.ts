@@ -573,7 +573,7 @@ test('Swatches and Overlays are two panels in one frame, each shows only its own
 
   // Nothing selected: still one height for both tabs.
   await page.locator('[data-layer-tail]').click();
-  await expect(page.getByTestId('pattern-preview-strip')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-preview-none')).toHaveText('Click a swatch to preview it');
   const plain = await panelHeight(page);
   await overlays.click();
   expect(await panelHeight(page)).toBe(plain);

@@ -192,7 +192,7 @@ test('4. clicking a swatch with nothing selected marks the layer chips and Momen
   await useSwatchEverywhere(page);
   // Let go of the selection: ctrl-click the selected row.
   await rowOf(page, 'l1').click({ modifiers: ['Control'] });
-  await expect(page.getByTestId('pattern-preview-strip')).toHaveCount(0);
+  await expect(page.getByTestId('pattern-preview-none')).toHaveText('Click a swatch to preview it');
   await page.getByTestId('pattern-swatch-plasma').click();
   await expect(page.getByTestId('pattern-name')).toHaveText('Plasma');
   await expect(chipOf(page, 'l1')).toHaveAttribute('data-uses-swatch', 'true');
