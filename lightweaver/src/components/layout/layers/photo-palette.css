@@ -1,0 +1,18 @@
+/* Colours from a photo: a boxed card over the Layout screen. Tokens only. */
+.phc {
+  position: fixed; z-index: 95; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  box-sizing: border-box; width: min(calc(var(--space-1) * 90), calc(100vw - var(--space-6)));
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--bg-panel); color: var(--text-hi); font-size: var(--text-small);
+  box-shadow: 0 var(--space-2) var(--space-6) color-mix(in srgb, var(--bg-canvas) 70%, transparent);
+}
+.phc-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.phc-head { font-size: var(--text-body); font-weight: 600; }
+.phc-note { margin: 0; color: var(--text-mid); line-height: 1.4; }
+.phc-error { color: var(--text-hi); }
+.phc-body { display: flex; gap: var(--space-3); align-items: stretch; }
+.phc-thumb { width: calc(var(--space-1) * 28); max-height: calc(var(--space-1) * 28); object-fit: cover; border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.phc-colours { flex: 1; display: flex; gap: var(--space-1); }
+.phc-dot { flex: 1; min-height: calc(var(--space-1) * 14); border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.phc-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
