@@ -29,6 +29,10 @@ test.describe('desktop', () => {
     await openOwnerLayout(page);
     const strip = page.getByTestId('layout-tool-strip');
     await expect(strip).toBeVisible();
+    // In Wiring the strip holds the wire tools; the drawing tools belong to Arrange.
+    await expect(strip.getByTestId('wire-tool-wire')).toBeVisible();
+    await page.getByTestId('mode-arrange').click();
+    await expect(strip.getByTestId('wire-tool-wire')).toHaveCount(0);
     const stripBox = (await strip.boundingBox())!;
     expect(Math.round(stripBox.width)).toBe(32);
 
@@ -188,6 +192,8 @@ test('the tools tear off by their grip, float, and dock in the left bar or besid
     name: 'line.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300mm" viewBox="0 0 300 100"><path d="M 20 50 H 280" fill="none" stroke="white"/></svg>'),
   });
+  // The drawing tools live in Arrange; Wiring swaps in the wire tools.
+  await page.getByTestId('mode-arrange').click();
   const strip = page.getByTestId('layout-tool-strip');
   await expect(strip).toHaveAttribute('data-place', 'strip');
   const body = page.locator('.la:not(.la--header) .body');
