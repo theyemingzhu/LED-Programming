@@ -1,0 +1,44 @@
+/* The Wiring toolkit: the tool strip's groups, the wire bar over the canvas,
+   and the faint wires on the artwork. */
+
+.la .wt-tools { display: flex; flex-direction: column; align-items: center; gap: var(--hair); }
+.la .wt-group { display: contents; }
+.la .wt-slot { position: relative; display: inline-flex; }
+.la .wt-pop { z-index: 40; flex-direction: column; align-items: stretch; min-inline-size: max-content; }
+.la .wt-menu .btn { justify-content: flex-start; white-space: nowrap; }
+
+/* Wire bar: one thin row per output, laid along the top of the canvas. */
+.la .wb {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 9;
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg-panel); border-bottom: var(--hair) solid var(--border-soft);
+  font-size: var(--text-caption); color: var(--text-mid);
+  opacity: 0.94;
+}
+.la .wb-eye {
+  flex: none; display: inline-grid; place-items: center; inline-size: var(--space-4); block-size: var(--space-4);
+  padding: 0; border: 0; background: transparent; color: var(--text-lo); cursor: pointer;
+}
+.la .wb-eye.is-on { color: var(--text-hi); }
+.la .wb-eye:hover, .la .wb-eye:focus-visible { color: var(--text-hi); }
+.la .wb-rows { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--hair); }
+.la .wb-row { display: flex; align-items: center; gap: var(--space-2); block-size: var(--space-4); }
+.la .wb-chip {
+  flex: none; display: inline-grid; place-items: center; min-inline-size: var(--space-4); block-size: var(--space-3);
+  padding-inline: var(--space-1); border-radius: var(--r-sm, 3px);
+  background: var(--wb-pin); color: var(--text-hi); font-variant-numeric: tabular-nums;
+}
+.la .wb-track { flex: 1 1 auto; min-inline-size: 0; display: flex; align-items: center; }
+.la .wb-piece { flex-basis: 0; min-inline-size: var(--space-1); display: flex; align-items: center; }
+.la .wb-seg { flex: 1 1 auto; block-size: var(--space-2); border-radius: var(--hair); background: var(--wb-pin); cursor: default; }
+.la .wb-seg:hover { outline: var(--hair) solid var(--text-hi); }
+.la .wb-gap { flex: none; inline-size: var(--space-2); block-size: 0; margin-inline: var(--hair); border-top: var(--hair) dashed var(--text-lo); }
+.la .wb-total { flex: none; min-inline-size: 14ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-lo); }
+
+/* On the artwork. */
+.la .wb-end { transition: stroke-width 0.1s; }
+.la .wb-end.is-target { stroke: var(--live); }
+.la .wb-drag { stroke: var(--live); opacity: 0.8; fill: none; }
+
+.la .lw-status-bar .sb-hint { color: var(--live-ink); border-right: 0; }
