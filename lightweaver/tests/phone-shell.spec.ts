@@ -89,14 +89,14 @@ test.describe('phone 390', () => {
     expect(screen.w).toBeGreaterThanOrEqual(screen.vw - 1);
     expect(screen.bottom).toBeLessThanOrEqual(rail.y + 1);
     await expect(page.locator('.rail-workshop')).toBeHidden();
-    for (const label of ['Card', 'Layout', 'Looks', 'Play']) {
+    for (const label of ['Card', 'Layout', 'Patterns', 'Play']) {
       const tab = await rect(page, `.rail-item[aria-label="${label}"]`);
       expect(tab.h, label).toBeGreaterThanOrEqual(44);
       expect(tab.right, label).toBeLessThanOrEqual(tab.vw);
     }
-    await page.locator('.rail-item[aria-label="Looks"]').click();
+    await page.locator('.rail-item[aria-label="Patterns"]').click();
     await expect(page).toHaveURL(/#screen=pattern/);
-    await expect(page.locator('.rail-item[aria-label="Looks"]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.rail-item[aria-label="Patterns"]')).toHaveAttribute('aria-current', 'page');
   });
 
   test('the footer is one status line under the top bar, build numbers still visible', async ({ page }) => {

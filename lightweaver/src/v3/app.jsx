@@ -649,8 +649,9 @@ function RoomPanes({ views, activeView, children }) {
 // URL and the screen follows, exactly like the rail.
 const ROOM_TABS = {
   looks: [
-    { id: 'choose', label: 'Choose', view: 'pattern', tab: '' },
-    { id: 'stacks', label: 'Saved', view: 'pattern', tab: 'stacks' },
+    // Saved looks is a filter inside the Library (#screen=pattern&tab=stacks
+    // still opens it), so the Library tab stays lit for both.
+    { id: 'choose', label: 'Library', view: 'pattern', tab: '', alsoTabs: ['stacks'] },
     { id: 'design', label: 'Design', view: 'look-design', tab: '' },
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
   ],
@@ -665,7 +666,7 @@ function RoomHeader({ room, view, tab, onSelect }) {
     <div className="room-header" data-testid={`room-header-${room.id}`}>
       <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
         {tabs.map(item => {
-          const selected = item.view === view && item.tab === tab;
+          const selected = item.view === view && (item.tab === tab || item.alsoTabs?.includes(tab));
           return (
             <button
               key={item.id}

@@ -46,7 +46,7 @@ test('a customer sees Your pieces grouped by place, and none of the maker naviga
 
   // None of the maker's controls.
   const rail = page.locator('aside.rail');
-  for (const name of ['Layout', 'Looks', 'Play', 'Card']) await expect(rail.getByRole('button', { name, exact: true })).toHaveCount(0);
+  for (const name of ['Layout', 'Patterns', 'Play', 'Card']) await expect(rail.getByRole('button', { name, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Workshop/ })).toHaveCount(0);
   await expect(page.getByTestId('topbar-projects')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Preferences' })).toHaveCount(0);
@@ -143,7 +143,7 @@ test('an owner still sees the normal Studio, with no Your pieces', async ({ page
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('topbar-projects')).toBeVisible();
   const rail = page.locator('aside.rail');
-  for (const name of ['Card', 'Layout', 'Looks', 'Play']) await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Card', 'Layout', 'Patterns', 'Play']) await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
   await expect(page.getByTestId('your-pieces')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=layout/);
 });

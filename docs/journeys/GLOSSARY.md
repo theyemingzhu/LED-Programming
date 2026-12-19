@@ -12,7 +12,7 @@ shows. A phrase written as `="Word"` matches only a string that is exactly that 
 | Writing the project to the card | Save to card | `Install on card`, `Install to card`, `Install project` | Sends the project to the card and reads it back. "Install" and "Update" are reserved for firmware. |
 | A complete arrangement | Look | `Scene` | A named arrangement of patterns across sections, with symmetry, tuning and sound where supported. One effect on its own is a **pattern**. |
 | Every piece of a place set together | Mood | `Place scene`, `Group scene` | A named setting of a whole place: the look on each piece, the brightness, and playing or paused. One press in "All together" brings it back. Code and docs call the record a scene; the screen never does, because `Scene` is a rejected word for a look. |
-| The screen where you make looks | Looks | `Patterns & Looks`, `Patterns &amp; Looks`, `="Patterns"` | The menu item and page heading. Patterns stay patterns inside it. |
+| The screen where you browse patterns and fill comps | Patterns | `Patterns & Looks`, `Patterns &amp; Looks` | The menu item and page heading (renamed from Looks on 2026-12-19). Its tabs are Library, Design and Lab; saved looks are a filter in the Library. |
 | Joining a card to Studio | Connect | `Pair` | One verb for every way of reaching the card (Wi-Fi, USB, card page). |
 | The wire a strip plugs into | Output | `GPIO` | Owners see "Output 1". The GPIO number is a small detail beside it (`Output 1 · GPIO 16`), shown by one formatter, never as the label. |
 <<<<<<< HEAD

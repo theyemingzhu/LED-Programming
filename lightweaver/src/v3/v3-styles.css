@@ -187,6 +187,25 @@
   --comp-cell-pad: 2px;
   --comp-stripe-min: 1px;
   --comp-row-h: 24px;
+  /* Patterns page: library column, compact tiles, right dock (v3/patterns-page.css). */
+  --pl-library-w: 460px;
+  --pl-tile-h: 84px;
+  --pl-tile-led-h: 56px;
+  --pl-tile-min-w: 96px;
+  --pl-field-h: 28px;
+  --pl-chip-h: 26px;
+  --pl-dock-w: 320px;
+  --pl-star: 14px;
+  --pl-stop-w: 30px;
+  --pl-stop-h: 24px;
+  --pl-switch-w: 28px;
+  --pl-switch-h: 16px;
+  --pl-knob: 10px;
+  --pl-slider-label-w: 80px;
+  --pl-value-w: 56px;
+  --pl-comps-max-h: 220px;
+  --pl-spine-w: 12px;
+  --pl-spine-h: 20px;
   --layer-bar-h: 16px;        /* a layer's bar in a Timeline row of --comp-row-h */
   --join-mark: 14px;          /* the round mark on a join */
   --join-slant: 6px;          /* how far a join's band leans */

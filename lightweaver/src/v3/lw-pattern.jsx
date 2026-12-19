@@ -160,10 +160,19 @@ import { groupSectionRows, sectionRegisterScale } from '../lib/sectionHierarchy.
 import { LookArtwork } from '../components/patterns/LookArtwork.jsx';
 import { useGroupings } from '../components/layout/hooks/useGroupings.js';
 import { groupingReactsToSound } from '../lib/soundSpread.js';
-import { CompSections, CompShelf, CompTunePane, compPlayers, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
+import { CompShelf, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
+import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
+import { CompsGrid } from '../components/layout/comps/CompsGrid.jsx';
+import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
+import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
+import { gridLayerRows, layerCell } from '../lib/compGrid.js';
+import { activeGrouping, selectGrouping, swatchOf } from '../lib/groupings.js';
+import { layerChips } from '../components/layout/timeline/layerChips.js';
+import { swatchColours } from '../components/layout/timeline/timelineColours.js';
 import './patterns-workspace.css';
 import '../styles/project-stacks.css';
 import './patterns-studio.css';
+import './patterns-page.css';
 import { PaceLine } from '../components/layout/layers/PatternPanel.jsx';
 import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
@@ -224,6 +233,8 @@ function writeSectionDisplayOrder(projectId, ids) {
 }
 
   // Mockup geometry id -> live symSettings.
+  const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.8 6.6 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>;
+  const PLUS_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
   const GEOMETRY_SETTINGS = {
     none: { enabled: false, type: 'none' },
     mirror: { enabled: true, type: 'mirror-hv' },
@@ -555,11 +566,33 @@ function writeSectionDisplayOrder(projectId, ids) {
     // Comps: Layout arrangements played from the playlist, by reference.
     const [arrangements, updateArrangements] = useGroupings(projectId, strips);
     const arrangementIds = useMemo(() => arrangements.groupings.map(grouping => grouping.id), [arrangements]);
-    const [compChoice, setCompChoice] = useState(null);
-    const compId = compChoice && playingArrangements(arrangements).some(grouping => grouping.id === compChoice) ? compChoice : null;
-    const [compPlayerKey, setCompPlayerKey] = useState(null);
-    const compRows = useMemo(() => (compId ? compPlayers(arrangements, compId) : []), [arrangements, compId]);
-    const compPlayer = compRows.find(row => row.key === compPlayerKey) || compRows[0] || null;
+    // The comp this page fills is the arrangement open in Layout, whenever it has
+    // layers: the same record, so the two pages show one comp. With no layers the
+    // page keeps its whole-piece behaviour.
+    const openArrangement = activeGrouping(arrangements);
+    const layerRows = useMemo(() => gridLayerRows(openArrangement), [openArrangement]);
+    const layersMode = layerRows.length > 0;
+    const compId = layersMode ? openArrangement.id : null;
+    const openColumnId = openArrangement ? activeColumnId(openArrangement) : null;
+    const patternTarget = usePatternTarget();
+    const targetRow = layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || layerRows[0] || null;
+    useEffect(() => {
+      if (layersMode && targetRow && !(patternTarget?.groupingId === compId && patternTarget.layerId === targetRow.id)) {
+        setPatternTarget({ groupingId: compId, columnId: openColumnId, layerId: targetRow.id });
+      }
+    }, [layersMode, targetRow?.id, compId, openColumnId, patternTarget?.groupingId, patternTarget?.layerId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const targetCell = useMemo(() => (layersMode && targetRow
+      ? layerCell(columnView(arrangements, compId, openColumnId), targetRow) : null), [arrangements, layersMode, targetRow, compId, openColumnId]);
+    const targetSwatchId = targetCell && (targetCell.kind === 'look' || targetCell.kind === 'off') ? targetCell.swatchId : '';
+    const targetPatternId = targetSwatchId ? swatchOf(arrangements, targetSwatchId)?.patternId || '' : '';
+    const compNameOpen = openArrangement ? (columnsOf(openArrangement).find(column => column.id === openColumnId)?.name || openArrangement.name) : '';
+    const compSpine = useMemo(() => (layersMode ? layerRows.map(row => {
+      const cell = layerCell(columnView(arrangements, compId, openColumnId), row);
+      const colours = cell.kind === 'look' && cell.swatchId ? swatchColours(arrangements, cell.swatchId) : [];
+      return colours.length ? colours[Math.floor(colours.length / 2)] : null;
+    }) : []), [arrangements, layersMode, layerRows, compId, openColumnId]);
+    const targetLayerColour = useMemo(() => (targetRow ? layerChips(openArrangement, strips, null).get(targetRow.id)?.colour : null), [openArrangement, targetRow, strips]);
+    const [starOnly, setStarOnly] = useState(false);
     const compStripName = id => strips.find(strip => strip.id === id)?.name || id;
     const projectPreviewStrip = useMemo(
       () => createProjectPreviewStrip({ compiledWiring: wiringInPhysicalPreviewOrder(compiledWiring), strips, hidden }),
@@ -1534,6 +1567,10 @@ function writeSectionDisplayOrder(projectId, ids) {
     const filtered = ALL.filter((p) => {
       if (cat === "mix") { if (!p.mix) return false; } else if (cat !== "all" && p.cat !== cat) return false;
       if (q && !p.label.toLowerCase().includes(q.toLowerCase())) return false;
+      if (starOnly) {
+        const saved = p.mix ? findSavedLook(p.id) : null;
+        if (!(p.mix ? (saved && playlistContainsCombo(playlist, saved.id)) : playlistContainsPattern(playlist, p.id))) return false;
+      }
       return true;
     });
     // Page in the next block when the reader ARRIVES at the end of the list —
@@ -3058,6 +3095,13 @@ function writeSectionDisplayOrder(projectId, ids) {
       return realLook ? playlistContainsCombo(playlist, realLook.id) : false;
     };
 
+    // A tile fits a comp cell when it is a plain library pattern: a swatch. Colour
+    // journeys, Lab recipes and saved mixes bake to recordings or whole looks.
+    const tileFitsCell = p => !p.mix && !p.projectOnly && REAL_PATTERN_BY_ID.has(p.id) && Boolean(swatchOf(arrangements, p.id));
+    const newLookButton = () => (
+      <button type="button" className="pl-icon-btn project-stack-new" data-testid="stack-new" aria-label={canResumeNewDraft ? 'Resume new draft' : '+ New look'}
+              title={canResumeNewDraft ? 'Resume new draft' : 'New look'} onClick={startNewStack}>{PLUS_ICON}<span className="sr-only">{canResumeNewDraft ? 'Resume new draft' : '+ New look'}</span></button>
+    );
     // Select a browse card: pattern -> preview; saved mix -> apply look.
     const selectCard = (p, { preview = true, target = selectedTarget } = {}) => {
       if (handoffInvalid) return;
@@ -3101,6 +3145,16 @@ function writeSectionDisplayOrder(projectId, ids) {
       setLookSaveState('');
       const nextLook = updatePreviewLook({ patternId: p.id }, { push: false, target });
       scheduleBrowseLivePreview(nextLook, target);
+    };
+    // A click on a tile fills the selected cell of the open comp: the same write
+    // as dropping a swatch on that cell in the comps sheet. Anything that cannot
+    // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
+    const pickTile = p => {
+      if (layersMode && targetRow && tileFitsCell(p)) {
+        updateArrangements(current => setCellLook(current, compId, openColumnId, targetRow.id, { swatchId: p.id }));
+        return;
+      }
+      selectCard(p);
     };
 
     const canDropPattern = (event, target) => target?.kind === 'section'
@@ -3672,16 +3726,19 @@ function writeSectionDisplayOrder(projectId, ids) {
     return (
       <div className="screen">
         <div className="screen-scroll" ref={workspaceScrollRef}>
-          <div className="pm pm-workspace pm-studio" data-section-scale={sectionScale} data-library={libraryTab}>
+          <div className="pm pm-workspace pm-studio" data-section-scale={sectionScale} data-library={libraryTab} data-layers={layersMode ? 'true' : undefined}>
             <span className="sr-only" role="status">{sectionFixFeedback?.projectId === projectId ? sectionFixFeedback.message : ''}</span>
             {/* hero */}
             <header className="pm-hero">
               <RoomSlot name="status" active={active}>
               <div className="pm-title">
-                <strong className="pm-artwork-name" data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
+                {layersMode
+                  ? <PatternsTarget compName={compNameOpen} layerName={targetRow?.name} layerColour={targetLayerColour} spine={compSpine}/>
+                  : null}
+                <strong className={`pm-artwork-name${layersMode ? ' sr-only' : ''}`} data-testid="patterns-artwork-name" title={projectName || undefined}>{projectName || 'Untitled piece'}</strong>
                 {/* The room tab already says where you are; the h1 stays for screen
                     readers and is named with the room's own word (GLOSSARY.md). */}
-                <h1 tabIndex={-1} className="sr-only">Looks</h1>
+                <h1 tabIndex={-1} className="sr-only">Patterns</h1>
                 {/* F18: while the pattern-gate notice is up, it already
                     carries this exact verdict as its own alert with the
                     actionable next step ("Verify project in Card status") —
@@ -3941,7 +3998,6 @@ function writeSectionDisplayOrder(projectId, ids) {
                      <p className="pm-section-help" data-testid="sides-hint">{sidesHintCopy({ symmetry: layoutSymmetry, sidesMirrored: sidesMirrored !== false })}</p>
                    </>}
                    <span className="sr-only" id="pattern-section-order-help">Drag to reorder, or use the Up and Down keys. Display order only.</span>
-                   {comp && <CompSections groupings={arrangements} groupingId={compId} players={compRows} selectedKey={compPlayer?.key} onSelect={setCompPlayerKey} stripName={compStripName}/>}
                    <div className="pm-section-list" data-testid="pattern-section-list" aria-label="Pattern target sections" ref={sectionListRef} hidden={comp ? true : undefined}>
                      {(() => { const renderSectionEntry = (row, index, group = null) => {
                        const target = sectionTargets.find(item => item.id === row.id);
@@ -4068,6 +4124,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips }} showTarget pinOpen/></div>}
                 </div>
 
                 <div className="pm-library-col">
@@ -4079,9 +4136,10 @@ function writeSectionDisplayOrder(projectId, ids) {
 
                 {/* browse */}
                  <div className={`pm-browse ${libraryTab === 'patterns' ? 'is-pattern-library' : 'is-stack-library'}`} data-testid="pattern-library" ref={bankRef} tabIndex={-1} inert={handoffInvalid ? '' : undefined} onKeyDown={event => { if (event.key === 'Escape' && bankOriginRef.current) { sectionRowRefs.current.get(bankOriginRef.current)?.focus(); bankOriginRef.current = null; } }}>
+                  {/* Saved looks sit beside Patterns as one compact pair of chips; both stay reachable. */}
                   <div className="project-stack-library-head">
                     <StackLibraryTabs scope="lighting-library" label="Lighting library" value={libraryTab} onChange={setLibraryTab} lookCount={savedLooks.length + playingArrangements(arrangements).length} patternsLabel="Patterns" />
-                    <button type="button" className="btn project-stack-new" data-testid="stack-new" onClick={startNewStack}>{canResumeNewDraft ? 'Resume new draft' : '+ New look'}</button>
+                    {libraryTab === 'stacks' && newLookButton()}
                   </div>
                   {expandedStackId === null && (scratchError || /could not|wait for|error/i.test(lookSaveState)) && <p className="project-stack-launch-error" role="alert">{scratchError || lookSaveState}</p>}
                   {libraryTab === 'patterns' && expandedStackId !== null && <div className="project-stack-howto"><button type="button" className="wordlink" data-testid="stack-return-save" onClick={() => setLibraryTab('stacks')}>Back to look</button></div>}
@@ -4089,7 +4147,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <label className="search"><span className="sr-only">Search saved looks</span>{I.search}<input value={stackSearch} onChange={event => setStackSearch(event.target.value)} placeholder={`Search looks in ${projectName || 'this project'}`} /></label>
                     <CompShelf groupings={arrangements} update={updateArrangements}
                                standaloneController={standaloneController} setStandaloneController={setStandaloneController}
-                               selectedId={compId} onSelect={setCompChoice} segments={patternPreviewSegments} viewBox={viewBox}
+                               selectedId={compId} onSelect={id => { if (id) updateArrangements(current => selectGrouping(current, id)); }} segments={patternPreviewSegments} viewBox={viewBox}
                                previewOptions={compPreviewOptions} stripName={id => strips.find(strip => strip.id === id)?.name || id}/>
                     <div className="project-stack-shelf">
                       {savedLooks.filter(saved => saved.label.toLowerCase().includes(stackSearch.toLowerCase())).map(saved => {
@@ -4166,18 +4224,14 @@ function writeSectionDisplayOrder(projectId, ids) {
                               className={ledMode === 'gradient' ? 'on' : undefined}
                               onClick={() => chooseLedMode('gradient')}>Gradient</button>
                     </div>
-                    <div className="pm-ledmode" role="group" aria-label="Pattern tile shape">
-                      <button type="button" aria-pressed={tileShape === 'horizontal'}
-                              className={tileShape === 'horizontal' ? 'on' : undefined}
-                              onClick={() => chooseTileShape('horizontal')}>Horizontal</button>
-                      <button type="button" aria-pressed={tileShape === 'square'}
-                              className={tileShape === 'square' ? 'on' : undefined}
-                              onClick={() => chooseTileShape('square')}>Square</button>
-                    </div>
                   </div>
                   </div>
                   <div className="pm-bank-filters">
-                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chip patterns" /></div>
+                  <div className="pl-searchrow">
+                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chip patterns" aria-label="Search patterns" /></div>
+                  <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
+                  {newLookButton()}
+                  </div>
                   <div className="pt-tools">
                     <div className="chips">
                       {PATTERN_CATS.filter(c => c.id !== 'mix').map((c) => <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>)}
@@ -4210,10 +4264,10 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <div key={`${p.mix ? 'mix' : 'pattern'}:${p.id}`} className="pmcard-wrap">
                       <button
                         type="button"
-                        className={"pmcard" + (p.id === selId ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
+                        className={"pmcard" + ((layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId) ? " on" : "") + (cardInPlaylist ? " in-playlist" : "")}
                         data-pattern-id={p.id}
                         data-testid={`pattern-tile-${p.id}`}
-                        aria-pressed={p.id === selId}
+                        aria-pressed={layersMode && tileFitsCell(p) ? p.id === targetPatternId : p.id === selId}
                         draggable={!p.mix && !editingColorJourney}
                         onDragStart={event => {
                           if (p.mix || editingColorJourney) return;
@@ -4221,7 +4275,8 @@ function writeSectionDisplayOrder(projectId, ids) {
                           event.dataTransfer.setData(PATTERN_DRAG_TYPE, p.id);
                         }}
                         onDragEnd={() => setPatternDropTargetId('')}
-                        onClick={() => selectCard(p)}
+                        onClick={() => pickTile(p)}
+                        title={layersMode && !tileFitsCell(p) ? 'Plays on the whole piece, not in a comp cell' : undefined}
                       >
                         {/* Speed rides the LED window's top-right corner; the
                             playlist star takes the row slot it used to hold.
@@ -4242,9 +4297,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                           <span className="pmcard-nm">{p.label}</span>
                           {p.mix && <span className="mixtag">{p.projectOnly ? 'Lab only' : 'mix'}</span>}
                           {cardLacksCapability(p.requiresCapability, connected, cardLink, p.requiresCapabilityLevel) && <span className="mixtag" data-testid="pattern-needs-card-update">Needs card update</span>}
-                          <span className="pmcard-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                         </div>
-                        <div className="pmcard-sub"><span className="pmcard-sp">{p.sp}</span><span className="pmcard-dot" aria-hidden="true">·</span><span className="pmcard-cat">{String(p.cat || '').toUpperCase()}</span></div>
                        </button>
                          {savedMix && <div className="pm-mix-summary" title={mixPairs.join(' · ') || mixSummary} data-testid={`saved-mix-summary-${savedMix.id}`}>{mixSummary}</div>}
                          {mixPairs.length > 2 && <details className="pm-mix-details"><summary>All {mixPairs.length} section looks</summary><p>{mixPairs.join(' · ')}</p></details>}
@@ -4295,7 +4348,7 @@ function writeSectionDisplayOrder(projectId, ids) {
 
               {/* ASIDE */}
               <aside className={`pm-aside${comp ? ' is-comp' : ''}`}>
-                 {comp && <CompTunePane groupings={arrangements} groupingId={compId} comp={arrangements.groupings.find(item => item.id === compId)?.name} player={compPlayer} update={updateArrangements} stripName={compStripName}/>}
+                 {comp && <PatternsDock groupings={arrangements} swatchId={targetSwatchId} update={updateArrangements}/>}
                  <div className="pm-instrument" data-testid="pattern-instrument" inert={handoffInvalid ? '' : undefined}>
                 <div className="card pm-pane pm-tune-pane">
                   {/* Every panel in this vocabulary opens with a header bar and

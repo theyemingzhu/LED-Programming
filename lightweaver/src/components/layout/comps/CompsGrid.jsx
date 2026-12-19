@@ -26,6 +26,7 @@ import {
   setAudition, setCompsGridOpen, setCompsView, useAudition, useCompsGridOpen, useCompsView, useGridMark,
 } from './compsGridStore.js';
 import { playComp } from './playComp.js';
+import { setPatternTarget, usePatternTarget } from './patternTargetStore.js';
 
 const CHEVRON = <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 const DRAG_PX = 6;
@@ -45,8 +46,10 @@ const FIT_MID = 15;
  * chip to play that comp; click a cell to select that row in that comp; drop a
  * swatch or a take on a cell to set it.
  */
-export function CompsGrid({ state }) {
-  const open = useCompsGridOpen();
+export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
+  const storeOpen = useCompsGridOpen();
+  // On Patterns the sheet is always unfolded, and Layout's own folded/unfolded choice is left alone.
+  const open = pinOpen || storeOpen;
   const view = useCompsView();
   const auditioned = useAudition();
   const { projectId, setStandaloneController } = useProject();
@@ -56,6 +59,7 @@ export function CompsGrid({ state }) {
   const grouping = activeGrouping(groupings);
   const mark = useGridMark();
   const selectedOverlay = useSelectedOverlay();
+  const patternTarget = usePatternTarget();
   const [renaming, setRenaming] = useState(null);
   const [menu, setMenu] = useState(null); // { kind: 'column'|'cell', x, y, ... }
   const [drag, setDrag] = useState(null); // { id, x, over }
@@ -74,6 +78,7 @@ export function CompsGrid({ state }) {
   const playColumn = columnId => playComp(update, grouping, columnId);
   const selectLayerCell = (columnId, row) => {
     playColumn(columnId);
+    setPatternTarget({ groupingId: gid, columnId, layerId: row.id });
     selectOverlay(null);
     window.dispatchEvent(new CustomEvent('lw:reveal', { detail: { groupingId: gid, ref: layerRef(row.id) } }));
   };
@@ -205,10 +210,11 @@ export function CompsGrid({ state }) {
     const cell = layerCell(views.get(column.id), row);
     const isOpen = column.id === openId;
     const label = (cell.kind === 'look' || cell.kind === 'off') ? (swatchLabel(groupings, cell.swatchId) || cell.swatchId) : '';
+    const targeted = showTarget && patternTarget?.groupingId === gid && patternTarget.layerId === row.id && isOpen;
     const text = cell.kind === 'mirror' ? `Mirrors ${cell.name}` : cell.kind === 'follows' ? (cell.name ? `Follows ${cell.name}` : 'Plays as wired') : label;
     return (
       <button key={`${column.id}-${row.id}`} type="button" role="gridcell" data-grid-cell="" data-cell-kind="layer" data-column-id={column.id} data-row-id={row.id}
-              className={`cg-cell${columnClass(column, last)}${cell.kind === 'off' ? ' is-off' : ''}${cell.kind === 'follows' || cell.kind === 'mirror' ? ' is-quiet' : ''}`}
+              className={`cg-cell${columnClass(column, last)}${targeted ? ' is-target' : ''}${cell.kind === 'off' ? ' is-off' : ''}${cell.kind === 'follows' || cell.kind === 'mirror' ? ' is-quiet' : ''}`}
               data-cell-label={`${row.name} in ${column.name}`} data-testid={`comp-cell-${column.id}-${row.id}`} data-playing={isOpen ? 'true' : undefined} data-state={cell.kind}
               data-swatch-id={cell.swatchId || undefined} title={`${row.name} in ${column.name}: ${text}`} aria-label={`${row.name} in ${column.name}: ${text}`}
               onClick={() => selectLayerCell(column.id, row)}
@@ -287,9 +293,9 @@ export function CompsGrid({ state }) {
       <div className="cg-scroll" id="comps-grid-body" ref={bodyRef} data-testid="comps-grid-body">
         <div className="cg-table" role="grid" aria-label="Comps" style={{ gridTemplateColumns: template }}>
           <div className="cg-gutter cg-gutter--bar" data-testid="comps-grid-bar">
-            <button type="button" className={`tl-btn tl-disclose${open ? ' is-open' : ''}`} data-testid="comps-grid-toggle" aria-expanded={open} aria-controls="comps-grid-body"
+            {!pinOpen && <button type="button" className={`tl-btn tl-disclose${open ? ' is-open' : ''}`} data-testid="comps-grid-toggle" aria-expanded={open} aria-controls="comps-grid-body"
                     aria-label={open ? 'Fold the Comps sheet' : 'Unfold the Comps sheet'} title={open ? 'Fold the Comps sheet' : 'Unfold the Comps sheet'}
-                    onClick={() => setCompsGridOpen(!open)}>{CHEVRON}</button>
+                    onClick={() => setCompsGridOpen(!open)}>{CHEVRON}</button>}
             <span className="pnl-title cg-title">Comps</span>
           </div>
           {columns.map((column, index) => chip(column, index))}

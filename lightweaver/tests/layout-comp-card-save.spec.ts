@@ -180,25 +180,25 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   await expect(rows, 'a row per layer that plays its own pattern').toHaveCount(2);
   await expect(rows.nth(0).getByTestId('comp-player-pattern')).toHaveValue('ocean');
   await expect(rows.nth(1).getByTestId('comp-player-pattern')).toHaveValue('fire');
-  // Sections and Tune show the comp's players, not the old per-section look.
-  const sections = page.getByTestId('comp-section');
-  await expect(sections).toHaveCount(2);
-  await expect(page.getByTestId('comp-section-pattern')).toHaveText(['Ocean', 'Fire']);
+  // The comps sheet under the piece holds the comp's rows; the dock tunes the selected cell.
   await expect(page.getByTestId('pattern-section-list')).toBeHidden();
-  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Wings · Left');
+  await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  await expect(page.getByTestId('patterns-target')).toContainText('Left');
+  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Ocean');
   await expect(page.getByRole('tab', { name: /Saved looks \(1\)/ })).toBeVisible();
-  await sections.nth(1).click();
-  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Wings · Right');
-  await expect(page.getByTestId('comp-tune-pattern')).toHaveValue('fire');
+  await page.getByTestId('comp-cell-c1-l2').click();
+  await expect(page.getByTestId('patterns-target')).toContainText('Right');
+  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Fire');
   if (SHOTS) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.screenshot({ path: `${SHOTS}patterns-comp-chip.png` });
   }
 
   // A change in Patterns is a change to the arrangement, so Layout shows it.
-  await sections.nth(0).click();
-  await page.getByTestId('comp-tune-pattern').selectOption('aurora');
-  await expect(page.getByTestId('comp-section-pattern').first()).toHaveText('Aurora');
+  await page.getByTestId('comp-cell-c1-l1').click();
+  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  await page.getByTestId('pattern-tile-aurora').click();
+  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Aurora');
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.[0]?.look?.swatchId).toBe('aurora');
   await openArrange(page);
   const record = (await saved(page)).layout.groupings;

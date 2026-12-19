@@ -229,7 +229,7 @@ for (const vp of VIEWPORTS) {
       } else {
         await page.locator('.rail-item[aria-label="Layout"]').click().catch(() => {});
         await page.waitForTimeout(300);
-        await page.locator('.rail-item[aria-label="Looks"]').click().catch(() => {});
+        await page.locator('.rail-item[aria-label="Patterns"]').click().catch(() => {});
       }
       const connectedMs = await waitConnected(page, 25000);
       // Let the held request land, then reset delay so the settle phase is clean.
@@ -380,7 +380,7 @@ for (const mode of ['reload', 'leave'] as const) {
     else {
       await page.locator('.rail-item[aria-label="Layout"]').click().catch(() => {});
       await page.waitForTimeout(300);
-      await page.locator('.rail-item[aria-label="Looks"]').click().catch(() => {});
+      await page.locator('.rail-item[aria-label="Patterns"]').click().catch(() => {});
     }
     const connectedMs = await waitConnected(page, 25000);
     release();

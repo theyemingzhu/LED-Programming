@@ -122,7 +122,7 @@ test('an already-set-up card offers installed control and opens Patterns from St
 
   await openStudioPlace(page, 'Patterns');
   await expect(page).toHaveURL(/#screen=pattern/);
-  await expect(page.getByRole('heading', { name: 'Looks', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Patterns', level: 1, exact: true })).toBeVisible();
   await waitForCardProject(page, card.state.projectId);
   expect(card.requests.filter(request => !['GET', 'HEAD', 'OPTIONS'].includes(request.method))).toEqual([]);
 });
@@ -132,7 +132,7 @@ test('Studio Patterns loads with no card and does not nag a four-phase setup', a
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'Looks', level: 1, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Patterns', level: 1, exact: true })).toBeVisible();
   await expect(page.getByTestId('setup-journey-chip')).toHaveCount(0);
   await expect(page.getByText('Something went wrong')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Connect Lightweaver' })).toBeVisible();

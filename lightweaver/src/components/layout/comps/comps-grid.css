@@ -75,3 +75,6 @@
 .cg-board-num { color: var(--text-lo); font-variant-numeric: tabular-nums; }
 .cg-board-live { color: var(--live); font-size: var(--text-caption); }
 .cg-board-live-pad { block-size: 1.2em; }
+
+/* The cell the Patterns page fills (a click on a pattern lands here). */
+.cg-cell.is-target .cg-bar { box-shadow: 0 0 0 1.5px var(--text-hi); opacity: 1; }
