@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { LW } from '../../icons/lwIcons.jsx';
+import { enterPaintLive, exitPaintLive, usePaintLive } from './paintLiveStore.js';
 
 // The tools a viewer reaches with V, A, C, R, H and Z (P is the Draw button
 // beside them, O is Reflect). Icons only, thin lines, like the rest of the
 // toolbar; the title names the key and the pressed state shows the tool.
 // Rotate and Reflect share one place: the small corner triangle (or a long
 // press) opens the pair.
-// Lightweaver's own icon set (icons/lwIcons.jsx).
-const ICONS = LW;
+// Lightweaver's own icon set (icons/lwIcons.jsx), plus Paint live's brush.
+const ICONS = {
+  ...LW,
+  paint: <path d="M13.500 2.500c.8.8.8 1.700 0 2.500L8.300 10.200 6 8l5.200-5.200c.8-.8 1.700-.8 2.300-.3zM5.700 8.800c-1.600.1-2.200 1.300-2.200 2.400 0 .8-.5 1.300-1 1.600 2.800.9 5.500-.2 5.500-2.200M6 8l2 2.200"/>,
+};
 
 const TOOLS = {
   select: { id: 'select', label: 'Selection', register: 'tool-select', note: ' Scale from the box handles.' },
@@ -29,6 +33,20 @@ const Icon = ({ id }) => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
        strokeWidth="1.300" strokeLinecap="round" strokeLinejoin="round">{ICONS[id]}</svg>
 );
+
+// The Paint live tool: draw light on the artwork and record it as a take. Choosing it
+// puts its options in the Control bar; any other tool, or Done there, leaves it.
+export function PaintLiveToolButton({ onTool }) {
+  const paint = usePaintLive();
+  const label = 'Paint live';
+  return (
+    <button type="button" className={`tb-btn icon pl-tool${paint.active ? ' active' : ''}`} data-testid="layout-tool-paint" aria-pressed={paint.active}
+            aria-label={label} title="Paint live: draw light on the piece with a finger or mouse, and keep it as a take"
+            onClick={() => { if (paint.active) { exitPaintLive(); return; } onTool?.('select'); enterPaintLive(null); }}>
+      <Icon id="paint"/>
+    </button>
+  );
+}
 
 const titleOf = item => `${tip(item.register, item.label)}.${item.note}`.replace(/\.$/, '');
 

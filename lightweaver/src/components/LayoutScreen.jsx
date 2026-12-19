@@ -9,8 +9,9 @@ import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.j
 import { planStarterShapes, distributeLedCounts } from '../lib/primitiveStarters.js';
 import { visibleRectFromView } from '../lib/primitiveFit.js';
 import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
+import { exitPaintLive, usePaintLive } from './layout/canvas/paintLiveStore.js';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
-import { CanvasToolButtons } from './layout/canvas/CanvasTools.jsx';
+import { CanvasToolButtons, PaintLiveToolButton } from './layout/canvas/CanvasTools.jsx';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
@@ -19,6 +20,7 @@ import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
 import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
+import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
@@ -171,6 +173,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const phone = usePhoneWidth();
   // While the Timeline is engaged its picture replaces the plain preview (and is what Live sends).
   const timelineView = useTimelineEngagement();
+  // Paint live is a tool: its options replace the Control bar's (layout/canvas/PaintLiveBar.jsx).
+  const paintLive = usePaintLive();
   const timelineFrame = timelineView.engaged ? timelineView.frame : null;
   // The URL is the only store of the installer guide: read it live and end the
   // guide by rewriting it through the route store (never a second flag).
@@ -1276,7 +1280,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={`la mode-${mode}${paintLive.active ? ' la--paint-live' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
@@ -1296,10 +1300,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
                     onPointerDown={startToolsDrag}>
               <svg viewBox="0 0 16 6" aria-hidden="true"><path d="M2 1.5h12M2 4.5h12"/></svg>
             </button>
-            <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
+            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
               {addStripButton(true)}
+              {layersMode === 'arrange' && <PaintLiveToolButton onTool={setTool}/>}
               {drawButton(true)}
               {shapesButton(true)}
               {importButton(true)}
@@ -1346,7 +1351,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             {shapesButton(false)}
           </div>
           <div className="la-view-tools">
-            <CanvasToolButtons tool={tool} onTool={setTool} onFitAll={fitAllGlide}/>
+            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>
             {historyGroup}
             {zoomGroup}
           </div>
@@ -1367,7 +1372,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps}/>
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
-        <TimelineBar state={state}/>
+        <div className="la-bottom" data-testid="layout-bottom">
+          {layersMode === 'arrange' && <CompsGrid state={state}/>}
+          <TimelineBar state={state}/>
+        </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
       {/* On the panel's left edge, beside the panel and not in it, which clips. The rail has one fixed width and Specs

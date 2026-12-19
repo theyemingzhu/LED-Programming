@@ -5,6 +5,7 @@ import {
 } from '../../../lib/overlays.js';
 import { flattenGrouping, layerRef, parseRef, stripRef, unsortedStripIds } from '../../../lib/groupings.js';
 import { overlayHistoryStep } from './overlayStore.js';
+import { TAKE_FOLDS } from '../../../lib/paintTake.js';
 import { overlayEffectsSummary } from '../../../lib/overlayEffects.js';
 
 // The selected overlay's quick settings, where the Pattern panel shows what
@@ -115,6 +116,25 @@ export function OverlaySettings({ overlay, grouping, update, onOpen, onRemove })
           {summary || 'No effects'}
         </span>
       </div>
+      {overlay.picture.mode === 'take' && (
+        <div className="ovl-set-line" data-testid="take-settings">
+          <span className="ptn-seg ovl-set-blend" role="group" aria-label="Fold">
+            {TAKE_FOLDS.map(fold => (
+              <button key={fold} type="button" aria-pressed={overlay.picture.fold === fold} data-testid={`take-fold-${fold}`}
+                      title={fold === 1 ? 'No fold' : `Folded ${fold} ways around the middle`}
+                      onClick={() => update(change({ picture: { ...overlay.picture, fold } }))}>{fold}</button>
+            ))}
+          </span>
+          <label className="ovl-set-amount">
+            <span className="ptn-slider-label">Plays</span>
+            <select value={overlay.picture.every} data-testid="take-every" aria-label="How often the take plays"
+                    onChange={event => update(change({ picture: { ...overlay.picture, every: Number(event.target.value) } }))}>
+              <option value={0}>Over and over</option>
+              {[10, 20, 30, 60].map(seconds => <option key={seconds} value={seconds}>Every {seconds} s</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <div className="ovl-set-line">
         <label className="ovl-set-amount">
           <span className="ptn-slider-label">Amount</span>

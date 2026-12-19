@@ -30,7 +30,11 @@ async function seed(page: Page) {
       groupings: [
         { id: 'g1', name: 'By GPIO', seeded: true, stripLooks: {}, layers: [1, 2, 3, 4].map(layer) },
         { id: 'g2', name: 'Rings', seeded: true, stripLooks: {}, layers: [{ id: 'r1', name: 'All', mirrorOf: null, look: { swatchId: 'aurora' }, children: ids.map(stripId => ({ stripId })) }] },
-        { id: 'g3', name: 'Left and right', seeded: true, stripLooks: {}, layers: [{ id: 'q1', name: 'All', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.map(stripId => ({ stripId })) }] },
+        // Two layers, so its structure differs from Rings: arrangements with the same structure are merged into comps (lib/compColumns.js).
+        { id: 'g3', name: 'Left and right', seeded: true, stripLooks: {}, layers: [
+          { id: 'q1', name: 'All', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.filter((_, i) => i % 2 === 0).map(stripId => ({ stripId })) },
+          { id: 'q2', name: 'Rest', mirrorOf: null, look: { swatchId: 'ocean' }, children: ids.filter((_, i) => i % 2 === 1).map(stripId => ({ stripId })) },
+        ] },
       ],
     };
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));

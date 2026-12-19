@@ -40,9 +40,11 @@ import {
   colourEffects, createOverlayTrails, effectsField, hasOverlayEffects, normalizeOverlayEffects, overlayLoopPlan,
   sampleWithEffects, softenOffsets,
 } from './overlayEffects.js';
+import { dropRow, harvestColumn, hasColumns, overlayRowCount } from './compColumnCore.js';
 import { findLayer, layerRef, parseRef, stripIdsIn, stripRef } from './groupings.js';
 import { mediaDurationSeconds, overlayPictureKey } from './overlayMedia.js';
 import { OVERLAY_LOOP_SECONDS, overlayLoopById } from './overlayLoops.js';
+import { takeById, takePeriodSeconds } from './paintTake.js';
 import { mirrorSourceIndex, planSymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 
@@ -67,6 +69,7 @@ const capital = word => (word ? word.charAt(0).toUpperCase() + word.slice(1) : '
 export function overlayDefaultName(picture, palette = '') {
   if (picture?.mode === 'media') return text(picture.media?.name).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip';
   if (picture?.mode === 'loop') return overlayLoopById(picture.loop)?.name || 'Loop';
+  if (picture?.mode === 'take') return takeById(picture.takeId)?.name || 'Take';
   const mode = picture?.mode === 'sweep' ? 'sweep' : 'rings';
   return palette ? `${capital(palette)} ${mode}` : capital(mode);
 }
@@ -136,7 +139,12 @@ export const overlaysOf = grouping => (Array.isArray(grouping?.overlays) ? group
 export const visibleOverlays = grouping => overlaysOf(grouping).filter(overlay => !overlay.hidden);
 export const hasVisibleOverlays = grouping => visibleOverlays(grouping).length > 0;
 
-const recordOverlayIds = state => new Set((state?.groupings || []).flatMap(grouping => overlaysOf(grouping).map(overlay => overlay.id)));
+// Every overlay id in the record, rows of comp columns included (a row no
+// column shows right now still owns its id).
+const recordOverlayIds = state => new Set((state?.groupings || []).flatMap(grouping => [
+  ...overlaysOf(grouping).map(overlay => overlay.id),
+  ...(grouping.overlayRows || []).map(row => row.id),
+]));
 
 function freshOverlayId(taken) {
   let n = 1;
@@ -206,7 +214,9 @@ function withOverlays(state, groupingId, change) {
     if (!next || next === current) return grouping;
     touched = true;
     const { overlays: _gone, ...rest } = grouping;
-    return { ...rest, ...overlaysField(next) };
+    // With comp columns the change is copied into the active column's cells and
+    // the shared rows (a new overlay is a new row, a move moves rows).
+    return harvestColumn({ ...rest, ...overlaysField(next) });
   });
   return touched ? { ...state, groupings } : state;
 }
@@ -219,7 +229,7 @@ function withOverlays(state, groupingId, change) {
  */
 export function addOverlay(state, groupingId, overlay = {}, { palette = '' } = {}) {
   const grouping = state?.groupings?.find(item => item.id === groupingId);
-  if (!grouping || overlaysOf(grouping).length >= MAX_OVERLAYS) return { state, overlayId: null };
+  if (!grouping || overlayRowCount(grouping) >= MAX_OVERLAYS) return { state, overlayId: null };
   const id = freshOverlayId(recordOverlayIds(state));
   const picture = normalizePlacedLook(overlay.picture);
   const made = normalizeOverlay({ ...overlay, id, picture, name: text(overlay.name) || overlayDefaultName(picture, palette) });
@@ -243,8 +253,11 @@ export function updateOverlay(state, groupingId, overlayId, patch = {}) {
 }
 
 export function removeOverlay(state, groupingId, overlayId) {
-  return withOverlays(state, groupingId, list => (list.some(overlay => overlay.id === overlayId)
+  const removed = withOverlays(state, groupingId, list => (list.some(overlay => overlay.id === overlayId)
     ? list.filter(overlay => overlay.id !== overlayId) : list));
+  if (removed === state) return state;
+  // A removed overlay is a removed ROW: its cell goes from every column.
+  return { ...removed, groupings: removed.groupings.map(grouping => (grouping.id === groupingId && hasColumns(grouping) ? dropRow(grouping, overlayId) : grouping)) };
 }
 
 /** Move an overlay to position `toIndex` (0 is the top). */
@@ -331,10 +344,10 @@ export function overlaySampler(overlay, strips, { symmetry = null, loopSeconds =
   const processed = recolour ? t => raw(t).map(recolour) : raw;
   // A clip always closes its loop: it runs on its own length, which the
   // recording's seconds rarely hold a whole number of times.
-  const isClip = picture.mode === 'media' || picture.mode === 'loop';
+  const isClip = picture.mode === 'media' || picture.mode === 'loop' || picture.mode === 'take';
   if (!(loopSeconds > 0) || !(hasOverlayEffects(overlay) || isClip)) return processed;
   const L = loopSeconds;
-  const length = picture.mode === 'loop' ? OVERLAY_LOOP_SECONDS : mediaDurationSeconds(picture.media);
+  const length = picture.mode === 'loop' ? OVERLAY_LOOP_SECONDS : picture.mode === 'take' ? takePeriodSeconds(picture) : mediaDurationSeconds(picture.media);
   const passesPerSecond = isClip ? (effects?.slow ?? 1) / Math.max(0.001, length) : (picture.speed || 0) * (effects?.slow ?? 1);
   const plan = overlayLoopPlan(passesPerSecond, L);
   return t => {

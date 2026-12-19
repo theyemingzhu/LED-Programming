@@ -13,6 +13,7 @@
 // brightness line); the few defaults below are the playlist's own numbers.
 
 import { groupingLines, normalizeGroupings } from './groupings.js';
+import { columnView } from './compColumns.js';
 
 const DEFAULT_LENGTH_SECONDS = 30;
 const DEFAULT_FADE_MS = 1500;
@@ -210,10 +211,12 @@ const wholeSeconds = value => {
 // The player layers of a comp's arrangement, with the swatch each plays on its
 // own: [{ layerId, swatchId }] (swatchId null for a layer with no look of its
 // own). These are the lines a layer change can name.
-export function compPlayerLayers(groupings, groupingId) {
+export function compPlayerLayers(groupings, groupingId, columnId = null) {
   if (!groupings || typeof groupings !== 'object') return [];
   const state = normalizeGroupings(groupings);
-  const grouping = state.groupings?.find(item => item.id === groupingId) || state.groupings?.[0];
+  const found = state.groupings?.find(item => item.id === groupingId) || state.groupings?.[0];
+  // The entry's comp (column): its own pattern on each layer.
+  const grouping = found ? columnView(state, found.id, columnId) : null;
   if (!grouping) return [];
   return groupingLines(grouping).players.map(({ layer }) => ({
     layerId: layer.id,
@@ -246,7 +249,7 @@ export function timelineMoments(playlist, timing = {}, { groupings = null } = {}
       id: entry.id,
       label: entry.label,
       type: entry.type,
-      ...(isComp ? { groupingId: entry.groupingId } : {}),
+      ...(isComp ? { groupingId: entry.groupingId, ...(entry.columnId ? { columnId: entry.columnId } : {}) } : {}),
       seconds,
       startSeconds: startMs / 1000,
       startMs,
@@ -254,7 +257,7 @@ export function timelineMoments(playlist, timing = {}, { groupings = null } = {}
       fadeMs: kind === 'cut' ? 0 : Math.min(wanted, lengthMs),
       fadeKind: kind,
       fadeDir,
-      layers: isComp ? compPlayerLayers(groupings, entry.groupingId) : [],
+      layers: isComp ? compPlayerLayers(groupings, entry.groupingId, entry.columnId || null) : [],
       changes: isComp
         ? (Array.isArray(entry.changes) ? entry.changes : []).map(change => ({
           id: change.id, atMs: change.at * 100, layerId: change.layerId, swatchId: change.swatchId, fadeMs: change.fadeMs,
@@ -277,7 +280,7 @@ export function timelineMoments(playlist, timing = {}, { groupings = null } = {}
   };
 }
 
-const sameComp = (a, b) => Boolean(a && b && a.type === 'comp' && b.type === 'comp' && a.groupingId === b.groupingId);
+const sameComp = (a, b) => Boolean(a && b && a.type === 'comp' && b.type === 'comp' && a.groupingId === b.groupingId && (a.columnId || null) === (b.columnId || null));
 
 /**
  * One layer's transitions in time order, for a Moment that follows `outgoing`

@@ -180,13 +180,13 @@ export function useTimelineDrops(p) {
       if (id) reveal(id); else say(BUILT_IN_COMP_SENTENCE);
     };
     const dropComp = event => {
-      const { groupingId, x, y, element } = event.detail || {};
+      const { groupingId, columnId, x, y, element } = event.detail || {};
       const now = live.current;
       unmark();
       now.setDropIndex(null);
       const hit = resolve({ kind: 'comp', x, y, element });
       if (!hit || hit.action !== 'insert' || !groupingId) return;
-      const id = now.store.addMoment({ kind: 'comp', id: groupingId }, hit.index);
+      const id = now.store.addMoment({ kind: 'comp', id: groupingId, ...(columnId ? { columnId } : {}) }, hit.index);
       if (id) reveal(id);
     };
     const revealEvent = event => {
@@ -232,7 +232,7 @@ export function useTimelineDrops(p) {
     const moment = node && now.moments.find(item => item.id === node.dataset.momentId);
     if (!moment) return;
     now.select(moment.id);
-    if (moment.type === 'comp') now.store.openArrangement(moment.groupingId);
+    if (moment.type === 'comp') now.store.openArrangement(moment.groupingId, moment.columnId || null);
     else if (moment.type === 'pattern') now.setMenu({ kind: 'tune', id: moment.id, x: event.clientX, y: event.clientY });
     else say(previewNoteFor(moment));
   };

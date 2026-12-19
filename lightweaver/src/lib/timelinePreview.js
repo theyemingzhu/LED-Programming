@@ -20,6 +20,7 @@
 import { groupingLines, normalizeGroupings, resolveGrouping, setLayerLook } from './groupings.js';
 import { layerTransitionStartMs, lightAmount, momentState, warpedMs } from './timeline.js';
 import { mirrorSourceIndex } from './mirrorFrame.js';
+import { columnView, selectColumn } from './compColumns.js';
 
 const swatchMap = (layers, pick) => Object.fromEntries(
   Object.entries(layers || {}).map(([layerId, layer]) => [layerId, pick(layer)]).filter(([, swatchId]) => swatchId),
@@ -27,7 +28,7 @@ const swatchMap = (layers, pick) => Object.fromEntries(
 
 export function momentSource(moment, swatches = {}) {
   if (!moment) return { kind: 'plain' };
-  if (moment.type === 'comp') return { kind: 'comp', groupingId: moment.groupingId, swatches };
+  if (moment.type === 'comp') return { kind: 'comp', groupingId: moment.groupingId, ...(moment.columnId ? { columnId: moment.columnId } : {}), swatches };
   if (moment.type === 'pattern') return { kind: 'pattern', patternId: moment.entry?.patternId, groupingId: moment.entry?.groupingId || null };
   return { kind: 'plain', groupingId: moment.entry?.groupingId || null };
 }
@@ -115,13 +116,14 @@ export function resolvedGroupingForSource(groupingsState, source) {
   const wanted = source?.groupingId;
   const base = state.groupings.find(item => item.id === wanted) || state.groupings.find(item => item.id === state.activeId) || state.groupings[0];
   if (!base) return null;
-  let next = state;
+  // A comp of an arrangement with columns shows its own comp (column).
+  let next = source?.kind === 'comp' && source.columnId ? selectColumn(state, base.id, source.columnId) : state;
   if (source?.kind === 'comp') {
     for (const [layerId, swatchId] of Object.entries(source.swatches || {})) {
       next = setLayerLook(next, base.id, layerId, { swatchId });
     }
   }
-  return resolveGrouping(next, next.groupings.find(item => item.id === base.id));
+  return resolveGrouping(next, (source?.kind === 'comp' ? columnView(next, base.id, source.columnId || null) : null) || next.groupings.find(item => item.id === base.id));
 }
 
 /** The lines a Wipe or Dissolve spreads over, from a resolved arrangement (see mixFrames). `order` is every strip id in wiring order. */

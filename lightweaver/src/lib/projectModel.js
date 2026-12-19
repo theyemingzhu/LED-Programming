@@ -27,6 +27,7 @@ import { createDefaultCircleLayout, isDefaultCircleLayout } from './defaultCircl
 import { makeDefaultWiring, migrateWiring, normalizeWiring } from './wiringModel.js';
 import { isClosedPathData } from './pathClosure.js';
 import { groupingsForProject, remapGroupingsStripIds } from './groupings.js';
+import { mergeEqualComps } from './compColumns.js';
 import {
   deriveLegacyPatternCycleIds,
   derivePlaylistLookIds,
@@ -564,7 +565,16 @@ function alignChainToStripOrder(project) {
   else delete layout.symmetryOfferDismissed;
   // Layer groupings: normalised against the live strips (an unknown strip is
   // dropped), and the key is absent unless the record carries a choice.
-  const groupings = groupingsForProject(layout.groupings, layout.strips);
+  let groupings = groupingsForProject(layout.groupings, layout.strips);
+  // Comps that were copies of one arrangement become columns of it, once: a
+  // second run finds nothing equal, so loading again changes nothing.
+  if (groupings && groupings.groupings.length > 1) {
+    const merged = mergeEqualComps(groupings, project.devices.standaloneController?.playlist);
+    if (merged.state !== groupings) {
+      groupings = groupingsForProject(merged.state, layout.strips) || merged.state;
+      project.devices.standaloneController = { ...project.devices.standaloneController, playlist: merged.playlist };
+    }
+  }
   if (groupings) layout.groupings = groupings;
   else delete layout.groupings;
   const extantStripIds = new Set(layout.strips.map(strip => String(strip.id || '')));

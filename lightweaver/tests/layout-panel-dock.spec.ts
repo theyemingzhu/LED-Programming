@@ -74,7 +74,7 @@ test('the dock starts in the order layers, comps, patterns, advanced', async ({ 
   expect(await order(page)).toEqual(['layers', 'comps', 'swatches', 'motion', 'advanced']);
   // Title bars are no taller than before.
   expect((await bar(page, 'layers').boundingBox())!.height).toBe(26);
-  await expect(page.getByTestId('comps-titlebar')).toContainText('Comps');
+  await expect(page.getByTestId('comps-titlebar')).toContainText('Arrangements');
 });
 
 test('dragging the Pattern bar above Comps reorders the dock and survives a reload', async ({ page }) => {
@@ -188,7 +188,7 @@ test('resizing Pattern with its bottom divider persists; Advanced, the last open
   await expect.poll(async () => Math.round((await page.getByTestId('dock-panel-swatches').boundingBox())!.height)).toBe(Math.round(before));
 });
 
-test('the Comps foot holds the comp actions, the bar only the tabs and controls, and a new comp is numbered with a colour of its own', async ({ page }) => {
+test('the Arrangements foot holds the actions, the bar only the tabs and controls, and a new arrangement is numbered with a colour of its own', async ({ page }) => {
   await openArrange(page);
   // The title bar holds the grip, the tab, the fold and the panel menu; the comp actions are in the quiet bar below the tabs.
   await expect(page.getByTestId('comps-titlebar').locator('button')).toHaveCount(3);
@@ -204,14 +204,16 @@ test('the Comps foot holds the comp actions, the bar only the tabs and controls,
   await bar.getByTestId('grouping-comp').click();
   await expect(bar.getByTestId('grouping-comp')).toHaveAttribute('aria-pressed', 'false');
   await bar.getByTestId('grouping-menu').click();
-  await expect(page.getByTestId('grouping-menu-list').getByRole('menuitem')).toHaveText(['New empty comp', 'New from GPIO pins', 'Symmetry', 'Sound across layers', 'Sound off for all layers', 'Delete']);
+  await expect(page.getByTestId('grouping-menu-list').getByRole('menuitem')).toHaveText(['New arrangement', 'New empty comp', 'New from GPIO pins', 'Symmetry', 'Sound across layers', 'Sound off for all layers', 'Delete']);
   await page.keyboard.press('Escape');
   const tabs = page.getByTestId('arrangement-tabs');
   await expect(tabs.getByTestId('grouping-comp')).toHaveCount(0);
   await expect(tabs.getByTestId('grouping-add')).toHaveCount(0);
 
-  await bar.getByTestId('grouping-add').click();
-  await bar.getByTestId('grouping-add').click();
+  for (let n = 0; n < 2; n += 1) {
+    await bar.getByTestId('grouping-menu').click();
+    await page.getByTestId('grouping-new-arrangement').click();
+  }
   const names = await tabs.locator('[role="tab"] .arr-tab-name').allInnerTexts();
   expect(names.slice(-2)).toEqual(['1', '2']);
   const colours = await tabs.locator('[role="tab"]').evaluateAll(list => list.map(item => getComputedStyle(item).backgroundColor));

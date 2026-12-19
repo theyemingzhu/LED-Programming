@@ -299,6 +299,8 @@ export function normalizeCardPlaylist(playlist = [], {
       id: uniqueId(sanitizeId(item.id) || `comp-${sanitizeId(groupingId)}`, usedIds),
       type: 'comp',
       groupingId,
+      // The comp (column) of the arrangement this entry plays; absent means its first.
+      ...(typeof item.columnId === 'string' && item.columnId.trim() ? { columnId: item.columnId.trim() } : {}),
       label: String(item.label || titleFromId(sanitizeId(groupingId))),
       enabled: item.enabled !== false,
       dwellSeconds: clampDwellSeconds(item.dwellSeconds),
@@ -568,9 +570,9 @@ export function playlistContainsCombo(playlist = [], lookId = '') {
     .some(item => item?.type === 'combo' && item.lookId === id);
 }
 
-export function playlistContainsComp(playlist = [], groupingId = '') {
+export function playlistContainsComp(playlist = [], groupingId = '', columnId = null) {
   return (Array.isArray(playlist) ? playlist : [])
-    .some(item => item?.type === 'comp' && item.groupingId === groupingId);
+    .some(item => item?.type === 'comp' && item.groupingId === groupingId && (columnId == null || (item.columnId || null) === columnId));
 }
 
 export function playlistContainsSequence(playlist = [], assetId = '') {
@@ -619,14 +621,18 @@ export function makeComboPlaylistItem(savedLook = {}, { groupingId } = {}) {
 
 // A playlist entry that plays one arrangement, live. `grouping` is the
 // arrangement record ({ id, name }); null when its id cannot be an entry's.
-export function makeCompPlaylistItem(grouping = {}) {
+// With a `columnId` the entry plays that comp of the arrangement; its label is
+// the comp's name and its id carries the column.
+export function makeCompPlaylistItem(grouping = {}, columnId = null) {
   const groupingId = grouping?.id;
   if (!isValidPlaylistGroupingId(groupingId)) return null;
+  const column = columnId ? (grouping.columns || []).find(item => item.id === columnId) : null;
   return {
-    id: `comp-${sanitizeId(groupingId)}`,
+    id: column ? `comp-${sanitizeId(groupingId)}-${sanitizeId(column.id)}` : `comp-${sanitizeId(groupingId)}`,
     type: 'comp',
     groupingId,
-    label: String(grouping.name || titleFromId(sanitizeId(groupingId))),
+    ...(column ? { columnId: column.id } : {}),
+    label: String((column && grouping.columns.length > 1 ? `${grouping.name} ${column.name}`.trim() : grouping.name) || titleFromId(sanitizeId(groupingId))),
     enabled: true,
     dwellSeconds: DEFAULT_PLAYLIST_DWELL_SECONDS,
     createdAt: Date.now(),

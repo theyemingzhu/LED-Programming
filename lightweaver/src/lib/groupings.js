@@ -56,10 +56,12 @@
 //
 // Every function is pure and returns new objects.
 
-import { copyOverlays, normalizeOverlays, overlaysField } from './overlays.js';
+import { copyOverlays, normalizeOverlay, normalizeOverlays, overlaysField } from './overlays.js';
+import { cellOf, harvestColumn, hasColumns, materialiseColumn } from './compColumnCore.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
+import { normalizeTakes, registerTakes, takesField } from './paintTake.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
@@ -401,7 +403,27 @@ function mapGroupingLooks(grouping, change) {
     const next = change(look);
     if (next) stripLooks[stripId] = next;
   }
-  return { ...grouping, layers: mapLayerLooks(grouping.layers, change), stripLooks };
+  const next = { ...grouping, layers: mapLayerLooks(grouping.layers, change), stripLooks };
+  if (hasColumns(grouping)) next.columns = grouping.columns.map(column => mapColumnLooks(column, change));
+  return next;
+}
+
+// The same change over one column's layer looks and strip looks. A dropped look
+// takes its on/off flag with it.
+function mapColumnLooks(column, change) {
+  const looks = {};
+  for (const [layerId, look] of Object.entries(column.looks || {})) {
+    const next = change(look);
+    if (next) looks[layerId] = next;
+  }
+  const stripLooks = {};
+  for (const [stripId, look] of Object.entries(column.stripLooks || {})) {
+    const next = change(look);
+    if (next) stripLooks[stripId] = next;
+  }
+  const lookOn = Object.fromEntries(Object.entries(column.lookOn || {}).filter(([layerId]) => looks[layerId]));
+  const { lookOn: _old, ...rest } = column;
+  return { ...rest, looks, ...(Object.keys(lookOn).length ? { lookOn } : {}), stripLooks };
 }
 
 // Once the whole record is read: move version 2 inline settings onto swatches so
@@ -424,6 +446,10 @@ function finishLooks(groupings, storedSwatches) {
   for (const grouping of groupings) {
     for (const layer of allLayers(grouping.layers)) visit(layer.look);
     for (const look of Object.values(grouping.stripLooks)) visit(look);
+    for (const column of grouping.columns || []) {
+      for (const look of Object.values(column.looks || {})) visit(look);
+      for (const look of Object.values(column.stripLooks || {})) visit(look);
+    }
   }
   const customNames = () => new Set(Object.values(swatches).filter(entry => entry.name).map(entry => entry.name));
   const settle = look => {
@@ -510,6 +536,54 @@ function normalizeStripLooks(raw, live) {
   return out;
 }
 
+// The columns of one stored grouping, read: ids unique, looks only for layers
+// that exist, cells only for rows, every cell a valid overlay. Null when the
+// grouping has none (it is then one implicit column).
+function normalizeColumns(raw, { ownLayers, live, overlayIds, targetExists }) {
+  const list = Array.isArray(raw?.columns) ? raw.columns : [];
+  if (!list.length) return null;
+  const rows = [];
+  for (const row of Array.isArray(raw.overlayRows) ? raw.overlayRows : []) {
+    const id = text(row?.id);
+    if (!id || rows.length >= 4 || overlayIds.has(id)) continue;
+    overlayIds.add(id);
+    rows.push({ id, name: text(row.name).slice(0, 60) || 'Overlay' });
+  }
+  const columns = [];
+  const ids = new Set();
+  for (const item of list) {
+    const id = text(item?.id);
+    if (!id || ids.has(id)) continue;
+    ids.add(id);
+    const looks = {};
+    const lookOn = {};
+    for (const [layerId, value] of Object.entries(item.looks && typeof item.looks === 'object' ? item.looks : {})) {
+      const look = ownLayers.has(layerId) ? readLook(value) : null;
+      if (!look) continue;
+      looks[layerId] = look;
+      if (item.lookOn?.[layerId] === false) lookOn[layerId] = false;
+    }
+    const cells = {};
+    for (const row of rows) {
+      const cell = item.cells?.[row.id];
+      const overlay = cell ? normalizeOverlay({ ...cell, id: row.id, name: row.name }, targetExists) : null;
+      if (overlay) cells[row.id] = cellOf(overlay);
+    }
+    columns.push({
+      id, name: text(item.name).slice(0, 60) || `Comp ${columns.length + 1}`,
+      looks, ...(Object.keys(lookOn).length ? { lookOn } : {}),
+      stripLooks: normalizeStripLooks(item.stripLooks, live), cells,
+    });
+  }
+  if (!columns.length) return null;
+  const used = new Set(columns.flatMap(column => Object.keys(column.cells)));
+  return {
+    columns,
+    columnId: columns.some(column => column.id === raw.columnId) ? raw.columnId : columns[0].id,
+    overlayRows: rows.filter(row => used.has(row.id)),
+  };
+}
+
 // `strips`, when given, drops ids of strips that no longer exist. Layers are
 // kept even when empty: an empty layer is something the owner is still filling.
 export function normalizeGroupings(value, strips = null) {
@@ -529,7 +603,7 @@ export function normalizeGroupings(value, strips = null) {
     // strip of the piece. One whose last target went goes with it.
     const ownLayers = new Set(allLayers(layers).map(layer => layer.id));
     const targetExists = ref => (ref.type === 'layer' ? ownLayers.has(ref.id) : !live || live.has(ref.id));
-    groupings.push({
+    const made = {
       id,
       name: text(grouping.name) || (groupings.length ? `Arrangement ${groupings.length + 1}` : 'By GPIO'),
       seeded: grouping.seeded === true,
@@ -537,20 +611,35 @@ export function normalizeGroupings(value, strips = null) {
       stripLooks: normalizeStripLooks(grouping.stripLooks, live),
       // Pictures over the strip patterns (lib/overlays.js). The key is only
       // there when the arrangement has one, so older projects save unchanged.
-      ...overlaysField(normalizeOverlays(grouping.overlays, overlayIds, targetExists)),
-    });
+      // With columns the tree's overlays are only the open column poured in: the
+      // columns hold the truth (read below), and reading both would claim every
+      // overlay id twice and drop the row.
+      ...(Array.isArray(grouping.columns) && grouping.columns.length ? {} : overlaysField(normalizeOverlays(grouping.overlays, overlayIds, targetExists))),
+    };
+    // Comp columns (lib/compColumns.js): the stored columns are the truth, and
+    // the active one is poured into the tree. Only a grouping that has some
+    // carries the keys, so older projects save unchanged.
+    const columns = normalizeColumns(grouping, { ownLayers, live, overlayIds, targetExists });
+    groupings.push(columns ? materialiseColumn({ ...made, ...columns }, columns.columns.find(column => column.id === columns.columnId)) : made);
   }
   if (!groupings.length) groupings.push({ id: 'g1', name: 'By GPIO', seeded: false, layers: [], stripLooks: {} });
   const activeId = groupings.some(grouping => grouping.id === value?.activeId) ? value.activeId : groupings[0].id;
   const storedBuilt = normalizeBuilt(value?.built);
   const finished = finishLooks(groupings, normalizeSwatches(value?.swatches, storedBuilt));
+  // Settling looks may have rewritten them; the tree shows the column again.
+  finished.groupings = finished.groupings.map(grouping => (hasColumns(grouping)
+    ? materialiseColumn(grouping, grouping.columns.find(column => column.id === grouping.columnId)) : grouping));
   const built = referencedBuilt(finished.swatches, storedBuilt);
   registerBuiltPatterns(built);
+  // Painted takes (lib/paintTake.js): the owner's library, all kept (at most 24).
+  const takes = normalizeTakes(value?.takes);
+  registerTakes(takes);
   // Saved overlay presets (lib/overlayPresets.js), next to the pattern swatches.
   // The key is only there when there is one.
   return {
     version: GROUPINGS_VERSION, activeId, swatches: finished.swatches, groupings: finished.groupings,
     ...builtField(built),
+    ...takesField(takes),
     ...overlayPresetsField(normalizeOverlayPresets(value?.overlayPresets)),
   };
 }
@@ -559,8 +648,14 @@ export const activeGrouping = state => state.groupings.find(grouping => grouping
 
 // Hands back the very same state when the change left the grouping alone, so
 // callers can tell "refused" from "done" by identity.
-function withGrouping(state, groupingId, change) {
-  const groupings = state.groupings.map(grouping => (grouping.id === groupingId ? change(grouping) : grouping));
+export function withGrouping(state, groupingId, change) {
+  // A grouping with comp columns is written on its tree (the active column);
+  // the result is copied back into that column here, the one choke point.
+  const groupings = state.groupings.map(grouping => {
+    if (grouping.id !== groupingId) return grouping;
+    const next = change(grouping);
+    return next === grouping ? grouping : harvestColumn(next);
+  });
   return groupings.some((grouping, index) => grouping !== state.groupings[index]) ? { ...state, groupings } : state;
 }
 
@@ -1263,9 +1358,27 @@ export function insertStripAfter(state, stripId, newStripId) {
         next = { ...next, overlays: grouping.overlays.map(overlay => (overlay.targets?.includes(stripRef(stripId)) && !overlay.targets.includes(stripRef(newStripId))
           ? { ...overlay, targets: [...overlay.targets, stripRef(newStripId)] } : overlay)) };
       }
+      // Every other column keeps the same promises: the split strip's look and
+      // the overlay targets.
+      if (hasColumns(next)) {
+        next = { ...next, columns: next.columns.map(column => splitStripInColumn(column, stripId, newStripId)) };
+      }
       return next;
     }),
   };
+}
+
+function splitStripInColumn(column, stripId, newStripId) {
+  let out = column;
+  const own = column.stripLooks?.[stripId];
+  if (own && !column.stripLooks[newStripId]) out = { ...out, stripLooks: { ...column.stripLooks, [newStripId]: { ...own } } };
+  const touched = Object.entries(column.cells || {}).filter(([, cell]) => cell.targets?.includes(stripRef(stripId)) && !cell.targets.includes(stripRef(newStripId)));
+  if (touched.length) {
+    const cells = { ...out.cells };
+    for (const [rowId, cell] of touched) cells[rowId] = { ...cell, targets: [...cell.targets, stripRef(newStripId)] };
+    out = { ...out, cells };
+  }
+  return out;
 }
 
 // First open of an empty grouping: one layer per bucket (the artwork's own
@@ -1396,10 +1509,11 @@ export function groupingsAreEmpty(state) {
   if (Object.keys(state?.swatches || {}).length) return false;
   if (Object.keys(state?.built || {}).length) return false;
   if (state?.overlayPresets?.length) return false;
+  if (Object.keys(state?.takes || {}).length) return false;
   const list = state?.groupings;
   if (!Array.isArray(list) || list.length !== 1) return !Array.isArray(list) || list.length === 0;
   const [only] = list;
-  return !only?.seeded && !(only?.layers?.length) && !Object.keys(only?.stripLooks || {}).length && !(only?.overlays?.length);
+  return !only?.seeded && !(only?.columns?.length) && !(only?.layers?.length) && !Object.keys(only?.stripLooks || {}).length && !(only?.overlays?.length);
 }
 
 // What the project stores for a record: the normalised record, or undefined
@@ -1440,6 +1554,16 @@ export function remapGroupingsStripIds(value, oldToNew) {
         next.overlays = grouping.overlays.map(overlay => (Array.isArray(overlay?.targets)
           ? { ...overlay, targets: overlay.targets.map(ref => (typeof ref === 'string' && ref.startsWith('strip:') ? stripRef(lookup(ref.slice(6))) : ref)) }
           : overlay));
+      }
+      if (Array.isArray(grouping.columns)) {
+        const mapRef = ref => (typeof ref === 'string' && ref.startsWith('strip:') ? stripRef(lookup(ref.slice(6))) : ref);
+        next.columns = grouping.columns.map(column => (column && typeof column === 'object' ? {
+          ...column,
+          ...(column.stripLooks && typeof column.stripLooks === 'object'
+            ? { stripLooks: Object.fromEntries(Object.entries(column.stripLooks).map(([id, look]) => [lookup(id), look])) } : {}),
+          ...(column.cells && typeof column.cells === 'object'
+            ? { cells: Object.fromEntries(Object.entries(column.cells).map(([rowId, cell]) => [rowId, Array.isArray(cell?.targets) ? { ...cell, targets: cell.targets.map(mapRef) } : cell])) } : {}),
+        } : column));
       }
       return next;
     }),
