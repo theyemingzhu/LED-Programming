@@ -1,3 +1,4 @@
+import '../paint-live.css';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
 import { starterRecipe } from '../../../lib/patternBuilder.js';
@@ -698,6 +699,21 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
       {!collapsed && (
         <div className="ptn-body" id="ptn-overlays-body">
           <div className="ptn-tabpanel" id="ptn-panel-overlays">
+            {/* Paint live: draw light with a finger and keep it as a take (canvas/PaintLiveDock.jsx). */}
+            {placed.onPaint && (
+              <button type="button" className="pl-start" data-testid="paint-live-start" onClick={placed.onPaint}
+                      title="Draw light on the artwork with your finger or mouse, and record it as a take">
+                <i aria-hidden="true"/><b>Paint live</b><span>with your finger</span>
+              </button>
+            )}
+            {placed.takes?.length > 0 && (
+              <>
+                <div className="pl-yours-label" data-testid="takes-label">Yours</div>
+                <div className="ptn-swatches ptn-overlay-swatches pl-yours" data-testid="pattern-takes" role="group" aria-label="Your takes">
+                  {placed.takes.map(placedSwatch)}
+                </div>
+              </>
+            )}
             {/* The same box as the pattern swatches, and as tall as Recent and the swatches together. */}
             <div className="ptn-swatches ptn-overlay-swatches" data-testid="pattern-placed" role="group" aria-label="Overlays"
                  ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={boxStyle}>

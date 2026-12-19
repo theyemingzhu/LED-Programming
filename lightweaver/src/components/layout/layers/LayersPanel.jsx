@@ -21,7 +21,8 @@ import { createPortal } from 'react-dom';
 import { ExploreWall } from '../explore/ExploreWall.jsx';
 import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
-import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches } from '../../../lib/placedSwatches.js';
+import { openPaintLive } from '../canvas/PaintLiveDock.jsx';
+import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
 import { addOverlay, overlayDefaultName, removeOverlay, setOverlayHidden, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
@@ -1421,6 +1422,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   };
   // The Overlays panel's New: a fresh overlay with the first picture, on what is selected (or everywhere), never a change to the selected one.
   const newOverlay = () => placePlaced(PLACED_SWATCHES[0], { fresh: true });
+  // Paint live (canvas/PaintLiveDock.jsx) and the takes it made, shown as tiles like the pictures.
+  const paintLive = () => { clearSelection(); openPaintLive(grouping); };
+  const takeTiles = useMemo(() => takeTileSwatches(groupings), [groupings]);
   const placedToggled = swatch => {
     if (isPlacedSwatchOn(placedLook, swatch)) removeSelectedOverlay();
     else placePlaced(swatch);
@@ -2329,6 +2333,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                                settings: selectedOverlay && <OverlaySettings overlay={selectedOverlay} grouping={grouping} update={update}
                                                                              onOpen={openPlacedOptions} onRemove={removeSelectedOverlay}/>,
                                presets: presetSwatches(savedOverlayPresets(groupings)),
+                               takes: takeTiles, onPaint: paintLive,
                                handlers: placedHandlers, draggingId: swatchDrag?.swatchId, overlayId: selectedOverlay?.id || null }}/>
       </DockPanel>
 
