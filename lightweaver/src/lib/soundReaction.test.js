@@ -14,7 +14,9 @@ const r6 = value => {
 };
 
 function buildGolden() {
-  const ids = REACTIONS.map(reaction => reaction.id).filter(id => id !== 'off');
+  // The five the firmware's copy of this file was cut from. Kick came later and
+  // is the same bytes contract (a bass glow), so the shared numbers stay as they were.
+  const ids = ['pulse', 'swell', 'bloom', 'sparkle', 'full'];
   const bytes = Object.fromEntries(ids.map(id => [id, reactBytes(id)]));
   const levelCases = [
     { quick: [1, 0, 0], slow: [0, 0, 0], presence: 1 },
@@ -36,7 +38,7 @@ function buildGolden() {
 
 describe('ready-made reactions', () => {
   it('lists off first and knows its ids', () => {
-    assert.deepEqual(REACTIONS.map(r => r.id), ['off', 'pulse', 'swell', 'bloom', 'sparkle', 'full']);
+    assert.deepEqual(REACTIONS.map(r => r.id), ['off', 'pulse', 'kick', 'swell', 'bloom', 'sparkle', 'full']);
     assert.equal(DEFAULT_REACTION, 'off');
     assert.equal(isReactionId('pulse'), true);
     assert.equal(isReactionId('nope'), false);
@@ -44,6 +46,7 @@ describe('ready-made reactions', () => {
   it('gives the contract bytes for every ready-made reaction', () => {
     assert.equal(reactBytes('off'), null);
     assert.deepEqual(reactBytes('pulse'), [140, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(reactBytes('kick'), [77, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert.deepEqual(reactBytes('swell'), [166, 1, 84, 84, 84, 0, 0, 0, 0, 0, 0]);
     assert.deepEqual(reactBytes('bloom'), [255, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0]);
     assert.deepEqual(reactBytes('sparkle'), [255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]);
