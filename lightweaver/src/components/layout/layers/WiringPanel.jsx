@@ -17,6 +17,7 @@ import { CardWiringDiffersLine, useCardWiringGuard } from './CardWiringGuard.jsx
 import { claimLiveStream, releaseLiveStream, useLiveFrameStream, useLiveStreamOwner } from '../hooks/useLiveFrameStream.js';
 import { liveStreamProblem, RECONNECTING_LINE, FOLLOWING_WINDOW_LINE, lightsStateOf } from '../../../lib/lightsStateLine.js';
 import { TakeBackButton } from './TakeBackButton.jsx';
+import { publishWireTest } from '../wire/wireToolsStore.js';
 
 // The Wiring mode of the Layers panel: the physical truth, one group per GPIO
 // pin, strips in the order they are wired. Everything here is a fact about the
@@ -472,6 +473,13 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
     setTestLights(true);
   };
   useEffect(() => { setTestLights(false); }, [projectId]);
+  // The strip's Test lights and Find tools drive this same test.
+  publishWireTest({ handle: {
+    toggle: toggleTest,
+    find: id => { onSelectPin?.(null); selectStrip(id); if (!testLights) toggleTest(); },
+  } });
+  useEffect(() => { publishWireTest({ on: testLights }); }, [testLights]);
+  useEffect(() => () => publishWireTest({ on: false, handle: null }), []);
   useEffect(() => { if (!testLights) autoLiveOff(); }, [testLights]); // eslint-disable-line react-hooks/exhaustive-deps
   // Minus or plus on the picked strip: one LED fewer or more, with that strip alone on the lights.
   const neighbourOf = strip => {
