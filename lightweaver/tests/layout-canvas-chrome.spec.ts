@@ -192,14 +192,28 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(section).toHaveAttribute('data-count', '1');
   });
 
-  test('a tiny picker in the status bar sets how bright the LEDs look, and it is kept', async ({ page }) => {
+  test('Light steps Off, 1, 2, 3 without changing width, and the step is kept', async ({ page }) => {
     await openFence(page);
-    const picker = page.getByTestId('led-level');
-    await expect(picker.getByRole('radio', { checked: true })).toHaveAttribute('aria-label', 'Normal');
-    await page.getByTestId('led-level-low').click();
-    await expect(page.locator('main.body[data-led-level="low"]')).toHaveCount(1);
+    const light = page.getByTestId('layout-light');
+    const play = page.getByTestId('layout-preview-play');
+    const width = (await light.boundingBox())!.width;
+    const playX = (await play.boundingBox())!.x;
+    const steps: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      await light.click();
+      steps.push((await light.getAttribute('data-light-step'))!);
+      expect((await light.boundingBox())!.width).toBeCloseTo(width, 0);
+    }
+    expect(steps).toEqual(['1', '2', '3', '0']);
+    await light.click();
+    await light.click();
+    await expect(page.locator('main.body[data-led-level="normal"]')).toHaveCount(1);
     await page.reload();
-    await expect(page.getByTestId('led-level-low')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('main.body[data-led-level="normal"]')).toHaveCount(1);
+    await play.click();
+    await expect(play).toHaveAccessibleName('Pause');
+    expect((await play.boundingBox())!.x).toBeCloseTo(playX, 0);
+    await expect(page.getByRole('button', { name: 'LEDs', exact: true })).toHaveCount(0);
   });
 
   test('View turns the artboard off and switches the interface between dark and light', async ({ page }) => {

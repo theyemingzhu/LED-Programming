@@ -44,9 +44,8 @@ import { offsetOutlinePath } from './selectionOutline.js';
 import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
 import '../symmetry-by-eye.css';
-import { LedLevelPicker } from './LedLevelPicker.jsx';
 import { ARTBOARD_EVENT, readArtboardShown } from '../../../lib/artboardView.js';
-import { LED_PREVIEW_EVENT, ledPreviewLevel, readLedPreviewLevel, writeLedPreviewLevel } from '../../../lib/ledPreviewLevel.js';
+import { LED_PREVIEW_EVENT, ledPreviewLevel, readLedPreviewLevel } from '../../../lib/ledPreviewLevel.js';
 
 // Under a placed look, an LED outside the frame (or between bands) is dark:
 // a plain grey dot, not the strip's own warm colour, which would read as lit.
@@ -1786,7 +1785,6 @@ export function LayoutCanvas({
             <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
             <span className="sb-seg sb-selection" data-testid="canvas-status-selection">{selectionSummary}</span>
             <span className="sb-grow"/>
-            <span className="sb-seg sb-led-level"><LedLevelPicker level={ledLevel} onChange={level => setLedLevel(writeLedPreviewLevel(level))}/></span>
             <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
               <div className="la-chip-more">
                 <div className="la-chip-more-in">

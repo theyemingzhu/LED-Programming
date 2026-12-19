@@ -979,7 +979,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       {message && <p className="lyr-foot-error" role="alert">{message}</p>}
       {wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
 
-      <div className="lyr-foot">
+      {/* Same foot height as Layers, so switching Wiring and Arrange moves nothing. */}
+      <div className="lyr-foot lyr-foot-arrange">
         {/* Only while a strip is dragged, and floating over the list, so no row moves. */}
         {drag && freePins.length > 0 && (
           <div className="lyr-wire-free" data-testid="wire-free">

@@ -559,8 +559,8 @@ test('the Arrange footer is a total and four icon buttons, and Live sits in the 
   await expect(page.getByTestId('layer-menu-new-layer')).toBeVisible();
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
-  // Live shares a toolbar element with the LEDs button.
-  const toolbar = page.locator('.toolbar').filter({ has: page.getByRole('button', { name: 'LEDs' }) }).first();
+  // Live shares a toolbar element with the Light button.
+  const toolbar = page.locator('.toolbar').filter({ has: page.getByTestId('layout-light') }).first();
   await expect(toolbar.getByTestId('arrange-live')).toBeVisible();
 });
 

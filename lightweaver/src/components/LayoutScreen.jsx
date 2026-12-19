@@ -1,4 +1,5 @@
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
 import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -838,6 +839,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [menuSlot, setMenuSlot] = useState(null);
   const [artboardShown, setArtboardShown] = useState(readArtboardShown);
   const [theme, setTheme] = useState(currentTheme);
+  // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
+  const [lightLevel, setLightLevel] = useState(readLedPreviewLevel);
+  useEffect(() => {
+    const follow = event => setLightLevel(event.detail?.level || readLedPreviewLevel());
+    window.addEventListener(LED_PREVIEW_EVENT, follow);
+    return () => window.removeEventListener(LED_PREVIEW_EVENT, follow);
+  }, []);
   useEffect(() => {
     const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
     const onTheme = event => setTheme(event.detail?.theme || currentTheme());
@@ -1220,17 +1228,27 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               aria-pressed={previewPlaying}
               onClick={togglePreviewPlaying}
               title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
-        {previewPlaying ? 'Pause' : 'Play'}
+        {/* Both words take room, only one shows, so Play and Pause have one width and nothing beside it moves. */}
+        <span className="la-swap-label">
+          <span style={previewPlaying ? { visibility: 'hidden' } : undefined}>Play</span>
+          <span style={previewPlaying ? undefined : { visibility: 'hidden' }}>Pause</span>
+        </span>
       </button>
-      <button className={`tb-btn${showLight ? ' active' : ''}`}
-              aria-pressed={showLight}
-              onClick={toggleShowLight}
-              title="Turn the light preview on or off">
+      <button className={`tb-btn la-light-btn${showLight ? ' active' : ''}`}
+              data-testid="layout-light" data-light-step={showLight ? ledPreviewStep(lightLevel) : 0}
+              aria-pressed={showLight} aria-label="Light"
+              onClick={() => {
+                const next = nextLightStep({ shown: showLight, level: lightLevel });
+                if (next.level !== lightLevel) setLightLevel(writeLedPreviewLevel(next.level));
+                if (next.shown !== showLight) toggleShowLight();
+              }}
+              title={`Turn the light preview on or off: each click steps Off, 1, 2, 3. Now ${showLight ? ledPreviewStep(lightLevel) : 'off'}. View only, the card is not changed.`}>
         {TbIcon.bulb}Light
-      </button>
-      <button className={`tb-btn${showLeds ? ' active' : ''}`} onClick={() => setShowLeds(v => !v)}
-              aria-pressed={showLeds} title="Toggle LED dots">
-        {TbIcon.grid}LEDs
+        <span className="la-light-steps" aria-hidden="true">
+          {LED_PREVIEW_LEVELS.map((level, i) => (
+            <i key={level.id} style={{ '--bar': i + 1 }} data-on={(showLight && ledPreviewStep(lightLevel) > i) || undefined}/>
+          ))}
+        </span>
       </button>
       <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
               aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
