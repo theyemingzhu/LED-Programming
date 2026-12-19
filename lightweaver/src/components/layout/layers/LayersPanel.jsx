@@ -2470,7 +2470,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
                   onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
                   onEditSwatch={setEditingSwatch}/>
-      <LiveSwitch slot={liveSlot} phone={livePhone} testId="arrange-live" on={liveWanted}
+      {/* Live only shows with a card connected (Adrian, 2026-12-19): without one it can do nothing. */}
+      <LiveSwitch slot={card.connected ? liveSlot : null} phone={livePhone} testId="arrange-live" on={liveWanted}
                   sending={liveWanted && live?.state === 'live' && live?.delivered === true} problem={liveProblem}
                   disabled={live?.state === 'stopping'} blocked={Boolean(liveReason) && !liveWanted}
                   title={liveReason || (liveProblem ? `The lights are not following: ${liveProblem}. Click to try again.` : liveWanted
