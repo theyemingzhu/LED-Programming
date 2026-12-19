@@ -1,7 +1,7 @@
 // The five kinds of join as small icons (16 by 16 grid), and the loop mark.
 // Icons carry no words; the buttons that hold them carry the titles.
 const ICONS = {
-  blend: <><path d="M2 12.5 8.5 3.5v9zM14 12.5 7.5 3.5v9z" fill="currentColor" fillOpacity="0.55"/></>,
+  blend: <><path d="M2.5 3.5 8 8l-5.5 4.5zM13.5 3.5 8 8l5.5 4.5z" fill="currentColor" fillOpacity="0.45"/></>,
   wipe: <><path d="M3 3h5l3 10H3z" fill="currentColor" fillOpacity="0.55"/><path d="M8 3l3 10M10.4 8H14M12.6 6.2 14.4 8l-1.8 1.8"/></>,
   dissolve: <>{[[3, 4], [3, 8], [3, 12], [6.4, 6], [6.4, 10], [9.6, 4], [9.6, 12], [12.8, 8]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.1" fill="currentColor" stroke="none"/>)}</>,
   dark: <path d="M2 3.5 8 12.5 14 3.5" fill="currentColor" fillOpacity="0.35"/>,
