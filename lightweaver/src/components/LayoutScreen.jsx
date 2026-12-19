@@ -990,6 +990,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const SPECS_TIP = 'Specs: pin map, power, chipset, build sheet and card tests';
   const SAVE_TIP = 'Save to card: check the lights and install this project on the connected card';
   // On a phone the actions keep their words; on desktop they are icon buttons in the toolbar.
+  // What this save will do on the card, in one sentence. The header keeps no
+  // "i" explainer (a toolbar is a toolkit): the sentence rides on Save's tooltip.
+  const changeSentence = !installerSetup && layoutChangeKind
+    ? (layoutChangeKind === 'hardware'
+      ? 'The card keeps the previous setup while you test the lights.'
+      : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
+    : '';
+  const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1014,8 +1022,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           data-testid="layout-check-and-install"
           aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
           aria-label={iconOnly ? 'Save to card' : undefined}
-          title={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
-          data-tooltip={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
+          title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-change-kind={layoutChangeKind || undefined}
           onClick={() => openCardFlow('install-project', { startProjectInstall: true, installerSetup })}
         >
           {iconOnly ? Icon.save : 'Save to card'}
