@@ -5,7 +5,7 @@ import {
   normalizeCardPlaylist, normalizePlaylistTiming, normalizePlaylistTuning,
 } from '../../../lib/cardPlaylist.js';
 import { normalizeGroupings, selectGrouping } from '../../../lib/groupings.js';
-import { activeColumnId, selectColumn } from '../../../lib/compColumns.js';
+import { activeColumnId, firstColumnId, selectColumn } from '../../../lib/compColumns.js';
 import { compChoices } from '../../../lib/compGrid.js';
 import { stampArrangement } from '../../../lib/playlistArrangements.js';
 import { normalizeSavedLooks } from '../../../lib/sectionLookModel.js';
@@ -166,8 +166,10 @@ export function useTimelineStore() {
   const openArrangement = useCallback((groupingId, columnId = null) => {
     if (!groupingId || !groupingIds.includes(groupingId)) return;
     const grouping = arrangements.groupings.find(item => item.id === groupingId);
-    const wantsColumn = columnId && grouping?.columns?.some(column => column.id === columnId) && activeColumnId(grouping) !== columnId;
-    if (wantsColumn) updateLayoutGroupings(selectColumn(arrangements, groupingId, columnId), { history: false });
+    // A Moment that names no comp plays the first one (as the preview and the card do).
+    const target = grouping?.columns?.some(column => column.id === columnId) ? columnId : (grouping ? firstColumnId(grouping) : null);
+    const wantsColumn = target && grouping?.columns?.length > 0 && activeColumnId(grouping) !== target;
+    if (wantsColumn) updateLayoutGroupings(selectColumn(arrangements, groupingId, target), { history: false });
     else if (groupingId !== arrangements.activeId) updateLayoutGroupings(selectGrouping(arrangements, groupingId), { history: false });
   }, [arrangements, groupingIds, updateLayoutGroupings]);
 
