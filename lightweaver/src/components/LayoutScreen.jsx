@@ -1,4 +1,4 @@
-import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -842,6 +842,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // The menu bar in the app header: the same commands as the buttons, panels and keys.
   const [menuSlot, setMenuSlot] = useState(null);
   const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  const [wireNumbersShown, setWireNumbersShown] = useState(readWireNumbersShown);
   const [theme, setTheme] = useState(currentTheme);
   const [shade, setShade] = useState(currentShade);
   // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
@@ -862,6 +863,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menus = menuSlot ? layoutMenus({
     ...viewOptions,
+    wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
     theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
     strips, hidden, selectedStripIds,
@@ -887,6 +889,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       rulers, pxPerMm: state.pxPerMm, projectId,
     } : null,
     liveFrameRef,
+    wireMarks: layersMode === 'wiring' && wireNumbersShown,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
     strips: canvasStrips, layers, hidden, gpioColors: state.gpioColors, stripTints,
     sectionFamilies: state.sectionFamilies,

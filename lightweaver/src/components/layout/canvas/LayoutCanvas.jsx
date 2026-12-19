@@ -147,6 +147,7 @@ export function LayoutCanvas({
   refs,
   strips, layers, hidden, gpioColors, sectionFamilies = [], stripTints = null,
   starterGhost = null,
+  wireMarks = true,
   viewBox, computedViewBox, vbScale, svgText, artworkHTML, totalLeds,
   selection,
   lightPreview, liveFrameRef = null,
@@ -1313,7 +1314,7 @@ export function LayoutCanvas({
             {ledStyle && showLedDots && strips.filter(s => !hidden[s.id]).map(s => (
               <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} scale={annotationScale}
                              tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
-                             stripId={s.id} marker={wiringMarker?.get(s.id) || null}
+                             stripId={s.id} marker={wiringMarker?.get(s.id) || null} numbers={wireMarks}
                              colours={s.pixels.map((_, i) => {
                                if (!effectiveShowLight) return null;
                                const css = ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], '');
@@ -1533,14 +1534,14 @@ export function LayoutCanvas({
                             fontWeight={s.id === selStripId ? 600 : 400} fill={tint}>{chipName}</text>
                     </g>
                   )}
-                  <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
+                  {(wireMarks || place) && <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
                      data-flow-position={place ? place.position : undefined}
                      pointerEvents={!place && stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
                     <circle r="9" fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
                           fill={tint} style={{ userSelect: 'none' }}>{number}</text>
-                  </g>
+                  </g>}
                 </g>
               );
             })}
