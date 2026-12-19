@@ -27,6 +27,7 @@
 // sides. When it no longer matches the project, the recording is out of date
 // and must be made again before it is sent.
 
+import { compRecordingKey } from './compColumns.js';
 import { hasPlaybackReversal, OUTPUT_PLAYBACK_ORDER, pixelsInPlaybackOrder, playbackSlotsInStripFrame } from './wiringCompiler.js';
 import { LWSEQ_HEADER_BYTES, assertLwseqPixelCount, toLwseqBytes } from './standaloneController.js';
 import { PLACED_LOOK_MAX_BYTES, PLACED_LOOK_MAX_FPS } from './placedLook.js';
@@ -213,7 +214,7 @@ export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = 
 
 /** The source a recording names: which comp, and the overlays it had. */
 export function compOverlayLook(grouping) {
-  return { kind: 'comp-overlay', groupingId: String(grouping?.id || ''), name: String(grouping?.name || ''), overlays: visibleOverlays(grouping) };
+  return { kind: 'comp-overlay', groupingId: compRecordingKey(grouping), name: String(grouping?.name || ''), overlays: visibleOverlays(grouping) };
 }
 
 /** Record and describe the comp for the project's recordings. */
@@ -244,7 +245,7 @@ export async function recordCompOverlay(input = {}) {
 export async function verifyCompOverlayRecording({ bytes, sidecar } = {}, input = {}) {
   if (!sidecar || sidecar.format !== COMP_OVERLAY_SIDECAR_FORMAT || sidecar.version !== 1) return { ok: false, reason: 'recording-invalid' };
   if (bytes && await sha256(bytes) !== sidecar.lwseqSha256) return { ok: false, reason: 'recording-invalid' };
-  if (sidecar.groupingId !== String(input.grouping?.id || '')) return { ok: false, reason: 'recording-other-comp' };
+  if (sidecar.groupingId !== compRecordingKey(input.grouping)) return { ok: false, reason: 'recording-other-comp' };
   if (await hashCompOverlaySource(input) !== sidecar.layoutPhysicalOrderSha256) return { ok: false, reason: 'recording-stale' };
   return { ok: true };
 }

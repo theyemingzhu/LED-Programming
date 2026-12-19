@@ -216,7 +216,7 @@ function buildCardRuntimePackage({
     }
   }
   const compIds = new Set(playlist.filter(item => item.type === 'comp').map(item => item.id));
-  const compGroupingOf = new Map(playlist.filter(item => item.type === 'comp').map(item => [item.id, item.groupingId]));
+  const compGroupingOf = new Map(playlist.filter(item => item.type === 'comp').map(item => [item.id, `${item.groupingId}\u0000${item.columnId || ''}`]));
   const compArranged = new Map();
   // A card that advertises `timeline` holds fades up to a minute and reads the
   // per-Moment extras from a root `timeline` key; any other card gets today's
@@ -244,9 +244,9 @@ function buildCardRuntimePackage({
     symSettings,
     symmetry: appliedSymmetry,
     palette,
-    compZonesFor: groupingId => {
-      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, zones: sectionZones, compiled, native });
-      if (arranged) compArranged.set(groupingId, arranged);
+    compZonesFor: (groupingId, columnId = null) => {
+      const arranged = compLookZones({ groupings: arrangementRecord, groupingId, columnId, zones: sectionZones, compiled, native });
+      if (arranged) compArranged.set(`${groupingId}\u0000${columnId || ''}`, arranged);
       return arranged;
     },
   }).map(look => {
@@ -261,7 +261,7 @@ function buildCardRuntimePackage({
         );
       }
       return setNumber
-        ? { ...look, zones: zoneSetPlan.lookZones(setNumber, look.zones), zoneSet: setNumber }
+        ? { ...look, zones: zoneSetPlan.lookZones(setNumber, look.zones, { own: true }), zoneSet: setNumber }
         : look;
     }
     if (zoneSetPlan) {
@@ -542,7 +542,7 @@ function buildRuntimeLooksFromPlaylist({
         };
       }
       if (item.type === 'comp') {
-        const arranged = compiled ? compZonesFor(item.groupingId) : null;
+        const arranged = compiled ? compZonesFor(item.groupingId, item.columnId || null) : null;
         if (!arranged) {
           throw new Error(`The comp "${item.label}" needs the project wiring and its arrangement. Set up the wiring, or take the comp out of the timeline.`);
         }

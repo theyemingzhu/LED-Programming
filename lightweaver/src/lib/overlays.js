@@ -40,6 +40,7 @@ import {
   colourEffects, createOverlayTrails, effectsField, hasOverlayEffects, normalizeOverlayEffects, overlayLoopPlan,
   sampleWithEffects, softenOffsets,
 } from './overlayEffects.js';
+import { dropRow, harvestColumn, hasColumns, overlayRowCount } from './compColumnCore.js';
 import { findLayer, layerRef, parseRef, stripIdsIn, stripRef } from './groupings.js';
 import { mediaDurationSeconds, overlayPictureKey } from './overlayMedia.js';
 import { OVERLAY_LOOP_SECONDS, overlayLoopById } from './overlayLoops.js';
@@ -136,7 +137,12 @@ export const overlaysOf = grouping => (Array.isArray(grouping?.overlays) ? group
 export const visibleOverlays = grouping => overlaysOf(grouping).filter(overlay => !overlay.hidden);
 export const hasVisibleOverlays = grouping => visibleOverlays(grouping).length > 0;
 
-const recordOverlayIds = state => new Set((state?.groupings || []).flatMap(grouping => overlaysOf(grouping).map(overlay => overlay.id)));
+// Every overlay id in the record, rows of comp columns included (a row no
+// column shows right now still owns its id).
+const recordOverlayIds = state => new Set((state?.groupings || []).flatMap(grouping => [
+  ...overlaysOf(grouping).map(overlay => overlay.id),
+  ...(grouping.overlayRows || []).map(row => row.id),
+]));
 
 function freshOverlayId(taken) {
   let n = 1;
@@ -206,7 +212,9 @@ function withOverlays(state, groupingId, change) {
     if (!next || next === current) return grouping;
     touched = true;
     const { overlays: _gone, ...rest } = grouping;
-    return { ...rest, ...overlaysField(next) };
+    // With comp columns the change is copied into the active column's cells and
+    // the shared rows (a new overlay is a new row, a move moves rows).
+    return harvestColumn({ ...rest, ...overlaysField(next) });
   });
   return touched ? { ...state, groupings } : state;
 }
@@ -219,7 +227,7 @@ function withOverlays(state, groupingId, change) {
  */
 export function addOverlay(state, groupingId, overlay = {}, { palette = '' } = {}) {
   const grouping = state?.groupings?.find(item => item.id === groupingId);
-  if (!grouping || overlaysOf(grouping).length >= MAX_OVERLAYS) return { state, overlayId: null };
+  if (!grouping || overlayRowCount(grouping) >= MAX_OVERLAYS) return { state, overlayId: null };
   const id = freshOverlayId(recordOverlayIds(state));
   const picture = normalizePlacedLook(overlay.picture);
   const made = normalizeOverlay({ ...overlay, id, picture, name: text(overlay.name) || overlayDefaultName(picture, palette) });
@@ -243,8 +251,11 @@ export function updateOverlay(state, groupingId, overlayId, patch = {}) {
 }
 
 export function removeOverlay(state, groupingId, overlayId) {
-  return withOverlays(state, groupingId, list => (list.some(overlay => overlay.id === overlayId)
+  const removed = withOverlays(state, groupingId, list => (list.some(overlay => overlay.id === overlayId)
     ? list.filter(overlay => overlay.id !== overlayId) : list));
+  if (removed === state) return state;
+  // A removed overlay is a removed ROW: its cell goes from every column.
+  return { ...removed, groupings: removed.groupings.map(grouping => (grouping.id === groupingId && hasColumns(grouping) ? dropRow(grouping, overlayId) : grouping)) };
 }
 
 /** Move an overlay to position `toIndex` (0 is the top). */

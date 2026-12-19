@@ -302,7 +302,7 @@ function validateRestoreSnapshot(snapshot) {
   standalone.playlist.forEach(item => {
     if (item?.type === 'pattern') exactRequiredAndOptionalKeys(item, PLAYLIST_PATTERN_KEYS, PLAYLIST_ITEM_OPTIONAL_KEYS, 'restore snapshot pattern playlist item');
     else if (item?.type === 'combo') exactRequiredAndOptionalKeys(item, PLAYLIST_COMBO_KEYS, PLAYLIST_ITEM_OPTIONAL_KEYS, 'restore snapshot combo playlist item');
-    else if (item?.type === 'comp') exactRequiredAndOptionalKeys(item, PLAYLIST_COMP_KEYS, ['dwellSeconds', 'tuning'], 'restore snapshot comp playlist item');
+    else if (item?.type === 'comp') exactRequiredAndOptionalKeys(item, PLAYLIST_COMP_KEYS, ['columnId', 'dwellSeconds', 'tuning'], 'restore snapshot comp playlist item');
     else throw new Error('Restore snapshot playlist item type is invalid');
   });
   // A snapshot item that omits dwellSeconds entirely is compared against the

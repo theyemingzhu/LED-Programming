@@ -13,6 +13,7 @@ import {
 } from '../../../lib/cardPlaylist.js';
 import { compRecordingReason } from '../../../lib/compOverlayRecording.js';
 import { resolveGrouping } from '../../../lib/groupings.js';
+import { columnView } from '../../../lib/compColumns.js';
 import { timelineStateAt } from '../../../lib/timeline.js';
 import { timelinePreviewPlan } from '../../../lib/timelinePreview.js';
 import { displayTime, nextMomentTime, previousMomentTime } from '../../../lib/timelineClock.js';
@@ -56,7 +57,7 @@ const noLayersSentence = (moment, arrangements) => {
   if (moment.type === 'pattern') return 'Layers cannot change inside a pattern, because it plays on its own.';
   if (moment.type === 'sequence') return 'Layers cannot change inside a recording, because it plays as it was recorded.';
   if (moment.type === 'combo') return 'Layers cannot change inside a saved look, because it plays as it was saved.';
-  const grouping = arrangements.groupings.find(item => item.id === moment.groupingId);
+  const grouping = columnView(arrangements, moment.groupingId, moment.columnId || null);
   const reason = grouping ? compRecordingReason(resolveGrouping(arrangements, grouping)) : '';
   return reason ? `Layers cannot change inside this comp, because it plays as a recording on the card (it has ${reason}).` : '';
 };

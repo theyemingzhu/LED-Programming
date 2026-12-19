@@ -19,6 +19,7 @@
 import { prepareCardDeployment } from './cardDeployment.js';
 import { BUILT_PATTERN_CARD_STAND_IN, cardArrangementOf, cardNativeContext, nativeCompNeeds, nativeLimitProblem } from './cardArrangement.js';
 import { groupingLines, normalizeGroupings, resolveGrouping, swatchOf } from './groupings.js';
+import { columnView, compRecordingKey, parseCompRecordingKey } from './compColumns.js';
 import { isBuiltPatternId } from './builtPattern.js';
 import { normalizePatternLabSequenceAssets } from './patternLabHandoff.js';
 import { applyRecordedSequenceAsset, createRecordedSequenceAsset } from './recordedSequenceAsset.js';
@@ -48,10 +49,12 @@ export function compNoRecordingsSentence(name, reason = 'an overlay') {
 export async function compOverlayRecordingCurrent({ bytes = null, sidecar } = {}, project = {}) {
   const record = groupingsOf(project);
   const strips = project?.strips || [];
-  const found = record ? normalizeGroupings(record, strips).groupings.find(grouping => grouping.id === sidecar?.groupingId) : null;
+  const named = parseCompRecordingKey(sidecar?.groupingId);
+  const state = record ? normalizeGroupings(record, strips) : null;
+  const found = state ? columnView(state, named.groupingId, named.columnId) : null;
   if (!found) return { ok: false, reason: 'comp-missing' };
   return verifyCompOverlayRecording({ bytes, sidecar }, {
-    grouping: resolveGrouping(normalizeGroupings(record, strips), found),
+    grouping: resolveGrouping(state, found),
     strips, compiledWiring: project?.compiledWiring || null, symmetry: symmetryOf(project),
   });
 }
@@ -68,6 +71,8 @@ export async function compOverlayRecordingCurrent({ bytes = null, sidecar } = {}
 export function compsNeedingRecording(controller = {}, groupings = null, strips = [], native = null) {
   const state = normalizeGroupings(groupings, strips);
   const byId = new Map(state.groupings.map(grouping => [grouping.id, grouping]));
+  // The comp (column) an entry plays: its arrangement showing that column.
+  const viewOf = entry => columnView(state, entry.groupingId, entry.columnId || null);
   const context = native?.compiledWiring
     ? cardNativeContext({ capabilities: native.capabilities, strips, built: state.built, compiled: native.compiledWiring })
     : null;
@@ -76,7 +81,7 @@ export function compsNeedingRecording(controller = {}, groupings = null, strips 
   const out = [];
   for (const entry of Array.isArray(controller?.playlist) ? controller.playlist : []) {
     if (entry?.type !== 'comp' || entry.enabled === false || !byId.has(entry.groupingId)) continue;
-    const grouping = resolveGrouping(state, byId.get(entry.groupingId));
+    const grouping = resolveGrouping(state, viewOf(entry));
     let reason = compRecordingReason(grouping, context);
     if (!reason && context) {
       const needs = nativeCompNeeds({ grouping, compiled: native.compiledWiring, native: context });
@@ -112,7 +117,7 @@ export function liveArrangementSentences({ controller = {}, groupings = null, st
   const live = cardArrangementOf(state, controller?.playlist);
   if (!live) return [];
   const recorded = compsNeedingRecording(controller, groupings, strips, { capabilities, compiledWiring });
-  if (recorded.some(item => item.grouping.id === live.id)) return [];
+  if (recorded.some(item => compRecordingKey(item.grouping) === compRecordingKey(live))) return [];
   const native = cardNativeContext({ capabilities, strips, built: state.built, compiled: compiledWiring });
   const { players, strips: ownStrips, kaleidoscopes } = groupingLines(live);
   const builtNames = [];
@@ -142,9 +147,9 @@ export function liveArrangementSentences({ controller = {}, groupings = null, st
 }
 
 /** The recording a comp already has in the project, if any. */
-export function compRecordingAsset(controller = {}, groupingId = '') {
+export function compRecordingAsset(controller = {}, groupingKey = '') {
   return normalizePatternLabSequenceAssets(controller?.sequenceAssets)
-    .find(asset => asset.source?.kind === 'comp-overlay' && asset.source.payload?.groupingId === groupingId) || null;
+    .find(asset => asset.source?.kind === 'comp-overlay' && asset.source.payload?.groupingId === groupingKey) || null;
 }
 
 // What the card says it can take. null when it cannot play recordings at all.
@@ -194,7 +199,7 @@ export async function prepareCompOverlaysForCard({
   for (const { entry, grouping, reason } of comps) {
     const estimate = estimateCompOverlayBake(compiledWiring, { seconds, maxBytes: room.perFile });
     if (!estimate.fits) throw tooBig(compRecordingTooBigSentence(compName(grouping), estimate.totalBytes, estimate.maxBytes, reason));
-    const existing = compRecordingAsset(controller, grouping.id);
+    const existing = compRecordingAsset(controller, compRecordingKey(grouping));
     const hash = await hashCompOverlaySource({ grouping, strips, compiledWiring, symmetry });
     const reuse = Boolean(existing?.mediaRef && existing.mediaRef.sha256 === existing.manifest?.lwseqSha256
       && existing.manifest?.layoutPhysicalOrderSha256 === hash && existing.byteLength === estimate.totalBytes);
@@ -206,7 +211,7 @@ export async function prepareCompOverlaysForCard({
     .map(item => others.find(asset => asset.id === item.sequenceAssetId))
     .filter(asset => asset && !plans.some(plan => plan.existing?.id === asset.id));
   const sent = new Map([...otherMedia.map(asset => [asset.id, asset.byteLength]),
-    ...plans.map(plan => [plan.existing?.id || `new-${plan.grouping.id}`, plan.estimate.totalBytes])]);
+    ...plans.map(plan => [plan.existing?.id || `new-${compRecordingKey(plan.grouping)}`, plan.estimate.totalBytes])]);
   const totalBytes = [...sent.values()].reduce((sum, bytes) => sum + bytes, 0);
   if (totalBytes > room.total) {
     const names = plans.map(plan => compName(plan.grouping)).join(' and ');

@@ -2,6 +2,8 @@
 // `groupingId`; an entry without one plays on the first arrangement. These are
 // pure helpers over a normalised groupings state (see groupings.js).
 
+import { columnView } from './compColumns.js';
+
 const arrangementIds = state => (Array.isArray(state?.groupings) ? state.groupings.map(grouping => grouping.id) : []);
 const hasArrangement = (state, id) => typeof id === 'string' && arrangementIds(state).includes(id);
 
@@ -11,6 +13,17 @@ export function entryArrangementId(entry, groupingsState) {
   const id = entry?.groupingId;
   if (hasArrangement(groupingsState, id)) return id;
   return arrangementIds(groupingsState)[0] ?? null;
+}
+
+// The comp (column) an entry plays inside its arrangement, or null for the
+// arrangement's first. Only a comp entry names one.
+export const entryColumnId = entry => (entry?.type === 'comp' && typeof entry.columnId === 'string' && entry.columnId ? entry.columnId : null);
+
+// The arrangement an entry plays, as a plain grouping showing the entry's comp
+// (columnView). Null when the record has no arrangements.
+export function entryGrouping(entry, groupingsState) {
+  const id = entryArrangementId(entry, groupingsState);
+  return id ? columnView(groupingsState, id, entryColumnId(entry)) : null;
 }
 
 // How many entries name each arrangement on purpose. An entry with no id, or
