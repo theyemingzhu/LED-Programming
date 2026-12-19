@@ -4,7 +4,7 @@
 
 import { PLACED_LOOK_PALETTES, normalizePlacedLook, placedLookStops } from './placedLook.js';
 import { colourEffects } from './overlayEffects.js';
-import { takeById, takeThumbnail } from './paintTake.js';
+import { takeById, takeList, takePicture, takeThumbnail } from './paintTake.js';
 
 const MODES = ['sweep', 'rings'];
 const STOP_COUNT = 16;
@@ -97,4 +97,22 @@ export function presetSwatches(presets = []) {
       preset,
     });
   });
+}
+
+/**
+ * The owner's takes (lib/paintTake.js) as placed swatches, newest first, for
+ * the Overlays tab's "Yours". Each one is a preset: a click or a drop makes an
+ * overlay of Add light playing that take.
+ */
+export function takeTileSwatches(state) {
+  return takeList(state).reverse().map(take => Object.freeze({
+    id: `take-${take.id}`,
+    dragId: `placed-take-${take.id}`,
+    mode: 'take',
+    colours: [take.colour, take.colour],
+    label: take.name,
+    title: `${take.name}. Click to play it on the artwork, or drag it onto a layer.`,
+    gradient: takeThumbnail(take),
+    preset: { id: take.id, name: take.name, picture: takePicture(take.id, take.fold, 0), amount: 1, blend: 'add' },
+  }));
 }

@@ -30,8 +30,12 @@ import { symmetryEchoes } from '../../../lib/symmetryTurns.js';
 import { requestSymmetryReveal, setSymmetryFocus, useMirrorEchoFocus, usePlacedLookPreview, useSymmetryFocus } from './mirrorEcho.js';
 import { placedLookFrame } from '../../../lib/placedLook.js';
 import { PlacedLookFrame, PlacedLookPicture, usePlacedLookClock } from './PlacedLookOverlay.jsx';
-import { createOverlayTrails, mixOverlays } from '../../../lib/overlays.js';
+import { createOverlayTrails, mixOverlays, normalizeOverlay } from '../../../lib/overlays.js';
 import { useOverlayCanvas } from './useOverlayCanvas.js';
+import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
+import { paintLiveAt, usePaintLive, usePaintLiveClock } from './paintLiveStore.js';
+import { PaintLiveTouch } from './PaintLiveTouch.jsx';
+import { PaintLiveDock } from './PaintLiveDock.jsx';
 import { FlowOverlay, useFlowCanvas } from './FlowOverlay.jsx';
 import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
 import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
@@ -227,12 +231,29 @@ export function LayoutCanvas({
       : null),
     [overlayActive, overlayCanvas.showing, overlayCanvas.grouping, patternFrame, hardware, hidden, placedTime, symmetry],
   );
+  // Paint live: the light drawn under the finger mixes over everything above,
+  // as Add light, exactly as the take will play (lib/paintTake.js).
+  const paint = usePaintLive();
+  const paintOn = paint.active && draw.mode === 'draw' && !draw.drawMode;
+  const paintNow = usePaintLiveClock(paintOn);
+  const paintStrips = useMemo(() => hardware.filter(strip => !hidden[strip.id]), [hardware, hidden]);
+  const paintBounds = useMemo(() => (paintOn ? ledBounds(paintStrips) : null), [paintOn, paintStrips]);
+  const paintOverlay = useMemo(
+    () => normalizeOverlay({ id: 'paint-live', picture: takePicture(LIVE_TAKE_ID, paint.fold, 0), blend: 'add', amount: 1 }),
+    [paint.fold],
+  );
+  const paintFrame = useMemo(() => {
+    if (!paintOn) return null;
+    const live = paintLiveAt(paintNow);
+    if (!live) return null;
+    return mixOverlays({ baseByStrip: overlayFrame || patternFrame, overlays: [paintOverlay], strips: paintStrips, t: live.seconds });
+  }, [paintOn, paintNow, paintOverlay, paintStrips, overlayFrame, patternFrame]);
   // (The look designer used to colour these dots too; it lives in Looks › Design now.)
-  const litActive = placedActive || overlayActive;
+  const litActive = placedActive || overlayActive || paintOn;
   const effectiveShowLight = litActive || lightShown;
   const showLeds = litActive || ledsShown;
   // A twin shows its source's colours, LED for LED in the same order.
-  const baseFrame = placedFrame || overlayFrame || patternFrame;
+  const baseFrame = paintFrame || placedFrame || overlayFrame || patternFrame;
   const layoutPatternFrame = useMemo(() => withTwinFrames(baseFrame, strips), [baseFrame, strips]);
   // The Arrange "On the lights" stream reads this very frame, so the strip shows what the artwork shows.
   if (liveFrameRef) liveFrameRef.current = layoutPatternFrame;
@@ -846,7 +867,7 @@ export function LayoutCanvas({
 
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
             {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
-            {overlayActive && overlayCanvas.showing.map(overlay => (
+            {overlayActive && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
               <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)}/>
             ))}
 
@@ -1364,9 +1385,12 @@ export function LayoutCanvas({
             {placedActive && !isEditingGesture && (
               <PlacedLookFrame look={placedLook} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}/>
             )}
-            {overlayActive && overlayCanvas.selected && !isEditingGesture && (
+            {overlayActive && overlayCanvas.selected && overlayCanvas.selected.picture.mode !== 'take' && !isEditingGesture && (
               <PlacedLookFrame look={overlayCanvas.selected.picture} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
                                onChange={overlayCanvas.onFrameChange}/>
+            )}
+            {paintOn && (
+              <PaintLiveTouch svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef} strips={paintStrips} centre={paintBounds?.centre}/>
             )}
             {flowCanvas && !isEditingGesture && (
               <FlowOverlay flow={flowCanvas.flow} pixels={flowCanvas.pixels} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
@@ -1713,6 +1737,8 @@ export function LayoutCanvas({
                              onPulse={runPulse}
                              onRecentre={() => { setSymmetryFocus({ centre: null }); placeSidesAbout(null); }}/>
         )}
+
+        {paintOn && <PaintLiveDock strips={paintStrips}/>}
 
         {/* With the panels hidden, one quiet way to bring them back. */}
         {viewOptions?.panelsHidden && (

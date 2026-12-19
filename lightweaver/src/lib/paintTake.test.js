@@ -73,7 +73,7 @@ test('a trail is brightest at the head and fades along its tail', () => {
   assert.ok(behind.level < head.level && behind.level > 0.5, `behind ${behind.level}`);
   const farBehind = takeSample(take, { x: 0, y: 0 }, 700, OPTS); // 700 ms later: past the 600 ms tail
   assert.equal(farBehind.level, 0);
-  assert.equal(takeSample(take, { x: 190, y: 0 }, 200, OPTS).level, 0, 'ahead of the head is dark');
+  assert.ok(takeSample(take, { x: 190, y: 0 }, 200, OPTS).level < 0.02, 'ahead of the head is dark');
   assert.equal(takeSample(take, { x: 100, y: 400 }, 200, OPTS).level, 0, 'far from the line is dark');
   assert.deepEqual(head.rgb.map(c => c > 240), [true, true, true]);
 });

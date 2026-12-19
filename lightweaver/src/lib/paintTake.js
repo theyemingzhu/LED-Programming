@@ -40,9 +40,9 @@ export const TAKE_COLOURS = Object.freeze([
 ]);
 
 const BRUSH = Object.freeze({
-  trail: Object.freeze({ tail: 600, radius: 0.03, twinkle: false }),
-  glow: Object.freeze({ tail: 900, radius: 0.06, twinkle: false }),
-  spark: Object.freeze({ tail: 260, radius: 0.025, twinkle: true }),
+  trail: Object.freeze({ tail: 600, radius: 0.04, twinkle: false }),
+  glow: Object.freeze({ tail: 900, radius: 0.08, twinkle: false }),
+  spark: Object.freeze({ tail: 260, radius: 0.03, twinkle: true }),
 });
 const RIPPLE_MS = 1500;
 const RIPPLE_SPEED = 0.4; // of the diagonal per second
@@ -431,5 +431,5 @@ export function takeThumbnail(take) {
     return '';
   }).join('');
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'>${strokes}</svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / cover no-repeat, ${glow}`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat, ${glow}`;
 }

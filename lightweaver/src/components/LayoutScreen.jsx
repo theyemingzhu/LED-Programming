@@ -6,6 +6,7 @@ import { svgPt, sampleStripPixels, clampLedCount } from '../lib/layoutGeometry.j
 import { planStarterShapes, distributeLedCounts } from '../lib/primitiveStarters.js';
 import { visibleRectFromView } from '../lib/primitiveFit.js';
 import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
+import { usePaintLive } from './layout/canvas/paintLiveStore.js';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons } from './layout/canvas/CanvasTools.jsx';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
@@ -163,6 +164,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const phone = usePhoneWidth();
   // While the Timeline is engaged its picture replaces the plain preview (and is what Live sends).
   const timelineView = useTimelineEngagement();
+  // Paint live puts the side panels away (layout/paint-live.css).
+  const paintLive = usePaintLive();
   const timelineFrame = timelineView.engaged ? timelineView.frame : null;
   // The URL is the only store of the installer guide: read it live and end the
   // guide by rewriting it through the route store (never a second flag).
@@ -1218,7 +1221,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
 
   return (
     <div className="screen">
-      <div className={`la mode-${mode}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
+      <div className={`la mode-${mode}${paintLive.active ? ' la--paint-live la--panels-hidden' : ''}${lightsDown.dim ? ' la--lights-down' : ''}${panelsHidden === 'all' ? ' la--panels-hidden' : panelsHidden === 'side' ? ' la--side-hidden' : ''}${installerSetup ? ' installer-setup' : ''}${inspectorCollapsed ? ' inspector-collapsed' : ''}${specsOpen ? ' specs-open' : ''}${sideRail.on ? ' la--rail' : ''}${stripShown ? ' la--strip' : ''}${toolStrip ? ' la--strip-layout' : ''}${toolStrip && !headerSlot ? ' la--slim' : ''}`}
            data-fly={sideRail.flyId || undefined}
            style={!phone && (sideWidth || sideRail.on || secondExtra) ? { ...(sideWidth ? { '--la-side-w': `${sideWidth}px` } : null), ...(secondExtra ? { '--la-side-extra': `${secondExtra}px` } : null), ...sideRail.style } : undefined}>
 
