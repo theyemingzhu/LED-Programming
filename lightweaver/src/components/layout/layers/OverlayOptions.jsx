@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import './overlays-section.css';
 import { OVERLAY_BLENDS, OVERLAY_BLEND_WORDS, overlaySampler, updateOverlay } from '../../../lib/overlays.js';
 import { PLACED_LOOK_PALETTES, normalizePlacedLook } from '../../../lib/placedLook.js';
@@ -14,6 +14,8 @@ import { overlayHistoryStep } from './overlayStore.js';
 import { mediaDurationSeconds, overlayPictureKey } from '../../../lib/overlayMedia.js';
 import { readOverlayMediaFile } from '../../../lib/overlayMediaLoad.js';
 import { overlayLoopSample } from '../../../lib/overlayLoops.js';
+import { tabCapture } from '../../../lib/tabCapture.js';
+import { soundSource } from '../../../lib/soundSourceControl.js';
 import { LOOP_SHELF_HELP, LOOP_SHELF_TITLE, loopPatch, loopShelf, leaveLoopPatch } from '../../../lib/overlayLoopShelf.js';
 
 // Overlay options: everything about one overlay in one box, the same kind of
@@ -234,6 +236,77 @@ function Presets({ overlay, groupings, update, change }) {
  * whole record (its saved presets), `choices` what it can play on,
  * `sideCount` the piece's symmetry sides (0 when none).
  */
+// A live tab: whatever plays in a shared browser tab (Strudel and Hydra, a
+// visualiser, a video) painted through the LED map as it plays. Sharing also
+// starts following the tab's sound when nothing else is listening, so one
+// share gives the picture and the beat. Record keeps the picture as a clip,
+// which is what the card can play.
+export const LIVE_TAB_NOTE = 'Plays live while Studio is open. Record to keep it on the card.';
+const GENERATED_NAME = /^(.* )?(rings|sweep)$/i;
+
+function LiveTab({ overlay, picture, set }) {
+  const tab = useSyncExternalStore(tabCapture.subscribe, tabCapture.getState, tabCapture.getState);
+  const [error, setError] = useState('');
+  const isLive = picture.mode === 'live';
+  const toPattern = () => set({ picture: normalizePlacedLook({ ...picture, mode: 'rings', media: null }) });
+  // Once the overlay no longer shows the tab, it stops holding the share.
+  useEffect(() => {
+    if (!isLive && tabCapture.holds('overlay')) tabCapture.release('overlay');
+  }, [isLive]);
+  const share = async () => {
+    setError('');
+    const result = await tabCapture.share('overlay');
+    if (!result.ok) { setError(result.message || ''); return; }
+    const generated = GENERATED_NAME.test(overlay.name) || overlay.name === 'Clip';
+    if (!isLive) set({ picture: normalizePlacedLook({ ...picture, mode: 'live', media: null }), ...(generated ? { name: 'Live tab' } : {}) });
+    // Nothing listening yet: follow the tab's sound (or its picture) too.
+    if (soundSource.getState().mode === 'off') void soundSource.startInput('tab');
+  };
+  const record = async () => {
+    setError('');
+    try {
+      const media = await tabCapture.record();
+      set({ picture: normalizePlacedLook({ ...picture, mode: 'media', media }), ...(overlay.name === 'Live tab' ? { name: media.name } : {}) });
+    } catch (failure) { setError(failure?.message || ''); }
+  };
+  const recording = tab.recording;
+  const on = isLive && tab.sharing;
+  return (
+    <>
+      <Row label="Live">
+        <span className="oopt-colours">
+          {on ? (
+            <span className="oopt-value oopt-live-on" data-testid="overlay-opt-live-info">
+              <i className="oopt-live-dot" aria-hidden="true"/>{tab.hasAudio ? `${tab.label}, with sound` : tab.label}
+            </span>
+          ) : (
+            <button type="button" className="oopt-chip" aria-pressed={isLive} data-testid="overlay-opt-live-share" disabled={tab.asking}
+                    title="Share a browser tab: Strudel, Hydra, a visualiser, a video. Each LED takes the tab's colour at its spot."
+                    onClick={share}>{tab.asking ? 'Choosing...' : isLive ? 'Share a tab...' : 'Live tab...'}</button>
+          )}
+        </span>
+      </Row>
+      {isLive && (
+        <Row label="">
+          <span className="oopt-colours">
+            {on && (recording
+              ? <button type="button" className="oopt-chip" aria-pressed="true" data-testid="overlay-opt-live-record-stop"
+                        onClick={() => tabCapture.finishRecording()}>{`Stop, keep ${recording.seconds.toFixed(1)} s`}</button>
+              : <button type="button" className="oopt-chip" data-testid="overlay-opt-live-record"
+                        title="Keep about ten seconds of the tab as a clip, so the card can play it" onClick={record}>Record</button>)}
+            {on && !recording && (
+              <button type="button" className="oopt-chip is-quiet" data-testid="overlay-opt-live-stop" onClick={() => tabCapture.stop()}>Stop sharing</button>
+            )}
+            <button type="button" className="oopt-chip is-quiet" data-testid="overlay-opt-live-remove" onClick={toPattern}>Use a pattern</button>
+          </span>
+        </Row>
+      )}
+      {isLive && <p className="oopt-note" data-testid="overlay-opt-live-note">{LIVE_TAB_NOTE}</p>}
+      {(error || (isLive && tab.error)) && <p className="oopt-label oopt-note" role="alert" data-testid="overlay-opt-live-error">{error || tab.error}</p>}
+    </>
+  );
+}
+
 export function OverlayOptions({ overlay, grouping, groupings, update, choices = [], sideCount = 0, onClose }) {
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
@@ -285,6 +358,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
   const speed = overlaySpeed(overlay);
   const isClip = picture.mode === 'media';
   const isLoop = picture.mode === 'loop';
+  const isLive = picture.mode === 'live';
   const chooseClip = async file => {
     if (!file) return;
     setClipState({ busy: true, error: '' });
@@ -340,7 +414,8 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
               </span>
             </Row>
             {clipState.error && <p className="oopt-label" role="alert" data-testid="overlay-opt-clip-error">{clipState.error}</p>}
-            {!isClip && !isLoop && (<>
+            <LiveTab overlay={overlay} picture={picture} set={set}/>
+            {!isClip && !isLoop && !isLive && (<>
             <Row label="Kind">
               <span className="ptn-seg oopt-seg" role="group" aria-label={`Kind of ${name}`}>
                 {[['sweep', 'Sweep'], ['rings', 'Rings']].map(([mode, label]) => (
@@ -379,7 +454,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
         <section className="oopt-section" aria-labelledby="oopt-motion">
           <h3 id="oopt-motion" className="oopt-head">Motion</h3>
           <div className="oopt-grid">
-            {!isClip && !isLoop && <>
+            {!isClip && !isLoop && !isLive && <>
             <Slider id="speed" label="Speed" name={name} min={0} max={100} value={Math.round(speed * 100)} text={percent(speed)}
                     onChange={value => set(overlaySpeedPatch(overlay, value / 100), true)}/>
             <Row label="Reverse" htmlFor="oopt-reverse">

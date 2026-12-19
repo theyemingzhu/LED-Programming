@@ -26,6 +26,7 @@
 //
 // Every function here is pure: it returns new objects and never mutates input.
 
+import { liveTabSample } from './liveTabFrame.js';
 import { playbackSlotsInStripFrame } from './wiringCompiler.js';
 import { applySymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
@@ -107,7 +108,7 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
   const coloursIn = Array.isArray(raw.colours) ? raw.colours : [];
   return {
     kind: 'placed',
-    mode: media ? 'media' : loop ? 'loop' : take ? 'take' : raw.mode === 'sweep' ? 'sweep' : 'rings',
+    mode: media ? 'media' : loop ? 'loop' : take ? 'take' : raw.mode === 'live' ? 'live' : raw.mode === 'sweep' ? 'sweep' : 'rings',
     frame: {
       x: number(rawFrame.x, home.x),
       y: number(rawFrame.y, home.y),
@@ -188,6 +189,7 @@ function colourAtPhase(look, point, phase) {
     const hit = u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayLoopSample(look.loop, u, v, phase);
     return hit ? hit.rgb : null;
   }
+  if (look.mode === 'live') return liveTabSample(u, v)?.rgb || null;
   const hit = levelAt(look, u, v, phase);
   if (!hit) return null;
   const [a, b] = look.colours;
@@ -219,6 +221,8 @@ export function placedLookSample(look, point, t = 0) {
   if (look.mode === 'loop') {
     return u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayLoopSample(look.loop, u, v, t);
   }
+  // A shared tab (lib/tabCapture.js): its newest picture, whatever `t` is.
+  if (look.mode === 'live') return liveTabSample(u, v);
   const hit = levelAt(look, u, v, t * look.speed);
   if (!hit) return null;
   const [a, b] = look.colours;

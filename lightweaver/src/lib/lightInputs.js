@@ -23,6 +23,11 @@ export const LIGHT_INPUTS = Object.freeze([
     bands: ['Bass', 'Mids', 'Highs'],
   }),
   Object.freeze({
+    id: 'tab', name: 'Tab', menu: 'A browser tab…',
+    hint: 'Follows a tab you share: Strudel, a visualiser, a video. Turn on "Also share tab audio" to follow its sound; without it the lights follow its picture.',
+    bands: ['Bass', 'Mids', 'Highs'],
+  }),
+  Object.freeze({
     id: 'picture', name: 'Video', menu: 'Video picture…',
     hint: 'Plays a video silently and follows its picture: light, movement and sudden change.',
     bands: ['Light', 'Movement', 'Change'],
@@ -52,6 +57,9 @@ export const isLightInput = id => BY_ID.has(id);
 export function inputBandNames(id) {
   return (lightInput(id) || BY_ID.get('mic')).bands;
 }
+
+// Inputs whose low band is a sound's bass, so a kick can be found in it.
+export const KICK_INPUTS = Object.freeze(['mic', 'file', 'tab']);
 
 // Inputs that see or hear the room: let go when nobody is looking at the tab.
 export const PRIVATE_INPUTS = Object.freeze(['mic', 'camera']);
