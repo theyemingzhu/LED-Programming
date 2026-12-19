@@ -8,7 +8,7 @@
 .lw-paint-centre { fill: none; stroke: var(--accent-hi); stroke-opacity: 0.5; }
 .lw-paint-finger { fill: none; stroke: var(--text-hi); stroke-opacity: 0.6; }
 
-.pl-dock, .pl-pill, .pl-done { position: absolute; z-index: 40; color: var(--text-hi); font-size: var(--text-small); }
+.pl-dock, .pl-pill { position: absolute; z-index: 40; color: var(--text-hi); font-size: var(--text-small); }
 .pl-panel { background: color-mix(in oklch, var(--bg-elev) 88%, transparent); border: 1px solid var(--border); border-radius: var(--r-lg, 14px); backdrop-filter: blur(6px); }
 
 .pl-dock { left: var(--space-3); top: 50%; transform: translateY(-50%); display: grid; gap: var(--space-3); padding: var(--space-2); max-height: calc(100% - 96px); overflow: auto; }
@@ -30,7 +30,7 @@
 .pl-rec[aria-pressed='true'] i { border-radius: 3px; }
 .pl-time { min-width: 3.2em; color: var(--text-mid); font-variant-numeric: tabular-nums; }
 .pl-say { max-width: 22em; color: var(--text-mid); }
-.pl-done { right: var(--space-3); top: var(--space-3); min-height: 40px; padding: 0 var(--space-4); border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-soft); font: inherit; cursor: pointer; }
+.pl-done { flex: none; min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-soft); font: inherit; cursor: pointer; }
 .pl-hint { color: var(--text-lo); }
 
 /* The Overlays tab: the Paint live button and the takes. */
@@ -46,3 +46,9 @@
 @media (max-width: 900px) {
   .pl-dock { top: auto; bottom: 88px; transform: none; }
 }
+
+/* The canvas is a stage while painting: it never scrolls, so the dock and the pill stay where they are put. */
+.la.la--paint-live .body { overflow: hidden; }
+/* Painting: the Timeline steps aside. The Comps grid stays only when the owner has it open, so a new take's cell is in view. */
+.la.la--paint-live .la-bottom > .tl { display: none; }
+.la.la--paint-live .la-bottom:not(:has(.cg.is-open)) { display: none; }

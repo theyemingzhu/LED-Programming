@@ -17,6 +17,7 @@ import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
 import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
+import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
 import useCardSoundPump from '../hooks/useCardSoundPump.js';
 import { useGroupings } from './layout/hooks/useGroupings.js';
@@ -1311,7 +1312,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         {/* ── Canvas (SVG stage + overlays) ─────────────────────────── */}
         <LayoutCanvas {...canvasProps}/>
         <div className="xp-slot" data-testid="explore-slot" ref={setExploreSlot}/>
-        <TimelineBar state={state}/>
+        <div className="la-bottom" data-testid="layout-bottom">
+          {layersMode === 'arrange' && <CompsGrid state={state}/>}
+          <TimelineBar state={state}/>
+        </div>
 
       {/* ── Right panel (mockup .side) ─────────────────────────────── */}
       {/* On the panel's left edge, beside the panel and not in it, which clips. The rail has one fixed width and Specs

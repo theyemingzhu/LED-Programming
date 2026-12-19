@@ -159,7 +159,8 @@ export function TimelineBar({ state }) {
   // The Layers panel follows the Moment under the playhead.
   const playingMoment = tlState ? moments[tlState.index] : null;
   const playingGrouping = playingMoment ? (playingMoment.type === 'comp' ? playingMoment.groupingId : playingMoment.entry?.groupingId) : null;
-  useEffect(() => { if (playingGrouping) store.openArrangement(playingGrouping); }, [playingGrouping]); // eslint-disable-line react-hooks/exhaustive-deps
+  const playingColumn = playingMoment?.type === 'comp' ? playingMoment.columnId || null : null;
+  useEffect(() => { if (playingGrouping) store.openArrangement(playingGrouping, playingColumn); }, [playingGrouping, playingColumn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleOpen = () => { if (open) { disengage(); } setOpen(value => !value); };
   const select = useCallback((id, atMs) => {

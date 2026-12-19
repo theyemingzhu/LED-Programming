@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { activeGrouping, allLayers, isKaleidoscope, kaleidoscopeSidesOf } from '../../../lib/groupings.js';
-import { addOverlay } from '../../../lib/overlays.js';
+import { FULL_OVERLAYS_SENTENCE, placeTakeCell } from '../../../lib/compGrid.js';
 import { TAKE_COLOURS, TAKE_FOLDS, addTake, nextTakeIdentity, takePicture } from '../../../lib/paintTake.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { selectOverlay } from '../layers/overlayStore.js';
+import { markGridCell } from '../comps/compsGridStore.js';
 import {
-  enterPaintLive, exitPaintLive, paintElapsedMs, setPaintBrush, setPaintColour, setPaintFold, startPaintRecording, stopPaintRecording, usePaintLive,
+  enterPaintLive, exitPaintLive, paintElapsedMs, setPaintBrush, sayPaint, setPaintColour, setPaintFold, startPaintRecording, stopPaintRecording, usePaintLive,
 } from './paintLiveStore.js';
 import '../paint-live.css';
 
@@ -59,17 +60,18 @@ export function PaintLiveDock({ strips }) {
   const stop = () => {
     const take = stopPaintRecording();
     if (!take || !grouping) return;
-    let overlayId = null;
-    let kept = false;
+    let placed = null;
     update(current => {
       const made = addTake(current, { ...take, ...nextTakeIdentity(current) });
       if (!made.takeId) return current;
-      kept = true;
-      const result = addOverlay(made.state, grouping.id, { picture: takePicture(made.takeId, take.fold, 0), blend: 'add', amount: 1 });
-      overlayId = result.overlayId;
-      return result.state;
+      // The first empty overlay row of the open comp, else a new row; the take is kept either way.
+      placed = placeTakeCell(made.state, grouping.id, { picture: takePicture(made.takeId, take.fold, 0), blend: 'add', amount: 1 });
+      return placed.state;
     });
-    if (overlayId) selectOverlay(grouping.id, overlayId);
+    if (placed?.rowId) {
+      selectOverlay(grouping.id, placed.rowId);
+      markGridCell({ groupingId: grouping.id, columnId: placed.columnId, rowId: placed.rowId });
+    } else if (placed?.full) sayPaint(FULL_OVERLAYS_SENTENCE);
   };
 
   const visible = strips.filter(Boolean);
@@ -119,9 +121,9 @@ export function PaintLiveDock({ strips }) {
         <span className="pl-say" data-testid="paint-live-say" role="status">
           {paint.say || (paint.recording ? 'Drag for a trail, tap for a ripple, hold to light it all.' : '')}
         </span>
+        <button type="button" className="pl-done" data-testid="paint-live-done" onClick={() => { if (paint.recording) stop(); exitPaintLive(); }}>Done</button>
       </div>
 
-      <button type="button" className="pl-done" data-testid="paint-live-done" onClick={() => { if (paint.recording) stop(); exitPaintLive(); }}>Done</button>
     </>
   );
 }

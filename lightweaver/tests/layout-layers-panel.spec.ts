@@ -25,7 +25,8 @@ const tab = (page: any, name: string) => page.getByTestId('arrangement-tabs').lo
 
 async function addArrangement(page: any, name: string) {
   // A new arrangement takes the next free number as its name; a double-click on its tab renames it.
-  await page.getByTestId('grouping-add').click();
+  await page.getByTestId('grouping-menu').click();
+  await page.getByTestId('grouping-new-arrangement').click();
   const made = page.getByTestId('arrangement-tabs').locator('[role="tab"][aria-selected="true"]');
   await expect(made.locator('.arr-tab-name')).toHaveText(/^\d+$/);
   await made.locator('.arr-tab-name').dblclick();

@@ -5,6 +5,8 @@ import {
   normalizeCardPlaylist, normalizePlaylistTiming, normalizePlaylistTuning,
 } from '../../../lib/cardPlaylist.js';
 import { normalizeGroupings, selectGrouping } from '../../../lib/groupings.js';
+import { activeColumnId, selectColumn } from '../../../lib/compColumns.js';
+import { compChoices } from '../../../lib/compGrid.js';
 import { stampArrangement } from '../../../lib/playlistArrangements.js';
 import { normalizeSavedLooks } from '../../../lib/sectionLookModel.js';
 import { controllerWithPlaylist, controllerWithPlaylistControls } from '../../../lib/playlistWrite.js';
@@ -83,14 +85,14 @@ export function useTimelineStore() {
 
   // What a Moment can be made from. Same sources as the Playlist screen's library.
   const library = useMemo(() => ({
-    comps: arrangements.groupings.map(grouping => ({ id: grouping.id, name: grouping.name || grouping.id })),
+    comps: compChoices(arrangements),
     looks: savedLooks.map(look => ({ id: look.id, name: look.label || look.id })),
     patterns: CARD_PATTERN_BANK.map(pattern => ({ id: pattern.id, name: pattern.label || pattern.id })),
     recordings: sequenceAssets.map(asset => ({ id: asset.id, name: asset.label || asset.id })),
   }), [arrangements, savedLooks, sequenceAssets]);
 
   /**
-   * Add a Moment made from { kind: 'comp'|'look'|'pattern'|'recording', id, label?, tuning? }, before `index` (the end when omitted).
+   * Add a Moment made from { kind: 'comp'|'look'|'pattern'|'recording', id, columnId? (a comp of that arrangement), label?, tuning? }, before `index` (the end when omitted).
    * Returns the new Moment's id, or false when nothing was added.
    */
   const addMoment = useCallback((source, index = null) => {
@@ -100,7 +102,7 @@ export function useTimelineStore() {
       // The untouched default patterns are not an authored timeline: the first thing added starts one.
       const list = latest.current.implicit ? [] : current;
       let item = null;
-      if (source.kind === 'comp') item = makeCompPlaylistItem(arrangements.groupings.find(grouping => grouping.id === source.id));
+      if (source.kind === 'comp') item = makeCompPlaylistItem(arrangements.groupings.find(grouping => grouping.id === source.id), source.columnId || null);
       else if (source.kind === 'look') item = makeComboPlaylistItem(savedLooks.find(look => look.id === source.id));
       else if (source.kind === 'pattern') item = makePatternPlaylistItem(source.id);
       else if (source.kind === 'recording') item = makeSequencePlaylistItem(sequenceAssets.find(asset => asset.id === source.id));
@@ -160,11 +162,13 @@ export function useTimelineStore() {
   }, [setStandaloneController, groupingIds, arrangements]);
   /** Give a comp Moment two or three new layer changes (replacing its own). */
   const varyOne = useCallback((id, options) => edit(list => varyMoment(list, id, options)), [edit]);
-  /** Open the arrangement a Moment plays on, so the Layers panel follows. */
-  const openArrangement = useCallback(groupingId => {
-    if (groupingId && groupingId !== arrangements.activeId && groupingIds.includes(groupingId)) {
-      updateLayoutGroupings(selectGrouping(arrangements, groupingId), { history: false });
-    }
+  /** Open the arrangement a Moment plays on (and, with `columnId`, its comp), so the Layers panel follows. */
+  const openArrangement = useCallback((groupingId, columnId = null) => {
+    if (!groupingId || !groupingIds.includes(groupingId)) return;
+    const grouping = arrangements.groupings.find(item => item.id === groupingId);
+    const wantsColumn = columnId && grouping?.columns?.some(column => column.id === columnId) && activeColumnId(grouping) !== columnId;
+    if (wantsColumn) updateLayoutGroupings(selectColumn(arrangements, groupingId, columnId), { history: false });
+    else if (groupingId !== arrangements.activeId) updateLayoutGroupings(selectGrouping(arrangements, groupingId), { history: false });
   }, [arrangements, groupingIds, updateLayoutGroupings]);
 
   return {

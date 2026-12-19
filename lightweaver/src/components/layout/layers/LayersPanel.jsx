@@ -32,6 +32,7 @@ import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayP
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
 import { OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { OverlaySettings, overlayTargetChoices } from './OverlaySettings.jsx';
+import { addColumn } from '../../../lib/compColumns.js';
 import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from './overlayStore.js';
 import { getLookDesigner, setLookDesigner } from '../canvas/lookDesignerStore.js';
 import { schematicStripColor } from '../shared/gpioColors.js';
@@ -1562,6 +1563,12 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       }
       return;
     }
+    // A pattern swatch or a picture let go over a Comps grid cell sets that cell (comps/CompsGrid.jsx listens).
+    const gridCell = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-grid-cell]');
+    if (gridCell && !current.overlayId && !current.tile) {
+      window.dispatchEvent(new CustomEvent('lw:grid-drop', { detail: { element: gridCell, swatchId: current.swatchId, placed: current.placed } }));
+      return;
+    }
     // An overlay or picture does not play on the Timeline by itself: it plays inside a comp.
     if ((current.placed || current.overlayId) && document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-timeline-drop]')) {
       showLedError('Overlays play inside a comp. Drop it on a layer.');
@@ -1596,6 +1603,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       const hit = kind === 'comp' ? null : resolveSwatchRow(x, y);
       const overTimeline = Boolean(element?.closest?.('[data-timeline-drop]'));
       const compTab = kind === 'comp' ? null : element?.closest?.('[data-comp-tab]')?.dataset.compTab || null;
+      const gridCell = kind === 'comp' ? null : element?.closest?.('[data-grid-cell]') || null;
       // Whoever listens (the Timeline) may name its drop place by setting `reply`; read it right after.
       const detail = { kind, x, y, element, reply: '' };
       window.dispatchEvent(new CustomEvent('lw:drag-over', { detail }));
@@ -1603,6 +1611,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       let target = '';
       if (blocked) target = 'Overlays play inside a comp';
       else if (overTimeline) target = detail.reply || 'Timeline';
+      else if (gridCell) target = gridCell.dataset.cellLabel || '';
       else if (compTab) target = arrangements.find(entry => entry.id === compTab)?.name || '';
       else if (hit?.effective) target = (hit.effective.kind === 'layer' ? findLayer(grouping, hit.effective.id)?.name : stripById.get(hit.effective.id)?.name) || '';
       return {
@@ -1993,8 +2002,15 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     });
   };
 
+  // The plus is a new COMP (a column of the Comps grid): the layers are shared, only the looks are copied.
+  function newComp() {
+    setMenu(null);
+    if (mode !== 'arrange') onMode?.('arrange');
+    update(current => addColumn(current, grouping.id, {}).state);
+  }
+
   // A new arrangement starts as a copy of the open one and takes the next number as its name.
-  // A double-click on the tab renames it.
+  // A double-click on the tab renames it. This is the real regroup; a new comp never copies the tree.
   function duplicateArrangement() {
     setMenu(null);
     if (mode !== 'arrange') onMode?.('arrange');
@@ -2131,9 +2147,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const compsBar = (compsFolded, setCompsFolded) => (
       <div className="pnl-bar" data-testid="comps-titlebar" title="Double-click to fold or unfold">
         <button type="button" className="pnl-fold" data-testid="comps-fold" aria-expanded={!compsFolded} aria-controls="arr-tabs-wrap"
-                aria-label={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'} title={compsFolded ? 'Open the Comps panel' : 'Fold the Comps panel away'}
+                aria-label={compsFolded ? 'Open the Arrangements panel' : 'Fold the Arrangements panel away'} title={compsFolded ? 'Open the Arrangements panel' : 'Fold the Arrangements panel away'}
                 onClick={() => setCompsFolded(!compsFolded)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
-        <DockTitle title="Comps"/>
+        <DockTitle title="Arrangements"/>
         <span className="pnl-fill"/>
         <DockBarTools/>
       </div>
@@ -2142,8 +2158,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const compsFoot = (
     <div className="lyr-foot lyr-foot-arrange" role="toolbar" aria-label="Comp tools" data-testid="comps-foot">
       <span className="lyr-foot-count" title={grouping.name}>{grouping.name}</span>
-      <button type="button" className="lyr-icon" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="New comp, a copy of this one"
-              onClick={duplicateArrangement}>{Icon.plus}</button>
+      <button type="button" className="lyr-icon" data-arr-fixed data-testid="grouping-add" aria-label="New comp" title="New comp: another way to play these layers (see the Comps grid)"
+              onClick={newComp}>{Icon.plus}</button>
       <button type="button" className="lyr-icon" data-testid="grouping-comp"
               data-on={inPlaylist ? 'true' : undefined} aria-pressed={inPlaylist}
               aria-label={inPlaylist ? 'Take this comp out of the Timeline' : 'Add this comp to the Timeline'} title={inPlaylist ? 'In the Timeline. Press to take it out.' : 'Add this comp to the Timeline'}
@@ -2155,7 +2171,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   );
   const tabRow = (
 <div className="arr-wrap is-top" id="arr-tabs-wrap" data-testid="layers-tabs">
-        <div className="arr-tabs" ref={tabsRef} data-testid="arrangement-tabs" role="tablist" aria-label="Comps" data-hide-uses={hideUses ? 'true' : undefined}>
+        <div className="arr-tabs" ref={tabsRef} data-testid="arrangement-tabs" role="tablist" aria-label="Arrangements" data-hide-uses={hideUses ? 'true' : undefined}>
           <div className="arr-strip">
             {shownIndexes.map(index => {
               const item = arrangements[index];
@@ -2206,8 +2222,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
             })}
             {/* One comp: the quiet space beside its tab says what a second one is for, so no row is added. */}
             {arrangementCount === 1 && (
-              <EmptyHint className="lw-empty--inline" testId="comps-empty" action={{ label: 'New comp', testId: 'comps-empty-new', title: 'A copy of this comp to try another arrangement', onClick: duplicateArrangement }}>
-                Copy it to try another.
+              <EmptyHint className="lw-empty--inline" testId="comps-empty" action={{ label: 'New comp', testId: 'comps-empty-new', title: 'Another way to play these layers, in the Comps grid under the artwork', onClick: newComp }}>
+                Add a comp to try another look.
               </EmptyHint>
             )}
           </div>
@@ -2223,6 +2239,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                       aria-label={menu === 'more' ? 'Comp actions' : menu === 'takeout' ? 'Take this comp out of the Timeline' : menu === 'delete' ? 'Delete this comp' : 'More comps'}
                       onKeyDown={menuKeyDown}>
           {menu === 'more' ? <>
+            <button type="button" role="menuitem" className="arr-item" data-testid="grouping-new-arrangement" onClick={duplicateArrangement}
+                    title="A copy of the layers, to regroup the strips another way">New arrangement</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-empty" onClick={emptyArrangement}
                     title="A comp with no layers: every strip plays on its own, as wired">New empty comp</button>
             <button type="button" role="menuitem" className="arr-item" data-testid="grouping-from-pins" onClick={arrangementFromPins}>New from GPIO pins</button>
@@ -2342,7 +2360,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                    swatch={editingSwatchOf(groupings, patternTarget, swatchFocusId)}/>
       </DockPanel>
 
-      <DockPanel id="comps" title="Comps" resize={false}>
+      <DockPanel id="comps" title="Arrangements" resize={false}>
       <DockFold>{([folded, setFolded]) => (<>
         <DockFoldReport onChange={setCompsFoldSeen}/>
         {compsBar(folded, setFolded)}

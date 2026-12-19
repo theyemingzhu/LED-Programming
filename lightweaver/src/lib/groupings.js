@@ -611,7 +611,10 @@ export function normalizeGroupings(value, strips = null) {
       stripLooks: normalizeStripLooks(grouping.stripLooks, live),
       // Pictures over the strip patterns (lib/overlays.js). The key is only
       // there when the arrangement has one, so older projects save unchanged.
-      ...overlaysField(normalizeOverlays(grouping.overlays, overlayIds, targetExists)),
+      // With columns the tree's overlays are only the open column poured in: the
+      // columns hold the truth (read below), and reading both would claim every
+      // overlay id twice and drop the row.
+      ...(Array.isArray(grouping.columns) && grouping.columns.length ? {} : overlaysField(normalizeOverlays(grouping.overlays, overlayIds, targetExists))),
     };
     // Comp columns (lib/compColumns.js): the stored columns are the truth, and
     // the active one is poured into the tree. Only a grouping that has some

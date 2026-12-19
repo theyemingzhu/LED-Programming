@@ -23,7 +23,7 @@ export const LEGACY_FOLD_KEYS = {
   advanced: 'lw_layout_advanced_collapsed',
 };
 // What each panel is called, in the Window menu and the rail.
-export const PANEL_TITLES = { layers: 'Layers', comps: 'Comps', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced', properties: 'Properties' };
+export const PANEL_TITLES = { layers: 'Layers', comps: 'Arrangements', swatches: 'Swatches', overlays: 'Overlays', motion: 'Motion', advanced: 'Advanced', properties: 'Properties' };
 const OLD_IDS = ['layers', 'comps', 'patterns', 'advanced'];
 // Comps is only a tab row: it has no height of its own to trade.
 export const NOT_RESIZABLE = ['comps'];

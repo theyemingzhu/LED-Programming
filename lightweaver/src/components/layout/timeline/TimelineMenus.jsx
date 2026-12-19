@@ -47,7 +47,10 @@ export const MenuRule = () => <div className="tl-menu-rule" role="separator"/>;
 export function AddMenu({ at, library, onAdd, onClose }) {
   const group = (title, kind, items) => items.length > 0 && <>
     <MenuHead>{title}</MenuHead>
-    {items.map(item => <MenuItem key={`${kind}-${item.id}`} testId={`timeline-add-${kind}-${item.id}`} onClick={() => { onAdd({ kind, id: item.id }); onClose(); }}>{item.name}</MenuItem>)}
+    {items.map(item => {
+      const key = item.columnId ? `${item.id}-${item.columnId}` : item.id;
+      return <MenuItem key={`${kind}-${key}`} testId={`timeline-add-${kind}-${key}`} onClick={() => { onAdd({ kind, id: item.id, ...(item.columnId ? { columnId: item.columnId } : {}) }); onClose(); }}>{item.name}</MenuItem>;
+    })}
   </>;
   return (
     <PopMenu at={at} label="Add a Moment" onClose={onClose} testId="timeline-add-menu">
