@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
-  MAX_TIMELINE_FADE_MS, isImplicitDefaultPatternPlaylist, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem, makeSequencePlaylistItem,
+  MAX_TIMELINE_FADE_MS, NEW_MOMENT_FADE, isImplicitDefaultPatternPlaylist, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem, makeSequencePlaylistItem,
   normalizeCardPlaylist, normalizePlaylistTiming, normalizePlaylistTuning,
 } from '../../../lib/cardPlaylist.js';
 import { normalizeGroupings, selectGrouping } from '../../../lib/groupings.js';
@@ -110,7 +110,7 @@ export function useTimelineStore() {
       if (source.kind !== 'comp') item = stampArrangement(item, arrangements, layoutGroupings);
       const tuning = normalizePlaylistTuning(source.tuning);
       const label = typeof source.label === 'string' ? source.label.trim() : '';
-      item = { ...item, ...(label ? { label } : {}), ...(tuning ? { tuning } : {}), id: freshId(list, item.id) };
+      item = { ...item, ...(item.fade ? {} : { fade: { ...NEW_MOMENT_FADE } }), ...(label ? { label } : {}), ...(tuning ? { tuning } : {}), id: freshId(list, item.id) };
       addedId = item.id;
       const at = index === null || index === undefined ? list.length : Math.max(0, Math.min(list.length, index));
       return [...list.slice(0, at), item, ...list.slice(at)];

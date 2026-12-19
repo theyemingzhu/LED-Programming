@@ -8,7 +8,7 @@ import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
 import { getCardLinkState } from '../../../lib/cardLink.js';
 import { postPlaylistControlToCard } from '../../../lib/cardLiveControl.js';
 import {
-  addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength, setMomentSpeedPoints,
+  NEW_MOMENT_FADE, addMomentChange, duplicateMoment, removeMomentChange, renameMoment, setMomentBrightnessPoints, setMomentFade, setMomentLength, setMomentSpeedPoints,
   splitMoment, updateMomentChange,
 } from '../../../lib/cardPlaylist.js';
 import { compRecordingReason } from '../../../lib/compOverlayRecording.js';
@@ -27,7 +27,7 @@ import { LayerRows, NoLayersRow } from './LayerRows.jsx';
 import { BrightnessRow } from './BrightnessRow.jsx';
 import { SpeedRow } from './SpeedRow.jsx';
 import { MomentList } from './MomentList.jsx';
-import { AddMenu, ChangeMenu, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
+import { AddMenu, ChangeMenu, JoinPopover, MenuHead, MenuItem, MomentMenu, PopMenu, TunePopover, VaryConfirm } from './TimelineMenus.jsx';
 import { MakeTimeline } from './MakeTimeline.jsx';
 import { ScenesToRecordings } from './ScenesToRecordings.jsx';
 import { generatorInputs } from './generatorInputs.js';
@@ -92,6 +92,7 @@ export function TimelineBar({ state }) {
   const [zoomStep, setZoomStep] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedChangeId, setSelectedChangeId] = useState(null);
+  const [joinId, setJoinId] = useState(null); // the Moment whose incoming join is selected
   const [renamingId, setRenamingId] = useState(null);
   const [menu, setMenu] = useState(null); // { kind, id?, x, y }
   const [draft, setDraft] = useState(null);
@@ -173,6 +174,7 @@ export function TimelineBar({ state }) {
     const moment = moments.find(item => item.id === id);
     setSelectedId(id);
     setSelectedChangeId(null);
+    setJoinId(null);
     if (moment) {
       clock.seek(atMs === undefined ? moment.startMs : atMs);
       engage();
@@ -261,6 +263,12 @@ export function TimelineBar({ state }) {
     setSelectedId(made.playlist[0].id);
   };
 
+  const chooseJoin = ({ kind, dir }) => {
+    const moment = moments.find(item => item.id === joinId);
+    if (!moment) return;
+    const ms = kind === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? Math.min(NEW_MOMENT_FADE.ms, moment.lengthMs) : moment.fadeMs);
+    store.edit(list => setMomentFade(list, moment.id, { kind, ms, ...(kind === 'wipe' ? { dir } : {}) }));
+  };
   const chooseFromMenu = (action, value) => {
     const id = menu?.id;
     const moment = moments.find(item => item.id === id);
@@ -268,8 +276,8 @@ export function TimelineBar({ state }) {
     if (action === 'rename') setRenamingId(id);
     else if (action === 'duplicate') store.edit(list => duplicateMoment(list, id));
     else if (action === 'split') store.edit(list => splitMoment(list, id, Math.round((shownMs - moment.startMs) / 1000)));
-    else if (action === 'fade') store.edit(list => setMomentFade(list, id, { kind: value, ms: value === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? 1500 : moment.fadeMs), ...(value === 'wipe' ? { dir: moment.fadeDir } : {}) }));
-    else if (action === 'fadeDir') store.edit(list => setMomentFade(list, id, { kind: 'wipe', ms: moment.fadeMs || 1500, dir: value }));
+    else if (action === 'fade') store.edit(list => setMomentFade(list, id, { kind: value, ms: value === 'cut' ? 0 : (moment.fadeKind === 'cut' || !moment.fadeMs ? Math.min(NEW_MOMENT_FADE.ms, moment.lengthMs) : moment.fadeMs), ...(value === 'wipe' ? { dir: moment.fadeDir } : {}) }));
+    else if (action === 'fadeDir') store.edit(list => setMomentFade(list, id, { kind: 'wipe', ms: moment.fadeMs || Math.min(NEW_MOMENT_FADE.ms, moment.lengthMs), dir: value }));
     else if (action === 'vary') {
       if (moment.changes.length) setMenu({ kind: 'vary', id, x: menu.x, y: menu.y });
       else vary(id);
@@ -320,10 +328,16 @@ export function TimelineBar({ state }) {
     catch (error) { setCardMessage(error?.message || 'The card did not answer.'); }
   };
 
+  // The Layers panel's colour and name for every layer of the show, the selected comp's arrangement first.
   const chips = useMemo(() => {
-    if (selected?.type !== 'comp') return new Map();
-    return layerChips(arrangements.groupings.find(item => item.id === selected.groupingId), strips, state.gpioColors);
-  }, [selected, arrangements, strips, state.gpioColors]);
+    const merged = new Map();
+    const comps = moments.filter(moment => moment.type === 'comp');
+    const ids = [...new Set([selected?.type === 'comp' ? selected.groupingId : null, ...comps.map(moment => moment.groupingId)].filter(Boolean))];
+    for (const id of ids) {
+      for (const [layerId, chip] of layerChips(arrangements.groupings.find(item => item.id === id), strips, state.gpioColors)) if (!merged.has(layerId)) merged.set(layerId, chip);
+    }
+    return merged;
+  }, [moments, selected, arrangements, strips, state.gpioColors]);
 
   const cardSentences = useMemo(() => (card.connected
     ? cardWaitSentences({ playlist: store.playlist, timing, arrangements, capabilities: card.status?.capabilities || null }) : []),
@@ -332,7 +346,7 @@ export function TimelineBar({ state }) {
 
   const menuMoment = menu?.id ? moments.find(item => item.id === menu.id) : null;
   const layersSentence = selected ? noLayersSentence(selected, arrangements) : '';
-  const hasLayerRows = selected?.type === 'comp' && selected.layers.length > 0 && !layersSentence;
+  const hasLayerRows = display.some(moment => moment.type === 'comp' && moment.layers.length > 0);
 
   const bodyHeightVar = open ? { '--tl-h': `${height}px` } : undefined;
   return (
@@ -378,12 +392,13 @@ export function TimelineBar({ state }) {
                   <MomentsRow moments={moments} display={display} pxPerSecond={pxPerSecond} selectedId={selectedId} arrangements={arrangements}
                               trackRef={momentsTrackRef} actions={actions} onSelect={select} dropIndex={dropIndex} onDropHover={setDropIndex}
                               onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })} renamingId={renamingId} onRenameDone={() => setRenamingId(null)}
-                              draft={draft} setDraft={setDraft}/>
+                              draft={draft} setDraft={setDraft} end={end} joinId={joinId}
+                              onJoin={(id, x, y) => { setJoinId(id); setMenu({ kind: 'join', id, x, y }); }}/>
                 </div>
               </div>
               {selected && selectedRect && layersSentence && <NoLayersRow sentence={layersSentence} moment={selected}/>}
-              {selected && selectedRect && hasLayerRows && (
-                <LayerRows moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} arrangements={arrangements} chips={chips}
+              {hasLayerRows && (
+                <LayerRows moments={display} selectedId={selectedId} interactive={Boolean(selected) && !layersSentence} pxPerSecond={pxPerSecond} arrangements={arrangements} chips={chips}
                            selectedChangeId={selectedChangeId} onSelectChange={setSelectedChangeId} actions={layerActions}/>
               )}
               {selected && selectedRect && <BrightnessRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
@@ -406,6 +421,9 @@ export function TimelineBar({ state }) {
         return <ChangeMenu at={menu} name={momentName(selected, arrangements)} kind={change.kind || 'blend'} dir={change.dir || 'forward'}
                            onChoose={mix => layerActions.setChangeMix(change.id, mix)} onClose={() => setMenu(null)}/>;
       })()}
+      {menu?.kind === 'join' && menuMoment && (
+        <JoinPopover at={menu} name={momentName(menuMoment, arrangements)} kind={menuMoment.fadeKind} dir={menuMoment.fadeDir} onChoose={chooseJoin} onClose={() => setMenu(null)}/>
+      )}
       {menu?.kind === 'vary' && menuMoment && (
         <VaryConfirm at={menu} name={momentName(menuMoment, arrangements)} count={menuMoment.changes.length} onReplace={() => vary(menu.id)} onClose={() => setMenu(null)}/>
       )}

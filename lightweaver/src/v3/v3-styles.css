@@ -187,6 +187,10 @@
   --comp-cell-pad: 2px;
   --comp-stripe-min: 1px;
   --comp-row-h: 24px;
+  --layer-bar-h: 16px;        /* a layer's bar in a Timeline row of --comp-row-h */
+  --join-mark: 14px;          /* the round mark on a join */
+  --join-slant: 6px;          /* how far a join's band leans */
+  --join-pop-btn: 24px;
   --comp-body-max-h: 380px;
   --all-board-min-h: 210px;
   --seg-w: 36px;

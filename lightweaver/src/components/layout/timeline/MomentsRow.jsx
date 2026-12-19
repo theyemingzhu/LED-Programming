@@ -6,6 +6,7 @@ import { momentGradient, momentName, swatchGradient } from './timelineColours.js
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
 import { groupingReactsToSound } from '../../../lib/soundSpread.js';
+import { JoinIcon } from './JoinIcons.jsx';
 
 // A comp Moment drawn as thin stripes, one per layer, each the colour of that layer's swatch in the Moment's comp.
 function Weave({ moment, arrangements }) {
@@ -15,15 +16,48 @@ function Weave({ moment, arrangements }) {
 }
 const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
 
-const fadeWord = kind => ({ wipe: 'Wipe', dissolve: 'Dissolve', dark: 'Through dark' }[kind] || 'Fade');
 const COMP_DRAG = 'application/x-lightweaver-comp';
+
+// One join: the incoming Moment's fade drawn as its own band, from the boundary to the end of the fade, with a
+// round mark for its kind. The band's right edge changes the length; the mark opens the choices.
+function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, selected, draft, onOpen, onFadeStart }) {
+  const cut = moment.fadeKind === 'cut';
+  const fadePx = Math.min(timeToX(cut ? 0 : moment.fadeMs, pxPerSecond), rect.w);
+  const words = { blend: 'Blend', wipe: 'Wipe', dissolve: 'Dissolve', dark: 'Through dark', cut: 'Cut' }[moment.fadeKind] || 'Blend';
+  const open = event => { event.stopPropagation(); const box = event.currentTarget.closest('.tl-join').querySelector('.tl-join-mark').getBoundingClientRect(); onOpen(moment.id, box.left, box.top); };
+  const title = `${seam ? 'Loop: ' : ''}${words}${cut ? '' : ` ${formatFade(moment.fadeMs)} s`}`;
+  const behind = woven(previous);
+  return (
+    <div className={`tl-join${selected ? ' is-selected' : ''}`} data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined}
+         data-seam={seam ? 'true' : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ left: rect.x, width: fadePx }}>
+      {fadePx > 1 && (
+        <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentGradient(previous, arrangements) }}
+              onPointerDown={event => event.stopPropagation()} onClick={open}>
+          {behind && <Weave moment={previous} arrangements={arrangements}/>}
+        </span>
+      )}
+      {cut && <span className="tl-join-line" aria-hidden="true"/>}
+      <button type="button" className="tl-join-mark" data-no-drag tabIndex={-1} data-testid={`timeline-join-${moment.id}`} title={title}
+              aria-label={`${seam ? 'Loop join' : 'Join'} into ${name}: ${title}`} aria-haspopup="menu" aria-expanded={selected || undefined}
+              onPointerDown={event => event.stopPropagation()} onClick={open}>
+        <JoinIcon kind={seam ? 'loop' : moment.fadeKind} dir={moment.fadeDir} size={10}/>
+      </button>
+      <span className="tl-grip tl-join-grip" data-no-drag role="slider" aria-label={`Fade into ${name}`} aria-valuemin={0} aria-valuemax={60}
+            aria-valuenow={Math.round(moment.fadeMs / 100) / 10} tabIndex={-1} data-testid={`timeline-fade-${moment.id}`}
+            title={cut ? 'Cut. Drag to blend.' : `${title}. Drag to change.`}
+            onPointerDown={event => onFadeStart(event, moment)}/>
+      {draft && <span className="tl-tip" role="status">{`Fade ${formatFade(draft.value)} s`}</span>}
+    </div>
+  );
+}
+
 
 // The row of Moments: one block per enabled Moment, as wide as it is long.
 // Drag a block to reorder, its right edge to set its length, the grip at the
 // end of its fade to set the fade; double-click the name to rename.
 export function MomentsRow({
   moments, display, pxPerSecond, selectedId, arrangements, trackRef, actions, onSelect, onMenu, dropIndex, onDropHover,
-  renamingId, onRenameDone, draft, setDraft,
+  renamingId, onRenameDone, draft, setDraft, end, joinId, onJoin,
 }) {
   const [moveHint, setMoveHint] = useState(null);
   const focusId = useRef(null);
@@ -135,27 +169,21 @@ export function MomentsRow({
       {display.map((moment, index) => {
         const rect = rects[index];
         const selected = moment.id === selectedId;
-        const previous = display[index - 1] || display[display.length - 1];
-        const fadePx = timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond);
         const name = momentName(moment, arrangements);
         const dragging = moveHint?.id === moment.id;
-        const fading = draft?.kind === 'fade' && draft.id === moment.id;
+        const joined = index > 0 || (end === 'repeat' && display.length > 1);
+        const joinPx = joined ? Math.min(timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond), rect.w / 2) : 0;
         const sizing = draft?.kind === 'length' && draft.id === moment.id;
         return (
           <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
                data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
-               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
             <Weave moment={moment} arrangements={arrangements}/>
-            {fadePx > 1 && previous && previous.id !== moment.id && (
-              <span className="tl-wedge" aria-hidden="true" data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ width: Math.min(fadePx, rect.w), background: woven(previous) ? undefined : momentGradient(previous, arrangements) }}>
-                {woven(previous) && <Weave moment={previous} arrangements={arrangements}/>}
-              </span>
-            )}
             <span className="tl-moment-label">
               {renamingId === moment.id ? (
                 <input className="tl-rename" data-no-drag autoFocus defaultValue={name} aria-label={`New name for ${name}`} data-testid="timeline-rename"
@@ -174,18 +202,18 @@ export function MomentsRow({
             <button type="button" className="tl-more" data-no-drag tabIndex={-1} aria-label={`${name} actions`} data-testid={`timeline-more-${moment.id}`}
                     onPointerDown={event => event.stopPropagation()}
                     onClick={event => { event.stopPropagation(); onSelect(moment.id); const box = event.currentTarget.getBoundingClientRect(); onMenu(moment.id, box.left, box.bottom); }}>{'⋯'}</button>
-            <span className="tl-grip tl-grip-fade" data-no-drag role="slider" aria-label={`Fade into ${name}`} aria-valuemin={0} aria-valuemax={60}
-                  aria-valuenow={Math.round(moment.fadeMs / 100) / 10} tabIndex={-1} data-testid={`timeline-fade-${moment.id}`}
-                  title={moment.fadeKind === 'cut' ? 'Cut. Drag to blend.' : `${fadeWord(moment.fadeKind)} ${formatFade(moment.fadeMs)} s. Drag to change.`}
-                  style={{ left: Math.max(0, Math.min(fadePx, rect.w - 6)) }}
-                  onPointerDown={event => startFade(event, moment)}/>
             <span className="tl-grip tl-grip-end" data-no-drag aria-hidden="true" data-testid={`timeline-edge-${moment.id}`}
                   title="Drag to change the length" onPointerDown={event => startLength(event, moment)}/>
-            {(fading || sizing) && (
-              <span className="tl-tip" role="status">{fading ? `Fade ${formatFade(draft.value)} s` : formatClock(draft.value * 1000)}</span>
-            )}
+            {sizing && <span className="tl-tip" role="status">{formatClock(draft.value * 1000)}</span>}
           </div>
         );
+      })}
+      {display.map((moment, index) => {
+        const seam = index === 0;
+        if (seam && !(end === 'repeat' && display.length > 1)) return null;
+        return <Join key={`join-${moment.id}`} moment={moment} rect={rects[index]} previous={seam ? display[display.length - 1] : display[index - 1]} seam={seam}
+                     name={momentName(moment, arrangements)} arrangements={arrangements} pxPerSecond={pxPerSecond} selected={joinId === moment.id}
+                     draft={draft?.kind === 'fade' && draft.id === moment.id ? draft : null} onOpen={onJoin} onFadeStart={startFade}/>;
       })}
       {insertAt !== null && insertAt !== undefined && <span className="tl-insert" aria-hidden="true" style={{ left: insertLineX(moments, insertAt, pxPerSecond) }}/>}
     </div>

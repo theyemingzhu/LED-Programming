@@ -18,6 +18,8 @@ export const MIN_PLAYLIST_DWELL_SECONDS = 1;
 export const MAX_PLAYLIST_DWELL_SECONDS = 3600;
 
 export const DEFAULT_PLAYLIST_FADE_MS = 1500;
+// A Moment added on the Timeline arrives with a slow blend; Moments already in a project keep what they have.
+export const NEW_MOMENT_FADE = Object.freeze({ ms: 6000, kind: 'blend' });
 export const MIN_PLAYLIST_FADE_MS = 0;
 export const MAX_PLAYLIST_FADE_MS = 10000;
 // What cards before the Timeline (capabilities.timeline) hold. The same number
