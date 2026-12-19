@@ -13,12 +13,20 @@ export function createOfflineUpdateController({
   let activeMutationGuard = hasActiveMutation;
   let unsavedTransitionGuard = hasUnsavedTransition;
   let watchingController = false;
+  let reloadAfterActivation = false;
   let state = Object.freeze({ status: runtimeMode?.kind === 'public-https' ? 'idle' : 'disabled', registration: null });
   const listeners = new Set();
   const setState = next => {
     state = Object.freeze({ ...state, ...next });
     listeners.forEach(listener => { try { listener(state); } catch { /* isolated */ } });
   };
+  const reload = () => {
+    reloadAfterActivation = false;
+    setState({ status: 'reloading', reason: '' });
+    reloadImpl();
+  };
+  const updateBlockReason = () => activeMutationGuard() ? 'card-operation-active'
+    : unsavedTransitionGuard() ? 'unsaved-project-transition' : '';
   let adoptingFor = null;
   const inspectWaiting = registration => {
     const waiting = registration?.waiting;
@@ -58,8 +66,13 @@ export function createOfflineUpdateController({
           serviceWorker.addEventListener('controllerchange', () => {
             if (state.status === 'adopting') { setState({ status: 'ready', reason: '' }); return; }
             if (state.status !== 'activating') return;
-            setState({ status: 'reloading' });
-            reloadImpl();
+            const reason = updateBlockReason();
+            if (reason) {
+              reloadAfterActivation = true;
+              setState({ status: 'update-waiting', reason });
+              return;
+            }
+            reload();
           });
         }
         const registration = await serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
@@ -79,22 +92,17 @@ export function createOfflineUpdateController({
     },
     activateUpdate() {
       const waiting = state.registration?.waiting;
-      const mutation = activeMutationGuard();
-      const unsaved = unsavedTransitionGuard();
-      if (!waiting || mutation || unsaved) {
-        // A refusal has to be VISIBLE. This used to re-set the same status with
-        // a reason that only ever reached a title attribute, so the owner
-        // pressed "Update ready", watched nothing happen, and reasonably read
-        // the button as broken. The reason is now part of the state the label
-        // is rendered from.
-        setState({
-          status: 'update-waiting',
-          reason: !waiting ? 'no-update-waiting' : mutation ? 'card-operation-active' : 'unsaved-project-transition',
-        });
+      const reason = updateBlockReason();
+      if (reason || (!waiting && !reloadAfterActivation)) {
+        setState({ status: 'update-waiting', reason: reason || 'no-update-waiting' });
         return false;
       }
-      waiting.postMessage({ type: 'SKIP_WAITING' });
+      if (reloadAfterActivation) {
+        reload();
+        return true;
+      }
       setState({ status: 'activating', reason: '' });
+      waiting.postMessage({ type: 'SKIP_WAITING' });
       return true;
     },
   });

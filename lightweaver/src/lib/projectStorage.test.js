@@ -104,6 +104,44 @@ test('duplicates and deletes saved project records', () => {
   assert.deepEqual(listProjectLibraryRecords({ storage }).map(record => record.id), ['b']);
 });
 
+test('guarded duplication preserves every record when the last slot fills while waiting', async () => {
+  const storage = memoryStorage();
+  const lockManager = controlledLockManager();
+  const addRecord = index => saveProjectLibraryRecord(
+    createProjectLibraryRecord({ ...createDefaultProject(), name: `Preview project ${index}` }, { id: `record-${index}`, now: index + 1 }),
+    { storage },
+  );
+  const limit = projectStorageApi.PROJECT_LIBRARY_LIMIT;
+  for (let index = 0; index < limit - 1; index += 1) addRecord(index);
+
+  const original = projectStorageApi.readProjectLibraryRecordSnapshot('record-0', { storage });
+  const pending = projectStorageApi.duplicateProjectLibraryRecordGuarded(original, { storage, lockManager });
+  assert.equal(lockManager.pending(), 1);
+  addRecord(limit - 1);
+  const fullLibrary = listProjectLibraryRecords({ storage });
+  await lockManager.runNext();
+
+  assert.deepEqual(await pending, { ok: false, reason: 'library-full' });
+  assert.equal(fullLibrary.length, limit);
+  assert.deepEqual(listProjectLibraryRecords({ storage }), fullLibrary);
+});
+
+test('guarded duplication refuses a full library without Web Locks', async () => {
+  const storage = memoryStorage();
+  const limit = projectStorageApi.PROJECT_LIBRARY_LIMIT;
+  for (let index = 0; index < limit; index += 1) {
+    saveProjectLibraryRecord(
+      createProjectLibraryRecord({ ...createDefaultProject(), name: `Project ${index}` }, { id: `record-${index}`, now: index + 1 }),
+      { storage },
+    );
+  }
+  const before = listProjectLibraryRecords({ storage });
+  const expected = projectStorageApi.readProjectLibraryRecordSnapshot('record-0', { storage });
+  const copy = await projectStorageApi.duplicateProjectLibraryRecordGuarded(expected, { storage, lockManager: {} });
+  assert.deepEqual(copy, { ok: false, reason: 'library-full' });
+  assert.deepEqual(listProjectLibraryRecords({ storage }), before);
+});
+
 test('renameProjectLibraryRecordGuarded renames record and project under the save lock with readback', async () => {
   const storage = memoryStorage();
   const lockManager = controlledLockManager();

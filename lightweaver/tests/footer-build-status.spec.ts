@@ -264,6 +264,72 @@ test('update-ready Studio keeps showing the build actually open', async ({ page 
   await expect(studio).toHaveAttribute('tabindex', '0');
 });
 
+for (const edit of ['committed draft', 'open rename'] as const) {
+  test(`an offline update waits for a changed ${edit} during activation`, async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: edit === 'open rename' ? 320 : 390, height: 844 });
+    const studioOrigin = new URL(baseURL!).origin;
+    await context.route(url => url.origin !== studioOrigin, route => route.abort('blockedbyclient'));
+    await page.route(`${studioOrigin}/studio-release.json`, route => route.fulfill({ status: 503 }));
+    await page.addInitScript(origin => {
+      if (window !== window.top || location.origin !== origin) return;
+      localStorage.setItem('lw_first_run_guide_v1', 'done');
+      const activated = sessionStorage.getItem('synthetic-offline-update-activated') === 'yes';
+      const active = {};
+      const waiting = {
+        postMessage(message: { type: string }) {
+          if (message.type === 'SKIP_WAITING') sessionStorage.setItem('synthetic-offline-update-requested', 'yes');
+        },
+      };
+      const registration = Object.assign(new EventTarget(), { active, waiting: activated ? null : waiting });
+      const serviceWorker = Object.assign(new EventTarget(), {
+        controller: active, register: async () => registration, ready: Promise.resolve(registration),
+      });
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
+      (window as any).__finishSyntheticOfflineUpdate = () => {
+        sessionStorage.setItem('synthetic-offline-update-activated', 'yes');
+        registration.waiting = null;
+        registration.active = waiting;
+        serviceWorker.controller = waiting;
+        serviceWorker.dispatchEvent(new Event('controllerchange'));
+      };
+    }, studioOrigin);
+
+    try {
+      await page.goto(`${studioOrigin}/#screen=layout`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('topbar-projects')).toBeVisible({ timeout: 45_000 });
+      const status = page.getByTestId('offline-update-status');
+      await expect(status).toHaveText('Reload for the newest Studio');
+      await status.click();
+      await expect(status).toHaveText('Applying update…');
+      const originalLoad = await page.evaluate(() => performance.timeOrigin);
+
+      const projectName = page.getByTestId('project-name-edit');
+      await projectName.click();
+      const input = page.getByLabel('Project name', { exact: true });
+      await input.fill('Draft edited during update activation');
+      if (edit === 'committed draft') {
+        await input.press('Enter');
+        await expect(projectName).toHaveText('Draft edited during update activation');
+        await expect(page.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
+      }
+      await page.evaluate(() => (window as any).__finishSyntheticOfflineUpdate());
+      await expect(status).toHaveText('Save, then update');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(originalLoad);
+      if (edit === 'open rename') {
+        await expect(input).toHaveValue('Draft edited during update activation');
+        await expect(input).toBeFocused();
+        await input.press('Enter');
+        await expect(projectName).toHaveText('Draft edited during update activation');
+      }
+
+      await expect(page.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+}
+
 test('an older connected card gets a one-button update in the card summary that Later dismisses for this release', async ({ page }) => {
   await openStudio(page, { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) });
   // Layout keeps its panel clear: the footer chip and its dot are the only notice there.
