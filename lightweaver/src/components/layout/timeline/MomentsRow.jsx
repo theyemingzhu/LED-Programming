@@ -2,10 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import {
   fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
 } from '../../../lib/timelineLayout.js';
-import { momentGradient, momentName } from './timelineColours.js';
+import { momentGradient, momentName, swatchGradient } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
 import { groupingReactsToSound } from '../../../lib/soundSpread.js';
+
+// A comp Moment drawn as thin stripes, one per layer, each the colour of that layer's swatch in the Moment's comp.
+function Weave({ moment, arrangements }) {
+  const stripes = moment.type === 'comp' ? moment.layers.map(layer => ({ id: layer.layerId, background: layer.swatchId ? swatchGradient(arrangements, layer.swatchId) : null })) : [];
+  if (!stripes.length) return null;
+  return <span className="tl-weave" aria-hidden="true">{stripes.map(stripe => <i key={stripe.id} style={stripe.background ? { background: stripe.background } : undefined}/>)}</span>;
+}
+const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
 
 const fadeWord = kind => ({ wipe: 'Wipe', dissolve: 'Dissolve', dark: 'Through dark' }[kind] || 'Fade');
 const COMP_DRAG = 'application/x-lightweaver-comp';
@@ -136,14 +144,17 @@ export function MomentsRow({
         return (
           <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
-               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type}
+               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
-               style={{ left: rect.x, width: Math.max(8, rect.w), background: momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
+            <Weave moment={moment} arrangements={arrangements}/>
             {fadePx > 1 && previous && previous.id !== moment.id && (
-              <span className="tl-wedge" aria-hidden="true" data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ width: Math.min(fadePx, rect.w), background: momentGradient(previous, arrangements) }}/>
+              <span className="tl-wedge" aria-hidden="true" data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ width: Math.min(fadePx, rect.w), background: woven(previous) ? undefined : momentGradient(previous, arrangements) }}>
+                {woven(previous) && <Weave moment={previous} arrangements={arrangements}/>}
+              </span>
             )}
             <span className="tl-moment-label">
               {renamingId === moment.id ? (
@@ -159,7 +170,6 @@ export function MomentsRow({
               ) : (
                 <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}{moment.type === 'comp' && groupingReactsToSound(arrangements, moment.groupingId) && <SoundMark inline/>}</span>
               )}
-              <span className="tl-moment-len">{formatClock(moment.lengthMs)}</span>
             </span>
             <button type="button" className="tl-more" data-no-drag tabIndex={-1} aria-label={`${name} actions`} data-testid={`timeline-more-${moment.id}`}
                     onPointerDown={event => event.stopPropagation()}

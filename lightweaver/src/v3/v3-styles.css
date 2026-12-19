@@ -173,10 +173,19 @@
   --led-level-bar-step: 3px;
   --chrome-row-h: 22px;
   /* Comps strip, All view and Paint live (comps/, canvas/PaintLiveBar.jsx). Fixed widths so a bar never moves when a toggle changes. */
-  --comp-card-w: 132px;
-  --comp-thumb-h: 68px;
-  --comp-gutter-w: 112px;
-  --comp-add-w: 36px;
+  --comp-bar-h: 34px;
+  --comp-chip-h: 26px;
+  --comp-spine-w: 12px;
+  --comp-chip-w-roomy: 150px; /* up to 8 comps: every chip this wide */
+  --comp-chip-w-open: 160px;  /* 9 and more: the open chip */
+  --comp-chip-w-mid: 78px;    /* 9 to 15: the others */
+  --comp-chip-w-tiny: 40px;   /* 16 and more: the others, spine only */
+  --comp-gutter-w: 120px;     /* the same number as the Timeline's gutter */
+  --comp-add-w: 26px;
+  --comp-amber-line: 1.5px;
+  --comp-used-line: 2px;
+  --comp-cell-pad: 2px;
+  --comp-stripe-min: 1px;
   --comp-row-h: 24px;
   --comp-body-max-h: 380px;
   --all-board-min-h: 210px;

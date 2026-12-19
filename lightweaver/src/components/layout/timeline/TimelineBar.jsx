@@ -41,6 +41,7 @@ import { layerChips } from './layerChips.js';
 import { trackPointer } from './trackPointer.js';
 import { previewNoteFor, useTimelineDrops } from './timelineDrop.js';
 import { cardWaitSentences } from './cardWaits.js';
+import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/compsGridStore.js';
 
 const OPEN_KEY = 'lw_timeline_open';
 const HEIGHT_KEY = 'lw_timeline_height';
@@ -48,7 +49,8 @@ const DEFAULT_HEIGHT = 280;
 const TALL_HEIGHT = 340;
 const NARROW_PX = 720;
 
-const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === '1'; } catch { return false; } };
+// Only one of the Comps sheet and the Timeline's layer rows is open at a time; the sheet wins at start.
+const readOpen = () => { try { return window.localStorage.getItem(OPEN_KEY) === '1' && !isCompsGridOpen(); } catch { return false; } };
 const readHeight = () => { try { const n = Number(window.localStorage.getItem(HEIGHT_KEY)); return n >= 120 ? n : DEFAULT_HEIGHT; } catch { return DEFAULT_HEIGHT; } };
 const remember = (key, value) => { try { window.localStorage.setItem(key, String(value)); } catch { /* Kept for this visit only. */ } };
 const typing = element => Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"]'));
@@ -115,6 +117,9 @@ export function TimelineBar({ state }) {
     return () => names.forEach(name => window.removeEventListener(name, name === 'lw:timeline-open' ? openTall : onRoute));
   }, []);
   useEffect(() => { remember(OPEN_KEY, open ? '1' : '0'); }, [open]);
+  // One grid at a time: opening the Timeline folds the Comps sheet, and the sheet folds the Timeline.
+  const sheetOpen = useCompsGridOpen();
+  useEffect(() => { if (open) setCompsGridOpen(false); }, [open]);
 
   useEffect(() => {
     const node = bodyRef.current || rootRef.current;
@@ -162,6 +167,7 @@ export function TimelineBar({ state }) {
   const playingColumn = playingMoment?.type === 'comp' ? playingMoment.columnId || null : null;
   useEffect(() => { if (playingGrouping) store.openArrangement(playingGrouping, playingColumn); }, [playingGrouping, playingColumn]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { if (sheetOpen) { setOpen(false); disengage(); } }, [sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleOpen = () => { if (open) { disengage(); } setOpen(value => !value); };
   const select = useCallback((id, atMs) => {
     const moment = moments.find(item => item.id === id);
@@ -382,7 +388,6 @@ export function TimelineBar({ state }) {
               )}
               {selected && selectedRect && <BrightnessRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
               {selected && selectedRect && <SpeedRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
-              {!selected && <div className="tl-row tl-hint-row"><div className="tl-gutter"/><div className="tl-track"><p className="tl-note">Select a Moment to see its layers, brightness and speed.</p></div></div>}
               <span className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}><i/></span>
             </div>
           )}

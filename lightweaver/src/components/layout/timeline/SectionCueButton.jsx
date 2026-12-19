@@ -8,6 +8,7 @@ import { MAX_TIMELINE_FADE_MS, makeComboPlaylistItem, normalizeCardPlaylist, nor
 import { stampArrangement } from '../../../lib/playlistArrangements.js';
 import { controllerWithPlaylist } from '../../../lib/playlistWrite.js';
 import { connectedCardTableLimits } from '../../../lib/cardCapabilityEvidence.js';
+import { LwIcon } from '../../icons/lwIcons.jsx';
 import { MenuHead, MenuItem, PopMenu } from './TimelineMenus.jsx';
 import { useTimelineStore } from './useTimelineStore.js';
 
@@ -78,7 +79,7 @@ export function SectionCueButton() {
     <>
       <button type="button" className="tl-btn" aria-haspopup="menu" aria-label="Add a section cue" title="Add a Moment that lights only one section"
               data-testid="timeline-section-cue" onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom }); }}>
-        Section
+        <LwIcon name="section" size={14}/>
       </button>
       {menu && (
         <PopMenu at={menu} label="Add a section cue" testId="timeline-section-cue-menu" onClose={() => { setMenu(null); setMessage(''); }}>

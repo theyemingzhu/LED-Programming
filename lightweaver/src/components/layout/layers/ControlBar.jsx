@@ -7,7 +7,6 @@ import { patternGradient } from './PatternPanel.jsx';
 import { pinName } from './WiringPanel.jsx';
 import { Icon, NumberField } from './StripAdvanced.jsx';
 import { usePaintLive } from '../canvas/paintLiveStore.js';
-import { FadeSegment } from '../comps/CompsControls.jsx';
 import { useCompsView } from '../comps/compsGridStore.js';
 import { activeColumnId, columnsOf, hasColumns } from '../../../lib/compColumns.js';
 import { overlaysOf } from '../../../lib/overlays.js';
@@ -151,8 +150,6 @@ export function ControlBar({
     body = <>
       <span className="cb-name" data-testid="control-bar-name">All comps</span>
       <span className="cb-value cb-quiet" data-testid="control-bar-comp-count">{columnsOf(grouping).length}</span>
-      <Sep/>
-      <FadeSegment prefix="bar-fade"/>
     </>;
   } else {
     const layers = allLayers(grouping?.layers || []).length;
