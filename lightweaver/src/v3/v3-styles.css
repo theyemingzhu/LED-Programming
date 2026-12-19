@@ -26,24 +26,24 @@
 
 :root {
   /* --- warm neutral surfaces (brown-leaning, low chroma; Adrian 2026-12-16: warm, rich, no blues) --- */
-  --bg-app:     oklch(0.148 0.012 68);   /* app frame / behind panels */
-  --bg-canvas:  oklch(0.115 0.007 68);   /* LED preview and drawing canvas, darkest */
-  --bg-panel:   oklch(0.182 0.014 68);   /* side panels, bars */
-  --bg-elev:    oklch(0.216 0.017 68);   /* inputs, hover wells */
-  --bg-elev-2:  oklch(0.254 0.020 68);   /* raised chips, pressed */
-  --bg-sel:     oklch(0.236 0.026 128);  /* selected row well */
+  --bg-app:     oklch(0.205 0.010 68);   /* app frame / behind panels */
+  --bg-canvas:  oklch(0.140 0.006 68);   /* LED preview and drawing canvas, darkest */
+  --bg-panel:   oklch(0.248 0.011 68);   /* side panels, bars */
+  --bg-elev:    oklch(0.280 0.012 68);   /* inputs, hover wells */
+  --bg-elev-2:  oklch(0.312 0.013 68);   /* raised chips, pressed */
+  --bg-sel:     oklch(0.308 0.026 128);  /* selected row well */
 
-  --border:       oklch(0.288 0.017 68);
-  --border-soft:  oklch(0.240 0.016 68);
-  --border-hair:  oklch(0.206 0.014 68);
+  --border:       oklch(0.345 0.011 68);
+  --border-soft:  oklch(0.300 0.010 68);
+  --border-hair:  oklch(0.272 0.010 68);
 
   /* --- text --- */
   --text-hi:    oklch(0.925 0.020 68);
   --text-mid:   oklch(0.755 0.020 68);
   /* lo and faint both clear 4.5:1 on app, canvas, panel and elev grounds
      (Impeccable pass 2026-12-16: faint was 3.5 to 4.1 and failed everywhere). */
-  --text-lo:    oklch(0.665 0.020 68);
-  --text-faint: oklch(0.618 0.019 68);
+  --text-lo:    oklch(0.700 0.018 68);
+  --text-faint: oklch(0.668 0.017 68);
 
   /* --- accent: green, for text, lines and small marks --- */
   --accent:      oklch(0.720 0.072 128);
@@ -59,14 +59,14 @@
   --action-ink:        oklch(0.880 0.058 128);
 
   /* --- controls: resting, hover, selected, disabled, focus --- */
-  --control-fill: oklch(0.254 0.020 68);
-  --control-hover: oklch(0.290 0.022 68);
-  --control-edge: oklch(0.300 0.017 68);
+  --control-fill: oklch(0.298 0.012 68);
+  --control-hover: oklch(0.335 0.013 68);
+  --control-edge: oklch(0.365 0.011 68);
   --control-selected: oklch(0.300 0.046 128);
   --control-selected-edge: oklch(0.560 0.072 128);
   --control-selected-ink: oklch(0.880 0.058 128);
-  --control-disabled-fill: oklch(0.200 0.013 68);
-  --control-disabled-edge: oklch(0.250 0.014 68);
+  --control-disabled-fill: oklch(0.262 0.010 68);
+  --control-disabled-edge: oklch(0.300 0.010 68);
   --control-disabled-ink: oklch(0.560 0.017 68);
   --focus-ring: oklch(0.820 0.060 110);
 
@@ -177,11 +177,11 @@
   --grip-h: 10px;
   --swatch-chip-w: 26px;
   --swatch-chip-h: 12px;
-  --pasteboard: oklch(0.105 0.007 66);
-  --artboard: oklch(0.160 0.011 68);
+  --pasteboard: oklch(0.150 0.006 66);
+  --artboard: oklch(0.190 0.009 68);
   --artboard-lit: oklch(0.070 0.005 66);
-  --artboard-edge: oklch(0.300 0.016 68);
-  --artboard-dot: oklch(0.255 0.014 68);
+  --artboard-edge: oklch(0.330 0.010 68);
+  --artboard-dot: oklch(0.265 0.010 68);
   --artboard-shadow: oklch(0 0 0 / 0.45);
   --guide: oklch(0.780 0.110 205);
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
