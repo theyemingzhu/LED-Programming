@@ -153,9 +153,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
-  // The owner's first real edit in Arrange (a pattern dropped, a layer moved)
-  // is what lets the lights follow. Opening Layout alone never touches the card.
-  const [liveArmed, setLiveArmed] = useState(false);
+  // Live is on by default (Adrian, 2026-12-19): with a card connected, opening
+  // Arrange is enough for the lights to follow. Turning Live off is remembered.
+  const [liveArmed, setLiveArmed] = useState(true);
   const update = useCallback((change, options) => {
     if (options?.history !== false) setLiveArmed(true);
     writeGroupings(change, options);
