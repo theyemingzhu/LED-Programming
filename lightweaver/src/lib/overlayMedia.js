@@ -194,9 +194,14 @@ export function overlayMediaSample(media, u, v, seconds = 0) {
   return { rgb, level: (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255 };
 }
 
+import { takeById } from './paintTake.js';
+const takeKey = id => { const take = takeById(id); return take ? [take.durationMs, take.events.length] : null; };
+
 /** A short stand-in for a picture's text, for keys that must not hold the whole strip. */
 export function overlayPictureKey(picture) {
   const media = picture?.media;
+  // A take's light is its content, which a re-recorded take under one id changes.
+  if (picture?.mode === 'take') return JSON.stringify([picture, takeKey(picture.takeId)]);
   if (!media) return JSON.stringify(picture);
   const { media: _strip, ...rest } = picture;
   const d = media.data;

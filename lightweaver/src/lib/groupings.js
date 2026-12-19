@@ -60,6 +60,7 @@ import { copyOverlays, normalizeOverlays, overlaysField } from './overlays.js';
 import { normalizeOverlayPresets, overlayPresetsField } from './overlayPresets.js';
 import { builtPatternHash, builtPatternId, isBuiltPatternId, normalizeBuiltPattern, sealBuiltPattern } from './builtPattern.js';
 import { registerBuiltPatterns } from './builtPatternRegistry.js';
+import { normalizeTakes, registerTakes, takesField } from './paintTake.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
@@ -546,11 +547,15 @@ export function normalizeGroupings(value, strips = null) {
   const finished = finishLooks(groupings, normalizeSwatches(value?.swatches, storedBuilt));
   const built = referencedBuilt(finished.swatches, storedBuilt);
   registerBuiltPatterns(built);
+  // Painted takes (lib/paintTake.js): the owner's library, all kept (at most 24).
+  const takes = normalizeTakes(value?.takes);
+  registerTakes(takes);
   // Saved overlay presets (lib/overlayPresets.js), next to the pattern swatches.
   // The key is only there when there is one.
   return {
     version: GROUPINGS_VERSION, activeId, swatches: finished.swatches, groupings: finished.groupings,
     ...builtField(built),
+    ...takesField(takes),
     ...overlayPresetsField(normalizeOverlayPresets(value?.overlayPresets)),
   };
 }
@@ -1396,6 +1401,7 @@ export function groupingsAreEmpty(state) {
   if (Object.keys(state?.swatches || {}).length) return false;
   if (Object.keys(state?.built || {}).length) return false;
   if (state?.overlayPresets?.length) return false;
+  if (Object.keys(state?.takes || {}).length) return false;
   const list = state?.groupings;
   if (!Array.isArray(list) || list.length !== 1) return !Array.isArray(list) || list.length === 0;
   const [only] = list;

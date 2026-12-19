@@ -32,6 +32,7 @@ import { LWSEQ_HEADER_BYTES, assertLwseqPixelCount, toLwseqBytes } from './stand
 import { PLACED_LOOK_MAX_BYTES, PLACED_LOOK_MAX_FPS } from './placedLook.js';
 import { canonicalProjectJson } from './projectRepository.js';
 import { createOverlayTrails, mixOverlays, preRollOverlayTrails, visibleOverlays } from './overlays.js';
+import { takeById } from './paintTake.js';
 import { groupingHasBuiltPatterns, groupingHasFlows, groupingHasKaleidoscopeFlow } from './groupings.js';
 
 export const COMP_OVERLAY_SIDECAR_FORMAT = 'lightweaver-comp-overlay-lwseq-sidecar';
@@ -127,7 +128,14 @@ function groupingFingerprint(grouping) {
     layers: walk(grouping?.layers),
     stripLooks: grouping?.stripLooks || {},
     overlays: visibleOverlays(grouping),
+    // What a take overlay plays is the take itself; only present when there is one.
+    ...takesFingerprint(grouping),
   };
+}
+
+function takesFingerprint(grouping) {
+  const used = [...new Set(visibleOverlays(grouping).filter(overlay => overlay.picture?.mode === 'take').map(overlay => overlay.picture.takeId))].sort();
+  return used.length ? { takes: used.map(id => takeById(id) || { id }) } : {};
 }
 
 /** Everything the recording was made from, in a stable form. */

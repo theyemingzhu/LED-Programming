@@ -4,6 +4,7 @@
 
 import { PLACED_LOOK_PALETTES, normalizePlacedLook, placedLookStops } from './placedLook.js';
 import { colourEffects } from './overlayEffects.js';
+import { takeById, takeThumbnail } from './paintTake.js';
 
 const MODES = ['sweep', 'rings'];
 const STOP_COUNT = 16;
@@ -17,6 +18,8 @@ const sameColours = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * brightness, so the dark parts of the picture are dark here too.
  */
 export function placedLookGradient(look, effects = null) {
+  // A painted take: its strokes, drawn small (lib/paintTake.js).
+  if (look?.mode === 'take') return takeThumbnail(takeById(look.takeId));
   // An overlay's Hue and Tint show in its thumbnail (lib/overlayEffects.js).
   const recolour = colourEffects(effects) || (sample => sample);
   const stops = placedLookStops(look, 0, STOP_COUNT)
