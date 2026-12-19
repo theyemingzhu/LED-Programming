@@ -1,15 +1,23 @@
 // The one input for the whole Studio session: this computer's microphone, a
 // music or video file, a video's picture, the camera, a brainwave headband, the
-// generated Drift, or a silent test sound (lib/lightInputs.js lists them). Every
+// generated Drift, a shared browser tab, or a silent test sound
+// (lib/lightInputs.js lists them). Every
 // Sound row reads and drives this one thing, so two rows never open two
 // microphones. Whatever the input, it fills the same three levels, which go to
 // soundLevelStore (the Layout preview samples it, the card pump sends it to the
 // wall); nothing here is React.
+//
+// The kick. Whenever an input carries real sound (the microphone, a file, a
+// shared tab with its sound), a beat detector (lib/beatDetector.js) listens to
+// its bass and folds each hit into the bass as a short flash, so every
+// reaction that follows the bass jumps on the beat, on today's cards too.
 
 import { SILENT_BANDS, createLiveAudioBands } from './liveAudioBands.js';
 import { TEST_SOUNDS } from './soundReaction.js';
 import { pushSoundLevels, setSoundSource } from './soundLevelStore.js';
-import { PRIVATE_INPUTS, isLightInput } from './lightInputs.js';
+import { KICK_INPUTS, PRIVATE_INPUTS, isLightInput } from './lightInputs.js';
+import { bassWithKick, createBeatDetector } from './beatDetector.js';
+import { createTabInput } from './inputTab.js';
 import { createMediaFileInput } from './inputMedia.js';
 import { createPictureInput } from './inputPicture.js';
 import { createBrainInput } from './inputBrain.js';
@@ -24,6 +32,7 @@ export function createInputEngine(mode, { file = null, onBands, onLost } = {}) {
   if (mode === 'camera') return createPictureInput({ onBands });
   if (mode === 'brain') return createBrainInput({ onBands, onLost });
   if (mode === 'drift') return createDriftInput({ onBands });
+  if (mode === 'tab') return createTabInput({ onBands, onLost });
   return null;
 }
 
@@ -53,6 +62,7 @@ export function createSoundSourceControl({
   hiddenReleaseMs = HIDDEN_RELEASE_MS,
   doc = typeof document !== 'undefined' ? document : null,
   setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
+  now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   clearTimer = handle => globalThis.clearTimeout(handle),
 } = {}) {
   // mode: 'off' | 'test' | an input id (lib/lightInputs.js). label: the file's name.
@@ -83,6 +93,7 @@ export function createSoundSourceControl({
     engine = null;
     try { old?.stop(); } catch { /* already released */ }
     if (old) tellBands({ ...SILENT_BANDS });
+    resetBeat();
   };
 
   function stopAll() {
@@ -92,7 +103,24 @@ export function createSoundSourceControl({
     set({ mode: 'off', testKind: null, error: '' });
   }
 
-  const feed = bands => { applyLevels({ bass: bands.bass, mid: bands.mid, hi: bands.hi }); tellBands(bands); };
+  // The kick, for whatever input carries sound. `beat` is what screens show.
+  let detector = createBeatDetector();
+  let beat = { kick: 0, bpm: 0, hits: 0 };
+  let beatClock = null;
+  const resetBeat = () => { detector = createBeatDetector(); beat = { kick: 0, bpm: 0, hits: 0 }; beatClock = null; };
+  const feed = bands => {
+    let bass = bands.bass;
+    if (KICK_INPUTS.includes(state.mode) && !(state.mode === 'tab' && engine?.hasSound?.() === false)) {
+      const at = now() / 1000;
+      const dt = beatClock === null ? 0 : at - beatClock;
+      beatClock = at;
+      const step = detector.step(bands.bass, at, dt);
+      beat = { kick: step.kick, bpm: step.bpm, hits: detector.hits };
+      bass = bassWithKick(bands.bass, step.kick);
+    }
+    applyLevels({ bass, mid: bands.mid, hi: bands.hi });
+    tellBands(bass === bands.bass ? bands : { ...bands, bass });
+  };
 
   // Starts one input. The store hears every live input the same way (as 'mic':
   // live levels pushed in); only a test sound is made inside the store.
@@ -116,6 +144,7 @@ export function createSoundSourceControl({
     let result;
     try { result = await mine.start(); } catch { result = { ok: false, message: mode === 'mic' ? "Studio can't hear: the microphone could not be started." : 'That input could not be started.' }; }
     if (engine !== mine) return; // stopped or replaced while the browser was asking
+    if (result?.ok && result.note) set({ ...state, error: result.note });
     if (!result?.ok) {
       engine = null;
       applySource({ kind: null });
@@ -133,6 +162,8 @@ export function createSoundSourceControl({
 
   return {
     getState: () => state,
+    // The kick right now: { kick 0..1, bpm (0 while unsure), hits so far }.
+    getBeat: () => beat,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     // Called with each reading of the microphone, and with silence when it lets go.
     subscribeBands(listener) { bandListeners.add(listener); return () => { bandListeners.delete(listener); }; },

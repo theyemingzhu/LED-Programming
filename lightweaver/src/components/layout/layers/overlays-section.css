@@ -101,3 +101,8 @@
 .oopt-loop-name { padding: 0 var(--space-1) var(--space-1); font-weight: 600; }
 .oopt-loop-state { position: absolute; top: var(--space-2); right: var(--space-2); padding: 0 var(--space-2); border-radius: var(--r-md); background: var(--bg-app); color: var(--text-hi); font-size: var(--text-small); }
 .oopt-loops-off { margin-top: var(--space-2); }
+
+/* Live tab: a shared browser tab painted through the LED map. */
+.oopt-note { grid-column: 1 / -1; margin: 0; color: var(--text-mid); font-size: var(--text-small); }
+.oopt-live-on { display: inline-flex; align-items: center; gap: var(--space-1); text-align: left; }
+.oopt-live-dot { width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 0 calc(var(--space-1) / 2) var(--accent-soft); }
