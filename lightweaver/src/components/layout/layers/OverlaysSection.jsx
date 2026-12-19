@@ -25,6 +25,7 @@ const Icon = {
   stack: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.500 14 5.500 8 8.500 2 5.500zM2 8.500l6 3 6-3M2 11l6 3 6-3"/></svg>,
   link: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.500 9.500 9.500 6.500M7 4.500l1-1a2.800 2.800 0 0 1 4 4l-1 1M9 11.500l-1 1a2.800 2.800 0 0 1-4-4l1-1"/></svg>,
 };
+export const OverlayIcon = Icon.stack;
 
 // Selecting a row shows its settings above the list, which moves the row
 // down before a double-click's second press. So the second press of a
@@ -137,7 +138,7 @@ export function OverlayRow({
  * `rowProps(overlay)` gives each row what LayersPanel passes (selection,
  * drag, names).
  */
-export function OverlaysSection({ grouping, rowProps = () => ({}), onNew = null }) {
+export function OverlaysSection({ grouping, rowProps = () => ({}) }) {
   const overlays = overlaysOf(grouping);
   const onEverything = overlays.filter(overlayOnEverything);
   const head = (
@@ -145,17 +146,15 @@ export function OverlaysSection({ grouping, rowProps = () => ({}), onNew = null 
          title={`Overlays play over the strip patterns. ${OVERLAY_RULE}. Outside an overlay's frame the strip patterns keep playing. ${OVERLAY_CARD_NOTE}`}>
       <span className="ovl-k">{Icon.stack}Overlays</span>
       <span className="ovl-hint">
-        {onEverything.length ? '' : overlays.length ? 'On everything: drag one here' : 'Drop a picture swatch on the artwork'}
+        {onEverything.length ? '' : 'On everything: drag one here'}
       </span>
       {overlays.length > 0 && <span className="ovl-count">{overlays.length}/{MAX_OVERLAYS}</span>}
-      {overlays.length === 0 && onNew && (
-        <button type="button" className="lw-empty-action" data-testid="overlays-empty-new" title="Put a picture over the strips" onClick={onNew}>New overlay</button>
-      )}
     </div>
   );
+  // With no overlay at all the section takes no room; New overlay waits in the Layers foot.
   return (
     <div className="ovl" data-testid="overlays-section" data-count={overlays.length} data-everything={onEverything.length} data-overlay-everything="">
-      {head}
+      {overlays.length > 0 && head}
       {onEverything.length > 0 && (
         <div className="ovl-list" role="tree" aria-label="Overlays on everything">
           {onEverything.map(overlay => <OverlayRow key={overlay.id} overlay={overlay} grouping={grouping} {...rowProps(overlay)}/>)}

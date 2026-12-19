@@ -32,11 +32,12 @@ export function MotionPanel({ groupingId, update, flowLayer = null, swatch = nul
           {swatch && <SoundRow swatch={swatch} update={update} onOpenOptions={onEditSwatch}/>}
           {!hasRows && <EmptyHint className="motion-empty" testId="motion-empty"
                                   action={onSelectLayer ? { label: 'Select a layer', testId: 'motion-select-layer', onClick: onSelectLayer } : null}>Select a layer or a swatch to set how it moves.</EmptyHint>}
-          <div className="ptn-foot motion-foot" role="toolbar" aria-label="Motion tools" data-testid="motion-foot">
-            {swatch
-              ? <span className="ptn-target" data-testid="motion-target" title={swatch.label}>{swatch.label}</span>
-              : <span className="pnl-fill"/>}
-          </div>
+          {/* The foot names the swatch; with nothing chosen it would be an empty band, so it waits. */}
+          {swatch && (
+            <div className="ptn-foot motion-foot" role="toolbar" aria-label="Motion tools" data-testid="motion-foot">
+              <span className="ptn-target" data-testid="motion-target" title={swatch.label}>{swatch.label}</span>
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -1,3 +1,6 @@
+import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
+import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
@@ -62,6 +65,11 @@ import { displayStripName } from '../lib/stripLabels.js';
 import './layout/layout-polish.css';
 import './layout/layout-type.css';
 import './layout/canvas/tools-place.css';
+import { MenuBar } from './layout/menus/MenuBar.jsx';
+import { LW } from './icons/lwIcons.jsx';
+import { layoutMenus } from './layout/menus/layoutMenus.js';
+import { requestProjectsPanel } from './home/homeEvents.js';
+import { OPEN_SHORTCUT_SHEET_EVENT } from './shortcuts/ShortcutSheet.jsx';
 import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } from '../lib/toolsPlace.js';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
@@ -831,6 +839,47 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     rulers: canvasChrome && rulers, onToggleRulers: canvasChrome ? () => setRulers(!rulers) : null,
     onClearGuides: canvasChrome && rulers && guideCount > 0 ? () => window.dispatchEvent(new Event('lw:clear-guides')) : null,
   };
+  // The menu bar in the app header: the same commands as the buttons, panels and keys.
+  const [menuSlot, setMenuSlot] = useState(null);
+  const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  const [theme, setTheme] = useState(currentTheme);
+  // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
+  const [lightLevel, setLightLevel] = useState(readLedPreviewLevel);
+  useEffect(() => {
+    const follow = event => setLightLevel(event.detail?.level || readLedPreviewLevel());
+    window.addEventListener(LED_PREVIEW_EVENT, follow);
+    return () => window.removeEventListener(LED_PREVIEW_EVENT, follow);
+  }, []);
+  useEffect(() => {
+    const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
+    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    window.addEventListener(ARTBOARD_EVENT, onArtboard);
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
+  }, []);
+  useLayoutEffect(() => { setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null); }, [canvasChrome]);
+  const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
+  const menus = menuSlot ? layoutMenus({
+    ...viewOptions,
+    artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
+    theme, setTheme: value => setTheme(setStudioTheme(value)),
+    strips, hidden, selectedStripIds,
+    openHome: page => requestProjectsPanel({ page }),
+    importArtwork: () => fileRef.current?.click(),
+    canInstall: Boolean(document.querySelector('[data-testid="layout-check-and-install"]')), install: clickTestId('layout-check-and-install'),
+    canInfo: Boolean(document.querySelector('[data-testid="layout-specs-trigger"]')), info: clickTestId('layout-specs-trigger'),
+    canUndo: layoutHistLen > 0, canRedo: layoutFutLen > 0, undo: doUndo, redo: doRedo,
+    canDelete: mode === 'draw',
+    transformSelection: state.transformSelection,
+    hideStrips: ids => state.setHidden?.({ ...(hidden || {}), ...Object.fromEntries(ids.map(id => [id, true])) }),
+    anyHidden: Object.values(hidden || {}).some(Boolean), showAll: showEverything,
+    selectStrips: state.selectStrips, deselect: state.clearLayoutSelection,
+    zoomBy: zoomByFactor, fit: fitAllGlide, actual: zoomActual, zoomSelection: zoomToSelection,
+    showLight, toggleLight: toggleShowLight, showLeds, toggleLeds: () => setShowLeds(v => !v),
+    toolsOpen, setToolsOpen, toolsMode: toolsPlace.mode, placeTools: mode => setToolsPlace({ ...readToolsPlace(), mode }),
+    openPanels: document.querySelector('[data-testid="dock-window-menu"]') ? clickTestId('dock-window-menu') : null,
+    showShortcuts: () => window.dispatchEvent(new Event(OPEN_SHORTCUT_SHEET_EVENT)),
+  }) : null;
   const canvasProps = {
     chrome: canvasChrome ? {
       controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
@@ -1081,10 +1130,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     <svg className="la-strip-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
          strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round">{body}</svg>
   );
-  const ICON_IMPORT = stripIcon(<path d="M8 2.500v7M5.200 6.800 8 9.600l2.800-2.800M2.500 10.500v3h11v-3"/>);
-  const ICON_ADD = stripIcon(<path d="M2.500 13.500 9 7M12 2.500v5M9.500 5h5M2.500 13.500h.1"/>);
-  const ICON_DRAW = stripIcon(<path d="M3 13l.8-3L11 2.800 13.200 5 6 12.200zM9.800 4l2.200 2.200"/>);
-  const ICON_SHAPES = stripIcon(<><rect x="2.500" y="6.500" width="7" height="7"/><circle cx="10.500" cy="5.500" r="3"/></>);
+  // Lightweaver's own icon set (icons/lwIcons.jsx).
+  const ICON_IMPORT = stripIcon(LW.import);
+  const ICON_ADD = stripIcon(LW.addStrip);
+  const ICON_DRAW = stripIcon(LW.draw);
+  const ICON_SHAPES = stripIcon(LW.shapes);
   const importButton = compact => (
     <button type="button" className={`tb-btn ${compact ? 'icon' : 'solid'}`} onClick={() => fileRef.current?.click()}
             aria-label={compact ? 'Import SVG' : undefined}
@@ -1177,22 +1227,30 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
          role="group" aria-label="Preview controls">
       <button type="button"
-              className={`tb-btn la-preview-play${previewPlaying ? ' active' : ''}`}
+              className={`tb-btn icon la-preview-play${previewPlaying ? ' active' : ''}`}
               data-testid="layout-preview-play"
               aria-pressed={previewPlaying}
               onClick={togglePreviewPlaying}
-              title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
-        {previewPlaying ? 'Pause' : 'Play'}
+              title={previewPlaying ? 'Pause: hold the pattern on this frame' : 'Play the pattern on the artwork'}>
+        {/* One square button: the icon switches, the word is for screen readers. */}
+        {previewPlaying ? TbIcon.pause : TbIcon.playOn}
+        <span className="sr-only">{previewPlaying ? 'Pause' : 'Play'}</span>
       </button>
-      <button className={`tb-btn${showLight ? ' active' : ''}`}
-              aria-pressed={showLight}
-              onClick={toggleShowLight}
-              title="Turn the light preview on or off">
+      <button className={`tb-btn la-light-btn${showLight ? ' active' : ''}`}
+              data-testid="layout-light" data-light-step={showLight ? ledPreviewStep(lightLevel) : 0}
+              aria-pressed={showLight} aria-label="Light"
+              onClick={() => {
+                const next = nextLightStep({ shown: showLight, level: lightLevel });
+                if (next.level !== lightLevel) setLightLevel(writeLedPreviewLevel(next.level));
+                if (next.shown !== showLight) toggleShowLight();
+              }}
+              title={`Turn the light preview on or off: each click steps Off, 1, 2, 3. Now ${showLight ? ledPreviewStep(lightLevel) : 'off'}. View only, the card is not changed.`}>
         {TbIcon.bulb}Light
-      </button>
-      <button className={`tb-btn${showLeds ? ' active' : ''}`} onClick={() => setShowLeds(v => !v)}
-              aria-pressed={showLeds} title="Toggle LED dots">
-        {TbIcon.grid}LEDs
+        <span className="la-light-steps" aria-hidden="true">
+          {LED_PREVIEW_LEVELS.map((level, i) => (
+            <i key={level.id} style={{ '--bar': i + 1 }} data-on={(showLight && ledPreviewStep(lightLevel) > i) || undefined}/>
+          ))}
+        </span>
       </button>
       <button className={`tb-btn icon${directedGlow ? ' active' : ''}`} data-testid="layout-preview-facing"
               aria-pressed={directedGlow} aria-label="Facing" onClick={() => {
@@ -1258,12 +1316,13 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
             <button type="button" className="tb-btn la-tool-strip-close" data-testid="layout-tool-strip-close"
                     aria-label="Close tools" title="Close tools · open again from the View menu"
                     onClick={() => setToolsOpen(false)}>
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 4.5 5 8l3.5 3.5M12 4.5 8.5 8l3.5 3.5"/></svg>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{LW.close}</svg>
             </button>
           </div>
           );
           return !carried && toolsMode === 'rail' && railToolsSlot ? createPortal(<div className="la-rail-tools">{strip}</div>, railToolsSlot) : strip;
         })()}
+        {menus && createPortal(<MenuBar menus={menus}/>, menuSlot)}
         {toolStrip && headerSlot && createPortal(
           <div className={`la la--header toolbar la-workspace-toolbar${lightsDown.dim ? ' la--lights-down' : ''}`}>
             {saveInToolbar && refreshWarning}

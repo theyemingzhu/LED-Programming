@@ -103,6 +103,11 @@
 
 /* ── Smart guides ─────────────────────────────────────────────────────── */
 .la-smart-guide { stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.la-gap-guide line, .la-gap-guide path { stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; fill: none; }
+.la-gap-guide rect { fill: var(--bg-panel); stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.la-gap-guide text { fill: var(--text-hi); font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Hover pre-highlight: the strip under the pointer shows its path in its own colour before it is clicked. */
+.lw-hover-pre { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .85; pointer-events: none; }
 
 /* ── The tools ────────────────────────────────────────────────────────── */
 .la-tool-group .tb-btn.icon svg { display: block; }
@@ -176,3 +181,6 @@
 .la-reflect-help { color: var(--text-mid); font-size: var(--text-caption); }
 .la-reflect-cancel { align-self: flex-end; background: transparent; border: 0; color: var(--text-mid); cursor: pointer; padding: var(--space-1) var(--space-2); }
 .la-reflect-cancel:hover { color: var(--text-hi); }
+/* LED detail by zoom (LedStyles ledDetail): numbers and data direction close in. */
+.lw-led-number { fill: var(--text-mid); font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-weight: 500; }
+.lw-led-chevron { fill: none; stroke: var(--text-lo); stroke-linecap: round; stroke-linejoin: round; }

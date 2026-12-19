@@ -208,6 +208,37 @@ export function snapMove({ moving, others, dx, dy, tolerance, lockX = false, loc
   return { dx: nextDx, dy: nextDy, guides };
 }
 
+// Measured smart guides: the nearest gap from the moved bounds to a neighbour on
+// each axis, the way Illustrator shows spacing while dragging. A neighbour counts
+// on x when the two overlap on y (and the other way round). Returns guide entries
+// { axis: 'gapx' | 'gapy', pos (the cross position), from, to } in canvas units.
+export function nearestGaps(moved, others, maxGap = Infinity) {
+  if (!moved || !others?.length) return [];
+  const gaps = [];
+  for (const axis of ['x', 'y']) {
+    const lo = axis === 'x' ? 'minX' : 'minY';
+    const hi = axis === 'x' ? 'maxX' : 'maxY';
+    const cLo = axis === 'x' ? 'minY' : 'minX';
+    const cHi = axis === 'x' ? 'maxY' : 'maxX';
+    let best = null;
+    for (const other of others) {
+      const b = other.bounds || other;
+      const overlapLo = Math.max(moved[cLo], b[cLo]);
+      const overlapHi = Math.min(moved[cHi], b[cHi]);
+      if (overlapHi < overlapLo) continue;
+      let from; let to;
+      if (b[lo] >= moved[hi]) { from = moved[hi]; to = b[lo]; }
+      else if (b[hi] <= moved[lo]) { from = b[hi]; to = moved[lo]; }
+      else continue;
+      const size = to - from;
+      if (size <= 0 || size > maxGap) continue;
+      if (!best || size < best.to - best.from) best = { axis: `gap${axis}`, pos: (overlapLo + overlapHi) / 2, from, to };
+    }
+    if (best) gaps.push(best);
+  }
+  return gaps;
+}
+
 export function guidesEqual(a, b) {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;

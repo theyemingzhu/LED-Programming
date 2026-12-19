@@ -27,13 +27,13 @@ const overlaysTab = async (page: any) => {
 const ledFills = (page: any) => page.locator('[data-testid^="strip-led-"] circle')
   .evaluateAll((nodes: Element[]) => nodes.map(node => node.getAttribute('fill')));
 
-test('with no overlays the group is one slim line with a hint', async ({ page }) => {
+test('with no overlays the group takes no room; New overlay waits in the Layers foot', async ({ page }) => {
   await openArrange(page);
   const section = page.getByTestId('overlays-section');
   await expect(section).toHaveAttribute('data-count', '0');
-  await expect(section).toContainText('Drop a picture swatch on the artwork');
   const box = await section.boundingBox();
-  expect(box!.height).toBeLessThan(40);
+  expect(box?.height ?? 0).toBeLessThan(2);
+  await expect(page.getByTestId('layer-new-overlay')).toBeVisible();
 });
 
 test('a placed swatch adds an overlay that is saved with the arrangement, and its blend, amount and eye are kept', async ({ page }) => {

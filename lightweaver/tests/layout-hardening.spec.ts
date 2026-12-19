@@ -152,7 +152,8 @@ test('selected path measurement is cached across unrelated rerenders', async ({ 
   const measured = await page.evaluate(() => (window as any).__selectedPathMeasurements);
   expect(measured).toBeGreaterThan(0);
 
-  await page.getByTitle('Toggle LED dots').click();
+  // An unrelated rerender: the canvas light step changes (view only).
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:led-level', { detail: { level: 'high' } })));
   await expect.poll(() => page.evaluate(() => (window as any).__selectedPathMeasurements)).toBe(measured);
 });
 

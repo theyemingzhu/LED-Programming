@@ -26,24 +26,24 @@
 
 :root {
   /* --- warm neutral surfaces (brown-leaning, low chroma; Adrian 2026-12-16: warm, rich, no blues) --- */
-  --bg-app:     oklch(0.148 0.012 68);   /* app frame / behind panels */
-  --bg-canvas:  oklch(0.115 0.007 68);   /* LED preview and drawing canvas, darkest */
-  --bg-panel:   oklch(0.182 0.014 68);   /* side panels, bars */
-  --bg-elev:    oklch(0.216 0.017 68);   /* inputs, hover wells */
-  --bg-elev-2:  oklch(0.254 0.020 68);   /* raised chips, pressed */
-  --bg-sel:     oklch(0.236 0.026 128);  /* selected row well */
+  --bg-app:     oklch(0.205 0.010 68);   /* app frame / behind panels */
+  --bg-canvas:  oklch(0.140 0.006 68);   /* LED preview and drawing canvas, darkest */
+  --bg-panel:   oklch(0.248 0.011 68);   /* side panels, bars */
+  --bg-elev:    oklch(0.280 0.012 68);   /* inputs, hover wells */
+  --bg-elev-2:  oklch(0.312 0.013 68);   /* raised chips, pressed */
+  --bg-sel:     oklch(0.308 0.026 128);  /* selected row well */
 
-  --border:       oklch(0.288 0.017 68);
-  --border-soft:  oklch(0.240 0.016 68);
-  --border-hair:  oklch(0.206 0.014 68);
+  --border:       oklch(0.345 0.011 68);
+  --border-soft:  oklch(0.300 0.010 68);
+  --border-hair:  oklch(0.272 0.010 68);
 
   /* --- text --- */
   --text-hi:    oklch(0.925 0.020 68);
   --text-mid:   oklch(0.755 0.020 68);
   /* lo and faint both clear 4.5:1 on app, canvas, panel and elev grounds
      (Impeccable pass 2026-12-16: faint was 3.5 to 4.1 and failed everywhere). */
-  --text-lo:    oklch(0.665 0.020 68);
-  --text-faint: oklch(0.618 0.019 68);
+  --text-lo:    oklch(0.700 0.018 68);
+  --text-faint: oklch(0.668 0.017 68);
 
   /* --- accent: green, for text, lines and small marks --- */
   --accent:      oklch(0.720 0.072 128);
@@ -59,14 +59,14 @@
   --action-ink:        oklch(0.880 0.058 128);
 
   /* --- controls: resting, hover, selected, disabled, focus --- */
-  --control-fill: oklch(0.254 0.020 68);
-  --control-hover: oklch(0.290 0.022 68);
-  --control-edge: oklch(0.300 0.017 68);
+  --control-fill: oklch(0.298 0.012 68);
+  --control-hover: oklch(0.335 0.013 68);
+  --control-edge: oklch(0.365 0.011 68);
   --control-selected: oklch(0.300 0.046 128);
   --control-selected-edge: oklch(0.560 0.072 128);
   --control-selected-ink: oklch(0.880 0.058 128);
-  --control-disabled-fill: oklch(0.200 0.013 68);
-  --control-disabled-edge: oklch(0.250 0.014 68);
+  --control-disabled-fill: oklch(0.262 0.010 68);
+  --control-disabled-edge: oklch(0.300 0.010 68);
   --control-disabled-ink: oklch(0.560 0.017 68);
   --focus-ring: oklch(0.820 0.060 110);
 
@@ -95,6 +95,8 @@
   /* --- shared scales (the next pass moves screens onto these) --- */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
   --control-h-sm: 28px;
+  --dock-bar-h: 22px; /* Panel title bars: compact, like Illustrator. */
+  --mode-row-h: 24px;
   --tag-h: 18px;
   --badge-h: 16px;
   --tag-icon: 12px;
@@ -167,6 +169,8 @@
   --control-bar-h: 32px;
   --ruler-size: 18px;
   --status-bar-h: 24px;
+  --led-level-bar-w: 3px; /* Light button steps: one bar per step */
+  --led-level-bar-step: 3px;
   --chrome-row-h: 22px;
   /* Comps strip, All view and Paint live (comps/, canvas/PaintLiveBar.jsx). Fixed widths so a bar never moves when a toggle changes. */
   --comp-card-w: 132px;
@@ -186,11 +190,11 @@
   --grip-h: 10px;
   --swatch-chip-w: 26px;
   --swatch-chip-h: 12px;
-  --pasteboard: oklch(0.105 0.007 66);
-  --artboard: oklch(0.160 0.011 68);
+  --pasteboard: oklch(0.150 0.006 66);
+  --artboard: oklch(0.190 0.009 68);
   --artboard-lit: oklch(0.070 0.005 66);
-  --artboard-edge: oklch(0.300 0.016 68);
-  --artboard-dot: oklch(0.255 0.014 68);
+  --artboard-edge: oklch(0.330 0.010 68);
+  --artboard-dot: oklch(0.265 0.010 68);
   --artboard-shadow: oklch(0 0 0 / 0.45);
   --guide: oklch(0.780 0.110 205);
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
@@ -209,27 +213,28 @@
 
 
 :root[data-theme="daylight"] {
-  --pasteboard: oklch(0.860 0.012 78);
-  --artboard: oklch(0.985 0.005 82);
+  --pasteboard: oklch(0.780 0.006 78);
+  --artboard: oklch(0.905 0.004 82);
   --artboard-lit: oklch(0.300 0.012 68);
-  --artboard-edge: oklch(0.720 0.014 78);
-  --artboard-dot: oklch(0.860 0.012 78);
+  --artboard-edge: oklch(0.680 0.008 78);
+  --artboard-dot: oklch(0.800 0.006 78);
   --artboard-shadow: oklch(0.300 0.020 70 / 0.22);
   --guide: oklch(0.560 0.130 220);
-  --bg-app: oklch(0.965 0.010 82);
-  --bg-canvas: oklch(0.925 0.012 78);
-  --bg-panel: oklch(0.985 0.007 82);
-  --bg-elev: oklch(0.935 0.012 78);
-  --bg-elev-2: oklch(0.885 0.015 75);
-  --bg-sel: oklch(0.900 0.026 65);
-  --border: oklch(0.720 0.014 75);
-  --border-soft: oklch(0.815 0.012 78);
-  --border-hair: oklch(0.865 0.010 80);
+  /* Light gray like Illustrator's light interface, never white: panels mid-light, fields a step lighter. */
+  --bg-app: oklch(0.845 0.005 80);
+  --bg-canvas: oklch(0.815 0.006 78);
+  --bg-panel: oklch(0.885 0.004 80);
+  --bg-elev: oklch(0.855 0.005 78);
+  --bg-elev-2: oklch(0.815 0.007 75);
+  --bg-sel: oklch(0.800 0.020 70);
+  --border: oklch(0.680 0.008 75);
+  --border-soft: oklch(0.760 0.006 78);
+  --border-hair: oklch(0.820 0.005 80);
   --text-hi: oklch(0.205 0.014 70);
   --text-mid: oklch(0.385 0.014 72);
   --text-lo: oklch(0.460 0.012 75);
   --text-faint: oklch(0.505 0.012 78);
-  --on-accent: oklch(0.985 0.007 82);
+  --on-accent: oklch(0.970 0.004 82);
   --idle: oklch(0.500 0.020 75);
   /* Daylight keeps its existing look; only the accent family moves to green. */
   --accent: oklch(0.500 0.060 128);
@@ -240,14 +245,14 @@
   --action-fill-hover: oklch(0.400 0.055 128);
   --action-edge: oklch(0.380 0.055 128);
   --action-ink: oklch(0.975 0.010 95);
-  --control-fill: oklch(0.935 0.012 78);
-  --control-hover: oklch(0.875 0.018 75);
-  --control-edge: oklch(0.800 0.012 75);
+  --control-fill: oklch(0.925 0.003 80);
+  --control-hover: oklch(0.835 0.008 75);
+  --control-edge: oklch(0.720 0.008 75);
   --control-selected: oklch(0.880 0.035 128);
   --control-selected-edge: oklch(0.450 0.055 128);
   --control-selected-ink: oklch(0.250 0.035 110);
-  --control-disabled-fill: oklch(0.955 0.008 80);
-  --control-disabled-edge: oklch(0.865 0.010 80);
+  --control-disabled-fill: oklch(0.870 0.004 80);
+  --control-disabled-edge: oklch(0.800 0.005 80);
   --control-disabled-ink: oklch(0.490 0.010 75);
   --focus-ring: oklch(0.450 0.055 128);
   --live: oklch(0.580 0.120 65);
@@ -669,7 +674,7 @@ input[type=number]::-webkit-outer-spin-button {
   transition: color .12s, background .12s;
 }
 .rail-item .ico { width: 18px; height: 18px; display: grid; place-items: center; }
-.rail-item .ico svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; }
+.rail-item .ico svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .rail-item .lbl { font-size: var(--text-micro); letter-spacing: 0.02em; font-weight: 500; }
 .rail-item:hover { color: var(--text-mid); background: var(--bg-elev); }
 .rail-item.active { color: var(--accent); }

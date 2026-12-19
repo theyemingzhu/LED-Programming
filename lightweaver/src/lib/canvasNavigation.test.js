@@ -162,3 +162,20 @@ test('a resized canvas keeps every artwork point at the same place on screen', (
     assert.ok(Math.abs(a.scale - b.scale) < 1e-9);
   }
 });
+
+test('nearestGaps measures the closest neighbour on each axis that overlaps across', async () => {
+  const { nearestGaps } = await import('./canvasNavigation.js');
+  const moved = { minX: 100, maxX: 110, minY: 0, maxY: 100 };
+  const others = [
+    { bounds: { minX: 150, maxX: 160, minY: 20, maxY: 80 } },
+    { bounds: { minX: 60, maxX: 70, minY: 0, maxY: 100 } },
+    { bounds: { minX: 120, maxX: 130, minY: 300, maxY: 400 } },
+    { bounds: { minX: 90, maxX: 120, minY: 130, maxY: 140 } },
+  ];
+  const gaps = nearestGaps(moved, others);
+  const gx = gaps.find(g => g.axis === 'gapx');
+  const gy = gaps.find(g => g.axis === 'gapy');
+  assert.equal(gx.from, 70); assert.equal(gx.to, 100);
+  assert.equal(gy.from, 100); assert.equal(gy.to, 130);
+  assert.deepEqual(nearestGaps(moved, []), []);
+});

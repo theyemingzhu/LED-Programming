@@ -979,7 +979,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
       {message && <p className="lyr-foot-error" role="alert">{message}</p>}
       {wiringGuard.showLine(liveWanted) && <CardWiringDiffersLine guard={wiringGuard}/>}
 
-      <div className="lyr-foot">
+      {/* Same foot height as Layers, so switching Wiring and Arrange moves nothing. */}
+      <div className="lyr-foot lyr-foot-arrange">
         {/* Only while a strip is dragged, and floating over the list, so no row moves. */}
         {drag && freePins.length > 0 && (
           <div className="lyr-wire-free" data-testid="wire-free">
@@ -1030,7 +1031,8 @@ export function WiringPanel({ state, actionsRef, locked, reveal = null, selected
           <span className="lyr-foot-unit">{totalLeds === 1 ? 'LED' : 'LEDs'} · {pinCount === 1 ? '1 pin' : `${pinCount} pins`}</span>
         </span>
       </div>
-      <LiveSwitch slot={liveSlot} phone={livePhone} testId="wire-live" on={liveWanted}
+      {/* Live only shows with a card connected (Adrian, 2026-12-19): without one it can do nothing. */}
+      <LiveSwitch slot={card.connected ? liveSlot : null} phone={livePhone} testId="wire-live" on={liveWanted}
                   sending={liveSending} problem={liveProblem}
                   disabled={live?.state === 'stopping'} blocked={Boolean(liveReason) && !liveWanted}
                   title={liveReason || (liveWanted ? 'Live is on. Click to stop.' : 'Live: show white with a blue first and red last pixel on the real strip while you set pixel counts')}

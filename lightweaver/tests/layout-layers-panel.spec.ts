@@ -159,15 +159,8 @@ test('Wiring marks the picked strip with white chips, a blue first pixel and a r
   expect(count).toBeGreaterThan(2);
   await expect(chips.nth(Math.floor(count / 2))).toHaveAttribute('data-marker', 'white');
 
-  // No card is connected: the Live key is there, not pressed and marked unavailable, and says why
-  // when it is clicked (it stays clickable so the reason shows as text, not only as a tooltip).
-  const live = page.getByTestId('wire-live');
-  await expect(live).toBeVisible();
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
-  await expect(live).toHaveAttribute('aria-disabled', 'true');
-  await live.click({ force: true }); // marked unavailable, not disabled: the click is what shows the reason
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('wire-live-lights-state')).toHaveText('Connect the card to see this on the strips.');
+  // No card is connected: Live waits out of sight until there is a card to play on.
+  await expect(page.getByTestId('wire-live')).toHaveCount(0);
 });
 
 test('a Timeline Moment names its arrangement, and that arrangement tab counts it', async ({ page }) => {
@@ -529,27 +522,21 @@ test('Alt with the arrow keys moves a focused Wiring row one step along the wire
   await expect(rows.nth(1)).toBeFocused();
 });
 
-test('Arrange has a Live key in the toolbar that waits for a card', async ({ page }) => {
+test('Arrange shows no Live key until a card is connected', async ({ page }) => {
   await openArrange(page);
-  const live = page.getByTestId('arrange-live');
-  await expect(live).toBeVisible();
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
-  await expect(live).toHaveAttribute('aria-disabled', 'true');
-  await expect(live).toHaveAttribute('title', 'Connect the card to see this on the strips.');
-  await live.click({ force: true });
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('arrange-live-lights-state')).toHaveText('Connect the card to see this on the strips.');
+  await expect(page.getByTestId('arrange-live')).toHaveCount(0);
 });
 
-test('the Arrange footer is a total and three icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
+test('the Arrange footer is a total and four icon buttons, and Live sits in the toolbar beside LEDs', async ({ page }) => {
   await arrangeFourLayers(page);
   // The Comps foot shares the class, so pick the one that holds the totals.
   const foot = page.locator('[data-testid="layers-panel"] .lyr-foot').filter({ has: page.getByTestId('layer-totals') });
   await expect(foot.getByTestId('layer-total-leds')).toHaveText(/^\d+$/);
   await expect(foot.getByTestId('layer-totals')).toContainText('LEDs');
   await expect(foot.locator('input')).toHaveCount(0);
-  await expect(foot.getByRole('button')).toHaveCount(3);
+  await expect(foot.getByRole('button')).toHaveCount(4);
   await expect(foot.getByTestId('layer-new')).toBeVisible();
+  await expect(foot.getByTestId('layer-new-overlay')).toBeVisible();
   await expect(foot.getByTestId('layer-kaleidoscope')).toBeVisible();
   await expect(foot.getByTestId('layer-delete')).toBeVisible();
   expect((await foot.boundingBox())!.height).toBeLessThanOrEqual(27);
@@ -559,9 +546,10 @@ test('the Arrange footer is a total and three icon buttons, and Live sits in the
   await expect(page.getByTestId('layer-menu-new-layer')).toBeVisible();
   await expect(page.getByTestId('layer-menu-new-sublayer')).toBeVisible();
   await page.keyboard.press('Escape');
-  // Live shares a toolbar element with the LEDs button.
-  const toolbar = page.locator('.toolbar').filter({ has: page.getByRole('button', { name: 'LEDs' }) }).first();
-  await expect(toolbar.getByTestId('arrange-live')).toBeVisible();
+  // Live's slot shares a toolbar element with the Light button; the key itself waits for a card.
+  const toolbar = page.locator('.toolbar').filter({ has: page.getByTestId('layout-light') }).first();
+  await expect(toolbar.locator('[data-live-slot]')).toHaveCount(1);
+  await expect(toolbar.getByTestId('arrange-live')).toHaveCount(0);
 });
 
 // Symmetry lives in Arrange now: a button beside Mirror opens the same control
