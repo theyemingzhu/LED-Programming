@@ -40,3 +40,26 @@ body.is-scrubbing, body.is-scrubbing * { cursor: ew-resize !important; user-sele
   .tb-btn:active:not(:disabled), .lyr-icon:active:not(:disabled), .sadv-icon:active:not(:disabled),
   .arr-btn-bar:active:not(:disabled), .dock-menu-btn:active:not(:disabled) { transform: none; }
 }
+
+/* The slider under a number field with a range (lib/fieldSlider.js). */
+.lw-field-slider {
+  position: fixed; z-index: 120;
+  block-size: var(--space-4);
+  box-sizing: border-box;
+  padding-inline: var(--space-1);
+  border: var(--hair) solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev-2);
+  box-shadow: 0 4px 12px var(--artboard-shadow);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.lw-field-slider-track { position: absolute; inset-inline: var(--space-1); inset-block-start: 50%; block-size: var(--hair); background: var(--border); }
+.lw-field-slider-thumb {
+  position: absolute; inset-block-start: 50%;
+  inset-inline-start: calc(var(--space-1) + (100% - var(--space-2)) * var(--at, 0));
+  inline-size: var(--space-2); block-size: var(--space-2);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent-hi);
+}

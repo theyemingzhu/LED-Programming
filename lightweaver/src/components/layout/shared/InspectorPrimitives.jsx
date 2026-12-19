@@ -1,3 +1,4 @@
+import { LW } from '../../icons/lwIcons.jsx';
 // Small presentational leaf components shared across the Layout screen's
 // inspector panels. Extracted verbatim from LayoutScreen.jsx (Phase 2 step 2
 // of docs/layout-redesign-plan.md); behavior is unchanged, only the module
@@ -60,16 +61,18 @@ export const SplitIcon = () => (
 
 // ── Mockup (v3) stroked icon set — warm toolbar / inspector glyphs ─────────
 export const TbIcon = {
-  import: <svg viewBox="0 0 24 24"><path d="M12 4v12M8 12l4 4 4-4"/><path d="M5 20h14"/></svg>,
-  draw: <svg viewBox="0 0 24 24"><path d="m15 5 4 4L8 20l-5 1 1-5z"/><path d="M13 7l4 4"/></svg>,
-  undo: <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10"/></svg>,
-  redo: <svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10"/></svg>,
+  import: <svg viewBox="0 0 16 16">{LW.import}</svg>,
+  draw: <svg viewBox="0 0 16 16">{LW.draw}</svg>,
+  undo: <svg viewBox="0 0 16 16">{LW.undo}</svg>,
+  redo: <svg viewBox="0 0 16 16">{LW.redo}</svg>,
   load: <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>,
   save: <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 14h8v7H8z"/></svg>,
-  bulb: <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10c1 1 1.5 2 1.5 3h5c0-1 .5-2 1.5-3a6 6 0 0 0-4-10z"/></svg>,
-  grid: <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>,
-  facing: <svg viewBox="0 0 24 24"><path d="M12 20V6M7 11l5-5 5 5"/><path d="M8 20h8"/></svg>,
-  heat: <svg viewBox="0 0 24 24"><path d="M12 3c-2 3-4 4-4 7a4 4 0 0 0 8 0c0-3-2-4-4-7z"/></svg>,
+  playOn: <svg viewBox="0 0 16 16">{LW.playOn}</svg>,
+  pause: <svg viewBox="0 0 16 16">{LW.pause}</svg>,
+  bulb: <svg viewBox="0 0 16 16">{LW.bulb}</svg>,
+  grid: <svg viewBox="0 0 16 16">{LW.leds}</svg>,
+  facing: <svg viewBox="0 0 16 16">{LW.facing}</svg>,
+  heat: <svg viewBox="0 0 16 16">{LW.heat}</svg>,
   strip: <svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="2"/><path d="M7 9v6M11 9v6M15 9v6"/></svg>,
   check: <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 6"/></svg>,
   eye: <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>,

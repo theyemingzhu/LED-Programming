@@ -1,6 +1,22 @@
 import { useState, useEffect } from 'react';
 
 const STORAGE_KEY = 'lw_tweaks_v2';
+export const THEME_EVENT = 'lw:theme';
+
+// Dark ('studio') or light ('daylight') interface, from anywhere (the View menu): saved with the other settings.
+export function currentTheme() {
+  return document.documentElement.dataset.theme === 'daylight' ? 'daylight' : 'studio';
+}
+export function setStudioTheme(theme) {
+  const value = theme === 'daylight' ? 'daylight' : 'studio';
+  document.documentElement.dataset.theme = value;
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, theme: value }));
+  } catch { /* private mode: the page keeps it */ }
+  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { theme: value } }));
+  return value;
+}
 const DEFAULTS = {
   theme: 'studio',
   density: 'comfy',
@@ -47,6 +63,13 @@ export function useTweaks() {
     } catch {}
     window.dispatchEvent(new Event('lw-preview-settings'));
   }, [tweaks]);
+
+  // The View menu's Dark / Light sets the theme from outside; every copy of the settings follows it.
+  useEffect(() => {
+    const follow = event => { const theme = event.detail?.theme; if (theme) setTweaks(prev => (prev.theme === theme ? prev : { ...prev, theme })); };
+    window.addEventListener(THEME_EVENT, follow);
+    return () => window.removeEventListener(THEME_EVENT, follow);
+  }, []);
 
   const set = (k, v) => {
     setTweaks(prev => ({ ...prev, [k]: v }));

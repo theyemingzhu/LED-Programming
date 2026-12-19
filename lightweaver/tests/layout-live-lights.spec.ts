@@ -26,19 +26,12 @@ async function openLayoutWithCard(page: Page, practice: { timing?: 'real' | 'fas
   return { card, status, timing };
 }
 
-test('Arrange: with a card connected the strip follows the artwork from the first edit, and turning it off hands the card back and is remembered', async ({ page }) => {
+test('Arrange: with a card connected the strip follows the artwork as soon as Arrange opens, and turning it off hands the card back and is remembered', async ({ page }) => {
   const { card, status } = await openLayoutWithCard(page);
   expect(card.frames.length).toBe(0);
   await page.getByTestId('mode-arrange').click();
   const live = page.getByTestId('arrange-live');
-  // Opening Arrange alone never touches the card.
-  await expect(live).toBeEnabled({ timeout: 15_000 });
-  await page.waitForTimeout(1200);
-  await expect(live).toHaveAttribute('aria-pressed', 'false');
-  expect(card.frames.length).toBe(0);
-  // The first edit is what starts it: no tick needed.
-  await page.locator('.lyr-scroll .lyr-row').first().click();
-  await page.getByTestId('pattern-swatch-plasma').click();
+  // Live is on by default: opening Arrange with a card is enough.
   await expect(live).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   await expect.poll(() => card.frames.length).toBeGreaterThan(0);
   expect(await status()).toMatchObject({ streaming: true });
@@ -66,10 +59,10 @@ test('Wiring: On the lights streams the marker, and leaving Wiring hands the car
   await expect.poll(() => card.frames.length).toBeGreaterThan(0);
   expect(await status()).toMatchObject({ streaming: true });
 
-  // Leaving Wiring stops its stream.
+  // Leaving Wiring stops its marker; Arrange, Live by default, takes the lights over.
   await page.getByTestId('mode-arrange').click();
-  await expect.poll(async () => (await status()).streaming).toBe(false);
-  await expect(page.getByTestId('arrange-live')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('wire-live')).toHaveCount(0);
+  await expect(page.getByTestId('arrange-live')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
 });
 
 test('Wiring: Test on a pin lights that pin on the card and stopping hands the card back', async ({ page }) => {

@@ -40,7 +40,7 @@ import {
   interpolateView,
   nextZoomStep,
   snapFeatures,
-  snapMove,
+  snapMove, nearestGaps,
   viewForResize,
   viewZoomedAt,
   viewsEqual,
@@ -94,6 +94,8 @@ function mergeModeIntoHash(nextMode) {
 
 const SMART_GUIDES_KEY = 'lw_smart_guides_v1';
 const SNAP_SCREEN_PX = 6;
+// Measured gaps show for neighbours up to this far away on screen.
+const GAP_SCREEN_PX = 240;
 const NUDGE_MERGE_MS = 800;
 const PASTE_STEP = 10;
 
@@ -686,6 +688,10 @@ export function useLayoutCanvasInteraction(ctx, deps) {
           tolerance: SNAP_SCREEN_PX * unitsPerPx, lockX, lockY,
         });
         dx = snapped.dx; dy = snapped.dy; nextGuides = snapped.guides;
+        // Measured guides: the gap to the nearest neighbour on each side, in mm on the canvas.
+        const b = drag.moving.bounds;
+        const moved = { minX: b.minX + dx, maxX: b.maxX + dx, minY: b.minY + dy, maxY: b.maxY + dy };
+        nextGuides = [...nextGuides, ...nearestGaps(moved, drag.snapTargets, GAP_SCREEN_PX * unitsPerPx)];
       }
       setGuides(current => (guidesEqual(current, nextGuides) ? current : nextGuides));
       const idsNow = new Set(drag.ids);

@@ -4,6 +4,7 @@
    Each part sets its own height variable; the stage fits what is left. */
 
 .la .body.has-status-bar { background: var(--pasteboard); }
+.la .body.has-status-bar.no-artboard { background: var(--bg-canvas); }
 .la .body.has-control-bar { --lw-cb-h: var(--control-bar-h); }
 .la .body.has-rulers { --lw-ruler: var(--ruler-size); }
 .la .body.has-status-bar { --lw-sb-h: var(--status-bar-h); }
@@ -49,7 +50,7 @@
   width: var(--lw-ruler); height: var(--lw-ruler);
   background: color-mix(in oklch, var(--bg-panel) 92%, var(--pasteboard));
   border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
-  color: var(--text-faint); font-size: var(--text-micro); transform: scale(0.75);
+  color: var(--text-faint); font-size: calc(var(--text-micro) * 0.8);
 }
 .la .lw-guides { position: absolute; z-index: 5; overflow: hidden; pointer-events: none; }
 .la .lw-guide { position: absolute; pointer-events: auto; }
@@ -110,3 +111,21 @@
 .la .body.has-status-bar .la-symmetry-offer { bottom: calc(var(--lw-sb-h) + var(--space-4)); }
 .la .body.has-control-bar .la-show-panels { top: calc(var(--lw-cb-h) + var(--lw-ruler, 0px) + var(--space-2)); }
 .la .lw-status-bar .lw-zoom-menu-list { right: auto; left: 0; }
+
+/* Light step (top bar Light button, view only): the chips follow it too. */
+.la .body[data-led-level="low"] [data-strip-chips] { filter: brightness(0.75); }
+.la .body[data-led-level="high"] [data-strip-chips] { filter: brightness(1.25) saturate(1.1); }
+
+/* The Light button: three tiny bars after the word show the step, Off, 1, 2 or 3.
+   The button keeps one width at every step so nothing beside it moves. */
+.la-light-steps { display: inline-flex; align-items: flex-end; gap: var(--hair); block-size: calc(var(--led-level-bar-step) * 4); margin-inline-start: var(--space-1); }
+.la-light-steps > i { display: block; inline-size: var(--led-level-bar-w); block-size: calc(var(--led-level-bar-step) * (var(--bar) + 1)); background: currentColor; opacity: 0.28; border-radius: var(--hair); }
+.la-light-steps > i[data-on] { opacity: 1; }
+
+
+/* The 86% readout fills its group top to bottom, so no band of the group shows above or below it. */
+.la .la-zoom .lw-zoom-menu { align-self: stretch; }
+.la .la-zoom .lw-zoom-menu .lw-zoom-readout { align-self: stretch; height: auto; padding-inline: var(--space-2); }
+
+/* Motion's foot sits at the bottom of its panel like every other panel's, not halfway down. */
+.dock-panel[data-sized] .motion-body > .motion-foot { margin-top: auto; }

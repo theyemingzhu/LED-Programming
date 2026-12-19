@@ -198,6 +198,7 @@ import {
 } from '../scene-expression/sceneExpressionInstall.js';
 import { whenClaimEnded } from '../lib/lightsClaimEnded.js';
 import { ShortcutSheet } from '../components/shortcuts/ShortcutSheet.jsx';
+import { LW } from '../components/icons/lwIcons.jsx';
 import {
   compareSceneExpressionPreviewSourceMapping,
   compareSceneExpressionPreviewTopology,
@@ -448,16 +449,16 @@ bootstrapFirstRunSetupRoute();
 /* ---------- tiny icon set (stroked, 1.6) ---------- */
 const I = {
   setup: <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="11" cy="18" r="2.2"/></svg>,
-  layout: <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/></svg>,
-  pattern: <svg viewBox="0 0 24 24"><path d="M4 12c2-5 6-5 8 0s6 5 8 0"/><path d="M4 17c2-3 6-3 8 0s6 3 8 0"/></svg>,
+  layout: <svg viewBox="0 0 16 16">{LW.layout}</svg>,
+  pattern: <svg viewBox="0 0 16 16">{LW.looks}</svg>,
   'pattern-lab': <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.8 15h8.4M9.4 12h5.2"/></svg>,
   show: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2 2M16.4 16.4l2 2M18.4 5.6l-2 2M7.6 16.4l-2 2"/></svg>,
   flash: <svg viewBox="0 0 24 24"><path d="M13 3 5 13h6l-1 8 8-10h-6z"/></svg>,
   settings: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>,
-  playlist: <svg viewBox="0 0 24 24"><path d="M4 7h11M4 12h11M4 17h7"/><circle cx="18" cy="16" r="2.4"/><path d="M20.4 16V9l-3 1"/></svg>,
+  playlist: <svg viewBox="0 0 16 16">{LW.play}</svg>,
   installer: <svg viewBox="0 0 24 24"><path d="M3 13l2.5-7.5A1 1 0 0 1 6.5 5h11a1 1 0 0 1 1 .7L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.2h5L16 13h5"/></svg>,
-  production: <svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM8 7V4h8v3"/><path d="M8 12h8M12 10v4"/></svg>,
-  card: <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>,
+  production: <svg viewBox="0 0 16 16">{LW.workshop}</svg>,
+  card: <svg viewBox="0 0 16 16">{LW.card}</svg>,
   newProject: <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>,
   importProject: <svg viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/><path d="M12 11v6M9 14l3 3 3-3"/></svg>,
   preferences: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>,
@@ -521,6 +522,8 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
           <span className="sr-only">Open Projects</span>
         </button>
       )}
+      {/* The Layout screen puts its menu bar here (a portal): File, Edit, Object, Select, View, Window, Help. */}
+      {!customerHome && <div className="top-menus" data-topbar-menus="" />}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>

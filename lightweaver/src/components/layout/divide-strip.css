@@ -585,7 +585,7 @@
 }
 .la-side-meta { flex: 0 0 auto; color: var(--text-faint); font-family: var(--font-mono); font-size: var(--text-micro); }
 /* Play and Pause share one width so the toolbar does not shift between them. */
-.la .toolbar .la-preview-play { min-width: 56px; justify-content: center; }
+.la .toolbar .la-preview-play { justify-content: center; }
 
 /* Which way a side runs against side 1, and the Flip that turns it over.
    The name takes the slack so the direction sits beside its control. */

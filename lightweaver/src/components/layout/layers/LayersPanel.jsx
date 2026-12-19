@@ -29,7 +29,7 @@ import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../..
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
 import { overlayDropChange, overlayLiftItem, overlayRowsUnder } from './overlayPanel.js';
 import { legacyInspectorDefault } from '../../../lib/layoutSideTab.js';
-import { OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
+import { OverlayIcon, OverlayRow, OverlaysSection } from './OverlaysSection.jsx';
 import { OverlaySettings, overlayTargetChoices } from './OverlaySettings.jsx';
 import { addColumn } from '../../../lib/compColumns.js';
 import { overlayHistoryStep, selectOverlay, selectedOverlayIn, useSelectedOverlay } from './overlayStore.js';
@@ -153,9 +153,9 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   // row or count here; only the selected one reaches Advanced.
   const strips = useMemo(() => physicalStrips(allStrips), [allStrips]);
   const [groupings, writeGroupings] = useGroupings(projectId, strips);
-  // The owner's first real edit in Arrange (a pattern dropped, a layer moved)
-  // is what lets the lights follow. Opening Layout alone never touches the card.
-  const [liveArmed, setLiveArmed] = useState(false);
+  // Live is on by default (Adrian, 2026-12-19): with a card connected, opening
+  // Arrange is enough for the lights to follow. Turning Live off is remembered.
+  const [liveArmed, setLiveArmed] = useState(true);
   const update = useCallback((change, options) => {
     if (options?.history !== false) setLiveArmed(true);
     writeGroupings(change, options);
@@ -1790,7 +1790,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         {pin == null
           ? <span className="lyr-tab is-mix" title="Not on an output yet" aria-hidden="true">-</span>
           : <button type="button" className="lyr-tab lyr-pin" data-no-drag tabIndex={-1} data-testid={`layer-pin-${strip.id}`}
-                    style={{ background: schematicStripColor(strip, gpioColors) }} aria-label={`${pinName(pin)}. Show ${strip.name} in Wiring`}
+                    style={{ '--tab': schematicStripColor(strip, gpioColors) }} aria-label={`${pinName(pin)}. Show ${strip.name} in Wiring`}
                     title={`${pinName(pin)}. Click to see it in Wiring.`}
                     onClick={event => { event.stopPropagation(); showInWiring(strip.id); }}>{outputNumberOf.get(pin) ?? pin}</button>}
         <span className="lyr-indent" aria-hidden="true"/>
@@ -1882,7 +1882,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
           {chip.kind === 'empty'
             ? <span className="lyr-tab is-empty" title={chip.title} aria-hidden="true"/>
             : chip.kind === 'pin'
-              ? <span className="lyr-tab" style={{ background: chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
+              ? <span className="lyr-tab" style={{ '--tab': chip.colour }} title={chip.title} aria-hidden="true">{chip.number}</span>
               : <span className="lyr-tab is-mix" title={chip.title} aria-hidden="true">mix</span>}
           <span className="lyr-indent" aria-hidden="true"/>
           <button type="button" className="lyr-arrow" data-no-drag data-testid={`layer-arrow-${layer.id}`} tabIndex={-1}
@@ -2379,7 +2379,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         ]}/>
       </div>
 
-      {!treeCollapsed && <OverlaysSection grouping={grouping} rowProps={overlayRowProps} onNew={newOverlay}/>}
+      {!treeCollapsed && <OverlaysSection grouping={grouping} rowProps={overlayRowProps}/>}
 
       {!treeCollapsed && <div className="lyr-scroll" id="lyr-scroll"
                               onClick={event => {
@@ -2452,6 +2452,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
         </span>
         <button type="button" className="lyr-icon" data-layer-new data-testid="layer-new" aria-label="New layer" title="New layer"
                 data-drop={drag?.allowed && drag.drop?.kind === 'new' || undefined} onClick={() => newLayer()}>{Icon.plus}</button>
+        <button type="button" className="lyr-icon" data-testid="layer-new-overlay" aria-label="New overlay"
+                title="New overlay: a picture that plays over the strips" onClick={newOverlay}>{OverlayIcon}</button>
         <button type="button" className="lyr-icon" data-testid="layer-kaleidoscope"
                 aria-pressed={footKalAction?.kind === 'remove'}
                 aria-label={kalLabel} title={kalTitle}
@@ -2489,7 +2491,8 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                   viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
                   onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
                   onEditSwatch={setEditingSwatch}/>
-      <LiveSwitch slot={liveSlot} phone={livePhone} testId="arrange-live" on={liveWanted}
+      {/* Live only shows with a card connected (Adrian, 2026-12-19): without one it can do nothing. */}
+      <LiveSwitch slot={card.connected ? liveSlot : null} phone={livePhone} testId="arrange-live" on={liveWanted}
                   sending={liveWanted && live?.state === 'live' && live?.delivered === true} problem={liveProblem}
                   disabled={live?.state === 'stopping'} blocked={Boolean(liveReason) && !liveWanted}
                   title={liveReason || (liveProblem ? `The lights are not following: ${liveProblem}. Click to try again.` : liveWanted
