@@ -65,6 +65,42 @@ test('guards can bind to live Studio state and controllerchange reloads only aft
   assert.equal(controller.getState().status, 'reloading');
 });
 
+for (const hazard of ['card-operation-active', 'unsaved-project-transition']) {
+  test(`activation cannot reload when ${hazard} starts while the worker takes control`, async () => {
+    const messages = [];
+    const active = {};
+    const waiting = { postMessage(message) { messages.push(message); } };
+    const registration = Object.assign(new EventTarget(), { active, waiting });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller: active, register: async () => registration, ready: Promise.resolve(registration),
+    });
+    let blocked = false;
+    let reloads = 0;
+    const controller = createOfflineUpdateController({
+      runtimeMode: { kind: 'public-https' }, serviceWorker,
+      hasActiveMutation: () => blocked && hazard === 'card-operation-active',
+      hasUnsavedTransition: () => blocked && hazard === 'unsaved-project-transition',
+      reloadImpl: () => { reloads += 1; },
+    });
+    await controller.register();
+    assert.equal(controller.activateUpdate(), true);
+    blocked = true;
+    registration.waiting = null;
+    registration.active = waiting;
+    serviceWorker.controller = waiting;
+    serviceWorker.dispatchEvent(new Event('controllerchange'));
+
+    assert.equal(reloads, 0);
+    assert.equal(controller.getState().status, 'update-waiting');
+    assert.equal(controller.getState().reason, hazard);
+    assert.equal(controller.activateUpdate(), false);
+    blocked = false;
+    assert.equal(controller.activateUpdate(), true);
+    assert.equal(reloads, 1);
+    assert.deepEqual(messages, [{ type: 'SKIP_WAITING' }]);
+  });
+}
+
 test('the Studio shell visibly reports offline readiness and offers controlled updates', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../v3/app.jsx', import.meta.url), 'utf8');

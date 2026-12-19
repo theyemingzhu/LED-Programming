@@ -469,7 +469,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
+function TopBar({ projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -532,6 +532,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         {nameDraft !== null ? (
           <input
             className="proj proj-edit"
+            ref={projectNameInputRef}
             data-testid="project-name-input"
             aria-label="Project name"
             value={nameDraft}
@@ -1121,10 +1122,16 @@ function Shell({ offlineUpdateController = null }) {
   );
   const projectUnsavedRef = useRef(projectHasUnsavedChanges);
   projectUnsavedRef.current = projectHasUnsavedChanges;
+  const projectNameInputRef = useRef(null);
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
   useEffect(() => {
     offlineUpdateController?.setGuards?.({
       hasActiveMutation: () => installActiveRef.current || hardwareOperationActiveRef.current || commissioningActiveRef.current,
-      hasUnsavedTransition: () => projectUnsavedRef.current,
+      hasUnsavedTransition: () => {
+        const pendingName = projectNameInputRef.current?.value.trim();
+        return projectUnsavedRef.current || Boolean(pendingName && pendingName !== projectNameRef.current);
+      },
     });
   }, [offlineUpdateController]);
   const runningStudioReleaseRef = useRef(null);
@@ -3423,6 +3430,7 @@ function Shell({ offlineUpdateController = null }) {
     <div className="app" data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
         projectName={projectName || 'Untitled'}
+        projectNameInputRef={projectNameInputRef}
         // Card Home already displays the project name in its status row.
         showProject={!(underlyingView === 'card' && ['setup', 'overview'].includes(underlyingCardRoute?.section))}
         lifecycleLabel={projectHeaderLifecycleLabel}

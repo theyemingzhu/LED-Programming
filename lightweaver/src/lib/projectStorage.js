@@ -529,17 +529,48 @@ export function deleteProjectLibraryRecord(id, options = {}) {
   return records;
 }
 
-export function duplicateProjectLibraryRecord(id, options = {}) {
-  const storage = storageFromOptions(options);
-  const source = listProjectLibraryRecords({ storage }).find(record => record.id === id);
-  if (!source) return null;
+function duplicateLibraryRecord(source, { storage, id, now } = {}) {
   const name = `${source.name} copy`;
   const duplicate = createProjectLibraryRecord(
     { ...source.project, id: createProjectId(), name },
-    { id: options.id || makeId(), now: options.now || Date.now() },
+    { id: id || makeId(), now: now || Date.now() },
   );
-  saveProjectLibraryRecord(duplicate, { storage });
-  return duplicate;
+  return saveProjectLibraryRecord(duplicate, { storage });
+}
+
+export function duplicateProjectLibraryRecord(id, options = {}) {
+  const storage = storageFromOptions(options);
+  const records = listProjectLibraryRecords({ storage });
+  if (records.length >= PROJECT_LIBRARY_LIMIT) return null;
+  const source = records.find(record => record.id === id);
+  return source ? duplicateLibraryRecord(source, { ...options, storage }) : null;
+}
+
+export async function duplicateProjectLibraryRecordGuarded(expected, options = {}) {
+  if (!isValidProjectLibraryRecordSnapshot(expected) || !expected.record) {
+    return { ok: false, reason: 'browser-conflict' };
+  }
+  const storage = storageFromOptions(options);
+  if (!storage) return { ok: false, reason: 'browser-library-failed' };
+  const lockManager = options.lockManager ?? (typeof navigator !== 'undefined' ? navigator.locks : null);
+  const copyConfirmedRecord = () => {
+    const current = readProjectLibraryRecordSnapshot(expected.recordId, { storage });
+    if (!sameProjectLibraryRecordSnapshot(expected, current)) return { ok: false, reason: 'browser-conflict' };
+    if (listProjectLibraryRecords({ storage }).length >= PROJECT_LIBRARY_LIMIT) return { ok: false, reason: 'library-full' };
+    const record = duplicateLibraryRecord(current.record, { ...options, storage });
+    const persisted = readProjectLibraryRecordSnapshot(record.id, { storage });
+    return sameProjectLibraryRecordSnapshot({ recordId: record.id, record }, persisted)
+      ? { ok: true, record: persisted.record }
+      : { ok: false, reason: 'browser-readback-failed' };
+  };
+
+  try {
+    return typeof lockManager?.request === 'function'
+      ? await lockManager.request(PROJECT_LIBRARY_SAVE_LOCK, { mode: 'exclusive' }, copyConfirmedRecord)
+      : copyConfirmedRecord();
+  } catch {
+    return { ok: false, reason: 'browser-library-failed' };
+  }
 }
 
 // Rename a stored browser-library record in place. Serialized under the same
