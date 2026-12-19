@@ -7,7 +7,7 @@ import './card-live-chip.css';
 // it is doing now (green: playing its own looks; amber and breathing: Live,
 // following the screen). Click opens Card Home. With no card connected it is
 // not shown at all: the footer already says so, and saying it twice reads as a fault.
-export function CardLiveChip({ link, onOpen }) {
+export function CardLiveChip({ link, onOpen, icon = null }) {
   const owner = useLiveStreamOwner();
   if (!isCardTransportConnected(link)) return null;
   const id = link.card?.id || link.card?.cardId || '';
@@ -17,6 +17,7 @@ export function CardLiveChip({ link, onOpen }) {
   return (
     <button type="button" className={`lw-card-chip${live ? ' is-live' : ''}`} data-testid="topbar-card-chip"
             data-card-live={live || undefined} title={`${name} · ${doing}. Open Card Home.`} onClick={onOpen}>
+      {icon && <span className="lw-card-chip-ico" aria-hidden="true">{icon}</span>}
       <span className="lw-card-chip-dot" aria-hidden="true"/>
       <span className="lw-card-chip-name">{name}</span>
       <span className="sr-only">{doing}</span>

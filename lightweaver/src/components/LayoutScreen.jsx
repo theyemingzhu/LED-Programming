@@ -1017,7 +1017,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         >
           {iconOnly ? Icon.save : 'Save to card'}
         </button>
-        {!installerSetup && layoutChangeKind && (
+        {!installerSetup && layoutChangeKind && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
               aria-label="Installation info"

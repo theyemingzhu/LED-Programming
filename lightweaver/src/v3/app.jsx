@@ -568,7 +568,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
         {installButton}
         {/* The card as a live object: shown only while a card is connected. */}
-        <CardLiveChip link={cardLink} onOpen={onOpenCard}/>
+        <CardLiveChip link={cardLink} onOpen={onOpenCard} icon={I.card}/>
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
