@@ -7,7 +7,7 @@ import '../canvas/canvas-polish.css';
 // What the reactions listen to. One button starts and stops the input (the
 // microphone until another is chosen); the small arrow beside it opens the
 // "Listens to" menu: room, a music or video file, a video's picture, the camera,
-// a brainwave headband, or the generated Drift. The choice is the session's,
+// a brainwave headband, the generated Drift, or a shared browser tab. The choice is the session's,
 // like the microphone was: it is not saved in the project.
 
 const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
@@ -17,6 +17,7 @@ export const INPUT_ICON = {
   picture: svg(<><rect x="1.800" y="3.500" width="12.400" height="9" rx="1.200"/><path d="M6.500 6l3.500 2-3.500 2z"/></>),
   camera: svg(<><path d="M2 5.200h2.500l1.200-1.700h4.600l1.200 1.700H14v7.300H2z"/><circle cx="8" cy="8.700" r="2.200"/></>),
   brain: svg(<path d="M1.500 9c1.200 0 1.200-3 2.400-3s1.200 5 2.400 5 1.200-7 2.400-7 1.200 6 2.400 6 1.200-2 2.400-2"/>),
+  tab: svg(<><rect x="1.800" y="3" width="12.400" height="10" rx="1.200"/><path d="M1.800 6h12.400M4 4.500h2"/></>),
   drift: svg(<path d="M1.500 10c2.200 0 2.800-4 5.200-4s2.600 4 4.800 4c1.300 0 1.800-1 3-1"/>),
 };
 const CARET = svg(<path d="M5 6.500l3 3 3-3"/>);

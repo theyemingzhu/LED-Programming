@@ -192,3 +192,37 @@ test('the camera is let go in a hidden tab; Drift keeps going', async () => {
   drift.fire();
   assert.equal(drift.control.getState().mode, 'drift');
 });
+
+test('a sound input folds the kick into the bass; a generated one does not', async () => {
+  let clock = 0;
+  const make = mode => {
+    const levels = [];
+    let feed = null;
+    const control = createSoundSourceControl({
+      applySource: () => {},
+      applyLevels: value => levels.push(value),
+      now: () => clock,
+      createEngine: options => { feed = options.onBands; return { start: async () => ({ ok: true }), stop() {} }; },
+      createOtherEngine: (_mode, options) => { feed = options.onBands; return { start: async () => ({ ok: true }), stop() {} }; },
+    });
+    return { control, levels, start: () => control.startInput(mode), send: bands => feed(bands) };
+  };
+  const drive = async mode => {
+    const run = make(mode);
+    await run.start();
+    clock = 0;
+    for (let i = 0; i < 30 * 8; i += 1) {
+      clock = i * (1000 / 30);
+      const phase = ((clock / 1000) % 0.5) / 0.5;
+      run.send({ bass: 0.15 + 0.7 * Math.exp(-14 * phase), mid: 0.2, hi: 0.1 });
+    }
+    return run;
+  };
+  const mic = await drive('mic');
+  assert.ok(mic.control.getBeat().hits > 8, 'hears the beat off the microphone');
+  assert.ok(mic.control.getBeat().bpm >= 115 && mic.control.getBeat().bpm <= 125);
+  const drift = await drive('drift');
+  assert.equal(drift.control.getBeat().hits, 0);
+  mic.control.stop();
+  assert.equal(mic.control.getBeat().hits, 0, 'stopping clears the beat');
+});

@@ -5,6 +5,7 @@ import { soundSource, testSoundName } from '../../../lib/soundSourceControl.js';
 import { currentSoundLevels, sampleSound } from '../../../lib/soundLevelStore.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { InputMenu } from './InputMenu.jsx';
+import { KICK_INPUTS } from '../../../lib/lightInputs.js';
 import './flow-row.css';
 
 // A sound reaction is how a swatch answers the room: six ready-made choices in
@@ -18,6 +19,7 @@ const svg = path => <svg viewBox="0 0 16 16" aria-hidden="true">{path}</svg>;
 const SoundIcon = {
   off: svg(<path d="M3 8h10"/>),
   pulse: svg(<path d="M2 11h3.500l1.500-7 1.500 9 1.500-2H14"/>),
+  kick: svg(<><circle cx="8" cy="8" r="2.400"/><path d="M8 1.800v1.600M8 12.600v1.600M1.800 8h1.600M12.600 8h1.600"/></>),
   swell: svg(<path d="M2 12c2 0 2.500-7 6-7s4 7 6 7"/>),
   bloom: svg(<><circle cx="8" cy="8" r="1.600"/><path d="M8 2.500a2.200 2.200 0 0 1 0 3.400M8 13.500a2.200 2.200 0 0 1 0-3.400M2.500 8a2.200 2.200 0 0 1 3.400 0M13.500 8a2.200 2.200 0 0 0-3.400 0"/></>),
   sparkle: svg(<path d="M8 2c.600 3.600 1.400 4.400 5 6-3.600 1.600-4.400 2.400-5 6-.600-3.600-1.400-4.400-5-6 3.600-1.600 4.400-2.400 5-6z"/>),
@@ -28,8 +30,9 @@ const WAVE_ICON = svg(<path d="M1.500 8h2l1.500-4.500 2.500 9L10 5l1.500 3h3"/>)
 
 // The live three-bar meter. It reads the shared sound store from an animation
 // frame and sets CSS variables, so React never re-renders at 30 Hz.
-export function SoundMeter() {
+export function SoundMeter({ kick: showKick = false } = {}) {
   const ref = useRef(null);
+  const kickRef = useRef(null);
   useEffect(() => {
     let frame = 0;
     const tick = () => {
@@ -41,12 +44,25 @@ export function SoundMeter() {
         el.style.setProperty('--m', String(Math.max(0, Math.min(1, levels.mid))));
         el.style.setProperty('--h', String(Math.max(0, Math.min(1, levels.hi))));
       }
+      const kick = kickRef.current;
+      if (kick) {
+        const beat = soundSource.getBeat();
+        kick.style.setProperty('--k', String(Math.max(0, Math.min(1, beat.kick || 0))));
+        const words = beat.bpm ? `Beat: ${beat.bpm} a minute` : 'Listening for a beat';
+        if (kick.title !== words) kick.title = words;
+        kick.dataset.bpm = String(beat.bpm || 0);
+      }
       frame = globalThis.requestAnimationFrame(tick);
     };
     frame = globalThis.requestAnimationFrame(tick);
     return () => globalThis.cancelAnimationFrame(frame);
   }, []);
-  return <span ref={ref} className="ptn-sound-meter" data-testid="sound-meter" aria-hidden="true"><i/><i/><i/></span>;
+  return (
+    <span className="ptn-sound-levels">
+      <span ref={ref} className="ptn-sound-meter" data-testid="sound-meter" aria-hidden="true"><i/><i/><i/></span>
+      {showKick && <span ref={kickRef} className="ptn-sound-kick" data-testid="sound-beat"/>}
+    </span>
+  );
 }
 
 // A tiny three-bar glyph on a chip whose swatch reacts to sound.
@@ -106,7 +122,7 @@ export function SoundRow({ swatch, update, bare = false, tools = false, onOpenOp
         <span className="ptn-flow-now ptn-sound-now" data-testid="sound-now">{current === 'custom' ? 'Custom' : REACTIONS.find(reaction => reaction.id === current)?.name || ''}</span>
         {(!bare || tools) && (
           <div className="ptn-sound-tools">
-            {on && <SoundMeter/>}
+            {on && <SoundMeter kick={KICK_INPUTS.includes(source.mode)}/>}
             <InputMenu/>
             <button type="button" className="ptn-sound-tool" aria-pressed={testing} data-testid="sound-test"
                     data-test-kind={testing ? source.testKind : 'off'} title={testTitle} aria-label={testTitle}

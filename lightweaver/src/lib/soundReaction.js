@@ -7,6 +7,7 @@
 export const REACTIONS = Object.freeze([
   Object.freeze({ id: 'off', name: 'Off', description: 'No reaction.' }),
   Object.freeze({ id: 'pulse', name: 'Pulse', description: 'Brightness follows the bass.' }),
+  Object.freeze({ id: 'kick', name: 'Kick', description: 'The light jumps on each beat, then falls away.' }),
   Object.freeze({ id: 'swell', name: 'Swell', description: 'Brightness rises slowly with the room.' }),
   Object.freeze({ id: 'bloom', name: 'Bloom', description: 'Voices and melody turn the colours.' }),
   Object.freeze({ id: 'sparkle', name: 'Sparkle', description: 'High sounds glint toward white.' }),
@@ -31,6 +32,9 @@ const band = (to = 'none', amount = 0) => ({ to, amount });
 
 const RECIPES = {
   pulse: { quiet: 55, slow: false, bass: band('glow', 100), mid: band(), high: band() },
+  // The beat detector folds each hit into the bass (lib/beatDetector.js), so
+  // Kick is a deep, quick bass glow: dim between beats, full on each one.
+  kick: { quiet: 30, slow: false, bass: band('glow', 100), mid: band(), high: band() },
   swell: { quiet: 65, slow: true, bass: band('glow', 33), mid: band('glow', 33), high: band('glow', 33) },
   bloom: { quiet: 100, slow: true, bass: band(), mid: band('colour', 100), high: band() },
   sparkle: { quiet: 100, slow: false, bass: band(), mid: band(), high: band('white', 100) },
