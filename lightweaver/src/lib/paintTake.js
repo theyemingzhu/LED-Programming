@@ -411,11 +411,14 @@ export function takePictureSample(picture, point, seconds = 0) {
   return takeSample(take, point, local, options);
 }
 
+const WHITE_LIGHT = [255, 255, 255];
+
 /** A small SVG of a take's strokes, as a CSS background (a thumbnail for its tile). */
 export function takeThumbnail(take) {
   const [r, g, b] = take?.colour || TAKE_COLOURS[0].rgb;
   const ink = `rgb(${r},${g},${b})`;
-  const glow = 'radial-gradient(circle closest-side, rgba(255,255,255,0.55), rgba(255,255,255,0) 80%)';
+  const white = (alpha) => `rgba(${WHITE_LIGHT.join(',')},${alpha})`; // LED light, not UI colour
+  const glow = `radial-gradient(circle closest-side, ${white(0.55)}, ${white(0)} 80%)`;
   if (!take) return glow;
   const xs = [], ys = [];
   for (const event of take.events) {

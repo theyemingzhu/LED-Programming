@@ -248,7 +248,6 @@ export function CompsGrid({ state }) {
                 onClick={() => setCompsGridOpen(!open)}>{CHEVRON}</button>
         <span className="pnl-title cg-title">Comps</span>
         <span className="cg-count" data-testid="comps-grid-count">{columns.length}</span>
-        {open && view === 'all' && <span className="cg-hint">showing all on the canvas</span>}
         <span className="pnl-fill"/>
         {open && (
           <>
