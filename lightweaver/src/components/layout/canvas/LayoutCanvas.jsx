@@ -1738,19 +1738,12 @@ export function LayoutCanvas({
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}
             {!svgText && strips.length === 0 && !starterGhost && (
               <>
-                <rect x="1" y="1" width="638" height="398" rx="4" fill="none"
-                      stroke="oklch(30% 0.01 75)" strokeDasharray="6 4"/>
-                <text x="320" y="185" textAnchor="middle" fill="oklch(55% 0.04 70)"
-                      fontSize="14" fontFamily="var(--font-ui, sans-serif)">
-                  Drop an SVG or click Import SVG
+                <rect x="1" y="1" width="638" height="398" rx="4" className="la-canvas-empty-frame" data-testid="canvas-empty"/>
+                <text x="320" y="192" textAnchor="middle" fontSize="14" className="la-canvas-empty-title">
+                  Drop your artwork here
                 </text>
-                <text x="320" y="205" textAnchor="middle" fill="oklch(48% 0.03 70)"
-                      fontSize="11" fontFamily="var(--font-ui, sans-serif)">
-                  Illustrator: File → Export As → SVG (layers preserved)
-                </text>
-                <text x="320" y="222" textAnchor="middle" fill="oklch(42% 0.025 70)"
-                      fontSize="10" fontFamily="var(--font-ui, sans-serif)">
-                  Drag and drop supported
+                <text x="320" y="212" textAnchor="middle" fontSize="11" className="la-canvas-empty-note">
+                  An SVG from Illustrator keeps its layers (File, Export As, SVG)
                 </text>
               </>
             )}

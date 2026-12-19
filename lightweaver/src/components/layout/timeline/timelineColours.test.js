@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lookColours, momentGradient, momentColourStops } from './timelineColours.js';
+import { filmFrameSeconds } from './timelineColours.js';
 import { generatorInputs } from './generatorInputs.js';
 
 const look = { id: 'mix', defaultLook: { patternId: 'fire' }, sectionLooks: { a: { patternId: 'fire' }, b: { patternId: 'ocean' } } };
@@ -23,4 +24,11 @@ test('Make a timeline is not offered a comp whose layers have no pattern', () =>
   const inputs = generatorInputs({ arrangements, savedLooks: [look] });
   assert.deepEqual(inputs.comps, []);
   assert.equal(inputs.savedLooks[0].colours.length, 4);
+});
+
+test('film frames: the shortest step that keeps a frame readable at this zoom', () => {
+  assert.equal(filmFrameSeconds(40), 1);
+  assert.equal(filmFrameSeconds(20), 2);
+  assert.equal(filmFrameSeconds(3), 15);
+  assert.equal(filmFrameSeconds(0), 300);
 });

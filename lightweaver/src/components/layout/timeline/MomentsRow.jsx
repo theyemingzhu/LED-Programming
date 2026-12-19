@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
 } from '../../../lib/timelineLayout.js';
-import { momentGradient, momentName } from './timelineColours.js';
+import { filmFrameSeconds, momentGradient, momentName } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
 import { groupingReactsToSound } from '../../../lib/soundSpread.js';
@@ -20,6 +20,7 @@ export function MomentsRow({
   const [moveHint, setMoveHint] = useState(null);
   const focusId = useRef(null);
   const rects = momentRects(display, pxPerSecond);
+  const frameSeconds = filmFrameSeconds(pxPerSecond);
   const tabStop = selectedId && display.some(m => m.id === selectedId) ? selectedId : display[0]?.id;
 
   useEffect(() => { // keep keyboard focus on a block that moved
@@ -121,6 +122,7 @@ export function MomentsRow({
 
   const insertAt = moveHint ? moveHint.to : dropIndex;
   return (
+    // Each block reads as a strip of film: one frame per step of time at this zoom.
     <div className="tl-moments" ref={trackRef} data-testid="timeline-moments" data-timeline-drop="moments"
          role="listbox" aria-label="Moments" aria-orientation="horizontal"
          onDragOver={dragOver} onDragLeave={() => onDropHover(null)} onDrop={drop}>
@@ -138,7 +140,7 @@ export function MomentsRow({
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
                data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
-               style={{ left: rect.x, width: Math.max(8, rect.w), background: momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: momentGradient(moment, arrangements), '--tl-frame': `${frameSeconds * pxPerSecond}px`, transform: dragging ? `translateX(${moveHint.shift}px)` : undefined }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
