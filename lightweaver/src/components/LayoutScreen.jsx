@@ -1228,11 +1228,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
               aria-pressed={previewPlaying}
               onClick={togglePreviewPlaying}
               title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
-        {/* Both words take room, only one shows, so Play and Pause have one width and nothing beside it moves. */}
-        <span className="la-swap-label">
-          <span style={previewPlaying ? { visibility: 'hidden' } : undefined}>Play</span>
-          <span style={previewPlaying ? undefined : { visibility: 'hidden' }}>Pause</span>
-        </span>
+        {/* The longest word holds the room, so Play and Pause have one width and nothing beside it moves. */}
+        <span className="la-swap-label" data-longest="Pause"><span>{previewPlaying ? 'Pause' : 'Play'}</span></span>
       </button>
       <button className={`tb-btn la-light-btn${showLight ? ' active' : ''}`}
               data-testid="layout-light" data-light-step={showLight ? ledPreviewStep(lightLevel) : 0}

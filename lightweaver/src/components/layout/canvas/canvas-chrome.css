@@ -124,4 +124,5 @@
 
 /* A button whose word changes (Play / Pause) keeps the width of its longest word. */
 .la-swap-label { display: inline-grid; justify-items: center; }
-.la-swap-label > span { grid-area: 1 / 1; }
+.la-swap-label > span, .la-swap-label::after { grid-area: 1 / 1; }
+.la-swap-label::after { content: attr(data-longest); visibility: hidden; }
