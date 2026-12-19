@@ -70,6 +70,7 @@ export function overlayDefaultName(picture, palette = '') {
   if (picture?.mode === 'media') return text(picture.media?.name).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60) || 'Clip';
   if (picture?.mode === 'loop') return overlayLoopById(picture.loop)?.name || 'Loop';
   if (picture?.mode === 'take') return takeById(picture.takeId)?.name || 'Take';
+  if (picture?.mode === 'live') return 'Live tab';
   const mode = picture?.mode === 'sweep' ? 'sweep' : 'rings';
   return palette ? `${capital(palette)} ${mode}` : capital(mode);
 }
@@ -342,6 +343,9 @@ export function overlaySampler(overlay, strips, { symmetry = null, loopSeconds =
   const raw = t => pictureSamples(picture, strips, symmetry,
     at => sampleWithEffects((point, time) => placedLookSample(picture, point, time), at, t, effects, offsets));
   const processed = recolour ? t => raw(t).map(recolour) : raw;
+  // A live tab has no time of its own: a recording for the card cannot replay
+  // it, so it adds nothing there. Record in Overlay options keeps it as a clip.
+  if (picture.mode === 'live' && loopSeconds > 0) return t => processed(t).map(() => null);
   // A clip always closes its loop: it runs on its own length, which the
   // recording's seconds rarely hold a whole number of times.
   const isClip = picture.mode === 'media' || picture.mode === 'loop' || picture.mode === 'take';
