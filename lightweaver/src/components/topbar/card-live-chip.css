@@ -1,0 +1,17 @@
+/* The card chip in the top bar (CardLiveChip.jsx). */
+.lw-card-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
+  box-sizing: border-box; block-size: var(--control-h-sm); max-inline-size: calc(var(--space-1) * 44);
+  padding-inline: var(--space-2) var(--space-3);
+  border: var(--hair) solid var(--border-soft); border-radius: var(--r-lg);
+  background: transparent; color: var(--text-mid); font: inherit; font-size: var(--text-small); cursor: pointer;
+}
+.lw-card-chip:hover { color: var(--text-hi); background: var(--control-hover); border-color: var(--control-edge); }
+.lw-card-chip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.lw-card-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-card-chip-dot { inline-size: var(--space-2); block-size: var(--space-2); border-radius: 50%; background: var(--ok); flex: none; }
+.lw-card-chip.is-live { border-color: var(--live-line); color: var(--live-ink); }
+.lw-card-chip.is-live .lw-card-chip-dot { background: var(--live); box-shadow: 0 0 var(--space-2) color-mix(in oklab, var(--live) 60%, transparent); animation: lw-card-chip-breathe 2.4s ease-in-out infinite; }
+@keyframes lw-card-chip-breathe { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .lw-card-chip.is-live .lw-card-chip-dot { animation: none; } }
+@media (max-width: 900px) { .lw-card-chip { display: none; } }

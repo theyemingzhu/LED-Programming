@@ -90,6 +90,15 @@
   position: absolute; top: 2px; bottom: 2px; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sm); border: 1px solid color-mix(in oklch, black 40%, transparent);
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: white; /* ink on the colour fill, whatever the theme */
 }
+/* Each block is a strip of film: a frame line per step of time (--tl-frame, set per zoom)
+   and a row of sprocket holes along the top and bottom edges. Pure paint: nothing moves. */
+.tl-moment::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle, color-mix(in oklch, black 55%, transparent) calc(var(--hair) * 1.2), transparent calc(var(--hair) * 1.7)) left top / var(--space-2) calc(var(--space-1) * 1.5) repeat-x,
+    radial-gradient(circle, color-mix(in oklch, black 55%, transparent) calc(var(--hair) * 1.2), transparent calc(var(--hair) * 1.7)) left bottom / var(--space-2) calc(var(--space-1) * 1.5) repeat-x,
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--tl-frame, 48px) - var(--hair)), color-mix(in oklch, black 30%, transparent) calc(var(--tl-frame, 48px) - var(--hair)) var(--tl-frame, 48px));
+}
 .tl-moment.is-selected { border-color: var(--text-hi); box-shadow: 0 0 0 1px var(--text-hi); z-index: 2; }
 .tl-moment.is-dragging { opacity: 0.8; z-index: 5; cursor: grabbing; }
 .tl-wedge { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, black, transparent); mask-image: linear-gradient(90deg, black, transparent); }

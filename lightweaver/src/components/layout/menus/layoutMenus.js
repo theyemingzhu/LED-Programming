@@ -67,8 +67,11 @@ export function layoutMenus(c) {
       { id: 'view-show-selection', label: 'Selection on canvas', checked: c.showSelection, run: c.onToggleShowSelection },
       ...(c.setTheme ? [
         { sep: true },
-        { id: 'view-theme-dark', label: 'Dark interface', radio: true, checked: c.theme !== 'daylight', run: () => c.setTheme('studio') },
-        { id: 'view-theme-light', label: 'Light interface', radio: true, checked: c.theme === 'daylight', run: () => c.setTheme('daylight') },
+        { heading: 'Interface brightness' },
+        { id: 'view-theme-dark', label: 'Dark', radio: true, checked: c.theme !== 'daylight' && c.shade !== 'medium', run: () => c.setTheme('studio', 'full') },
+        { id: 'view-theme-medium-dark', label: 'Medium dark', radio: true, checked: c.theme !== 'daylight' && c.shade === 'medium', run: () => c.setTheme('studio', 'medium') },
+        { id: 'view-theme-medium-light', label: 'Medium light', radio: true, checked: c.theme === 'daylight' && c.shade === 'medium', run: () => c.setTheme('daylight', 'medium') },
+        { id: 'view-theme-light', label: 'Light', radio: true, checked: c.theme === 'daylight' && c.shade !== 'medium', run: () => c.setTheme('daylight', 'full') },
       ] : []),
     ] },
     { id: 'window', label: 'Window', items: [

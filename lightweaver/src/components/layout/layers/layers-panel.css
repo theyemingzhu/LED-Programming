@@ -348,6 +348,16 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .ptn-swatches::-webkit-scrollbar-track { background: transparent; }
 .ptn-swatches::-webkit-scrollbar-thumb { border-radius: var(--r-md); background: var(--border); }
 .ptn-swatch { position: relative; box-sizing: border-box; width: 100%; height: var(--ptn-chip-h); min-width: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+/* Still light: a grid swatch reads as its colours glowing through a diffuser, a soft hot line
+   through the middle and the light falling off to the edges. Still, never animated. */
+.ptn-swatches:not([data-view="list"]) > .ptn-swatch:not(.ptn-swatch-none)::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(180deg,
+    color-mix(in oklch, black 42%, transparent) 0%, transparent 34%,
+    color-mix(in oklch, white 22%, transparent) 50%,
+    transparent 66%, color-mix(in oklch, black 42%, transparent) 100%);
+}
+.ptn-swatches:not([data-view="list"]) > .ptn-swatch:not(.ptn-swatch-none) { filter: saturate(1.15); }
 .ptn-swatch-none { display: inline-grid; place-items: center; border: 1px dashed var(--border); background: transparent; }
 .ptn-swatch-none svg { width: 100%; height: 100%; fill: none; stroke: var(--text-lo); stroke-width: 1; }
 .ptn-swatch:hover:not(:disabled) { border-color: var(--text-hi); }
@@ -738,7 +748,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .lopt-sym-name { flex: 1 1 auto; color: var(--text-hi); font-weight: 600; }
 .lopt-sym-state { color: var(--text-lo); font-size: var(--text-caption); }
 .lopt-sym-head .btn { min-height: 20px; padding: 0 var(--space-2); font-size: var(--text-caption); }
-.lopt-sym-empty { margin: 0; padding: 4px var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
+.lopt-sym-empty { margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-faint); font-size: var(--text-caption); }
 .lopt-sym-row { gap: var(--space-2); padding: 0 4px 0 var(--space-2); cursor: grab; }
 .lopt-sym-row:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 .lopt-sym-row .lyr-name { flex: 1 1 auto; }

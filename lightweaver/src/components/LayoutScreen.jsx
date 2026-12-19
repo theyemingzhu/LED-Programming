@@ -1,6 +1,6 @@
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
-import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
+import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
@@ -843,6 +843,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [menuSlot, setMenuSlot] = useState(null);
   const [artboardShown, setArtboardShown] = useState(readArtboardShown);
   const [theme, setTheme] = useState(currentTheme);
+  const [shade, setShade] = useState(currentShade);
   // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
   const [lightLevel, setLightLevel] = useState(readLedPreviewLevel);
   useEffect(() => {
@@ -852,7 +853,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, []);
   useEffect(() => {
     const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
-    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    const onTheme = event => { setTheme(event.detail?.theme || currentTheme()); setShade(event.detail?.shade || currentShade()); };
     window.addEventListener(ARTBOARD_EVENT, onArtboard);
     window.addEventListener(THEME_EVENT, onTheme);
     return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
@@ -862,7 +863,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const menus = menuSlot ? layoutMenus({
     ...viewOptions,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
-    theme, setTheme: value => setTheme(setStudioTheme(value)),
+    theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),

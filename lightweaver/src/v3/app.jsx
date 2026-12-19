@@ -23,6 +23,7 @@ import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
+import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
@@ -468,7 +469,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false }) {
+function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -566,6 +567,8 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
         {installButton}
+        {/* The card as a live object: shown only while a card is connected. */}
+        <CardLiveChip link={cardLink} onOpen={onOpenCard}/>
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
@@ -979,6 +982,8 @@ function applyStoredStudioTheme() {
   try {
     const saved = JSON.parse(localStorage.getItem('lw_tweaks_v2') || '{}');
     document.documentElement.dataset.theme = saved.theme === 'daylight' ? 'daylight' : 'studio';
+    if (saved.shade === 'medium') document.documentElement.dataset.shade = 'medium';
+    else delete document.documentElement.dataset.shade;
   } catch {
     document.documentElement.dataset.theme = 'studio';
   }
@@ -3431,6 +3436,8 @@ function Shell({ offlineUpdateController = null }) {
         onPreferences={() => openCardSection('preferences')}
         onAccount={() => setSignIn({ from: 'studio', outcome: null })}
         customerHome={customerHome || inviteGate}
+        cardLink={cardLink}
+        onOpenCard={() => openCardSection(DEFAULT_CARD_SECTION)}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />

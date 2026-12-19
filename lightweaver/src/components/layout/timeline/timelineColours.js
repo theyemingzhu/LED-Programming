@@ -53,3 +53,11 @@ export function momentName(moment, arrangements) {
     || (moment.type === 'comp' ? arrangements.groupings.find(item => item.id === moment.groupingId)?.name : '')
     || moment.id;
 }
+
+/** Film-strip frames on a Moment's block: one frame per this many seconds, the
+ *  shortest step that keeps a frame at least `minPx` wide at this zoom. */
+const FRAME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300];
+export function filmFrameSeconds(pxPerSecond, minPx = 36) {
+  const px = Number(pxPerSecond) > 0 ? Number(pxPerSecond) : 0;
+  return FRAME_STEPS.find(step => step * px >= minPx) || FRAME_STEPS[FRAME_STEPS.length - 1];
+}

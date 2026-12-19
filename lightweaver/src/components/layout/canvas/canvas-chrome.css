@@ -129,3 +129,9 @@
 
 /* Motion's foot sits at the bottom of its panel like every other panel's, not halfway down. */
 .dock-panel[data-sized] .motion-body > .motion-foot { margin-top: auto; }
+
+/* Empty canvas: one sentence and one note, in the same quiet voice as the
+   panels' empty hints, drawn with tokens so light and dark both read. */
+.la-canvas-empty-frame { fill: none; stroke: var(--border-soft); stroke-dasharray: 6 4; }
+.la-canvas-empty-title { fill: var(--text-lo); font-family: var(--font-ui, sans-serif); }
+.la-canvas-empty-note { fill: var(--text-faint); font-family: var(--font-ui, sans-serif); }
