@@ -1223,13 +1223,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     <div className={`la-preview-tools${previewToolsOpen ? ' is-open' : ''}`} id="layout-preview-tools"
          role="group" aria-label="Preview controls">
       <button type="button"
-              className={`tb-btn la-preview-play${previewPlaying ? ' active' : ''}`}
+              className={`tb-btn icon la-preview-play${previewPlaying ? ' active' : ''}`}
               data-testid="layout-preview-play"
               aria-pressed={previewPlaying}
               onClick={togglePreviewPlaying}
-              title={previewPlaying ? 'Hold the pattern on this frame' : 'Play the pattern on the artwork'}>
-        {/* The longest word holds the room, so Play and Pause have one width and nothing beside it moves. */}
-        <span className="la-swap-label" data-longest="Pause"><span>{previewPlaying ? 'Pause' : 'Play'}</span></span>
+              title={previewPlaying ? 'Pause: hold the pattern on this frame' : 'Play the pattern on the artwork'}>
+        {/* One square button: the icon switches, the word is for screen readers. */}
+        {previewPlaying ? TbIcon.pause : TbIcon.playOn}
+        <span className="sr-only">{previewPlaying ? 'Pause' : 'Play'}</span>
       </button>
       <button className={`tb-btn la-light-btn${showLight ? ' active' : ''}`}
               data-testid="layout-light" data-light-step={showLight ? ledPreviewStep(lightLevel) : 0}

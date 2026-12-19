@@ -26,6 +26,8 @@ export const LW = {
   redo: <path d="m10.4 3.4 3 3-3 3M13.2 6.4H6.3a3.8 3.8 0 0 0 0 7.6h2.5"/>,
   close: <path d="M8.4 4.4 4.8 8l3.6 3.6M12.2 4.4 8.6 8l3.6 3.6"/>,
   // Preview
+  playOn: <path d="M4.6 2.6v10.8l8.6-5.4z" fill="currentColor"/>,
+  pause: <><rect x="3.8" y="2.8" width="2.8" height="10.4" rx="0.7" fill="currentColor" stroke="none"/><rect x="9.4" y="2.8" width="2.8" height="10.4" rx="0.7" fill="currentColor" stroke="none"/></>,
   bulb: <><path d="M6.1 12.3h3.8M6.7 14.3h2.6"/><path d="M8 1.9a4.2 4.2 0 0 0-2.7 7.4c.6.6 1 1.3 1 2h3.4c0-.7.4-1.4 1-2A4.2 4.2 0 0 0 8 1.9z"/>{dot(8, 6.2, 1)}</>,
   leds: <>{[3.4, 8, 12.6].flatMap(y => [3.4, 8, 12.6].map(x => dot(x, y, 1.25)))}</>,
   facing: <><path d="M8 13.6V4M4.7 7.3 8 4l3.3 3.3"/>{dot(8, 14, 1)}</>,

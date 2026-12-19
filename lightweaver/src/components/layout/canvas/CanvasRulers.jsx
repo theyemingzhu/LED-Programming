@@ -69,7 +69,8 @@ function drawRuler(canvas, { horizontal, ctm, origin, mm, cursor }) {
     g.beginPath();
     if (horizontal) { g.moveTo(at, RULER_SIZE); g.lineTo(at, RULER_SIZE - tick); } else { g.moveTo(RULER_SIZE, at); g.lineTo(RULER_SIZE - tick, at); }
     g.stroke();
-    if (major) {
+    // A label whose tick sits under the corner would show cut in half; leave it out.
+    if (major && at >= 0) {
       g.fillStyle = ink;
       const label = String(Math.round(rounded));
       if (horizontal) g.fillText(label, at + 3, 2);

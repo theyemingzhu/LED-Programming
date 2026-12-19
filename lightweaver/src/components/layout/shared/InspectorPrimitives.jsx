@@ -67,6 +67,8 @@ export const TbIcon = {
   redo: <svg viewBox="0 0 16 16">{LW.redo}</svg>,
   load: <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>,
   save: <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 14h8v7H8z"/></svg>,
+  playOn: <svg viewBox="0 0 16 16">{LW.playOn}</svg>,
+  pause: <svg viewBox="0 0 16 16">{LW.pause}</svg>,
   bulb: <svg viewBox="0 0 16 16">{LW.bulb}</svg>,
   grid: <svg viewBox="0 0 16 16">{LW.leds}</svg>,
   facing: <svg viewBox="0 0 16 16">{LW.facing}</svg>,

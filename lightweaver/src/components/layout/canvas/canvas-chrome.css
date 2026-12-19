@@ -50,7 +50,7 @@
   width: var(--lw-ruler); height: var(--lw-ruler);
   background: color-mix(in oklch, var(--bg-panel) 92%, var(--pasteboard));
   border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
-  color: var(--text-faint); font-size: var(--text-micro); transform: scale(0.75);
+  color: var(--text-faint); font-size: calc(var(--text-micro) * 0.8);
 }
 .la .lw-guides { position: absolute; z-index: 5; overflow: hidden; pointer-events: none; }
 .la .lw-guide { position: absolute; pointer-events: auto; }
@@ -122,7 +122,10 @@
 .la-light-steps > i { display: block; inline-size: var(--led-level-bar-w); block-size: calc(var(--led-level-bar-step) * (var(--bar) + 1)); background: currentColor; opacity: 0.28; border-radius: var(--hair); }
 .la-light-steps > i[data-on] { opacity: 1; }
 
-/* A button whose word changes (Play / Pause) keeps the width of its longest word. */
-.la-swap-label { display: inline-grid; justify-items: center; }
-.la-swap-label > span, .la-swap-label::after { grid-area: 1 / 1; }
-.la-swap-label::after { content: attr(data-longest); visibility: hidden; }
+
+/* The 86% readout fills its group top to bottom, so no band of the group shows above or below it. */
+.la .la-zoom .lw-zoom-menu { align-self: stretch; }
+.la .la-zoom .lw-zoom-menu .lw-zoom-readout { align-self: stretch; height: auto; padding-inline: var(--space-2); }
+
+/* Motion's foot sits at the bottom of its panel like every other panel's, not halfway down. */
+.dock-panel[data-sized] .motion-body > .motion-foot { margin-top: auto; }
