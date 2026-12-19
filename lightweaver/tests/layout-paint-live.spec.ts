@@ -19,12 +19,13 @@ async function openArrange(page: any) {
 
 test('Paint live records a drag as a take and adds it as an Add light overlay', async ({ page }) => {
   await openArrange(page);
-  await page.getByTestId('dock-tab-overlays').click();
-  await page.getByTestId('paint-live-start').click();
+  await page.getByTestId('layout-tool-paint').click();
 
-  // The mode: side panels put away, the dock and the Rec pill over the canvas.
+  // The mode: Paint live is a tool, and its options take over the Control bar.
   await expect(page.getByTestId('paint-live-touch')).toBeVisible();
-  await expect(page.getByTestId('paint-live-dock')).toBeVisible();
+  await expect(page.getByTestId('layout-tool-paint')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('control-bar-slot').getByTestId('paint-live-dock')).toBeVisible();
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
   await expect(page.locator('.la.mode-draw')).toHaveClass(/la--paint-live/);
   await expect(page.getByTestId('paint-fold-4')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('paint-fold-6').click();
@@ -69,7 +70,7 @@ test('Paint live records a drag as a take and adds it as an Add light overlay', 
   await expect(page.getByTestId('take-fold-6')).toHaveAttribute('aria-pressed', 'true');
 
   // A second take: a tap and a press and hold, kept beside the first.
-  await page.getByTestId('paint-live-start').click();
+  await page.getByTestId('layout-tool-paint').click();
   await page.getByTestId('paint-live-rec').click();
   await page.mouse.click(cx + 60, cy + 40);
   await page.mouse.move(cx - 80, cy - 40);

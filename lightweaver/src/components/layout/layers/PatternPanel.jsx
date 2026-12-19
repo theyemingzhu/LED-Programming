@@ -699,13 +699,6 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
       {!collapsed && (
         <div className="ptn-body" id="ptn-overlays-body">
           <div className="ptn-tabpanel" id="ptn-panel-overlays">
-            {/* Paint live: draw light with a finger and keep it as a take (canvas/PaintLiveDock.jsx). */}
-            {placed.onPaint && (
-              <button type="button" className="pl-start" data-testid="paint-live-start" onClick={placed.onPaint}
-                      title="Draw light on the artwork with your finger or mouse, and record it as a take">
-                <i aria-hidden="true"/><b>Paint live</b><span>with your finger</span>
-              </button>
-            )}
             {placed.takes?.length > 0 && (
               <>
                 <div className="pl-yours-label" data-testid="takes-label">Yours</div>

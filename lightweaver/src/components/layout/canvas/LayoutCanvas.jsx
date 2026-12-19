@@ -35,7 +35,11 @@ import { useOverlayCanvas } from './useOverlayCanvas.js';
 import { LIVE_TAKE_ID, ledBounds, takePicture } from '../../../lib/paintTake.js';
 import { paintLiveAt, usePaintLive, usePaintLiveClock } from './paintLiveStore.js';
 import { PaintLiveTouch } from './PaintLiveTouch.jsx';
-import { PaintLiveDock } from './PaintLiveDock.jsx';
+import { PaintLiveBar } from './PaintLiveBar.jsx';
+import { AllCompsBoards } from '../comps/AllCompsBoards.jsx';
+import { useCompStage } from '../comps/useCompStage.js';
+import { useCompsView } from '../comps/compsGridStore.js';
+import { pieceShape } from '../../../lib/pieceShape.js';
 import { FlowOverlay, useFlowCanvas } from './FlowOverlay.jsx';
 import { SvgJumperLines, SvgWirePorts } from './SvgLayerWiringOverlay.jsx';
 import { LedStyleStrip, readLedStyle } from './LedStyles.jsx';
@@ -234,6 +238,9 @@ export function LayoutCanvas({
   // Paint live: the light drawn under the finger mixes over everything above,
   // as Add light, exactly as the take will play (lib/paintTake.js).
   const paint = usePaintLive();
+  const compsView = useCompsView();
+  // The piece is drawn as a circle when its lights sit in one.
+  const pieceRound = useMemo(() => pieceShape(strips.filter(strip => !strip.twinOf), viewBox) === 'round', [strips, viewBox]);
   const paintOn = paint.active && draw.mode === 'draw' && !draw.drawMode;
   const paintNow = usePaintLiveClock(paintOn);
   const paintStrips = useMemo(() => hardware.filter(strip => !hidden[strip.id]), [hardware, hidden]);
@@ -248,12 +255,14 @@ export function LayoutCanvas({
     if (!live) return null;
     return mixOverlays({ baseByStrip: overlayFrame || patternFrame, overlays: [paintOverlay], strips: paintStrips, t: live.seconds });
   }, [paintOn, paintNow, paintOverlay, paintStrips, overlayFrame, patternFrame]);
+  // Auditioning a comp (hover in the Comps strip) or fading from the one that was playing.
+  const compStage = useCompStage({ strips: paintStrips, base: paintFrame || placedFrame || overlayFrame || patternFrame, enabled: draw.mode === 'draw' && !draw.drawMode && !paintOn });
   // (The look designer used to colour these dots too; it lives in Looks › Design now.)
-  const litActive = placedActive || overlayActive || paintOn;
+  const litActive = placedActive || overlayActive || paintOn || Boolean(compStage);
   const effectiveShowLight = litActive || lightShown;
   const showLeds = litActive || ledsShown;
   // A twin shows its source's colours, LED for LED in the same order.
-  const baseFrame = paintFrame || placedFrame || overlayFrame || patternFrame;
+  const baseFrame = compStage || paintFrame || placedFrame || overlayFrame || patternFrame;
   const layoutPatternFrame = useMemo(() => withTwinFrames(baseFrame, strips), [baseFrame, strips]);
   // The Arrange "On the lights" stream reads this very frame, so the strip shows what the artwork shows.
   if (liveFrameRef) liveFrameRef.current = layoutPatternFrame;
@@ -633,7 +642,7 @@ export function LayoutCanvas({
   };
   return (
         <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${lightShown ? ' is-lit' : ''}`}>
-        {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}/>}
+        {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}>{paintOn && <PaintLiveBar strips={paintStrips}/>}</div>}
         {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
@@ -653,7 +662,7 @@ export function LayoutCanvas({
           ref={vpRef}
           className={`lw-viewport${dragOver ? ' lw-viewport--drop' : ''}`}
           tabIndex={-1}
-          style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', cursor: toolCursor || 'default', outline: 'none' }}
+          style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplate: 'minmax(0, 1fr) / minmax(0, 1fr)', placeItems: 'center', cursor: toolCursor || 'default', outline: 'none' }}
           onPointerDownCapture={focusViewport}
           onMouseDown={event => {
             // Keep that focus: the browser would move it to the strip or path pressed.
@@ -743,9 +752,15 @@ export function LayoutCanvas({
                       </pattern>
                     </defs>
                   )}
-                  <rect className="lw-artboard-sheet" x={vb.x} y={vb.y} width={vb.w} height={vb.h}/>
-                  {pitch > 0 && <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill="url(#lw-artboard-grid)" className="lw-artboard-grid"/>}
-                  <rect className="lw-artboard-edge" x={vb.x} y={vb.y} width={vb.w} height={vb.h} strokeWidth={vbScale}/>
+                  {pieceRound ? <>
+                    <ellipse className="lw-artboard-sheet" cx={vb.x + vb.w / 2} cy={vb.y + vb.h / 2} rx={vb.w / 2} ry={vb.h / 2}/>
+                    {pitch > 0 && <ellipse cx={vb.x + vb.w / 2} cy={vb.y + vb.h / 2} rx={vb.w / 2} ry={vb.h / 2} fill="url(#lw-artboard-grid)" className="lw-artboard-grid"/>}
+                    <ellipse className="lw-artboard-edge" cx={vb.x + vb.w / 2} cy={vb.y + vb.h / 2} rx={vb.w / 2} ry={vb.h / 2} strokeWidth={vbScale}/>
+                  </> : <>
+                    <rect className="lw-artboard-sheet" x={vb.x} y={vb.y} width={vb.w} height={vb.h}/>
+                    {pitch > 0 && <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill="url(#lw-artboard-grid)" className="lw-artboard-grid"/>}
+                    <rect className="lw-artboard-edge" x={vb.x} y={vb.y} width={vb.w} height={vb.h} strokeWidth={vbScale}/>
+                  </>}
                 </g>
               );
             })()}
@@ -1713,6 +1728,7 @@ export function LayoutCanvas({
           )}
         </div>
         {addStrip?.open && addStrip.tray}
+        {compsView === 'all' && draw.mode === 'draw' && !draw.drawMode && !paintOn && <AllCompsBoards strips={paintStrips} viewBox={viewBox}/>}
         </div>{/* .stage */}
 
         {showSvgWiring && svgWireMessage && <p className="la-svg-wire-feedback" role="status">{svgWireMessage}</p>}
@@ -1738,7 +1754,6 @@ export function LayoutCanvas({
                              onRecentre={() => { setSymmetryFocus({ centre: null }); placeSidesAbout(null); }}/>
         )}
 
-        {paintOn && <PaintLiveDock strips={paintStrips}/>}
 
         {/* With the panels hidden, one quiet way to bring them back. */}
         {viewOptions?.panelsHidden && (

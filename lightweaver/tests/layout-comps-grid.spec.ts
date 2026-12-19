@@ -45,7 +45,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   const heads = page.locator('[data-testid^="comp-head-"]');
   await expect(heads.nth(1)).toContainText('Night');
   await expect(heads.nth(1)).toHaveAttribute('data-playing', 'true');
-  await expect(heads.nth(1)).toContainText('Playing');
+  await expect(page.getByTestId('comp-live-c2')).toBeVisible();
 
   // A different swatch in the second comp only: select its cell, then click a swatch.
   const layerCells = (column: number) => page.locator(`[data-grid-cell][data-cell-kind="layer"]`).nth(column);
@@ -67,7 +67,7 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   void layerSwatch;
 
   // Rename in place with a double-click.
-  await heads.nth(0).dblclick();
+  await page.getByTestId('comp-name-c1').dblclick();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Calm');
   await page.keyboard.press('Enter');
@@ -85,8 +85,8 @@ test('comps are columns: add one, give it another swatch, switch, rename, send t
   // Paint live in the open comp (the double-click above played Calm): Stop lands a take as a cell of that comp only.
   await page.getByTestId('comp-paint-row').click();
   await expect(page.getByTestId('paint-live-touch')).toBeVisible();
-  // Done is part of the Rec pill now, clear of the ruler.
-  await expect(page.getByTestId('paint-live-pill').getByTestId('paint-live-done')).toBeVisible();
+  // Done is in the Control bar, beside Record.
+  await expect(page.getByTestId('control-bar-slot').getByTestId('paint-live-done')).toBeVisible();
   const view = page.viewportSize()!;
   await page.getByTestId('paint-live-rec').click();
   await page.mouse.move(view.width / 2 - 100, view.height / 2 - 60);
@@ -132,5 +132,44 @@ test('a swatch let go on a cell sets that comp only, and the cell says where it 
   await expect(cells.nth(1)).toContainText('Ocean');
   await expect(cells.nth(0)).not.toContainText('Ocean');
   // Playing the first comp is untouched by the drop.
+  await expect(heads.nth(0)).toHaveAttribute('data-playing', 'true');
+});
+
+test('the Comps strip fades, shows All as boards, and the piece reads round for rings', async ({ page }) => {
+  await openArrange(page);
+  await page.getByTestId('comps-grid-toggle').click();
+  await page.getByTestId('comp-add').click();
+  await page.keyboard.press('Escape');
+  const heads = page.locator('[data-testid^="comp-head-"]');
+  await expect(heads).toHaveCount(2);
+
+  // Fade defaults to 2 s and is remembered; the live dot marks the playing comp.
+  await expect(page.getByTestId('comp-fade-2000')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('comp-fade-5000').click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('mode-arrange').click();
+  await expect(page.getByTestId('comp-fade-5000')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('comp-fade-0').click();
+  await heads.nth(0).click();
+  await expect(page.getByTestId('comp-live-c1')).toBeVisible();
+
+  // Rings are a round piece: Ø in the Control bar, one field.
+  await page.mouse.click(1300, 300);
+  await expect(page.getByTestId('control-bar-artboard-fit')).toHaveText('From artwork');
+  await page.getByTestId('control-bar-artboard-fit').click();
+  await expect(page.getByTestId('control-bar-artboard')).toHaveAttribute('data-shape', 'round');
+  await expect(page.getByTestId('control-bar-artboard-h')).toHaveCount(0);
+
+  // All: one board per comp, the Control bar says "All comps" with only the Fade choice, a click plays one.
+  await page.getByTestId('comps-view-all').click();
+  await expect(page.getByTestId('comps-all')).toBeVisible();
+  await expect(page.locator('[data-testid^="comp-board-"]')).toHaveCount(2);
+  await expect(page.getByTestId('control-bar-name')).toHaveText('All comps');
+  await page.getByTestId('bar-fade-1000').click();
+  await expect(page.getByTestId('comp-fade-1000')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('comp-board-c2').click();
+  await expect(page.getByTestId('comp-board-c2')).toHaveAttribute('data-playing', 'true');
+  await page.getByTestId('comp-board-c1').dblclick();
+  await expect(page.getByTestId('comps-all')).toHaveCount(0);
   await expect(heads.nth(0)).toHaveAttribute('data-playing', 'true');
 });

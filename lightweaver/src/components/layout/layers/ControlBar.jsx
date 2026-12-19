@@ -6,6 +6,12 @@ import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { patternGradient } from './PatternPanel.jsx';
 import { pinName } from './WiringPanel.jsx';
 import { Icon, NumberField } from './StripAdvanced.jsx';
+import { usePaintLive } from '../canvas/paintLiveStore.js';
+import { FadeSegment } from '../comps/CompsControls.jsx';
+import { useCompsView } from '../comps/compsGridStore.js';
+import { activeColumnId, columnsOf, hasColumns } from '../../../lib/compColumns.js';
+import { overlaysOf } from '../../../lib/overlays.js';
+import { pieceShape, squaredViewBox } from '../../../lib/pieceShape.js';
 import './control-bar.css';
 
 // The Control bar: one line across the top of the canvas that always says what
@@ -48,8 +54,11 @@ export function ControlBar({
   // The actions read the project as it is now; read again after one runs.
   const [, setTick] = useState(0);
   const [message, setMessage] = useState('');
+  const paint = usePaintLive();
+  const compsView = useCompsView();
   useEffect(() => setMessage(''), [strip?.id, layerId]);
-  if (!slot) return null;
+  // Paint live's options take the bar over (canvas/PaintLiveBar.jsx draws them).
+  if (!slot || paint.active) return null;
   const actions = actionsRef?.current || {};
   const run = result => {
     setMessage(typeof result === 'string' ? result : '');
@@ -137,35 +146,55 @@ export function ControlBar({
       <Sep/>
       <Field label="LEDs"><span className="cb-value">{leds.toLocaleString()}</span></Field>
     </>;
+  } else if (compsView === 'all' && grouping) {
+    kind = 'all';
+    body = <>
+      <span className="cb-name" data-testid="control-bar-name">All comps</span>
+      <span className="cb-value cb-quiet" data-testid="control-bar-comp-count">{columnsOf(grouping).length}</span>
+      <Sep/>
+      <FadeSegment prefix="bar-fade"/>
+    </>;
   } else {
     const layers = allLayers(grouping?.layers || []).length;
+    const columns = columnsOf(grouping);
+    const comp = hasColumns(grouping) ? columns.find(column => column.id === activeColumnId(grouping)) : null;
     body = <>
-      <span className="cb-name cb-none" data-testid="control-bar-name">No selection</span>
+      {comp
+        ? <><span className="cb-label">Comp</span><span className="cb-name" data-testid="control-bar-name" title={comp.name}>{comp.name}</span></>
+        : <span className="cb-name cb-none" data-testid="control-bar-name">No selection</span>}
       <Sep/>
       {(() => {
-        // The artboard is the piece's own rectangle, in millimetres at its real size.
-        const parts = String(viewBox || '').trim().split(/[\s,]+/).map(Number);
+        // The piece: its size in millimetres at its real size. Round when its lights sit in a circle.
+        const box = String(viewBox || '').trim().split(/[\s,]+/).map(Number);
         const mm = Number(pxPerMm);
-        if (!setViewBox || parts.length !== 4 || !(mm > 0)) {
-          return artboard ? <Field label="Artboard"><span className="cb-value" data-testid="control-bar-artboard">{artboard}</span></Field> : null;
+        if (!setViewBox || box.length !== 4 || !(mm > 0)) {
+          return artboard ? <Field label="Piece"><span className="cb-value" data-testid="control-bar-artboard">{artboard}</span></Field> : null;
         }
-        const w = Math.round(parts[2] / mm); const h = Math.round(parts[3] / mm);
+        const w = Math.round(box[2] / mm); const h = Math.round(box[3] / mm);
+        const round = pieceShape(allStrips, viewBox) === 'round';
         const resize = (nw, nh) => { const next = resizedViewBox(viewBox, mm, nw, nh); if (next) setViewBox(next); };
         const fit = fittedViewBox(allStrips, mm);
+        const fitted = fit ? (round ? squaredViewBox(fit) : fit) : null;
         return <>
-          <Field label="Artboard" title="The size of the piece, in millimetres">
-            <span className="cb-artboard" data-testid="control-bar-artboard">
-              <NumberField value={w} min="10" testId="control-bar-artboard-w" label="Artboard width in millimetres" onCommit={next => resize(next, h)}/>
-              <span className="cb-unit">×</span>
-              <NumberField value={h} min="10" testId="control-bar-artboard-h" label="Artboard height in millimetres" onCommit={next => resize(w, next)}/>
+          <Field label="Piece" title="The size of the piece, in millimetres">
+            <span className="cb-artboard" data-testid="control-bar-artboard" data-shape={round ? 'round' : 'rect'}>
+              {round ? <>
+                <span className="cb-unit">{'\u00D8'}</span>
+                <NumberField value={w} min="10" testId="control-bar-artboard-w" label="Piece diameter in millimetres" onCommit={next => resize(next, next)}/>
+              </> : <>
+                <NumberField value={w} min="10" testId="control-bar-artboard-w" label="Piece width in millimetres" onCommit={next => resize(next, h)}/>
+                <span className="cb-unit">×</span>
+                <NumberField value={h} min="10" testId="control-bar-artboard-h" label="Piece height in millimetres" onCommit={next => resize(w, next)}/>
+              </>}
               <span className="cb-unit">mm</span>
             </span>
           </Field>
-          <button type="button" className="cb-text" data-testid="control-bar-artboard-fit" disabled={!fit}
-                  title="Fit the artboard around every LED, with 20 mm to spare" onClick={() => fit && setViewBox(fit)}>Fit to strips</button>
+          <button type="button" className="cb-text" data-testid="control-bar-artboard-fit" disabled={!fitted}
+                  title="Fit the piece around the artwork and every LED, with 20 mm to spare" onClick={() => fitted && setViewBox(fitted)}>From artwork</button>
         </>;
       })()}
       <Field label="Layers"><span className="cb-value">{layers}</span></Field>
+      {hasColumns(grouping) && <Field label="Overlays"><span className="cb-value" data-testid="control-bar-overlays">{overlaysOf(grouping).length}</span></Field>}
     </>;
   }
 

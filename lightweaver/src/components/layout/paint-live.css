@@ -1,54 +1,36 @@
 /* Paint live: draw light on the Layout canvas and record it as a take.
+   The tool lives in the tool strip; its options take over the Control bar.
    Warm dark, olive accents, tokens only (v3-styles.css). */
-.la.la--paint-live .la-tool-strip,
-.la.la--paint-live .lw-status-bar,
-.la.la--paint-live .la-show-panels { display: none; }
-
 .lw-paint-fold { stroke: var(--accent); stroke-opacity: 0.22; stroke-dasharray: 6 8; }
 .lw-paint-centre { fill: none; stroke: var(--accent-hi); stroke-opacity: 0.5; }
 .lw-paint-finger { fill: none; stroke: var(--text-hi); stroke-opacity: 0.6; }
 
-.pl-dock, .pl-pill { position: absolute; z-index: 40; color: var(--text-hi); font-size: var(--text-small); }
-.pl-panel { background: color-mix(in oklch, var(--bg-elev) 88%, transparent); border: 1px solid var(--border); border-radius: var(--r-lg, 14px); backdrop-filter: blur(6px); }
+.lw-paint-bar .cb-name { max-width: none; }
+.lw-paint-bar .mini-seg { flex: none; }
+.lw-paint-bar .pl-seg-btn { min-width: var(--seg-w); text-align: center; }
+.lw-paint-bar .pl-seg-btn:disabled, .lw-paint-bar .pl-dot:disabled { opacity: 0.5; cursor: default; }
+.lw-paint-bar .pl-seg-btn--num { min-width: var(--seg-w); }
+.lw-paint-bar .pl-dots { display: inline-flex; align-items: center; gap: var(--space-2); }
+.lw-paint-bar .pl-dot { width: var(--paint-dot); height: var(--paint-dot); padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.lw-paint-bar .pl-dot[aria-pressed='true'] { border-color: var(--text-hi); }
+.lw-paint-bar .pl-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--text-mid)); }
+.lw-paint-bar .pl-rec-readout { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
+.lw-paint-bar .pl-rec-dot { width: var(--rec-dot); height: var(--rec-dot); border-radius: 50%; background: var(--danger); opacity: 0.45; }
+.lw-paint-bar .pl-rec-readout[data-recording='true'] .pl-rec-dot { opacity: 1; }
+.lw-paint-bar .pl-time { min-width: 4ch; color: var(--text-hi); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.lw-paint-bar .pl-rec-btn, .lw-paint-bar .pl-done-btn {
+  flex: none; width: var(--bar-btn-w); height: var(--chrome-row-h); padding: 0; border-radius: var(--r-sm); font: inherit; cursor: pointer; text-align: center;
+}
+.lw-paint-bar .pl-rec-btn { border: 1px solid var(--control-edge); background: var(--control-fill); color: var(--text-hi); }
+.lw-paint-bar .pl-rec-btn[aria-pressed='true'] { border-color: var(--danger); }
+.lw-paint-bar .pl-rec-btn:disabled { opacity: 0.5; cursor: default; }
+.lw-paint-bar .pl-done-btn { border: 1px solid var(--action-edge); background: var(--action-fill); color: var(--action-ink); font-weight: 600; }
+.lw-paint-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.pl-dock { left: var(--space-3); top: 50%; transform: translateY(-50%); display: grid; gap: var(--space-3); padding: var(--space-2); max-height: calc(100% - 96px); overflow: auto; }
-.pl-group { display: grid; gap: var(--space-1); justify-items: center; }
-.pl-label { color: var(--text-lo); font-size: var(--text-caption); letter-spacing: 0.08em; text-transform: uppercase; }
-.pl-row { display: flex; gap: var(--space-1); flex-wrap: wrap; justify-content: center; max-width: 132px; }
-.pl-chip, .pl-fold { min-width: 40px; min-height: 40px; padding: 0 var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: transparent; color: var(--text-mid); font: inherit; cursor: pointer; }
-.pl-chip[aria-pressed='true'], .pl-fold[aria-pressed='true'] { border-color: var(--accent-hi); background: var(--accent-soft); color: var(--text-hi); }
-.pl-dock button:disabled { opacity: 0.45; cursor: default; }
-.pl-dot { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-.pl-dot[aria-pressed='true'] { border-color: var(--text-hi); }
-.pl-dock button:focus-visible, .pl-pill button:focus-visible, .pl-done:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.pl-brush svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; display: block; }
-.pl-brush { display: inline-grid; place-items: center; }
-
-.pl-pill { left: 50%; bottom: var(--space-4); transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 999px; }
-.pl-rec { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--border-soft); border-radius: 999px; background: color-mix(in oklch, var(--accent) 22%, var(--bg-elev)); color: var(--text-hi); font: inherit; font-weight: 600; cursor: pointer; }
-.pl-rec i { width: 14px; height: 14px; border-radius: 50%; background: var(--danger); }
-.pl-rec[aria-pressed='true'] i { border-radius: 3px; }
-.pl-time { min-width: 3.2em; color: var(--text-mid); font-variant-numeric: tabular-nums; }
-.pl-say { max-width: 22em; color: var(--text-mid); }
-.pl-done { flex: none; min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-soft); font: inherit; cursor: pointer; }
-.pl-hint { color: var(--text-lo); }
-
-/* The Overlays tab: the Paint live button and the takes. */
-.pl-start { display: flex; align-items: center; gap: var(--space-2); width: calc(100% - var(--space-3)); margin: var(--space-2) var(--space-2) 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--accent); border-radius: var(--r-md); background: color-mix(in oklch, var(--accent) 16%, var(--bg-canvas)); color: var(--text-hi); font: inherit; text-align: left; cursor: pointer; }
-.pl-start:hover { background: color-mix(in oklch, var(--accent) 26%, var(--bg-canvas)); }
-.pl-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.pl-start i { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--danger); }
-.pl-start b { font-weight: 600; }
-.pl-start span { margin-left: auto; color: var(--text-mid); font-size: var(--text-caption); }
+/* The takes in the Overlays tab. */
 .pl-yours-label { margin: var(--space-2) var(--space-2) 0; color: var(--text-lo); font-size: var(--text-caption); }
 .pl-yours { margin-top: var(--space-1); }
 
-@media (max-width: 900px) {
-  .pl-dock { top: auto; bottom: 88px; transform: none; }
-}
-
-/* The canvas is a stage while painting: it never scrolls, so the dock and the pill stay where they are put. */
-.la.la--paint-live .body { overflow: hidden; }
-/* Painting: the Timeline steps aside. The Comps grid stays only when the owner has it open, so a new take's cell is in view. */
-.la.la--paint-live .la-bottom > .tl { display: none; }
-.la.la--paint-live .la-bottom:not(:has(.cg.is-open)) { display: none; }
+/* The tool strip's Paint live button. */
+.la-tool-group .tb-btn.pl-tool svg { stroke-width: 1.4; }
+.lw-control-bar .mini-seg button { height: var(--chrome-row-h); }
