@@ -22,7 +22,7 @@ export function WireBar({ strips, pxPerMm, outputNumbers }) {
   return (
     <div className="wb" data-testid="wire-bar" role="group" aria-label="Wire">
       <button type="button" className={`wb-eye${wires ? ' is-on' : ''}`} data-testid="wire-bar-eye" aria-pressed={wires}
-              aria-label="Show wires on the artwork" title={wires ? 'Hide wires' : 'Show wires'}
+              aria-label="Show wires on the artwork" title={wires ? 'Hide wires' : 'Show wires'} data-tooltip={wires ? 'Hide wires' : 'Show wires'}
               onClick={() => setWirePref('wires', !wires)}>
         <LwIcon name={wires ? 'eyeOpen' : 'eyeShut'} size={14}/>
       </button>

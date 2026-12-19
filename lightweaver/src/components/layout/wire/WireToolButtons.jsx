@@ -66,7 +66,7 @@ export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
             return (
               <span key={id} className="wt-slot">
                 <button type="button" className={`tb-btn icon${pressed(id, item) ? ' active' : ''}`}
-                        data-testid={`wire-tool-${id}`} aria-pressed={pressed(id, item)} aria-label={item.label} title={item.label}
+                        data-testid={`wire-tool-${id}`} aria-pressed={pressed(id, item)} aria-label={item.label} title={item.label} data-tooltip={item.label}
                         aria-haspopup={menu ? 'menu' : undefined} aria-expanded={menu ? open === id : undefined}
                         onClick={() => press(id, item)}>
                   <LwIcon name={item.icon}/>
@@ -78,10 +78,10 @@ export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
                 )}
                 {id === 'export' && open === 'export' && (
                   <div className="la-tool-popout wt-pop wt-menu" role="menu" aria-label="Export" data-testid="wire-export-menu">
-                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-build" onClick={() => { setOpen(null); onOpenSpecs?.(); }}>Build sheet</button>
-                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-installer"
+                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-build" title="Build sheet" data-tooltip="Build sheet" onClick={() => { setOpen(null); onOpenSpecs?.(); }}>Build sheet</button>
+                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-installer" title="Installer sheet" data-tooltip="Installer sheet"
                             onClick={() => { setOpen(null); rootRef.current?.querySelector('[data-testid="installer-wiring-sheet-trigger"]')?.click(); }}>Installer sheet</button>
-                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-map" onClick={() => { setOpen(null); onOpenSpecs?.(); }}>LED map</button>
+                    <button type="button" role="menuitem" className="btn" data-testid="wire-export-map" title="LED map" data-tooltip="LED map" onClick={() => { setOpen(null); onOpenSpecs?.(); }}>LED map</button>
                   </div>
                 )}
               </span>
