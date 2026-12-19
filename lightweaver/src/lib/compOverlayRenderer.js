@@ -11,6 +11,9 @@ import { REAL_PATTERN_BY_ID } from '../v3/v3-data.js';
 import { timelineCardSentences } from './cardTimeline.js';
 import { compsNeedingRecording, liveArrangementSentences, prepareCompOverlaysForCard } from './compOverlayCardSave.js';
 
+// How many frames a recording draws at once (see createCompOverlayRenderer).
+const RENDER_POOL = 3;
+
 const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
 
 /**
@@ -19,8 +22,26 @@ const previewPalette = patternId => REAL_PATTERN_BY_ID.get(patternId)?.pal;
  * project's pattern settings). Returns `{ renderBaseFor(grouping), dispose() }`;
  * `renderBaseFor` takes a RESOLVED grouping and gives `renderBase(t)`.
  */
-export function createCompOverlayRenderer(project = {}, { createService = createPatternFrameService } = {}) {
-  let service = null;
+export function createCompOverlayRenderer(project = {}, { createService = createPatternFrameService, poolSize = RENDER_POOL } = {}) {
+  // A service draws one frame at a time. A few of them let a recording ask for
+  // the next frames while one is still drawing (bakeCompOverlay reads ahead),
+  // so a busy page (the canvas, Live) does not stretch the save frame by frame.
+  const services = [];
+  const idle = [];
+  const waiting = [];
+  const acquire = () => {
+    if (idle.length) return Promise.resolve(idle.pop());
+    if (services.length < Math.max(1, poolSize)) {
+      const service = createService();
+      services.push(service);
+      return Promise.resolve(service);
+    }
+    return new Promise(resolve => waiting.push(resolve));
+  };
+  const release = service => {
+    const next = waiting.shift();
+    if (next) next(service); else idle.push(service);
+  };
   return {
     renderBaseFor(grouping) {
       const inputs = buildLayoutFrameInputs({
@@ -29,12 +50,19 @@ export function createCompOverlayRenderer(project = {}, { createService = create
         hidden: {}, grouping, symmetry: project.symmetry || null, sidesMirrored: project.sidesMirrored,
         pattern: project.pattern || {}, paletteForPattern: previewPalette,
       });
-      return t => {
-        service ||= createService();
-        return renderIsolatedLayoutFrame({ inputs, t, previewTime: t }, service);
+      return async t => {
+        const service = await acquire();
+        try {
+          return await renderIsolatedLayoutFrame({ inputs, t, previewTime: t }, service);
+        } finally {
+          release(service);
+        }
       };
     },
-    dispose() { service?.dispose?.(); service = null; },
+    dispose() {
+      services.splice(0).forEach(service => service?.dispose?.());
+      idle.length = 0;
+    },
   };
 }
 

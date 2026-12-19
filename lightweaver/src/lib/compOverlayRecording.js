@@ -189,6 +189,9 @@ const abortError = () => Object.assign(new Error('The recording was stopped.'), 
  * estimateCompOverlayBake says so first.
  * Returns `{ bytes, byteLength, frameCount, fps, seconds, pixelCount, outputs }`.
  */
+// Base frames asked for ahead of the one being written.
+const READ_AHEAD = 4;
+
 export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = null, symmetry = null, renderBase, signal = null, ...options } = {}) {
   if (typeof renderBase !== 'function') throw new TypeError('A comp recording needs the pattern renderer.');
   const outputs = bakeOutputs(compiledWiring);
@@ -206,10 +209,21 @@ export async function bakeCompOverlay({ grouping, strips = [], compiledWiring = 
   const loopSeconds = frameCount / fps;
   const trails = createOverlayTrails();
   preRollOverlayTrails({ overlays: visibleOverlays(grouping), strips: strips || [], symmetry, trails, loopSeconds, fps });
+  // The base frames are asked for a few ahead (they do not depend on each
+  // other); the overlays and their trails are still applied strictly in order.
+  const ahead = [];
+  const ask = index => {
+    const frame = Promise.resolve().then(() => renderBase(index / fps));
+    frame.catch(() => {}); // a frame left unread after an earlier failure is not an unhandled rejection
+    ahead.push(frame);
+  };
+  for (let index = 0; index < Math.min(READ_AHEAD, frameCount); index += 1) ask(index);
   for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
     if (signal?.aborted) throw abortError();
     const t = frameIndex / fps;
-    const logical = compOverlayLogicalFrame(await renderBase(t), { grouping, strips, symmetry, t, trails, loopSeconds });
+    const base = await ahead.shift();
+    if (frameIndex + READ_AHEAD < frameCount) ask(frameIndex + READ_AHEAD);
+    const logical = compOverlayLogicalFrame(base, { grouping, strips, symmetry, t, trails, loopSeconds });
     for (const source of order) {
       const colour = source >= 0 ? logical[source] || BLACK : BLACK;
       bytes[cursor++] = colour.r;

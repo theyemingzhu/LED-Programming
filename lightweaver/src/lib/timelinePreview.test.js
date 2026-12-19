@@ -234,3 +234,28 @@ test('a held wipe is named on the plan', () => {
   const plan = timelinePreviewPlan(moments, timelineStateAt(moments, 10500), 10500);
   assert.deepEqual(plan.mix, { kind: 'picture', amount: 126, shape: { kind: 'wipe', dir: 'in' } });
 });
+
+test('a comp Moment that names no comp shows the first comp, whichever comp is open', async () => {
+  const { addColumn, selectColumn } = await import('./compColumns.js');
+  const strips = [{ id: 'a', pixelCount: 4 }, { id: 'b', pixelCount: 4 }];
+  let state = normalizeGroupings({ groupings: [{ id: 'g1', name: 'Piece', layers: [
+    { id: 'l1', name: 'Top', children: [{ stripId: 'a' }] },
+    { id: 'l2', name: 'Bottom', children: [{ stripId: 'b' }] },
+  ] }] }, strips);
+  state = setLayerLook(setLayerLook(state, 'g1', 'l1', { swatchId: 'ocean' }), 'g1', 'l2', { swatchId: 'ocean' });
+  state = addColumn(state, 'g1', { name: 'Night' }).state;
+  state = setLayerLook(setLayerLook(state, 'g1', 'l1', { swatchId: 'fire' }), 'g1', 'l2', { swatchId: 'fire' });
+  const look = (grouping, layerId) => grouping.layers.find(layer => layer.id === layerId).look?.swatchId;
+  for (const open of ['c1', 'c2']) {
+    const shown = selectColumn(state, 'g1', open);
+    const plain = resolvedGroupingForSource(shown, { kind: 'comp', groupingId: 'g1', swatches: {} });
+    assert.equal(look(plain, 'l1'), 'ocean', `with ${open} open`);
+    assert.equal(look(plain, 'l2'), 'ocean', `with ${open} open`);
+    // A layer change of that Moment lands on the first comp too.
+    const changed = resolvedGroupingForSource(shown, { kind: 'comp', groupingId: 'g1', swatches: { l1: 'aurora' } });
+    assert.equal(look(changed, 'l1'), 'aurora', `with ${open} open`);
+    assert.equal(look(changed, 'l2'), 'ocean', `with ${open} open`);
+    const night = resolvedGroupingForSource(shown, { kind: 'comp', groupingId: 'g1', columnId: 'c2', swatches: {} });
+    assert.equal(look(night, 'l1'), 'fire', `with ${open} open`);
+  }
+});
