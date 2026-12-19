@@ -361,7 +361,7 @@ export function varyMoment(playlist, momentId, { groupings = null, swatches = nu
   const index = list.findIndex(entry => entry?.id === momentId);
   const entry = list[index];
   if (!entry || entry.type !== 'comp') return playlist;
-  const own = layers || compPlayerLayers(groupings, entry.groupingId);
+  const own = layers || compPlayerLayers(groupings, entry.groupingId, entry.columnId || null);
   const options = swatches || Object.keys(groupings?.swatches || {}).map(id => ({ id, colours: [] }));
   const random = seededRandom(seed * 11 + 5);
   const changes = makeChanges({ layers: own, swatches: options, hue: hue ?? hueOfColours(options[0]?.colours) ?? 0, dwellSeconds: entry.dwellSeconds || 30, random, count: between(random, 2, 3) });

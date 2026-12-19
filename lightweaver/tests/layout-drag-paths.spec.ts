@@ -72,7 +72,8 @@ const tabs = (page: any) => page.getByTestId('arrangement-tabs').locator('[role=
 
 test('a comp tab lifts like a swatch and tells the Timeline when it lands there; a plain click still opens it', async ({ page }) => {
   await openLine(page);
-  await page.getByTestId('grouping-add').click();
+  await page.getByTestId('grouping-menu').click();
+  await page.getByTestId('grouping-new-arrangement').click();
   await expect(tabs(page)).toHaveCount(2);
   const second = tabs(page).nth(1);
   const secondId = (await second.getAttribute('data-comp-tab'))!;
@@ -97,7 +98,8 @@ test('a comp tab lifts like a swatch and tells the Timeline when it lands there;
 
 test('a comp let go anywhere but the Timeline does nothing', async ({ page }) => {
   await openLine(page);
-  await page.getByTestId('grouping-add').click();
+  await page.getByTestId('grouping-menu').click();
+  await page.getByTestId('grouping-new-arrangement').click();
   await addTimelineStandIn(page);
   const second = tabs(page).nth(1);
   const row = await centre(page.locator('.lyr-scroll .lyr-row').first());
@@ -108,7 +110,8 @@ test('a comp let go anywhere but the Timeline does nothing', async ({ page }) =>
 
 test('a swatch carried over a comp tab opens that comp after a moment', async ({ page }) => {
   await openLine(page);
-  await page.getByTestId('grouping-add').click();
+  await page.getByTestId('grouping-menu').click();
+  await page.getByTestId('grouping-new-arrangement').click();
   await expect(tabs(page)).toHaveCount(2);
   await tabs(page).nth(0).click();
   await expect(tabs(page).nth(0)).toHaveAttribute('aria-selected', 'true');

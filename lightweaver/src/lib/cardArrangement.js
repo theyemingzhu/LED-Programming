@@ -29,7 +29,8 @@ import { isBuiltPatternId, normalizeBuiltPattern, BUILT_ID_PREFIX } from './buil
 import { flowIndexes, flowSampleCount } from './layerFlow.js';
 import { playbackSourceIndices } from './wiringCompiler.js';
 import { groupingLines, kaleidoscopeParts, playsOwnLook, lookWithPattern, normalizeGroupings, resolveGrouping, resolvedActiveGrouping } from './groupings.js';
-import { entryArrangementId } from './playlistArrangements.js';
+import { entryArrangementId, entryColumnId, entryGrouping } from './playlistArrangements.js';
+import { columnView, viewKey } from './compColumns.js';
 import { CARD_HARDWARE_CAPABILITIES } from './cardRuntimeContract.js';
 import { CARD_LEGACY_TABLE_LIMITS } from './cardHardwareContract.js';
 import { sanitizeProjectId } from './projectIdentity.js';
@@ -235,9 +236,9 @@ export function cardArrangementOf(groupings, playlist = []) {
   const state = normalizeGroupings(groupings);
   const enabled = (Array.isArray(playlist) ? playlist : []).filter(entry => entry && entry.enabled !== false);
   if (enabled.some(entry => typeof entry.groupingId === 'string')) {
-    const id = entryArrangementId(enabled[0], state);
-    const chosen = state.groupings?.find(grouping => grouping.id === id);
-    // Resolved, so a swatch's own speed, brightness and hue reach the card.
+    // The entry's own comp (column) of that arrangement, resolved, so a
+    // swatch's own speed, brightness and hue reach the card.
+    const chosen = entryGrouping(enabled[0], state);
     if (chosen) return resolveGrouping(state, chosen);
   }
   return resolvedActiveGrouping(state);
@@ -253,10 +254,10 @@ export function groupingPlays(grouping) {
 // exactly what Layout shows. A comp is a reference to the arrangement, so there
 // is no copy to keep in step. Null when the arrangement or the wiring is
 // missing. An arrangement that asks for nothing plays the plain section zones.
-export function compLookZones({ groupings, groupingId, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
+export function compLookZones({ groupings, groupingId, columnId = null, zones = [], compiled, capabilities = CARD_HARDWARE_CAPABILITIES, native = null } = {}) {
   if (!groupings || typeof groupings !== 'object' || !compiled?.ok) return null;
   const state = normalizeGroupings(groupings);
-  const grouping = state.groupings?.find(item => item.id === groupingId);
+  const grouping = columnView(state, groupingId, columnId);
   if (!grouping) return null;
   const built = arrangementCardZonesForGrouping({ grouping: resolveGrouping(state, grouping), zones, compiled, capabilities, native });
   return built ? built.zones : zones;
@@ -604,25 +605,30 @@ export function arrangementCardZoneSets({
   const state = normalizeGroupings(groupings);
   const enabled = (Array.isArray(playlist) ? playlist : []).filter(entry => entry && entry.enabled !== false);
   if (!enabled.some(entry => typeof entry.groupingId === 'string')) return null;
-  const baseId = cardArrangementOf(state, enabled).id;
+  // A "view" is one comp of one arrangement: the arrangement's id, plus the
+  // column an entry plays when it has columns. Comps of one arrangement share a
+  // layout through the geometry key below, so they use one set.
+  const baseGrouping = cardArrangementOf(state, enabled);
+  const viewOfEntry = entry => entryGrouping(entry, state);
   const drawing = enabled.filter(entry => !isSequenceEntry(entry));
-  const ids = [baseId];
+  const views = new Map([[viewKey(baseGrouping), columnView(state, baseGrouping.id, baseGrouping.columnId)]]);
   for (const entry of drawing) {
-    const id = entryArrangementId(entry, state);
-    if (id && !ids.includes(id)) ids.push(id);
+    const view = viewOfEntry(entry);
+    if (view && !views.has(viewKey(view))) views.set(viewKey(view), view);
   }
+  const ids = [...views.keys()];
   if (ids.length < 2) return null;
 
   // One layout per arrangement, then identical layouts merged.
   const layouts = [];
   const setOfArrangement = new Map();
   for (const id of ids) {
-    const grouping = resolveGrouping(state, state.groupings.find(item => item.id === id));
+    const grouping = resolveGrouping(state, views.get(id));
     const built = arrangementCardZonesForGrouping({ grouping, zones, compiled, capabilities, native });
     const layoutZones = built ? built.zones : zones;
     const key = geometryKey(layoutZones);
     const same = layouts.findIndex(layout => layout.key === key);
-    if (same >= 0) { setOfArrangement.set(id, same); continue; }
+    if (same >= 0) { layouts[same].shared = true; setOfArrangement.set(id, same); continue; }
     layouts.push({ key, built, zones: layoutZones });
     setOfArrangement.set(id, layouts.length - 1);
   }
@@ -636,7 +642,7 @@ export function arrangementCardZoneSets({
   if (layouts.length < 2) return null;
 
   const setOfEntry = new Map();
-  for (const entry of drawing) setOfEntry.set(entry.id, setOfArrangement.get(entryArrangementId(entry, state)) ?? 0);
+  for (const entry of drawing) setOfEntry.set(entry.id, setOfArrangement.get(viewKey(viewOfEntry(entry) || {})) ?? 0);
   const zoneSets = layouts.slice(1).map(layout => layout.zones.map(setZoneOf));
 
   return {
@@ -644,9 +650,12 @@ export function arrangementCardZoneSets({
     baseZones: layouts[0].zones,
     zoneSets,
     setOfEntry,
-    lookZones(setNumber, entries = []) {
+    // `own` says the entries are already the arrangement's own zones with their
+    // looks (a comp's). On a layout several comps share, they are kept as they
+    // are: the layout's first comp must not overwrite another comp's looks.
+    lookZones(setNumber, entries = [], { own = false } = {}) {
       const layout = layouts[setNumber] || layouts[0];
-      const all = layout.built ? layout.built.lookZones(entries) : entries;
+      const all = layout.built && !(own && layout.shared) ? layout.built.lookZones(entries) : entries;
       if (!setNumber) return all;
       // A look on a set carries appearance only: the set holds the mirrors and
       // the source-only lines. Labels the set zone already has are left out.

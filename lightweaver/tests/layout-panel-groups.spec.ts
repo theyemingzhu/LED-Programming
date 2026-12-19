@@ -241,7 +241,7 @@ test('Layers and Comps group like any other panel: either can host a frame or be
   await dragByGrip(page, 'advanced', await barEnd(page, 'comps'), false);
   await expect(page.getByTestId('dock-group-target')).toBeVisible();
   await page.mouse.up();
-  await expect(page.getByTestId('dock-tabs-comps').getByRole('tab')).toHaveText(['Comps', 'Advanced']);
+  await expect(page.getByTestId('dock-tabs-comps').getByRole('tab')).toHaveText(['Arrangements', 'Advanced']);
   expect((await dockState(page)).groups.comps.tabs).toEqual(['comps', 'advanced']);
   // Layers dragged over the Swatches bar joins that frame as its last tab.
   await dragByGrip(page, 'layers', await barEnd(page, 'swatches'));

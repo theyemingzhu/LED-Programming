@@ -1,3 +1,4 @@
+import '../paint-live.css';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addBuiltSwatch, customSwatches, setLayerLook, setStripLook, swatchOf } from '../../../lib/groupings.js';
 import { starterRecipe } from '../../../lib/patternBuilder.js';
@@ -698,6 +699,14 @@ export function OverlaysPanel({ target, placed, swatchDrag = null }) {
       {!collapsed && (
         <div className="ptn-body" id="ptn-overlays-body">
           <div className="ptn-tabpanel" id="ptn-panel-overlays">
+            {placed.takes?.length > 0 && (
+              <>
+                <div className="pl-yours-label" data-testid="takes-label">Yours</div>
+                <div className="ptn-swatches ptn-overlay-swatches pl-yours" data-testid="pattern-takes" role="group" aria-label="Your takes">
+                  {placed.takes.map(placedSwatch)}
+                </div>
+              </>
+            )}
             {/* The same box as the pattern swatches, and as tall as Recent and the swatches together. */}
             <div className="ptn-swatches ptn-overlay-swatches" data-testid="pattern-placed" role="group" aria-label="Overlays"
                  ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={boxStyle}>

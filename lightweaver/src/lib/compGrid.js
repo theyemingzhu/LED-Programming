@@ -1,0 +1,117 @@
+// The Comps grid's reading and its one smart write (components/layout/comps).
+// Pure: no React. The columns and cells themselves are lib/compColumns.js.
+//
+//   rows    overlay rows first, then the arrangement's layers as the Layers
+//           panel lists them (strips are not rows).
+//   cells   what one comp plays on one row.
+
+import { allLayers, flattenGrouping, isKaleidoscope, kaleidoscopeSidesOf } from './groupings.js';
+import { activeColumnId, addOverlayRow, columnView, columnsOf, hasColumns, setOverlayCell } from './compColumns.js';
+import { MAX_OVERLAYS } from './overlays.js';
+import { rowsForEdit } from './compColumnCore.js';
+import { takeById } from './paintTake.js';
+
+/** The overlay rows of an arrangement: [{ id, name }]. */
+export function gridOverlayRows(grouping) {
+  return grouping ? rowsForEdit(grouping).map(row => ({ id: row.id, name: row.name })) : [];
+}
+
+/** The layer rows, in the Layers panel's order: [{ id, name, depth, parentId, parentName, sides, mirrorOfName }]. */
+export function gridLayerRows(grouping) {
+  const names = new Map(allLayers(grouping?.layers || []).map(layer => [layer.id, layer.name]));
+  return flattenGrouping(grouping).filter(row => row.type === 'layer').map(({ layer, depth, parentId }) => ({
+    id: layer.id,
+    name: layer.name,
+    depth,
+    parentId,
+    parentName: parentId ? names.get(parentId) || '' : '',
+    sides: isKaleidoscope(layer) ? kaleidoscopeSidesOf(layer) : 0,
+    mirrorOfName: layer.mirrorOf ? names.get(layer.mirrorOf) || '' : '',
+  }));
+}
+
+/**
+ * What a comp plays on a layer: { kind: 'look', swatchId } | { kind: 'off', swatchId }
+ * | { kind: 'mirror', name } | { kind: 'follows', name }. `view` is columnView of that comp.
+ */
+export function layerCell(view, row) {
+  const layer = allLayers(view?.layers || []).find(item => item.id === row.id);
+  if (!layer) return { kind: 'follows', name: row.parentName };
+  if (layer.mirrorOf) return { kind: 'mirror', name: row.mirrorOfName };
+  if (layer.look?.swatchId && layer.lookOn === false) return { kind: 'off', swatchId: layer.look.swatchId };
+  if (layer.look?.swatchId) return { kind: 'look', swatchId: layer.look.swatchId };
+  return { kind: 'follows', name: row.parentName };
+}
+
+const BLEND_NAMES = { cover: 'Cover', add: 'Add', shape: 'Shape' };
+
+/** The short note under an overlay cell: its blend when not Add, a fold that differs from the take's, a repeat. */
+export function overlayCellNote(cell) {
+  const notes = [];
+  if (cell?.blend && cell.blend !== 'add') notes.push(BLEND_NAMES[cell.blend] || cell.blend);
+  const picture = cell?.picture;
+  if (picture?.mode === 'take') {
+    const take = takeById(picture.takeId);
+    if (take && Number(picture.fold) !== Number(take.fold)) notes.push(`fold ${picture.fold}`);
+    if (Number(picture.every) > 0) notes.push(`every ${picture.every} s`);
+  }
+  return notes.join(' · ');
+}
+
+/** The overlay row of `columnId` that has no cell, first by row order; null when none. */
+export function firstEmptyOverlayRow(state, groupingId, columnId = null) {
+  const grouping = (state?.groupings || []).find(item => item.id === groupingId);
+  if (!grouping || !hasColumns(grouping)) return null;
+  const view = columnView(state, groupingId, columnId || activeColumnId(grouping));
+  const filled = new Set((view?.overlays || []).map(overlay => overlay.id));
+  return gridOverlayRows(grouping).find(row => !filled.has(row.id)) || null;
+}
+
+/**
+ * Put a take's overlay cell into the open comp: the first empty overlay row of
+ * that comp if it has one, else a new row. Returns { state, rowId, columnId, full }.
+ * `full` is true (state unchanged) when every row is used.
+ */
+export function placeTakeCell(state, groupingId, cell) {
+  const grouping = (state?.groupings || []).find(item => item.id === groupingId);
+  if (!grouping) return { state, rowId: null, columnId: null, full: false };
+  const columnId = activeColumnId(grouping);
+  const empty = firstEmptyOverlayRow(state, groupingId, columnId);
+  if (empty) {
+    const next = setOverlayCell(state, groupingId, columnId, empty.id, cell);
+    return { state: next, rowId: next === state ? null : empty.id, columnId, full: next === state };
+  }
+  const made = addOverlayRow(state, groupingId, { cell, columnId });
+  return { state: made.state, rowId: made.rowId, columnId, full: !made.rowId };
+}
+
+export const FULL_OVERLAYS_SENTENCE = `This comp has ${MAX_OVERLAYS} overlays. Remove one to add this take; it is saved in Yours.`;
+
+/**
+ * The comps of every arrangement as the Timeline offers them:
+ * [{ id: groupingId, columnId?, name }]. An arrangement with one comp lists by
+ * its own name and no column; with several, "Arrangement › Comp".
+ */
+export function compChoices(state) {
+  const out = [];
+  for (const grouping of state?.groupings || []) {
+    const columns = columnsOf(grouping);
+    const name = grouping.name || grouping.id;
+    if (columns.length < 2) { out.push({ id: grouping.id, name }); continue; }
+    for (const column of columns) out.push({ id: grouping.id, columnId: column.id, name: `${name} \u203A ${column.name}` });
+  }
+  return out;
+}
+
+/** The footer line: counts only, so it stays true. */
+export function gridSummary({ takes = 0, comps = 0 } = {}) {
+  const part = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return `${part(takes, 'take', 'takes')} \u00B7 ${part(comps, 'comp', 'comps')}`;
+}
+
+/** Where a header dragged to x lands among the headers' left/right edges: the index to move it to. */
+export function headerDropIndex(rects, x, fromIndex) {
+  let index = 0;
+  rects.forEach((rect, i) => { if (i !== fromIndex && x > rect.left + rect.width / 2) index += 1; });
+  return index;
+}

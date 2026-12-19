@@ -1,0 +1,36 @@
+/* Paint live: draw light on the Layout canvas and record it as a take.
+   The tool lives in the tool strip; its options take over the Control bar.
+   Warm dark, olive accents, tokens only (v3-styles.css). */
+.lw-paint-fold { stroke: var(--accent); stroke-opacity: 0.22; stroke-dasharray: 6 8; }
+.lw-paint-centre { fill: none; stroke: var(--accent-hi); stroke-opacity: 0.5; }
+.lw-paint-finger { fill: none; stroke: var(--text-hi); stroke-opacity: 0.6; }
+
+.lw-paint-bar .cb-name { max-width: none; }
+.lw-paint-bar .mini-seg { flex: none; }
+.lw-paint-bar .pl-seg-btn { min-width: var(--seg-w); text-align: center; }
+.lw-paint-bar .pl-seg-btn:disabled, .lw-paint-bar .pl-dot:disabled { opacity: 0.5; cursor: default; }
+.lw-paint-bar .pl-seg-btn--num { min-width: var(--seg-w); }
+.lw-paint-bar .pl-dots { display: inline-flex; align-items: center; gap: var(--space-2); }
+.lw-paint-bar .pl-dot { width: var(--paint-dot); height: var(--paint-dot); padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.lw-paint-bar .pl-dot[aria-pressed='true'] { border-color: var(--text-hi); }
+.lw-paint-bar .pl-say { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--text-mid)); }
+.lw-paint-bar .pl-rec-readout { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
+.lw-paint-bar .pl-rec-dot { width: var(--rec-dot); height: var(--rec-dot); border-radius: 50%; background: var(--danger); opacity: 0.45; }
+.lw-paint-bar .pl-rec-readout[data-recording='true'] .pl-rec-dot { opacity: 1; }
+.lw-paint-bar .pl-time { min-width: 4ch; color: var(--text-hi); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.lw-paint-bar .pl-rec-btn, .lw-paint-bar .pl-done-btn {
+  flex: none; width: var(--bar-btn-w); height: var(--chrome-row-h); padding: 0; border-radius: var(--r-sm); font: inherit; cursor: pointer; text-align: center;
+}
+.lw-paint-bar .pl-rec-btn { border: 1px solid var(--control-edge); background: var(--control-fill); color: var(--text-hi); }
+.lw-paint-bar .pl-rec-btn[aria-pressed='true'] { border-color: var(--danger); }
+.lw-paint-bar .pl-rec-btn:disabled { opacity: 0.5; cursor: default; }
+.lw-paint-bar .pl-done-btn { border: 1px solid var(--action-edge); background: var(--action-fill); color: var(--action-ink); font-weight: 600; }
+.lw-paint-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The takes in the Overlays tab. */
+.pl-yours-label { margin: var(--space-2) var(--space-2) 0; color: var(--text-lo); font-size: var(--text-caption); }
+.pl-yours { margin-top: var(--space-1); }
+
+/* The tool strip's Paint live button. */
+.la-tool-group .tb-btn.pl-tool svg { stroke-width: 1.4; }
+.lw-control-bar .mini-seg button { height: var(--chrome-row-h); }

@@ -564,3 +564,36 @@ test("a swatch's feel reaches the zone, and a still swatch compiles exactly as b
   // The other layer, with no feel, is untouched.
   assert.deepEqual(zoneOf(build('breathe'), 'Left'), zoneOf(build(null), 'Left'));
 });
+
+// ---- Comp columns: two comps of one arrangement share its geometry and keep their own looks.
+import { addColumn } from './compColumns.js';
+import { compLookZones } from './cardArrangement.js';
+import { zonesGeometryKey } from './cardArrangement.js';
+
+test('two comp entries on two columns of one arrangement share one zone set and play different looks', () => {
+  const p = piece({ a: 6, b: 6, c: 4 });
+  let { state, one, two } = twoArrangements(p);
+  const left = state.groupings.find(g => g.id === one).layers.find(l => l.name === 'Left').id;
+  state = setLayerLook(state, one, left, { swatchId: 'fire' });
+  const made = addColumn(state, one, { name: 'Night' });
+  state = setLayerLook(made.state, one, left, { swatchId: 'ocean' });
+  const compiled = compileWiring({ wiring: p.wiring, strips: p.strips });
+  const sections = compiled.zones.map(zone => ({ ...zone, patternId: 'aurora', brightness: 1, speed: 1, hueShift: 0 }));
+  const day = compLookZones({ groupings: state, groupingId: one, columnId: 'c1', zones: sections, compiled });
+  const night = compLookZones({ groupings: state, groupingId: one, columnId: made.columnId, zones: sections, compiled });
+  assert.equal(zonesGeometryKey(day), zonesGeometryKey(night));
+  const patterns = zones => zones.filter(zone => !zone.mirrorOf && !zone.sourceOnly).map(zone => zone.patternId).join();
+  assert.notEqual(patterns(day), patterns(night));
+  const comp = (id, groupingId, columnId) => ({ id, type: 'comp', groupingId, ...(columnId ? { columnId } : {}), label: id, enabled: true });
+  // Two comps of one arrangement need no extra set at all.
+  assert.equal(arrangementCardZoneSets({ groupings: state, zones: sections, compiled, playlist: [comp('x', one, 'c1'), comp('y', one, made.columnId)] }), null);
+  // Next to a different arrangement they share ONE set, and keep their own looks there.
+  const plan = arrangementCardZoneSets({ groupings: state, zones: sections, compiled, playlist: [comp('w', two), comp('x', one, 'c1'), comp('y', one, made.columnId)] });
+  assert.equal(plan.zoneSets.length, 1);
+  assert.equal(plan.setOfEntry.get('x'), 1);
+  assert.equal(plan.setOfEntry.get('y'), 1);
+  const asLook = zones => zones.map(zone => ({ id: zone.id, label: zone.label, patternId: zone.patternId, brightness: 1, speed: 1, hueShift: 0 }));
+  const dayOnSet = plan.lookZones(1, asLook(day), { own: true });
+  const nightOnSet = plan.lookZones(1, asLook(night), { own: true });
+  assert.notEqual(dayOnSet.map(z => z.patternId).join(), nightOnSet.map(z => z.patternId).join());
+});

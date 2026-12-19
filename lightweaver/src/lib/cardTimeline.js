@@ -19,7 +19,8 @@
 
 import { compLookZones, zoneLooksFromZones } from './cardArrangement.js';
 import { compNeedsRecording } from './compOverlayRecording.js';
-import { normalizeGroupings, resolveGrouping, setLayerLook } from './groupings.js';
+import { normalizeGroupings, resolveGrouping } from './groupings.js';
+import { columnView, setCellLook } from './compColumns.js';
 import { sanitizeProjectId } from './projectIdentity.js';
 
 export const CARD_TIMELINE_CUE_LIMIT = 96;
@@ -85,11 +86,12 @@ export function buildCardTimelineConfig({
 
   const cues = [];
   const compiledLooks = new Map();
-  const compile = (groupingId, layerId, swatchId) => {
-    const key = `${groupingId}\u0000${layerId}\u0000${swatchId}`;
+  const compile = (groupingId, columnId, layerId, swatchId) => {
+    const key = `${groupingId}\u0000${columnId || ''}\u0000${layerId}\u0000${swatchId}`;
     if (!compiledLooks.has(key)) {
-      const changed = setLayerLook(state, groupingId, layerId, { swatchId });
-      const arranged = compLookZones({ groupings: changed, groupingId, zones, compiled, ...(zoneCapabilities ? { capabilities: zoneCapabilities } : {}) });
+      // The change lands on the entry's own comp (column) of the arrangement.
+      const changed = setCellLook(state, groupingId, columnId, layerId, { swatchId });
+      const arranged = compLookZones({ groupings: changed, groupingId, columnId, zones, compiled, ...(zoneCapabilities ? { capabilities: zoneCapabilities } : {}) });
       const zoneId = layerZoneId(layerId);
       const found = arranged ? arranged.find(zone => zone.id === zoneId) : null;
       compiledLooks.set(key, found ? { zone: zoneId, look: cueLookOf(zoneLooksFromZones([found])[0]) } : null);
@@ -98,10 +100,10 @@ export function buildCardTimelineConfig({
   };
   for (const entry of entries) {
     if (entry.type !== 'comp' || !entry.changes?.length || !state) continue;
-    const grouping = state.groupings.find(item => item.id === entry.groupingId);
+    const grouping = columnView(state, entry.groupingId, entry.columnId || null);
     if (!grouping || compNeedsRecording(resolveGrouping(state, grouping), native)) continue;
     for (const change of entry.changes) {
-      const built = compile(entry.groupingId, change.layerId, change.swatchId);
+      const built = compile(entry.groupingId, entry.columnId || null, change.layerId, change.swatchId);
       if (built) {
         cues.push({
           id: entry.id, at: change.at * 100, zone: built.zone, fadeMs: change.fadeMs,

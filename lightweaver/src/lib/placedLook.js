@@ -31,6 +31,7 @@ import { applySymmetrySides } from './mirrorFrame.js';
 import { flippedPatternCoordinates } from './renderGeometry.js';
 import { normalizeOverlayMedia, overlayMediaSample } from './overlayMedia.js';
 import { isOverlayLoopId, overlayLoopSample } from './overlayLoops.js';
+import { cleanTakePicture, takePictureSample } from './paintTake.js';
 import { LWSEQ_HEADER_BYTES, LWSEQ_MAX_PIXELS, assertLwseqPixelCount, toLwseqBytes } from './standaloneController.js';
 
 // The same two limits the other recorders use. Kept as literals so this file
@@ -101,10 +102,12 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
   const media = raw.mode === 'media' ? normalizeOverlayMedia(raw.media) : null;
   // A ready loop from the Loop library (lib/overlayLoops.js): only its id is kept.
   const loop = !media && raw.mode === 'loop' && isOverlayLoopId(raw.loop) ? raw.loop : null;
+  // A painted take (lib/paintTake.js): only its id, fold and `every` are kept.
+  const take = !media && !loop && raw.mode === 'take' && typeof raw.takeId === 'string' && raw.takeId.trim() ? cleanTakePicture(raw) : null;
   const coloursIn = Array.isArray(raw.colours) ? raw.colours : [];
   return {
     kind: 'placed',
-    mode: media ? 'media' : loop ? 'loop' : raw.mode === 'sweep' ? 'sweep' : 'rings',
+    mode: media ? 'media' : loop ? 'loop' : take ? 'take' : raw.mode === 'sweep' ? 'sweep' : 'rings',
     frame: {
       x: number(rawFrame.x, home.x),
       y: number(rawFrame.y, home.y),
@@ -121,9 +124,10 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
     repeat: clamp(Math.round(number(raw.repeat, 2)), ...limits.repeat),
     speed: clamp(number(raw.speed, 0.3), ...limits.speed),
     reverse: raw.reverse === true,
-    alikeOnSides: raw.alikeOnSides !== false,
+    alikeOnSides: take ? false : raw.alikeOnSides !== false,
     ...(media ? { media } : {}),
     ...(loop ? { loop } : {}),
+    ...(take || {}),
   };
 }
 
@@ -207,6 +211,7 @@ export function placedLookColour(look, point, t = 0) {
  * can use the picture as a shape without reading its colours.
  */
 export function placedLookSample(look, point, t = 0) {
+  if (look.mode === 'take') return takePictureSample(look, point, t);
   const { u, v } = toPlacedFrame(look, point);
   if (look.mode === 'media') {
     return u < 0 || u > 1 || v < 0 || v > 1 ? null : overlayMediaSample(look.media, u, v, t);

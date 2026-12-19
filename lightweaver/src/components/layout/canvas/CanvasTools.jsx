@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
+import { enterPaintLive, exitPaintLive, usePaintLive } from './paintLiveStore.js';
 
 // The tools a viewer reaches with V, A, C, R, H and Z (P is the Draw button
 // beside them, O is Reflect). Icons only, thin lines, like the rest of the
@@ -14,6 +15,7 @@ const ICONS = {
   rotate: <path d="M13 8a5 5 0 1 1-1.600-3.700M13 2.500v3h-3"/>,
   reflect: <path d="M8 2v12M5.500 5 2.500 8l3 3zM10.500 5l3 3-3 3z"/>,
   hand: <path d="M5.500 8.500V4.200a1 1 0 0 1 2 0V7M7.500 7V3a1 1 0 0 1 2 0v4M9.500 7V3.800a1 1 0 0 1 2 0V8M11.500 6.200a1 1 0 0 1 2 0V10a4.500 4.500 0 0 1-4.500 4.500h-.700a4 4 0 0 1-2.800-1.200L2.800 10.400a1 1 0 0 1 1.400-1.400l1.300 1.300"/>,
+  paint: <path d="M13.500 2.500c.8.8.8 1.700 0 2.500L8.300 10.200 6 8l5.200-5.200c.8-.8 1.700-.8 2.300-.3zM5.700 8.800c-1.600.1-2.200 1.300-2.200 2.400 0 .8-.5 1.300-1 1.600 2.800.9 5.500-.2 5.500-2.200M6 8l2 2.200"/>,
   zoom: <path d="M7 11.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9zM10.300 10.300 14 14M5 7h4M7 5v4"/>,
 };
 
@@ -35,6 +37,20 @@ const Icon = ({ id }) => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
        strokeWidth="1.300" strokeLinecap="round" strokeLinejoin="round">{ICONS[id]}</svg>
 );
+
+// The Paint live tool: draw light on the artwork and record it as a take. Choosing it
+// puts its options in the Control bar; any other tool, or Done there, leaves it.
+export function PaintLiveToolButton({ onTool }) {
+  const paint = usePaintLive();
+  const label = 'Paint live';
+  return (
+    <button type="button" className={`tb-btn icon pl-tool${paint.active ? ' active' : ''}`} data-testid="layout-tool-paint" aria-pressed={paint.active}
+            aria-label={label} title="Paint live: draw light on the piece with a finger or mouse, and keep it as a take"
+            onClick={() => { if (paint.active) { exitPaintLive(); return; } onTool?.('select'); enterPaintLive(null); }}>
+      <Icon id="paint"/>
+    </button>
+  );
+}
 
 const titleOf = item => `${tip(item.register, item.label)}.${item.note}`.replace(/\.$/, '');
 
