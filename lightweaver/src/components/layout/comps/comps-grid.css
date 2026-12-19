@@ -60,7 +60,6 @@
 .cg-paint-row { width: var(--comp-gutter-w); height: var(--comp-row-h); padding: 0; border: 0; background: transparent; color: var(--text-faint); font: inherit; text-align: left; padding-left: var(--space-1); cursor: pointer; }
 .cg-paint-row:hover { color: var(--text-hi); }
 .cg-paint-row:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-.cg-foot { margin: 0; padding-right: var(--space-2); text-align: right; color: var(--text-lo); font-size: var(--text-caption); }
 
 
 /* Under the canvas: the grid, then the Timeline, in the one slot the Timeline had. */

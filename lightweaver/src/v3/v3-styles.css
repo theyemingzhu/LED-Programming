@@ -1591,3 +1591,6 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .app, [role="dialog"], [role="menu"] { -webkit-user-select: none; user-select: none; }
 .app :is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), code, pre, [data-selectable]),
 [role="dialog"] :is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), code, pre, [data-selectable]) { -webkit-user-select: text; user-select: text; }
+
+/* The comps summary is read by screen readers only; the chips already show the count. */
+.cg-foot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
