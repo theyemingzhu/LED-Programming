@@ -38,6 +38,17 @@ export const LW = {
   looks: <><path d="M1.8 6.6c1.6-3 3.6-3 5.2 0s3.6 3 5.2 0"/><path d="M1.8 11.4c1.6-2 3.6-2 5.2 0s3.6 2 5.2 0"/>{dot(14.2, 6.6)}{dot(14.2, 11.4)}</>,
   play: <><path d="M2 4h7.6M2 8h7.6M2 12h4.6"/><path d="M10.8 9.2v5.2l4-2.6z" fill="currentColor"/></>,
   workshop: <><rect x="1.8" y="5.4" width="12.4" height="8.2" rx="1.4"/><path d="M5.6 5.4V3.2h4.8v2.2M1.8 9h12.4"/>{dot(8, 9, 1)}</>,
+  // Wiring tools
+  wireTool: <><path d="M2.5 13.5c3 0 4-2.5 5.5-5s3-5 5.5-5"/><circle cx="13.5" cy="3.5" r="1.3"/><circle cx="2.5" cy="13.5" r="1.3"/></>,
+  reverseEnds: <path d="M2.5 5.5h10m-2.5-2.5 2.5 2.5-2.5 2.5M13.5 10.5h-10m2.5-2.5-2.5 2.5 2.5 2.5"/>,
+  joinStrips: <><path d="M2 8h4.5M9.5 8H14"/><circle cx="8" cy="8" r="1.5"/></>,
+  findWall: <path d="M5.5 10.5a4 4 0 1 1 5 0v1.5h-5zM6.5 14h3"/>,
+  testDots: <><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></>,
+  fromBehind: <><path d="M8 2v12"/><path d="M6 4 2.5 12H6zM10 4l3.5 8H10z"/></>,
+  colourOrder: <><circle cx="6" cy="6" r="3.2"/><circle cx="10" cy="6" r="3.2"/><circle cx="8" cy="10" r="3.2"/></>,
+  exportOut: <path d="M8 10V2.5m-3 3 3-3 3 3M3 9.5v4h10v-4"/>,
+  eyeOpen: <><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></>,
+  eyeShut: <path d="M1.5 8S4 3.5 8 3.5c.9 0 1.7.2 2.4.5M14.5 8s-2.5 4.5-6.5 4.5c-.9 0-1.7-.2-2.4-.5M2.5 2.5l11 11"/>,
 };
 
 export function LwIcon({ name, size = 16, className, strokeWidth }) {

@@ -61,6 +61,7 @@ export function layoutMenus(c) {
       { sep: true },
       ...(c.onToggleWireNumbers ? [{ id: 'view-wire-numbers', label: 'Wire numbers', checked: c.wireNumbers, run: c.onToggleWireNumbers }] : []),
       ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
+      ...(c.onToggleFromBehind ? [{ id: 'view-from-behind', label: 'From behind', checked: c.fromBehind, run: c.onToggleFromBehind }] : []),
       ...(c.onToggleRulers ? [{ id: 'view-rulers', label: 'Rulers', checked: c.rulers, run: c.onToggleRulers }] : []),
       ...(c.onClearGuides ? [{ id: 'view-clear-guides', label: 'Clear guides', run: c.onClearGuides }] : []),
       { id: 'view-smart-guides', label: 'Smart guides', checked: c.smartGuides, run: c.onToggleGuides },
