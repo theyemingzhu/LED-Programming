@@ -44,6 +44,17 @@
 .lw-menubar-sep { block-size: 0; margin-block: var(--space-1); border-top: var(--hair) solid var(--border-hair); }
 .lw-menubar-heading { padding-inline: var(--space-2); padding-block: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-micro); }
 
+/* Help > Search menus: one box at the top of Help, matches listed under it with the menu they live in. */
+.lw-menubar-search { padding-inline: var(--space-2); padding-block: var(--space-1); }
+.lw-menubar-search-box {
+  box-sizing: border-box; inline-size: 100%; block-size: var(--control-h-sm);
+  padding-inline: var(--space-2); border: var(--hair) solid var(--control-edge); border-radius: var(--r-sm);
+  background: var(--control-fill); color: var(--text-hi); font: inherit; font-size: var(--text-small);
+}
+.lw-menubar-search-box:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -1px; }
+.lw-menubar-search-box::-webkit-search-cancel-button { appearance: none; }
+.lw-menubar-where { color: var(--text-lo); font-size: var(--text-micro); margin-inline-start: var(--space-1); }
+
 /* On a narrower header the menus give way to the project name first. */
 /* The menus need about 330 px beside the crumb and the header tools: below 1360 px the header keeps its old room and the menus wait. */
 @media (max-width: 1359px) { .top-menus { display: none; } }

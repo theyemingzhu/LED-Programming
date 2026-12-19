@@ -89,7 +89,7 @@ function pitchOf(pixels) {
 // `marker`: per pixel 'white' | 'blue' | 'red' | 'dim' (see lib/wiringMarker.js). White and
 // red replace the pattern colour whatever the Light toggle says; 'dim' leaves
 // the pixel at its usual resting look.
-export function LedStyleStrip({ style, pixels, colours: patternColours, tint, scale, selected = false, stripId, marker = null }) {
+export function LedStyleStrip({ style, pixels, colours: patternColours, tint, scale, selected = false, stripId, marker = null, numbers = true }) {
   if (!pixels?.length) return null;
   const marked = Boolean(marker?.some(mark => mark === 'white' || mark === 'blue' || mark === 'red'));
   const colours = marked ? pixels.map((_, i) => MARKER_LIGHT[marker[i]] || patternColours[i] || null) : patternColours;
@@ -140,7 +140,7 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
             </>}
           </g>
         ))}
-        {detail === 'numbered' && <LedNumbers pixels={pixels} dirs={dirs} size={size} scale={scale} pitch={pitch}/>}
+        {detail === 'numbered' && numbers && <LedNumbers pixels={pixels} dirs={dirs} size={size} scale={scale} pitch={pitch}/>}
       </g>
     );
   }

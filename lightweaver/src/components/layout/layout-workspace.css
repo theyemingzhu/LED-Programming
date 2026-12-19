@@ -466,7 +466,7 @@
 
 /* The header slot, and what sits in it. The wrapper carries the same classes
    as the old toolbar so every rule that styles those controls still applies. */
-.top-tools { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
+.top-tools { display: flex; align-items: center; flex: none; margin-inline-start: auto; }
 .top-tools:empty { display: none; }
 .la.la--header.toolbar.la-workspace-toolbar {
   display: flex;
@@ -499,3 +499,8 @@
 }
 .la.la--header.la-workspace-toolbar .la-toolbar-end > .btn { height: var(--control-h-sm); min-height: var(--control-h-sm); }
 .la.la--header.la-workspace-toolbar .la-toolbar-end .la-change-help > summary { height: var(--control-h-sm); min-height: var(--control-h-sm); }
+
+/* One row, always: the header tools hold their size and never wrap. The crumb
+   is the part that gives way (its status words go first, then the name
+   shortens), so nothing in the bar is squeezed or pushed onto a second row. */
+.la.la--header .la-toolbar-end { flex-wrap: nowrap; flex: none; }

@@ -1,6 +1,6 @@
-import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
-import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
+import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
@@ -850,7 +850,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // The menu bar in the app header: the same commands as the buttons, panels and keys.
   const [menuSlot, setMenuSlot] = useState(null);
   const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  const [wireNumbersShown, setWireNumbersShown] = useState(readWireNumbersShown);
   const [theme, setTheme] = useState(currentTheme);
+  const [shade, setShade] = useState(currentShade);
   // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
   const [lightLevel, setLightLevel] = useState(readLedPreviewLevel);
   useEffect(() => {
@@ -860,7 +862,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, []);
   useEffect(() => {
     const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
-    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    const onTheme = event => { setTheme(event.detail?.theme || currentTheme()); setShade(event.detail?.shade || currentShade()); };
     window.addEventListener(ARTBOARD_EVENT, onArtboard);
     window.addEventListener(THEME_EVENT, onTheme);
     return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
@@ -870,9 +872,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menus = menuSlot ? layoutMenus({
     ...viewOptions,
+    wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
     fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
-    theme, setTheme: value => setTheme(setStudioTheme(value)),
+    theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),
@@ -896,6 +899,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       rulers, pxPerMm: state.pxPerMm, projectId,
     } : null,
     liveFrameRef,
+    wireMarks: layersMode === 'wiring' && wireNumbersShown,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
     strips: canvasStrips, layers, hidden, gpioColors: state.gpioColors, stripTints,
     sectionFamilies: state.sectionFamilies,
@@ -997,6 +1001,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const SPECS_TIP = 'Specs: pin map, power, chipset, build sheet and card tests';
   const SAVE_TIP = 'Save to card: check the lights and install this project on the connected card';
   // On a phone the actions keep their words; on desktop they are icon buttons in the toolbar.
+  // What this save will do on the card, in one sentence. The header keeps no
+  // "i" explainer (a toolbar is a toolkit): the sentence rides on Save's tooltip.
+  const changeSentence = !installerSetup && layoutChangeKind
+    ? (layoutChangeKind === 'hardware'
+      ? 'The card keeps the previous setup while you test the lights.'
+      : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
+    : '';
+  const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1021,13 +1033,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           data-testid="layout-check-and-install"
           aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
           aria-label={iconOnly ? 'Save to card' : undefined}
-          title={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
-          data-tooltip={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
+          title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-change-kind={layoutChangeKind || undefined}
           onClick={() => openCardFlow('install-project', { startProjectInstall: true, installerSetup })}
         >
           {iconOnly ? Icon.save : 'Save to card'}
         </button>
-        {!installerSetup && layoutChangeKind && (
+        {!installerSetup && layoutChangeKind && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
               aria-label="Installation info"

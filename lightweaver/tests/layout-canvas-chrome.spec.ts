@@ -167,7 +167,7 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(page.getByTestId('smart-gap')).toHaveCount(0);
   });
 
-  test('far out a strip is one line of light; close in every LED shows its number', async ({ page }) => {
+  test('far out a strip is one line of light; close in every LED shows its number in Wiring only', async ({ page }) => {
     await openFence(page);
     await expect(page.locator('[data-strip-chips="strip-1"]').first()).not.toHaveAttribute('data-detail', 'line');
     await page.getByTestId('layout-canvas-zoom').click();
@@ -175,10 +175,19 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-strip-chips="strip-1"][data-detail="line"]')).toHaveCount(1);
     for (let i = 0; i < 14; i += 1) await page.keyboard.press('Control+Equal');
-    await expect(page.getByTestId('led-numbers').first()).toBeAttached();
     // Close in the LEDs grow with the zoom, so they stay what you see.
     const chip = page.locator('[data-strip-chips="strip-1"] rect').first();
     expect((await chip.boundingBox())!.width).toBeGreaterThan(20);
+    // Wire numbers are for checking the wiring: Arrange never draws them, Wiring
+    // does, and View > Wire numbers turns them off there once it is aligned.
+    await expect(page.getByTestId('led-numbers')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="strip-dot-"]')).toHaveCount(0);
+    await page.getByTestId('mode-wiring').click();
+    await expect(page.getByTestId('led-numbers').first()).toBeAttached();
+    await page.getByTestId('menu-view').click();
+    await expect(page.getByTestId('menu-item-view-wire-numbers')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('menu-item-view-wire-numbers').click();
+    await expect(page.getByTestId('led-numbers')).toHaveCount(0);
   });
 
   test('the Layers panel top stays compact: slim title bar, no empty Overlays row', async ({ page }) => {

@@ -113,12 +113,19 @@ test('[F14] a length-only Layout save survives the card losing its own reboot re
 
   // This edit only changes the pixel count on the SAME pin (18) — F14's rule
   // says the card applies and reboots at once, no wiring candidate — so the
-  // explanation stays available on demand without filling the editing surface.
+  // explanation stays available on demand without filling the editing surface:
+  // on a wide window it rides on Save to card's tooltip (the header toolbar is a
+  // toolkit, with no "i" explainer); narrower, the "i" still opens it.
   await expect(page.getByTestId('layout-change-kind')).not.toBeVisible();
-  await page.getByTestId('layout-change-help-toggle').click();
-  await expect(page.getByTestId('layout-change-kind')).toBeVisible();
-  await expect(page.getByTestId('layout-change-kind')).toContainText('length-only change');
-  await page.getByTestId('layout-change-help-toggle').click();
+  const helpToggle = page.getByTestId('layout-change-help-toggle');
+  if (await helpToggle.count()) {
+    await helpToggle.click();
+    await expect(page.getByTestId('layout-change-kind')).toBeVisible();
+    await expect(page.getByTestId('layout-change-kind')).toContainText('length-only change');
+    await helpToggle.click();
+  } else {
+    await expect(page.getByTestId('layout-check-and-install')).toHaveAttribute('title', /length-only change/);
+  }
 
   await page.getByTestId('layout-check-and-install').click();
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project/);
