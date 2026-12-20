@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openMenu } from './harness/menus';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 import { guardRealCard } from './ux/journeyRecorder';
@@ -22,25 +23,25 @@ test('View offers four interface brightness levels and keeps the one picked', as
   const html = page.locator('html');
   const panel = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg-panel').trim());
 
-  await page.getByTestId('menu-view').click();
+  await openMenu(page, 'view');
   await page.getByTestId('menu-item-view-theme-medium-dark').click();
   await expect(html).toHaveAttribute('data-shade', 'medium');
   await expect(html).toHaveAttribute('data-theme', 'studio');
   const mediumDark = await panel();
 
-  await page.getByTestId('menu-view').click();
+  await openMenu(page, 'view');
   await page.getByTestId('menu-item-view-theme-dark').click();
   await expect(html).not.toHaveAttribute('data-shade', 'medium');
   expect(await panel()).not.toBe(mediumDark);
 
-  await page.getByTestId('menu-view').click();
+  await openMenu(page, 'view');
   await page.getByTestId('menu-item-view-theme-medium-light').click();
   await expect(html).toHaveAttribute('data-theme', 'daylight');
   await expect(html).toHaveAttribute('data-shade', 'medium');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(html).toHaveAttribute('data-theme', 'daylight');
   await expect(html).toHaveAttribute('data-shade', 'medium');
-  await page.getByTestId('menu-view').click();
+  await openMenu(page, 'view');
   await expect(page.getByTestId('menu-item-view-theme-medium-light')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('menu-item-view-theme-light').click();
   await expect(html).not.toHaveAttribute('data-shade', 'medium');
@@ -51,7 +52,7 @@ test('Help search finds a command by name and runs it with Enter', async ({ page
   await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
   await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(1);
-  await page.getByTestId('menu-help').click();
+  await openMenu(page, 'help');
   const search = page.getByTestId('menu-search');
   await expect(search).toBeFocused();
   await search.fill('zzqx');

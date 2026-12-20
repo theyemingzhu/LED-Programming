@@ -15,8 +15,8 @@ import { TOOLS_PLACE_EVENT, readToolsPlace } from '../../../../lib/toolsPlace.js
 export const TOOLS_OPEN_KEY = 'lw_layout_tools_open_v1';
 export const TOOLS_EVENT = 'lw:tools-strip';
 
-// Where the tools sit, as three choices under Tools (dragging the grip does the same).
-const TOOLS_PLACES = [['strip', 'Beside the canvas'], ['rail', 'In the left bar'], ['float', 'Floating']];
+// Where the tools sit, as two choices under Tools (dragging the grip does the same).
+const TOOLS_PLACES = [['strip', 'Beside the canvas'], ['float', 'Floating']];
 
 const readToolsOpen = () => { try { return window.localStorage.getItem(TOOLS_OPEN_KEY) !== '0'; } catch { return true; } };
 

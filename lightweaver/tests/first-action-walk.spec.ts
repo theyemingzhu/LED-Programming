@@ -62,6 +62,7 @@ async function readFirstAction(page: Page, step: string): Promise<FirstActionRep
       || el.classList.contains('lw-identity-name')
       || el.classList.contains('lw-status-update')
       || el.classList.contains('lw-icon-btn')
+      || el.classList.contains('card-page-tab')
       || el.getAttribute('data-testid') === 'board-setup-connect'
       || ['setup-identity-connection', 'setup-identity-lights', 'setup-project-name-edit', 'setup-optional-firmware'].includes(el.getAttribute('data-testid') || '')
     );

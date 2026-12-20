@@ -1,3 +1,4 @@
+import { openMenu } from './harness/menus';
 import { test, expect } from '@playwright/test';
 
 // Canvas chrome (round one of the visual upgrades): the Control bar says what is
@@ -184,7 +185,7 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(page.locator('[data-testid^="strip-dot-"]')).toHaveCount(0);
     await page.getByTestId('mode-wiring').click();
     await expect(page.getByTestId('led-numbers').first()).toBeAttached();
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await expect(page.getByTestId('menu-item-view-wire-numbers')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('menu-item-view-wire-numbers').click();
     await expect(page.getByTestId('led-numbers')).toHaveCount(0);
@@ -228,16 +229,16 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
   test('View turns the artboard off and switches the interface between dark and light', async ({ page }) => {
     await openFence(page);
     await expect(page.getByTestId('layout-artboard')).toHaveCount(1);
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await page.getByTestId('menu-item-view-artboard').click();
     await expect(page.getByTestId('layout-artboard')).toHaveCount(0);
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await page.getByTestId('menu-item-view-theme-light').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'daylight');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'daylight');
     await expect(page.getByTestId('layout-artboard')).toHaveCount(0);
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await expect(page.getByTestId('menu-item-view-theme-light')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('menu-item-view-theme-dark').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio');
@@ -247,15 +248,20 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await openFence(page);
     const bar = page.getByTestId('menu-bar');
     await expect(bar).toBeVisible();
-    await expect(bar.getByRole('menuitem')).toHaveText(['File', 'Edit', 'Object', 'Select', 'View', 'Window', 'Help']);
+    // One Menu button; its menu lists the seven names as submenus.
+    await expect(bar.getByTestId('menu-button')).toHaveAccessibleName('Menu');
+    await page.getByTestId('menu-button').click();
+    await expect(page.getByTestId('menu-root').getByRole('menuitem')).toHaveText(['File', 'Edit', 'Object', 'Select', 'View', 'Window', 'Help']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('menu-root')).toHaveCount(0);
 
     // View > Rulers turns the rulers off, and the tick follows.
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await expect(page.getByTestId('menu-item-view-rulers')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('menu-item-view-rulers').click();
     await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(0);
     // Moving across the bar with a menu open opens the next one.
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await page.getByTestId('menu-window').hover();
     await expect(page.getByTestId('menu-window-list')).toBeVisible();
     await expect(page.getByTestId('menu-view-list')).toHaveCount(0);
@@ -263,22 +269,42 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(page.getByTestId('menu-window-list')).toHaveCount(0);
 
     // Select > All, then Object > Rotate 90° right turns the strips.
-    await page.getByTestId('menu-select').click();
+    await openMenu(page, 'select');
     await page.getByTestId('menu-item-select-all').click();
     await expect(page.getByTestId('canvas-status-selection')).toContainText('8');
     const before = await saved(page);
-    await page.getByTestId('menu-object').click();
+    await openMenu(page, 'object');
     await page.getByTestId('menu-item-object-rotate-right').click();
     await expect.poll(async () => JSON.stringify((await saved(page))?.layout?.strips?.[0]?.pixels?.[1])).not.toBe(JSON.stringify(before.layout.strips[0].pixels[1]));
     // Edit > Undo puts it back.
-    await page.getByTestId('menu-edit').click();
+    await openMenu(page, 'edit');
     await page.getByTestId('menu-item-edit-undo').click();
     await expect.poll(async () => JSON.stringify((await saved(page))?.layout?.strips?.[0]?.pixels?.[1])).toBe(JSON.stringify(before.layout.strips[0].pixels[1]));
   });
 
+  test('the Menu button is on every page, opens by keyboard, and the top bar stays one compact row', async ({ page }) => {
+    await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+    const button = page.getByTestId('menu-button');
+    await expect(button).toBeVisible();
+    await expect(page.locator('.topbar .brand .name')).toBeHidden();
+    await expect(page.getByTestId('menu-bar').getByText('Edit', { exact: true })).toHaveCount(0);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('menu-root').getByRole('menuitem')).toHaveText(['File', 'View', 'Help']);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('menu-file-list')).toBeVisible();
+    await expect(page.getByTestId('menu-item-file-new')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByTestId('menu-file-list')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('menu-root')).toHaveCount(0);
+    const box = await page.locator('.topbar').boundingBox();
+    expect(box!.height).toBeLessThan(70);
+  });
+
   test('a number field with a range shows a slider that sets it', async ({ page }) => {
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('aside.rail')).toBeVisible();
+    await expect(page.getByTestId('room-switch')).toBeVisible();
     await page.evaluate(() => {
       const input = document.createElement('input');
       input.type = 'number'; input.min = '0'; input.max = '100'; input.step = '1'; input.value = '10';

@@ -340,7 +340,7 @@
 /* On a phone the crumb drops its "Projects /" prefix; the switcher stays as
    a small chevron before the project name, a full tap target. */
 @media (max-width: 640px) {
-  .topbar .crumb > span.home-switcher:first-child { display: inline-flex; flex: 0 0 auto; }
+  .topbar .crumb > span.home-switcher { display: inline-flex; flex: 0 0 auto; }
   .topbar .crumb .home-switcher-btn {
     display: inline-grid;
     place-items: center;

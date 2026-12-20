@@ -32,6 +32,11 @@ export const LW = {
   leds: <>{[3.4, 8, 12.6].flatMap(y => [3.4, 8, 12.6].map(x => dot(x, y, 1.25)))}</>,
   facing: <><path d="M8 13.6V4M4.7 7.3 8 4l3.3 3.3"/>{dot(8, 14, 1)}</>,
   heat: <><path d="M8 1.8c-1.4 2.2-3 3.1-3 5.4a3 3 0 0 0 6 0c0-2.3-1.6-3.2-3-5.4z"/><path d="M3 13.6h10" strokeDasharray="0.1 2.4"/></>,
+  // Comps bar, Timeline
+  boards: <><rect x="2" y="2.4" width="5.2" height="5" rx="1"/><rect x="8.8" y="2.4" width="5.2" height="5" rx="1"/><rect x="2" y="8.8" width="5.2" height="5" rx="1"/><rect x="8.8" y="8.8" width="5.2" height="5" rx="1"/></>,
+  film: <><rect x="2" y="3" width="12" height="10" rx="1.4"/><path d="M5 3v10M11 3v10M2 6.4h3M2 9.6h3M11 6.4h3M11 9.6h3"/></>,
+  section: <><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M2 8h12" strokeDasharray="1.4 1.6"/>{dot(8, 6, 0.9)}</>,
+  eye: <><path d="M1.6 8C3.2 5 5.4 3.6 8 3.6s4.8 1.4 6.4 4.4c-1.6 3-3.8 4.4-6.4 4.4S3.2 11 1.6 8z"/><circle cx="8" cy="8" r="2"/></>,
   // Rooms in the left bar
   card: <><rect x="3" y="2.6" width="10" height="10.8" rx="1.6"/><path d="M1.4 5.6H3M1.4 8H3M1.4 10.4H3M13 5.6h1.6M13 8h1.6M13 10.4h1.6"/>{dot(8, 8, 1.4)}</>,
   layout: <><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="1.6"/>{dot(5, 5.6)}{dot(7.4, 7.2)}{dot(9.8, 8.8)}{dot(12.2, 10.4, 0.8)}</>,

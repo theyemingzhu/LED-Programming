@@ -298,12 +298,13 @@ test.describe('[G2] Back stays in Studio', () => {
     await guardRealCard(page);
     await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
     const studioOrigin = new URL(page.url()).origin;
-    const rail = (name: string) => page.locator('.rail').getByRole('button', { name: roomForPlace(name), exact: true }).or(page.getByRole('button', { name: roomForPlace(name), exact: true })).first();
+    const rail = (name: string) => page.locator('.rail, .room-switch').getByRole('button', { name: roomForPlace(name), exact: true }).first();
     await expect(rail('Patterns')).toBeVisible({ timeout: 20_000 });
     await rail('Patterns').tap();
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=pattern');
+    // Play left the pages: its names open Layout (the Timeline is Layout's).
     await rail('Playlist').tap();
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout');
     await page.goBack();
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=pattern');
     await expect(page.locator('.pm')).toBeVisible();

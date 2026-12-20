@@ -1,0 +1,11 @@
+/* Wire marks in a layer row's gutter (WireMark.jsx). */
+.wire-line { flex: none; align-self: stretch; width: var(--space-1); margin: var(--comp-cell-pad) 0; border-radius: var(--hair); background: var(--wire, var(--border)); }
+/* Rows on one output run together as one line; the hairline row border is bridged. */
+.wire-line.is-up { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+.wire-line.is-down { margin-bottom: calc(var(--hair) * -1); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.wire-indent { flex: none; align-self: stretch; position: relative; width: calc(var(--depth, 1) * var(--space-2)); }
+/* A short elbow from the group's line down to this layer. */
+.wire-elbow { position: absolute; left: calc(var(--space-1) * -0.5); top: 0; width: calc(100% - var(--space-1)); height: calc(var(--comp-row-h) / 2); border-left: var(--hair) solid var(--text-faint); border-bottom: var(--hair) solid var(--text-faint); border-bottom-left-radius: var(--r-sm); }
+.wire-chip.lyr-tab { align-self: center; width: calc(var(--space-1) * 5.5); height: var(--layer-bar-h); margin: 0; border-radius: var(--r-sm); font-size: var(--text-micro); }
+.cg-label--wired { gap: var(--space-1); }
+.tl-layer-row .tl-gutter { padding-left: 0; }

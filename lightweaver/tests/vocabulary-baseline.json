@@ -41,13 +41,6 @@
     "src/v3/lw-production.jsx": 1,
     "src/v3/lw-settings.jsx": 1
   },
-  "=\"Patterns\"": {
-    "src/components/layout/layers/PatternPanel.jsx": 1,
-    "src/lib/cardReturnIntent.js": 2,
-    "src/v3/app.jsx": 1,
-    "src/v3/lw-pattern.jsx": 1,
-    "src/v3/lw-setup.jsx": 1
-  },
   "Pair": {
     "src/components/layout/shared/CardPushControl.jsx": 1,
     "src/lib/cardConnectionFlow.js": 2,

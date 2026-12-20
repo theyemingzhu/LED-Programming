@@ -1,0 +1,106 @@
+/* Patterns, in Layout's language: sentence case, the UI font, boxed fields,
+   flat docked panels. Sizes come from the --pl-* tokens in v3-styles.css.
+   Loaded after patterns-studio.css; scoped to .pm-studio so it wins by
+   specificity. */
+
+/* ── No letterspaced mono capitals on this page ─────────────────────────── */
+.pm.pm-workspace.pm-studio :is(.sec-h .t, .sec-h .m, .chip, .pm-saved, .pt-count, .pm-ledmode button, .pm-bank-scope, .pm-preview-meta .t, .pm-preview-meta .m, .pm-piece-toggle, .pmcard-nm, .mixtag, .pm-showall, .pm-section-footer, .pm-cardholds, .pmcard-pl-lab, .stack-library-tabs button) {
+  font-family: var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── Library column ─────────────────────────────────────────────────────── */
+.pm.pm-workspace.pm-studio .pm-bank-filters { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.pm.pm-workspace.pm-studio .pl-searchrow { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pl-searchrow .search { flex: 1 1 0; width: auto; max-width: none; min-width: 0; height: var(--pl-field-h); margin: 0; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--r-md); }
+.pm.pm-workspace.pm-studio .pl-searchrow .search input { font: 400 var(--text-control)/1 var(--font-ui); }
+.pl-icon-btn { display: inline-grid; place-items: center; flex: none; width: var(--pl-field-h); height: var(--pl-field-h); padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-canvas); color: var(--text-lo); cursor: pointer; }
+.pl-icon-btn:hover { color: var(--text-hi); }
+.pl-icon-btn.on { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-soft); }
+.pl-icon-btn svg { width: var(--pl-star); height: var(--pl-star); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pl-icon-btn.on svg { fill: currentColor; }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools { display: block; }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-tools .chips { flex-wrap: wrap; overflow: visible; gap: var(--space-1); }
+.pm.pm-workspace.pm-studio .chip { height: var(--pl-chip-h); padding: 0 var(--space-2); font-size: var(--text-small); }
+.pm.pm-workspace.pm-studio .pm-bank-filters .pt-count { display: block; margin: var(--space-1) 0 0; font-size: var(--text-caption); color: var(--text-faint); text-align: right; }
+.pm.pm-workspace.pm-studio .project-stack-library-head { display: flex; align-items: center; gap: var(--space-2); }
+
+/* Compact tiles: the ring picture, the name under it, a small star. */
+.pm.pm-workspace.pm-studio[data-library] .pm-cards, .pm.pm-workspace.pm-studio[data-library] .pm-cards.is-square { grid-template-columns: repeat(auto-fill, minmax(var(--pl-tile-min-w), 1fr)); gap: var(--space-1); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap { position: relative; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard { width: 100%; height: var(--pl-tile-h); padding: 0; gap: 0; background: var(--bg-canvas); border: 1px solid transparent; border-radius: var(--r-md); overflow: hidden; align-items: stretch; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard:hover { border-color: var(--border); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard.on { border-color: var(--live); box-shadow: none; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-led { flex: none; height: var(--pl-tile-led-h); padding: 0; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-row { justify-content: center; padding: 0 var(--space-1); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-nm { flex: 0 1 auto; justify-content: center; font-size: var(--text-small); font-weight: 400; color: var(--text-mid); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard.on .pmcard-nm { color: var(--text-hi); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-pl { position: absolute; top: var(--space-1); right: var(--space-1); padding: 0; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-pl .pmcard-pl-lab { display: none; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-pl .plstar { width: var(--pl-star); height: var(--pl-star); }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:not(.on) { opacity: 0; }
+.pm.pm-workspace.pm-studio .pm-cards .pmcard-wrap:hover .pmcard-pl, .pm.pm-workspace.pm-studio .pm-cards .pmcard-pl:focus-visible { opacity: 1; }
+
+/* ── The page bar's target chip ─────────────────────────────────────────── */
+.pl-target { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.pl-target-comp { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--pl-field-h); padding: 0 var(--space-2); border: var(--comp-amber-line) solid var(--live); border-radius: var(--r-md); background: var(--bg-canvas); min-width: 0; }
+.pl-target-spine { display: inline-flex; flex-direction: column; justify-content: space-between; flex: none; width: var(--pl-spine-w); height: var(--pl-spine-h); }
+.pl-target-spine i { flex: 1 1 0; background: var(--border); }
+.pl-target-name { font: 600 var(--text-small)/1 var(--font-ui); color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-target-sep { color: var(--text-faint); }
+.pl-target-layer { display: inline-flex; align-items: center; gap: var(--space-2); font: 400 var(--text-control)/1 var(--font-ui); color: var(--text-hi); white-space: nowrap; min-width: 0; }
+.pl-target-layer i { flex: none; width: var(--space-1); height: var(--space-4); background: var(--layer-2); border-radius: var(--r-sm); }
+
+/* ── With layers: library, the piece with its comps under it, the dock ──── */
+.pm.pm-workspace.pm-studio[data-layers] .pm-jump,
+.pm.pm-workspace.pm-studio[data-layers] .pm-preview-controls,
+.pm.pm-workspace.pm-studio[data-layers] .pm-piece-focus,
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-register,
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-list,
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-footer:not(:has([data-testid="return-to-layout-section"])),
+.pm.pm-workspace.pm-studio[data-layers] .pm-bank-context,
+.pm.pm-workspace.pm-studio[data-layers] .pm-bank-bar,
+.pm.pm-workspace.pm-studio[data-layers] .pm-instrument,
+.pm.pm-workspace.pm-studio[data-layers] .pm-aside.is-comp > :not(.pd) { display: none !important; }
+.pm.pm-workspace.pm-studio[data-layers] .pm-preview-pane { border: 0; background: transparent; padding: 0; }
+/* Arriving from a Layout section, the way back stays (layout-section-overview.spec.ts:7). */
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-footer > :not([data-testid="return-to-layout-section"]) { display: none; }
+.pl-comps { flex: none; max-height: var(--pl-comps-max-h); overflow: auto; border-top: 1px solid var(--border); }
+.pl-comps .cg { padding-right: 0; }
+
+@media (min-width: 1101px) {
+  .pm.pm-workspace.pm-studio[data-layers] .pm-grid { grid-template-columns: minmax(0, var(--pl-library-w)) minmax(0, 1fr) var(--pl-dock-w); gap: 0; }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-library-col { padding-right: var(--space-2); border-right: 1px solid var(--border); }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-piece-col { gap: 0; overflow: hidden; }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-aside { padding: 0; border-left: 1px solid var(--border); }
+}
+
+/* ── The right dock: flat panels, Layout's header ───────────────────────── */
+.pd { display: flex; flex-direction: column; min-width: 0; }
+.pd-panel { min-width: 0; }
+.pd-bar { cursor: default; }
+.pd-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--bg-panel); }
+.pd-empty { margin: 0; color: var(--text-faint); font-size: var(--text-small); }
+.pd-name { display: flex; align-items: center; gap: var(--space-2); font: 400 var(--text-control)/1 var(--font-ui); color: var(--text-hi); }
+.pd-chip { flex: none; width: var(--pl-stop-w); height: var(--pl-switch-h); border-radius: var(--r-sm); background: var(--border); }
+.pd-slider { display: grid; grid-template-columns: var(--pl-slider-label-w) minmax(0, 1fr) var(--pl-value-w); align-items: center; gap: var(--space-2); }
+.pd-slider-label { color: var(--text-mid); font-size: var(--text-control); }
+.pd-slider input[type="range"] { min-width: 0; width: 100%; accent-color: var(--accent); }
+.pd-slider-value { display: block; height: var(--pl-field-h); line-height: var(--pl-field-h); padding: 0 var(--space-2); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--text-hi); font: 400 var(--text-control)/var(--pl-field-h) var(--font-ui); text-align: left; }
+.pd-colour { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pd-stops { display: inline-flex; gap: var(--space-1); }
+.pd-stops i { width: var(--pl-stop-w); height: var(--pl-stop-h); border-radius: var(--r-md); }
+.pd-switch { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: none; color: var(--text-mid); font: 400 var(--text-control)/1 var(--font-ui); cursor: pointer; }
+.pd-switch i { position: relative; width: var(--pl-switch-w); height: var(--pl-switch-h); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-canvas); }
+.pd-switch i::after { content: ''; position: absolute; top: var(--comp-cell-pad); left: var(--comp-cell-pad); width: var(--pl-knob); height: var(--pl-knob); border-radius: 50%; background: var(--text-lo); transition: transform .12s; }
+.pd-switch.on i { background: var(--control-selected); border-color: var(--control-selected-edge); }
+.pd-switch.on i::after { transform: translateX(calc(var(--pl-switch-w) - var(--pl-switch-h))); background: var(--control-selected-ink); }
+
+/* ── Phone: the columns stack ───────────────────────────────────────────── */
+@media (max-width: 760px) {
+  .pm.pm-workspace.pm-studio[data-layers] .pm-piece-col { order: -1; }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-library-col { border-right: 0; padding-right: 0; }
+  .pm.pm-workspace.pm-studio[data-layers] .pm-aside { border-left: 0; }
+  .pm.pm-workspace.pm-studio .pm-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

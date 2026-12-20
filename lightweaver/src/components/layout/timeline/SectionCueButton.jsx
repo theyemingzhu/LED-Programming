@@ -8,6 +8,7 @@ import { MAX_TIMELINE_FADE_MS, makeComboPlaylistItem, normalizeCardPlaylist, nor
 import { stampArrangement } from '../../../lib/playlistArrangements.js';
 import { controllerWithPlaylist } from '../../../lib/playlistWrite.js';
 import { connectedCardTableLimits } from '../../../lib/cardCapabilityEvidence.js';
+import { LwIcon } from '../../icons/lwIcons.jsx';
 import { MenuHead, MenuItem, PopMenu } from './TimelineMenus.jsx';
 import { useTimelineStore } from './useTimelineStore.js';
 
@@ -78,8 +79,7 @@ export function SectionCueButton() {
     <>
       <button type="button" className="tl-btn" aria-haspopup="menu" aria-label="Add a section cue" title="Add a Moment that lights only one section"
               data-testid="timeline-section-cue" onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom }); }}>
-        {/* A strip with one stretch lit: the icon for "light only one section". */}
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M1.5 6h2M8.5 6h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.5"/><path d="M4.5 6h3" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/><path d="M4.5 3.2v5.6M7.5 3.2v5.6" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/></svg>
+        <LwIcon name="section" size={14}/>
       </button>
       {menu && (
         <PopMenu at={menu} label="Add a section cue" testId="timeline-section-cue-menu" onClose={() => { setMenu(null); setMessage(''); }}>

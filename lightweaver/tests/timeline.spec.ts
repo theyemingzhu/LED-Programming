@@ -102,7 +102,8 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   expect(fadeMs % 500).toBe(0);
 
   // Select the first Moment: its four layers appear. Drop a swatch on a layer row at some time.
-  await first.click({ position: { x: 20, y: 8 } });
+  // The left of a Moment holds its join (a new Moment arrives with a 6 s blend); click near its right end.
+  await first.click({ position: { x: (await first.boundingBox())!.width - 24, y: 8 } });
   await expect(page.getByTestId('timeline-layer-l1')).toBeVisible();
   await expect(page.getByTestId('timeline-layer-l4')).toBeVisible();
   const swatch = page.locator('[data-testid^="pattern-swatch-"]:not([data-testid="pattern-swatch-none"])').nth(5);
@@ -194,7 +195,7 @@ test('Wipe from the middle and a speed line are kept in the playlist across a re
   await expect(second).toBeVisible();
 
   // Fade: Wipe, then its direction, from the same menu.
-  await second.click({ button: 'right', position: { x: 30, y: 10 } });
+  await second.click({ button: 'right', position: { x: (await second.boundingBox())!.width - 40, y: 10 } });
   await page.getByTestId('timeline-menu-fade-wipe').click();
   await expect(page.getByTestId('timeline-menu-fade-wipe-dir-forward')).toBeVisible();
   await page.getByTestId('timeline-menu-fade-wipe-dir-out').click();
@@ -300,4 +301,53 @@ test('scrubbing to a time shows the same lights from wherever the playhead came'
   await scrubTo(25, '0:25 / 0:30');
   expect(await settled()).toBe(fromDay);
   expect(fromDay).not.toBe(night);
+});
+
+test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses the kind, its edge the length, and the loop seam edits the first Moment', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-toggle').click();
+  for (const id of ['g1', 'g2']) { await page.getByTestId('timeline-add').click(); await page.getByTestId(`timeline-add-comp-${id}`).click(); }
+  await expect.poll(async () => (await playlist(page)).map(entry => entry.fade)).toEqual([{ ms: 6000, kind: 'blend' }, { ms: 6000, kind: 'blend' }]);
+
+  // The mark opens icon buttons; Dissolve is one press, Wipe turns through its directions.
+  await page.getByTestId('timeline-join-comp-g2').click();
+  await expect(page.getByTestId('timeline-join-menu')).toBeVisible();
+  await page.getByTestId('timeline-join-kind-dissolve').click();
+  await expect.poll(async () => (await playlist(page))[1].fade).toMatchObject({ kind: 'dissolve', ms: 6000 });
+  await expect(page.getByTestId('timeline-wedge-comp-g2')).toHaveAttribute('data-kind', 'dissolve');
+  await page.getByTestId('timeline-join-kind-wipe').click();
+  await page.getByTestId('timeline-join-kind-wipe').click();
+  await expect.poll(async () => (await playlist(page))[1].fade).toMatchObject({ kind: 'wipe', dir: 'back' });
+  await page.getByTestId('timeline-join-kind-cut').click();
+  await expect.poll(async () => (await playlist(page))[1].fade).toMatchObject({ kind: 'cut', ms: 0 });
+  await page.keyboard.press('Escape');
+
+  // The right edge of the band sets the length.
+  await page.getByTestId('timeline-join-comp-g2').click();
+  await page.getByTestId('timeline-join-kind-blend').click();
+  await page.keyboard.press('Escape');
+  const grip = await centre(page.getByTestId('timeline-fade-comp-g2'));
+  await drag(page, { x: grip.x, y: grip.y }, { x: grip.x + 60, y: grip.y });
+  await expect.poll(async () => (await playlist(page))[1].fade.ms).toBeGreaterThan(6000);
+
+  // With the show on repeat the first Moment carries the join from the last one: the loop seam.
+  const seam = page.getByTestId('timeline-wedge-comp-g1');
+  await expect(seam).toHaveAttribute('data-seam', 'true');
+  await page.getByTestId('timeline-join-comp-g1').click();
+  await page.getByTestId('timeline-join-kind-dark').click();
+  await expect.poll(async () => (await playlist(page))[0].fade).toMatchObject({ kind: 'dark' });
+});
+
+test('the layer rows run across every Moment, name the selected Moment only, and draw a layer that does not change as one bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await seed(page);
+  await page.getByTestId('timeline-toggle').click();
+  for (const id of ['g1', 'g1']) { await page.getByTestId('timeline-add').click(); await page.getByTestId(`timeline-add-comp-${id}`).click(); }
+  await expect(page.getByTestId('timeline-layer-l1')).toBeVisible();
+  // Two Moments of one comp: each layer is a single bar across both.
+  await expect(page.getByTestId('timeline-layer-l1').getByTestId('timeline-bar-l1')).toHaveCount(1);
+  const row = (await page.getByTestId('timeline-layer-l1').locator('.tl-track').boundingBox())!;
+  const bar = (await page.getByTestId('timeline-bar-l1').first().boundingBox())!;
+  expect(bar.width).toBeGreaterThan(row.width * 0.9);
 });

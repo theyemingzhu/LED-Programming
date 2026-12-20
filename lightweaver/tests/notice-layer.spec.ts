@@ -100,7 +100,9 @@ async function geometry(page: Page) {
     const layer = document.querySelector('.lw-notice-layer') as HTMLElement;
     // The rail is a left column on desktop and the bottom tab bar on a phone
     // (styles/lw-phone.css); measure it rather than assume 58px on the left.
-    const railBox = (document.querySelector('.rail') as HTMLElement).getBoundingClientRect();
+    const railEl = document.querySelector('.rail') as HTMLElement | null;
+    // No rail wider than a phone: nothing to cover.
+    const railBox = railEl ? railEl.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 } as DOMRect;
     // The bar the stack docks on is whichever one runs along the bottom edge:
     // the status bar on desktop, the tab bar on a phone.
     const bottomBars = [...document.querySelectorAll('.status-bar, .rail')]

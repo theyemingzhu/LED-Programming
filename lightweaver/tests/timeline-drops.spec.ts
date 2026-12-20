@@ -129,7 +129,8 @@ test('a swatch on the middle of a one-layer comp block adds the change and selec
   await page.getByTestId('timeline-toggle').click();
   await send(page, 'lw:timeline-comp-drop', { groupingId: 'g2' }, { selector: '[data-testid="timeline-empty"]' });
   await send(page, 'lw:timeline-comp-drop', { groupingId: 'g1' }, { selector: MOMENTS, fx: 0.99 });
-  await page.getByTestId('timeline-moment-comp-g2').click({ position: { x: 4, y: 4 } });
+  const g2 = page.getByTestId('timeline-moment-comp-g2');
+  await g2.click({ position: { x: (await g2.boundingBox())!.width - 24, y: 4 } }); // the left holds its join
 
   await send(page, 'lw:timeline-swatch-drop', { swatchId: 's1' }, { selector: '[data-testid="timeline-moment-comp-g1"]', fx: 0.5 });
   await expect(page.getByTestId('timeline-notice')).toHaveText('Drop on a layer row');

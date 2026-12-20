@@ -24,6 +24,7 @@ export function layoutMenus(c) {
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
       { id: 'file-info', label: 'Installation info', disabled: !c.canInfo, run: c.info },
+      ...(c.openWorkshop ? [{ sep: true }, { id: 'file-workshop', label: 'Workshop…', run: c.openWorkshop }] : []),
     ] },
     { id: 'edit', label: 'Edit', items: [
       { id: 'edit-undo', label: 'Undo', shortcut: 'undo', disabled: !c.canUndo, run: c.undo },
@@ -80,7 +81,6 @@ export function layoutMenus(c) {
       { id: 'window-tools', label: 'Tools', checked: c.toolsOpen, run: () => c.setToolsOpen?.(!c.toolsOpen) },
       ...(c.toolsOpen ? [
         { id: 'window-tools-strip', label: 'Tools beside the canvas', radio: true, checked: c.toolsMode === 'strip', run: () => c.placeTools?.('strip') },
-        { id: 'window-tools-rail', label: 'Tools in the left bar', radio: true, checked: c.toolsMode === 'rail', run: () => c.placeTools?.('rail') },
         { id: 'window-tools-float', label: 'Tools floating', radio: true, checked: c.toolsMode === 'float', run: () => c.placeTools?.('float') },
       ] : []),
       { sep: true },

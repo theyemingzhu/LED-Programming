@@ -60,6 +60,7 @@ import './styles/lw-loader.css';
 // Approved public Studio polish. Kept out of card-main.jsx so it cannot alter
 // the signed embedded card bundle.
 import './styles/approved-ui-refinements.css';
+import './styles/card-page.css';
 // The phone shell (≤ 640px): tab bar, status line on top, notices that never
 // cover a control. Last, so it wins; public Studio only, like the line above.
 import './styles/lw-phone.css';

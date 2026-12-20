@@ -3,6 +3,7 @@
   --tl-gutter: 120px; /* the same number as GUTTER_PX in lib/timelineLayout.js */
   --tl-bar-h: calc(var(--space-1) * 6.5);
   --tl-row-h: calc(var(--space-1) * 5.5);
+  --tl-bar-inset: calc((var(--comp-row-h) - var(--layer-bar-h)) / 2);
   --tl-ruler-h: calc(var(--space-1) * 5);
   --tl-moments-h: calc(var(--space-1) * 8.5);
   --tl-bright-h: calc(var(--space-1) * 11);
@@ -58,7 +59,6 @@
 .tl-mini { flex: 1; min-width: 40px; display: flex; gap: 1px; height: calc(var(--space-1) * 3); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; overflow: hidden; cursor: pointer; }
 .tl-mini.is-empty { cursor: default; }
 .tl-mini-cell { flex-basis: 0; min-width: 2px; block-size: 100%; display: block; border-radius: 1px; background: var(--bg-elev-2); }
-.tl-engaged { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding-left: var(--space-2); color: var(--text-hi); font-size: var(--text-caption); white-space: nowrap; }
 .tl-card { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; padding: 0 var(--space-2); height: calc(var(--space-1) * 5.5); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-hi); font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
 .tl-card:hover { background: color-mix(in oklch, var(--text-hi) 14%, transparent); }
 .tl-dot { width: 6px; block-size: 6px; border-radius: 50%; background: var(--idle); }
@@ -79,7 +79,9 @@
 .tl-ruler { position: relative; block-size: 100%; cursor: col-resize; background: var(--bg-panel); }
 .tl-tick { position: absolute; top: 0; block-size: 100%; padding-left: var(--space-1); border-left: 1px solid var(--border-soft); color: var(--text-lo); font-family: var(--font-mono); font-size: var(--text-micro); line-height: calc(var(--space-1) * 5); pointer-events: none; }
 .tl-moments-row { height: var(--tl-moments-h); }
-.tl-layer-row, .tl-note-row, .tl-hint-row { height: var(--tl-row-h); }
+.tl-layer-row, .tl-note-row { height: var(--comp-row-h); }
+.tl-layer-row .tl-gutter { gap: var(--space-1); padding-left: var(--space-1); }
+.tl-layer-bar { flex: none; width: var(--space-1); align-self: stretch; margin: 2px 0; border-radius: 1px; background: var(--border); }
 .tl-bright-row { height: var(--tl-bright-h); }
 .tl-speed-row { height: var(--tl-speed-h); }
 .lyr-tab { flex: none; }
@@ -90,7 +92,7 @@
   position: absolute; top: 2px; bottom: 2px; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sm); border: 1px solid color-mix(in oklch, black 40%, transparent);
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: white; /* ink on the colour fill, whatever the theme */
 }
-.tl-moment.is-selected { border-color: var(--text-hi); box-shadow: 0 0 0 1px var(--text-hi); z-index: 2; }
+.tl-moment.is-selected { border-color: var(--text-hi); box-shadow: 0 0 0 1px var(--text-hi); }
 .tl-moment.is-dragging { opacity: 0.8; z-index: 5; cursor: grabbing; }
 .tl-wedge { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, black, transparent); mask-image: linear-gradient(90deg, black, transparent); }
 /* The kind of fade at a glance: Blend is the soft wedge above, Wipe a hard edge
@@ -105,9 +107,11 @@
   -webkit-mask-size: 4px 4px, 100% 100%; mask-size: 4px 4px, 100% 100%;
   -webkit-mask-composite: source-in; mask-composite: intersect;
 }
-.tl-moment-label { position: absolute; left: var(--space-1); right: calc(var(--space-1) * 6); bottom: 2px; display: flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; pointer-events: none; z-index: 1; }
+.tl-weave { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--comp-stripe-min); padding: var(--comp-stripe-min) 0; pointer-events: none; }
+.tl-weave i { flex: 1 1 0; min-height: var(--comp-stripe-min); background: var(--bg-elev-2); }
+.tl-eye { color: var(--live); }
+.tl-moment-label { position: absolute; left: calc(var(--space-1) + var(--join-w, 0px)); right: calc(var(--space-1) * 6); bottom: 2px; display: flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; pointer-events: none; z-index: 2; }
 .tl-moment-name { pointer-events: auto; padding: 0 var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 65%, transparent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.tl-moment-len { padding: 0 var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 65%, transparent); font-family: var(--font-mono); font-size: var(--text-micro); }
 .tl-rename { color: var(--text-hi); pointer-events: auto; width: 100%; min-width: 60px; padding: 0 var(--space-1); border: 1px solid var(--accent-hi); border-radius: var(--r-sm); background: var(--bg-app); color: var(--text-hi); font: inherit; }
 .tl-more { position: absolute; top: 1px; right: calc(var(--space-1) * 2); display: grid; place-items: center; width: 18px; block-size: 18px; padding: 0; border: 0; border-radius: var(--r-sm); background: color-mix(in oklch, black 52%, transparent); color: white; opacity: 0; cursor: pointer; }
 .tl-moment:hover .tl-more, .tl-moment:focus-within .tl-more, .tl-more.is-shown { opacity: 1; }
@@ -121,12 +125,48 @@
 .tl-insert { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent-hi); z-index: 6; pointer-events: none; }
 .tl-tip { position: absolute; z-index: 7; top: 2px; left: var(--space-2); padding: 0 var(--space-1); border-radius: var(--r-sm); background: var(--text-hi); color: var(--bg-app); font-size: var(--text-caption); white-space: nowrap; pointer-events: none; }
 
+/* ---- joins: the incoming Moment's fade as a band on the boundary ---- */
+.tl-join { position: absolute; top: 2px; bottom: 2px; z-index: 1; pointer-events: none; }
+.tl-join-band {
+  position: absolute; inset: 0; pointer-events: auto; cursor: pointer; overflow: hidden;
+  clip-path: polygon(var(--join-slant) 0, 100% 0, calc(100% - var(--join-slant)) 100%, 0 100%);
+  -webkit-mask-image: linear-gradient(90deg, black, transparent); mask-image: linear-gradient(90deg, black, transparent);
+}
+.tl-join[data-kind='wipe'] .tl-join-band { -webkit-mask-image: none; mask-image: none; }
+.tl-join[data-kind='dissolve'] .tl-join-band {
+  -webkit-mask-image: radial-gradient(circle, black 38%, transparent 44%), linear-gradient(90deg, black, transparent);
+  mask-image: radial-gradient(circle, black 38%, transparent 44%), linear-gradient(90deg, black, transparent);
+  -webkit-mask-size: 4px 4px, 100% 100%; mask-size: 4px 4px, 100% 100%; -webkit-mask-composite: source-in; mask-composite: intersect;
+}
+.tl-join[data-kind='dark'] .tl-join-band { -webkit-mask-image: none; mask-image: none; background: linear-gradient(90deg, transparent, color-mix(in oklch, black 92%, transparent) 50%, transparent) !important; }
+.tl-join[data-kind='dark'] .tl-join-band .tl-weave { display: none; }
+.tl-join-line { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: color-mix(in oklch, white 85%, transparent); pointer-events: none; }
+.tl-join.is-selected .tl-join-band { box-shadow: inset 0 0 0 2px var(--live); }
+.tl-join.is-selected .tl-join-line { background: var(--live); }
+.tl-join-mark {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; display: grid; place-items: center; padding: 0;
+  width: var(--join-mark); height: var(--join-mark); border: 1px solid var(--text-hi); border-radius: 50%; background: var(--bg-app); color: var(--text-hi);
+  pointer-events: auto; cursor: pointer;
+}
+.tl-join.is-selected .tl-join-mark { border-color: var(--live); color: var(--live); }
+.tl-join-mark:hover { background: var(--bg-elev); }
+.tl-join-grip { right: -2px; left: auto; width: 5px; pointer-events: auto; cursor: col-resize; background: color-mix(in oklch, var(--text-hi) 30%, transparent); border-radius: 2px; opacity: 0; }
+.tl-join:hover .tl-join-grip, .tl-join.is-selected .tl-join-grip, .tl-join-grip:hover { opacity: 1; }
+.tl-join[data-kind='cut'] .tl-join-grip { right: auto; left: calc(var(--join-mark) / 2 + 2px); }
+.tl-join-pop { display: flex; gap: var(--space-1); min-width: 0; padding: var(--space-1); }
+.tl-join-pick { display: grid; place-items: center; width: var(--join-pop-btn); height: var(--join-pop-btn); padding: 0; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text-mid); cursor: pointer; }
+.tl-join-pick:hover, .tl-join-pick:focus-visible { background: var(--bg-sel); color: var(--text-hi); outline: none; }
+.tl-join-pick[aria-checked="true"] { border-color: var(--live); color: var(--live); }
+
+/* ---- layer bars: every Moment of the show, one row per layer ---- */
+.tl-lbar { position: absolute; top: var(--tl-bar-inset); height: var(--layer-bar-h); box-sizing: border-box; border-radius: var(--r-sm); background: var(--bg-elev-2); box-shadow: inset 0 0 0 1px color-mix(in oklch, black 25%, transparent); pointer-events: none; }
+.tl-lbar--hatch { background: repeating-linear-gradient(135deg, var(--bg-elev-2) 0 var(--space-1), var(--bg-elev) var(--space-1) var(--space-2)); opacity: 0.7; }
+.tl-span { box-shadow: 0 0 0 1px color-mix(in oklch, var(--live) 55%, transparent); border-radius: var(--r-sm); }
+
 /* ---- layer clips ---- */
-.tl-span { position: absolute; top: 0; bottom: 0; }
-.tl-clip { position: absolute; top: 2px; bottom: 2px; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sm); background: var(--bg-elev-2); color: white; cursor: default; }
-/* A linked clip reads quieter than a change, by a shade over its fill, not a
-   filter: a filter would grey its label too. */
-.tl-clip.is-linked::before { content: ''; position: absolute; inset: 0; background: color-mix(in oklch, black 35%, transparent); pointer-events: none; }
+.tl-span { position: absolute; top: var(--tl-bar-inset); height: var(--layer-bar-h); }
+.tl-clip { position: absolute; top: 0; bottom: 0; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sm); background: var(--bg-elev-2); color: white; cursor: default; }
+/* A linked clip is only a label over the layer's own bar; a change is a clip of its own. */
 .tl-clip.is-change { cursor: pointer; }
 .tl-clip.is-selected { box-shadow: 0 0 0 1px var(--text-hi); z-index: 2; }
 .tl-clip-label { position: absolute; z-index: 1; left: var(--space-1); top: 50%; transform: translateY(-50%); padding: 0 var(--space-1); border-radius: var(--r-sm); background: color-mix(in oklch, black 60%, transparent); display: flex; align-items: center; gap: var(--space-1); max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; white-space: nowrap; font-size: var(--text-caption); text-shadow: 0 1px 2px black; pointer-events: none; }
@@ -222,6 +262,30 @@
 .tl .is-drop-over { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 .tl-moment[data-uses-swatch], .tl-mini-cell[data-uses-swatch] { outline: 1px solid var(--accent-hi); outline-offset: -1px; }
 .tl-card-mark { display: inline-grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--warn); color: var(--bg-panel); font-size: var(--text-micro); line-height: normal; }
+
+/* ---- perform and record (docs/timeline.md). Red is --record and nothing else is red. ---- */
+.tl-rec .tl-rec-dot { fill: var(--record); }
+.tl-rec[aria-pressed="true"], .tl-rec.is-armed { box-shadow: none; background: transparent; }
+.tl-rec.is-armed { color: var(--text-hi); animation: tl-rec-pulse 1.4s ease-in-out infinite; }
+.tl-rec.is-recording { color: var(--record); background: color-mix(in oklch, var(--record) 18%, transparent); }
+.tl-rec.is-recording .tl-rec-ring { fill: color-mix(in oklch, var(--record) 18%, transparent); }
+.tl-rec.is-full:not(.is-recording) .tl-rec-dot, .tl-rec.is-recording.is-full .tl-rec-dot { fill: none; stroke: var(--record); stroke-width: 1.5; }
+@keyframes tl-rec-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .tl-rec.is-armed { animation: none; } }
+.tl-rec-count { flex: none; color: var(--warn); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; white-space: nowrap; }
+.tl-fade-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none; box-sizing: border-box; height: calc(var(--space-1) * 5.5); padding: 0 var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-app); color: var(--text-hi);
+  font-family: var(--font-mono); font-size: var(--text-caption); white-space: nowrap; cursor: pointer;
+}
+.tl-fade-chip:hover { background: color-mix(in oklch, var(--text-hi) 10%, var(--bg-app)); }
+.tl-fade-chip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.tl-bar[data-recording] [data-testid="timeline-section-cue"] { opacity: 0.3; }
+.tl[data-recording] .tl-playhead::before { background: var(--record); }
+.tl[data-recording] .tl-playhead i { background: var(--record); }
+.tl-take-line { position: absolute; bottom: 0; block-size: calc(var(--space-1) / 2); background: var(--live); pointer-events: none; z-index: 2; }
+.tl-take-line.is-recording { background: var(--record); }
+.tl-ahead { position: absolute; z-index: 2; top: var(--tl-ruler-h); bottom: 0; right: 0; background: color-mix(in oklch, var(--bg-app) 65%, transparent); pointer-events: none; }
 
 /* Quiet clips (visual upgrades round three): each Moment is its colours as still
    light, with no boxes, no dots and no handles until the pointer asks for them.

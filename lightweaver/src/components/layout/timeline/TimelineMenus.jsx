@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { handleMenuKey } from '../../../lib/menuNav.js';
+import { JoinIcon } from './JoinIcons.jsx';
 
 // A small popup menu at a point (or under a button). Closes on Escape, on an outside press, and after a choice.
-export function PopMenu({ at, label, onClose, children, testId }) {
+export function PopMenu({ at, label, onClose, children, testId, className = '' }) {
   const ref = useRef(null);
   const typeAhead = useRef({});
   // Escape and a choice hand focus back to whatever had it when the menu opened.
@@ -29,7 +30,7 @@ export function PopMenu({ at, label, onClose, children, testId }) {
   const left = Math.max(4, Math.min(at.x, window.innerWidth - 200));
   const top = Math.max(4, Math.min(at.y, window.innerHeight - 240));
   return (
-    <div ref={ref} className="tl-menu" role="menu" aria-label={label} data-testid={testId} style={{ left, top }}
+    <div ref={ref} className={`tl-menu${className ? ` ${className}` : ''}`} role="menu" aria-label={label} data-testid={testId} style={{ left, top }}
          onKeyDown={event => { handleMenuKey(event, ref.current, typeAhead.current); }}>
       {children}
     </div>
@@ -93,6 +94,34 @@ export function MomentMenu({ at, name, fadeKind, fadeDir, canSplit, canVary, onC
       <MenuRule/>
       <MenuItem testId="timeline-menu-tune" onClick={go('tune')}>Tune</MenuItem>
       <MenuItem testId="timeline-menu-remove" onClick={go('remove')}>Remove</MenuItem>
+    </PopMenu>
+  );
+}
+
+
+const JOIN_KINDS = [['blend', 'Blend'], ['wipe', 'Wipe'], ['dissolve', 'Dissolve'], ['dark', 'Through dark'], ['cut', 'Cut']];
+const WIPE_ORDER = ['forward', 'back', 'out', 'in'];
+const WIPE_NAMES = { forward: 'forward', back: 'backward', out: 'from the middle', in: 'from the ends' };
+
+/** A join's choices: icon buttons only, the names are tooltips. Wipe is one button; pressed again it turns to its next direction. */
+export function JoinPopover({ at, name, kind, dir, onChoose, onClose }) {
+  const current = dir || 'forward';
+  const press = value => {
+    if (value === 'wipe' && kind === 'wipe') onChoose({ kind: 'wipe', dir: WIPE_ORDER[(WIPE_ORDER.indexOf(current) + 1) % WIPE_ORDER.length] });
+    else onChoose({ kind: value, ...(value === 'wipe' ? { dir: current } : {}) });
+  };
+  const left = Math.max(4, at.x - 4);
+  return (
+    <PopMenu at={{ x: left, y: Math.max(4, at.y - 8 - 34) }} label={`Join into ${name}`} onClose={onClose} testId="timeline-join-menu" className="tl-join-pop">
+      {JOIN_KINDS.map(([value, label]) => {
+        const text = value === 'wipe' ? `Wipe, ${WIPE_NAMES[current]}${kind === 'wipe' ? '. Press again to turn it.' : ''}` : label;
+        return (
+          <button key={value} type="button" role="menuitemradio" aria-checked={kind === value} className="tl-join-pick" title={text} aria-label={text}
+                  data-testid={`timeline-join-kind-${value}`} onClick={() => press(value)}>
+            <JoinIcon kind={value} dir={value === 'wipe' ? current : undefined}/>
+          </button>
+        );
+      })}
     </PopMenu>
   );
 }

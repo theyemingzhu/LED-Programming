@@ -94,6 +94,8 @@ test('a fresh Studio offers the legacy installed project without implicit adopti
   await expectInstalledHome(page);
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id);
   expect(before).not.toBe(PROJECT_ID);
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
   await expect.poll(() => page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
@@ -121,6 +123,8 @@ test('unreadable legacy looks block explicit adoption and preserve the open draf
   const before = await draft();
   expect(before.id).not.toBe(PROJECT_ID);
 
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
   await expect(page.getByTestId('setup-adoption-error')).toContainText('Studio could not read every look on this card');
   expect(await draft()).toEqual(before);
@@ -178,6 +182,8 @@ test('"Open installed project" explicitly opens the card copy when another proje
   // The installed home distinguishes the draft and offers explicit adoption.
   await expect(page.getByTestId('card-draft-difference'))
     .toContainText(/different project|draft/i, { timeout: 10000 });
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
   const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
   await expect.poll(async () => (await draft()).id).toBe(PROJECT_ID);
@@ -204,6 +210,8 @@ test('missing wiring safety readback requires explicit adoption even in a fresh 
   await connectLegacyCard(page);
   await expect(page.getByTestId('installed-project-open')).toBeVisible();
   await expect(page.getByTestId('setup-card-ready')).toHaveCount(0);
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
   await expectInstalledHome(page);
 });
@@ -281,6 +289,8 @@ test('a card project adoption failure the owner triggers is always visible, neve
     body: JSON.stringify({ ...legacyStatus(), outputs: [] }),
   }));
 
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await page.getByTestId('installed-project-open').click();
   await expect(page.getByTestId('setup-adoption-error')).toBeVisible({ timeout: 10000 });
   await expect(page.getByTestId('setup-adoption-error')).toContainText('did not report any light outputs');

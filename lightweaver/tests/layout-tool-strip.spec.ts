@@ -217,21 +217,12 @@ test('the tools tear off by their grip, float, and dock in the left bar or besid
   await page.reload();
   await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'float');
 
-  // Dropped on the left bar it docks there, under the rooms.
-  const rail = (await page.locator('aside.rail').boundingBox())!;
-  const grip2 = (await page.getByTestId('layout-tool-strip-grip').boundingBox())!;
-  await page.mouse.move(grip2.x + grip2.width / 2, grip2.y + grip2.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'rail');
-  await expect(page.locator('aside.rail').getByTestId('layout-tool-strip')).toBeVisible();
-  await page.locator('aside.rail').getByRole('button', { name: 'Hand', exact: true }).click();
-  await expect(page.locator('aside.rail').getByRole('button', { name: 'Hand', exact: true })).toHaveAttribute('aria-pressed', 'true');
-
+  // There is no left bar on desktop any more (the pages switch from the top bar), so
+  // 'rail' is no longer a place; the Window menu offers beside-the-canvas and floating.
   // The Window menu puts it back beside the canvas.
   await page.getByTestId('dock-window-menu').click();
-  await expect(page.getByTestId('dock-tools-rail')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('dock-tools-rail')).toHaveCount(0);
+  await expect(page.getByTestId('dock-tools-float')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('dock-tools-strip').click();
   await expect(page.getByTestId('layout-tool-strip')).toHaveAttribute('data-place', 'strip');
   expect(Math.abs((await body.boundingBox())!.x - docked.x)).toBeLessThan(1);

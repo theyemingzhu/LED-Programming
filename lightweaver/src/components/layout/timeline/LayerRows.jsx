@@ -3,6 +3,8 @@ import { changeTenthsFromX, fadeFromDrag, formatFade, timeToX } from '../../../l
 import { swatchGradient, swatchLabel } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 import { MomentArrangement } from './MomentArrangement.jsx';
+import { wireJoins } from './layerChips.js';
+import { WireChip, WireIndent, WireLine } from '../comps/WireMark.jsx';
 
 const LinkGlyph = () => (
   <svg className="tl-link" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false">
@@ -10,16 +12,53 @@ const LinkGlyph = () => (
   </svg>
 );
 
-// One row per player layer of the selected comp Moment, in the Layers panel's
-// order, with its GPIO chip. Each row draws the layer's clips across the
-// Moment: the comp's own swatch first (linked, edited in the Layers panel),
-// then one clip per change. Times are relative to the Moment's start.
-export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, selectedChangeId, onSelectChange, actions }) {
+// The show's layers, one row each, in the Layers panel's order, across every Moment.
+// A layer's bar is its swatch in each comp Moment (the same colours as the comps
+// sheet); neighbouring Moments that give a layer the same pattern draw one bar.
+// A Moment that is not a comp draws a muted hatched bar. Names and the editable
+// clips (the comp's own swatch, then one clip per change) belong to the selected
+// Moment only. Times in clips are relative to that Moment's start.
+
+/** The layer ids of the show, the first comp's (or the selected one's) order first. */
+export function showLayerIds(moments, selectedId) {
+  const comps = moments.filter(moment => moment.type === 'comp');
+  const lead = comps.find(moment => moment.id === selectedId) || comps[0];
+  const seen = new Set();
+  const ids = [];
+  for (const moment of [lead, ...comps]) {
+    for (const layer of moment?.layers || []) if (!seen.has(layer.layerId)) { seen.add(layer.layerId); ids.push(layer.layerId); }
+  }
+  return ids;
+}
+
+// Pieces of one layer's row: [{ startMs, endMs, swatchId|null, hatch }], the same pattern run together.
+export function layerPieces(moments, layerId) {
+  const pieces = [];
+  for (const moment of moments) {
+    const end = moment.startMs + moment.lengthMs;
+    if (moment.type !== 'comp') { pieces.push({ startMs: moment.startMs, endMs: end, swatchId: null, hatch: true }); continue; }
+    const layer = moment.layers.find(item => item.layerId === layerId);
+    if (!layer) continue;
+    const own = moment.changes.filter(change => change.layerId === layerId).sort((a, b) => a.atMs - b.atMs);
+    const zero = own.find(change => change.atMs <= 0);
+    const stops = [{ atMs: 0, swatchId: zero ? zero.swatchId : layer.swatchId }, ...own.filter(change => change.atMs > 0).map(change => ({ atMs: change.atMs, swatchId: change.swatchId }))];
+    stops.forEach((stop, index) => {
+      if (!stop.swatchId) return;
+      pieces.push({ startMs: moment.startMs + stop.atMs, endMs: index + 1 < stops.length ? moment.startMs + stops[index + 1].atMs : end, swatchId: stop.swatchId, hatch: false });
+    });
+  }
+  return pieces.reduce((merged, piece) => {
+    const last = merged[merged.length - 1];
+    if (last && last.endMs === piece.startMs && last.hatch === piece.hatch && last.swatchId === piece.swatchId) last.endMs = piece.endMs;
+    else merged.push({ ...piece });
+    return merged;
+  }, []);
+}
+
+export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arrangements, chips, selectedChangeId, onSelectChange, actions }) {
   const [draft, setDraft] = useState(null); // { id, at?, fadeMs? }
-  const changes = moment.changes.map(change => {
-    if (draft?.id !== change.id) return change;
-    return { ...change, ...(draft.atMs !== undefined ? { atMs: draft.atMs } : {}), ...(draft.fadeMs !== undefined ? { fadeMs: draft.fadeMs } : {}) };
-  }).sort((a, b) => a.atMs - b.atMs);
+  const selected = moments.find(moment => moment.id === selectedId && moment.type === 'comp') || null;
+  const rect = selected ? { x: timeToX(selected.startMs, pxPerSecond), w: timeToX(selected.lengthMs, pxPerSecond) } : null;
 
   const startMove = (event, change) => {
     event.stopPropagation();
@@ -28,10 +67,10 @@ export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, sele
     const start = change.atMs / 100;
     trackPointer(event, {
       threshold: 0,
-      onMove: dx => setDraft({ id: change.id, atMs: changeTenthsFromX(timeToX(start * 100, pxPerSecond) + dx, pxPerSecond, moment.seconds) * 100 }),
+      onMove: dx => setDraft({ id: change.id, atMs: changeTenthsFromX(timeToX(start * 100, pxPerSecond) + dx, pxPerSecond, selected.seconds) * 100 }),
       onEnd: ({ dx, cancelled }) => {
         setDraft(null);
-        if (!cancelled) actions.moveChange(change.id, changeTenthsFromX(timeToX(start * 100, pxPerSecond) + dx, pxPerSecond, moment.seconds));
+        if (!cancelled) actions.moveChange(change.id, changeTenthsFromX(timeToX(start * 100, pxPerSecond) + dx, pxPerSecond, selected.seconds));
       },
     });
   };
@@ -49,35 +88,53 @@ export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, sele
     });
   };
 
-  return moment.layers.map(layer => {
-    const own = changes.filter(change => change.layerId === layer.layerId);
+  const changes = selected ? selected.changes.map(change => {
+    if (draft?.id !== change.id) return change;
+    return { ...change, ...(draft.atMs !== undefined ? { atMs: draft.atMs } : {}), ...(draft.fadeMs !== undefined ? { fadeMs: draft.fadeMs } : {}) };
+  }).sort((a, b) => a.atMs - b.atMs) : [];
+
+  const layerIds = showLayerIds(moments, selectedId);
+  const joins = wireJoins(layerIds.map(id => chips.get(id)?.output ?? null));
+  return layerIds.map((layerId, rowIndex) => {
+    const chip = chips.get(layerId) || { name: layerId, colour: undefined };
+    const pieces = layerPieces(moments, layerId);
+    const layer = selected?.layers.find(item => item.layerId === layerId);
+    const editable = interactive && layer;
+    const own = editable ? changes.filter(change => change.layerId === layerId) : [];
     // Clips: [{ atMs, swatchId, change|null }] in time order.
-    const stops = [{ atMs: 0, swatchId: layer.swatchId, change: null }, ...own.filter(change => change.atMs > 0).map(change => ({ atMs: change.atMs, swatchId: change.swatchId, change }))];
+    const stops = editable ? [{ atMs: 0, swatchId: layer.swatchId, change: null }, ...own.filter(change => change.atMs > 0).map(change => ({ atMs: change.atMs, swatchId: change.swatchId, change }))] : [];
     const zero = own.find(change => change.atMs <= 0);
-    if (zero) stops[0] = { atMs: 0, swatchId: zero.swatchId, change: null, linkedTo: zero };
-    const chip = chips.get(layer.layerId) || { name: layer.layerId, number: '', colour: undefined, mix: false };
+    if (zero && stops.length) stops[0] = { atMs: 0, swatchId: zero.swatchId, change: null, linkedTo: zero };
     return (
-      <div className="tl-row tl-layer-row" key={layer.layerId} data-testid={`timeline-layer-${layer.layerId}`}>
+      <div className="tl-row tl-layer-row" key={layerId} data-testid={`timeline-layer-${layerId}`}>
         <div className="tl-gutter">
-          <span className={`lyr-tab${chip.mix ? ' is-mix' : ''}`} style={chip.colour ? { background: chip.colour } : undefined} aria-hidden="true">{chip.number}</span>
+          <WireLine chip={chip} join={joins[rowIndex]}/>
+          <WireIndent depth={chip.depth}/>
+          <WireChip chip={chip}/>
           <span className="tl-gutter-name" title={chip.name}>{chip.name}</span>
         </div>
         <div className="tl-track">
-          <div className="tl-span" style={{ left: rect.x, width: rect.w }} data-timeline-drop="layer"
-               data-layer-id={layer.layerId} data-moment-id={moment.id}>
-            {stops.map((stop, index) => {
-              const next = stops[index + 1];
-              const left = timeToX(stop.atMs, pxPerSecond);
-              const width = Math.max(6, timeToX((next ? next.atMs : moment.lengthMs) - stop.atMs, pxPerSecond));
-              const change = stop.change;
-              const previous = stops[index - 1];
-              const label = swatchLabel(arrangements, stop.swatchId) || (stop.swatchId ? '' : 'No pattern of its own');
-              const fadePx = change ? timeToX(change.fadeMs, pxPerSecond) : 0;
-              const selected = change && change.id === selectedChangeId;
-              return (
+          {pieces.map(piece => (
+            <span key={`${piece.startMs}-${piece.hatch ? 'h' : piece.swatchId}`} className={`tl-lbar${piece.hatch ? ' tl-lbar--hatch' : ''}`} aria-hidden="true"
+                  data-testid={piece.hatch ? undefined : `timeline-bar-${layerId}`}
+                  style={{ left: timeToX(piece.startMs, pxPerSecond), width: Math.max(2, timeToX(piece.endMs - piece.startMs, pxPerSecond)), background: piece.hatch ? undefined : swatchGradient(arrangements, piece.swatchId) || undefined }}/>
+          ))}
+          {editable && (
+            <div className="tl-span" style={{ left: rect.x, width: rect.w }} data-timeline-drop="layer"
+                 data-layer-id={layerId} data-moment-id={selected.id}>
+              {stops.map((stop, index) => {
+                const next = stops[index + 1];
+                const left = timeToX(stop.atMs, pxPerSecond);
+                const width = Math.max(6, timeToX((next ? next.atMs : selected.lengthMs) - stop.atMs, pxPerSecond));
+                const change = stop.change;
+                const previous = stops[index - 1];
+                const label = swatchLabel(arrangements, stop.swatchId) || (stop.swatchId ? '' : 'No pattern of its own');
+                const fadePx = change ? timeToX(change.fadeMs, pxPerSecond) : 0;
+                const picked = change && change.id === selectedChangeId;
+                return (
                 <div key={`${index}-${change?.id || 'own'}`}
-                     className={`tl-clip${change ? ' is-change' : ' is-linked'}${selected ? ' is-selected' : ''}`}
-                     style={{ left, width, background: swatchGradient(arrangements, stop.swatchId) || undefined }}
+                     className={`tl-clip${change ? ' is-change' : ' is-linked'}${picked ? ' is-selected' : ''}`}
+                     style={{ left, width, background: change ? swatchGradient(arrangements, stop.swatchId) || undefined : 'transparent' }}
                      data-testid={change ? `timeline-change-${change.id}` : `timeline-linked-${layer.layerId}`}
                      tabIndex={change ? 0 : -1} role={change ? 'button' : undefined}
                      aria-label={change ? `${chip.name} changes to ${label}` : `${chip.name} plays ${label}, set in the Layers panel`}
@@ -104,9 +161,10 @@ export function LayerRows({ moment, rect, pxPerSecond, arrangements, chips, sele
                                    style={{ left: Math.max(0, Math.min(fadePx, width - 6)) }} onPointerDown={event => startFade(event, change)}/>}
                   {draft?.id === change?.id && change && <span className="tl-tip" role="status">{draft.atMs !== undefined ? `At ${formatFade(draft.atMs)} s` : `Fade ${formatFade(draft.fadeMs)} s`}</span>}
                 </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     );

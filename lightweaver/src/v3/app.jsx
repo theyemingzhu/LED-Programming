@@ -124,6 +124,9 @@ import {
   TEST_STRIP_CHANGED_EVENT,
 } from '../lib/testStrip.js';
 import { LayoutScreen } from './lw-layout.jsx';
+import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
+import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
+import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
 import { markCardSectionNavigation } from './cardWorkspaceRoute.js';
 import {
   bareRouteFor,
@@ -469,11 +472,19 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
   // must not double-commit, so key handling marks the edit settled first.
+  const layoutMenusActive = useLayoutMenusActive();
+  const [theme, setTheme] = useState(currentTheme);
+  const [shade, setShade] = useState(currentShade);
+  useEffect(() => {
+    const onTheme = event => { setTheme(event.detail?.theme || currentTheme()); setShade(event.detail?.shade || currentShade()); };
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => window.removeEventListener(THEME_EVENT, onTheme);
+  }, []);
   const [nameDraft, setNameDraft] = useState(null);
   const nameSettledRef = useRef(false);
   const startRename = () => { nameSettledRef.current = false; setNameDraft(projectName); };
@@ -523,12 +534,12 @@ function TopBar({ projectName, projectNameInputRef, lifecycleLabel, onlineStatus
           <span className="sr-only">Open Projects</span>
         </button>
       )}
-      {/* The Layout screen puts its menu bar here (a portal): File, Edit, Object, Select, View, Window, Help. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="" />}
+      {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
+          the other pages carry the app menus (File, View, Help) from here. */}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>
-        <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} /><span className="sep">/</span>
         {nameDraft !== null ? (
           <input
             className="proj proj-edit"
@@ -554,16 +565,19 @@ function TopBar({ projectName, projectNameInputRef, lifecycleLabel, onlineStatus
             onClick={startRename}
           >{projectName}</button>
         )}
+        {/* Status is a dot; the sentence lives in its tooltip and accessible name. */}
         {hasUnsavedChanges && !onlineStatus && (
-          <span className="proj-dirty" data-testid="project-dirty-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
+          <span className="proj-dirty" data-testid="project-dirty-dot" role="img" aria-label={lifecycleLabel || 'Unsaved changes'} title={lifecycleLabel || 'Unsaved changes'} />
         )}
         {!onlineStatus && lifecycleLabel && (
-          <span className="proj-status" data-testid="project-lifecycle-label">{lifecycleLabel}</span>
+          <span className="proj-status" data-testid="project-lifecycle-label" title={lifecycleLabel}><span className="sr-only">{lifecycleLabel}</span></span>
         )}
+        <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} />
       </>}{onlineStatus && (
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
+      {roomSwitch}
       {/* The Layout screen puts its view, preview and save controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
@@ -581,8 +595,42 @@ function TopBar({ projectName, projectNameInputRef, lifecycleLabel, onlineStatus
 }
 
 /* ---------- Left rail: four rooms ---------- */
-const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern, play: I.playlist };
-function Rail({ view, navigate, openCard, readOnly = false, customerHome = false }) {
+const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern };
+// Phones keep the bottom tab bar; everywhere wider the pages switch from the top bar.
+const PHONE_QUERY = '(max-width: 640px)';
+function useIsPhone() {
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_QUERY).matches));
+  useEffect(() => {
+    const query = window.matchMedia?.(PHONE_QUERY);
+    if (!query) return undefined;
+    const onChange = () => setPhone(query.matches);
+    onChange();
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+  return phone;
+}
+
+/* ---------- Page switch: the three pages as icons in the top bar ---------- */
+function RoomSwitch({ view, navigate, openCard, readOnly = false }) {
+  const currentRoom = roomForView(view)?.id;
+  return (
+    <div className="room-switch" role="group" aria-label="Pages" data-testid="room-switch">
+      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }) => {
+        const active = currentRoom === id;
+        return (
+          <button key={id} type="button" aria-label={label} title={label} data-tooltip={label}
+            aria-current={active ? 'page' : undefined}
+            className={"room-switch-item" + (active ? " on" : "")}
+            onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
+            <span className="ico" aria-hidden="true">{ROOM_ICONS[id]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+function Rail({ view, navigate, openCard, readOnly = false, customerHome = false, phone = false }) {
   if (customerHome) {
     // Their list, and the piece they opened. No maker rooms, no Workshop.
     return (
@@ -606,6 +654,8 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
       </aside>
     );
   }
+  // Wider than a phone the pages switch from the top bar and there is no rail.
+  if (!phone) return null;
   const currentRoom = roomForView(view)?.id;
   const item = ({ id, label, home }) => {
     const active = currentRoom === id;
@@ -653,14 +703,13 @@ function RoomPanes({ views, activeView, children }) {
 // URL and the screen follows, exactly like the rail.
 const ROOM_TABS = {
   looks: [
-    { id: 'choose', label: 'Choose', view: 'pattern', tab: '' },
-    { id: 'stacks', label: 'Saved', view: 'pattern', tab: 'stacks' },
+    // Saved looks is a filter inside the Library (#screen=pattern&tab=stacks
+    // still opens it), so the Library tab stays lit for both.
+    { id: 'choose', label: 'Library', view: 'pattern', tab: '', alsoTabs: ['stacks'] },
     { id: 'design', label: 'Design', view: 'look-design', tab: '' },
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
-  ],
-  play: [
-    { id: 'timeline', label: 'Timeline', view: 'playlist', tab: '' },
-    { id: 'live-sound', label: 'Live sound', view: 'show', tab: '' },
+    // Live sound was Play's second tab; Play left the pages (2026-12-19).
+    { id: 'live-sound', label: 'Sound', view: 'show', tab: '' },
   ],
 };
 function RoomHeader({ room, view, tab, onSelect }) {
@@ -669,7 +718,7 @@ function RoomHeader({ room, view, tab, onSelect }) {
     <div className="room-header" data-testid={`room-header-${room.id}`}>
       <div className="room-tabs" role="tablist" aria-label={`${room.label} tabs`}>
         {tabs.map(item => {
-          const selected = item.view === view && item.tab === tab;
+          const selected = item.view === view && (item.tab === tab || item.alsoTabs?.includes(tab));
           return (
             <button
               key={item.id}
@@ -1420,6 +1469,12 @@ function Shell({ offlineUpdateController = null }) {
     else if (fromOtherScreen) routeStore.push(nextHash);
     else routeStore.replace(nextHash);
   }, [flushProjectAutosave, routeStore]);
+  // File > Workshop… (the Layout menu bar) asks the shell to open Batch production.
+  useEffect(() => {
+    const open = () => openCardSection('workshop');
+    window.addEventListener('lw:open-workshop', open);
+    return () => window.removeEventListener('lw:open-workshop', open);
+  }, [openCardSection]);
   const returnFromCardTool = useCallback((fallbackSection) => {
     if (installActiveRef.current) return;
     if (window.history.state?.cardToolFrom) {
@@ -3189,6 +3244,7 @@ function Shell({ offlineUpdateController = null }) {
   }, [routeStore]);
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
+  const isPhone = useIsPhone();
   const underlyingView = view === 'discovery'
     ? studioViewFromHash(cardSetupReturnHashRef.current, viewOpts())
     : view;
@@ -3427,8 +3483,9 @@ function Shell({ offlineUpdateController = null }) {
         },
       }}
     >
-    <div className="app" data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
+    <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
+        roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
         projectNameInputRef={projectNameInputRef}
         // Card Home already displays the project name in its status row.
@@ -3448,7 +3505,7 @@ function Shell({ offlineUpdateController = null }) {
         onOpenCard={() => openCardSection(DEFAULT_CARD_SECTION)}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
-        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
+        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
       <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 

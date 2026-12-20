@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import {
-  MAX_TIMELINE_FADE_MS, isImplicitDefaultPatternPlaylist, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem, makeSequencePlaylistItem,
+  MAX_TIMELINE_FADE_MS, NEW_MOMENT_FADE, isImplicitDefaultPatternPlaylist, makeComboPlaylistItem, makeCompPlaylistItem, makePatternPlaylistItem, makeSequencePlaylistItem,
   normalizeCardPlaylist, normalizePlaylistTiming, normalizePlaylistTuning,
 } from '../../../lib/cardPlaylist.js';
 import { normalizeGroupings, selectGrouping } from '../../../lib/groupings.js';
@@ -15,6 +15,7 @@ import { varyMoment } from '../../../lib/timelineGenerator.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
 import { lookColours } from './timelineColours.js';
 import { mergeSceneRecordings } from '../../../lib/sceneRecordingConversion.js';
+import { isPerforming, performDraft, usePerform } from './performStore.js';
 
 // The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
 // read and written the way the Playlist screen does (lib/playlistWrite.js).
@@ -42,7 +43,10 @@ export function useTimelineStore() {
     savedLooks, sequenceAssets, allowEmpty: true, groupingIds, groupings: arrangements,
   }), [savedLooks, sequenceAssets, groupingIds, arrangements]);
   // Shown as Moments like any others, including the project's untouched default patterns.
-  const playlist = useMemo(() => normalize(standaloneController?.playlist), [normalize, standaloneController?.playlist]);
+  // While a take runs, the playlist it makes so far is shown in place of the saved one (performStore.js).
+  const perform = usePerform();
+  const draft = perform.phase === 'recording' ? perform.draft : null;
+  const playlist = useMemo(() => normalize(draft || standaloneController?.playlist), [normalize, draft, standaloneController?.playlist]);
   const timing = useMemo(
     () => normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: MAX_TIMELINE_FADE_MS }),
     [standaloneController?.controls?.playlist],
@@ -65,6 +69,7 @@ export function useTimelineStore() {
   }, [standaloneController, flushProjectAutosave]);
 
   const write = useCallback(items => {
+    if (isPerforming()) return false; // the take owns the Timeline until Stop
     const normalized = latest.current.normalize(items);
     const result = setStandaloneController(prev => controllerWithPlaylist(prev, normalized));
     if (result?.ok === false) return false;
@@ -77,6 +82,19 @@ export function useTimelineStore() {
     if (!next || next === current) return false;
     return write(next);
   }, [write]);
+
+  // A take lands (or is undone) as one write. `raw` is stored as it is.
+  const commitPlaylist = useCallback((items, { raw = false } = {}) => {
+    const next = raw ? items : latest.current.normalize(items);
+    const result = setStandaloneController(prev => controllerWithPlaylist(prev, next));
+    if (result?.ok === false) return false;
+    savePending.current = true;
+    return true;
+  }, [setStandaloneController]);
+  const rawPlaylist = standaloneController?.playlist;
+  const rawRef = useRef(rawPlaylist);
+  rawRef.current = rawPlaylist;
+  const readRaw = useCallback(() => rawRef.current, []);
 
   const setControls = useCallback(patch => {
     const result = setStandaloneController(prev => controllerWithPlaylistControls(prev, patch));
@@ -110,7 +128,7 @@ export function useTimelineStore() {
       if (source.kind !== 'comp') item = stampArrangement(item, arrangements, layoutGroupings);
       const tuning = normalizePlaylistTuning(source.tuning);
       const label = typeof source.label === 'string' ? source.label.trim() : '';
-      item = { ...item, ...(label ? { label } : {}), ...(tuning ? { tuning } : {}), id: freshId(list, item.id) };
+      item = { ...item, ...(item.fade ? {} : { fade: { ...NEW_MOMENT_FADE } }), ...(label ? { label } : {}), ...(tuning ? { tuning } : {}), id: freshId(list, item.id) };
       addedId = item.id;
       const at = index === null || index === undefined ? list.length : Math.max(0, Math.min(list.length, index));
       return [...list.slice(0, at), item, ...list.slice(at)];
@@ -176,6 +194,7 @@ export function useTimelineStore() {
   return {
     projectId, arrangements, playlist, timing, timeline, library, savedLooks,
     edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement, useGenerated, varyOne, implicit, addSceneRecordings,
+    commitPlaylist, readRaw, setFadeMs: ms => setControls({ fadeMs: Math.max(0, Math.round(Number(ms) || 0)) }),
     setEnd: end => setControls({ end }),
     setPlayOnCard: enabled => setControls({ enabled: Boolean(enabled) }),
   };

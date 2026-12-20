@@ -740,16 +740,16 @@ test('one strip of the design can be sent to the card while the screen shows the
 
 // Show's own tab is Live sound (Scenes was retired into the Timeline). The
 // Timeline tab is a door to Layout, which is another room, so it lets the music go.
-test('a song stops when the owner leaves the Play room for the Timeline', async ({ page }) => {
+test('a song stops when the owner leaves Sound for Layout', async ({ page }) => {
   await openShow(page);
   await loadSong(page);
   await expect(page.getByTestId('room-tab-scenes')).toHaveCount(0);
   await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
 
-  // The Timeline tab opens Layout with the Timeline up. That leaves the Play
-  // room, which unmounts Show and closes the sound exactly as leaving always did.
-  await page.getByTestId('room-tab-timeline').click();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout&time=open');
+  // Sound is Patterns' last tab now (Play left the pages). Going to Layout leaves
+  // that room, which unmounts Show and closes the sound exactly as leaving always did.
+  await page.locator('.room-switch-item[aria-label="Layout"]').click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#screen=layout');
   await expect(page.locator('[data-room-pane="show"]')).toHaveCount(0);
 
   // Layout loads its pattern previews in sandboxed frames, where the spec's

@@ -68,6 +68,7 @@ import './layout/layout-polish.css';
 import './layout/layout-type.css';
 import './layout/canvas/tools-place.css';
 import { MenuBar } from './layout/menus/MenuBar.jsx';
+import { setLayoutMenusActive } from './layout/menus/appMenus.js';
 import { LW } from './icons/lwIcons.jsx';
 import { layoutMenus } from './layout/menus/layoutMenus.js';
 import { requestProjectsPanel } from './home/homeEvents.js';
@@ -867,7 +868,11 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     window.addEventListener(THEME_EVENT, onTheme);
     return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
   }, []);
-  useLayoutEffect(() => { setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null); }, [canvasChrome]);
+  useLayoutEffect(() => {
+    setLayoutMenusActive(Boolean(canvasChrome));
+    setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null);
+    return () => setLayoutMenusActive(false);
+  }, [canvasChrome]);
   const { fromBehind } = useWirePrefs();
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menus = menuSlot ? layoutMenus({
@@ -892,6 +897,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     toolsOpen, setToolsOpen, toolsMode: toolsPlace.mode, placeTools: mode => setToolsPlace({ ...readToolsPlace(), mode }),
     openPanels: document.querySelector('[data-testid="dock-window-menu"]') ? clickTestId('dock-window-menu') : null,
     showShortcuts: () => window.dispatchEvent(new Event(OPEN_SHORTCUT_SHEET_EVENT)),
+    // Batch production lives on the Card page; the app shell opens it.
+    openWorkshop: () => window.dispatchEvent(new Event('lw:open-workshop')),
   }) : null;
   const canvasProps = {
     chrome: canvasChrome ? {

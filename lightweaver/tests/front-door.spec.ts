@@ -38,24 +38,24 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
 
   await door.getByRole('button', { name: 'Open the Studio' }).click();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
-  await expect(page.locator('aside.rail')).toBeVisible();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/screen=card/);
 
   // Not again on this browser.
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('aside.rail')).toBeVisible();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
 });
 
 test('a browser that already has Studio data never sees the door', async ({ page }) => {
   await strangerAt(page, '', { storage: { lw_card_identity_v1: JSON.stringify({ id: 'lw-aabbccddeeff' }) } });
-  await expect(page.locator('aside.rail')).toBeVisible();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
 });
 
 test('an address that names a screen skips the door', async ({ page }) => {
   await strangerAt(page, '#screen=layout');
-  await expect(page.locator('aside.rail')).toBeVisible();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
 });
 
@@ -76,7 +76,7 @@ test('a signed-in customer skips the door and lands on Your pieces', async ({ pa
 
 test('a signed-in maker skips the door', async ({ page }) => {
   await strangerAt(page, '', { role: 'owner' });
-  await expect(page.locator('aside.rail')).toBeVisible();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
 });
 

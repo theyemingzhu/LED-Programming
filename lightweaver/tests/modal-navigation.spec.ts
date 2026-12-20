@@ -12,7 +12,7 @@ test('card tools menu closes when navigating to Card preferences', async ({ page
   // Matched on aria-label, which is the button's own accessible name, rather
   // than inner text — the previous text match went stale twice (#152, then the
   // Card consolidation that removed the separate Setup entry).
-  await expect(page.locator('.rail-item.active[aria-label="Card"]')).toBeVisible();
+  await expect(page.locator('.room-switch-item.on[aria-label="Card"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
 });
 

@@ -134,7 +134,9 @@ test('four and twelve sections leave a usable pattern bank on desktop and fit a 
     expect(dimensions.bankCardTop).toBeLessThan(height - 210);
     expect(dimensions.bankCardsHeight).toBeGreaterThanOrEqual(300);
     expect(dimensions.visibleCardsHeight).toBeGreaterThanOrEqual(300);
-    expect(dimensions.bankCardsScrollHeight).toBeGreaterThan(dimensions.bankCardsHeight);
+    // Tiles are compact (a few rows fit without scrolling); with every pattern shown the bank scrolls inside itself.
+    await lens.getByTestId('patterns-show-all').click();
+    expect(await lens.locator('.pm-cards').evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
     const bankScrollTop = await lens.locator('.pm-cards').evaluate(element => {
       element.scrollTop = 100;
       return element.scrollTop;
@@ -199,18 +201,12 @@ test('five sections fit without nested scrolling and the square bank shows more 
   expect(listBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height);
   expect(Math.abs(listBox.x - previewBox.x)).toBeLessThanOrEqual(12);
   const firstCard = page.locator('.pm-cards .pmcard').first();
-  const horizontal = page.getByRole('button', { name: 'Horizontal', exact: true });
-  const square = page.getByRole('button', { name: 'Square', exact: true });
-  await horizontal.click();
-  const horizontalWidth = (await firstCard.boundingBox())!.width;
-  await square.click();
-  await expect(square).toHaveAttribute('aria-pressed', 'true');
+  // Compact tiles: the ring picture over its name, nothing else on the tile.
   const tile = (await firstCard.boundingBox())!;
   const swatch = (await firstCard.locator('.pmcard-led').boundingBox())!;
-  expect(Math.abs(tile.width - tile.height)).toBeLessThanOrEqual(2);
-  expect(tile.width).toBeLessThan(horizontalWidth);
+  expect(tile.height).toBeLessThanOrEqual(100);
   expect(Math.abs(swatch.width - tile.width)).toBeLessThanOrEqual(2);
-  await expect(firstCard.locator('.pmcard-row .pmcard-index')).toHaveText('01');
+  await expect(firstCard.locator('.pmcard-index')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('patterns-square-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.screen-scroll').evaluate(node => { node.scrollTop = 0; });
