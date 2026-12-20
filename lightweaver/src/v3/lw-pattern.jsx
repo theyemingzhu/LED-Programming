@@ -162,6 +162,7 @@ import { useGroupings } from '../components/layout/hooks/useGroupings.js';
 import { groupingReactsToSound } from '../lib/soundSpread.js';
 import { CompShelf, compPreviewSegments, playingArrangements } from './lw-pattern-comps.jsx';
 import { PatternsDock, PatternsTarget } from './patterns-dock.jsx';
+import { createGpioColors } from '../components/layout/shared/gpioColors.js';
 import { CompsGrid } from '../components/layout/comps/CompsGrid.jsx';
 import { setPatternTarget, usePatternTarget } from '../components/layout/comps/patternTargetStore.js';
 import { activeColumnId, columnView, columnsOf, setCellLook } from '../lib/compColumns.js';
@@ -1221,6 +1222,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       [hasSavedDefaultPattern, projectSectionTargets, deriveProjectSectionTargets, savedGlobalLookKey],
     );
     const liveSidesMirrored = sidesMirrored !== false;
+    // The comps sheet shows each layer's output chip, so it needs the pin colours the Layout screen uses.
+    const compsGpioColors = useMemo(() => (wiring?.outputs ? createGpioColors(wiring, strips) : null), [wiring, strips]);
     const otherModeTargets = useMemo(() => showSides
       ? deriveSectionTargets({
           strips, patchBoard: board, wiring, compiledWiring, symmetry: layoutSymmetry,
@@ -4124,7 +4127,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>}
                 </div>
                 <div className="pm-notices">{pieceNotices}</div>
-                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips }} showTarget pinOpen/></div>}
+                {layersMode && <div className="pl-comps" data-testid="patterns-comps"><CompsGrid state={{ strips, gpioColors: compsGpioColors }} showTarget pinOpen/></div>}
                 </div>
 
                 <div className="pm-library-col">

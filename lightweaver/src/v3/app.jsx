@@ -123,6 +123,9 @@ import {
   TEST_STRIP_CHANGED_EVENT,
 } from '../lib/testStrip.js';
 import { LayoutScreen } from './lw-layout.jsx';
+import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
+import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
+import { THEME_EVENT, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
 import { markCardSectionNavigation } from './cardWorkspaceRoute.js';
 import {
   bareRouteFor,
@@ -473,6 +476,13 @@ function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, 
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
   // must not double-commit, so key handling marks the edit settled first.
+  const layoutMenusActive = useLayoutMenusActive();
+  const [theme, setTheme] = useState(currentTheme);
+  useEffect(() => {
+    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => window.removeEventListener(THEME_EVENT, onTheme);
+  }, []);
   const [nameDraft, setNameDraft] = useState(null);
   const nameSettledRef = useRef(false);
   const startRename = () => { nameSettledRef.current = false; setNameDraft(projectName); };
@@ -522,12 +532,12 @@ function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, 
           <span className="sr-only">Open Projects</span>
         </button>
       )}
-      {/* The Layout screen puts its menu bar here (a portal): File, Edit, Object, Select, View, Window, Help. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="" />}
+      {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
+          the other pages carry the app menus (File, View, Help) from here. */}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, setTheme: value => setTheme(setStudioTheme(value)) })}/>}</div>}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>
-        <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} /><span className="sep">/</span>
         {nameDraft !== null ? (
           <input
             className="proj proj-edit"
@@ -552,12 +562,14 @@ function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, 
             onClick={startRename}
           >{projectName}</button>
         )}
+        {/* Status is a dot; the sentence lives in its tooltip and accessible name. */}
         {hasUnsavedChanges && !onlineStatus && (
-          <span className="proj-dirty" data-testid="project-dirty-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
+          <span className="proj-dirty" data-testid="project-dirty-dot" role="img" aria-label={lifecycleLabel || 'Unsaved changes'} title={lifecycleLabel || 'Unsaved changes'} />
         )}
         {!onlineStatus && lifecycleLabel && (
-          <span className="proj-status" data-testid="project-lifecycle-label">{lifecycleLabel}</span>
+          <span className="proj-status" data-testid="project-lifecycle-label" title={lifecycleLabel}><span className="sr-only">{lifecycleLabel}</span></span>
         )}
+        <ProjectSwitcher onOpenItem={onOpenSwitcherItem} onOpenHome={onOpenHome} onOpenFile={onOpenFile} />
       </>}{onlineStatus && (
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>

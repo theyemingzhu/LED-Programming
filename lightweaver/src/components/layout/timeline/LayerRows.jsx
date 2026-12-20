@@ -3,6 +3,8 @@ import { changeTenthsFromX, fadeFromDrag, formatFade, timeToX } from '../../../l
 import { swatchGradient, swatchLabel } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 import { MomentArrangement } from './MomentArrangement.jsx';
+import { wireJoins } from './layerChips.js';
+import { WireChip, WireIndent, WireLine } from '../comps/WireMark.jsx';
 
 const LinkGlyph = () => (
   <svg className="tl-link" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false">
@@ -91,7 +93,9 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
     return { ...change, ...(draft.atMs !== undefined ? { atMs: draft.atMs } : {}), ...(draft.fadeMs !== undefined ? { fadeMs: draft.fadeMs } : {}) };
   }).sort((a, b) => a.atMs - b.atMs) : [];
 
-  return showLayerIds(moments, selectedId).map(layerId => {
+  const layerIds = showLayerIds(moments, selectedId);
+  const joins = wireJoins(layerIds.map(id => chips.get(id)?.output ?? null));
+  return layerIds.map((layerId, rowIndex) => {
     const chip = chips.get(layerId) || { name: layerId, colour: undefined };
     const pieces = layerPieces(moments, layerId);
     const layer = selected?.layers.find(item => item.layerId === layerId);
@@ -104,7 +108,9 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
     return (
       <div className="tl-row tl-layer-row" key={layerId} data-testid={`timeline-layer-${layerId}`}>
         <div className="tl-gutter">
-          <i className="tl-layer-bar" style={chip.colour ? { background: chip.colour } : undefined} aria-hidden="true"/>
+          <WireLine chip={chip} join={joins[rowIndex]}/>
+          <WireIndent depth={chip.depth}/>
+          <WireChip chip={chip}/>
           <span className="tl-gutter-name" title={chip.name}>{chip.name}</span>
         </div>
         <div className="tl-track">

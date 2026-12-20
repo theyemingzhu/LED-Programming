@@ -583,14 +583,28 @@ input[type=number]::-webkit-outer-spin-button {
   background: var(--accent);
   box-shadow: 0 0 6px var(--accent-soft);
 }
+/* The lifecycle sentence is a quiet dot (its words are the tooltip and the screen-reader text). */
 .crumb .proj-status {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 2px;
-  font-size: var(--text-caption);
-  color: var(--text-lo);
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+/* An unsaved dot already says it; the lifecycle dot steps aside but stays for assistive tech. */
+.crumb .proj-dirty ~ .proj-status { width: 1px; height: 1px; overflow: hidden; background: none; margin: -1px; }
+/* The wordmark is the logo alone on every page: Home is one press away, the Menu button follows. */
+.topbar .brand .name { display: none; }
+/* Recent projects: a small chevron after the project name. */
+.crumb .home-switcher-btn {
+  display: inline-grid; place-items: center;
+  width: 18px; height: 18px; padding: 0; font-size: 0;
+}
+.crumb .home-switcher-btn::before {
+  content: "";
+  width: 5px; height: 5px; margin-top: -2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
 }
 .top-right { min-width: 0; display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .top-div { width: 1px; height: 18px; background: var(--border-hair); margin: 0 var(--space-1); }

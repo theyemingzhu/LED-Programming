@@ -2,24 +2,19 @@
 .top-menus { display: flex; align-items: center; flex: none; min-width: 0; }
 .top-menus:empty { display: none; }
 .lw-menubar { display: flex; align-items: center; gap: 0; }
-.lw-menubar-slot { position: relative; }
-.lw-menubar-title {
-  display: inline-flex; align-items: center;
-  block-size: var(--chrome-row-h);
-  padding-block: 0;
-  padding-inline: var(--space-2);
-  border: 0; border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-mid);
-  font: inherit; font-size: var(--text-small);
-  cursor: default;
+.lw-menubar-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  block-size: var(--control-h); inline-size: var(--control-h);
+  padding: 0; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text-mid); cursor: default;
 }
-.lw-menubar-title:hover { color: var(--text-hi); background: var(--control-hover); }
-.lw-menubar-title.is-open { color: var(--text-hi); background: var(--bg-sel); }
-.lw-menubar-title:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.lw-menubar-button:hover { color: var(--text-hi); background: var(--control-hover); }
+.lw-menubar-button.is-open { color: var(--text-hi); background: var(--bg-sel); }
+.lw-menubar-button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 
+.lw-menubar { position: relative; }
+.lw-menubar-drop { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 90; display: flex; align-items: flex-start; gap: var(--space-1); }
 .lw-menubar-list {
-  position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 90;
   display: flex; flex-direction: column;
   min-inline-size: calc(var(--space-1) * 58);
   padding-block: var(--space-1);
@@ -28,6 +23,8 @@
   background: var(--bg-elev-2);
   box-shadow: 0 8px 24px var(--artboard-shadow);
 }
+.lw-menubar-root { min-inline-size: calc(var(--space-1) * 36); }
+.lw-menubar-parent.is-open { background: var(--bg-sel); }
 .lw-menubar-item {
   display: grid; grid-template-columns: var(--space-4) 1fr auto; align-items: center; gap: var(--space-2);
   block-size: var(--row-h);
@@ -44,8 +41,6 @@
 .lw-menubar-sep { block-size: 0; margin-block: var(--space-1); border-top: var(--hair) solid var(--border-hair); }
 .lw-menubar-heading { padding-inline: var(--space-2); padding-block: var(--space-1) 0; color: var(--text-lo); font-size: var(--text-micro); }
 
-/* On a narrower header the menus give way to the project name first. */
-/* The menus need about 330 px beside the crumb and the header tools: below 1360 px the header keeps its old room and the menus wait. */
-@media (max-width: 1359px) { .top-menus { display: none; } }
-/* With the menus in the header, the wordmark steps back to the logo alone, as Illustrator's own bar has no name. */
-@media (min-width: 1360px) { .topbar:has(.lw-menubar) .brand .name { display: none; } }
+/* Phones keep their own header: the menu button waits for a wider screen. */
+@media (max-width: 640px) { .top-menus { display: none; } }
+.lw-menubar-more { color: var(--text-lo); }

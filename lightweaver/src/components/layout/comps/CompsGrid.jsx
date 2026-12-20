@@ -15,7 +15,8 @@ import {
   gridLayerRows, gridOverlayRows, gridSummary, headerDropIndex, layerCell, overlayCellNote,
 } from '../../../lib/compGrid.js';
 import { swatchColours, swatchGradient, swatchLabel } from '../timeline/timelineColours.js';
-import { layerChips } from '../timeline/layerChips.js';
+import { layerChips, wireJoins } from '../timeline/layerChips.js';
+import { WireChip, WireIndent, WireLine } from './WireMark.jsx';
 import { LwIcon } from '../../icons/lwIcons.jsx';
 import { useTimelineStore } from '../timeline/useTimelineStore.js';
 import { MenuItem, MenuRule, PopMenu } from '../timeline/TimelineMenus.jsx';
@@ -204,6 +205,7 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
   const widthOf = column => (fit === 'roomy' ? 'var(--comp-chip-w-roomy)' : column.id === openId ? 'var(--comp-chip-w-open)' : fit === 'mid' ? 'var(--comp-chip-w-mid)' : 'var(--comp-chip-w-tiny)');
   const template = `var(--comp-gutter-w) ${columns.map(widthOf).join(' ')} var(--comp-add-w)`;
   const rowCount = overlayRows.length + layerRows.length;
+  const joins = wireJoins(layerRows.map(row => chips.get(row.id)?.output ?? null));
   const columnClass = (column, last) => `${column.id === openId ? ' is-open-col' : ''}${last ? ' is-last-row' : ''}`;
 
   const swatchCell = (column, row, last) => {
@@ -309,11 +311,13 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
             </Fragment>
           ))}
           {open && layerRows.map((row, index) => {
-            const colour = chips.get(row.id)?.colour;
+            const chip = chips.get(row.id);
             return (
               <Fragment key={row.id}>
-                <span className="cg-label" role="rowheader" title={row.name} style={{ paddingLeft: `calc(var(--space-2) + ${row.depth} * var(--space-2))` }}>
-                  <i className="cg-layer-bar" style={colour ? { background: colour } : undefined} aria-hidden="true"/>
+                <span className="cg-label cg-label--wired" role="rowheader" title={row.name}>
+                  <WireLine chip={chip} join={joins[index]}/>
+                  <WireIndent depth={row.depth}/>
+                  <WireChip chip={chip}/>
                   <span className="cg-label-name">{row.name}</span>{row.sides > 0 && <b className="cg-tag" title={`Kaleidoscope, ${row.sides} sides`}>{'\u2726'}{row.sides}</b>}
                 </span>
                 {columns.map(column => swatchCell(column, row, index === layerRows.length - 1))}
