@@ -125,7 +125,7 @@
   .card-workspace-screen .card-workspace-body.is-page .lw-identity-name { display: inline-flex; align-items: center; }
   .card-workspace-screen .card-workspace-body.is-page .lw-identity-name strong,
   .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door strong { font-size: var(--text-small); font-weight: 500; letter-spacing: 0; }
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name em { display: none; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name em { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* Kept for the button's accessible name, out of the eye's way. */
   .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door small {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px;
