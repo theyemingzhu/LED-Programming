@@ -185,7 +185,7 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect(page.locator('[data-testid^="strip-dot-"]')).toHaveCount(0);
     await page.getByTestId('mode-wiring').click();
     await expect(page.getByTestId('led-numbers').first()).toBeAttached();
-    await page.getByTestId('menu-view').click();
+    await openMenu(page, 'view');
     await expect(page.getByTestId('menu-item-view-wire-numbers')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('menu-item-view-wire-numbers').click();
     await expect(page.getByTestId('led-numbers')).toHaveCount(0);
