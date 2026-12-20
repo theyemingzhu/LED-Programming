@@ -15,6 +15,7 @@ import { varyMoment } from '../../../lib/timelineGenerator.js';
 import { CARD_PATTERN_BANK } from '../../../lib/cardPatternBank.js';
 import { lookColours } from './timelineColours.js';
 import { mergeSceneRecordings } from '../../../lib/sceneRecordingConversion.js';
+import { isPerforming, performDraft, usePerform } from './performStore.js';
 
 // The Timeline's one store is the project's playlist (lib/cardPlaylist.js),
 // read and written the way the Playlist screen does (lib/playlistWrite.js).
@@ -42,7 +43,10 @@ export function useTimelineStore() {
     savedLooks, sequenceAssets, allowEmpty: true, groupingIds, groupings: arrangements,
   }), [savedLooks, sequenceAssets, groupingIds, arrangements]);
   // Shown as Moments like any others, including the project's untouched default patterns.
-  const playlist = useMemo(() => normalize(standaloneController?.playlist), [normalize, standaloneController?.playlist]);
+  // While a take runs, the playlist it makes so far is shown in place of the saved one (performStore.js).
+  const perform = usePerform();
+  const draft = perform.phase === 'recording' ? perform.draft : null;
+  const playlist = useMemo(() => normalize(draft || standaloneController?.playlist), [normalize, draft, standaloneController?.playlist]);
   const timing = useMemo(
     () => normalizePlaylistTiming(standaloneController?.controls?.playlist, { maxFadeMs: MAX_TIMELINE_FADE_MS }),
     [standaloneController?.controls?.playlist],
@@ -65,6 +69,7 @@ export function useTimelineStore() {
   }, [standaloneController, flushProjectAutosave]);
 
   const write = useCallback(items => {
+    if (isPerforming()) return false; // the take owns the Timeline until Stop
     const normalized = latest.current.normalize(items);
     const result = setStandaloneController(prev => controllerWithPlaylist(prev, normalized));
     if (result?.ok === false) return false;
@@ -77,6 +82,19 @@ export function useTimelineStore() {
     if (!next || next === current) return false;
     return write(next);
   }, [write]);
+
+  // A take lands (or is undone) as one write. `raw` is stored as it is.
+  const commitPlaylist = useCallback((items, { raw = false } = {}) => {
+    const next = raw ? items : latest.current.normalize(items);
+    const result = setStandaloneController(prev => controllerWithPlaylist(prev, next));
+    if (result?.ok === false) return false;
+    savePending.current = true;
+    return true;
+  }, [setStandaloneController]);
+  const rawPlaylist = standaloneController?.playlist;
+  const rawRef = useRef(rawPlaylist);
+  rawRef.current = rawPlaylist;
+  const readRaw = useCallback(() => rawRef.current, []);
 
   const setControls = useCallback(patch => {
     const result = setStandaloneController(prev => controllerWithPlaylistControls(prev, patch));
@@ -176,6 +194,7 @@ export function useTimelineStore() {
   return {
     projectId, arrangements, playlist, timing, timeline, library, savedLooks,
     edit, addMoment, removeMoment, moveMoment, tuneMoment, openArrangement, useGenerated, varyOne, implicit, addSceneRecordings,
+    commitPlaylist, readRaw, setFadeMs: ms => setControls({ fadeMs: Math.max(0, Math.round(Number(ms) || 0)) }),
     setEnd: end => setControls({ end }),
     setPlayOnCard: enabled => setControls({ enabled: Boolean(enabled) }),
   };

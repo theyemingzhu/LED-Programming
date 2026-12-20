@@ -27,6 +27,8 @@ import {
   setAudition, setCompsGridOpen, setCompsView, useAudition, useCompsGridOpen, useCompsView, useGridMark,
 } from './compsGridStore.js';
 import { playComp } from './playComp.js';
+import { recordEvent, usePerform } from '../timeline/performStore.js';
+import { makeCompPlaylistItem } from '../../../lib/cardPlaylist.js';
 import { setPatternTarget, usePatternTarget } from './patternTargetStore.js';
 
 const CHEVRON = <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
@@ -76,8 +78,20 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
   const views = useMemo(() => new Map(columns.map(column => [column.id, columnView(groupings, gid, column.id)])), [groupings, gid, columns]);
   const takes = takeList(groupings).length;
 
+  const perform = usePerform();
+  const performing = perform.phase !== 'idle';
   const playColumn = columnId => playComp(update, grouping, columnId);
+  // While a take runs, a click is also written to it. It still previews as usual.
+  const recordComp = columnId => {
+    const item = makeCompPlaylistItem(grouping, hasColumns(grouping) ? columnId : null);
+    if (item) recordEvent({ type: 'comp', item, fade: { ms: store.timing.fadeMs, kind: 'blend' } });
+  };
+  const recordCell = (columnId, row) => {
+    const cell = layerCell(views.get(columnId), row);
+    if (cell.kind === 'look' && cell.swatchId) recordEvent({ type: 'cell', layerId: row.id, swatchId: cell.swatchId, fadeMs: store.timing.fadeMs });
+  };
   const selectLayerCell = (columnId, row) => {
+    if (performing) recordCell(columnId, row);
     playColumn(columnId);
     setPatternTarget({ groupingId: gid, columnId, layerId: row.id });
     selectOverlay(null);
@@ -269,12 +283,12 @@ export function CompsGrid({ state, showTarget = false, pinOpen = false }) {
            data-playing={playing ? 'true' : undefined} data-used={usedOnTimeline.has(column.id) ? 'true' : undefined} tabIndex={0}
            title={`${column.name}. Click to play it. Double-click to rename. Drag to move it, or onto the Timeline.`}
            onPointerDown={event => { setAudition(null); headerDown(event, column, index); }}
-           onPointerEnter={() => { if (!playing && !drag) setAudition(column.id); }}
+           onPointerEnter={() => { if (!playing && !drag && !performing) setAudition(column.id); }}
            onPointerLeave={() => setAudition(null)}
-           onClick={() => { if (!suppressClick.current && renaming !== column.id) playColumn(column.id); }}
+           onClick={() => { if (!suppressClick.current && renaming !== column.id) { if (performing) recordComp(column.id); playColumn(column.id); } }}
            onDoubleClick={() => setRenaming(column.id)}
            onContextMenu={event => { event.preventDefault(); setMenu({ kind: 'column', x: event.clientX, y: event.clientY, column }); }}
-           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); playColumn(column.id); } }}>
+           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); if (performing) recordComp(column.id); playColumn(column.id); } }}>
         <span className="cg-spine" aria-hidden="true">
           {layerRows.map(row => {
             const cell = layerCell(view, row);

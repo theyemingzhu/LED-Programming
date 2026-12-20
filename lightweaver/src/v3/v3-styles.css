@@ -80,6 +80,8 @@
   --live-soft:  oklch(0.790 0.125 72 / 0.16);
   --live-line:  oklch(0.790 0.125 72 / 0.50);
   --live-ink:   oklch(0.890 0.100 78);
+  /* record: red, used only for the Record dot, the playhead while recording and the take line */
+  --record: #d4463a;
   --idle:   oklch(0.545 0.013 88);
   --physical-start-marker: oklch(0.720 0.150 145);
   --physical-end-marker: oklch(0.665 0.190 28);

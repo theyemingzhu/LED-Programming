@@ -262,3 +262,27 @@
 .tl .is-drop-over { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
 .tl-moment[data-uses-swatch], .tl-mini-cell[data-uses-swatch] { outline: 1px solid var(--accent-hi); outline-offset: -1px; }
 .tl-card-mark { display: inline-grid; place-items: center; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--warn); color: var(--bg-panel); font-size: var(--text-micro); line-height: normal; }
+
+/* ---- perform and record (docs/timeline.md). Red is --record and nothing else is red. ---- */
+.tl-rec .tl-rec-dot { fill: var(--record); }
+.tl-rec[aria-pressed="true"], .tl-rec.is-armed { box-shadow: none; background: transparent; }
+.tl-rec.is-armed { color: var(--text-hi); animation: tl-rec-pulse 1.4s ease-in-out infinite; }
+.tl-rec.is-recording { color: var(--record); background: color-mix(in oklch, var(--record) 18%, transparent); }
+.tl-rec.is-recording .tl-rec-ring { fill: color-mix(in oklch, var(--record) 18%, transparent); }
+.tl-rec.is-full:not(.is-recording) .tl-rec-dot, .tl-rec.is-recording.is-full .tl-rec-dot { fill: none; stroke: var(--record); stroke-width: 1.5; }
+@keyframes tl-rec-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .tl-rec.is-armed { animation: none; } }
+.tl-rec-count { flex: none; color: var(--warn); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; white-space: nowrap; }
+.tl-fade-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1); flex: none; box-sizing: border-box; height: calc(var(--space-1) * 5.5); padding: 0 var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-app); color: var(--text-hi);
+  font-family: var(--font-mono); font-size: var(--text-caption); white-space: nowrap; cursor: pointer;
+}
+.tl-fade-chip:hover { background: color-mix(in oklch, var(--text-hi) 10%, var(--bg-app)); }
+.tl-fade-chip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.tl-bar[data-recording] [data-testid="timeline-section-cue"] { opacity: 0.3; }
+.tl[data-recording] .tl-playhead::before { background: var(--record); }
+.tl[data-recording] .tl-playhead i { background: var(--record); }
+.tl-take-line { position: absolute; bottom: 0; block-size: calc(var(--space-1) / 2); background: var(--live); pointer-events: none; z-index: 2; }
+.tl-take-line.is-recording { background: var(--record); }
+.tl-ahead { position: absolute; z-index: 2; top: var(--tl-ruler-h); bottom: 0; right: 0; background: color-mix(in oklch, var(--bg-app) 65%, transparent); pointer-events: none; }

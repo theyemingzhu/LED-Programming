@@ -41,6 +41,10 @@ import { layerChips } from './layerChips.js';
 import { trackPointer } from './trackPointer.js';
 import { previewNoteFor, useTimelineDrops } from './timelineDrop.js';
 import { cardWaitSentences } from './cardWaits.js';
+import {
+  armTake, cancelTake, registerPerformHost, stopTake, tickTake, tidyLastTake, undoTake, usePerform,
+} from './performStore.js';
+import { nextTakeFadeMs, takeCountLabel, takeCounts } from '../../../lib/performTake.js';
 import { isCompsGridOpen, setCompsGridOpen, useCompsGridOpen } from '../comps/compsGridStore.js';
 
 const OPEN_KEY = 'lw_timeline_open';
@@ -157,6 +161,32 @@ export function TimelineBar({ state }) {
     state.enableLightPreview?.();
   }, [state]);
   const disengage = useCallback(() => { setEngaged(false); clock.pause(); }, [clock]);
+
+  // --- perform and record (performStore.js) -----------------------------------
+  const perform = usePerform();
+  const recording = perform.phase === 'recording';
+  const hostLatest = useRef(null);
+  hostLatest.current = { store, clock, engage, totalMs: timeline.lengthMs, end };
+  useEffect(() => registerPerformHost({
+    now: () => hostLatest.current.clock.timeRef.current,
+    // Take time starts from where the playhead is shown, not from how long the clock has run.
+    normalize: () => { const h = hostLatest.current; h.clock.seek(displayTime(h.clock.timeRef.current, h.totalMs, h.end === 'hold' ? 'hold' : 'repeat')); },
+    playing: () => hostLatest.current.clock.playing,
+    play: () => hostLatest.current.clock.play(),
+    pause: () => hostLatest.current.clock.pause(),
+    engage: () => hostLatest.current.engage(),
+    base: () => (hostLatest.current.store.implicit ? [] : hostLatest.current.store.playlist),
+    raw: () => hostLatest.current.store.readRaw(),
+    fade: () => ({ ms: hostLatest.current.store.timing.fadeMs, kind: 'blend' }),
+    commit: items => hostLatest.current.store.commitPlaylist(items),
+    restore: raw => hostLatest.current.store.commitPlaylist(raw, { raw: true }),
+  }), []);
+  useEffect(() => {
+    if (!recording) return undefined;
+    const timer = window.setInterval(tickTake, 250);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+  const onRecord = () => { if (perform.phase === 'idle') armTake(); else if (perform.phase === 'armed') cancelTake(); else stopTake(); };
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
   const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
   const frame = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder });
@@ -168,8 +198,9 @@ export function TimelineBar({ state }) {
   const playingColumn = playingMoment?.type === 'comp' ? playingMoment.columnId || null : null;
   useEffect(() => { if (playingGrouping) store.openArrangement(playingGrouping, playingColumn); }, [playingGrouping, playingColumn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (sheetOpen) { setOpen(false); disengage(); } }, [sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleOpen = () => { if (open) { disengage(); } setOpen(value => !value); };
+  // A take keeps the clock running and the canvas on the Timeline while the sheet is open for cell clicks.
+  useEffect(() => { if (sheetOpen) { setOpen(false); if (!recording) disengage(); } }, [sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleOpen = () => { if (open && !recording) { disengage(); } setOpen(value => !value); };
   const select = useCallback((id, atMs) => {
     const moment = moments.find(item => item.id === id);
     setSelectedId(id);
@@ -183,8 +214,9 @@ export function TimelineBar({ state }) {
   // A selected Moment that no longer exists lets go.
   useEffect(() => { if (selectedId && !moments.some(moment => moment.id === selectedId)) setSelectedId(null); }, [moments, selectedId]);
 
-  const play = () => { if (!hasMoments) return; if (!selected && !clock.playing) setSelectedId(moments[0].id); engage(); clock.toggle(); };
+  const play = () => { if (recording) { stopTake(); return; } if (!hasMoments) return; if (!selected && !clock.playing) setSelectedId(moments[0].id); engage(); clock.toggle(); };
   const scrub = ms => {
+    if (recording) return;
     clock.seek(ms);
     engage();
     const index = moments.findIndex(moment => ms >= moment.startMs && ms < moment.startMs + moment.lengthMs);
@@ -198,6 +230,7 @@ export function TimelineBar({ state }) {
   // event, and a listener added during an event is not called for that event.
   const keyHandler = useRef(null);
   keyHandler.current = event => {
+    if (recording && (event.key === 'Escape' || event.key === ' ') && !typing(event.target)) { event.preventDefault(); stopTake(); return; }
     if (event.key === 'Escape' && engaged && !menu && !making && !typing(event.target)) { disengage(); return; }
     if (event.key === ' ' && !event.defaultPrevented && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const inUse = engaged || rootRef.current?.contains(document.activeElement);
@@ -342,6 +375,7 @@ export function TimelineBar({ state }) {
   const cardSentences = useMemo(() => (card.connected
     ? cardWaitSentences({ playlist: store.playlist, timing, arrangements, capabilities: card.status?.capabilities || null }) : []),
   [card.connected, card.status?.capabilities, store.playlist, timing, arrangements]);
+  const takeSpan = recording ? perform.span : (perform.last?.span || null);
   const previewNote = engaged ? previewNoteFor(playingMoment) : '';
 
   const menuMoment = menu?.id ? moments.find(item => item.id === menu.id) : null;
@@ -351,7 +385,7 @@ export function TimelineBar({ state }) {
   const bodyHeightVar = open ? { '--tl-h': `${height}px` } : undefined;
   return (
     <section ref={rootRef} className={`tl${open ? ' is-open' : ''}${narrow ? ' is-narrow' : ''}`} style={bodyHeightVar} data-testid="timeline"
-             data-open={open ? 'true' : 'false'} data-engaged={engaged ? 'true' : 'false'} aria-label="Timeline"
+             data-open={open ? 'true' : 'false'} data-engaged={engaged ? 'true' : 'false'} data-recording={recording ? 'true' : undefined} aria-label="Timeline"
              data-timeline-drop={open ? undefined : 'bar'}>
       {open && <div className="tl-resize" role="separator" aria-orientation="horizontal" aria-label="Resize the Timeline" title="Drag to resize" data-testid="timeline-resize" onPointerDown={startResize}/>}
       <TimelineHeader
@@ -367,8 +401,13 @@ export function TimelineBar({ state }) {
         moments={moments} arrangements={arrangements} cardLabel={cardLabel} cardWaits={cardSentences.length} hasMoments={hasMoments}
         onCardMenu={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'card', x: box.left - 120, y: box.bottom }); }}
         onMake={() => setMaking(value => !value)} makeOpen={making}
-        onOpen={() => setOpen(true)}/>
-      {(drops.notice || previewNote) && <p className="tl-drop-notice" role="status" data-testid="timeline-notice">{drops.notice || previewNote}</p>}
+        onOpen={() => setOpen(true)}
+        perform={{
+          phase: perform.phase, onRecord, fadeMs: timing.fadeMs, onFade: () => store.setFadeMs(nextTakeFadeMs(timing.fadeMs)),
+          countLabel: takeCountLabel(recording && perform.counts ? perform.counts : takeCounts(store.playlist)), full: Boolean(perform.sentence),
+          canTidy: Boolean(perform.last?.takeIds?.length), onTidy: tidyLastTake, canUndo: perform.undo.length > 0, onUndo: undoTake,
+        }}/>
+      {(perform.sentence || drops.notice || previewNote) && <p className="tl-drop-notice" role="status" data-testid="timeline-notice">{perform.sentence || drops.notice || previewNote}</p>}
       {open && (
         <div className="tl-body" id="timeline-body" ref={bodyRef} data-testid="timeline-body">
           <ScenesToRecordings onRecorded={store.addSceneRecordings}/>
@@ -385,7 +424,11 @@ export function TimelineBar({ state }) {
           {hasMoments && narrow && <MomentList moments={moments} arrangements={arrangements} selectedId={selectedId} onSelect={select} actions={actions} onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })}/>}
           {hasMoments && !narrow && (
             <div className="tl-grid" style={{ width: GUTTER_PX + totalPx }} onDoubleClick={drops.onDoubleClick}>
-              <div className="tl-row tl-ruler-row"><div className="tl-gutter"/><div className="tl-track"><TimelineRuler totalMs={timeline.lengthMs} pxPerSecond={pxPerSecond} onScrub={scrub}/></div></div>
+              <div className="tl-row tl-ruler-row"><div className="tl-gutter"/><div className="tl-track">
+                <TimelineRuler totalMs={timeline.lengthMs} pxPerSecond={pxPerSecond} onScrub={scrub}/>
+                {takeSpan && <span className={`tl-take-line${recording ? ' is-recording' : ''}`} data-testid="timeline-take-line" aria-hidden="true"
+                                   style={{ left: timeToX(takeSpan.startSec * 1000, pxPerSecond), width: Math.max(0, timeToX((recording ? Math.max(shownMs, takeSpan.startSec * 1000) : takeSpan.endSec * 1000) - takeSpan.startSec * 1000, pxPerSecond)) }}/>}
+              </div></div>
               <div className="tl-row tl-moments-row">
                 <div className="tl-gutter"><span className="tl-gutter-name tl-strong">Moments</span></div>
                 <div className="tl-track">
@@ -403,6 +446,7 @@ export function TimelineBar({ state }) {
               )}
               {selected && selectedRect && <BrightnessRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
               {selected && selectedRect && <SpeedRow moment={display[selectedIndex]} rect={selectedRect} pxPerSecond={pxPerSecond} actions={layerActions}/>}
+              {recording && <span className="tl-ahead" data-testid="timeline-ahead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}/>}
               <span className="tl-playhead" data-testid="timeline-playhead" aria-hidden="true" style={{ left: GUTTER_PX + timeToX(shownMs, pxPerSecond) }}><i/></span>
             </div>
           )}
