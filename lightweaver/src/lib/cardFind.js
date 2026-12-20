@@ -17,6 +17,8 @@ import { activateCardTransport, probeCardTransport } from './cardTransport.js';
 import { pairDiscoveredCard } from './cardPairing.js';
 import { allowLanProbes, getActiveUsbInspection } from './usbInspection.js';
 
+import { localStudioHandoffCandidate } from './cardStudioHandoff.js';
+
 export const CARD_FIND_TIMEOUT_MS = 45_000;
 export const CARD_FIND_HANDOFF_TIMEOUT_MS = 240_000;
 const DIRECT_PROBE_MS = 6_000;
@@ -310,7 +312,11 @@ export async function findAndConnectCard({
     if (observedFailure?.reason === 'wrong-card') {
       getSharedCardLink().dispatch({ type: 'direct-status', connected: false, host: observedFailure.host, reason: 'wrong-card' });
     }
-    return connectionFailure(observedFailure, !bridgeSearch);
+    const failure = connectionFailure(observedFailure, !bridgeSearch);
+    if (failure.reason !== 'not-found' || bridgeFirst
+      || link.handoffCorrelation || getCardBridgeState().handoffCorrelation) return failure;
+    const localHandoff = localStudioHandoffCandidate(host, persistedCard);
+    return localHandoff ? { ...failure, localHandoff } : failure;
   } finally {
     clearTimeout(timer);
     unsubscribe();

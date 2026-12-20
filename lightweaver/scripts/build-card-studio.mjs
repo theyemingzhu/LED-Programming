@@ -14,6 +14,25 @@ const repositoryRoot = resolve(projectDirectory, '..');
 export const DEFAULT_CARD_STUDIO_MAXIMUM_BYTES = 2_500_000;
 export const CARD_STUDIO_FIRMWARE_API = Object.freeze({ min: 2, max: 2 });
 
+// A generated compatibility bit must describe the actual embedded index,
+// not the source tree or an environment override. Older indices omit it.
+function hasCardStudioHandoffV1(html) {
+  const source = html.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|title|textarea|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const head = source.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] || '';
+  return [...head.matchAll(/<meta\b([^>]*)>/gi)].some(([, attributes]) => {
+    const values = new Map();
+    for (const [, name, doubleQuoted, singleQuoted, unquoted] of attributes.matchAll(
+      /([a-zA-Z][\w:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))/g,
+    )) {
+      const key = name.toLowerCase();
+      if (values.has(key)) return false;
+      values.set(key, doubleQuoted ?? singleQuoted ?? unquoted);
+    }
+    return values.get('name') === 'lightweaver-studio-handoff' && values.get('content') === '1';
+  });
+}
+
 export function resolveCardStudioReleaseIdentity(identity, env = process.env) {
   return {
     buildId: identity.sourceRevision,
@@ -98,7 +117,7 @@ function generateHeader(release, embedded) {
 #include <stddef.h>
 #include <stdint.h>
 #include <pgmspace.h>
-
+${release.studioHandoffV1 ? "\n#define LW_CARD_STUDIO_HANDOFF_V1 1\n" : ""}
 struct LightweaverCardStudioAsset {
   const char* path;
   const char* contentType;
@@ -135,15 +154,19 @@ export async function packageCardStudio({ rawDir, outputDir, headerPath, identit
   const files = (await walk(sourceDirectory))
     .filter(entry => !entry.file.startsWith('.vite/'))
     .map(entry => entry.file === 'card.html' ? { ...entry, file: 'index.html' } : entry);
-  if (!files.some(entry => entry.file === 'index.html')) throw new Error('card Studio build is missing index.html');
+  const indexCount = files.filter(entry => entry.file === 'index.html').length;
+  if (!indexCount) throw new Error('card Studio build is missing index.html');
+  if (indexCount !== 1) throw new Error('card Studio build has ambiguous index.html entries');
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
 
   const assets = [];
   const embedded = [];
+  let studioHandoffV1 = false;
   for (const entry of files) {
     const original = await readFile(entry.path);
     assertSafeBuiltAsset(entry.file, original);
+    if (entry.file === 'index.html') studioHandoffV1 = hasCardStudioHandoffV1(original.toString('utf8'));
     const brotli = brotliCompressSync(original, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } });
     const gzip = gzipSync(original, { level: 9, mtime: 0 });
     const outputPath = resolve(destination, entry.file);
@@ -172,6 +195,7 @@ export async function packageCardStudio({ rawDir, outputDir, headerPath, identit
     buildNumber: identity.buildNumber,
     projectSchema: identity.projectSchema,
     firmwareApi: identity.firmwareApi,
+    studioHandoffV1,
     compression: 'br',
     totalSize,
     maximumSize: maximumBytes,

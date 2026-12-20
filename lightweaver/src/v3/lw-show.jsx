@@ -240,7 +240,7 @@ function BandMeter({ label, value }) {
 }
 
 function ShowScreen({
-  connected, cardLink, currentProject, go,
+  connected, cardLink, currentProject, go, onOpenSecureStudioTool,
   active = true,
 }) {
   const project = useProject();
@@ -788,7 +788,8 @@ function ShowScreen({
 
   const startMic = useCallback(async () => {
     if (globalThis.__LW_RUNTIME_MODE__?.secureTools === false) {
-      handBackToOnlineStudio('microphone');
+      if (onOpenSecureStudioTool) await onOpenSecureStudioTool('microphone');
+      else handBackToOnlineStudio('microphone');
       return;
     }
     // iOS: the AudioContext must be created/resumed synchronously inside the
@@ -820,7 +821,7 @@ function ShowScreen({
       if (sourceRequestGenerationRef.current !== requestGeneration) return;
       setNotice({ kind: 'err', text: `Couldn't use the microphone: ${error?.message || error}` });
     }
-  }, [connectSource, ensureAudio, stopDemo, stopMicTracks]);
+  }, [connectSource, ensureAudio, onOpenSecureStudioTool, stopDemo, stopMicTracks]);
 
   // Built-in music: no microphone, no file to find. Synthesised in the browser
   // (src/lib/demoTracks.js) and looping until something else takes the source.

@@ -10,6 +10,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/visitor-staged-config.patch"
       }
+    },
+    {
+      "id": "studio-same-tab-gate",
+      "what": "Open Studio in the same tab only for the selected card and a compatible card bundle.",
+      "why": "Carry the simulated and host-tested hardware-side gate with the next signed card update.",
+      "added": "2026-12-20",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/studio-same-tab-gate.patch"
+      }
     }
   ]
 }

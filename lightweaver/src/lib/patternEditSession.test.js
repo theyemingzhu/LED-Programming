@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readPatternEditSession, writePatternEditSession, writePatternLabEditHandoff, consumePatternLabEditHandoff, readProjectStackDraft, writeProjectStackDraft, clearProjectStackDraft, migrateLegacyPatternDraft } from './patternEditSession.js';
-function storage() { const values = new Map(); return { setItem: (k, v) => values.set(k, v), getItem: k => values.get(k), removeItem: k => values.delete(k) }; }
+import { readPatternEditSession, writePatternEditSession, writePatternLabEditHandoff, consumePatternLabEditHandoff, readProjectStackDraft, writeProjectStackDraft, clearProjectStackDraft, migrateLegacyPatternDraft, stagePatternEditHandoff } from './patternEditSession.js';
+function storage() {
+  const values = new Map();
+  return {
+    get length() { return values.size; },
+    key: index => [...values.keys()][index] ?? null,
+    setItem: (key, value) => values.set(key, value),
+    getItem: key => values.get(key) ?? null,
+    removeItem: key => values.delete(key),
+  };
+}
 test('working copies survive reopening, stay project scoped and handoff is consumed once', () => {
   const store = storage();
   const value = { draftLooks: { all: { patternId: 'aurora', customSaturation: 0 } }, name: 'Mine' };
@@ -64,4 +73,74 @@ test('failed legacy migration retains recoverable data and retries only its clai
  assert.equal(migrateLegacyPatternDraft('p','different',store).migrated,false);
  assert.equal(migrateLegacyPatternDraft('p','active',store).migrated,true);
  assert.deepEqual(readProjectStackDraft('p','active',store),legacy);
+});
+
+test('card handoff verifies the tab copy without replacing another browser working copy', () => {
+  const shared = storage();
+  const tab = storage();
+  const original = Object.fromEntries(['localStorage', 'sessionStorage'].map(name => [
+    name, Object.getOwnPropertyDescriptor(globalThis, name),
+  ]));
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: shared });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: tab });
+  try {
+    writeProjectStackDraft('handoff-piece', 'look-a', { name: 'This tab' });
+    writeProjectStackDraft('handoff-piece', 'look-a', { name: 'Peer draft' }, shared);
+    writeProjectStackDraft('other-piece', 'look-b', { name: 'Other project' }, shared);
+
+    const write = tab.setItem;
+    tab.setItem = () => {};
+    assert.equal(stagePatternEditHandoff('handoff-piece'), false);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a').name, 'Peer draft');
+
+    tab.setItem = write;
+    assert.equal(stagePatternEditHandoff('handoff-piece'), true);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a').name, 'This tab');
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a', shared).name, 'Peer draft');
+    assert.equal(readProjectStackDraft('other-piece', 'look-b', tab), null);
+
+    writeProjectStackDraft('handoff-piece', 'look-a', { name: 'Continued draft' });
+    assert.equal(stagePatternEditHandoff('handoff-piece'), true);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a').name, 'Continued draft');
+
+    tab.setItem = () => {};
+    assert.equal(writeProjectStackDraft('handoff-piece', 'look-a', { name: 'Unsaved latest draft' }).ok, false);
+    assert.equal(stagePatternEditHandoff('handoff-piece'), false);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a').name, 'Continued draft');
+    tab.setItem = write;
+    assert.equal(stagePatternEditHandoff('handoff-piece'), true);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a').name, 'Unsaved latest draft');
+
+    clearProjectStackDraft('handoff-piece', 'look-a');
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a'), null);
+    assert.equal(readProjectStackDraft('handoff-piece', 'look-a', shared).name, 'Peer draft');
+  } finally {
+    for (const [name, descriptor] of Object.entries(original)) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});
+
+test('card handoff carries a draft this tab read before a peer replaced the shared copy', () => {
+  const shared = storage();
+  const tab = storage();
+  const original = Object.fromEntries(['localStorage', 'sessionStorage'].map(name => [
+    name, Object.getOwnPropertyDescriptor(globalThis, name),
+  ]));
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: shared });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: tab });
+  try {
+    writeProjectStackDraft('handoff-read', 'look', { name: 'Viewed draft' }, shared);
+    assert.equal(readProjectStackDraft('handoff-read', 'look').name, 'Viewed draft');
+    writeProjectStackDraft('handoff-read', 'look', { name: 'Peer draft' }, shared);
+    assert.equal(stagePatternEditHandoff('handoff-read'), true);
+    assert.equal(readProjectStackDraft('handoff-read', 'look').name, 'Viewed draft');
+    assert.equal(readProjectStackDraft('handoff-read', 'look', shared).name, 'Peer draft');
+  } finally {
+    for (const [name, descriptor] of Object.entries(original)) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
 });
