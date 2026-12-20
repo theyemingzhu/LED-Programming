@@ -58,12 +58,14 @@
 .pm.pm-workspace.pm-studio[data-layers] .pm-piece-focus,
 .pm.pm-workspace.pm-studio[data-layers] .pm-section-register,
 .pm.pm-workspace.pm-studio[data-layers] .pm-section-list,
-.pm.pm-workspace.pm-studio[data-layers] .pm-section-footer,
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-footer:not(:has([data-testid="return-to-layout-section"])),
 .pm.pm-workspace.pm-studio[data-layers] .pm-bank-context,
 .pm.pm-workspace.pm-studio[data-layers] .pm-bank-bar,
 .pm.pm-workspace.pm-studio[data-layers] .pm-instrument,
 .pm.pm-workspace.pm-studio[data-layers] .pm-aside.is-comp > :not(.pd) { display: none !important; }
 .pm.pm-workspace.pm-studio[data-layers] .pm-preview-pane { border: 0; background: transparent; padding: 0; }
+/* Arriving from a Layout section, the way back stays (layout-section-overview.spec.ts:7). */
+.pm.pm-workspace.pm-studio[data-layers] .pm-section-footer > :not([data-testid="return-to-layout-section"]) { display: none; }
 .pl-comps { flex: none; max-height: var(--pl-comps-max-h); overflow: auto; border-top: 1px solid var(--border); }
 .pl-comps .cg { padding-right: 0; }
 
