@@ -232,6 +232,35 @@ export function readRestorableProjectJson(primaryKey, backupKey, options = {}) {
   return { ...none, failure };
 }
 
+// The online origin holds this copy in the same top-level tab while the card
+// origin is open. No draft data or recovery key travels in the card URL.
+export const ONLINE_CARD_HANDOFF_DRAFT_KEY = 'lw_online_card_handoff_draft_v1';
+
+export function readOnlineCardHandoffDraft(storage) {
+  try {
+    storage ??= globalThis.sessionStorage;
+    return storage ? readRestorableProjectJson(ONLINE_CARD_HANDOFF_DRAFT_KEY, null, { storage }).payload : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeOnlineCardHandoffDraft(project, storage) {
+  try {
+    storage ??= globalThis.sessionStorage;
+    if (!storage || !writeRestorableProjectJsonWithBackup(ONLINE_CARD_HANDOFF_DRAFT_KEY, null, project, { storage })) {
+      return false;
+    }
+    return storage.getItem(ONLINE_CARD_HANDOFF_DRAFT_KEY) === JSON.stringify(project);
+  } catch {
+    return false;
+  }
+}
+
+export function hasOnlineCardHandoffDraft() {
+  try { return Boolean(globalThis.sessionStorage?.getItem(ONLINE_CARD_HANDOFF_DRAFT_KEY)); } catch { return false; }
+}
+
 // An explicit Save project is a verified browser-library copy. If the live
 // autosave primary cannot open, prefer that active saved copy over an older
 // automatic backup. A valid primary always wins so unsaved edits survive a

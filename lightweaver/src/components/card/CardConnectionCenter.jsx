@@ -80,6 +80,7 @@ export function CardConnectionCenter({
   onOpenBoardManager,
   onSetUpLights,
   onConnectCard = connectCardLink,
+  onOpenLocalHandoff,
   onLaunchBridge,
   bridgeResult,
   onClearBridgeResult,
@@ -1000,6 +1001,15 @@ export function CardConnectionCenter({
       ) : null}
 
       {failure && <p className="card-connection-failure" role="alert">{failure}</p>}
+      {onOpenLocalHandoff && directAttempt?.localHandoff && !directBusy && !usbInspection && !directAttempt.connected && (
+        <div className="card-connection-actions">
+          <button type="button" className="btn" onClick={() => {
+            const error = onOpenLocalHandoff(directAttempt.localHandoff);
+            if (error) setFailure(error);
+          }}>Open this card in this tab</button>
+          <small>Your draft stays in online Studio. If the card cannot open Studio, use Back.</small>
+        </div>
+      )}
       {takeoverHost && (
         <div className="card-connection-actions">
           <button type="button" className="btn primary" onClick={takeOverConnection} disabled={pairingBusy}>

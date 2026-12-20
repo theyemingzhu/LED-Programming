@@ -11,6 +11,7 @@ import {
   fetchCardMutation,
   connectCardTransport,
   getActiveCardTransportAuthority,
+  probeCardTransport,
   reacquireCardTransportAuthority,
 } from './cardTransport.js';
 import { initialCardLinkState } from './cardLink.js';
@@ -71,6 +72,22 @@ test('direct transport is selected only after an exact fresh status probe', asyn
   assert.deepEqual(calls[0].init.headers, { Accept: 'application/json' },
     'a read-only status GET must stay CORS-safelisted so released cards can answer it');
   assert.ok(Object.isFrozen(authority));
+});
+
+test('handoff rejects redirected status before issuing an authority', async () => {
+  const status = readyStatus({ cardId: 'lw-a1b2c3d4e5f6' });
+  const calls = [];
+  const result = await probeCardTransport({
+    host: 'lantern-demo.local', expectedCardId: status.cardId,
+    transport: CARD_TRANSPORTS.LOCAL, pinLocalHandoff: true,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ...response(status), redirected: true };
+    },
+  });
+  assert.equal(result.connected, false);
+  assert.equal(calls[0].url, '/api/status');
+  assert.equal(calls[0].init.redirect, 'error');
 });
 
 test('concurrent consumers share one exact-card transport acquisition', async () => {

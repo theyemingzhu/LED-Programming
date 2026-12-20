@@ -206,6 +206,7 @@ export function createTransportAuthority({
   link,
   fetchImpl,
   ownerCapability = '',
+  rejectRedirects = false,
 }) {
   const normalizedHost = normalizeCardHost(host);
   const session = ownerSessionId();
@@ -259,6 +260,7 @@ export function createTransportAuthority({
     const fetchInit = {
       cache: 'no-store', credentials: 'omit', targetAddressSpace: transport === CARD_TRANSPORTS.DIRECT ? 'local' : undefined,
       ...init, headers, body,
+      ...(rejectRedirects ? { redirect: 'error' } : {}),
     };
     const paired = readPersistedCardIdentity();
     const exactWrite = isCardMutation(path, init.method)
@@ -269,6 +271,7 @@ export function createTransportAuthority({
     }
     const request = exactWrite ? exactCardWriteRequest(url, fetchInit, immutableSnapshot) : { url, init: fetchInit };
     const response = await doFetch(request.url, request.init);
+    if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
     try {
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
@@ -307,9 +310,12 @@ export function createTransportAuthority({
       const response = await doFetch(`${baseUrl}/api/status`, {
         method: 'GET', cache: 'no-store', credentials: 'omit', signal,
         targetAddressSpace: transport === CARD_TRANSPORTS.DIRECT ? 'local' : undefined,
+        ...(rejectRedirects ? { redirect: 'error' } : {}),
       });
+      if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
       const nextStatus = await parseJsonResponse(response);
       signal?.throwIfAborted();
+      if (rejectRedirects) assertCurrent();
       const exact = exactStatus(nextStatus, { expectedCardId: immutableSnapshot.cardId, host: normalizedHost });
       // A live probe answering as the wrong card, or not answering as a valid
       // card at all, is a genuine identity problem: keep the vocabulary
@@ -390,6 +396,7 @@ export async function probeCardTransport({
   transport = CARD_TRANSPORTS.DIRECT,
   signal,
   timeoutMs = 4000,
+  pinLocalHandoff = false,
 } = {}) {
   const normalizedHost = normalizeCardHost(host);
   if (!isLocalCardHost(normalizedHost)) throw new TypeError('A valid local Lightweaver card host is required.');
@@ -404,10 +411,12 @@ export async function probeCardTransport({
     const response = await fetchImpl(`${baseUrl}/api/status`, {
       method: 'GET', cache: 'no-store', credentials: 'omit',
       signal: controller.signal,
+      ...(pinLocalHandoff ? { redirect: 'error' } : {}),
       ...(transport === CARD_TRANSPORTS.DIRECT ? { targetAddressSpace: 'local' } : {}),
       // Keep this plain JSON GET CORS-safelisted for released cards.
       headers: { Accept: 'application/json' },
     });
+    if (pinLocalHandoff && response.redirected) return failure('identity-missing', normalizedHost);
     const status = await parseJsonResponse(response);
     controller.signal.throwIfAborted();
     const exact = exactStatus(status, { expectedCardId, host: normalizedHost });
@@ -435,6 +444,7 @@ export function activateCardTransport(probe, {
   ownerCapability = '',
   signal,
   acknowledge = true,
+  pinLocalHandoff = false,
 } = {}) {
   if (!probe.connected) return probe;
   const { host, card, readiness: status } = probe;
@@ -450,7 +460,13 @@ export function activateCardTransport(probe, {
   }
   const evidence = exactStatus(status, { host, expectedCardId: card.id });
   if (!evidence.ok) return failure(evidence.reason, host);
-  if (cardRequiresExactWrites(card.id) && !supportsExactCardWrites(status)) {
+  if (pinLocalHandoff && (!expectedCardId || transport !== CARD_TRANSPORTS.LOCAL || !acknowledge)) {
+    return failure('identity-missing', host);
+  }
+  if (pinLocalHandoff && classifyCardReadiness(status, { expectedCardId }).state === 'checking') {
+    return failure('identity-missing', host);
+  }
+  if ((pinLocalHandoff || cardRequiresExactWrites(card.id)) && !supportsExactCardWrites(status)) {
     return failure('firmware-incompatible', host);
   }
   if (!acknowledge) {
@@ -460,7 +476,12 @@ export function activateCardTransport(probe, {
   }
   if (acknowledge) {
     const acknowledgedAt = new Date().toISOString();
-    if (!expectedCardId) {
+    if (pinLocalHandoff) {
+      if (!persistCardIdentity({ ...card, exactWritesRequired: true }, { acknowledgedAt })) {
+        return failure('selection-storage-failed', host);
+      }
+      rememberVerifiedPairedCardHost(host, card.id);
+    } else if (!expectedCardId) {
       persistCardIdentity(card, { acknowledgedAt });
       rememberCardHost(host);
       writeStoredCardHost(host);
@@ -477,7 +498,7 @@ export function activateCardTransport(probe, {
     });
   }
   revokeActiveCardTransportAuthority();
-  activeTransportAuthority = createTransportAuthority({ transport, host, status, card, link, fetchImpl, ownerCapability });
+  activeTransportAuthority = createTransportAuthority({ transport, host, status, card, link, fetchImpl, ownerCapability, rejectRedirects: pinLocalHandoff });
   return activeTransportAuthority;
 }
 
@@ -528,7 +549,7 @@ export function connectCardTransport(options = {}) {
   allowLanProbes();
   const expectedCardId = options.expectedCardId ?? readPersistedCardIdentity()?.id ?? '';
   const transport = options.transport || CARD_TRANSPORTS.DIRECT;
-  const key = `${transportAcquisitionKey(host, expectedCardId, transport)}\n${current.disconnectGeneration || 0}`;
+  const key = `${transportAcquisitionKey(host, expectedCardId, transport)}\n${current.disconnectGeneration || 0}\n${Boolean(options.pinLocalHandoff)}`;
   const existing = transportAcquisitionFlights.get(key);
   if (existing) return existing;
   const flight = connectCardTransportOnce({

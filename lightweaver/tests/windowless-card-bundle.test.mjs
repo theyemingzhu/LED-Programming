@@ -81,3 +81,46 @@ test('card packager rejects source maps, external asset URLs, and oversized firm
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('handoff compatibility is emitted only for the V1 marker in the packaged index', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lw-card-handoff-'));
+  const rawDir = join(root, 'raw');
+  const headerPath = join(root, 'bundle.h');
+  const marker = '<meta name="lightweaver-studio-handoff" content="1" />';
+  const options = {
+    rawDir,
+    outputDir: join(root, 'out'),
+    headerPath,
+    identity: {
+      buildId: 'd'.repeat(40), buildNumber: 1,
+      projectSchema: { min: 3, max: 3 }, firmwareApi: { min: 2, max: 2 },
+    },
+  };
+  try {
+    await mkdir(rawDir);
+    for (const [content, compatible] of [
+      ['<head></head><body>older bundle</body>', false],
+      [`<head><!-- ${marker} --></head>`, false],
+      [`<head><script>const marker='${marker}'</script></head>`, false],
+      [`<head><style>p:after{content:'${marker}'}</style></head>`, false],
+      [`<head><template>${marker}</template></head>`, false],
+      [`<head>${marker.replace('content="1"', 'content="2"')}</head>`, false],
+      [`<head>${marker}</head><body>V1 bundle</body>`, true],
+    ]) {
+        await writeFile(join(rawDir, 'card.html'), content);
+      const result = await packageCardStudio(options);
+      const header = await readFile(headerPath, 'utf8');
+      assert.equal(result.release.studioHandoffV1, compatible);
+      assert.equal(header.includes('#define LW_CARD_STUDIO_HANDOFF_V1 1'), compatible);
+      assert.equal(result.release.assets.filter(asset => asset.route === '/studio/').length, 1);
+    }
+    const cardEntry = await readFile(new URL('../card.html', import.meta.url), 'utf8');
+    await writeFile(join(rawDir, 'card.html'), cardEntry);
+    assert.equal((await packageCardStudio(options)).release.studioHandoffV1, true, 'the actual card entry opts into V1');
+    await writeFile(join(rawDir, 'index.html'), '<head></head>');
+    await assert.rejects(() => packageCardStudio(options), /ambiguous index/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

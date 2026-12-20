@@ -36,6 +36,8 @@ import {
   hexToCardColor,
 } from '../lib/cardVisualLook.js';
 import { readProjectStackDraft, writeProjectStackDraft, clearProjectStackDraft, migrateLegacyPatternDraft, writePatternLabEditHandoff } from '../lib/patternEditSession.js';
+import { localStudioHandoffCandidate } from '../lib/cardStudioHandoff.js';
+import { localNetworkAnswer } from '../lib/placeSession.js';
 import { recipeFromLook } from '../lib/patternLabFromLook.js';
 import { normalizePatchBoard } from '../lib/patchBoard.js';
 import {
@@ -512,12 +514,14 @@ function writeSectionDisplayOrder(projectId, ids) {
       expectedCardId = persistedId;
     }
     // transport: n/a (this probe IS how resolveCardBridgePreference discovers whether direct works; F17-A/F21 preview routing, excluded by F36's own brief)
-    const probed = await connectCardTransport({ host: cardHost, expectedCardId }).catch(() => null);
+    const probed = await connectCardTransport({ host: cardHost, expectedCardId }).catch(error => ({ reason: error?.reason }));
     const connected = Boolean(probed?.connected);
-    return { needsBridge: !connected, directProbeReady: connected };
+    const localHandoff = !connected && !['wrong-card', 'firmware-incompatible', 'identity-missing'].includes(probed?.reason)
+      ? localStudioHandoffCandidate(cardHost) : null;
+    return { needsBridge: !connected, directProbeReady: connected, localHandoff };
   }
 
-  function PatternScreen({ connected, cardLink, cardLifecycle, currentProject, go, roomTab = '', onRoomTabChange, active = true }) {
+  function PatternScreen({ connected, cardLink, cardLifecycle, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
     const { workspaceAssets } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
@@ -730,6 +734,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     const [previewFailure, setPreviewFailure] = useState(null);
     const [patternCardGate, setPatternCardGate] = useState('');
     const [handoffUrl, setHandoffUrl] = useState("");
+    const [sameTabPreviewCard, setSameTabPreviewCard] = useState(null);
     const [selectedTargetId, setSelectedTargetId] = useState(ALL_SECTIONS_TARGET_ID);
     const [layoutReturnStrip, setLayoutReturnStrip] = useState('');
     const [layoutReturnTargetId, setLayoutReturnTargetId] = useState('');
@@ -2010,6 +2015,7 @@ function writeSectionDisplayOrder(projectId, ids) {
 
     const scheduleBrowseLivePreview = useCallback((nextLook, target) => {
       if (!nextLook) return;
+      setSameTabPreviewCard(null);
       // F17-A: reaching the bridge-vs-direct decision now needs the probe
       // below, not just a synchronous protocol check, so everything past it
       // moves into this callback. Nothing here is a new supersession rule —
@@ -2020,7 +2026,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       // that is mid-verification on the bridge, via the SAME checks inside
       // `scheduleVerifiedBridgePreview` and the acquisition callbacks below
       // that already existed for that case.
-      void resolveCardBridgePreference({ cardLink, cardHost }).then(({ needsBridge, directProbeReady }) => {
+      void resolveCardBridgePreference({ cardLink, cardHost }).then(async ({ needsBridge, directProbeReady, localHandoff }) => {
         // On https the card link cannot become ready until the card page is
         // open, and the card page only opens further down THIS function. Gating
         // the whole path on readiness therefore closed a loop: every tap was
@@ -2053,6 +2059,16 @@ function writeSectionDisplayOrder(projectId, ids) {
         }
 
         const sequence = ++browsePreviewSeq.current;
+        if (openingTheBridge && localHandoff && onOpenLocalHandoff) {
+          const denied = await localNetworkAnswer() === 'denied';
+          if (sequence !== browsePreviewSeq.current) return;
+          if (denied && !(hasCardBridge() && getCardBridgeState()?.verified)) {
+            setSameTabPreviewCard({ ...localHandoff, projectId });
+            setStatusKind('err');
+            setStatus('Local network access was denied. You can open the selected card in this tab.');
+            return;
+          }
+        }
         const scheduleVerifiedBridgePreview = async () => {
           const firmwareGap = cardBridgeFeatureGap('frame');
           if (firmwareGap) {
@@ -2152,7 +2168,10 @@ function writeSectionDisplayOrder(projectId, ids) {
           if (sequence !== browsePreviewSeq.current) return;
           setStatusKind('err');
           if (error?.reason === 'popup-blocked') {
-            setStatus('Allow the Lightweaver card window, then try the pattern again.');
+            setSameTabPreviewCard(localHandoff ? { ...localHandoff, projectId } : null);
+            setStatus(localHandoff
+              ? 'The card window was blocked. You can open the selected card in this tab.'
+              : 'Allow the Lightweaver card window, then try the pattern again.');
           } else if (error?.reason === 'bridge-timeout') {
             setStatus('The card page opened but did not answer. Check that this device is on the card\'s Wi-Fi.');
           } else {
@@ -2160,7 +2179,7 @@ function writeSectionDisplayOrder(projectId, ids) {
           }
         });
       });
-    }, [blockPatternCardEffect, cardHost, cardLink?.transport, currentPatternPreviewAccess, scheduleLivePreview]);
+    }, [blockPatternCardEffect, cardHost, cardLink?.transport, currentPatternPreviewAccess, onOpenLocalHandoff, projectId, scheduleLivePreview]);
 
     // Clicking a target tab pushes that target's current look to its zone
     // (debounced) so the physical strip follows the selection.
@@ -3510,7 +3529,12 @@ function writeSectionDisplayOrder(projectId, ids) {
       // combination — only the untested mixed-content pairing loses its
       // second button.
       let action = null;
-      if (handoffUrl) {
+      if (sameTabPreviewCard?.projectId === projectId && onOpenLocalHandoff) {
+        action = { label: 'Open this card in this tab', onSelect: () => {
+          const error = onOpenLocalHandoff(sameTabPreviewCard);
+          if (error) setStatus(error);
+        } };
+      } else if (handoffUrl) {
         action = { label: 'Open card installer', onSelect: () => { void openCardInstaller(); } };
       } else if (showFlashAction) {
         action = { label: 'Open Flash', onSelect: () => { window.location.hash = '#screen=flash'; } };
@@ -3525,7 +3549,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         source: 'pattern-status',
         action,
       });
-    }, [status, statusKind, isPatternRecoveryConfirmFlow, patternCardGate, lookLoss, handoffUrl, showFlashAction, hasPreviewFailureAction, previewFailure]);
+    }, [status, statusKind, isPatternRecoveryConfirmFlow, patternCardGate, lookLoss, handoffUrl, onOpenLocalHandoff, projectId, sameTabPreviewCard, showFlashAction, hasPreviewFailureAction, previewFailure]);
 
     useEffect(() => {
       if (!hardwareConfigurationIssue || stackInstallBlockerIds) {

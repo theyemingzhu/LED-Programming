@@ -39,6 +39,22 @@ function memoryStorage() {
   };
 }
 
+test('card handoff retains the exact draft in its originating tab without changing a peer', () => {
+  const original = memoryStorage();
+  const peer = memoryStorage();
+  const project = { ...createDefaultProject(), name: 'Original tab draft' };
+  const peerProject = { ...project, name: 'Newer peer draft' };
+  assert.equal(projectStorageApi.writeOnlineCardHandoffDraft(project, original), true);
+  assert.equal(projectStorageApi.writeOnlineCardHandoffDraft(peerProject, peer), true);
+  assert.deepEqual(projectStorageApi.readOnlineCardHandoffDraft(original), project);
+  assert.deepEqual(projectStorageApi.readOnlineCardHandoffDraft(peer), peerProject);
+});
+
+test('card handoff refuses navigation storage when the draft does not read back', () => {
+  const storage = { getItem() { return null; }, setItem() {} };
+  assert.equal(projectStorageApi.writeOnlineCardHandoffDraft(createDefaultProject(), storage), false);
+});
+
 function controlledLockManager() {
   const queue = [];
   return {

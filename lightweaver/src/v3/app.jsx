@@ -1,6 +1,9 @@
 /* Studio shell (app.jsx), converted from the v3 mockup to an ES module and
    wired to the real ProjectProvider. The shell chrome (TopBar/Rail/StatusBar)
    keeps the mockup markup; data/handlers are threaded in from project state. */
+import { cardStudioHandoffUrl } from '../lib/cardStudioHandoff.js';
+import { cardLocalSecureToolForHash, ONLINE_STUDIO_URL, onlineStudioToolUrl } from '../lib/runtimeMode.js';
+import { getActiveUsbInspection } from '../lib/usbInspection.js';
 import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { cardNeedsTouch } from '../lib/cardNeedsTouch.js';
 import { lightsDirector, LIGHTS_LEVEL } from '../lib/lightsDirector.js';
@@ -85,11 +88,13 @@ import {
   associateProjectLibraryRecordGuarded,
   clearProjectLibraryAssociationGuarded,
   isProjectLibrarySaveBlocked,
+  hasOnlineCardHandoffDraft,
   listProjectLibraryRecords,
   readActiveProjectLibraryRecordId,
   readProjectLibraryRecordSnapshot,
   readProjectLifecycleRecord,
   readPreferredStartupProject,
+  readOnlineCardHandoffDraft,
   saveCurrentProjectToLibraryGuarded,
   setProjectLibrarySaveBlocked,
   writeActiveProjectLibraryRecordId,
@@ -447,6 +452,18 @@ function bootstrapFirstRunSetupRoute(force = false) {
     // route still applies.
   }
 }
+function restoreBareOnlineHandoffRoute() {
+  try {
+    const entry = new URL(window.location.href);
+    if (entry.href !== ONLINE_STUDIO_URL || !readOnlineCardHandoffDraft()) return;
+    // The card's recovery link goes to the canonical Studio address. Only
+    // this tab's verified local draft can resume Layout from that bare link.
+    // Explicit routes, sign-in and sharing callbacks keep their own entry.
+    window.history.replaceState(window.history.state, '', '/#screen=layout');
+  } catch { /* Studio still has its ordinary entry route. */ }
+}
+
+if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
 bootstrapFirstRunSetupRoute();
 
@@ -472,7 +489,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -501,7 +518,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
     nameSettledRef.current = true;
     setNameDraft(null);
   };
-  const action = ({ label, title, icon, primary = false, tooltipAlign, testId, onClick }) => (
+  const action = ({ label, title, icon, primary = false, tooltipAlign, testId, onClick, disabled }) => (
     <button
       type="button"
       className={`${primary ? 'btn primary' : 'link-btn'} top-action`}
@@ -511,6 +528,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       data-tooltip-align={tooltipAlign}
       data-testid={testId}
       onClick={onClick}
+      disabled={disabled}
     >
       <span className="top-action-icon" aria-hidden="true">{icon}</span>
       <span className="top-action-label">{label}</span>
@@ -586,6 +604,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <CardLiveChip link={cardLink} onOpen={onOpenCard} icon={I.card}/>
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
+        {onReturnOnline && action({ label: 'Return to online Studio', title: 'Return to online Studio', icon: I.importProject, onClick: onReturnOnline, disabled: returningOnline })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
         {/* Like a desktop design app: who is signed in sits at the far right. */}
         <AccountButton onOpen={onAccount} />
@@ -1062,11 +1081,14 @@ function firmwareRecoveryStateFromSession(session) {
   return { phase: 'restarting' };
 }
 
-function Shell({ offlineUpdateController = null }) {
+function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, onRenewCardPermission = null }) {
   const artworkReadOnly = Boolean(useReadOnlyArtwork());
   const artworkReadOnlyRef = useRef(artworkReadOnly);
   artworkReadOnlyRef.current = artworkReadOnly;
   const cloudLibrary = useCloudLibrary();
+  const returningOnlineRef = useRef(false);
+  const goBackOnlineRef = useRef(null);
+  const [returningOnline, setReturningOnline] = useState(false);
   const customerHome = isCustomerHome(cloudLibrary.session, {
     assignedProjectCount: cloudLibrary.activeProjects?.length || 0,
     settled: cloudLibrary.librarySettled,
@@ -1093,8 +1115,10 @@ function Shell({ offlineUpdateController = null }) {
   const resumeEntryHash = useRef(canonicalStudioHash(window.location.hash, studioViewFromHash(window.location.hash, viewOpts())));
   const resumeAttempted = useRef(false);
   const resumeUserNavigated = useRef(false);
-  const view = useMemo(() => studioViewFromHash(routeHash, viewOpts()), [routeHash, artworkReadOnly, customerHome, inviteGate]);
-  const cardRoute = useMemo(() => cardRouteFromHash(routeHash), [routeHash]);
+  const handoffSecureTool = returnToOnlineStudio ? cardLocalSecureToolForHash(routeHash) : '';
+  const editableHash = handoffSecureTool ? '#screen=layout' : routeHash;
+  const view = useMemo(() => studioViewFromHash(editableHash, viewOpts()), [editableHash, artworkReadOnly, customerHome, inviteGate]);
+  const cardRoute = useMemo(() => cardRouteFromHash(editableHash), [editableHash]);
   // The lights follow the screen in front: a stream that belongs to another
   // screen parks until its screen is back, and a pattern click on this one shows.
   useLayoutEffect(() => { lightsDirector.setFrontScreen(view); }, [view]);
@@ -1159,7 +1183,7 @@ function Shell({ offlineUpdateController = null }) {
     else routeStore.replace(next);
   }, [routeStore]);
   const {
-    projectName, setProjectName, serializeProject, flushProjectAutosave, replaceProject, replaceWithNewProject, requestReplacementConfirmation,
+    projectName, setProjectName, serializeProject, flushProjectAutosave, flushProjectAutosaveForNavigation, prepareOnlineCardHandoff, replaceProject, replaceWithNewProject, requestReplacementConfirmation,
     projectLifecycle, projectLifecycleLabel, markProjectPersisted, markProjectEdited, markProjectInstalled, isProjectLifecycleMarkerCurrent,
     projectHasUnsavedChanges, reverifyProjectInstallation, setExpressionScenes, readProjectLifecycle,
     compiledWiring, sectionTargets, starterPending, setStandaloneController, commitProjectStateWithoutEdit,
@@ -1254,7 +1278,7 @@ function Shell({ offlineUpdateController = null }) {
   }), [setProjectAssociationSaveBlocked]);
   const currentProjectId = latestProjectSaveStateRef.current.project.id;
   useEffect(() => {
-    if (browserAssociationRef.current || cloudLibrary.activeRemoteProject?.id) return;
+    if (hasOnlineCardHandoffDraft() || browserAssociationRef.current || cloudLibrary.activeRemoteProject?.id) return;
     const activeRecordId = readActiveProjectLibraryRecordId();
     const activeSnapshot = activeRecordId
       ? readProjectLibraryRecordSnapshot(activeRecordId)
@@ -1264,7 +1288,7 @@ function Shell({ offlineUpdateController = null }) {
     }
   }, [cloudLibrary.activeRemoteProject?.id, currentProjectId, projectLifecycle.generation]);
   useEffect(() => {
-    if (!cloudLibrary.activeRemoteProject?.id) return;
+    if (hasOnlineCardHandoffDraft() || !cloudLibrary.activeRemoteProject?.id) return;
     adoptCloudProjectAssociation(associationIo);
   }, [associationIo, cloudLibrary.activeRemoteProject?.id]);
   // A library row mutation (rename/duplicate/delete in the Projects panel) may
@@ -1447,6 +1471,10 @@ function Shell({ offlineUpdateController = null }) {
   }, []);
   const openCardSection = useCallback((section = DEFAULT_CARD_SECTION, { tool, keepBack = false } = {}) => {
     if (installActiveRef.current) return;
+    if (returnToOnlineStudio && section === 'install') {
+      void goBackOnlineRef.current?.(onlineStudioToolUrl('flash'));
+      return;
+    }
     // The rail can select the Card route already on screen. Record the
     // choice even when there is no URL change for the resume effect to see.
     resumeUserNavigated.current = true;
@@ -1468,7 +1496,7 @@ function Shell({ offlineUpdateController = null }) {
     if (keepBack) routeStore.push(nextHash, { cardToolFrom: currentHash });
     else if (fromOtherScreen) routeStore.push(nextHash);
     else routeStore.replace(nextHash);
-  }, [flushProjectAutosave, routeStore]);
+  }, [flushProjectAutosave, returnToOnlineStudio, routeStore]);
   // File > Workshop… (the Layout menu bar) asks the shell to open Batch production.
   useEffect(() => {
     const open = () => openCardSection('workshop');
@@ -2356,6 +2384,71 @@ function Shell({ offlineUpdateController = null }) {
     }
     return connectCardLink(host, { background });
   }, [directCardControl, cardStatus.connect]);
+
+  const handoffNavigationBusy = () => installActiveRef.current || hardwareOperationActiveRef.current
+    || commissioningActiveRef.current || cardSaveRef.current || expressionPreviewRef.current || getActiveUsbInspection()
+    || Boolean(projectNameInputRef.current);
+
+  const openLocalHandoff = candidate => {
+    const selected = readPersistedCardIdentity();
+    const linkNow = getCardLinkState();
+    if (selected?.id !== candidate?.expectedCardId || (selected?.pickerSelectionId || '') !== candidate?.pickerSelectionId
+      || linkNow.handoffCorrelation || isCardLinkConnected(linkNow)) {
+      return 'The card connection changed. Check the selected card and try again.';
+    }
+    if (handoffNavigationBusy()) return 'Finish the current edit or card operation before opening card Studio.';
+    const destination = cardStudioHandoffUrl(candidate);
+    if (!destination) return 'Studio could not open that card address safely.';
+    const projectId = serializeProject().id;
+    if (!cloudLibrary.stageOnlineHandoffAssociation(projectId) || !prepareOnlineCardHandoff()) {
+      return 'Studio could not save this draft in your browser. Keep this tab open and try again.';
+    }
+    window.location.assign(destination);
+    return '';
+  };
+
+  const goBackOnline = async (destination = ONLINE_STUDIO_URL) => {
+    if (returningOnlineRef.current) return;
+    const report = (body, action) => publishNotice({ key: 'return-online-studio', tone: 'error', body, action });
+    if (handoffNavigationBusy()) {
+      report('Finish the current edit or card operation before returning to online Studio.');
+      return;
+    }
+    returningOnlineRef.current = true;
+    setReturningOnline(true);
+    try {
+      const saved = await flushProjectAutosaveForNavigation();
+      if (!saved.ok) {
+        report('Your card edits are still open. Save them before returning to online Studio.', onRenewCardPermission && {
+          label: 'Renew card permission',
+          onSelect: async () => {
+            try {
+              await onRenewCardPermission();
+              void goBackOnlineRef.current?.(destination);
+            } catch (error) {
+              report(error?.message || 'The card did not renew permission.');
+            }
+          },
+        });
+        return;
+      }
+      if (handoffNavigationBusy()) {
+        report('Finish the current edit or card operation before returning to online Studio.');
+        return;
+      }
+      window.location.assign(destination);
+    } finally {
+      returningOnlineRef.current = false;
+      setReturningOnline(false);
+    }
+  };
+
+  goBackOnlineRef.current = goBackOnline;
+  useEffect(() => {
+    if (!handoffSecureTool) return;
+    routeStore.replace('#screen=layout');
+    void goBackOnlineRef.current?.(onlineStudioToolUrl(handoffSecureTool));
+  }, [handoffSecureTool, routeStore]);
 
   const isProjectSwitchSnapshotCurrent = useCallback(captured => {
     const latest = latestProjectSaveStateRef.current;
@@ -3282,6 +3375,8 @@ function Shell({ offlineUpdateController = null }) {
     cardLink: cardLink,
     cardLifecycle: cardLifecycle,
     onConnectCard: onConnectCard,
+    onOpenLocalHandoff: __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? undefined : openLocalHandoff,
+    onOpenSecureStudioTool: returnToOnlineStudio ? tool => goBackOnlineRef.current?.(onlineStudioToolUrl(tool)) : undefined,
     onOpenConnectionCenter: openConnectionCenter,
     onOpenInstallerConnection: openInstallerConnection,
     boardSetupEntry: boardSetupEntry,
@@ -3500,6 +3595,8 @@ function Shell({ offlineUpdateController = null }) {
         onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
         onAccount={() => setSignIn({ from: 'studio', outcome: null })}
+        onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
+        returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}
         cardLink={cardLink}
         onOpenCard={() => openCardSection(DEFAULT_CARD_SECTION)}
@@ -3663,6 +3760,7 @@ function Shell({ offlineUpdateController = null }) {
           routeStore.push('#screen=layout&mode=draw&installer=1');
         }}
         onConnectCard={onConnectCard}
+        onOpenLocalHandoff={__LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? undefined : openLocalHandoff}
         onLaunchBridge={onLaunchBridge}
         bridgeResult={bridgeResult}
         onClearBridgeResult={clearBridgeResult}
@@ -3748,7 +3846,7 @@ function safeLocalStorage() {
   try { return window.localStorage; } catch { return null; }
 }
 
-function StudioDoor({ offlineUpdateController }) {
+function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCardPermission }) {
   const library = useCloudLibrary();
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
@@ -3760,7 +3858,7 @@ function StudioDoor({ offlineUpdateController }) {
   const [firstVisit] = useState(() => wantsFrontDoor({
     entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window,
   }));
-  const wantsDoor = firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
+  const wantsDoor = !returnToOnlineStudio && firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
     && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
   const status = library.session.status;
   const showDoor = wantsDoor && status === 'unauthenticated';
@@ -3780,14 +3878,14 @@ function StudioDoor({ offlineUpdateController }) {
       }} />
     );
   }
-  return <Shell offlineUpdateController={offlineUpdateController} />;
+  return <Shell offlineUpdateController={offlineUpdateController} returnToOnlineStudio={returnToOnlineStudio} onRenewCardPermission={onRenewCardPermission} />;
 }
 
-function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null }) {
+function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null, cardDraft = null, returnToOnlineStudio = false, onRenewCardPermission = null }) {
   return (
-    <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope}>
+    <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope} cardDraft={cardDraft} restoreOnlineCardHandoff={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'}>
       <CloudLibraryProvider>
-        <StudioDoor offlineUpdateController={offlineUpdateController} />
+        <StudioDoor offlineUpdateController={offlineUpdateController} returnToOnlineStudio={returnToOnlineStudio} onRenewCardPermission={onRenewCardPermission} />
       </CloudLibraryProvider>
     </ProjectProvider>
   );

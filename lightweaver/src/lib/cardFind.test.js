@@ -73,3 +73,28 @@ test('a cancelled find ignores a successful reply from its old target', async ()
     globalThis.fetch = priorFetch;
   }
 });
+
+test('an unavailable remembered exact card offers only its verified same-tab target', async () => {
+  const previousWindow = globalThis.window;
+  const previousFetch = globalThis.fetch;
+  const host = '192.168.77.23';
+  const selected = { version: 1, id: 'lw-aabbccddeeff', address: host, exactWritesRequired: true, pickerSelectionId: 'picker-original' };
+  globalThis.window = {
+    location: { protocol: 'https:' },
+    localStorage: { getItem: key => key === 'lw_card_identity_v1' ? JSON.stringify(selected) : null },
+  };
+  globalThis.fetch = async () => { throw new TypeError('Local network denied'); };
+  try {
+    const attempt = await findAndConnectCard({ preferredHost: host, exactHost: true, timeoutMs: 30, retryDelayMs: 5 });
+    assert.equal(attempt.reason, 'not-found');
+    assert.deepEqual(attempt.localHandoff, {
+      host, expectedCardId: selected.id, pickerSelectionId: 'picker-original',
+    });
+    selected.exactWritesRequired = false;
+    const old = await findAndConnectCard({ preferredHost: host, exactHost: true, timeoutMs: 30, retryDelayMs: 5 });
+    assert.equal(old.localHandoff, undefined);
+  } finally {
+    globalThis.window = previousWindow;
+    globalThis.fetch = previousFetch;
+  }
+});

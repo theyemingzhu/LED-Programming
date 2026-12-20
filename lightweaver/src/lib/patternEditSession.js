@@ -1,25 +1,87 @@
 // Browser-only working copies. They never change the project or authorize a card command.
 const PREFIX = 'lw_pattern_edit_v1:';
+const HANDOFF_PREFIX = 'lw_card_handoff_pattern_scope_v1:';
+const workingCopiesInThisPage = new Map();
 function key(projectId, surface) { return `${PREFIX}${encodeURIComponent(String(projectId || 'untitled'))}:${surface}`; }
-function storageOrDefault(storage) { return storage === undefined ? globalThis.localStorage : storage; }
+function handoffScopeKey(projectId) { return `${HANDOFF_PREFIX}${encodeURIComponent(String(projectId || 'untitled'))}`; }
+function storageOrDefault(storage, projectId) {
+  if (storage !== undefined) return storage;
+  try {
+    if (globalThis.sessionStorage?.getItem(handoffScopeKey(projectId)) === '1') return globalThis.sessionStorage;
+  } catch { /* Normal browser recovery can still be available. */ }
+  return globalThis.localStorage;
+}
+
+function verifyTabCopy(tab, draftKey, serialized) {
+  if (tab.getItem(draftKey) === serialized) return true;
+  if (serialized === null) tab.removeItem(draftKey);
+  else tab.setItem(draftKey, serialized);
+  return tab.getItem(draftKey) === serialized;
+}
+
+export function stagePatternEditHandoff(projectId) {
+  try {
+    const tab = globalThis.sessionStorage;
+    const scope = handoffScopeKey(projectId);
+    const prefix = key(projectId, '');
+    const currentCopies = [...workingCopiesInThisPage].filter(([draftKey]) => draftKey.startsWith(prefix));
+    if (tab.getItem(scope) === '1') {
+      return currentCopies.every(([draftKey, saved]) => verifyTabCopy(tab, draftKey, saved));
+    }
+    const shared = globalThis.localStorage;
+    const copies = new Map();
+    for (let index = 0; index < shared.length; index += 1) {
+      const draftKey = shared.key(index);
+      if (draftKey?.startsWith(prefix)) copies.set(draftKey, shared.getItem(draftKey));
+    }
+    // A peer may have written to the shared key while this tab was editing.
+    // This tab's observed copies, writes and deletions take precedence.
+    for (const [draftKey, saved] of currentCopies) copies.set(draftKey, saved);
+    // Clean up any incomplete copy from a previous attempt before staging it.
+    for (let index = tab.length - 1; index >= 0; index -= 1) {
+      const draftKey = tab.key(index);
+      if (!draftKey?.startsWith(prefix)) continue;
+      if (!verifyTabCopy(tab, draftKey, null)) return false;
+    }
+    for (const [draftKey, saved] of copies) {
+      if (!verifyTabCopy(tab, draftKey, saved)) return false;
+    }
+    tab.setItem(scope, '1');
+    return tab.getItem(scope) === '1';
+  } catch { return false; }
+}
+
 export function readPatternEditSession(projectId, surface, storage) {
   try {
-    const value = JSON.parse(storageOrDefault(storage)?.getItem(key(projectId, surface)) || 'null');
-    return value?.version === 1 && value.projectId === String(projectId || 'untitled') ? value.value : null;
+    const draftKey = key(projectId, surface);
+    const raw = storageOrDefault(storage, projectId)?.getItem(draftKey);
+    const value = JSON.parse(raw || 'null');
+    if (value?.version !== 1 || value.projectId !== String(projectId || 'untitled')) return null;
+    if (storage === undefined && !workingCopiesInThisPage.has(draftKey)) {
+      workingCopiesInThisPage.set(draftKey, raw);
+    }
+    return value.value;
   } catch { return null; }
 }
 export function writePatternEditSession(projectId, surface, value, storage) {
   try {
-    const target = storageOrDefault(storage);
-    if (!target?.setItem) throw new Error('Browser storage is unavailable.');
     const serialized = JSON.stringify({ version: 1, projectId: String(projectId || 'untitled'), value });
-    target.setItem(key(projectId, surface), serialized);
-    if (target.getItem(key(projectId, surface)) !== serialized) throw new Error('Browser storage did not retain the working copy.');
+    const draftKey = key(projectId, surface);
+    if (storage === undefined) workingCopiesInThisPage.set(draftKey, serialized);
+    const target = storageOrDefault(storage, projectId);
+    if (!target?.setItem) throw new Error('Browser storage is unavailable.');
+    target.setItem(draftKey, serialized);
+    if (target.getItem(draftKey) !== serialized) throw new Error('Browser storage did not retain the working copy.');
     return { ok: true, error: '' };
   } catch (error) { return { ok: false, error: `Working copy could not be stored: ${error?.message || error}` }; }
 }
 export function clearPatternEditSession(projectId, surface, storage) {
-  try { storageOrDefault(storage)?.removeItem(key(projectId, surface)); return { ok: true }; }
+  try {
+    const draftKey = key(projectId, surface);
+    if (storage === undefined) workingCopiesInThisPage.set(draftKey, null);
+    storageOrDefault(storage, projectId)?.removeItem(draftKey);
+    return { ok: true };
+  }
   catch (error) { return { ok: false, error: String(error?.message || error) }; }
 }
 export function writePatternLabEditHandoff(projectId, value, storage) {

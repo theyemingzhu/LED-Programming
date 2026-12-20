@@ -1,0 +1,246 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverCardStudio.cpp b/firmware/lightweaver-controller/src/LightweaverCardStudio.cpp
+index 3d9f9b8..85d11dc 100644
+--- a/firmware/lightweaver-controller/src/LightweaverCardStudio.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverCardStudio.cpp
+@@ -27,6 +27,11 @@ static constexpr LightweaverCardStudioAsset LW_CARD_STUDIO_ASSETS[] = {};
+ #define LW_CARD_STUDIO_GENERATED_BUNDLE_PRESENT 0
+ #endif
+
++// Old generated bundles deliberately do not opt into same-tab handoff.
++#ifndef LW_CARD_STUDIO_HANDOFF_V1
++#define LW_CARD_STUDIO_HANDOFF_V1 0
++#endif
++
+ #if defined(ARDUINO_ARCH_ESP32)
+ #include <ArduinoJson.h>
+ #include <WebServer.h>
+@@ -135,6 +140,44 @@ void sendCardStudioFallback() {
+ }
+ }
+
++// This read-only gate is reached only through /api/status. Older firmware
++// therefore returns JSON at the same URI rather than its legacy control page.
++bool handleLightweaverCardStudioHandoff(WebServer& server, const String& cardId) {
++  if (!server.hasArg("studioHandoff") && !server.hasArg("expectedCardId")) return false;
++  const String expected = server.arg("expectedCardId");
++  bool validId = expected.length() == 15 && expected.startsWith("lw-");
++  for (size_t index = 3; validId && index < expected.length(); index++) {
++    const char c = expected[index];
++    validId = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
++  }
++  const bool validRequest = server.args() == 2 && server.hasArg("studioHandoff") &&
++      server.arg("studioHandoff") == "1" && validId && expected == cardId;
++  size_t indexAsset = LW_CARD_STUDIO_ASSET_COUNT;
++  if (validRequest && LW_CARD_STUDIO_HANDOFF_V1 == 1 && g_cardStudioMutationsEnabled) {
++    for (size_t index = 0; index < LW_CARD_STUDIO_ASSET_COUNT; index++) {
++      if (strcmp(LW_CARD_STUDIO_ASSETS[index].path, "/studio/") == 0) { indexAsset = index; break; }
++    }
++  }
++  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate");
++  server.sendHeader("X-Content-Type-Options", "nosniff");
++  server.sendHeader("Referrer-Policy", "no-referrer");
++  if (indexAsset == LW_CARD_STUDIO_ASSET_COUNT) {
++    server.sendHeader("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
++    server.send(409, "text/html; charset=utf-8",
++        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
++        "<title>Return to Lightweaver Studio</title></head><body><main><h1>Card Studio could not open safely</h1>"
++        "<p>This card or its Studio bundle does not match this handoff. Return to Studio to reconnect or update the card.</p>"
++        "<a href='https://led.mandalacodes.com/'>Return to Lightweaver Studio</a></main></body></html>");
++    return true;
++  }
++  const auto& asset = LW_CARD_STUDIO_ASSETS[indexAsset];
++  server.sendHeader("Content-Security-Policy", "base-uri 'none'; frame-ancestors 'none'");
++  server.sendHeader("Content-Encoding", asset.contentEncoding);
++  server.sendHeader("Vary", "Accept-Encoding");
++  server.send_P(200, asset.contentType, reinterpret_cast<const char*>(asset.bytes), asset.compressedSize);
++  return true;
++}
++
+ void registerLightweaverCardStudio(WebServer& server) {
+   g_cardStudioServer = &server;
+   g_cardStudioMutationsEnabled = validateBundle();
+@@ -153,6 +196,7 @@ bool lightweaverCardStudioMutationsEnabled() { return g_cardStudioMutationsEnabl
+ const char* lightweaverCardStudioValidationError() { return g_cardStudioValidationError; }
+ #else
+ void registerLightweaverCardStudio(WebServer&) {}
++bool handleLightweaverCardStudioHandoff(WebServer&, const String&) { return false; }
+ bool lightweaverCardStudioMutationsEnabled() { return false; }
+ const char* lightweaverCardStudioValidationError() { return "card Studio unsupported"; }
+ #endif
+diff --git a/firmware/lightweaver-controller/src/LightweaverCardStudio.h b/firmware/lightweaver-controller/src/LightweaverCardStudio.h
+index 88497a8..bc803d7 100644
+--- a/firmware/lightweaver-controller/src/LightweaverCardStudio.h
++++ b/firmware/lightweaver-controller/src/LightweaverCardStudio.h
+@@ -1,7 +1,9 @@
+ #pragma once
+
+ class WebServer;
++class String;
+
+ void registerLightweaverCardStudio(WebServer& server);
++bool handleLightweaverCardStudioHandoff(WebServer& server, const String& cardId);
+ bool lightweaverCardStudioMutationsEnabled();
+ const char* lightweaverCardStudioValidationError();
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index de74cc6..18f12d5 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -1730,6 +1730,7 @@ String jsonQuotedString(const String& text) {
+ }
+
+ void handleStatus() {
++  if (handleLightweaverCardStudioHandoff(server, runtimeCardId())) return;
+   sendCors();
+   String body = runtimeStatusJson(
+     *runtimeConfigPtr,
+diff --git a/firmware/lightweaver-controller/tests/card-studio-handoff.mjs b/firmware/lightweaver-controller/tests/card-studio-handoff.mjs
+new file mode 100644
+index 0000000..7bd5878
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/card-studio-handoff.mjs
+@@ -0,0 +1,135 @@
++import assert from 'node:assert/strict';
++import { execFileSync } from 'node:child_process';
++import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++
++const source = readFileSync(new URL('../src/LightweaverCardStudio.cpp', import.meta.url), 'utf8');
++const web = readFileSync(new URL('../src/LightweaverWeb.cpp', import.meta.url), 'utf8');
++const main = readFileSync(new URL('../src/main.cpp', import.meta.url), 'utf8');
++const start = source.indexOf('bool handleLightweaverCardStudioHandoff(WebServer& server,');
++const end = source.indexOf('\nvoid registerLightweaverCardStudio(', start);
++assert(start > 0 && end > start);
++const handler = source.slice(start, end);
++const compatibilityDefault = source.match(/#ifndef LW_CARD_STUDIO_HANDOFF_V1\s*#define LW_CARD_STUDIO_HANDOFF_V1 0\s*#endif/)[0];
++assert.match(main, /"lw-%012llx"/);
++assert.match(main, /ESP\.getEfuseMac\(\) & 0xFFFFFFFFFFFFULL/);
++assert.match(source, /#ifndef LW_CARD_STUDIO_HANDOFF_V1\s*#define LW_CARD_STUDIO_HANDOFF_V1 0/);
++assert.match(web, /void handleStatus\(\) \{\s*if \(handleLightweaverCardStudioHandoff\(server, runtimeCardId\(\)\)\) return;\s*sendCors\(\);\s*String body = runtimeStatusJson/);
++assert.doesNotMatch(handler, /Location|sendCardStudioFallback|sendCardStudioAsset\(/);
++
++const directory = mkdtempSync(join(tmpdir(), 'lw-handoff-gate-'));
++const harness = `
++#include <cassert>
++#include <cstring>
++#include <iostream>
++#include <string>
++#include <vector>
++#include <utility>
++#include <cstdint>
++struct String : std::string {
++  using std::string::string;
++  String(const std::string& s) : std::string(s) {}
++  bool startsWith(const char* prefix) const { return rfind(prefix, 0) == 0; }
++};
++struct WebServer {
++  std::vector<std::pair<std::string, std::string>> query, headers;
++  int status = 0;
++  std::string type, body;
++  int args() const { return query.size(); }
++  bool hasArg(const char* key) const {
++    for (const auto& item : query) if (item.first == key) return true;
++    return false;
++  }
++  String arg(const char* key) const {
++    for (const auto& item : query) if (item.first == key) return String(item.second);
++    return String("");
++  }
++  void sendHeader(const char* key, const char* value) { headers.emplace_back(key, value); }
++  void send(int code, const char* mime, const char* bytes) { status=code; type=mime; body=bytes; }
++  void send_P(int code, const char* mime, const char* bytes, size_t length) {
++    status=code; type=mime; body=std::string(bytes,length);
++  }
++};
++struct Asset { const char* path; const char* contentType; const char* contentEncoding; const uint8_t* bytes; size_t compressedSize; };
++static const uint8_t packed[] = { 0x42, 0x52, 0x00, 0x31 };
++static Asset LW_CARD_STUDIO_ASSETS[] = {{"/studio/", "text/html; charset=utf-8", "br", packed, sizeof(packed)}};
++static const size_t LW_CARD_STUDIO_ASSET_COUNT = 1;
++static bool g_cardStudioMutationsEnabled = true;
++${compatibilityDefault}
++${handler}
++static WebServer valid() {
++  WebServer server;
++  server.query={{"studioHandoff","1"},{"expectedCardId","lw-001122abcdef"}};
++  return server;
++}
++static std::string closed(WebServer server) {
++  assert(handleLightweaverCardStudioHandoff(server,"lw-001122abcdef"));
++  assert(server.status==409);
++  assert(server.type=="text/html; charset=utf-8");
++  assert(server.body.find("https://led.mandalacodes.com/")!=std::string::npos);
++  assert(server.body.find("<script")==std::string::npos);
++  assert(server.body.find("<form")==std::string::npos);
++  assert(server.body.find("<button")==std::string::npos);
++  bool noStore=false;
++  for(const auto& header:server.headers) {
++    assert(header.first!="Location");
++    if(header.first=="Cache-Control" && header.second.find("no-store")!=std::string::npos)noStore=true;
++  }
++  assert(noStore);
++  return server.body;
++}
++int main(int argc, char**) {
++  WebServer bare;
++  assert(!handleLightweaverCardStudioHandoff(bare,"lw-001122abcdef"));
++  assert(bare.status==0 && bare.headers.empty());
++  auto server=valid();
++#if LW_CARD_STUDIO_HANDOFF_V1 == 1
++  assert(handleLightweaverCardStudioHandoff(server,"lw-001122abcdef"));
++  assert(server.status==200);
++  assert(server.body==std::string(reinterpret_cast<const char*>(packed),sizeof(packed)));
++  bool encoded=false,noStore=false,noFrames=false;
++  for(const auto& header:server.headers) {
++    assert(header.first!="Location");
++    if(header.first=="Content-Encoding" && header.second=="br")encoded=true;
++    if(header.first=="Content-Security-Policy" && header.second.find("frame-ancestors 'none'")!=std::string::npos)noFrames=true;
++    if(header.first=="Cache-Control" && header.second.find("no-store")!=std::string::npos)noStore=true;
++  }
++  assert(encoded && noStore && noFrames);
++#else
++  const auto recoveryHtml = closed(server);
++  if (argc > 1) std::cout << recoveryHtml;
++#endif
++  for(const auto& id:{"lw-001122abcdee","lw-001122abcdeF","lw-001122abcde","LW-001122abcdef","lw-001122abcdeg","<script>alert(1)</script>"}) {
++    auto bad=valid();bad.query[1].second=id;closed(bad);
++  }
++  for(const auto& version:{"","0","2","01","1x"}) {
++    auto bad=valid();bad.query[0].second=version;closed(bad);
++  }
++  auto missingId=valid();missingId.query.pop_back();closed(missingId);
++  auto missingVersion=valid();missingVersion.query.erase(missingVersion.query.begin());closed(missingVersion);
++  auto duplicateId=valid();duplicateId.query.push_back(duplicateId.query.back());closed(duplicateId);
++  auto duplicateVersion=valid();duplicateVersion.query.push_back(duplicateVersion.query.front());closed(duplicateVersion);
++  auto extra=valid();extra.query.emplace_back("redirect","/");closed(extra);
++  g_cardStudioMutationsEnabled=false;closed(valid());
++  g_cardStudioMutationsEnabled=true;
++  LW_CARD_STUDIO_ASSETS[0].path="/studio/index.html";closed(valid());
++}
++`;
++try {
++  const input = join(directory, 'handoff.cpp');
++  writeFileSync(input, harness);
++  for (const version of [null, 0, 1]) {
++    const binary = join(directory, `handoff-${version}`);
++    const define = version === null ? [] : [`-DLW_CARD_STUDIO_HANDOFF_V1=${version}`];
++    execFileSync('c++', ['-std=c++11', ...define, input, '-o', binary]);
++    if (version === null && process.env.LW_HANDOFF_REFUSAL_HTML) {
++      writeFileSync(process.env.LW_HANDOFF_REFUSAL_HTML, execFileSync(binary, ['--emit']));
++    } else {
++      execFileSync(binary);
++    }
++  }
++} finally {
++  rmSync(directory, { recursive: true, force: true });
++}
++console.log('card Studio handoff V1/older bundle, exact identity, malformed query, binary bytes and closed fallback passed');
+diff --git a/firmware/lightweaver-controller/tests/windowless-card-studio.mjs b/firmware/lightweaver-controller/tests/windowless-card-studio.mjs
+index 19e2378..54bdb9f 100644
+--- a/firmware/lightweaver-controller/tests/windowless-card-studio.mjs
++++ b/firmware/lightweaver-controller/tests/windowless-card-studio.mjs
+@@ -49,3 +49,5 @@ assert.doesNotMatch(web, /server\.onNotFound\(registerLightweaverCardStudio/,
+   'card Studio does not replace the card recovery not-found behavior wholesale');
+
+ console.log('windowless card Studio tests passed');
++
++await import('./card-studio-handoff.mjs');

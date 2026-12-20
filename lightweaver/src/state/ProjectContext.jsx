@@ -44,6 +44,8 @@ import {
   saveProjectLibraryRecord,
   quarantineAutosavePayload,
   readAutosaveQuarantine,
+  readOnlineCardHandoffDraft,
+  writeOnlineCardHandoffDraft,
   readProjectLifecycleRecord,
   readPreferredStartupProject,
   readRestorableProjectJson,
@@ -59,6 +61,7 @@ import {
   markEdited,
   markInstalled,
   markPersisted,
+  markRestored,
   repositoryPersistenceMarker,
   reverifyInstallation,
   replaceProjectLifecycle,
@@ -68,6 +71,8 @@ import { studioFingerprintForCard, studioFingerprintsForCard, cardWiringCapabili
 import { useCardTableLimits } from '../lib/useCardTableLimits.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { ensureLibraryRecordFor, rememberCardProject } from '../lib/cardProjectMemory.js';
+import { confirmCardStudioDraft, writeCardStudioDraft } from '../lib/cardStudioDraft.js';
+import { stagePatternEditHandoff } from '../lib/patternEditSession.js';
 import { saveAutosaveProjectSnapshot } from '../lib/projectAutosaveRepository.js';
 import { applyExpressionScenesUpdate } from '../lib/sceneExpressionProject.js';
 import { migrateRunSectionReferences } from '../lib/sectionRunConversion.js';
@@ -410,7 +415,7 @@ export function resolveTimelineTargets(playhead, clips, strips = []) {
   return { globalClip, byStripId };
 }
 
-export function ProjectProvider({ children, repository = null, initialProjectEnvelope = null }) {
+export function ProjectProvider({ children, repository = null, initialProjectEnvelope = null, cardDraft = null, restoreOnlineCardHandoff = false }) {
   const defaults = createDefaultProject();
   const projectSnapshotContributorsRef = useRef(new Set());
   const repositoryHeadRef = useRef(null);
@@ -992,6 +997,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
 
   // ── Auto-load from localStorage on mount ─────────────────────────────────
   const didLoadRef = useRef(false);
+  const onlineHandoffRef = useRef(false);
   const restoredFromLibraryRef = useRef(false);
   const recoveryBaselineRef = useRef(null);
   useEffect(() => {
@@ -1010,12 +1016,27 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
           contentHash: initialProjectEnvelope.contentHash,
         };
         suppressNextLifecycleEditRef.current = true;
-        applyProject(initialProjectEnvelope.project);
+        applyProject(cardDraft?.project || initialProjectEnvelope.project);
         setAutosaveRestoredFrom('card');
         dispatchProjectLifecycle({
           type: 'boot',
-          lifecycle: markPersisted(createProjectLifecycle(), 'card'),
+          lifecycle: cardDraft?.project ? markRestored(createProjectLifecycle()) : markPersisted(createProjectLifecycle(), 'card'),
         });
+        return;
+      }
+      if (cardDraft?.cardId) {
+        // The exact card reported an empty project head. Shared browser recovery
+        // belongs to a different editing session and cannot seed this editor.
+        dispatchProjectLifecycle({ type: 'boot', lifecycle: createProjectLifecycle() });
+        return;
+      }
+      const handoff = restoreOnlineCardHandoff ? readOnlineCardHandoffDraft() : null;
+      if (handoff) {
+        onlineHandoffRef.current = true;
+        suppressNextLifecycleEditRef.current = true;
+        applyProject(handoff);
+        setAutosaveRestoredFrom('online-handoff');
+        dispatchProjectLifecycle({ type: 'boot', lifecycle: markRestored(createProjectLifecycle()) });
         return;
       }
       // Try each stored copy and keep the raw payload + reason when nothing
@@ -1071,7 +1092,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
             : createProjectLifecycle(),
       });
     } catch {}
-  }, [applyProject, initialProjectEnvelope]);
+  }, [applyProject, cardDraft, initialProjectEnvelope, restoreOnlineCardHandoff]);
 
   // ── Debounced auto-save ───────────────────────────────────────────────────
   const saveTimerRef = useRef(null);
@@ -1186,6 +1207,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       lifecycleRecordWriteReadyRef.current = true;
       return;
     }
+    if (onlineHandoffRef.current || cardDraft?.cardId) return;
     // The current structural fingerprint is supplied lazily: it is what lets a
     // verified installation record survive look edits into the persisted
     // record (structurallyInstalledRecord's condition), and it is only
@@ -1194,45 +1216,78 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       projectLifecycle,
       () => studioFingerprintsForCard(serializeProject()),
     ));
-  }, [projectLifecycle, serializeProject]);
+  }, [cardDraft, projectLifecycle, serializeProject]);
 
-  const saveBrowserRecovery = useCallback((expectedCopies) => (
-    writeRestorableProjectJsonWithBackup(LS_AUTOSAVE_KEY, LS_AUTOSAVE_BACKUP_KEY, serializeProject(), {
+  const saveBrowserRecovery = useCallback(expectedCopies => {
+    const project = serializeProject();
+    if (onlineHandoffRef.current) return writeOnlineCardHandoffDraft(project);
+    if (cardDraft?.cardId) {
+      return !hasUnsavedChanges(projectLifecycleRef.current)
+        || writeCardStudioDraft(cardDraft.cardId, repositoryHeadRef.current, project);
+    }
+    return writeRestorableProjectJsonWithBackup(LS_AUTOSAVE_KEY, LS_AUTOSAVE_BACKUP_KEY, project, {
       expectedCopies,
       onMirrored: text => { recoveryBaselineRef.current = { primary: text, backup: text }; },
-    })
-  ), [serializeProject]);
+    });
+  }, [cardDraft, serializeProject]);
 
-  const flushProjectAutosave = useCallback(() => {
+  const prepareOnlineCardHandoff = useCallback(() => {
+    const project = serializeProject();
+    if (!stagePatternEditHandoff(project.id) || !writeOnlineCardHandoffDraft(project)) return false;
+    onlineHandoffRef.current = true;
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    return true;
+  }, [serializeProject]);
+
+  const stageProjectAutosave = useCallback(({ forNavigation = false } = {}) => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     try {
       const saved = saveBrowserRecovery();
       if (saved) setLastSaved(Date.now());
-      if (saved && repository?.save) {
+      let repositorySave;
+      const pendingCardEdit = !cardDraft?.cardId || hasUnsavedChanges(projectLifecycleRef.current);
+      if ((saved || (forNavigation && cardDraft?.cardId)) && repository?.save && pendingCardEdit) {
         const project = serializeProject();
         const lifecycleSnapshot = projectLifecycleRef.current;
         const persistenceMarker = repositoryPersistenceMarker(repository, lifecycleSnapshot);
-        repositoryQueueRef.current = repositoryQueueRef.current
+        repositorySave = repositoryQueueRef.current
           .then(async () => {
+            const previousHead = repositoryHeadRef.current;
             repositoryHeadRef.current = await saveAutosaveProjectSnapshot({
               repository,
               project,
-              head: repositoryHeadRef.current,
+              head: previousHead,
               localRevision: Math.max(1, lifecycleSnapshot.editedRevision + 1),
             });
+            if (cardDraft?.cardId) confirmCardStudioDraft(cardDraft.cardId, previousHead, repositoryHeadRef.current, project);
             setLastSaved(Date.now());
             if (persistenceMarker) {
               dispatchProjectLifecycle({ type: 'persisted', ...persistenceMarker });
             }
-          })
-          .catch(error => console.warn('Lightweaver project repository save failed', error));
+          });
+        repositoryQueueRef.current = repositorySave.catch(error => console.warn('Lightweaver project repository save failed', error));
       }
-      return saved;
+      return { saved, repositorySave, pendingCardEdit };
     } catch {
-      return false;
+      return { saved: false };
     }
-  }, [repository, saveBrowserRecovery, serializeProject]);
+  }, [cardDraft, repository, saveBrowserRecovery, serializeProject]);
+
+  const flushProjectAutosave = useCallback(() => stageProjectAutosave().saved, [stageProjectAutosave]);
+  const flushProjectAutosaveForNavigation = useCallback(async () => {
+    const fingerprint = projectFingerprintRef.current;
+    const { saved, repositorySave, pendingCardEdit } = stageProjectAutosave({ forNavigation: true });
+    if (pendingCardEdit && cardDraft?.cardId && !repositorySave) return { ok: false };
+    if (!saved && !repositorySave) return { ok: false };
+    try {
+      await repositorySave;
+      return { ok: fingerprint === projectFingerprintRef.current };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  }, [cardDraft, stageProjectAutosave]);
 
   useEffect(() => {
     // A saved library copy recovered over an unreadable primary must not
@@ -1470,6 +1525,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       // Project persistence
       serializeProject,
       flushProjectAutosave,
+      flushProjectAutosaveForNavigation,
+      prepareOnlineCardHandoff,
       loadProject: replaceProject,
       replaceProject,
       replaceWithNewProject,
