@@ -3,7 +3,8 @@ import { isLibraryBackup } from '../../lib/libraryBackup.js';
 import {
   PROJECT_LIBRARY_LIMIT,
   deleteProjectLibraryRecord,
-  duplicateProjectLibraryRecord,
+  duplicateProjectLibraryRecordGuarded,
+  readProjectLibraryRecordSnapshot,
   renameProjectLibraryRecordGuarded,
 } from '../../lib/projectStorage.js';
 import { forgetProjectFile } from '../../lib/projectFileHandles.js';
@@ -111,10 +112,14 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
     if (result?.ok) setRenaming(null);
   };
 
-  const duplicateRecord = record => {
+  const duplicateRecord = async record => {
     try {
-      const copy = duplicateProjectLibraryRecord(record.id);
-      setNotice(copy ? '' : 'That browser copy is no longer available.');
+      const snapshot = readProjectLibraryRecordSnapshot(record.id);
+      const copy = await duplicateProjectLibraryRecordGuarded(snapshot);
+      if (copy.ok) setNotice('');
+      else if (copy.reason === 'library-full') setNotice(`This browser keeps at most ${PROJECT_LIBRARY_LIMIT} projects. Delete one first.`);
+      else if (copy.reason === 'browser-conflict') setNotice('That browser copy changed. Refresh the list and try again.');
+      else setNotice('The browser copy could not be duplicated.');
     } catch {
       setNotice('The browser copy could not be duplicated.');
     }

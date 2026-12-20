@@ -19,6 +19,11 @@ import {
 } from '../../../lib/previewVisuals.js';
 import { LightCone, OmniHalo } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
+import { WireBar } from '../wire/WireBar.jsx';
+import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
+import { useWireToolGestures } from '../wire/useWireToolGestures.js';
+import { WIRING_TOOL_HINTS, useWirePrefs } from '../wire/wireToolsStore.js';
+import { outputNumbers } from '../layers/WiringPanel.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { setSymmetryFold } from '../../../lib/pieceSymmetry.js';
 import { suggestSymmetry, symmetryAxisLine, symmetryStripPlaces, worthOffering } from '../../../lib/symmetrySuggest.js';
@@ -147,6 +152,7 @@ export function LayoutCanvas({
   refs,
   strips, layers, hidden, gpioColors, sectionFamilies = [], stripTints = null,
   starterGhost = null,
+  wireMarks = true,
   viewBox, computedViewBox, vbScale, svgText, artworkHTML, totalLeds,
   selection,
   lightPreview, liveFrameRef = null,
@@ -169,7 +175,7 @@ export function LayoutCanvas({
   // sidebar row points at is lit, so sides can be arranged by eye.
   const {
     layoutSymmetry, setLayoutSymmetry, pushLayoutHistory,
-    layoutSymmetryOfferDismissed, setLayoutSymmetryOfferDismissed,
+    layoutSymmetryOfferDismissed, setLayoutSymmetryOfferDismissed, updateWiring,
   } = useProject();
   const symmetry = layoutSymmetry || null;
   const mirrorFocusId = useMirrorEchoFocus();
@@ -288,7 +294,7 @@ export function LayoutCanvas({
     wireOverlayMode, visibleWirePathCanvasSegments, wireRouteJumps, wireCutMarkers,
     svgWireGeometry, svgWireSource, svgWireMessage, activateSvgWirePort, cancelSvgWire,
     wiring, compiledWiring, selectedWiringRunId, onSeamMove,
-    firstLedPicker, onFirstLedPick, countChipStripId = null, reverseInfo = null, onStripReverse = null,
+    firstLedPicker, onFirstLedPick, countChipStripId = null, reverseInfo = null, onStripReverse = null, wireTools = null,
     kaleidoscopeEditor, onKaleidoscopeLedPick, onKaleidoscopeSelectPoint,
   } = wire;
   // A trial switch between three ways of drawing the pixels (LedStyles.jsx).
@@ -387,12 +393,20 @@ export function LayoutCanvas({
     if (chosen.length === 1) return `${chosen[0].name} · ${leds} ${leds === 1 ? 'LED' : 'LEDs'}`;
     return `${chosen.length} strips · ${leds.toLocaleString()} LEDs`;
   }, [selectedStripIds, selStripId, pathSel, strips]);
+  // Wiring tools: a press may start a jumper, flip a strip, find it or join two.
+  const wirePrefs = useWirePrefs();
+  const wiringToolsOn = Boolean(wireTools?.enabled) && draw.mode === 'draw';
+  const wireGestures = useWireToolGestures({
+    enabled: wiringToolsOn, tool, locked: Boolean(wireTools?.locked), svgRef, compiled: compiledWiring, updateWiring,
+    actionsRef: wireTools?.actionsRef, selectStrip, selectStrips: wireTools?.selectStrips,
+  });
+  const wireHint = wiringToolsOn ? (wireGestures.problem || WIRING_TOOL_HINTS[tool] || '') : '';
   // The cursor the tool or held key asks for, over everything on the canvas.
   // Null leaves each element its usual one (a strip's grab, a path's pointer).
   const toolCursor = isPanning ? 'grabbing'
     : spaceHeld || tool === 'hand' ? 'grab'
       : tool === 'zoom' ? (altHeld ? 'zoom-out' : 'zoom-in')
-        : tool === 'scissors' || tool === 'rotate' || tool === 'reflect' ? 'crosshair'
+        : tool === 'scissors' || tool === 'rotate' || tool === 'reflect' || (wiringToolsOn && tool !== 'select') ? 'crosshair'
           : null;
   const copyCursor = altHeld && tool === 'select' && mode === 'draw' ? 'copy' : null;
   const [viewportSize, setViewportSize] = useState({ width: 640, height: 480 });
@@ -641,6 +655,7 @@ export function LayoutCanvas({
   const stopToolClick = event => { event.stopPropagation(); event.preventDefault(); };
   const handleCanvasPointerDown = event => {
     if (!firstLedPicker) {
+      if (wireGestures.onPointerDown(event)) return;
       handleSvgMouseDown(event);
       return;
     }
@@ -668,6 +683,7 @@ export function LayoutCanvas({
         <div className="dotgrid"/>
         <div className="stage" ref={stageRef} data-testid="layout-stage" data-pointer-over={pointerOverCanvas || undefined}
              onPointerEnter={() => setPointerOverCanvas(true)} onPointerLeave={() => setPointerOverCanvas(false)}>
+        {wiringToolsOn && <WireBar strips={hardware} pxPerMm={chrome?.pxPerMm} outputNumbers={outputNumbers(gpioColors)}/>}
         {layoutPreviewError && (
           <div role="status" data-testid="layout-preview-error" title={layoutPreviewError.message} style={{
             position: 'absolute', top: 70, left: 10, maxWidth: 'calc(100% - 20px)', zIndex: 12,
@@ -714,6 +730,7 @@ export function LayoutCanvas({
               maxWidth: '100%', maxHeight: '100%',
               aspectRatio: `${parsedVb(viewBox).w} / ${parsedVb(viewBox).h}`,
               objectFit: 'contain',
+              transform: wiringToolsOn && wirePrefs.fromBehind ? 'scaleX(-1)' : undefined,
               cursor: rotateDrag ? ROTATE_CURSOR_VALUE : firstLedPicker ? 'crosshair' : drawMode || addStrip?.shapeToolActive ? 'crosshair' : rubberBand ? 'crosshair' : toolCursor || 'default',
             }}
             onClick={handleSvgClick}
@@ -1313,7 +1330,7 @@ export function LayoutCanvas({
             {ledStyle && showLedDots && strips.filter(s => !hidden[s.id]).map(s => (
               <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} scale={annotationScale}
                              tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
-                             stripId={s.id} marker={wiringMarker?.get(s.id) || null}
+                             stripId={s.id} marker={wiringMarker?.get(s.id) || null} numbers={wireMarks}
                              colours={s.pixels.map((_, i) => {
                                if (!effectiveShowLight) return null;
                                const css = ledCssColor(layoutPatternFrame.get(s.id)?.leds?.[i], '');
@@ -1533,14 +1550,14 @@ export function LayoutCanvas({
                             fontWeight={s.id === selStripId ? 600 : 400} fill={tint}>{chipName}</text>
                     </g>
                   )}
-                  <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
+                  {(wireMarks || place) && <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
                      data-flow-position={place ? place.position : undefined}
                      pointerEvents={!place && stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
                     <circle r="9" fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
                           fill={tint} style={{ userSelect: 'none' }}>{number}</text>
-                  </g>
+                  </g>}
                 </g>
               );
             })}
@@ -1730,6 +1747,7 @@ export function LayoutCanvas({
             <SelectionBox color={selectionBoxColor} box={selectionEdges ? selectionBox : null} rotateDrag={rotateDrag} scaleDrag={scaleDrag} unit={annotationScale}
                           showHandles={boundingBox && tool === 'select'} scaling={tool === 'select'}
                           disabled={spaceHeld || isPanning} onRotateStart={startSelectionRotate} onScaleStart={startSelectionScale}/>
+            {wiringToolsOn && <WireJumperLayer compiled={compiledWiring} show={wirePrefs.wires} tool={tool} drag={wireGestures.drag} unit={annotationScale}/>}
             {tool === 'rotate' && selectionBox && <PivotMark pivot={pivot} unit={annotationScale}/>}
             {tool === 'reflect' && (reflectDrag || reflectPending) && <ReflectLine line={reflectDrag || reflectPending.line} unit={annotationScale}/>}
             <StripEndHandles color={stripEndHandles ? selectionColorOf(stripEndHandles.id) : undefined} handles={selectionEdges ? stripEndHandles : null} endDrag={endDrag} unit={annotationScale}
@@ -1738,19 +1756,12 @@ export function LayoutCanvas({
             {/* ── Empty state (hidden while the starter ghost previews a shape) ── */}
             {!svgText && strips.length === 0 && !starterGhost && (
               <>
-                <rect x="1" y="1" width="638" height="398" rx="4" fill="none"
-                      stroke="oklch(30% 0.01 75)" strokeDasharray="6 4"/>
-                <text x="320" y="185" textAnchor="middle" fill="oklch(55% 0.04 70)"
-                      fontSize="14" fontFamily="var(--font-ui, sans-serif)">
-                  Drop an SVG or click Import SVG
+                <rect x="1" y="1" width="638" height="398" rx="4" className="la-canvas-empty-frame" data-testid="canvas-empty"/>
+                <text x="320" y="192" textAnchor="middle" fontSize="14" className="la-canvas-empty-title">
+                  Drop your artwork here
                 </text>
-                <text x="320" y="205" textAnchor="middle" fill="oklch(48% 0.03 70)"
-                      fontSize="11" fontFamily="var(--font-ui, sans-serif)">
-                  Illustrator: File → Export As → SVG (layers preserved)
-                </text>
-                <text x="320" y="222" textAnchor="middle" fill="oklch(42% 0.025 70)"
-                      fontSize="10" fontFamily="var(--font-ui, sans-serif)">
-                  Drag and drop supported
+                <text x="320" y="212" textAnchor="middle" fontSize="11" className="la-canvas-empty-note">
+                  An SVG from Illustrator keeps its layers (File, Export As, SVG)
                 </text>
               </>
             )}
@@ -1825,6 +1836,7 @@ export function LayoutCanvas({
             <span className="sb-seg sb-zoom"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span>
             <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
             <span className="sb-seg sb-selection" data-testid="canvas-status-selection">{selectionSummary}</span>
+            {wireHint && <span className="sb-seg sb-hint" data-testid="canvas-status-hint">{wireHint}</span>}
             <span className="sb-grow"/>
             <div className="la-chip" tabIndex={0} role="group" aria-label="Canvas readout" data-la-chip="">
               <div className="la-chip-more">

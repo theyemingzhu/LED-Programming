@@ -23,6 +23,7 @@ import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useCardStatus } from '../hooks/useCardStatus.js';
+import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
 import { cardEditIntentForPattern } from '../lib/cardCustomerControlContract.js';
@@ -125,7 +126,7 @@ import {
 import { LayoutScreen } from './lw-layout.jsx';
 import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
 import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
-import { THEME_EVENT, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
+import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
 import { markCardSectionNavigation } from './cardWorkspaceRoute.js';
 import {
   bareRouteFor,
@@ -471,15 +472,16 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
   // must not double-commit, so key handling marks the edit settled first.
   const layoutMenusActive = useLayoutMenusActive();
   const [theme, setTheme] = useState(currentTheme);
+  const [shade, setShade] = useState(currentShade);
   useEffect(() => {
-    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    const onTheme = event => { setTheme(event.detail?.theme || currentTheme()); setShade(event.detail?.shade || currentShade()); };
     window.addEventListener(THEME_EVENT, onTheme);
     return () => window.removeEventListener(THEME_EVENT, onTheme);
   }, []);
@@ -534,13 +536,14 @@ function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, 
       )}
       {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
           the other pages carry the app menus (File, View, Help) from here. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, setTheme: value => setTheme(setStudioTheme(value)) })}/>}</div>}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
       {/* Card Home names and renames the project in its own status row, so
           the crumb would say it twice there; every other screen keeps it. */}
       <nav className="crumb">{showProject && !customerHome && <>
         {nameDraft !== null ? (
           <input
             className="proj proj-edit"
+            ref={projectNameInputRef}
             data-testid="project-name-input"
             aria-label="Project name"
             value={nameDraft}
@@ -579,6 +582,8 @@ function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, 
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
         {installButton}
+        {/* The card as a live object: shown only while a card is connected. */}
+        <CardLiveChip link={cardLink} onOpen={onOpenCard} icon={I.card}/>
         {/* One Projects button: new, open, save and export all live in its panel. */}
         {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
@@ -1027,6 +1032,8 @@ function applyStoredStudioTheme() {
   try {
     const saved = JSON.parse(localStorage.getItem('lw_tweaks_v2') || '{}');
     document.documentElement.dataset.theme = saved.theme === 'daylight' ? 'daylight' : 'studio';
+    if (saved.shade === 'medium') document.documentElement.dataset.shade = 'medium';
+    else delete document.documentElement.dataset.shade;
   } catch {
     document.documentElement.dataset.theme = 'studio';
   }
@@ -1164,10 +1171,16 @@ function Shell({ offlineUpdateController = null }) {
   );
   const projectUnsavedRef = useRef(projectHasUnsavedChanges);
   projectUnsavedRef.current = projectHasUnsavedChanges;
+  const projectNameInputRef = useRef(null);
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
   useEffect(() => {
     offlineUpdateController?.setGuards?.({
       hasActiveMutation: () => installActiveRef.current || hardwareOperationActiveRef.current || commissioningActiveRef.current,
-      hasUnsavedTransition: () => projectUnsavedRef.current,
+      hasUnsavedTransition: () => {
+        const pendingName = projectNameInputRef.current?.value.trim();
+        return projectUnsavedRef.current || Boolean(pendingName && pendingName !== projectNameRef.current);
+      },
     });
   }, [offlineUpdateController]);
   const runningStudioReleaseRef = useRef(null);
@@ -3474,6 +3487,7 @@ function Shell({ offlineUpdateController = null }) {
       <TopBar
         roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
+        projectNameInputRef={projectNameInputRef}
         // Card Home already displays the project name in its status row.
         showProject={!(underlyingView === 'card' && ['setup', 'overview'].includes(underlyingCardRoute?.section))}
         lifecycleLabel={projectHeaderLifecycleLabel}
@@ -3487,6 +3501,8 @@ function Shell({ offlineUpdateController = null }) {
         onPreferences={() => openCardSection('preferences')}
         onAccount={() => setSignIn({ from: 'studio', outcome: null })}
         customerHome={customerHome || inviteGate}
+        cardLink={cardLink}
+        onOpenCard={() => openCardSection(DEFAULT_CARD_SECTION)}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
         <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />

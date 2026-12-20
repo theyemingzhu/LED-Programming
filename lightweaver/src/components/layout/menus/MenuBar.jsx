@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatCombo, shortcutFor } from '../../../lib/shortcuts.js';
 import { handleMenuKey } from '../../../lib/menuNav.js';
+import { searchMenus } from '../../../lib/menuSearch.js';
 import './menu-bar.css';
 
 // One menu button in the header that opens File, Edit, Object, Select, View, Window, Help
@@ -24,6 +25,10 @@ export function MenuBar({ menus }) {
   const rootRef = useRef(null);
   const subRef = useRef(null);
   const typeAhead = useRef({});
+  // Help opens with a search box, like Illustrator's: type part of a command's name, Enter runs the first match.
+  const [query, setQuery] = useState('');
+  useEffect(() => { if (subId !== 'help') setQuery(''); }, [subId]);
+  const results = subId === 'help' ? searchMenus(menus.filter(menu => menu.id !== 'help'), query) : [];
   const close = useCallback((refocus = false) => {
     setOpen(false);
     setSubId(null);
@@ -44,7 +49,8 @@ export function MenuBar({ menus }) {
 
   const focusFirst = ref => requestAnimationFrame(() => ref.current?.querySelector('[role^="menuitem"]:not([aria-disabled="true"])')?.focus());
   const openRoot = () => { setOpen(true); setSubId(null); focusFirst(rootRef); };
-  const openSub = id => { setSubId(id); requestAnimationFrame(() => requestAnimationFrame(() => focusFirst(subRef))); };
+  // Help's first stop is its search box; every other submenu starts on its first command.
+  const openSub = id => { setSubId(id); requestAnimationFrame(() => requestAnimationFrame(() => (id === 'help' ? subRef.current?.querySelector('[data-testid="menu-search"]')?.focus() : focusFirst(subRef)))); };
   const onButtonKey = event => {
     if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (open) close(); else openRoot(); }
   };
@@ -60,6 +66,12 @@ export function MenuBar({ menus }) {
     handleMenuKey(event, rootRef.current, typeAhead.current);
   };
   const onSubKey = event => {
+    if (event.target?.matches?.('input')) {
+      // Typing stays in the box: only Enter (run the first match), Down (into the results) and Escape act here.
+      if (event.key === 'Enter') { event.preventDefault(); const first = results.find(found => !found.item.disabled); if (first) choose(first.item); }
+      else if (event.key === 'ArrowDown') { event.preventDefault(); focusFirst(subRef); }
+      return;
+    }
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
       const back = subId;
@@ -103,6 +115,23 @@ export function MenuBar({ menus }) {
           </div>
           {sub && (
             <div ref={subRef} className="lw-menubar-list lw-menubar-sub" role="menu" aria-label={sub.label} data-testid={`menu-${sub.id}-list`} onKeyDown={onSubKey}>
+              {sub.id === 'help' && (
+                <div className="lw-menubar-search" role="presentation">
+                  <input type="search" className="lw-menubar-search-box" data-testid="menu-search" placeholder="Search menus"
+                         aria-label="Search menus" value={query} onChange={event => setQuery(event.target.value)}/>
+                </div>
+              )}
+              {sub.id === 'help' && query.trim() && (
+                results.length ? results.map(({ menu: where, item }) => (
+                  <button key={`found-${item.id}`} type="button" role="menuitem" tabIndex={-1} className="lw-menubar-item"
+                          data-testid={`menu-found-${item.id}`} aria-disabled={item.disabled || undefined} onClick={() => choose(item)}>
+                    <span className="lw-menubar-check" aria-hidden="true">{item.checked ? (item.radio ? '•' : '✓') : ''}</span>
+                    <span className="lw-menubar-label">{item.label} <span className="lw-menubar-where">{where}</span></span>
+                    <span className="lw-menubar-keys" aria-hidden="true">{keysFor(item)}</span>
+                  </button>
+                )) : <span className="lw-menubar-heading" role="presentation" data-testid="menu-search-none">No command by that name</span>
+              )}
+              {sub.id === 'help' && query.trim() && <span className="lw-menubar-sep" role="separator"/>}
               {sub.items.map((item, index) => {
                 if (item.sep) return <span key={`s${index}`} className="lw-menubar-sep" role="separator"/>;
                 if (item.heading) return <span key={`h${index}`} className="lw-menubar-heading" role="presentation">{item.heading}</span>;

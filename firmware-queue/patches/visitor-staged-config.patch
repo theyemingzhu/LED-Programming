@@ -1,0 +1,121 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverWeb.cpp b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+index de74cc6..f387869 100644
+--- a/firmware/lightweaver-controller/src/LightweaverWeb.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverWeb.cpp
+@@ -1192,12 +1192,14 @@ void handleRoot() {
+             "if(wifiRetryBtn)wifiRetryBtn.onclick=()=>{location.href='/?wifiSetup=1&editWifi=1'};"
+             "$('factory').onclick=async()=>{if(!confirm('Erase ALL settings (patterns, WiFi, names) and restart? This cannot be undone.'))return;setMsg('Erasing everything\xE2\x80\xA6');try{const r=await post('/api/factory-reset',{confirm:'RESET'});if(r&&r.ok){setMsg('All settings erased. The card is rebooting into setup mode \xE2\x80\x94 join its Lightweaver-XXXX network from a phone to set it up again.','ok')}else{setMsg((r&&r.error)||'Factory reset failed','err')}}catch(e){setMsg('Could not reach the card: '+e.message,'err')}};"
+             // Apply pasted designer config (the mixed-content fallback path)
+-            "$('cfg-apply').onclick=async()=>{const raw=$('cfg-paste').value.trim();if(!raw){setMsg('Paste a config JSON first','err');return}let json;try{json=JSON.parse(raw)}catch(e){setMsg('Not valid JSON: '+e.message,'err');return}"
+-              "const cfg=json.config?json.config:json;setMsg('Applying\xE2\x80\xA6');"
+-              "try{const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});const j=await r.json();"
+-                "if(r.ok&&j.ok){setMsg('Saved on card. Rebooting to apply.','ok');setTimeout(()=>{location.reload()},2000);await post('/api/reboot',{})}"
+-                "else{setMsg(j.error||('HTTP '+r.status),'err')}}"
+-              "catch(e){setMsg('Failed: '+e.message,'err')}};"
++            "$('cfg-apply').onclick=async()=>{const apply=$('cfg-apply');if(apply.disabled)return;const raw=$('cfg-paste').value.trim();if(!raw){setMsg('Paste a config JSON first','err');return}let json;try{json=JSON.parse(raw)}catch(e){setMsg('Not valid JSON: '+e.message,'err');return}"
++              "const cfg=json&&json.config?json.config:json;if(!cfg||typeof cfg!=='object'||Array.isArray(cfg)){setMsg('Config JSON must be an object','err');return}apply.disabled=true;setMsg('Applying\xE2\x80\xA6');"
++              "try{const j=await post('/api/config',cfg);"
++                "if(j.ok!==true){setMsg(j.error||'The card did not confirm the save.','err');return}"
++                "if(j.state==='staged'){setMsg('New wiring is staged. Return to Studio to run the safe physical test. Your working setup is unchanged.','ok');return}"
++                "if(j.requiresReboot===true){setMsg('Saved on card. Rebooting to apply.','ok');setTimeout(()=>{location.reload()},2000);await post('/api/reboot',{})}"
++                "else{setMsg('Saved on card.','ok')}"
++              "}catch(e){setMsg('Failed: '+e.message,'err')}finally{apply.disabled=false}};"
+             // Section-aware hydration. zones holds the full GET /api/zones
+             // snapshot (not just zones[0] any more — see currentZone()), so a
+             // Section row can be built from it and every control below can be
+diff --git a/firmware/lightweaver-controller/tests/visitor-pasted-config.mjs b/firmware/lightweaver-controller/tests/visitor-pasted-config.mjs
+new file mode 100644
+index 0000000..3b1df69
+--- /dev/null
++++ b/firmware/lightweaver-controller/tests/visitor-pasted-config.mjs
+@@ -0,0 +1,77 @@
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import vm from 'node:vm';
++
++const source = fs.readFileSync(new URL('../src/LightweaverWeb.cpp', import.meta.url), 'utf8');
++const start = source.indexOf('"$(\'cfg-apply\').onclick=');
++const end = source.indexOf('// Section-aware hydration.', start);
++assert(start > 0 && end > start);
++const script = [...source.slice(start, end).matchAll(/"((?:\\.|[^"\\])*)"/g)]
++  .map(([, body]) => JSON.parse('"' + body.replace(/\\x([0-9a-fA-F]{2})/g, '\\u00$1') + '"')).join('');
++
++function harness(reply, raw = '{"config":{"pieceName":"Synthetic project"}}') {
++  const button = { disabled: false }, textarea = { value: raw };
++  const requests = [], messages = [], timers = [];
++  const context = vm.createContext({
++    $: id => id === 'cfg-apply' ? button : textarea,
++    setMsg: (text, kind) => messages.push({ text, kind }),
++    post: async (path, body) => { requests.push({ path, body }); return await reply(path, body); },
++    // Preserve the old direct-fetch implementation so this test reproduces red.
++    fetch: async (path, options) => { const body = JSON.parse(options.body); requests.push({ path, body }); return { ok: true, json: () => reply(path, body) }; },
++    setTimeout: callback => timers.push(callback),
++    location: { reload() {} },
++  });
++  vm.runInContext(script, context);
++  return { button, requests, messages, timers };
++}
++
++{
++  const h = harness(async () => ({ ok: true, state: 'staged' }));
++  await h.button.onclick();
++  assert.match(h.messages.at(-1).text, /staged/i);
++  assert.match(h.messages.at(-1).text, /working setup is unchanged/i);
++  assert.deepEqual(h.requests.map(r => r.path), ['/api/config'], 'staging must not reboot');
++  assert.equal(h.timers.length, 0, 'staging must not reload away from the safe-test instructions');
++  assert.equal(h.button.disabled, false);
++}
++{
++  const h = harness(async () => ({ ok: true }));
++  await h.button.onclick();
++  assert.equal(h.messages.at(-1).text, 'Saved on card.');
++  assert.deepEqual(h.requests.map(r => r.path), ['/api/config']);
++}
++{
++  const h = harness(async () => ({ ok: true, requiresReboot: true }));
++  await h.button.onclick();
++  assert.deepEqual(h.requests.map(r => r.path), ['/api/config', '/api/reboot']);
++  assert.equal(h.requests[0].body.pieceName, 'Synthetic project', 'unwrap designer config');
++}
++{
++  let finish;
++  const h = harness(() => new Promise(resolve => { finish = resolve; }));
++  const first = h.button.onclick();
++  assert.equal(h.button.disabled, true, 'disable duplicate writes during a slow save');
++  await h.button.onclick();
++  assert.equal(h.requests.length, 1);
++  finish({ ok: true, state: 'staged' });
++  await first;
++  assert.equal(h.button.disabled, false);
++}
++{
++  let failed = true;
++  const h = harness(async () => { if (failed) throw new Error('The card did not answer in time. Check the connection and retry.'); return { ok: true, state: 'staged' }; });
++  await h.button.onclick();
++  assert.match(h.messages.at(-1).text, /did not answer/);
++  assert.equal(h.messages.at(-1).kind, 'err');
++  assert.equal(h.button.disabled, false, 'restore retry after lost connection');
++  failed = false;
++  await h.button.onclick();
++  assert.match(h.messages.at(-1).text, /staged/i);
++}
++for (const raw of ['', '{broken', 'null', '[]', 'true', '{"config":[]}']) {
++  const h = harness(async () => ({ ok: true }), raw);
++  await h.button.onclick();
++  assert.equal(h.requests.length, 0, 'invalid JSON never reaches the card');
++  assert.equal(h.messages.at(-1).kind, 'err');
++}
++console.log('visitor pasted config: staged/reboot distinction, duplicate guard, failure retry and validation passed');
+diff --git a/lightweaver/package.json b/lightweaver/package.json
+index 9d6de61..8bbeb9a 100644
+--- a/lightweaver/package.json
++++ b/lightweaver/package.json
+@@ -50,7 +50,7 @@
+     "test:installer-core": "node --test ../packages/installer-core/test/*.test.js",
+     "test:mapper": "npm --prefix ../led-art-mapper/app test && npm --prefix ../led-art-mapper/app run build",
+     "test:core:source": "npm run test:installer-core && node --test src/lib/firmwareRelease.test.js && node --test tests/playwright-configs-guarded.test.mjs && node scripts/run-core-source-tests.mjs",
+-    "test:core": "node --test src/lib/cardIdentity.test.js && node --test src/lib/cardWifiHandoff.test.js && node --test src/lib/cardWiringSafety.test.js && node --test scripts/unpack-standalone-package.test.mjs && node ../firmware/lightweaver-controller/tests/card-identity-capabilities.mjs && node --test tests/test-port-isolation.mjs && node tests/project-frame-audit.mjs && node tests/flash-connect.mjs && node tests/pages-headers.mjs && node tests/pages-staging.mjs && node tests/firmware-image-validation.mjs && node tests/studio-action-status.mjs && node tests/ai-pattern-server.mjs && node tests/wled-control-contract.mjs && node tests/rotary-pattern-cycle.mjs && node tests/usb-rotary-input.mjs && node tests/preview-animation.mjs && node tests/control-scale.mjs && node tests/usb-led-frame.mjs && node tests/usb-led-color-order.mjs && node tests/usb-led-status-polling.mjs && node tests/usb-led-controller.mjs && node tests/usb-led-config.mjs && node tests/card-runtime-contract.mjs && node tests/hardware-capability-contract.mjs && node tests/layout-migration.mjs && node tests/card-pattern-bank.mjs && node tests/card-live-preview.mjs && node tests/card-section-sync.mjs && node tests/card-bridge-handoff.mjs && node tests/card-installer-package.mjs && node tests/card-connection-mode.mjs && node tests/card-link-state.mjs && node tests/show-audio-features.mjs && node tests/show-spatial-template.mjs && node tests/mandala-engine.mjs && node tests/mandala-engine-transients.mjs && node tests/card-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/provisioning-status-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-api.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-regressions.mjs && node ../firmware/lightweaver-controller/tests/wiring-stage-active-transaction.mjs && node ../firmware/lightweaver-controller/tests/hash-config-install.mjs && node ../firmware/lightweaver-controller/tests/runtime-hardening-contract.mjs && node ../firmware/lightweaver-controller/tests/wled-command-readiness.mjs && node ../firmware/lightweaver-controller/tests/wled-realtime-policy.mjs && node ../firmware/lightweaver-controller/tests/control-transaction-policy.mjs && node ../firmware/lightweaver-controller/tests/look-mode-policy.mjs && node ../firmware/lightweaver-controller/tests/wled-compat-smoke.mjs --contract && node ../firmware/lightweaver-controller/tests/output-color-pipeline.mjs && node ../firmware/lightweaver-controller/tests/ws2815-output-driver.mjs && node ../firmware/lightweaver-controller/tests/output-policy.mjs && node ../firmware/lightweaver-controller/tests/rotary-direction.mjs && node ../firmware/lightweaver-controller/tests/storage-stack-safety.mjs && node ../firmware/lightweaver-controller/tests/stack-frame-guard.mjs && node ../firmware/lightweaver-controller/tests/storage-config-clamps.mjs && node ../firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.mjs && node ../firmware/lightweaver-controller/tests/config-requires-reboot-response.mjs && node ../firmware/lightweaver-controller/tests/restart-fallback-policy.mjs && node ../firmware/lightweaver-controller/tests/project-identity-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-promotion-power-loss.mjs && node ../firmware/lightweaver-controller/tests/bounded-runtime-request.mjs && node ../firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs && node ../firmware/lightweaver-controller/tests/control-sync-order.mjs && node ../firmware/lightweaver-controller/tests/look-tuning.mjs && node ../firmware/lightweaver-controller/tests/runtime-color-order.mjs && node ../firmware/lightweaver-controller/tests/playlist-combo-looks.mjs && node ../firmware/lightweaver-controller/tests/private-network-cors.mjs && node ../firmware/lightweaver-controller/tests/sequence-media-contract.mjs && node ../firmware/lightweaver-controller/tests/media-store-policy.mjs && node ../firmware/lightweaver-controller/tests/look-during-studio-stream.mjs && node ../firmware/lightweaver-controller/tests/sequence-clock.mjs && node ../firmware/lightweaver-controller/tests/windowless-owner-capability.mjs && node ../firmware/lightweaver-controller/tests/crash-record.mjs && node ../firmware/lightweaver-controller/tests/runtime-sequence-physical.mjs && node ../firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs && node ../firmware/lightweaver-controller/tests/recover-lights-endpoint.mjs && node ../firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-protocol.mjs && node ../firmware/lightweaver-controller/tests/visitor-control-rollback.mjs && node ../firmware/lightweaver-controller/tests/connectivity-policy.mjs && node ../firmware/lightweaver-controller/tests/wifi-handoff-contract.mjs && node ../firmware/lightweaver-controller/tests/wifi-join-diagnostics.mjs && node ../firmware/lightweaver-controller/tests/wifi-scan-discovery.mjs && node ../firmware/lightweaver-controller/tests/wifi-channel-policy.mjs && node ../firmware/lightweaver-controller/tests/blank-card-commissioning-surface.mjs && node ../firmware/lightweaver-controller/tests/blank-card-first-config.mjs && node ../firmware/lightweaver-controller/tests/wifi-project-preservation.mjs && node ../firmware/lightweaver-controller/tests/card-name-policy.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-safety.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-sweep.mjs && node ../firmware/lightweaver-controller/tests/kaleidoscope-runtime.mjs && node ../firmware/lightweaver-controller/tests/native-flow.mjs && node ../firmware/lightweaver-controller/tests/shape-pattern-parity.mjs && node ../firmware/lightweaver-controller/tests/shape-map.mjs && node ../firmware/lightweaver-controller/tests/shape-recipe-render.mjs && node ../firmware/lightweaver-controller/tests/slow-motion.mjs && node ../firmware/lightweaver-controller/tests/sound-levels.mjs && node ../firmware/lightweaver-controller/tests/mic-bands.mjs && node ../firmware/lightweaver-controller/tests/provisional-bench-project.mjs && node ../firmware/lightweaver-controller/tests/clear-project-endpoint.mjs && node ../firmware/lightweaver-controller/tests/output-readiness-diagnostics.mjs && node --test ../scripts/ci-release-owed.test.mjs && node --test ../scripts/bench-check.test.mjs && node ../firmware/lightweaver-controller/tests/update-blank-readiness.mjs && node ../firmware/lightweaver-controller/tests/saved-network-reuse.mjs && node ../firmware/lightweaver-controller/tests/card-page-request-deadline.mjs && node ../firmware/lightweaver-controller/tests/color-journey-samples.mjs && node ../firmware/lightweaver-controller/tests/client-playlist-contract.mjs && node ../firmware/lightweaver-controller/tests/client-pattern-after-query-get.mjs && node ../firmware/lightweaver-controller/tests/project-store-nvs-room.mjs && node ../firmware/lightweaver-controller/tests/config-file-store.mjs && node ../firmware/lightweaver-controller/tests/http-bounded-write.mjs && node ../firmware/lightweaver-controller/tests/uncovered-pixels-color-order.mjs && node ../firmware/lightweaver-controller/tests/connection-gates.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-dispatch.mjs && node ../firmware/lightweaver-controller/tests/shared-clock.mjs && node ../firmware/lightweaver-controller/tests/client-project-load.mjs && node ../firmware/lightweaver-controller/tests/sound-reaction.mjs && node ../firmware/lightweaver-controller/tests/evolve.mjs && node ../firmware/lightweaver-controller/tests/smooth-dim.mjs && node ../firmware/lightweaver-controller/tests/pattern-bank-parity.mjs && node ../firmware/lightweaver-controller/tests/client-route-policy.mjs && node ../firmware/lightweaver-controller/tests/client-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
++    "test:core": "node --test src/lib/cardIdentity.test.js && node --test src/lib/cardWifiHandoff.test.js && node --test src/lib/cardWiringSafety.test.js && node --test scripts/unpack-standalone-package.test.mjs && node ../firmware/lightweaver-controller/tests/card-identity-capabilities.mjs && node --test tests/test-port-isolation.mjs && node tests/project-frame-audit.mjs && node tests/flash-connect.mjs && node tests/pages-headers.mjs && node tests/pages-staging.mjs && node tests/firmware-image-validation.mjs && node tests/studio-action-status.mjs && node tests/ai-pattern-server.mjs && node tests/wled-control-contract.mjs && node tests/rotary-pattern-cycle.mjs && node tests/usb-rotary-input.mjs && node tests/preview-animation.mjs && node tests/control-scale.mjs && node tests/usb-led-frame.mjs && node tests/usb-led-color-order.mjs && node tests/usb-led-status-polling.mjs && node tests/usb-led-controller.mjs && node tests/usb-led-config.mjs && node tests/card-runtime-contract.mjs && node tests/hardware-capability-contract.mjs && node tests/layout-migration.mjs && node tests/card-pattern-bank.mjs && node tests/card-live-preview.mjs && node tests/card-section-sync.mjs && node tests/card-bridge-handoff.mjs && node tests/card-installer-package.mjs && node tests/card-connection-mode.mjs && node tests/card-link-state.mjs && node tests/show-audio-features.mjs && node tests/show-spatial-template.mjs && node tests/mandala-engine.mjs && node tests/mandala-engine-transients.mjs && node tests/card-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/provisioning-status-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-api.mjs && node ../firmware/lightweaver-controller/tests/wiring-safety-regressions.mjs && node ../firmware/lightweaver-controller/tests/wiring-stage-active-transaction.mjs && node ../firmware/lightweaver-controller/tests/hash-config-install.mjs && node ../firmware/lightweaver-controller/tests/runtime-hardening-contract.mjs && node ../firmware/lightweaver-controller/tests/wled-command-readiness.mjs && node ../firmware/lightweaver-controller/tests/wled-realtime-policy.mjs && node ../firmware/lightweaver-controller/tests/control-transaction-policy.mjs && node ../firmware/lightweaver-controller/tests/look-mode-policy.mjs && node ../firmware/lightweaver-controller/tests/wled-compat-smoke.mjs --contract && node ../firmware/lightweaver-controller/tests/output-color-pipeline.mjs && node ../firmware/lightweaver-controller/tests/ws2815-output-driver.mjs && node ../firmware/lightweaver-controller/tests/output-policy.mjs && node ../firmware/lightweaver-controller/tests/rotary-direction.mjs && node ../firmware/lightweaver-controller/tests/storage-stack-safety.mjs && node ../firmware/lightweaver-controller/tests/stack-frame-guard.mjs && node ../firmware/lightweaver-controller/tests/storage-config-clamps.mjs && node ../firmware/lightweaver-controller/tests/runtime-output-allocation-clamp.mjs && node ../firmware/lightweaver-controller/tests/config-requires-reboot-response.mjs && node ../firmware/lightweaver-controller/tests/restart-fallback-policy.mjs && node ../firmware/lightweaver-controller/tests/project-identity-contract.mjs && node ../firmware/lightweaver-controller/tests/wiring-promotion-power-loss.mjs && node ../firmware/lightweaver-controller/tests/bounded-runtime-request.mjs && node ../firmware/lightweaver-controller/tests/pattern-color-modifiers.mjs && node ../firmware/lightweaver-controller/tests/control-sync-order.mjs && node ../firmware/lightweaver-controller/tests/look-tuning.mjs && node ../firmware/lightweaver-controller/tests/runtime-color-order.mjs && node ../firmware/lightweaver-controller/tests/playlist-combo-looks.mjs && node ../firmware/lightweaver-controller/tests/private-network-cors.mjs && node ../firmware/lightweaver-controller/tests/sequence-media-contract.mjs && node ../firmware/lightweaver-controller/tests/media-store-policy.mjs && node ../firmware/lightweaver-controller/tests/look-during-studio-stream.mjs && node ../firmware/lightweaver-controller/tests/sequence-clock.mjs && node ../firmware/lightweaver-controller/tests/windowless-owner-capability.mjs && node ../firmware/lightweaver-controller/tests/crash-record.mjs && node ../firmware/lightweaver-controller/tests/runtime-sequence-physical.mjs && node ../firmware/lightweaver-controller/tests/web-pattern-thumbnails.mjs && node ../firmware/lightweaver-controller/tests/recover-lights-endpoint.mjs && node ../firmware/lightweaver-controller/tests/bridge-config-reboot-ordering.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-protocol.mjs && node ../firmware/lightweaver-controller/tests/visitor-control-rollback.mjs && node ../firmware/lightweaver-controller/tests/visitor-pasted-config.mjs && node ../firmware/lightweaver-controller/tests/connectivity-policy.mjs && node ../firmware/lightweaver-controller/tests/wifi-handoff-contract.mjs && node ../firmware/lightweaver-controller/tests/wifi-join-diagnostics.mjs && node ../firmware/lightweaver-controller/tests/wifi-scan-discovery.mjs && node ../firmware/lightweaver-controller/tests/wifi-channel-policy.mjs && node ../firmware/lightweaver-controller/tests/blank-card-commissioning-surface.mjs && node ../firmware/lightweaver-controller/tests/blank-card-first-config.mjs && node ../firmware/lightweaver-controller/tests/wifi-project-preservation.mjs && node ../firmware/lightweaver-controller/tests/card-name-policy.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-safety.mjs && node ../firmware/lightweaver-controller/tests/factory-beacon-sweep.mjs && node ../firmware/lightweaver-controller/tests/kaleidoscope-runtime.mjs && node ../firmware/lightweaver-controller/tests/native-flow.mjs && node ../firmware/lightweaver-controller/tests/shape-pattern-parity.mjs && node ../firmware/lightweaver-controller/tests/shape-map.mjs && node ../firmware/lightweaver-controller/tests/shape-recipe-render.mjs && node ../firmware/lightweaver-controller/tests/slow-motion.mjs && node ../firmware/lightweaver-controller/tests/sound-levels.mjs && node ../firmware/lightweaver-controller/tests/mic-bands.mjs && node ../firmware/lightweaver-controller/tests/provisional-bench-project.mjs && node ../firmware/lightweaver-controller/tests/clear-project-endpoint.mjs && node ../firmware/lightweaver-controller/tests/output-readiness-diagnostics.mjs && node --test ../scripts/ci-release-owed.test.mjs && node --test ../scripts/bench-check.test.mjs && node ../firmware/lightweaver-controller/tests/update-blank-readiness.mjs && node ../firmware/lightweaver-controller/tests/saved-network-reuse.mjs && node ../firmware/lightweaver-controller/tests/card-page-request-deadline.mjs && node ../firmware/lightweaver-controller/tests/color-journey-samples.mjs && node ../firmware/lightweaver-controller/tests/client-playlist-contract.mjs && node ../firmware/lightweaver-controller/tests/client-pattern-after-query-get.mjs && node ../firmware/lightweaver-controller/tests/project-store-nvs-room.mjs && node ../firmware/lightweaver-controller/tests/config-file-store.mjs && node ../firmware/lightweaver-controller/tests/http-bounded-write.mjs && node ../firmware/lightweaver-controller/tests/uncovered-pixels-color-order.mjs && node ../firmware/lightweaver-controller/tests/connection-gates.mjs && node ../firmware/lightweaver-controller/tests/bridge-frame-dispatch.mjs && node ../firmware/lightweaver-controller/tests/shared-clock.mjs && node ../firmware/lightweaver-controller/tests/client-project-load.mjs && node ../firmware/lightweaver-controller/tests/sound-reaction.mjs && node ../firmware/lightweaver-controller/tests/evolve.mjs && node ../firmware/lightweaver-controller/tests/smooth-dim.mjs && node ../firmware/lightweaver-controller/tests/pattern-bank-parity.mjs && node ../firmware/lightweaver-controller/tests/client-route-policy.mjs && node ../firmware/lightweaver-controller/tests/client-frame-stream.mjs && node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
+     "firmware:check-bin": "node ../firmware/lightweaver-controller/tests/factory-bin-freshness.mjs",
+     "firmware:bump": "node ../firmware/lightweaver-controller/scripts/firmware-version.mjs bump",
+     "firmware:version:check": "node ../firmware/lightweaver-controller/scripts/firmware-version.mjs check",

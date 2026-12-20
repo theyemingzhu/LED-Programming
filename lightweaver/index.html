@@ -13,7 +13,9 @@
   <script>
     // Paint the saved theme before anything draws, so the loader never flashes dark on daylight.
     try {
-      if (JSON.parse(localStorage.getItem('lw_tweaks_v2') || '{}').theme === 'daylight') document.documentElement.dataset.theme = 'daylight';
+      var lwSaved = JSON.parse(localStorage.getItem('lw_tweaks_v2') || '{}');
+      if (lwSaved.theme === 'daylight') document.documentElement.dataset.theme = 'daylight';
+      if (lwSaved.shade === 'medium') document.documentElement.dataset.shade = 'medium';
     } catch (e) {}
   </script>
   <style>

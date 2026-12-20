@@ -3,10 +3,16 @@ import {
   fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
 } from '../../../lib/timelineLayout.js';
 import { momentGradient, momentName, swatchGradient } from './timelineColours.js';
+
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
 import { groupingReactsToSound } from '../../../lib/soundSpread.js';
 import { JoinIcon } from './JoinIcons.jsx';
+
+// Rough width of one character of a Moment's name, and the space the clip keeps
+// for its edges and the actions button, used to show words only when they fit.
+const CHAR_PX = 7;
+const WORD_ROOM_PX = 36;
 
 // A comp Moment drawn as thin stripes, one per layer, each the colour of that layer's swatch in the Moment's comp.
 function Weave({ moment, arrangements }) {
@@ -170,6 +176,10 @@ export function MomentsRow({
         const rect = rects[index];
         const selected = moment.id === selectedId;
         const name = momentName(moment, arrangements);
+        // Words show only when they fit whole (no "Risin..."): room for the name,
+        // then for the time beside it. The clip alone, its colours, says the rest.
+        const room = rect.w - WORD_ROOM_PX;
+        const words = room >= name.length * CHAR_PX ? (room >= (name.length + 6) * CHAR_PX ? 'all' : 'name') : 'none';
         const dragging = moveHint?.id === moment.id;
         const joined = index > 0 || (end === 'repeat' && display.length > 1);
         const joinPx = joined ? Math.min(timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond), rect.w / 2) : 0;
@@ -177,7 +187,7 @@ export function MomentsRow({
         return (
           <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
-               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined}
+               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-words={words}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
                style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
                onPointerDown={event => startReorder(event, moment, index)}

@@ -13,8 +13,12 @@ export function appMenus(c) {
       { id: 'file-workshop', label: 'Workshop…', run: () => window.dispatchEvent(new Event('lw:open-workshop')) },
     ] },
     { id: 'view', label: 'View', items: [
-      { id: 'view-theme-dark', label: 'Dark interface', radio: true, checked: c.theme !== 'daylight', run: () => c.setTheme?.('studio') },
-      { id: 'view-theme-light', label: 'Light interface', radio: true, checked: c.theme === 'daylight', run: () => c.setTheme?.('daylight') },
+      // The same four brightness levels as Layout's View menu (layoutMenus.js).
+      { heading: 'Interface brightness' },
+      { id: 'view-theme-dark', label: 'Dark', radio: true, checked: c.theme !== 'daylight' && c.shade !== 'medium', run: () => c.setTheme?.('studio', 'full') },
+      { id: 'view-theme-medium-dark', label: 'Medium dark', radio: true, checked: c.theme !== 'daylight' && c.shade === 'medium', run: () => c.setTheme?.('studio', 'medium') },
+      { id: 'view-theme-medium-light', label: 'Medium light', radio: true, checked: c.theme === 'daylight' && c.shade === 'medium', run: () => c.setTheme?.('daylight', 'medium') },
+      { id: 'view-theme-light', label: 'Light', radio: true, checked: c.theme === 'daylight' && c.shade !== 'medium', run: () => c.setTheme?.('daylight', 'full') },
     ] },
     { id: 'help', label: 'Help', items: [
       { id: 'help-keys', label: 'Keyboard shortcuts', shortcut: 'sheet', run: () => window.dispatchEvent(new Event(OPEN_SHORTCUT_SHEET_EVENT)) },

@@ -286,3 +286,19 @@
 .tl-take-line { position: absolute; bottom: 0; block-size: calc(var(--space-1) / 2); background: var(--live); pointer-events: none; z-index: 2; }
 .tl-take-line.is-recording { background: var(--record); }
 .tl-ahead { position: absolute; z-index: 2; top: var(--tl-ruler-h); bottom: 0; right: 0; background: color-mix(in oklch, var(--bg-app) 65%, transparent); pointer-events: none; }
+
+/* Quiet clips (visual upgrades round three): each Moment is its colours as still
+   light, with no boxes, no dots and no handles until the pointer asks for them.
+   The words show only when the clip has room to hold them whole (data-words, set
+   in MomentsRow): the time goes first, then the name, never a stray letter. */
+.tl-moment::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in oklch, white 16%, transparent), transparent 45%, color-mix(in oklch, black 28%, transparent));
+}
+.tl-moment-name, .tl-moment-len { background: none; padding: 0; text-shadow: 0 0 var(--space-1) color-mix(in oklch, black 70%, transparent), 0 0 var(--hair) black; }
+.tl-moment-name { font-weight: 500; }
+.tl-moment-len { opacity: 0.75; }
+.tl-grip-fade { opacity: 0; }
+
+.tl-moment[data-words="name"] .tl-moment-len { display: none; }
+.tl-moment[data-words="none"] .tl-moment-label:not(:has(.tl-rename)) { display: none; }

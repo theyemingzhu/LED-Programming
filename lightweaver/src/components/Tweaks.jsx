@@ -4,17 +4,25 @@ const STORAGE_KEY = 'lw_tweaks_v2';
 export const THEME_EVENT = 'lw:theme';
 
 // Dark ('studio') or light ('daylight') interface, from anywhere (the View menu): saved with the other settings.
+// Each has a full and a medium shade, so there are four brightness levels like Illustrator's:
+// Dark, Medium dark, Medium light, Light. The shade lives on <html data-shade>.
 export function currentTheme() {
   return document.documentElement.dataset.theme === 'daylight' ? 'daylight' : 'studio';
 }
-export function setStudioTheme(theme) {
+export function currentShade() {
+  return document.documentElement.dataset.shade === 'medium' ? 'medium' : 'full';
+}
+export function setStudioTheme(theme, shade = currentShade()) {
   const value = theme === 'daylight' ? 'daylight' : 'studio';
+  const tone = shade === 'medium' ? 'medium' : 'full';
   document.documentElement.dataset.theme = value;
+  if (tone === 'medium') document.documentElement.dataset.shade = 'medium';
+  else delete document.documentElement.dataset.shade;
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, theme: value }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, theme: value, shade: tone }));
   } catch { /* private mode: the page keeps it */ }
-  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { theme: value } }));
+  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { theme: value, shade: tone } }));
   return value;
 }
 const DEFAULTS = {

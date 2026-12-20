@@ -60,7 +60,9 @@ export function layoutMenus(c) {
       { id: 'view-light', label: 'Light', checked: c.showLight, run: c.toggleLight },
       { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
       { sep: true },
+      ...(c.onToggleWireNumbers ? [{ id: 'view-wire-numbers', label: 'Wire numbers', checked: c.wireNumbers, run: c.onToggleWireNumbers }] : []),
       ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
+      ...(c.onToggleFromBehind ? [{ id: 'view-from-behind', label: 'From behind', checked: c.fromBehind, run: c.onToggleFromBehind }] : []),
       ...(c.onToggleRulers ? [{ id: 'view-rulers', label: 'Rulers', checked: c.rulers, run: c.onToggleRulers }] : []),
       ...(c.onClearGuides ? [{ id: 'view-clear-guides', label: 'Clear guides', run: c.onClearGuides }] : []),
       { id: 'view-smart-guides', label: 'Smart guides', checked: c.smartGuides, run: c.onToggleGuides },
@@ -68,8 +70,11 @@ export function layoutMenus(c) {
       { id: 'view-show-selection', label: 'Selection on canvas', checked: c.showSelection, run: c.onToggleShowSelection },
       ...(c.setTheme ? [
         { sep: true },
-        { id: 'view-theme-dark', label: 'Dark interface', radio: true, checked: c.theme !== 'daylight', run: () => c.setTheme('studio') },
-        { id: 'view-theme-light', label: 'Light interface', radio: true, checked: c.theme === 'daylight', run: () => c.setTheme('daylight') },
+        { heading: 'Interface brightness' },
+        { id: 'view-theme-dark', label: 'Dark', radio: true, checked: c.theme !== 'daylight' && c.shade !== 'medium', run: () => c.setTheme('studio', 'full') },
+        { id: 'view-theme-medium-dark', label: 'Medium dark', radio: true, checked: c.theme !== 'daylight' && c.shade === 'medium', run: () => c.setTheme('studio', 'medium') },
+        { id: 'view-theme-medium-light', label: 'Medium light', radio: true, checked: c.theme === 'daylight' && c.shade === 'medium', run: () => c.setTheme('daylight', 'medium') },
+        { id: 'view-theme-light', label: 'Light', radio: true, checked: c.theme === 'daylight' && c.shade !== 'medium', run: () => c.setTheme('daylight', 'full') },
       ] : []),
     ] },
     { id: 'window', label: 'Window', items: [

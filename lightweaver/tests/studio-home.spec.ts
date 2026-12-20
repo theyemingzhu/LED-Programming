@@ -140,6 +140,48 @@ test('the more menu renames and duplicates a browser project, and Escape closes 
   await expect(home(page).getByTestId('browser-project-row')).toHaveCount(2);
 });
 
+test('a pending browser duplicate preserves every project when another write fills the library', async ({ page }) => {
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  const names = Array.from({ length: 23 }, (_, index) => `Project ${index + 1}`);
+  await seedBrowserProjects(page, names);
+  await page.getByTestId('topbar-projects').click();
+  const projects = home(page);
+  await projects.getByRole('button', { name: 'More for Project 1', exact: true }).click();
+
+  await page.evaluate(async () => {
+    const storage = await import('/src/lib/projectStorage.js');
+    await new Promise<void>(locked => {
+      const heldLock = new Promise<void>(release => {
+        (window as Window & { releaseProjectLibraryTestLock?: () => void }).releaseProjectLibraryTestLock = release;
+      });
+      void navigator.locks.request(storage.PROJECT_LIBRARY_SAVE_LOCK, async () => {
+        locked();
+        await heldLock;
+      });
+    });
+  });
+  await projects.getByRole('menuitem', { name: 'Duplicate' }).click();
+  const recordsBeforeRelease = await page.evaluate(async () => {
+    const storage = await import('/src/lib/projectStorage.js');
+    const { createDefaultProject } = await import('/src/lib/projectModel.js');
+    const project = { ...createDefaultProject(), name: 'Last free slot' };
+    try {
+      const records = storage.listProjectLibraryRecords();
+      storage.saveProjectLibraryRecord(storage.createProjectLibraryRecord(project));
+      return records.map(record => record.name);
+    } finally {
+      (window as Window & { releaseProjectLibraryTestLock?: () => void }).releaseProjectLibraryTestLock?.();
+    }
+  });
+  expect(recordsBeforeRelease).toHaveLength(23);
+  await expect(projects.getByText('This browser keeps at most 24 projects. Delete one first.')).toBeVisible();
+  const saved = await page.evaluate(async () => {
+    const storage = await import('/src/lib/projectStorage.js');
+    return storage.listProjectLibraryRecords().map(record => record.name);
+  });
+  expect(saved.sort()).toEqual([...names, 'Last free slot'].sort());
+});
+
 test('a click outside closes the more menu', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await seedBrowserProjects(page, ['Amber Canopy']);

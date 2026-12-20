@@ -1,6 +1,6 @@
-import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown } from '../lib/artboardView.js';
+import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
-import { THEME_EVENT, currentTheme, setStudioTheme } from './Tweaks.jsx';
+import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import './layout/layout-workspace.css';
@@ -12,6 +12,8 @@ import { LayoutCanvas } from './layout/canvas/LayoutCanvas.jsx';
 import { exitPaintLive, usePaintLive } from './layout/canvas/paintLiveStore.js';
 import { AddStripTray } from './layout/canvas/AddStripTray.jsx';
 import { CanvasToolButtons, PaintLiveToolButton } from './layout/canvas/CanvasTools.jsx';
+import { WireToolButtons } from './layout/wire/WireToolButtons.jsx';
+import { WIRING_TOOL_IDS, setWirePref, useWirePrefs } from './layout/wire/wireToolsStore.js';
 import { ZoomMenu } from './layout/canvas/ZoomMenu.jsx';
 import { tip } from '../lib/shortcuts.js';
 import { useAddStripTool } from './layout/hooks/useAddStripTool.js';
@@ -508,6 +510,12 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     : { key: projectKey(projectId), mode: readMode(projectId), locked: readLocked(projectId) };
   const wiringLocked = modeNow.locked;
   const layersMode = modeNow.mode ?? (!hasLayers && !wiringLocked ? 'wiring' : 'arrange');
+  // Wiring has its own toolkit: a tool of the other mode steps back to Select.
+  const wiringTools = layersMode === 'wiring' && toolStrip;
+  useEffect(() => {
+    const own = WIRING_TOOL_IDS.includes(tool);
+    if ((wiringTools && !own) || (!wiringTools && own && tool !== 'select' && tool !== 'scissors')) setTool('select');
+  }, [wiringTools, tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeLayersMode = (nextMode, nextLocked = wiringLocked) => {
     writeMode(projectId, nextMode);
     writeLocked(projectId, nextLocked);
@@ -843,7 +851,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   // The menu bar in the app header: the same commands as the buttons, panels and keys.
   const [menuSlot, setMenuSlot] = useState(null);
   const [artboardShown, setArtboardShown] = useState(readArtboardShown);
+  const [wireNumbersShown, setWireNumbersShown] = useState(readWireNumbersShown);
   const [theme, setTheme] = useState(currentTheme);
+  const [shade, setShade] = useState(currentShade);
   // Light step: the Light button steps Off, 1, 2, 3 (view only, the card is not changed).
   const [lightLevel, setLightLevel] = useState(readLedPreviewLevel);
   useEffect(() => {
@@ -853,7 +863,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   }, []);
   useEffect(() => {
     const onArtboard = event => setArtboardShown(event.detail?.shown ?? readArtboardShown());
-    const onTheme = event => setTheme(event.detail?.theme || currentTheme());
+    const onTheme = event => { setTheme(event.detail?.theme || currentTheme()); setShade(event.detail?.shade || currentShade()); };
     window.addEventListener(ARTBOARD_EVENT, onArtboard);
     window.addEventListener(THEME_EVENT, onTheme);
     return () => { window.removeEventListener(ARTBOARD_EVENT, onArtboard); window.removeEventListener(THEME_EVENT, onTheme); };
@@ -863,11 +873,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     setMenuSlot(canvasChrome ? document.querySelector('[data-topbar-menus]') : null);
     return () => setLayoutMenusActive(false);
   }, [canvasChrome]);
+  const { fromBehind } = useWirePrefs();
   const clickTestId = id => () => document.querySelector(`[data-testid="${id}"]`)?.click();
   const menus = menuSlot ? layoutMenus({
     ...viewOptions,
+    wireNumbers: wireNumbersShown, onToggleWireNumbers: layersMode === 'wiring' ? () => setWireNumbersShown(writeWireNumbersShown(!wireNumbersShown)) : null,
+    fromBehind, onToggleFromBehind: wiringTools ? () => setWirePref('fromBehind', !fromBehind) : null,
     artboard: artboardShown, onToggleArtboard: canvasChrome ? () => setArtboardShown(writeArtboardShown(!artboardShown)) : null,
-    theme, setTheme: value => setTheme(setStudioTheme(value)),
+    theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)),
     strips, hidden, selectedStripIds,
     openHome: page => requestProjectsPanel({ page }),
     importArtwork: () => fileRef.current?.click(),
@@ -893,6 +906,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       rulers, pxPerMm: state.pxPerMm, projectId,
     } : null,
     liveFrameRef,
+    wireMarks: layersMode === 'wiring' && wireNumbersShown,
     refs: { svgRef, artworkRef, vpRef, spaceRef, stripDragSuppressClickRef },
     strips: canvasStrips, layers, hidden, gpioColors: state.gpioColors, stripTints,
     sectionFamilies: state.sectionFamilies,
@@ -918,6 +932,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
         const picked = [...new Set([...(selectedStripIds || []), selStripId].filter(Boolean))];
         return picked.length === 1 ? picked[0] : null;
       })(),
+      wireTools: { enabled: layersMode === 'wiring' && tintsActive && toolStrip, locked: wiringLocked || wiring.locked, actionsRef: wiringActionsRef, selectStrips: state.selectStrips },
       reverseInfo: stripId => wiringActionsRef.current?.flipInfo?.(stripId) || { flipped: false, reason: '' },
       onStripReverse: stripId => wiringActionsRef.current?.flip?.(stripId),
       kaleidoscopeEditor: reflectionEditorPoints(strips.find(strip => strip.id === kaleidoscopeEditor?.stripId)).length
@@ -993,6 +1008,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const SPECS_TIP = 'Specs: pin map, power, chipset, build sheet and card tests';
   const SAVE_TIP = 'Save to card: check the lights and install this project on the connected card';
   // On a phone the actions keep their words; on desktop they are icon buttons in the toolbar.
+  // What this save will do on the card, in one sentence. The header keeps no
+  // "i" explainer (a toolbar is a toolkit): the sentence rides on Save's tooltip.
+  const changeSentence = !installerSetup && layoutChangeKind
+    ? (layoutChangeKind === 'hardware'
+      ? 'The card keeps the previous setup while you test the lights.'
+      : 'This is a length-only change: the card saves it and restarts on its own, no light test needed.')
+    : '';
+  const saveTip = changeSentence ? `${SAVE_TIP}. ${changeSentence}` : SAVE_TIP;
   const renderSideActions = iconOnly => (
     <>
         <button
@@ -1017,13 +1040,14 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           data-testid="layout-check-and-install"
           aria-describedby={showRefreshWarning ? 'layout-refresh-warning' : undefined}
           aria-label={iconOnly ? 'Save to card' : undefined}
-          title={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
-          data-tooltip={iconOnly ? SAVE_TIP : 'Check the lights and install this project on the connected card.'}
+          title={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-tooltip={iconOnly ? saveTip : 'Check the lights and install this project on the connected card.'}
+          data-change-kind={layoutChangeKind || undefined}
           onClick={() => openCardFlow('install-project', { startProjectInstall: true, installerSetup })}
         >
           {iconOnly ? Icon.save : 'Save to card'}
         </button>
-        {!installerSetup && layoutChangeKind && (
+        {!installerSetup && layoutChangeKind && !iconOnly && (
           <details className="la-change-help" data-testid="layout-change-help">
             <summary
               aria-label="Installation info"
@@ -1307,7 +1331,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
                     onPointerDown={startToolsDrag}>
               <svg viewBox="0 0 16 6" aria-hidden="true"><path d="M2 1.5h12M2 4.5h12"/></svg>
             </button>
-            <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>
+            {layersMode === 'wiring'
+              ? <WireToolButtons tool={tool} onTool={setTool} onOpenSpecs={() => setSpecsOpen(true)} cardHost={cardHost}/>
+              : <CanvasToolButtons tool={paintLive.active ? 'paint' : tool} onTool={id => { exitPaintLive(); setTool(id); }} onFitAll={fitAllGlide}/>}
             <span className="la-tool-strip-sep" role="separator" aria-orientation="horizontal"/>
             <div className="tb-group la-create-tools" role="group" aria-label="Create layout">
               {addStripButton(true)}
