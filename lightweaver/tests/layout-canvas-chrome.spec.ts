@@ -269,7 +269,7 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
 
   test('a number field with a range shows a slider that sets it', async ({ page }) => {
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('aside.rail')).toBeVisible();
+    await expect(page.getByTestId('room-switch')).toBeVisible();
     await page.evaluate(() => {
       const input = document.createElement('input');
       input.type = 'number'; input.min = '0'; input.max = '100'; input.step = '1'; input.value = '10';

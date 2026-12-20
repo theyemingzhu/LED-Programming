@@ -468,7 +468,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false }) {
+function TopBar({ roomSwitch = null, projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onLoad, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -562,6 +562,7 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
+      {roomSwitch}
       {/* The Layout screen puts its view, preview and save controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
@@ -577,8 +578,42 @@ function TopBar({ projectName, lifecycleLabel, onlineStatus, hasUnsavedChanges, 
 }
 
 /* ---------- Left rail: four rooms ---------- */
-const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern, play: I.playlist };
-function Rail({ view, navigate, openCard, readOnly = false, customerHome = false }) {
+const ROOM_ICONS = { card: I.card, layout: I.layout, looks: I.pattern };
+// Phones keep the bottom tab bar; everywhere wider the pages switch from the top bar.
+const PHONE_QUERY = '(max-width: 640px)';
+function useIsPhone() {
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_QUERY).matches));
+  useEffect(() => {
+    const query = window.matchMedia?.(PHONE_QUERY);
+    if (!query) return undefined;
+    const onChange = () => setPhone(query.matches);
+    onChange();
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+  return phone;
+}
+
+/* ---------- Page switch: the three pages as icons in the top bar ---------- */
+function RoomSwitch({ view, navigate, openCard, readOnly = false }) {
+  const currentRoom = roomForView(view)?.id;
+  return (
+    <div className="room-switch" role="group" aria-label="Pages" data-testid="room-switch">
+      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }) => {
+        const active = currentRoom === id;
+        return (
+          <button key={id} type="button" aria-label={label} title={label} data-tooltip={label}
+            aria-current={active ? 'page' : undefined}
+            className={"room-switch-item" + (active ? " on" : "")}
+            onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
+            <span className="ico" aria-hidden="true">{ROOM_ICONS[id]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+function Rail({ view, navigate, openCard, readOnly = false, customerHome = false, phone = false }) {
   if (customerHome) {
     // Their list, and the piece they opened. No maker rooms, no Workshop.
     return (
@@ -602,6 +637,8 @@ function Rail({ view, navigate, openCard, readOnly = false, customerHome = false
       </aside>
     );
   }
+  // Wider than a phone the pages switch from the top bar and there is no rail.
+  if (!phone) return null;
   const currentRoom = roomForView(view)?.id;
   const item = ({ id, label, home }) => {
     const active = currentRoom === id;
@@ -654,10 +691,8 @@ const ROOM_TABS = {
     { id: 'choose', label: 'Library', view: 'pattern', tab: '', alsoTabs: ['stacks'] },
     { id: 'design', label: 'Design', view: 'look-design', tab: '' },
     { id: 'lab', label: 'Lab', view: 'pattern-lab', tab: '' },
-  ],
-  play: [
-    { id: 'timeline', label: 'Timeline', view: 'playlist', tab: '' },
-    { id: 'live-sound', label: 'Live sound', view: 'show', tab: '' },
+    // Live sound was Play's second tab; Play left the pages (2026-12-19).
+    { id: 'live-sound', label: 'Sound', view: 'show', tab: '' },
   ],
 };
 function RoomHeader({ room, view, tab, onSelect }) {
@@ -1409,6 +1444,12 @@ function Shell({ offlineUpdateController = null }) {
     else if (fromOtherScreen) routeStore.push(nextHash);
     else routeStore.replace(nextHash);
   }, [flushProjectAutosave, routeStore]);
+  // File > Workshop… (the Layout menu bar) asks the shell to open Batch production.
+  useEffect(() => {
+    const open = () => openCardSection('workshop');
+    window.addEventListener('lw:open-workshop', open);
+    return () => window.removeEventListener('lw:open-workshop', open);
+  }, [openCardSection]);
   const returnFromCardTool = useCallback((fallbackSection) => {
     if (installActiveRef.current) return;
     if (window.history.state?.cardToolFrom) {
@@ -3178,6 +3219,7 @@ function Shell({ offlineUpdateController = null }) {
   }, [routeStore]);
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
+  const isPhone = useIsPhone();
   const underlyingView = view === 'discovery'
     ? studioViewFromHash(cardSetupReturnHashRef.current, viewOpts())
     : view;
@@ -3416,8 +3458,9 @@ function Shell({ offlineUpdateController = null }) {
         },
       }}
     >
-    <div className="app" data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
+    <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
+        roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
         // Card Home already displays the project name in its status row.
         showProject={!(underlyingView === 'card' && ['setup', 'overview'].includes(underlyingCardRoute?.section))}
@@ -3434,7 +3477,7 @@ function Shell({ offlineUpdateController = null }) {
         customerHome={customerHome || inviteGate}
       />
       {inviteGate ? <aside className="rail" aria-hidden="true" /> : (
-        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} />
+        <Rail view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} customerHome={customerHome} phone={isPhone} />
       )}
       <CardPickup cardLink={cardLink} active={!inviteGate && underlyingView !== 'card' && cloudLibrary.session.status !== 'loading'} />
 

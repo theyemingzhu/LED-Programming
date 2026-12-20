@@ -879,6 +879,8 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     toolsOpen, setToolsOpen, toolsMode: toolsPlace.mode, placeTools: mode => setToolsPlace({ ...readToolsPlace(), mode }),
     openPanels: document.querySelector('[data-testid="dock-window-menu"]') ? clickTestId('dock-window-menu') : null,
     showShortcuts: () => window.dispatchEvent(new Event(OPEN_SHORTCUT_SHEET_EVENT)),
+    // Batch production lives on the Card page; the app shell opens it.
+    openWorkshop: () => window.dispatchEvent(new Event('lw:open-workshop')),
   }) : null;
   const canvasProps = {
     chrome: canvasChrome ? {

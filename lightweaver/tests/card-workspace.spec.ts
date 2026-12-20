@@ -1454,7 +1454,7 @@ test('light-check hardware mutations stay locked after loss until two stable exa
 
 test('one Card rail destination owns the card and exposes ordinary section navigation', async ({ page }) => {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.locator('.rail').getByRole('button', { name: 'Card', exact: true }).click();
+  await page.locator('.room-switch').getByRole('button', { name: 'Card', exact: true }).click();
 
   // The rail lands on Card Home with direct access to Card tools.
   await expect(page).toHaveURL(/#screen=card&section=setup$/);
@@ -1469,7 +1469,7 @@ test('one Card rail destination owns the card and exposes ordinary section navig
   // Setup and Hardware were peer rail items asking the same questions. Neither
   // name survives as a second destination — there is one card entry now.
   for (const label of ['Flash', 'Installer', 'Production setup', 'Settings', 'Hardware', 'Setup']) {
-    await expect(page.locator('.rail').getByRole('button', { name: label, exact: true })).toHaveCount(0);
+    await expect(page.locator('.room-switch').getByRole('button', { name: label, exact: true })).toHaveCount(0);
   }
 
   // Both merged section routes render the same Home.
@@ -2375,7 +2375,7 @@ for (const legacy of [
     await page.goto(`/${legacy.hash}`, { waitUntil: 'domcontentloaded' });
 
     await expect(page).toHaveURL(new RegExp(`${legacy.hash.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
-    await expect(page.locator('.rail-item.active')).toHaveAccessibleName('Card');
+    await expect(page.locator('.room-switch-item.on')).toHaveAccessibleName('Card');
     await expect(page.getByRole('navigation', { name: 'Hardware sections' })).toHaveCount(0);
     if (legacy.heading) {
       await expect(page.getByRole('heading', { name: legacy.heading, exact: true }).first()).toBeVisible();
@@ -2498,7 +2498,7 @@ test('an active firmware install keeps rail navigation locked to install', async
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
 
   await expect(page).toHaveURL(/#screen=card&section=install$/);
-  await expect(page.locator('.rail-item.active')).toHaveAccessibleName('Card');
+  await expect(page.locator('.room-switch-item.on')).toHaveAccessibleName('Card');
   await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible();
 });
 
@@ -2560,9 +2560,10 @@ test('the browser deployment check verifies the served signed release and never 
 });
 
 
-test('a worker typing the bare domain reaches Batch production from the rail and finds the published job', async ({ page }) => {
+test('a worker typing the bare domain reaches Batch production from the Card page tab and finds the published job', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const workshop = page.locator('.rail').getByRole('button', { name: 'Workshop — Batch production' });
+  // No rail on desktop: Workshop is the Card page's second tab (and File > Workshop… in Layout).
+  const workshop = page.getByRole('tab', { name: 'Workshop', exact: true });
   await expect(workshop).toBeVisible();
   await workshop.click();
   await expect(page.getByRole('heading', { name: 'Batch production', level: 1 })).toBeVisible();

@@ -717,6 +717,22 @@ input[type=number]::-webkit-outer-spin-button {
   width: 3px; height: 22px; border-radius: 0 3px 3px 0; background: var(--accent);
 }
 
+/* No rail wider than a phone: the three pages switch from the top bar. */
+.app[data-no-rail] { --studio-rail-width: 0px; }
+.room-switch {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 1px; padding: 1px;
+  border: 1px solid var(--border-hair); border-radius: var(--r-md); background: var(--bg-app);
+}
+.room-switch-item {
+  position: relative; inline-size: 34px; block-size: 28px; display: grid; place-items: center;
+  border-radius: var(--r-sm); color: var(--text-lo); transition: color .12s, background .12s;
+}
+.room-switch-item .ico { inline-size: 17px; block-size: 17px; display: grid; place-items: center; }
+.room-switch-item .ico svg { inline-size: 17px; block-size: 17px; stroke: currentColor; fill: none; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.room-switch-item:hover { color: var(--text-hi); background: var(--bg-elev); }
+.room-switch-item.on { color: var(--action-ink); background: var(--action-fill); box-shadow: inset 0 0 0 1px var(--action-edge); }
+.room-switch-item[data-tooltip]::after { top: calc(100% + 8px); }
+
 /* ============================================================
    Toolbar (over canvas)
    ============================================================ */

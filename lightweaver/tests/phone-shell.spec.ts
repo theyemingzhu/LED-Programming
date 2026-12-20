@@ -89,7 +89,7 @@ test.describe('phone 390', () => {
     expect(screen.w).toBeGreaterThanOrEqual(screen.vw - 1);
     expect(screen.bottom).toBeLessThanOrEqual(rail.y + 1);
     await expect(page.locator('.rail-workshop')).toBeHidden();
-    for (const label of ['Card', 'Layout', 'Patterns', 'Play']) {
+    for (const label of ['Card', 'Layout', 'Patterns']) {
       const tab = await rect(page, `.rail-item[aria-label="${label}"]`);
       expect(tab.h, label).toBeGreaterThanOrEqual(44);
       expect(tab.right, label).toBeLessThanOrEqual(tab.vw);
@@ -212,13 +212,16 @@ test.describe('phone 390, one scale', () => {
 test.describe('desktop 1280 is unchanged', () => {
   test.use(DESKTOP);
 
-  test('rail on the left, footer at the bottom, notices beside the rail', async ({ page }) => {
+  test('no rail: the pages switch from the top bar, footer at the bottom, notices span the width', async ({ page }) => {
     await openInstalled(page);
-    const rail = await rect(page, '.rail');
-    expect(rail.x).toBe(0);
-    expect(rail.w).toBeLessThan(80);
-    expect(rail.h).toBeGreaterThan(rail.vh / 2);
-    await expect(page.locator('.rail-workshop')).toBeVisible();
+    // No left rail wider than a phone; the three pages are icons in the top bar.
+    await expect(page.locator('aside.rail')).toHaveCount(0);
+    const rail = { right: 0 };
+    const topSwitch = await rect(page, '.room-switch');
+    const topBar = await rect(page, '.topbar');
+    expect(topSwitch.y).toBeGreaterThanOrEqual(topBar.y);
+    expect(topSwitch.bottom).toBeLessThanOrEqual(topBar.bottom);
+    await expect(page.locator('.room-switch-item')).toHaveCount(3);
     // Desktop tap size follows the 32px control height (Adrian, 2026-12-02); phones 36, touch 44.
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lw-tap').trim())).toBe(`${DESKTOP_TAP}px`);
     const bar = await rect(page, '.status-bar');

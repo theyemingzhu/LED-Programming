@@ -164,6 +164,8 @@ async function exerciseInstalledProjectReconstruction(page: Page, looksReadable:
 
   const adopt = page.getByRole('button', { name: 'Open installed project', exact: true });
   await expect(adopt).toBeVisible({ timeout: 10000 });
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await adopt.click();
 
   if (!looksReadable) {
@@ -274,6 +276,8 @@ test('delayed reconstruction keeps a newer project edit and remains retryable', 
 
   const adopt = page.getByTestId('installed-project-open');
   await expect(adopt).toBeVisible({ timeout: 10000 });
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await adopt.click();
   await readbacksStarted;
   // Card Home labels the installed project. Edit the draft in its workspace.
@@ -296,6 +300,8 @@ test('delayed reconstruction keeps a newer project edit and remains retryable', 
   // A fresh explicit retry captures the edited workspace's current lifecycle
   // marker. Starting dirty is still an intentional adoption choice.
   delayReadbacks = false;
+  // The card's status popover opens over the left column of the Card page; close it first.
+  await page.keyboard.press('Escape');
   await adopt.click();
   await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 10000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id))

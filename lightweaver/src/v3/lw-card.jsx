@@ -1279,12 +1279,22 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   return (
     <div className="screen card-workspace-screen">
       <div className="card-workspace">
-        <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body' : ''}`}>
+        <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body is-page' : ''}`}>
           <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
             {/* Home has no kicker: the status module beneath the heading is
                 the card's own name-plate now, and "Lightweaver hardware" above
                 a 34px "Your Lightweaver" was two lines of orientation before
                 a single fact. Workshop keeps its mode label. */}
+            {(home || workshop) && (
+              // The page's own views: the card, and Batch production for workers.
+              <div className="card-page-tabs" role="tablist" aria-label="Card views">
+                <button type="button" role="tab" aria-selected={!workshop} data-testid="card-tab-card" className={`card-page-tab${workshop ? '' : ' on'}`}
+                  onClick={() => { if (workshop) onReturnFromTool('overview'); }}>Card</button>
+                <button type="button" role="tab" aria-selected={workshop} data-testid="card-tab-workshop" className={`card-page-tab${workshop ? ' on' : ''}`}
+                  title="Batch production for manufacturing workers"
+                  onClick={() => { if (!workshop) onOpenSection('workshop'); }}>Workshop</button>
+              </div>
+            )}
             {showToolBack && (
               <button type="button" className="btn card-workspace-back" onClick={() => onReturnFromTool(toolBackSection)}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -1316,6 +1326,13 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
             {workshop && <span className="card-workspace-mode">Manufacturing mode</span>}
           </header>
           {content}
+          {home && (
+            // The middle of the page. The piece preview is not mounted on Card
+            // yet, so this is a calm canvas that names the project.
+            <div className={`card-page-canvas${connected ? '' : ' is-dim'}`} data-testid="card-page-canvas" aria-hidden="true">
+              <span className="card-page-canvas-name">{currentProject?.name || 'Untitled'}</span>
+            </div>
+          )}
         </main>
       </div>
     </div>

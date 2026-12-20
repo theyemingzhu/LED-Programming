@@ -269,12 +269,12 @@ test('a direct hash assignment reaches subscribers, one task later, with the URL
   assert.deepEqual(seen, ['#screen=pattern']);
 });
 
-test('four rooms are derived from the view, and every view belongs to exactly one room', () => {
-  assert.deepEqual(STUDIO_ROOMS.map(room => room.id), ['card', 'layout', 'looks', 'play']);
+test('three rooms are derived from the view, and every view belongs to exactly one room', () => {
+  assert.deepEqual(STUDIO_ROOMS.map(room => room.id), ['card', 'layout', 'looks']);
   assert.equal(roomForView('pattern').id, 'looks');
   assert.equal(roomForView('pattern-lab').id, 'looks');
   assert.equal(roomForView('playlist'), null);
-  assert.equal(roomForView('show').id, 'play');
+  assert.equal(roomForView('show').id, 'looks');
   assert.equal(roomForView('card').id, 'card');
   assert.equal(roomForView('layout').id, 'layout');
   assert.equal(roomForView('discovery'), null);
@@ -282,7 +282,7 @@ test('four rooms are derived from the view, and every view belongs to exactly on
     assert.equal(STUDIO_ROOMS.filter(room => room.views.includes(view)).length, 1, view);
   }
   assert.equal(roomForView('pattern').home, 'pattern');
-  assert.equal(roomForView('show').home, 'playlist');
+  assert.equal(roomForView('show').home, 'pattern');
 });
 
 test('room names work as screen aliases, and old screen links keep their own screen', () => {

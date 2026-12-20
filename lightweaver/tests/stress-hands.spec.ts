@@ -113,7 +113,7 @@ async function storedLooks(page: Page): Promise<string[]> {
   }).catch(() => ['evaluate-failed']);
 }
 async function railScreen(page: Page): Promise<string> {
-  return page.evaluate(() => (document.querySelector('.rail-item[aria-current="page"]')?.getAttribute('aria-label') || 'none')).catch(() => 'evaluate-failed');
+  return page.evaluate(() => (document.querySelector(':is(.room-switch-item, .rail-item)[aria-current="page"]')?.getAttribute('aria-label') || 'none')).catch(() => 'evaluate-failed');
 }
 async function hashScreen(page: Page): Promise<string> {
   return page.evaluate(() => (location.hash.match(/screen=([a-z]+)/)?.[1] || '(none)') + '|' + location.hash).catch(() => 'evaluate-failed');
@@ -227,9 +227,9 @@ for (const vp of VIEWPORTS) {
       if (mode === 'reload') {
         await page.reload({ waitUntil: 'domcontentloaded' });
       } else {
-        await page.locator('.rail-item[aria-label="Layout"]').click().catch(() => {});
+        await page.locator(':is(.room-switch-item, .rail-item)[aria-label="Layout"]').locator('visible=true').click().catch(() => {});
         await page.waitForTimeout(300);
-        await page.locator('.rail-item[aria-label="Patterns"]').click().catch(() => {});
+        await page.locator(':is(.room-switch-item, .rail-item)[aria-label="Patterns"]').locator('visible=true').click().catch(() => {});
       }
       const connectedMs = await waitConnected(page, 25000);
       // Let the held request land, then reset delay so the settle phase is clean.
@@ -266,7 +266,7 @@ for (const vp of VIEWPORTS) {
 
   test(`5 back and forward · ${vp.id}`, async ({ page }, info) => {
     const { card } = await boot(page, vp, '/#screen=card');
-    const rail = (name: string) => page.locator(`.rail-item[aria-label="${roomForPlace(name)}"]`);
+    const rail = (name: string) => page.locator(`:is(.room-switch-item, .rail-item)[aria-label="${roomForPlace(name)}"]`).locator('visible=true');
     const log: any[] = []; const disagreements: any[] = [];
     const probe = async (label: string) => {
       const hs = await hashScreen(page); const rs = await railScreen(page);
@@ -378,9 +378,9 @@ for (const mode of ['reload', 'leave'] as const) {
     await page.screenshot({ path: info.outputPath('mid.png') });
     if (mode === 'reload') await page.reload({ waitUntil: 'domcontentloaded' });
     else {
-      await page.locator('.rail-item[aria-label="Layout"]').click().catch(() => {});
+      await page.locator(':is(.room-switch-item, .rail-item)[aria-label="Layout"]').locator('visible=true').click().catch(() => {});
       await page.waitForTimeout(300);
-      await page.locator('.rail-item[aria-label="Patterns"]').click().catch(() => {});
+      await page.locator(':is(.room-switch-item, .rail-item)[aria-label="Patterns"]').locator('visible=true').click().catch(() => {});
     }
     const connectedMs = await waitConnected(page, 25000);
     release();
@@ -404,7 +404,7 @@ for (const mode of ['reload', 'leave'] as const) {
 
 test('7 does rail navigation make history entries · desktop', async ({ page }, info) => {
   const { } = await boot(page, VIEWPORTS[0], '/#screen=card');
-  const rail = (name: string) => page.locator(`.rail-item[aria-label="${roomForPlace(name)}"]`);
+  const rail = (name: string) => page.locator(`:is(.room-switch-item, .rail-item)[aria-label="${roomForPlace(name)}"]`).locator('visible=true');
   const h0 = await page.evaluate(() => history.length);
   await rail('Patterns').click(); await page.waitForTimeout(400);
   const h1 = await page.evaluate(() => history.length);

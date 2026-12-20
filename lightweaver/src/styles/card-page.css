@@ -1,0 +1,176 @@
+/* ============================================================
+   Card page in Layout's skeleton (stage 4 of the workspace redesign)
+   One page bar, a left column (status, still to do), the piece's
+   place in the middle, the card's facts as a right panel. Only
+   presentation: every control, test id and handler is the one the
+   Card Home already had. Tokens only; Inter, sentence case.
+   Phones and narrow windows keep the stacked page.
+   ============================================================ */
+
+.card-page-tabs { display: none; }
+.card-page-canvas { display: none; }
+
+@media (min-width: 901px) {
+  .card-workspace-screen .card-workspace-body.is-page {
+    --card-left-w: 360px;
+    --card-right-w: 380px;
+    display: grid;
+    grid-template-columns: var(--card-left-w) minmax(0, 1fr) var(--card-right-w);
+    grid-template-rows: auto repeat(8, auto) minmax(0, 1fr);
+    align-items: start;
+    padding: 0;
+    gap: 0;
+    overflow-y: auto;
+  }
+  .card-workspace-screen .card-workspace-body.is-page > * { width: auto !important; max-width: none !important; margin: 0; }
+  /* The two side columns' grounds run the full height of the page. */
+  .card-workspace-screen .card-workspace-body.is-page {
+    background: linear-gradient(to right,
+      var(--bg-panel) calc(var(--card-left-w) - 1px), var(--border-hair) calc(var(--card-left-w) - 1px) var(--card-left-w),
+      var(--bg-canvas) var(--card-left-w) calc(100% - var(--card-right-w)),
+      var(--border-hair) calc(100% - var(--card-right-w)) calc(100% - var(--card-right-w) + 1px),
+      var(--bg-panel) calc(100% - var(--card-right-w) + 1px));
+  }
+  .card-workspace-screen .card-workspace-body.is-page > :not(.card-workspace-header):not(.card-overview):not(.card-page-canvas) {
+    grid-column: 1;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-worker-start { grid-template-columns: minmax(0, 1fr); }
+  .card-workspace-screen .card-workspace-body.is-page .sh-steps { grid-template-columns: minmax(0, 1fr); }
+  .card-workspace-screen .card-workspace-body.is-page .sh-art-wrap { display: none; }
+  .card-workspace-screen .card-workspace-body.is-page .first-run-guide { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: var(--space-3); }
+
+  /* ── page bar ── */
+  .card-workspace-screen .card-workspace-header.is-home {
+    grid-column: 1 / -1; grid-row: 1; justify-self: stretch; width: 100% !important; max-width: none !important;
+    position: sticky; top: 0; z-index: 3;
+    display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3);
+    margin: 0 !important; padding: var(--space-1) var(--space-3);
+    min-height: calc(var(--control-h) + var(--space-2));
+    background: var(--bg-elev); border-bottom: 1px solid var(--border-hair);
+    min-width: 0;
+  }
+  .card-workspace-screen .card-workspace-header .card-page-tabs {
+    display: inline-flex; align-items: stretch; gap: var(--space-3); align-self: stretch; flex: 0 0 auto;
+  }
+  .card-workspace-screen .card-page-tab {
+    display: inline-flex; align-items: center; padding: 0 var(--space-1);
+    color: var(--text-lo); font-size: var(--text-body); font-weight: 500;
+    border-bottom: 2px solid transparent; transition: color .12s;
+  }
+  .card-workspace-screen .card-page-tab:hover { color: var(--text-hi); }
+  .card-workspace-screen .card-page-tab.on { color: var(--text-hi); font-weight: 600; border-bottom-color: var(--action-edge); }
+  .card-workspace-screen .card-workspace-header.is-home h1 {
+    flex: 0 1 auto; width: auto; min-width: 0; max-width: 28ch; margin: 0;
+    padding: 0 var(--space-2); min-height: var(--control-h-sm); display: inline-flex; align-items: center;
+    background: var(--bg-canvas); border: 1px solid var(--border-soft); border-radius: var(--r-sm);
+    font-size: var(--text-small); font-weight: 500; letter-spacing: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .card-workspace-screen .card-workspace-header.is-home .card-workspace-playing { display: none; }
+  .card-workspace-screen .card-workspace-header.is-home .card-workspace-chip { flex: 0 1 auto; }
+  .card-workspace-screen .card-workspace-header.is-home .lw-setup-chip {
+    min-height: var(--control-h-sm); padding: 0 var(--space-1); border-color: transparent; background: transparent; border-radius: var(--r-sm);
+  }
+  .card-workspace-screen .card-workspace-header.is-home .card-tools-nav { margin: 0 0 0 auto; flex: 0 0 auto; gap: var(--space-1); }
+  .card-workspace-screen .card-workspace-header.is-home .lw-icon-btn { min-width: var(--control-h-sm); min-height: var(--control-h-sm); }
+  /* Batch production keeps its own sub-page header; the tabs sit at its start. */
+  .card-workspace-screen .card-workspace-header.is-sub .card-page-tabs {
+    display: inline-flex; gap: var(--space-3); margin-right: var(--space-3);
+  }
+
+  /* ── panel heads, the way Layout's dock draws them ── */
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod {
+    margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-head {
+    padding: var(--space-1) var(--space-3); min-height: var(--control-h-sm);
+    background: var(--bg-elev-2); border-bottom: 1px solid var(--border-hair);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-head .t {
+    font-family: var(--font-ui); font-size: var(--text-small); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-hi);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-head .m {
+    font-family: var(--font-mono); font-size: var(--text-caption); letter-spacing: 0; text-transform: none; color: var(--text-lo);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-head .lw-led { display: none; }
+  /* "Step N of M" and "N of M done" say one fact four times; they stay for screen readers only. */
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-mod-head .m,
+  .card-workspace-screen .card-workspace-body.is-page .lw-todo-count,
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-phase-marker {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+  }
+
+  /* ── status: the project name and the lights as boxed fields ── */
+  .card-workspace-screen .card-workspace-body.is-page .lw-status-grid { display: block; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
+    padding: var(--space-3); border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-setup-identity > div,
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-setup-identity > button {
+    padding: 0; border: 0; background: transparent; display: grid; gap: var(--space-1); text-align: left;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity span,
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-project > span {
+    position: static; clip: auto; inline-size: auto; block-size: auto; margin: 0;
+    font-family: var(--font-ui); font-size: var(--text-caption); letter-spacing: 0; text-transform: none; color: var(--text-lo); font-weight: 400;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name,
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-rename,
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity > button.lw-setup-identity-door {
+    box-sizing: border-box; inline-size: 100%; min-height: var(--control-h-sm);
+    padding: 0 var(--space-2); background: var(--bg-canvas); border: 1px solid var(--border-soft); border-radius: var(--r-sm);
+    color: var(--text-hi); font-size: var(--text-small);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name { display: inline-flex; align-items: center; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name strong,
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door strong { font-size: var(--text-small); font-weight: 500; letter-spacing: 0; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name em { display: none; }
+  /* Kept for the button's accessible name, out of the eye's way. */
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door small {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door { grid-template-columns: minmax(0, 1fr); }
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door > span:first-child { display: block; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity small { font-size: var(--text-caption); color: var(--text-lo); }
+
+  /* ── still to do: unmet gates as cards, no numbers ── */
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo { border: 0; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase-list { display: grid; gap: var(--space-2); padding: var(--space-3); }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase {
+    display: block; padding: var(--space-2) var(--space-3);
+    background: var(--bg-elev); border: 1px solid var(--border-hair); border-radius: var(--r-md);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase:last-child { border-bottom: 1px solid var(--border-hair); }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase.is-active { border-color: var(--action-edge); box-shadow: none; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase:not(.is-active) { opacity: .6; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase-body h2 { font-size: var(--text-small); font-weight: 600; color: var(--text-hi); }
+
+  /* ── the piece's place ── */
+  .card-workspace-screen .card-page-canvas {
+    grid-column: 2; grid-row: 2 / -1; align-self: stretch; display: grid; place-items: center; position: relative;
+    background: transparent; min-height: 0;
+  }
+  .card-workspace-screen .card-page-canvas-name { color: var(--text-lo); font-size: var(--text-section); font-weight: 500; }
+  .card-workspace-screen .card-page-canvas.is-dim { opacity: .55; }
+
+  /* ── the card's facts as a right panel, rows of label and value ── */
+  .card-workspace-screen .card-workspace-body.is-page .card-overview {
+    grid-column: 3; grid-row: 2 / span 8; display: block;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .card-overview > .lw-mod { margin-top: 0; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-facts-grid { display: block; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-facts-col { border: 0; }
+  /* Explanation lives in each control's title; only warnings keep their words. */
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .hh:not(.is-warn):not([role]):not(:has(button, a, input)),
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-fact-note:not(.is-warn):not([role]):not(:has(button, a, input)) { display: none; }
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-fact .kk {
+    font-family: var(--font-ui); font-size: var(--text-small); letter-spacing: 0; text-transform: none; color: var(--text-mid);
+  }
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-rv,
+  .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-outputs-pins { font-family: var(--font-ui); font-size: var(--text-small); }
+}
+
+@media (min-width: 641px) {
+  .card-workspace-screen .card-workspace-header .card-page-tabs { display: inline-flex; align-items: stretch; gap: var(--space-3); flex: 0 0 auto; }
+}

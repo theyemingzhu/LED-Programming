@@ -37,7 +37,8 @@ export const LEGACY_CARD_SCREENS = new Set(['flash', 'settings', 'installer', 'p
 
 export const STUDIO_ROUTE_EVENT = 'lw-studio-route';
 
-// Four rooms (approved 2026-12-02). A room is a pure function of the view:
+// Three pages (Card, Layout, Patterns; Play left on 2026-12-19: the Timeline is
+// Layout's and live sound is Patterns' Sound tab). Approved as four rooms 2026-12-02. A room is a pure function of the view:
 // the screen ids stay the canonical routes, so the twenty-odd direct
 // `window.location.hash = '#screen=pattern'` writers and every bookmark keep
 // working, and there is still exactly one store of where the owner is.
@@ -46,8 +47,7 @@ export const STUDIO_ROUTE_EVENT = 'lw-studio-route';
 export const STUDIO_ROOMS = Object.freeze([
   Object.freeze({ id: 'card', label: 'Card', views: Object.freeze(['card']), home: 'card' }),
   Object.freeze({ id: 'layout', label: 'Layout', views: Object.freeze(['layout']), home: 'layout' }),
-  Object.freeze({ id: 'looks', label: 'Patterns', views: Object.freeze(['pattern', 'look-design', 'pattern-lab']), home: 'pattern' }),
-  Object.freeze({ id: 'play', label: 'Play', views: Object.freeze(['show']), home: 'playlist' }),
+  Object.freeze({ id: 'looks', label: 'Patterns', views: Object.freeze(['pattern', 'look-design', 'pattern-lab', 'show']), home: 'pattern' }),
 ]);
 
 export function roomForView(view) {

@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 function railItem(page: Page, label: string) {
-  return page.locator(`.rail-item[aria-label="${roomForPlace(label)}"]`);
+  return page.locator(`.room-switch-item[aria-label="${roomForPlace(label)}"], .rail-item[aria-label="${roomForPlace(label)}"]`).locator('visible=true');
 }
 
 async function routeHash(page: Page) {

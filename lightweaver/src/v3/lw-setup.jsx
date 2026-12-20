@@ -1300,6 +1300,7 @@ export function SetupScreen({
         const done = SETUP_CHAIN_IDS.length - setupPhases.length;
         return (
           <section className="lw-mod-todo" aria-label="Still to do" data-testid="setup-todo">
+            <div className="lw-mod-head lw-todo-head" aria-hidden="true"><span className="t">Still to do</span></div>
             <ol className="lw-setup-phase-list">
               {missing.map(phase => {
                 // `next=patterns` in the URL is an install in flight: the
