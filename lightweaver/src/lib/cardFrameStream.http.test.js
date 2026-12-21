@@ -18,6 +18,47 @@ function exactStream(request, options = {}) {
   });
 }
 
+test('every HTTP preview stage has a deadline and an ambiguous timeout never repeats the post', async () => {
+  for (const exact of [true, false]) {
+    for (const stalled of ['/api/status', '/api/firmware-info', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop']) {
+      let attempts = 0;
+      const respond = async (path, { signal }) => {
+        assert.ok(signal instanceof AbortSignal);
+        if (path === stalled) {
+          attempts++;
+          return new Promise((_, reject) => {
+            const deadline = setTimeout(() => reject(new Error('Request did not abort')), 1500);
+            signal.addEventListener('abort', () => {
+              clearTimeout(deadline);
+              reject(signal.reason);
+            }, { once: true });
+          });
+        }
+        if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1' };
+        if (path === '/api/firmware-info') return {
+          cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } },
+        };
+        if (path === '/api/stream/lease') return { leaseId: 'one', expiresInMs: 6000, nextSequence: 1 };
+        return { ok: true };
+      };
+      const options = { requestTimeoutMs: 30 };
+      const transport = exact ? exactStream(respond, options) : createHttpFrameTransport('card.local', {
+        ...options,
+        authority: {
+          transport: 'direct-lna', host: 'card.local', cardId: 'lw-tree', bootId: 'boot-1',
+          ownerSessionId: 'studio', operationGeneration: 1, ownerCapability: 'cap',
+        },
+        fetchImpl: async (url, init) => ({ ok: true, json: () => respond(new URL(url).pathname, init) }),
+      });
+      await assert.rejects(async () => {
+        await transport.sendFrame(['040101'], undefined, { physicalOrder: true });
+        await transport.sendCancel();
+      }, { name: 'TimeoutError' });
+      assert.equal(attempts, 1, stalled);
+    }
+  }
+});
+
 test('a 553 LED composition fits the firmware HTTP limit on every chunk', async () => {
   for (const maxChunkPixels of [undefined, 416, 1000]) {
     const chunks = [];

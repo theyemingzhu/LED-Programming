@@ -409,6 +409,7 @@ export function createHttpFrameTransport(host = '', {
   authority,
   fetchImpl = globalThis.fetch,
   nowImpl = () => Date.now(),
+  requestTimeoutMs = 2200,
   maxChunkPixels = HTTP_FRAME_CHUNK_MAX_PIXELS,
   leaseRefreshMarginMs = 500,
 } = {}) {
@@ -432,12 +433,30 @@ export function createHttpFrameTransport(host = '', {
       throw revokedStreamError();
     }
   };
+  // A silently dropped local connection otherwise keeps Start or Stop waiting
+  // for the browser's TCP timeout. Bound the whole reply, including its body.
+  const requestSignal = () => AbortSignal.timeout(requestTimeoutMs);
+  const read = async path => {
+    assertAuthority();
+    const signal = requestSignal();
+    let result;
+    if (typeof authority.request === 'function') result = await authority.request(path, { signal });
+    else {
+      const response = await fetchImpl(`${baseUrl}${path}`, {
+        method: 'GET', cache: 'no-store', credentials: 'omit', signal,
+        ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
+      });
+      result = response?.ok ? await response.json() : null;
+    }
+    assertAuthority();
+    return result;
+  };
   const post = async (path, body) => {
     assertAuthority();
     if (authority.exactWritesRequired || activeCardRequiresExactWrites()) {
       if (!authority.exactWritesRequired || typeof authority.request !== 'function') throw revokedStreamError();
       try {
-        const result = await authority.request(path, { method: 'POST', body });
+        const result = await authority.request(path, { method: 'POST', body, signal: requestSignal() });
         assertAuthority();
         return result;
       } catch (cause) {
@@ -453,6 +472,7 @@ export function createHttpFrameTransport(host = '', {
     }
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method: 'POST',
+      signal: requestSignal(),
       cache: 'no-store',
       credentials: 'omit',
       ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
@@ -468,7 +488,7 @@ export function createHttpFrameTransport(host = '', {
       error.status = Number(response?.status) || 0;
       throw error;
     }
-    const result = await response.json().catch(() => ({ ok: true }));
+    const result = await response.json();
     assertAuthority();
     return result;
   };
@@ -483,32 +503,13 @@ export function createHttpFrameTransport(host = '', {
   };
   const ensurePhysicalSupport = async () => {
     if (physicalSupportVerified) return;
-    assertAuthority();
-    let status;
-    if (typeof authority.request === 'function') status = await authority.request('/api/status');
-    else {
-      const response = await fetchImpl(`${baseUrl}/api/status`, {
-        method: 'GET', cache: 'no-store', credentials: 'omit',
-        ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
-      });
-      status = response?.ok ? await response.json().catch(() => null) : null;
-    }
-    assertAuthority();
+    const status = await read('/api/status');
     if (hasStudioStreamPriority(status?.capabilities)) studioPriority = true;
     // Same as the WebSocket path: /api/status never carries this capability,
     // /api/firmware-info does. It must answer for the same card and boot.
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && status?.cardId === initial.cardId && status?.bootId === initial.bootId) {
-      let info;
-      if (typeof authority.request === 'function') info = await authority.request('/api/firmware-info').catch(() => null);
-      else {
-        const infoResponse = await fetchImpl(`${baseUrl}/api/firmware-info`, {
-          method: 'GET', cache: 'no-store', credentials: 'omit',
-          ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
-        }).catch(() => null);
-        info = infoResponse?.ok ? await infoResponse.json().catch(() => null) : null;
-      }
-      assertAuthority();
+      const info = await read('/api/firmware-info');
       physical = info?.cardId === initial.cardId && (!info?.bootId || info.bootId === initial.bootId)
         && info?.capabilities?.physicalFrameOrder?.version === 1;
     }
@@ -578,16 +579,7 @@ export function createHttpFrameTransport(host = '', {
   const studioOwner = async () => {
     if (!studioPriority || revoked) return null;
     try {
-      assertAuthority();
-      let status;
-      if (typeof authority.request === 'function') status = await authority.request('/api/status');
-      else {
-        const response = await fetchImpl(`${baseUrl}/api/status`, {
-          method: 'GET', cache: 'no-store', credentials: 'omit',
-          ...(authority.transport === 'direct-lna' ? { targetAddressSpace: 'local' } : {}),
-        });
-        status = response?.ok ? await response.json().catch(() => null) : null;
-      }
+      const status = await read('/api/status');
       if (!hasStudioStreamPriority(status?.capabilities)) return null;
       return { otherWindow: cardNamesOtherWindow(status), streamWindow: String(status.streamWindow || ''), streamScreen: String(status.streamScreen || '') };
     } catch { return null; }

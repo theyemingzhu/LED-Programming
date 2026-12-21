@@ -58,6 +58,7 @@ export async function ensureLiveStreamPermission(host, {
   await authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
     expectedProjectHead: String(authority.readiness?.projectHead || ''),
+    signal: AbortSignal.timeout(2500),
   });
   return true;
 }
