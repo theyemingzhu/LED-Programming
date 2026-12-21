@@ -4,11 +4,36 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-
+import { resolveBenchUsbPort, writeBenchRequest } from './bench-rig.mjs';
 import {
   PHYSICAL_TEST_CARD, assertBodySafe, buildPlan, checkCardAllowed, compareBackups,
   limitsOf, parseArgs, reconstructConfigBody, renderReport, runRig, takeBackup, validateOptions,
 } from './bench-rig-lib.mjs';
+
+test('a single enumerated CH340 releases the Windows control lines, without choosing between cards', () => {
+  const uart = { path: 'COM7', vendorId: '1A86', productId: '7523' };
+  const native = { path: 'COM8', vendorId: '303a', productId: '1001' };
+  const other = { path: 'COM3' };
+  assert.deepEqual(resolveBenchUsbPort([other, uart], '', 'win32'), { path: 'COM7', releaseLines: true });
+  assert.deepEqual(resolveBenchUsbPort([native, uart], 'com8', 'win32'), { path: 'COM8', releaseLines: false });
+  assert.deepEqual(resolveBenchUsbPort([], '/dev/bench', 'linux'), { path: '/dev/bench', releaseLines: false });
+  assert.throws(() => resolveBenchUsbPort([uart, native], '', 'win32'), /Multiple/);
+  assert.throws(() => resolveBenchUsbPort([other], '', 'win32'), /No matching/);
+  assert.throws(() => resolveBenchUsbPort([uart], 'COM8', 'win32'), /No matching/);
+});
+
+test('paced serial frames preserve multibyte names exactly and stop after timeout', async () => {
+  const request = { command: 'provision', id: 'a'.repeat(26), ssid: '星光', expectedCardId: 'lw-0123456789ab', expectedBuildId: '1'.repeat(40) };
+  const chunks = [], waits = [];
+  await writeBenchRequest(request, bytes => chunks.push(bytes), () => true, ms => waits.push(ms));
+  assert.ok(chunks.length > 2 && chunks.every(b => b.length <= 64));
+  assert.equal(Buffer.concat(chunks).toString('utf8'), `\n${JSON.stringify(request)}\n`);
+  assert.deepEqual(waits, Array(chunks.length - 1).fill(20));
+  chunks.length = 0;
+  let active = true;
+  await writeBenchRequest(request, bytes => chunks.push(bytes), () => active, () => { active = false; });
+  assert.equal(chunks.length, 1);
+});
 
 const CARD = 'lw-0123456789ab';
 const opts = (extra = []) => parseArgs(['--card', CARD, '--host', 'fake', ...extra], {});

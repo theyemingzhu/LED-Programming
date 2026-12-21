@@ -36,6 +36,29 @@ adapter can inspect the bootloader even on older releases that have no
 running USB protocol on that connector. The camera, SSH, Chrome policy and
 signed-in profile checks below describe the Mac setup.
 
+### Repeated USB and network connections
+
+With Studio's serial port released and a configured card running the USB
+protocol on that port, run this from the repository root. Use the card and
+host selected above. Replace `COM7` with the actual port.
+
+```powershell
+node scripts/test-station/usb-reliability.mjs $env:LW_BENCH_CARD_ID $env:LW_BENCH_HOST COM7 50
+```
+
+Every sample opens the port once, requests one hello, closes it, then reads
+status and firmware information over the network. The first network reading
+pins the card, boot, build and saved project. A changed boot, project,
+control event count, or missing reply fails the run. Inspect the first failed
+sample before trying again. The command requests no reset or configuration
+change. It prints one JSON line per sample including milliseconds and the
+successful streak. Keep those lines in the private station directory.
+
+Keep an eye on the card's Next button counter. On some Windows CH340 drivers
+the opening control lines also drive GPIO0. The bench client immediately
+releases both lines on recognized Windows CH340 ports. A CH340 with older
+firmware that only answers on native USB cannot pass the runtime hello check.
+
 ## What it uses
 
 | Capability | How | Unlocks |

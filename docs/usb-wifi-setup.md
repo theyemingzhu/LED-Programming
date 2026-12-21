@@ -21,6 +21,25 @@ USB; a blank bootloader cannot scan before firmware is installed.
 - The Lightweaver setup AP and `http://192.168.4.1` remain the fallback for older
   firmware, unavailable USB, or network problems.
 
+## Which USB port Studio uses
+
+One connected, previously permitted ESP32-S3 USB Serial/JTAG or CH340 port
+can be used without another picker. If the grant is absent or ambiguous,
+the USB action opens the browser's picker. The adapter identifies a port
+only. Every setup command still requires an exact runtime reply from the
+intended card, firmware and boot. A remembered card at a stale address can
+be located through that single grant without a chooser or a bootloader reset.
+The network path independently verifies the identity.
+
+On compatible S3 boards, an unassigned GPIO43/44 pair also carries the
+runtime protocol through the UART bridge. Boards using those pins keep the
+native USB path. After reboot the bridge announces readiness once, without
+any credentials. Older firmware can accept a signed flash over a CH340
+without speaking the runtime protocol there. Finish a new installation on
+the setup network in that case. A configured card can instead verify a
+preserving update through its known network address, new boot, exact
+firmware and saved project.
+
 ## Credentials
 
 SSID/password entry belongs only to temporary installer state and the USB
