@@ -23,11 +23,12 @@ test('twelve steps out from 100% pass well below 10%', () => {
   assert.ok(zoom < 0.1);
 });
 
-test('wheel pans by default and zooms with pinch, Cmd, Ctrl or Alt', () => {
-  assert.deepEqual(wheelIntent({ deltaX: 3, deltaY: 9 }), { kind: 'pan', dx: 3, dy: 9 });
+test('wheel zooms by default; Cmd, Ctrl and pinch zoom; Alt and sideways swipes pan', () => {
+  assert.deepEqual(wheelIntent({ deltaX: 3, deltaY: 9 }), { kind: 'zoom', deltaY: 9 });
   assert.equal(wheelIntent({ ctrlKey: true, deltaY: -4 }).kind, 'zoom');
   assert.equal(wheelIntent({ metaKey: true, deltaY: -4 }).kind, 'zoom');
-  assert.equal(wheelIntent({ altKey: true, deltaY: -4 }).kind, 'zoom');
+  assert.deepEqual(wheelIntent({ altKey: true, deltaX: 2, deltaY: -4 }), { kind: 'pan', dx: 2, dy: -4 });
+  assert.deepEqual(wheelIntent({ deltaX: 30, deltaY: 4 }), { kind: 'pan', dx: 30, dy: 0 });
 });
 
 test('shift turns a vertical scroll sideways only when there is no sideways part', () => {

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// The Layout canvas follows Illustrator: scroll moves the artwork, V/H/Z are
+// The Layout canvas follows Illustrator: scroll zooms at the pointer, V/H/Z are
 // tools, Cmd +/- and F move the camera, and strips copy, snap and delete the
 // way people expect. Keys the browser keeps (Cmd+number, Cmd+D, Cmd+U,
 // Cmd+Shift+A, Tab) are never taken; those live in the View menu.
@@ -46,35 +46,57 @@ const translation = (value: string | null) => {
 };
 const stripCount = (page: Page) => page.locator('[data-strip-path]').count();
 
-test('scroll moves the artwork, pinch and Control-scroll zoom, Shift-scroll goes sideways', async ({ page }) => {
+test('scroll zooms at the pointer without end, Shift-scroll goes sideways, Alt-scroll moves', async ({ page }) => {
   await openTwoLines(page);
   const box = (await svgOf(page).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const before = await view(page);
 
+  // A plain scroll toward you zooms in, away zooms out.
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await view(page)).w).toBeLessThan(before.w);
+  const zoomedIn = await view(page);
   await page.mouse.wheel(0, 120);
-  await expect.poll(async () => (await view(page)).y).toBeGreaterThan(before.y);
-  const afterScroll = await view(page);
-  expect(afterScroll.w).toBeCloseTo(before.w, 3);
-  expect(afterScroll.x).toBeCloseTo(before.x, 3);
+  await expect.poll(async () => (await view(page)).w).toBeGreaterThan(zoomedIn.w);
 
+  // No hard stop: keep scrolling out well past the old 1/32 floor.
+  for (let i = 0; i < 80; i += 1) await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await view(page)).w).toBeGreaterThan(before.w * 40);
+  for (let i = 0; i < 80; i += 1) await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await view(page)).w).toBeLessThan(before.w * 1.5);
+
+  const settled = await view(page);
   await page.keyboard.down('Shift');
   await page.mouse.wheel(0, 120);
   await page.keyboard.up('Shift');
-  await expect.poll(async () => (await view(page)).x).toBeGreaterThan(afterScroll.x);
-  expect((await view(page)).y).toBeCloseTo(afterScroll.y, 3);
+  await expect.poll(async () => (await view(page)).x).toBeGreaterThan(settled.x);
+  expect((await view(page)).w).toBeCloseTo(settled.w, 3);
+  expect((await view(page)).y).toBeCloseTo(settled.y, 3);
 
-  const panned = await view(page);
-  await page.keyboard.down('Control');
-  await page.mouse.wheel(0, -120);
-  await page.keyboard.up('Control');
-  await expect.poll(async () => (await view(page)).w).toBeLessThan(panned.w);
-
-  const zoomed = await view(page);
+  const sideways = await view(page);
   await page.keyboard.down('Alt');
   await page.mouse.wheel(0, 120);
   await page.keyboard.up('Alt');
-  await expect.poll(async () => (await view(page)).w).toBeGreaterThan(zoomed.w);
+  await expect.poll(async () => (await view(page)).y).toBeGreaterThan(sideways.y);
+  expect((await view(page)).w).toBeCloseTo(sideways.w, 3);
+
+  const moved = await view(page);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view(page)).w).toBeLessThan(moved.w);
+});
+
+test('a middle-button drag moves the artwork', async ({ page }) => {
+  await openTwoLines(page);
+  const box = (await svgOf(page).boundingBox())!;
+  const before = await view(page);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 40, { steps: 6 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(async () => (await view(page)).x).toBeLessThan(before.x);
+  expect((await view(page)).w).toBeCloseTo(before.w, 3);
 });
 
 test('holding Space shows the grab cursor at once and a drag moves the artwork', async ({ page }) => {
@@ -428,7 +450,9 @@ test('the Layers panel asking to reveal an off-screen strip glides the canvas to
   await openTwoLines(page);
   const box = (await svgOf(page).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down('Alt');
   for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 600);
+  await page.keyboard.up('Alt');
   const away = await view(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('lw:reveal', { detail: { groupingId: 'x', ref: 'strip:strip-1' } })));
   await expect.poll(async () => (await view(page)).y).toBeLessThan(away.y);
