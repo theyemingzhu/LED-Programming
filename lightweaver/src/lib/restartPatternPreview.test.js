@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRestartPreview, previewAfterSave } from './restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterSave } from './restartPatternPreview.js';
 import { CARD_TRANSPORTS } from './cardTransport.js';
 
 const plan = {
@@ -22,6 +22,33 @@ const state = {
   link, paired: { id: plan.cardId, pickerSelectionId: plan.picker },
   projectId: plan.projectId, generation: 5, active: true, ready: true, now: 19_000,
 };
+
+test('a silent preview waits for a fresh reading, even if Wi-Fi returns on the same boot', () => {
+  const check = capturePreviewCheck(link, state.paired, plan.host, state);
+  assert.equal(check.previousReading, reading);
+  const pending = { plan: check, time: 2000 };
+  const decide = change => previewAfterInterruption(pending, { ...state, ...change });
+  assert.equal(decide({}), 'wait');
+  const fresh = { ...link, readiness: { ...reading } };
+  assert.equal(decide({ link: fresh }), 'check');
+  const reboot = { ...link, validatedBootId: 'next', readiness: { ...reading, bootId: 'next' } };
+  assert.equal(decide({ link: reboot }), 'check');
+  assert.equal(decide({ link: fresh, ready: false }), 'wait');
+  assert.equal(decide({ link: fresh, active: false }), 'cancel');
+  assert.equal(decide({ link: fresh, now: 32000 }), 'cancel');
+  assert.equal(decide({ link: fresh, generation: 6 }), 'cancel');
+  assert.equal(decide({ link: fresh, paired: { ...state.paired, id: 'other' } }), 'cancel');
+  for (const change of [
+    { cardId: 'other' }, { projectFingerprint: 'other' }, { projectRevision: 43 }, { bootId: 'not-verified' },
+    { blackout: true }, { playlist: { playing: true } }, { streaming: true }, { safeMode: true },
+  ]) assert.equal(decide({ link: { ...fresh, readiness: { ...reading, ...change } } }), 'cancel');
+  for (const wrong of [
+    { ...link, state: 'connected-bridge' }, { ...link, validatedBootId: 'stale' },
+    { ...link, readiness: { ...reading, projectFingerprint: '' } },
+  ]) assert.equal(capturePreviewCheck(wrong, state.paired, plan.host, state), null);
+  assert.equal(capturePreviewCheck(link, state.paired, plan.host, { ...state, projectId: 'another' }), null);
+  assert.equal(previewAfterSave(pending, state), 'cancel', 'a read is never evidence of a verified save');
+});
 
 test('a new selection made during our own save waits for that exact verified reboot', () => {
   assert.equal(previewAfterSave(pick, state), 'preview');

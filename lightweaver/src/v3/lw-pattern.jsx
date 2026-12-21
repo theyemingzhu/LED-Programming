@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useS
 import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
-import { bindRestartPreview, previewAfterSave } from '../lib/restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterSave } from '../lib/restartPatternPreview.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { tileShapePoints, tileShapeHash } from '../lib/patternTileShape.js';
@@ -1707,7 +1707,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       });
     };
 
-    const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, { bridgeAuthority = null, expectedControlPatch = null, browseClick = false, afterRestart = null } = {}) => {
+    const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, {
+      bridgeAuthority = null, expectedControlPatch = null, browseClick = false,
+      afterRestart = null, verifyBeforeResend = false, automaticRetry = false,
+    } = {}) => {
       const hasCurrentAuthority = () => {
         if (currentPatternPreviewAccess() !== 'ready') return false;
         if (patternAccessRef.current === 'ready') return true;
@@ -1742,6 +1745,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       const sequence = ++livePreviewSeq.current;
       const delivery = { signature, sequence, startedAt, browseClick, confirmed: false };
       latestPreviewDelivery.current = delivery;
+      const epoch = restartPickEpoch.current;
+      const issuedAt = Date.now();
       // The world this request was issued into. If the project authorization
       // changes before it lands, the response describes a world that no longer
       // exists and must not speak for the present — see the status write below.
@@ -1751,6 +1756,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       setPreviewFailure(null);
       livePreviewTimer.current = setTimeout(async () => {
         setHandoffUrl('');
+        let check = null;
+        const waitForReading = error => check && ['timeout', 'card-restarted'].includes(classifyCardActionFailure(error).code);
         if (!hasCurrentAuthority()) {
           if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
           blockPatternCardEffect(currentPatternPreviewAccess());
@@ -1781,8 +1788,13 @@ function writeSectionDisplayOrder(projectId, ids) {
           // arbitration and `requireCurrentPreviewIntent` already cancel a
           // superseded send, exactly as they did before this existed.
           const preferBridge = !afterRestart && (await resolveCardBridgePreference({ cardLink, cardHost })).needsBridge;
+          if (browseClick && !afterRestart && !preferBridge && !bridgeAuthority && !expectedControlPatch
+            && target?.id && REAL_PATTERN_BY_ID.has(nextLook.patternId) && !document.hidden) {
+            check = capturePreviewCheck(getCardLinkState(), readPersistedCardIdentity(), cardHost, previewEditor.current);
+          }
           const previewOptions = {
             host: cardHost,
+            ...(check ? { autoDiscover: false } : {}),
             timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, 2200),
             previewReadMs: preferBridge ? 1200 : previewReplyTimeout(cardHost, 1200),
             ...(target?.kind === 'section' ? { expectedZoneRanges: target.ranges || [] } : {}),
@@ -1801,7 +1813,7 @@ function writeSectionDisplayOrder(projectId, ids) {
               return;
             }
             Object.assign(previewOptions, {
-              authority, pinTransport: true, autoDiscover: false, expectedCardId: authority.cardId,
+              authority, pinTransport: true, autoDiscover: false, expectedCardId: authority.cardId, verifyBeforeResend,
               previewStillCurrent: () => sequence === livePreviewSeq.current && afterRestart(),
             });
           }
@@ -1819,6 +1831,9 @@ function writeSectionDisplayOrder(projectId, ids) {
             },
             {
               attempts: afterRestart ? 1 : 3,
+              // A silent card may still receive the first POST. Keep the
+              // tap visible until a fresh reading can settle its delivery.
+              canRetry: error => !waitForReading(error),
               delayMs: 350,
               readBack: () => (sequence === livePreviewSeq.current
                 ? readBackLivePreview(previewLook, { ...previewOptions, timeoutMs: previewOptions.previewReadMs })
@@ -1843,11 +1858,21 @@ function writeSectionDisplayOrder(projectId, ids) {
             return;
           }
           if (sequence === livePreviewSeq.current) {
+            if (waitForReading(error)) {
+              dispatchPreviewAction({ type: 'reset' });
+              if (epoch === restartPickEpoch.current && !document.hidden) {
+                setRestartPick({
+                  plan: check, look: nextLook, targetId: target.id, ranges: target.ranges,
+                  epoch, time: issuedAt, checkFirst: true,
+                });
+              }
+              return;
+            }
             const failure = classifyCardActionFailure(error);
             dispatchPreviewAction({ type: 'fail', revision: sequence, error: failure.message });
             failedReadingRef.current = cardReadingRef.current;
             failedAtRef.current = Date.now();
-            transientRetriedRef.current = Boolean(afterRestart);
+            transientRetriedRef.current = Boolean(afterRestart || automaticRetry);
             setPreviewFailure(failure);
             setStatusKind('err');
             if (error?.reason === 'mixed-content') {
@@ -1859,10 +1884,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       }, delayMs);
     }, [blockPatternCardEffect, cardHost, cardLink?.transport, currentPatternPreviewAccess, markCardLookConfirmed, selectedTarget]);
 
-    const retryLatestPreview = useCallback(() => {
+    const retryLatestPreview = useCallback((automaticRetry = false) => {
       const latest = latestPreviewIntent.current;
       if (!latest) return;
-      scheduleLivePreview(latest.look, latest.target, 0, { expectedControlPatch: latest.expectedControlPatch });
+      scheduleLivePreview(latest.look, latest.target, 0, { expectedControlPatch: latest.expectedControlPatch, automaticRetry });
     }, [scheduleLivePreview]);
 
     // A slow reply, a restart or a busy card is not a fault once the card
@@ -1879,7 +1904,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         now: Date.now(),
       })) return;
       transientRetriedRef.current = true;
-      retryLatestPreview();
+      retryLatestPreview(true);
     }, [cardLink?.readiness, patternCardAccess, previewAction.status, previewFailure, retryLatestPreview]);
 
     const openConnectionCenter = useCallback(() => {
@@ -2569,9 +2594,9 @@ function writeSectionDisplayOrder(projectId, ids) {
     // card restarts on purpose, then "Saved" for a few seconds. A status line
     // elsewhere can be replaced by another screen's notice; the button cannot.
     const [saveRestarting, setSaveRestarting] = useState(false);
-    // Only the latest native pattern picked while *this* save restarts can
-    // follow the card back. Never queue a save, a bridge send or a command
-    // already attempted. Leaving the visible editor drops the pick.
+    // A pick made during a save waits for the verified new boot. An
+    // interrupted pick waits for a read before considering another send.
+    // Neither can queue a save or follow the owner out of this editor.
     const previewEditor = useRef(null);
     previewEditor.current = { active, projectId, generation: projectLifecycle.generation, selectedTarget, look, cardBlackedOut, comp };
     useEffect(() => {
@@ -2586,14 +2611,21 @@ function writeSectionDisplayOrder(projectId, ids) {
     }, [cancelRestartPick]);
     useEffect(() => {
       if (!restartPick) return;
-      const timer = setTimeout(cancelRestartPick, Math.max(0, restartPick.time + TRANSIENT_RETRY_WINDOW_MS - Date.now()));
+      const timer = setTimeout(() => {
+        if (restartPick.checkFirst && restartPick.epoch === restartPickEpoch.current) {
+          setStatusKind('err');
+          setStatus('Studio could not verify playback. Check the card and select the pattern again.');
+        }
+        cancelRestartPick();
+      }, Math.max(0, restartPick.time + TRANSIENT_RETRY_WINDOW_MS - Date.now()));
       return () => clearTimeout(timer);
     }, [restartPick, cancelRestartPick]);
     useEffect(() => {
       if (!restartPick) return;
       const decision = () => {
         const editor = previewEditor.current;
-        return previewAfterSave(restartPick, {
+        const evaluate = restartPick.checkFirst ? previewAfterInterruption : previewAfterSave;
+        return evaluate(restartPick, {
           link: getCardLinkState(), paired: readPersistedCardIdentity(),
           projectId: editor.projectId, generation: editor.generation,
           active: editor.active && !document.hidden && !editor.cardBlackedOut && !editor.comp && !lightsHeld()
@@ -2607,8 +2639,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       const action = decision();
       if (action === 'wait') return;
       setRestartPick(null);
-      if (action === 'preview') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
-        browseClick: true, afterRestart: () => decision() === 'preview',
+      const checkedBoot = getCardLinkState().validatedBootId;
+      if (action === 'preview' || action === 'check') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
+        browseClick: true, verifyBeforeResend: action === 'check',
+        afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
       });
     }, [restartPick, cardLink, active, projectId, projectLifecycle.generation, selectedTarget, look,
       cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview]);
@@ -3905,8 +3939,10 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>
                 }
                 {restartPick && <div className="lw-setup-banner" data-testid="restart-preview" role="status">
-                  <p>{patternNameFor(restartPick.look.patternId)} will preview after the card restarts.</p>
-                  <button type="button" className="wordlink" onClick={cancelRestartPick}>Cancel preview</button>
+                  <p>{restartPick.checkFirst
+                    ? `Checking whether the card is playing ${patternNameFor(restartPick.look.patternId)}…`
+                    : `${patternNameFor(restartPick.look.patternId)} will preview after the card restarts.`}</p>
+                  <button type="button" className="wordlink" onClick={cancelRestartPick}>{restartPick.checkFirst ? 'Stop checking' : 'Cancel preview'}</button>
                 </div>}
                 {!restartPick && patternCardGate &&
                   <div className="pattern-gate-inline lw-field" data-testid="pattern-gate-notice" role="alert" aria-live="assertive">

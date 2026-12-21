@@ -67,6 +67,13 @@ test('editing a look on Patterns when the card restarts by itself: the edit is k
 
   // Within 20 s of the card answering again, the lights follow the owner's pick.
   await expect.poll(() => practice!.card.state.currentId, { timeout: 20_000, message: 'the card plays the look picked during the restart' }).toBe('plasma');
+  // A timed-out POST can still land just as the new boot starts. Wait
+  // through revalidation so a duplicate after reconnect cannot slip by.
+  await expect.poll(() => linkState(page), { timeout: 20_000 }).toBe('connected-direct');
+  await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1200);
+  expect(practice.card.requests.filter(r => r.method === 'POST' && r.path === '/api/control'
+    && JSON.stringify(r.body).includes('plasma')), 'one physical preview command for one tap').toHaveLength(1);
   // The edit is still Studio's, and was not saved to the card by itself.
   await expect(page.getByText('Unsaved changes').first()).toBeVisible();
   expect(holds(practice.card)).toEqual(heldBefore);

@@ -1385,7 +1385,8 @@ function normalizePreviewError(host, error) {
   if (error?.reason === CARD_RESTARTED_REASON) {
     return new CardPushError(CARD_RESTARTED_REASON, CARD_RESTARTED_RECONNECTING_MESSAGE, error);
   }
-  if (['identity-missing', 'wrong-card', 'firmware-too-old', 'stale-host', 'bridge-missing', 'card-rejected', 'runtime-state-unconfirmed', 'physical-output-unconfirmed'].includes(error?.reason)) {
+  if (['identity-missing', 'wrong-card', 'firmware-too-old', 'stale-host', 'bridge-missing', 'card-rejected',
+    'runtime-state-unconfirmed', 'physical-output-unconfirmed', 'preview-read-unavailable'].includes(error?.reason)) {
     return new CardPushError(error.reason, error.message, error);
   }
   if (['bridge-timeout', 'timeout', 'card-page-closed'].includes(error?.reason)
@@ -1416,6 +1417,16 @@ function mayRediscoverForPreview(error, options) {
 
 async function sendLivePreviewToCard(look, options = {}) {
   const host = options.host || readStoredCardHost();
+  if (options.verifyBeforeResend) {
+    // The old connection may have closed after applying this exact look.
+    // Read through the new verified boot before issuing any more commands.
+    if (!options.pinTransport || !options.expectedCardId || options.authority?.cardId !== options.expectedCardId
+      || !options.previewStillCurrent) throw supersededPreviewError();
+    requireCurrentPreviewIntent(options);
+    const acknowledgement = await readBackLivePreview(look, options);
+    requireCurrentPreviewIntent(options);
+    if (acknowledgement) return acknowledgement;
+  }
   try {
     return await pushLivePreviewToHost(host, look, options);
   } catch (error) {
@@ -1520,7 +1531,9 @@ export function zoneConfirmsLivePreviewIntent(controlPayload, zone) {
  * verification pending, not write failed"). This reads `/api/zones` and, when
  * every targeted zone already reports the requested control values, returns
  * an acknowledgement-shaped result so the caller treats the write as
- * confirmed.
+ * confirmed. A deferred preview with verifyBeforeResend must distinguish
+ * an unreadable card from a known mismatch, so it fails closed on a lost
+ * read or incomplete evidence for the requested pattern.
  *
  * Every CUSTOMER_CONTROL_WIRE_FIELDS control present in the look (merged with
  * `options.expectedControlPatch`, when supplied) is checked against the
@@ -1531,11 +1544,17 @@ export function zoneConfirmsLivePreviewIntent(controlPayload, zone) {
  * Null means "retry as before"; it never means "failed".
  */
 export async function readBackLivePreview(look = {}, options = {}) {
-  if (look?.blackout === true) return null;
+  const unavailable = () => {
+    if (options.verifyBeforeResend) {
+      throw new CardPushError('preview-read-unavailable', 'Studio could not verify playback. The command was not repeated.');
+    }
+    return null;
+  };
+  if (look?.blackout === true) return unavailable();
   const requestedPatternId = String(look?.patternId || '').trim();
   const requestedRuntimePatternId = String(options.exactCardPatternId || '').trim()
     || getCardPatternLiveId(requestedPatternId) || requestedPatternId;
-  if (!requestedRuntimePatternId) return null;
+  if (!requestedRuntimePatternId) return unavailable();
 
   const patch = options.expectedControlPatch;
   const intent = patch && typeof patch === 'object' ? { ...look, ...patch } : look;
@@ -1543,7 +1562,7 @@ export async function readBackLivePreview(look = {}, options = {}) {
   try {
     controlPayload = buildLivePreviewControlPayload(intent, options);
   } catch {
-    return null;
+    return unavailable();
   }
 
   const host = options.host || readStoredCardHost();
@@ -1555,7 +1574,7 @@ export async function readBackLivePreview(look = {}, options = {}) {
       ...(options.expectedCardId ? { expectedCardId: options.expectedCardId } : {}),
     });
   } catch {
-    return null;
+    return unavailable();
   }
   const zones = Array.isArray(payload?.zones) ? payload.zones : [];
   const zoneId = String(look?.zone || '').trim();
@@ -1565,9 +1584,13 @@ export async function readBackLivePreview(look = {}, options = {}) {
   // read-back must ask the same question the write answered, or it can never
   // confirm exactly the writes that used the fallback.
   if (zoneId && options.expectedZoneRanges !== undefined
-    && (targets.length !== 1 || !cardZoneRangesMatch(options.expectedZoneRanges, targets[0]?.ranges))) return null;
+    && (targets.length !== 1 || !cardZoneRangesMatch(options.expectedZoneRanges, targets[0]?.ranges))) return unavailable();
   if (zoneId && !targets.length && options.fallbackMissingZoneToAll === true) targets = zones;
-  if (!targets.length) return null;
+  if (!targets.length) return unavailable();
+  if (options.verifyBeforeResend && targets.some(zone => !zone?.patternId || (
+    zone.patternId === requestedRuntimePatternId && CUSTOMER_CONTROL_WIRE_FIELDS.some(field =>
+      controlPayload[field.wire] !== undefined && zone[field.control] == null)
+  ))) return unavailable();
   const confirmed = targets.every(zone => zoneConfirmsLivePreviewIntent(controlPayload, zone));
   if (!confirmed) return null;
   return Object.freeze({

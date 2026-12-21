@@ -91,6 +91,8 @@ export function isUncertainCardWriteFailure(error) {
  * result is the acknowledgement (the card was read and already holds the
  * intent) and is returned instead of trying again. A falsy result, or a
  * read that itself fails, falls through to the ordinary retry.
+ * A caller that needs fresh evidence before attempting any further
+ * requests can return false from canRetry and handle that error itself.
  */
 export async function retryWhileTransient(attempt, {
   attempts = 3,
@@ -98,6 +100,7 @@ export async function retryWhileTransient(attempt, {
   maxDelayMs = 2000,
   onRetry = null,
   readBack = null,
+  canRetry = null,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   let lastError = null;
@@ -106,7 +109,8 @@ export async function retryWhileTransient(attempt, {
       return await attempt(index);
     } catch (error) {
       lastError = error;
-      const worthRetrying = index < attempts - 1 && isTransientCardFailure(error);
+      const worthRetrying = index < attempts - 1 && isTransientCardFailure(error)
+        && (!canRetry || canRetry(error));
       if (!worthRetrying) break;
       if (typeof readBack === 'function') {
         let settled = null;

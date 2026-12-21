@@ -3,6 +3,15 @@ import test from 'node:test';
 
 import { isTransientCardFailure, isUncertainCardWriteFailure, retryWhileTransient } from './cardTransientFailure.js';
 
+test('a caller can leave a possible delivery to fresh status instead of repeating it', async () => {
+  const timeout = Object.assign(new Error('timeout'), { reason: 'timeout' });
+  let requests = 0;
+  await assert.rejects(retryWhileTransient(async () => { requests++; throw timeout; }, {
+    canRetry: error => error !== timeout, delayMs: 1,
+  }), error => error === timeout);
+  assert.equal(requests, 1);
+});
+
 test('pre-send bridge refusal is transient but cannot be mistaken for a lost accepted write', () => {
   const refusedBeforeSend = Object.assign(new Error('The verified card is not runtime-ready.'), {
     reason: 'runtime-not-ready', delivery: 'not-sent',

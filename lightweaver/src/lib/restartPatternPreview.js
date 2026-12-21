@@ -5,12 +5,39 @@ import { activateCardTransport, CARD_TRANSPORTS, getActiveCardTransportAuthority
 // for the visible editor and the short recovery window for that save.
 // A normal disconnect, a lost write reply or a bridge acquisition never
 // creates a plan. Live status and independent save verification must agree.
-export function previewAfterSave(pick, { link, paired, projectId, generation, active, ready, now = Date.now() }) {
+export function previewAfterSave(pick, state) {
+  return evaluatePendingPreview(pick, state, false);
+}
+
+// A tap made just before a silent interval might already have reached
+// the card. Only offer a read on the same project and a fresh live link.
+// This path never substitutes for independent verification of a save.
+export function capturePreviewCheck(link, paired, host, editor) {
+  const live = link?.readiness;
+  if (!editor?.active || editor.cardBlackedOut || editor.comp || link?.state !== 'connected-direct'
+    || !host || host !== link.host || !live?.bootId || live.bootId !== link.validatedBootId
+    || !live.cardId || live.cardId !== link.card?.id || live.cardId !== paired?.id
+    || !live.projectId || live.projectId !== editor.projectId || !live.projectFingerprint
+    || !Number.isSafeInteger(live.projectRevision) || !live.buildId || !live.firmwareVersion) return null;
+  return {
+    host, cardId: live.cardId, picker: paired.pickerSelectionId || '', disconnect: link.disconnectGeneration,
+    bootId: live.bootId, buildId: live.buildId, firmwareVersion: live.firmwareVersion,
+    generation: editor.generation, projectId: live.projectId, projectRevision: live.projectRevision,
+    projectFingerprint: live.projectFingerprint, previousReading: live,
+  };
+}
+
+export function previewAfterInterruption(pick, state) {
+  return evaluatePendingPreview(pick, state, true);
+}
+
+function evaluatePendingPreview(pick, { link, paired, projectId, generation, active, ready, now = Date.now() }, checkFirst) {
   const { plan, time, verifiedBoot } = pick;
   const elapsed = now - time;
   if (!active || !(elapsed >= 0 && elapsed < TRANSIENT_RETRY_WINDOW_MS)
     || !plan.cardId || !plan.bootId || !plan.projectId || !plan.projectFingerprint
-    || !plan.firmwareVersion || !plan.buildId || !plan.host || !plan.savedPattern
+    || !plan.firmwareVersion || !plan.buildId || !plan.host
+    || (checkFirst ? !plan.previousReading : !plan.savedPattern)
     || projectId !== plan.projectId || generation !== plan.generation
     || paired?.id !== plan.cardId || (paired.pickerSelectionId || '') !== plan.picker
     || !link || link.disconnectGeneration !== plan.disconnect || link.handoffCorrelation
@@ -23,13 +50,16 @@ export function previewAfterSave(pick, { link, paired, projectId, generation, ac
   if (live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
     || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
     || live?.currentPatternId === 'blackout' || (live?.cardId && live.cardId !== plan.cardId)) return 'cancel';
-  if (!verifiedBoot || link.state !== 'connected-direct' || !live || live.bootId === plan.bootId) return 'wait';
-  if (live.bootId !== verifiedBoot || link.validatedBootId !== verifiedBoot
+  if (link.state !== 'connected-direct' || !live) return 'wait';
+  if (checkFirst ? live === plan.previousReading : !verifiedBoot || live.bootId === plan.bootId) return 'wait';
+  if (!live.bootId || link.validatedBootId !== live.bootId
+    || (!checkFirst && (live.bootId !== verifiedBoot || live.currentPatternId !== plan.savedPattern))
     || live.cardId !== plan.cardId || link.card?.id !== plan.cardId || link.host !== plan.host
     || live.buildId !== plan.buildId || live.firmwareVersion !== plan.firmwareVersion
     || live.projectId !== plan.projectId || live.projectRevision !== plan.projectRevision
-    || live.projectFingerprint !== plan.projectFingerprint || live.currentPatternId !== plan.savedPattern) return 'cancel';
-  return ready && live.playbackReady === true && live.commandReady === true ? 'preview' : 'wait';
+    || live.projectFingerprint !== plan.projectFingerprint) return 'cancel';
+  if (!ready || live.playbackReady !== true || live.commandReady !== true) return 'wait';
+  return checkFirst ? 'check' : 'preview';
 }
 
 // After previewAfterSave confirms a direct connection, bind the command

@@ -14,6 +14,13 @@ import {
   STRIP_DISCOVERY_ROUTE,
 } from './cardAction.js';
 
+test('inconclusive playback verification leaves a manual retry without claiming delivery', () => {
+  const outcome = classifyCardActionFailure({ reason: 'preview-read-unavailable' });
+  assert.equal(outcome.actionId, 'retry');
+  assert.match(outcome.message, /could not verify playback/);
+  assert.doesNotMatch(outcome.message, /reached|recover|restart/i);
+});
+
 test('classifies old card software without exposing the thrown message', () => {
   for (const reason of ['identity-missing', 'firmware-too-old']) {
     assert.deepEqual(

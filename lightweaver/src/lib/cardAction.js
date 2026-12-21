@@ -52,6 +52,11 @@ const CARD_ACTION_FAILURES = Object.freeze({
     actionId: 'open-card-page',
     actionLabel: 'Open card page',
   }),
+  'preview-read-unavailable': Object.freeze({
+    message: 'Studio could not verify playback. The command was not repeated.',
+    actionId: 'retry',
+    actionLabel: 'Try again',
+  }),
   'runtime-state-unconfirmed': Object.freeze({
     message: 'The preview reached the card, but its runtime did not report which pattern or revision it applied. Recover the lights, then verify them in person.',
     actionId: 'recover-lights',

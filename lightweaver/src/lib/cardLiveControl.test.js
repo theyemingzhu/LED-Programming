@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 
-import { postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
+import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
 
 test('a stuck control reply releases the preview queue for the next choice', async () => {
   const sent = [];
@@ -25,6 +25,37 @@ test('a stuck control reply releases the preview queue for the next choice', asy
   await assert.rejects(stalled, { reason: 'timeout' });
   assert.equal((await next).appliedPatternId, 'plasma');
   assert.deepEqual(sent, ['aurora', 'plasma']);
+});
+
+test('after silence read the pinned card before sending, and never write on a missing or stale read', async () => {
+  const sent = buildLivePreviewControlPayload({ patternId: 'plasma' });
+  const matching = Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS.map(f => [f.control, sent[f.wire]]));
+  for (const scenario of ['applied', 'not-applied', 'silent', 'missing', 'partial', 'superseded']) {
+    const paths = [];
+    let current = true;
+    const authority = {
+      cardId: 'lw-pinned',
+      async request(path, { body }) {
+        paths.push(path);
+        if (path === '/api/zones') {
+          if (scenario === 'silent') throw new TypeError('offline');
+          if (scenario === 'missing') return { zones: [] };
+          if (scenario === 'superseded') current = false;
+          if (scenario === 'partial') return { zones: [{ patternId: 'plasma' }] };
+          return { zones: [scenario === 'applied' ? matching : { ...matching, patternId: 'fire' }] };
+        }
+        return { ok: true, cardId: this.cardId, appliedPatternId: body.patternId };
+      },
+    };
+    const result = pushLivePreviewToCard({ patternId: 'plasma' }, {
+      authority, host: '192.168.50.77', pinTransport: true, autoDiscover: false,
+      verifyBeforeResend: true, expectedCardId: authority.cardId, previewStillCurrent: () => current,
+    });
+    if (scenario === 'applied') assert.equal((await result).readBack, true);
+    else if (scenario === 'not-applied') assert.equal((await result).appliedPatternId, 'plasma');
+    else await assert.rejects(result, { reason: scenario === 'superseded' ? 'superseded' : 'preview-read-unavailable' });
+    assert.deepEqual(paths, scenario === 'not-applied' ? ['/api/zones', '/api/control'] : ['/api/zones']);
+  }
 });
 
 test('a pinned preview with a lost reply can be verified once on that same connection', async () => {
