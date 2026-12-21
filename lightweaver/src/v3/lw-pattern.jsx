@@ -2546,12 +2546,19 @@ function writeSectionDisplayOrder(projectId, ids) {
     // card restarts on purpose, then "Saved" for a few seconds. A status line
     // elsewhere can be replaced by another screen's notice; the button cannot.
     const [saveRestarting, setSaveRestarting] = useState(false);
-    const [savedAt, setSavedAt] = useState(0);
+    // A save can finish after the next pattern is already on screen.
+    // Limit its confirmation to the exact draft that was sent.
+    const [savedDraft, setSavedDraft] = useState(null);
+    const currentSave = savedDraft && savedDraft.id === projectId
+      && savedDraft.generation === projectLifecycle.generation
+      && savedDraft.revision === projectLifecycle.editedRevision
+      && !hasChangedAssignments && cardSave.status === 'confirmed';
     useEffect(() => {
-      if (!savedAt) return undefined;
-      const timer = setTimeout(() => setSavedAt(0), 6000);
+      if (!savedDraft) return undefined;
+      if (!currentSave) { setSavedDraft(null); return undefined; }
+      const timer = setTimeout(() => setSavedDraft(null), 6000);
       return () => clearTimeout(timer);
-    }, [savedAt]);
+    }, [savedDraft, currentSave]);
     // The other half: after a reload or a lost reply, the card itself is read
     // holding exactly what this browser sent. Make that the project (it was
     // the owner's Save), so Studio and the card agree again.
@@ -2573,7 +2580,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       // (studio-hardening "exposes retry after failure").
       if (cardSave.status === 'failed') {
         dispatchCardSave({ type: 'confirm' });
-        setSavedAt(Date.now());
+        setSavedDraft({ id: projectId, generation: projectLifecycle.generation, revision: cardSave.pendingRevision });
         setStatusKind('ok');
         setStatus('Saved to the card.');
       }
@@ -2613,7 +2620,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       if (staleCardConflict) setStaleCardConflict(false);
       if (lookLoss) setLookLoss(null);
       if (lookKeepOutcome) setLookKeepOutcome(null);
-      setSavedAt(0);
+      setSavedDraft(null);
       setInstallPreparing(true);
       // While the save checks a slow card, the footer does not call it gone.
       noteCardCheckHold();
@@ -2839,10 +2846,6 @@ function writeSectionDisplayOrder(projectId, ids) {
         // at all and a card that may no longer hold their project. A finished
         // save may report its own success; it may not erase someone else's
         // warning.
-        if (projectAuthorizationRef.current === authorizationAtSave) {
-          setStatusKind('ok');
-          setStatus('Saved to the card.');
-        }
         // A new browser opens the card's layout copy. Keep it in sync with
         // the exact draft just verified, even if another edit is in progress.
         const backup = await saveCardBackupAfterInstall({
@@ -2853,7 +2856,7 @@ function writeSectionDisplayOrder(projectId, ids) {
             devices: { ...snapshot.devices, standaloneController: nextController },
           },
         }).catch(() => ({ ok: false, reason: 'failed' }));
-        setSavedAt(Date.now());
+        setSavedDraft({ id: projectId, generation: requestedGeneration, revision: requestedRevision });
         if (projectAuthorizationRef.current === authorizationAtSave && !backup.ok) {
           if (backup.reason === 'too-big') setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
           else if (!['touch-required', 'missing-evidence', 'card-changed', 'project-changed'].includes(backup.reason)) {
@@ -3858,7 +3861,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
-                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : savedAt && cardSave.status === 'confirmed' ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
+                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
                     booting, a mismatch resolving) are exactly when an owner

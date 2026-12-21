@@ -87,7 +87,9 @@ test('Save to card writes a layout-only backup to the card, and it reads back', 
   expect(found.head).toBe(card.state.projectStore!.head);
 });
 
-test('saving in Patterns updates the offline layout for the next browser with one config write', async ({ page }) => {
+for (const editWhileSaving of [false, true]) test(editWhileSaving
+  ? 'edits while saving the offline layout stay unsaved'
+  : 'saving in Patterns updates the offline layout for the next browser with one config write', async ({ page }) => {
   const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
   await card.install(page);
   await page.addInitScript(({ id, firmwareVersion, buildId }) => {
@@ -118,9 +120,21 @@ test('saving in Patterns updates the offline layout for the next browser with on
   await page.getByTestId('pattern-tile-plasma').click();
   const save = page.getByTestId('pattern-install-on-card');
   await expect(save).toBeEnabled({ timeout: 15000 });
-  await save.click();
-  await expect.poll(() => writes(), { timeout: 20000 }).toBe(before + 1);
-  await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
+  const release = card.holdNextReply('/api/projects/commit');
+  try {
+    await save.click();
+    await expect.poll(() => writes(), { timeout: 20000 }).toBe(before + 1);
+    await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveText('Saving layout…');
+    if (editWhileSaving) await page.getByTestId('pattern-tile-ocean').click({ timeout: 2000 });
+  } finally { release(); }
+  await expect(save).toBeEnabled();
+  await expect(save).toHaveText(editWhileSaving ? 'Save project to card' : 'Saved to card', { timeout: 2000 });
+  if (!editWhileSaving) {
+    await page.getByTestId('pattern-tile-ocean').click();
+    await expect(save).toHaveText('Save project to card', { timeout: 2000 });
+  }
   const updated = await readBackup(page);
   expect(updated.projectId).toBe(MATRIX_PROJECT_ID);
   expect(updated.project.backup.kind).toBe('layout-only');
