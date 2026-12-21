@@ -595,7 +595,6 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         <span className="proj-status proj-online-status" data-testid="project-online-status" role="status"
           data-state={onlineStatus.status}>{onlineStatus.label}</span>
       )}</nav>
-      {roomSwitch}
       {/* The Layout screen puts its view, preview and save controls here (a portal). */}
       {!customerHome && <div className="top-tools" data-topbar-tools="" />}
       {customerHome ? <div className="top-right">{installButton}<AccountButton onOpen={onAccount} /></div> : <div className="top-right">
@@ -606,9 +605,12 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
         {action({ label: 'Projects', title: 'Projects, files and accounts', icon: I.importProject, testId: 'topbar-projects', onClick: onLoad })}
         {onReturnOnline && action({ label: 'Return to online Studio', title: 'Return to online Studio', icon: I.importProject, onClick: onReturnOnline, disabled: returningOnline })}
         {action({ label: 'Preferences', title: 'Open Studio preferences', icon: I.preferences, onClick: onPreferences })}
-        {/* Like a desktop design app: who is signed in sits at the far right. */}
+        {/* Who is signed in sits just left of the page switch. */}
         <AccountButton onOpen={onAccount} />
       </div>}
+      {/* Card, Layout, Patterns: always the last thing on the bar, so the switch sits in
+          the same place on every page whatever the page puts in the bar before it. */}
+      {roomSwitch}
     </header>
   );
 }
@@ -635,10 +637,11 @@ function RoomSwitch({ view, navigate, openCard, readOnly = false }) {
   const currentRoom = roomForView(view)?.id;
   return (
     <div className="room-switch" role="group" aria-label="Pages" data-testid="room-switch">
-      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }) => {
+      {STUDIO_ROOMS.filter(room => !readOnly || room.id === 'card').map(({ id, label, home }, index, rooms) => {
         const active = currentRoom === id;
         return (
           <button key={id} type="button" aria-label={label} title={label} data-tooltip={label}
+            data-tooltip-align={index === rooms.length - 1 ? 'end' : undefined}
             aria-current={active ? 'page' : undefined}
             className={"room-switch-item" + (active ? " on" : "")}
             onClick={() => id === 'card' ? openCard(FIRST_RUN_CARD_SECTION) : navigate(home)}>
