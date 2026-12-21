@@ -484,6 +484,7 @@ export function StripDiscoveryPanel({
   const [probeError, setProbeError] = useState('');
   const [probeUnlit, setProbeUnlit] = useState(false);
   const pinnedPortRef = useRef(null);
+  const probeController = useRef(null);
   pinnedPortRef.current = pinnedPort;
 
   const [pinoutOpen, setPinoutOpen] = useState(false);
@@ -530,17 +531,25 @@ export function StripDiscoveryPanel({
   // The firmware drops a pin on its own so a closed tab cannot park the card on
   // one port forever. Re-assert while the owner is still looking at it.
   useEffect(() => {
-    if (pinnedPort === null) return undefined;
+    if (pinnedPort === null || phaseIsPastIdle || probeBusy) return undefined;
+    const controller = new AbortController();
+    let renewing = false;
     const timer = setInterval(() => {
-      pinBeaconPort(host, pinnedPort, { bridgeVersion: getCardBridgeState().version })
-        .catch(() => {});
+      if (renewing) return;
+      renewing = true;
+      pinBeaconPort(host, pinnedPort, { bridgeVersion: getCardBridgeState().version, signal: controller.signal })
+        .catch(() => {}).finally(() => { renewing = false; });
     }, BEACON_PIN_RENEW_MS);
-    return () => clearInterval(timer);
-  }, [host, pinnedPort]);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [host, pinnedPort, phaseIsPastIdle, probeBusy]);
 
   // Hand the card back to advertising itself the moment this screen stops
   // asking about a port — on unmount, or once the real discovery run begins and
   // takes the outputs over.
+  useEffect(() => {
+    setProbeBusy(null);
+    return () => { probeController.current?.abort(); };
+  }, [cardId, bootId, phaseIsPastIdle]);
   useEffect(() => () => {
     probeStreamRef.current?.stop?.();
     probeStreamRef.current = null;
@@ -557,6 +566,10 @@ export function StripDiscoveryPanel({
   }, [phaseIsPastIdle, host]);
 
   const probePort = useCallback(async pin => {
+    probeController.current?.abort();
+    const controller = new AbortController();
+    probeController.current = controller;
+    const { signal } = controller;
     setProbeError('');
     setProbeUnlit(false);
     // Clicking the lit port again turns it off.
@@ -582,14 +595,17 @@ export function StripDiscoveryPanel({
       // for the card to still be starting, and a single refused attempt used to
       // become "Could not light GPIO n" with nothing to do but press again.
       await retryWhileTransient(async () => {
+      if (signal.aborted) return;
       // Fast path 1: a blank card lights a port instantly through its beacon.
-      const beacon = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version })
+      const beacon = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version, signal })
         .catch(error => {
+          if (signal.aborted) return null;
           // A card that is still starting must reach the retry above. Only a
           // settled refusal means "this card cannot beacon that port".
           if (isTransientCardFailure(error)) throw error;
           return { ok: false };
         });
+      if (signal.aborted) return;
       if (beacon?.ok) {
         setPinnedPort(pin);
         setProbeBusy(null);
@@ -601,6 +617,7 @@ export function StripDiscoveryPanel({
         if (isTransientCardFailure(error)) throw error;
         return null;
       });
+      if (signal.aborted) return;
       const outputs = Array.isArray(status?.outputs) ? status.outputs : [];
       const existing = outputs.find(output => Number(output?.pin) === Number(pin));
       if (existing && Number(existing.pixels) > 0) {
@@ -636,6 +653,7 @@ export function StripDiscoveryPanel({
       }, { attempts: 4, delayMs: 400 });
       return;
     } catch (error) {
+      if (signal.aborted) return;
       setProbeBusy(null);
       setPinnedPort(null);
       // Never the browser's own words ("signal is aborted without reason"):
@@ -683,6 +701,7 @@ export function StripDiscoveryPanel({
   useEffect(() => {
     if (phaseIsPastIdle || findMode !== 'watch' || selectedPort !== null || !canSweep) return undefined;
     let cancelled = false;
+    const controller = new AbortController();
     let timer = null;
     const pins = sweepPinList.split(',').map(Number);
     const step = async () => {
@@ -696,7 +715,7 @@ export function StripDiscoveryPanel({
       }
       const pin = pins[sweepStepRef.current % pins.length];
       sweepStepRef.current += 1;
-      const result = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version })
+      const result = await pinBeaconPort(host, pin, { bridgeVersion: getCardBridgeState().version, signal: controller.signal })
         .catch(error => (isTransientCardFailure(error) ? { transient: true } : { ok: false }));
       if (cancelled) return;
       if (result?.ok) {
@@ -711,7 +730,7 @@ export function StripDiscoveryPanel({
       timer = setTimeout(step, SWEEP_STEP_MS);
     };
     void step();
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
   }, [phaseIsPastIdle, findMode, selectedPort, canSweep, sweepPinList, host]);
   // The sweep holds a pin on the card; hand the card back when it stops.
   useEffect(() => {
@@ -1623,7 +1642,7 @@ export function StripDiscoveryPanel({
         key: 'discovery-stream-status',
         testId: 'discovery-stream-idle',
         tone: 'progress',
-        body: 'Studio has not sent a frame to the card yet. Wait for the lights before answering.',
+        body: 'Waiting for the card to show the first lights. Answer when you see them.',
         source: 'strip-discovery',
       });
       return;
@@ -2172,9 +2191,9 @@ export function StripDiscoveryPanel({
               </li>
             ))}
           </ul>
-          <button type="button" className="btn" data-testid="discovery-add-strip" onClick={addAnotherStrip}>Add another strip</button>
-          <button type="button" className="btn primary" data-testid="discovery-record-save" onClick={record} disabled={busy}>
-            Save what we found
+          <button type="button" className="btn" data-testid="discovery-add-strip" onClick={addAnotherStrip} disabled={busy}>Add another strip</button>
+          <button type="button" className="btn primary" data-testid="discovery-record-save" onClick={record} disabled={busy} aria-busy={busy}>
+            {busy ? 'Saving the strip count…' : 'Save what we found'}
           </button>
         </section>
       )}
