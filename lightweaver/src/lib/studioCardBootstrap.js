@@ -63,12 +63,19 @@ async function probeRememberedCard(hosts, options) {
     preferredProbe.catch(resolve);
   }).then(() => Promise.any(fallbacks.map(probe)));
 
-  // Give both known routes a head start. Do not wait out a four-second
-  // stale-host timeout if a cable can identify the new address sooner.
+  // A fast reload can arrive while the card is finishing a layout read for
+  // the previous tab. A recently verified address sometimes takes just over
+  // a second to answer on Windows. Give it that time while it is pending.
+  // Old pairings and an explicit refusal still fall back promptly.
   const lan = Promise.any([preferredProbe, fallbackProbes]);
-  let usbTimer;
+  const quick = 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
+  const grace = preferred === options.recentAddress ? 1300 : quick;
+  let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
-    usbTimer = setTimeout(resolve, 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    usbTimer = setTimeout(resolve, grace);
+    if (grace > quick) preferredProbe.catch(() => {
+      if (!controller.signal.aborted) refusalTimer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    });
     lan.catch(resolve);
   }).then(async () => {
     const result = await recoverPairedAddress(options, controller.signal);
@@ -82,6 +89,7 @@ async function probeRememberedCard(hosts, options) {
   } finally {
     clearTimeout(timer);
     clearTimeout(usbTimer);
+    clearTimeout(refusalTimer);
     controller.abort();
   }
 }
@@ -171,7 +179,9 @@ export async function bootstrapStudioCardConnection({
       && live?.pickerSelectionId === expectedCard.pickerSelectionId;
   };
   const hosts = candidateHosts(readHost(), expectedCard);
+  const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
   const options = {
+    recentAddress: age >= 0 && age < 120000 ? expectedCard.address : '',
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
     probeTransport,

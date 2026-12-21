@@ -40,6 +40,32 @@ test('stale DHCP address heals with one authorized hello and one independent sam
   assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
 });
 
+test('a recent working address gets through a delayed first reply without opening USB', async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    if (host !== paired.address) return { connected: false };
+    await new Promise(resolve => setTimeout(resolve, 1040));
+    return { connected: true, host, card: paired };
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, paired.address);
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
+test('a refused recent address can use the cable while another lookup is silent', { timeout: 1000 }, async () => {
+  const { options, paired, next } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  const probe = options.probeTransport;
+  options.candidateHosts = () => [paired.address, 'lightweaver.local'];
+  options.probeTransport = args => args.host === 'lightweaver.local'
+    ? new Promise(resolve => args.signal.addEventListener('abort', () => resolve({ connected: false })))
+    : probe(args);
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, next);
+});
+
 test('a silent old IP does not delay USB recovery for a full network timeout', { timeout: 1500 }, async () => {
   const { options, next, paired } = changedAddress();
   let oldSignal;
