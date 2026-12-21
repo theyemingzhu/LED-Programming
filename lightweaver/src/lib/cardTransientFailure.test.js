@@ -34,6 +34,8 @@ test('a card that is still starting up is a moment, not a failure', () => {
 test('a refusal the card reasoned about is never retried', () => {
   // Asking the same question twice is not recovery.
   assert.equal(isTransientCardFailure({ reason: 'http', status: 422 }), false);
+  assert.equal(isTransientCardFailure({ reason: 'http', status: 422, message: 'Pattern not ready for this output' }), false);
+  assert.equal(isTransientCardFailure({ reason: 'http', status: 403, message: 'Network access refused' }), false);
   assert.equal(isTransientCardFailure({ reason: 'http', status: 400 }), false);
   assert.equal(isTransientCardFailure({ reason: 'http', status: 403 }), false);
   assert.equal(isTransientCardFailure({ reason: 'wrong-card' }), false);

@@ -400,7 +400,9 @@ async function drainLatestPreviewQueue(key, queue) {
 }
 
 function requireCurrentPreviewIntent(options = {}) {
-  if (options.previewArbitration?.isCurrent?.() === false) throw supersededPreviewError();
+  if (options.previewArbitration?.isCurrent?.() === false || options.previewStillCurrent?.() === false) {
+    throw supersededPreviewError();
+  }
 }
 
 // Live-preview pushes may fall back from a specific zone to the whole strip
@@ -720,11 +722,16 @@ export function buildMirroredLedRepairPackage(runtimePackage = {}, options = {})
   };
 }
 
+// A half-open reply on an already connected card must not hold the next
+// preview in the queue. Keep the same deadline through the response body
+// as the direct HTTP path, including when the card sends headers first.
+function postThroughAuthority(authority, path, body, timeoutMs) {
+  return authority.request(path, { method: 'POST', body, signal: AbortSignal.timeout(timeoutMs) });
+}
+
 async function postControlPayloadToHost(host, payload, options = {}) {
   const authority = options.authority || (!options.pinTransport && getActiveCardTransportAuthority(host));
-  if (authority) return authority.request('/api/control', {
-    method: 'POST', body: payload, signal: AbortSignal.timeout(options.timeoutMs || 2500),
-  });
+  if (authority) return postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 2500);
   const binding = captureCardMutation(host, options.expectedCardId);
   await guardDirectCardMutation(host, {
     fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs || 2500,
@@ -770,7 +777,7 @@ export async function postPreviewRestoreControl(payload, options) {
 
 async function postRecoverLightsToHost(host, payload, options = {}) {
   const authority = options.authority || getActiveCardTransportAuthority(host);
-  if (authority) return authority.request('/api/recover-lights', { method: 'POST', body: payload });
+  if (authority) return postThroughAuthority(authority, '/api/recover-lights', payload, options.timeoutMs || 3000);
   const binding = captureCardMutation(host, options.expectedCardId);
   await guardDirectCardMutation(host, { fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs || 3000 });
   const url = `${cardHostToUrl(host)}/api/recover-lights`;
@@ -796,7 +803,7 @@ async function postRecoverLightsToHost(host, payload, options = {}) {
 
 async function postIdentifyToHost(host, options = {}) {
   const authority = options.authority || getActiveCardTransportAuthority(host);
-  if (authority) return authority.request('/api/identify', { method: 'POST', body: {} });
+  if (authority) return postThroughAuthority(authority, '/api/identify', {}, options.timeoutMs || 1200);
   const binding = captureCardMutation(host, options.expectedCardId);
   await guardDirectCardMutation(host, { fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs || 1200 });
   const url = `${cardHostToUrl(host)}/api/identify`;
@@ -1110,13 +1117,24 @@ async function sendLivePreviewThroughAuthority(host, look, options, authority) {
     ? await resolveZoneForPreview(host, look, { ...options, authority })
     : null;
   const previewLook = resolved?.previewLook || look;
-  const response = requireBoundedControlObject(await authority.request('/api/control', {
-    method: 'POST',
-    body: {
-      ...buildLivePreviewControlPayload(previewLook, options),
-      ...(options.revision !== undefined ? { revision: options.revision } : {}),
-    },
-  }));
+  const payload = {
+    ...buildLivePreviewControlPayload(previewLook, options),
+    ...(options.revision !== undefined ? { revision: options.revision } : {}),
+  };
+  let response;
+  try {
+    response = requireBoundedControlObject(await postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 2500));
+  } catch (error) {
+    // A pinned preview cannot be rediscovered or sent again. If its reply
+    // disappeared, allow only the same boot to prove the complete selection.
+    if (!resolved && options.pinTransport && !error?.status && !error?.reason
+      && ['AbortError', 'TimeoutError', 'TypeError'].includes(error?.name)
+      && options.previewArbitration?.isCurrent?.() !== false) {
+      const settled = await readBackLivePreview(previewLook, { ...options, authority, host });
+      if (settled) return settled;
+    }
+    throw error;
+  }
   const acknowledged = requireLivePreviewAcknowledgement(response, previewLook, options, { id: authority.cardId });
   return resolved
     ? { ...acknowledged, previewZoneFallback: true, ...resolved.previewZoneFallback }
@@ -1355,6 +1373,12 @@ async function pushSectionPreviewToBridge(host, targets = [], options = {}) {
 
 function normalizePreviewError(host, error) {
   if (error instanceof CardPushError) return error;
+  if (error?.reason === 'http' && error.status) {
+    return new CardPushError('http', error.message, error, error.status);
+  }
+  if (error?.reason === 'transport-revoked') {
+    return new CardPushError('transport-revoked', 'The connection changed before the preview could be verified.', error);
+  }
   // A card that rebooted is a named, recoverable condition. Left unnamed it
   // fell through to 'offline' and then to the timeout copy, which told the
   // owner the card had not answered when it had simply restarted.
@@ -1364,7 +1388,8 @@ function normalizePreviewError(host, error) {
   if (['identity-missing', 'wrong-card', 'firmware-too-old', 'stale-host', 'bridge-missing', 'card-rejected', 'runtime-state-unconfirmed', 'physical-output-unconfirmed'].includes(error?.reason)) {
     return new CardPushError(error.reason, error.message, error);
   }
-  if (['bridge-timeout', 'timeout', 'card-page-closed'].includes(error?.reason)) {
+  if (['bridge-timeout', 'timeout', 'card-page-closed'].includes(error?.reason)
+    || error?.name === 'TimeoutError' || error?.name === 'AbortError') {
     return new CardPushError('timeout', 'The card did not answer before the preview request timed out.', error);
   }
   if (isMixedContentBlocked()) {
@@ -1376,10 +1401,17 @@ function normalizePreviewError(host, error) {
       error,
     );
   }
-  if (error?.name === 'AbortError') {
-    return new CardPushError('timeout', `Timed out reaching ${cardHostToUrl(host)}`, error);
-  }
   return new CardPushError('offline', `Could not reach ${cardHostToUrl(host)}`, error);
+}
+
+// A refusal or an unconfirmed acknowledgement came from a card we reached.
+// Searching for a second address cannot fix either one. An explicitly bound
+// request must also stay on its original connection.
+function mayRediscoverForPreview(error, options) {
+  if (options.autoDiscover === false || options.pinTransport || options.authority || isMixedContentBlocked()) return false;
+  if (Number(error?.status) > 0) return false;
+  if (error?.reason) return ['offline', 'network', 'timeout', 'no-answer'].includes(error.reason);
+  return error?.name === 'TypeError' || error?.name === 'TimeoutError' || isTransientCardFailure(error);
 }
 
 async function sendLivePreviewToCard(look, options = {}) {
@@ -1391,7 +1423,7 @@ async function sendLivePreviewToCard(look, options = {}) {
     if (look?.patternId === WARM_FADE_PATTERN_ID && /\bpattern unavailable\b/i.test(error?.message || '')) {
       throw new CardPushError('warm-fade-unsupported', WARM_FADE_UPDATE_MESSAGE, error, error.status);
     }
-    if (!isMixedContentBlocked() && options.autoDiscover !== false) {
+    if (mayRediscoverForPreview(error, options)) {
       requireCurrentPreviewIntent(options);
       const found = await discoverCardStatus({
         preferredHost: host,
@@ -1558,7 +1590,7 @@ export async function pushLiveHardwareToCard(settings, options = {}) {
   const payload = buildLiveHardwareControlPayload(settings);
   const authority = options.authority || getActiveCardTransportAuthority(host);
   if (authority) {
-    try { return await authority.request('/api/control', { method: 'POST', body: payload }); }
+    try { return await postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 2500); }
     catch (error) { throw normalizePreviewError(host, error); }
   }
   if (isMixedContentBlocked()) {
@@ -1606,7 +1638,7 @@ export async function postPlaylistControlToCard(verb, options = {}) {
   const authority = options.authority || getActiveCardTransportAuthority(host);
   if (authority) {
     try {
-      return await authority.request('/api/control', { method: 'POST', body: payload });
+      return await postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 2500);
     } catch (error) {
       throw normalizePreviewError(host, error);
     }
@@ -1796,7 +1828,7 @@ async function sendSectionPreviewToCard(targets, options = {}) {
     return await pushSectionPreviewToHost(host, targets, options);
   } catch (error) {
     if (error?.reason === 'superseded') throw error;
-    if (!isMixedContentBlocked() && options.autoDiscover !== false) {
+    if (mayRediscoverForPreview(error, options)) {
       const found = await discoverCardStatus({
         preferredHost: host,
         timeoutMs: Math.min(options.timeoutMs || 2500, 900),
@@ -1950,7 +1982,7 @@ export async function flashSectionOnCard({
 // card-page bridge, or a direct local post.
 async function postSectionControlToHost(host, payload, options = {}) {
   const authority = options.authority || getActiveCardTransportAuthority(host);
-  if (authority) return authority.request('/api/control', { method: 'POST', body: payload });
+  if (authority) return postThroughAuthority(authority, '/api/control', payload, options.timeoutMs || 1500);
   if (options.transport === 'bridge' || options.preferBridge || hasVerifiedBridgeForHost(host) || isMixedContentBlocked()) {
     return requireBoundedControlObject(await sendCardBridgeRequest('control', payload, { host, timeoutMs: options.timeoutMs || 1500 }));
   }

@@ -45,6 +45,9 @@ export function isTransientCardFailure(error) {
   if (!error) return false;
   if (error.name === 'AbortError') return true;
   if (TRANSIENT_STATUS.has(Number(error.status))) return true;
+  // A definite refusal wins over incidental words like "network" or
+  // "not ready" in its detail. Retrying the same command cannot fix it.
+  if ([400, 401, 403, 404, 405, 413, 422].includes(Number(error.status))) return false;
   if (TRANSIENT_REASONS.has(String(error.reason || ''))) return true;
   // A string `code` is one of ours; a DOMException carries a numeric one
   // (AbortError is 20), and reading that as a refusal turned every "the card is
