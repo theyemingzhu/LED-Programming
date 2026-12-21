@@ -70,6 +70,23 @@ test('Card Home shows one opening message while reading the project without a si
   expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(1);
 });
 
+test('Patterns keeps the saved layout when the first backup read is lost during opening', async ({ page }) => {
+  const { card, backup } = curvedLayout();
+  const release = card.holdNextReply('/api/projects/list');
+  card.respondThenDrop('/api/projects/read');
+  try {
+    await openStudioOn(page, card);
+    await expect(page.getByTestId('installed-project-opening')).toBeVisible();
+    await page.getByRole('button', { name: 'Patterns', exact: true }).click();
+  } finally { release(); }
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name), { timeout: 12000 }).toBe(backup.name);
+  await expect(page.getByTestId('pattern-install-on-card')).toBeVisible();
+  expect(card.requests.filter(r => r.path === '/api/projects/list')).toHaveLength(1);
+  expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(2);
+  expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
+});
+
 test('leaving Card Home mid-read keeps a later browser edit', async ({ page }) => {
   const { card } = curvedLayout();
   const release = card.holdNextReply('/api/projects/read');

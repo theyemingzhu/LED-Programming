@@ -107,6 +107,59 @@ test('a backup over the card limit says too-big and sends nothing; failures neve
   assert.equal((await writeCardLayoutBackup({ project: artworkProject() })).ok, false);
 });
 
+test('one lost read keeps the same permission and repeats only the interrupted GET', async () => {
+  const { createProjectEnvelope } = await import('./projectRepository.js');
+  const envelope = createProjectEnvelope(layoutBackupFromProject(artworkProject()));
+  for (const stage of ['list', 'read']) {
+    const calls = [];
+    const authority = fakeAuthority({ ownerCapability: '' });
+    authority.issueOwnerCapability = async () => { calls.push('permission'); authority.ownerCapability = 'granted'; };
+    let dropped = false;
+    const reply = (step, value) => {
+      calls.push(step);
+      if (stage === step && !dropped) {
+        dropped = true;
+        throw new TypeError('Failed to fetch');
+      }
+      return value;
+    };
+    const repositoryFactory = () => ({
+      list: () => reply('list', [{ projectId: envelope.projectId, head: envelope.contentHash }]),
+      read: () => reply('read', envelope),
+    });
+    const found = await readCardLayoutBackup({ authority, card: { ownerNoTouch: 1 }, repositoryFactory });
+    assert.equal(found?.projectId, envelope.projectId);
+    assert.deepEqual(calls, stage === 'list' ? ['permission', 'list', 'list', 'read'] : ['permission', 'list', 'read', 'read']);
+  }
+});
+
+test('a refused or revoked layout read stops and an interrupted read has one retry at most', async () => {
+  for (const mode of ['forbidden', 'revoked', 'dropped']) {
+    const authority = fakeAuthority();
+    let reads = 0;
+    const repositoryFactory = () => ({
+      list: async () => [{ projectId: 'lwproj-gallery-lotus' }],
+      read: async () => {
+        reads++;
+        if (mode === 'forbidden') throw Object.assign(new Error('Not allowed on this network'), { status: 403 });
+        if (mode === 'revoked') authority.revoked = true;
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    assert.equal(await readCardLayoutBackup({ authority, repositoryFactory }), null);
+    assert.equal(reads, mode === 'dropped' ? 2 : 1);
+  }
+});
+
+test('a different project or revision returned after the list cannot inherit its head', async () => {
+  const { createProjectEnvelope } = await import('./projectRepository.js');
+  const envelope = createProjectEnvelope(layoutBackupFromProject(artworkProject()));
+  for (const entry of [{ projectId: 'different', head: envelope.contentHash }, { projectId: envelope.projectId, head: 'old' }]) {
+    const repositoryFactory = () => ({ list: async () => [entry], read: async () => envelope });
+    assert.equal(Boolean(await readCardLayoutBackup({ authority: fakeAuthority(), repositoryFactory })), false);
+  }
+});
+
 test('reading returns the stored backup, or null on any failure', async () => {
   const stripped = layoutBackupFromProject(artworkProject(), { owner: { accountId: 'adrian', name: 'Adrian' } });
   const { createProjectEnvelope } = await import('./projectRepository.js');
