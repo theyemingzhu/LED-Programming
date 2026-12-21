@@ -2696,6 +2696,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const preservingUsbWifi = wifiInstallRef.current?.kind === 'preserving-update';
     const checkingWifiUsb = wifiStatus.state === 'connecting';
     const usbSetupBlocked = installState === 'wifi-setup' && !wifiSessionRef.current && !pendingSetupSave;
+    const canJoinWifi = Boolean(installState === 'wifi-setup' && wifiSessionRef.current && !wifiBusy
+      && !pendingSetupSave && wifiSsid && (wifiOpenNetwork || wifiPassword));
+    const submitWifiOnEnter = event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat || !canJoinWifi) return;
+      event.preventDefault();
+      void joinWifiUsb();
+    };
     const needsCardSetupPage = usbSetupBlocked && wifiStatus.setupAfterWrite && !hasSavedWifiAttempt;
     const openWifiSetupPage = () => {
       const result = openLocalCardPage('192.168.4.1', { path: '/?wifiSetup=1', reason: 'usb-wifi-fallback' });
@@ -2787,14 +2794,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         </div>
         <fieldset disabled={wifiBusy || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
           <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
-          <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)} autoComplete="off" spellCheck={false} maxLength={32} placeholder="2.4 GHz network name" />
+          <div className="usb-wifi-network-row">
+            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)} autoComplete="off" spellCheck={false} maxLength={32} placeholder="2.4 GHz network name" />
+            {installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave && (
+              <button type="button" className="btn" onClick={scanWifiUsb}>Scan nearby networks</button>
+            )}
+          </div>
           {wifiNetworks.length > 0 && <select aria-label="Nearby Wi-Fi networks" value="" onChange={event => {
             const network = wifiNetworks[Number(event.target.value)];
             if (network) { setWifiSsid(network.ssid); setWifiOpenNetwork(!network.secure); setWifiPassword(''); setWifiPasswordVisible(false); }
           }}><option value="">Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
           <label htmlFor="usb-wifi-password">Wi-Fi password</label>
           <div className="usb-wifi-password-row">
-            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword} onChange={event => setWifiPassword(event.target.value)} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={63} disabled={wifiOpenNetwork} />
+            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword} onChange={event => setWifiPassword(event.target.value)} onKeyDown={submitWifiOnEnter} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={63} disabled={wifiOpenNetwork} />
             <button type="button" className="btn usb-wifi-password-toggle" aria-controls="usb-wifi-password" aria-label={`${wifiPasswordVisible ? 'Hide' : 'Show'} Wi-Fi password`} aria-pressed={wifiPasswordVisible} disabled={wifiOpenNetwork} onClick={() => setWifiPasswordVisible(visible => !visible)}>{wifiPasswordVisible ? 'Hide' : 'Show'}</button>
           </div>
           <label className="usb-wifi-open-network"><input type="checkbox" checked={wifiOpenNetwork} onChange={event => { setWifiOpenNetwork(event.target.checked); setWifiPassword(''); setWifiPasswordVisible(false); }} /> This is an open network (no password)</label>
@@ -2811,23 +2823,23 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           <div className="install-confirm-action">
             {pendingSetupSave ? <button type="button" className="btn primary" disabled={wifiBusy} onClick={retrySavingSetupProgress}>Retry saving setup progress</button>
               : wifiSessionRef.current ? <>
-              <button type="button" className="btn" disabled={wifiBusy} onClick={checkCurrentWifiUsbAttempt}>{hasSavedWifiAttempt ? 'Check current attempt' : 'Reconnect USB setup'}</button>
-              <button type="button" className="btn" disabled={wifiBusy} onClick={scanWifiUsb}>Scan nearby networks</button>
-              {wifiStatus.state === 'pending' && <button type="button" className="btn" onClick={() => { void (async () => {
-                setWifiStatus({ state: 'joining', message: 'Checking the current Wi-Fi attempt on this card…' });
-                try {
-                  const result = await wifiSessionRef.current.awaitAttempt();
-                  if (result.state === 'station') await completeWifiSetup({ state: 'station', stationIp: result.stationIp });
-                  else setWifiStatus({ state: result.state, message: result.message, diagnostics: result.diagnostics });
-                } catch (error) { setWifiStatus({ state: 'error', message: usbWifiErrorMessage(error?.code) }); }
-              })(); }}>Check current attempt</button>}
-              <button type="button" className="btn primary" disabled={wifiBusy || !wifiSsid || (!wifiOpenNetwork && !wifiPassword)} onClick={() => { void joinWifiUsb(); }}>Join Wi-Fi over USB</button>
+              <button type="button" className="btn primary" disabled={!canJoinWifi} onClick={() => { void joinWifiUsb(); }}>Join Wi-Fi over USB</button>
+              {hasSavedWifiAttempt && <button type="button" className="btn" disabled={wifiBusy} onClick={checkCurrentWifiUsbAttempt}>Check current attempt</button>}
             </> : null}
-            {!pendingSetupSave && <button type="button" className="btn" disabled={wifiBusy} onClick={openWifiSetupPage}>Use card setup page instead</button>}
           </div>
-          {!pendingSetupSave && <p>To use the card setup page, first join the card’s Lightweaver setup network on this computer.</p>}
-          {wifiPageError && <p role="alert">{wifiPageError}</p>}
-          <p>USB verifies this exact card and its Wi-Fi result. Studio checks its local page before enabling controls.</p>
+          {!pendingSetupSave && <details className="usb-wifi-help" data-testid="usb-wifi-other-options">
+            <summary>Other ways to connect</summary>
+            <div>
+              {!hasSavedWifiAttempt && <div className="install-confirm-action">
+                <button type="button" className="btn" disabled={wifiBusy} onClick={checkCurrentWifiUsbAttempt}>Reconnect USB setup</button>
+              </div>}
+              <p>To use the card setup page, first join the card’s Lightweaver setup network on this computer.</p>
+              <div className="install-confirm-action">
+                <button type="button" className="btn" disabled={wifiBusy} onClick={openWifiSetupPage}>Use card setup page instead</button>
+              </div>
+              {wifiPageError && <p role="alert">{wifiPageError}</p>}
+            </div>
+          </details>}
         </>}
       </section>
     );

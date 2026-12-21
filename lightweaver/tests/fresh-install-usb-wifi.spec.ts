@@ -684,6 +684,7 @@ test('network scan selects a card-observed SSID and fallback opens the card Wi-F
   await page.getByLabel('Nearby Wi-Fi networks').selectOption('0');
   await expect(page.getByTestId('usb-wifi-ssid')).toHaveValue('Gallery scanned network');
   await page.evaluate(() => { (window as any).__usbWifiBridge.allowed = true; });
+  await page.getByTestId('usb-wifi-other-options').locator('summary').click();
   await page.getByRole('button', { name: 'Use card setup page instead', exact: true }).click();
   const opened = await page.evaluate(() => (window as any).__usbWifiBridge.openUrls as string[]);
   expect(opened).toHaveLength(1);

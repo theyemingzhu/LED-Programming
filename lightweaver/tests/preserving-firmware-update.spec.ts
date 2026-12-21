@@ -393,6 +393,10 @@ test('[preserving-usb-wifi-copy] one Wi-Fi heading keeps help available without 
   await expect(form.getByRole('button', { name: 'Show Wi-Fi password' })).toBeVisible();
   await expect(form.getByRole('checkbox', { name: /open network/ })).toBeVisible();
   await expect(form.getByRole('button', { name: 'Scan nearby networks' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Reconnect USB setup' })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Use card setup page instead' })).toHaveCount(0);
+  await form.getByTestId('usb-wifi-other-options').locator('summary').click();
   await expect(form.getByRole('button', { name: 'Use card setup page instead' })).toBeVisible();
   await page.screenshot({ path: '/tmp/lightweaver-preserving-wifi-copy-2107.png', fullPage: true });
 });
@@ -410,6 +414,7 @@ test('[preserving-usb-wifi-fallback] card-page choice opens Wi-Fi setup and keep
     }) as typeof window.open;
   });
 
+  await page.getByTestId('usb-wifi-other-options').locator('summary').click();
   await page.getByRole('button', { name: 'Use card setup page instead', exact: true }).click();
 
   const opened = await page.evaluate(() => (window as any).__wifiPageOpens as string[]);
@@ -516,8 +521,10 @@ test('[preserving-usb-wifi] same-form attempt check keeps the live USB session a
   await expect(form.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
   await form.getByTestId('usb-wifi-ssid').fill('Gallery network');
   await form.getByTestId('usb-wifi-password').fill('gallerypass123');
-  await form.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await form.getByTestId('usb-wifi-password').press('Enter');
   await expect(form.getByTestId('usb-wifi-failure-details')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Check current attempt' })).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.provisions)).toBe(1);
   const before = await page.evaluate(() => ({
     opens: (window as any).__preservingUsbWifi.opens,
     closes: (window as any).__preservingUsbWifi.closes,
