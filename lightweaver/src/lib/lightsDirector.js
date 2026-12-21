@@ -430,7 +430,7 @@ export function createLightsDirector({
     }
   }
 
-  function releaseEntry(entry) {
+  function releaseEntry(entry, { immediate = false } = {}) {
     const { id } = entry;
     if (claims.get(id) !== entry) return;
     claims.delete(id);
@@ -443,7 +443,10 @@ export function createLightsDirector({
         resetStoppedState();
       } else if (session || snapshot.state === 'starting' || snapshot.state === 'stopping') {
         cancelGrace();
-        graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
+        // Layout tools can hand off to each other. A standalone preview
+        // should send Stop as soon as the current frame has settled.
+        if (immediate) onGraceExpired();
+        else graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
       } else if (snapshot.state !== 'idle') {
         commit({ state: 'idle' });
       }
@@ -473,7 +476,7 @@ export function createLightsDirector({
     emit();
     void kick();
     return {
-      release() { releaseEntry(entry); emit(); if (claims.size > 0) void kick(); },
+      release(options) { releaseEntry(entry, options); emit(); if (claims.size > 0) void kick(); },
       isDriving: () => claims.get(id) === entry && snapshot.driver === id,
       // A claim can change its level without being made again.
       setLevel(next) {

@@ -48,7 +48,7 @@ const subscribeToLights = listener => getLightsDirector().subscribe(listener);
 // `screen` names the Studio screen the control lives on (these controls are all
 // in Layout). The claim drives only while that screen is in front (see
 // lightsDirector.setFrontScreen), and parks while the owner is elsewhere.
-export function useLiveFrameStream({ running, getFrame, host, cardId, projectId, level = 'screen', screen = 'layout', fps = LIVE_FPS }) {
+export function useLiveFrameStream({ running, getFrame, host, cardId, projectId, level = 'screen', screen = 'layout', fps = LIVE_FPS, immediateStop = false }) {
   const id = useRef(null);
   if (id.current === null) id.current = `live-stream-${hookCount += 1}`;
   const selection = useRef({ host, cardId, projectId });
@@ -77,10 +77,13 @@ export function useLiveFrameStream({ running, getFrame, host, cardId, projectId,
       projectId: selection.current.projectId,
     });
     handle.current = claim;
-    return () => { if (handle.current === claim) handle.current = null; claim.release(); };
+    return () => {
+      if (handle.current === claim) handle.current = null;
+      claim.release({ immediate: immediateStop });
+    };
     // Discovery may find the same card at another address. Keep the session
     // on its starting address while the paired card and project stay the same.
-  }, [running, cardId, projectId]);
+  }, [running, cardId, projectId, immediateStop]);
   // Declared after the claim effect so it cleans up after the release on unmount.
   useEffect(() => () => getLightsDirector().forget(id.current), []);
   return useSyncExternalStore(

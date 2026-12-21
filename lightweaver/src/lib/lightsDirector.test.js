@@ -152,6 +152,38 @@ test('the last release stops the session only after the grace', async () => {
   assert.equal(director.getState().restored, true);
 });
 
+test('Stop preview releases the last claim immediately and still waits for the card to reply', async () => {
+  let confirm;
+  const arrived = new Promise(resolve => { confirm = resolve; });
+  const { director, sessions } = setup();
+  const handle = claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  const stop = sessions[0].stop;
+  let calls = 0;
+  sessions[0].stop = async reason => { calls++; await arrived; return stop(reason); };
+  handle.release({ immediate: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls, 1, 'no handoff timer for an explicit Stop');
+  assert.equal(director.statusFor('patterns').state, 'stopping');
+  confirm();
+  await director.whenSettled();
+  assert.equal(director.statusFor('patterns').state, 'restored');
+});
+
+test('an explicit Stop leaves the stream alone when another control is using it', async () => {
+  const { director, clock, log } = setup();
+  claimOf(director, 'arrange', '#222222');
+  const preview = claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  preview.release({ immediate: true });
+  await clock.advance(500);
+  await director.whenSettled();
+  assert.equal(director.getState().driver, 'arrange');
+  assert.equal(director.statusFor('patterns').state, 'handed-over');
+  assert.equal(log.filter(entry => entry.startsWith('stop')).length, 0);
+});
+
 test('a claim inside the grace window reuses the session', async () => {
   const { director, clock, log, sessions } = setup();
   const handle = claimOf(director, 'arrange', '#111111');

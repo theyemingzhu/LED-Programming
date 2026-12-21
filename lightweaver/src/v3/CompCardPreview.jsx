@@ -21,7 +21,7 @@ export function CompCardPreview({ frame, segments, compiled, cardLink, projectId
     : wiring.blocks ? wiring.sentence : '';
   const running = wanted && !reason && !busy && owner === 'patterns';
   const live = useLiveFrameStream({
-    running, host: running ? cardLink.host : '', cardId, projectId, screen: 'pattern',
+    running, host: running ? cardLink.host : '', cardId, projectId, screen: 'pattern', immediateStop: true,
     getFrame: () => frame.current?.segments === segments ? reader?.(frame.current.pixels) : null,
   });
   const failure = liveStreamProblem(live);
