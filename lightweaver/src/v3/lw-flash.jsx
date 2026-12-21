@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
-import { isCh340Port, selectEspSerialPort } from '../lib/serialPortSelection.js';
+import { isCh340Port, selectEspSerialPort, singleGrantedEspPort } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
@@ -593,11 +593,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     onFactoryReset,
     alreadyOnPublishedFirmware = false,
     usbInspectionReady = false,
+    usbEvidence = null,
     usbInspectionError = '',
     usbInspectionBusy = false,
   }) {
-    const [confirming, setConfirming] = useState(false);
     const [usbConfirmed, setUsbConfirmed] = useState(false);
+    useEffect(() => { setUsbConfirmed(false); }, [card.id, usbInspectionReady]);
     const [phase, setPhase] = useState(() => {
       const session = readFirmwareUpdateSession();
       return !recoveryOnly && session?.usbRecoveryId && session.cardId === card.id
@@ -687,12 +688,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     }, [softwareGrantAvailable]);
     const softwareGrantBlocked = grantService.state === 'unavailable';
     const softwareGrantReady = softwareGrantAvailable && grantService.state === 'ready';
-    const actionLabel = mode === 'wifi' ? 'Update over Wi-Fi' : 'Update once over USB';
-    // "Update over Wi-Fi" only revealed the real start button and one
-    // sentence; start() never reads `confirming` (simpler-journeys C6). A
-    // Wi-Fi update the card can take opens on that start button directly,
-    // with the binding sentence and the grant checks above it. USB keeps its
-    // two steps: the owner must confirm the selected card's ID.
+    // Once the signed release and the exact USB inspection are ready,
+    // expose the ID confirmation directly. Neither transport writes on entry.
     // F40 (Adrian: "I tried to look for where you're talking about, I don't
     // quite see it"): a card that genuinely cannot take a Wi-Fi update yet
     // (F34/F35's `firmwareUpdateReady: false` bit) still resolves this panel
@@ -702,7 +699,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // one-time USB path (`runPreservingUsbBootstrap`) was never offered from
     // here, so a card in this state looked like a dead end.
     const cardCannotTakeWifiUpdate = mode === 'wifi' && readiness?.firmwareUpdateReady === false;
-    const showConfirm = confirming || (mode === 'wifi' && Boolean(release) && !alreadyOnPublishedFirmware && !cardCannotTakeWifiUpdate);
+    const showConfirm = Boolean(release) && (mode === 'usb'
+      ? usbInspectionReady : !alreadyOnPublishedFirmware && !cardCannotTakeWifiUpdate);
     // Once the card is verified back on the target build, the one continue
     // button goes where the owner was when the update interrupted them
     // (recorded by the footer chip, Connection Center and Setup through
@@ -794,7 +792,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // timeout alert, which renders unconditionally. Clear it here or the
         // owner is shown a success and a failure for the same update at once.
         setError('');
-        setConfirming(false);
         setUsbConfirmed(false);
         setPhase('reconnected');
         onFirmwareRecoveryState?.({ phase: 'reconnected', session, readiness, updateStatus });
@@ -926,7 +923,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             : 'Studio could not verify the restarted card in time. Keep the card powered, reconnect this exact card, and resume the preserving update check. Your saved card data was not erased.';
         setError(detail);
         setRecoveryBlocker(result.state === 'blocked' ? result.reason : '');
-        setConfirming(false);
         setUsbConfirmed(false);
         setPhase('idle');
       }).catch(cause => {
@@ -1041,11 +1037,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const start = async () => {
       if (updateInFlightRef.current || phase !== 'idle' || recoveryOnly) return;
       if (activeWifiUpdateCardId || (mode === 'wifi' && (alreadyOnPublishedFirmware || wifiReadbackRequired))) return;
-      if (mode === 'usb' && !usbInspectionReady) return;
+      if (mode === 'usb' && (!usbInspectionReady || usbEvidence?.cardId !== card.id
+        || usbEvidence.source !== 'usb-flash')) return;
       if (!release || (mode === 'wifi' ? !softwareGrantReady : !usbConfirmed)) return;
       if (hasPendingUsbFirmwareRecovery(card.id)
         || (mode === 'usb' && ['sending', 'verification-unknown'].includes(readFirmwareUpdateSession()?.phase))) {
-        setConfirming(false);
         setError('The previous USB update result is unknown. Check the exact running firmware before another update.');
         return;
       }
@@ -1114,12 +1110,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             throw new Error('USB inspection was interrupted. Select this exact USB card again before updating. Nothing was written.');
           }
           selectedPort = transportRef.current?.device || null;
+          const beforeReset = readiness?.cardId === card.id ? readiness : card;
           await withUsbFirmwareRecoveryLock(card.id, async lock => {
             const started = beginUsbFirmwareUpdateSession({
               cardId: card.id,
-              previousBootId: readiness?.cardId === card.id ? readiness.bootId || '' : '',
-              expectedProjectHead: readiness?.cardId === card.id ? readiness.projectHead || '' : '',
-              expectedProjectFingerprint: readiness?.cardId === card.id ? readiness.projectFingerprint || '' : '',
+              previousBootId: beforeReset.bootId || '',
+              expectedProjectHead: beforeReset.projectHead || '',
+              expectedProjectFingerprint: beforeReset.projectFingerprint || '',
               targetFirmwareVersion: target.firmwareVersion,
               targetBuildId: target.buildId,
               targetBuildNumber: target.buildNumber,
@@ -1130,13 +1127,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             await runBootstrap({
               loader: loaderRef.current,
               transport: transportRef.current,
-              evidence: {
-                ...card,
-                chipName: card.chipName,
-                flashBytes: card.flashBytes,
-                source: card.source,
-                installedAppOffset: 0x10000,
-              },
+              // A Wi-Fi identity may still be visible when the read finishes.
+              // Only the held USB inspection proves the chip, size and image.
+              evidence: { ...usbEvidence, installedAppOffset: 0x10000 },
               release,
               writeApplication: writeApplicationWithoutReset,
               resetIntoApp: resetEspIntoApp,
@@ -1158,7 +1151,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           setPhase('restarting');
           if (selectedPort && onUsbBootstrapComplete) {
             try { await onUsbBootstrapComplete({ port: selectedPort }); }
-            catch { setError('The signed update was written and checked, but USB Wi-Fi setup did not open. Select the same USB card again below.'); }
+            catch {
+              // LAN recovery runs concurrently. A legacy UART may time out
+              // after LAN already verified the new boot and cleared recovery.
+              const pending = readFirmwareUpdateSession();
+              if (pending?.cardId === card.id && pending.targetBuildId === target.buildId && !isCh340Port(selectedPort)) {
+                setError('The signed update was written and checked. Waiting for the card to reconnect.');
+              }
+            }
             return;
           }
           try { await onReconnectCard?.(reconnectHost); } catch { /* bounded status wait reports the actionable failure */ }
@@ -1184,7 +1184,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           transportRef.current = null;
           if (usbInspectionInvalidRef) usbInspectionInvalidRef.current = true;
           onUsbReleased?.();
-          setConfirming(false);
           setUsbConfirmed(false);
           setPhase('restarting');
           if (selectedPort && onUsbBootstrapComplete) {
@@ -1338,17 +1337,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               </button>
             ) : cardCannotTakeWifiUpdate ? (
               <p className="preserving-update-usb-unavailable">USB update needs Chrome or Edge on a computer.</p>
-            ) : (
-              <button
-                className="btn-lg"
-                type="button"
-                disabled={!release}
-                data-testid="preserving-update-primary-action"
-                onClick={() => setConfirming(true)}
-              >
-                {actionLabel}
-              </button>
-            )}
+            ) : null}
             {mode === 'wifi' && (alreadyOnPublishedFirmware || !cardCannotTakeWifiUpdate) && canWebSerialInstall && <details className="preserving-update-details preserving-update-alternative">
               <summary>Need another way?</summary>
               <button className="btn" type="button" data-testid="preserving-update-secondary-action" onClick={onSwitchToUsb}>{alreadyOnPublishedFirmware ? 'Reinstall this build over USB while keeping card data' : 'Use USB instead'}</button>
@@ -1377,14 +1366,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                   </div>
                 )}
                 {canWebSerialInstall && <button className="btn" type="button" onClick={() => {
-                  setConfirming(false);
                   setError('');
                   onSwitchToUsb?.();
                 }}>Use preserving USB update instead</button>}
               </>
             ) : (
               <>
-                <p>Studio read this card from the USB device selected in your browser. Confirm its ID before the one-time update.</p>
+                <p>Keep USB connected. Your project and Wi-Fi settings stay on this card.</p>
                 <label>
                   <input type="checkbox" checked={usbConfirmed} onChange={event => setUsbConfirmed(event.target.checked)} />
                   <span>I confirm the selected USB card is Lightweaver card {card.id}.</span>
@@ -1470,7 +1458,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         }}>Check running firmware</button>}
         {error && !wifiWritesBlocked && factoryUpdateReady && mode === 'wifi' && canWebSerialInstall && (
           <button className="btn" type="button" data-testid="preserving-update-usb-after-error" onClick={() => {
-            setConfirming(false);
             setUsbConfirmed(false);
             setError('');
             onSwitchToUsb?.();
@@ -1481,8 +1468,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             <strong>Update rolled back.</strong> The card restored Build {rollback.restoredBuildNumber || 'unknown'}. Reason: {rollback.reason}.
           </div>
         )}
-        {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && !confirming && ['idle', 'reconnected', 'rolled-back'].includes(phase) && (
-          <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
+        {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && ['idle', 'reconnected', 'rolled-back'].includes(phase) && (
+          mode === 'usb' && showConfirm ? (
+            <details className="preserving-update-details preserving-update-alternative">
+              <summary>Other recovery options</summary>
+              <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
+            </details>
+          ) : <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
         )}
       </section>
     );
@@ -1660,11 +1652,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     });
     const connectedUpdateCard = cardAdvertisesNetworkUpdate && (cardLinkIsConnected || factoryUpdateReady)
       && connectedCardCandidate
-      ? { ...connectedCardCandidate, bootId: updateReadiness.bootId, projectHead: updateReadiness.projectHead }
+      ? { ...connectedCardCandidate, bootId: updateReadiness.bootId, projectHead: updateReadiness.projectHead,
+        projectFingerprint: updateReadiness.projectFingerprint }
       : null;
     const usbUpdateCard = (cardState.state === 'ready' || cardState.state === 'reconnecting')
       && cardState.hardware?.source === 'usb-flash'
-      ? normalizeFirmwareUpdateCard({ ...cardState.hardware, ...installedFirmware })
+      ? normalizeFirmwareUpdateCard(cardState.hardware)
       : null;
     // Keep the exact recovery identity for this screen mount. A successful
     // reconnect clears the redacted browser session immediately, but the
@@ -1711,7 +1704,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             : recoveryCard ? (recoverySession.mode === 'usb' ? 'usb' : 'wifi') : '');
     const preservingCard = (recoverySession?.mode === 'usb'
       || (wifiReadbackPending && connectedUpdateCard?.id !== recoverySession?.cardId) ? recoveryCard : null)
-      || connectedUpdateCard || usbUpdateCard || selectedUsbUpdateCard
+      || connectedUpdateCard || selectedUsbUpdateCard || usbUpdateCard
       || (preservingFixture?.mode === 'usb' ? preservingFixture.card : null)
       || recoveryCard;
     // A browser that remembers a configured card it has actually reached
@@ -2051,7 +2044,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     changeWifiHandoffRef.current = changeWifiOverUsb;
 
-    const findCard = async () => {
+    const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
       findingRef.current = true;
       setPreservingUsbStationHost('');
@@ -2077,10 +2070,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // A running card answers a USB hello in about a second, so ask first.
         // A blank board or one in the bootloader stays silent and the slower
         // flash-read inspection below runs exactly as before.
-        let helloPort = null;
+        let helloPort = suppliedPort;
         setUsbHelloNote('');
         setUsbHelloCard(null);
-        if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode
+        if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !readPersistedCardIdentity()?.id && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort();
           const hello = await helloUsbCard({ port: helloPort });
@@ -2125,12 +2118,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           await releaseInspectedConnection(connection.loader, connection.transport);
           return;
         }
-        const expectedInspectionCard = factoryReset ? factoryResetTarget : uncertainUsbRecovery ? recoveryCard.id : '';
+        const expectedInspectionCard = factoryReset ? factoryResetTarget : uncertainUsbRecovery ? recoveryCard.id : preservingTarget;
         if (expectedInspectionCard && hardware.cardId !== expectedInspectionCard) {
           await releaseInspectedConnection(connection.loader, connection.transport);
           throw new Error(factoryReset
             ? `A different card answered over USB. Factory reset was opened for ${expectedInspectionCard}. Nothing was erased.`
-            : `A different card answered over USB. The pending transfer belongs to ${expectedInspectionCard}.`);
+            : `A different card answered over USB. Select ${expectedInspectionCard} to continue. Nothing was written.`);
         }
         recordUsbHardwareEvidence(hardware);
         if (!factoryReset && uncertainUsbRecovery) {
@@ -2154,7 +2147,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // and let the owner start that update. The current-build runtime hello
         // below is an install-only shortcut: it starts commissioning and
         // redirects a configured card to Wi-Fi setup without writing firmware.
-        if (!factoryReset && preservingMode !== 'usb' && (!testFindCard || found.probeCurrentRuntime === true)
+        if (!factoryReset && !preservingTarget && preservingMode !== 'usb' && (!testFindCard || found.probeCurrentRuntime === true)
           && connection.transport?.device && releaseState.state === 'ready') {
           const port = connection.transport.device;
           if (!await releaseInspectedConnection(connection.loader, connection.transport)) {
@@ -3005,9 +2998,17 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {checkingWifiUsb ? <p role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p> : usbSetupBlocked ? usbSetupRecovery : wifiForm}
       </div></div>
     );
-    const switchToPreservingUsb = () => {
-      setSelectedUsbUpdateCard(connectedUpdateCard || usbUpdateCard || preservingCard);
+    const switchToPreservingUsb = async () => {
+      const target = connectedUpdateCard || usbUpdateCard || preservingCard;
+      setSelectedUsbUpdateCard(target);
       setPreferUsbUpdate(true);
+      // The owner just asked for a USB update. Inspect a single grant in
+      // that action, while keeping the chooser for ambiguous/missing grants.
+      if (!target?.id || usbInspectionReady || releaseState.state !== 'ready' || uncertainUsbRecovery
+        || loaderRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
+      const port = await singleGrantedEspPort();
+      if (!port || !mountedRef.current || loaderRef.current || findingRef.current || installingRef.current) return;
+      await findCard({ preservingTarget: target.id, suppliedPort: port });
     };
     // A matching revision alone blocks a redundant firmware write. A current
     // result also needs this running card's signed version and build number.
@@ -3106,6 +3107,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               onFactoryReset={capabilities.canWebSerialInstall && cardState.state !== 'finding' ? () => startFactoryReset(preservingCard.id) : undefined}
               alreadyOnPublishedFirmware={alreadyOnPublishedFirmware}
               usbInspectionReady={usbInspectionReady}
+              usbEvidence={usbUpdateCard}
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
               usbInspectionBusy={cardState.state === 'finding'}
               onUsbReleased={() => {
@@ -3143,7 +3145,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 </button>
               )}
             </div>
-            <button className="btn-lg" type="button" onClick={findCard} disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
+            <button className="btn-lg" type="button" onClick={() => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })} disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
               {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card' : 'Find connected card'}
             </button>
             {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (

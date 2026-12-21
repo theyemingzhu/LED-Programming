@@ -437,7 +437,7 @@ test('same-build preserving USB choice keeps the exact inspected card on the pre
   await expect(page.getByTestId('preserving-update-current-build')).toBeVisible();
   await page.getByText('Need another way?').click();
   await page.getByRole('button', { name: 'Reinstall this build over USB while keeping card data' }).click();
-  await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
   await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
   await expect(page.getByTestId('preserving-usb-inspection-required')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
@@ -452,7 +452,6 @@ test('a failed USB firmware read keeps the explicit preserving route and require
   await expect(page.getByTestId('preserving-update-current-build')).toBeVisible();
   await page.getByText('Need another way?').click();
   await page.getByRole('button', { name: 'Reinstall this build over USB while keeping card data' }).click();
-  await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
   await expect(page.getByTestId('preserving-usb-inspection-required')).toContainText('USB firmware inspection stopped after a read error');
   await expect(page.getByRole('heading', { name: 'Update Lightweaver' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Find connected card', exact: true })).toBeVisible();
