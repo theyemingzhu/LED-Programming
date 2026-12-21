@@ -76,7 +76,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       const bytes = new TextEncoder().encode(canonicalProjectJson(valid));
       const transferHash = sha256Canonical(valid);
       const preflight = await authority.request('/api/projects/preflight', {
-        method: 'POST',
+        method: 'POST', signal,
         body: {
           ...binding,
           projectId: valid.projectId,
@@ -95,7 +95,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       const requestedChunk = Number(preflight?.chunkSize) || maxChunkBytes;
       const chunkSize = Math.max(1, Math.min(maxChunkBytes, requestedChunk));
       const begun = await authority.request('/api/projects/begin', {
-        method: 'POST',
+        method: 'POST', signal,
         body: {
           ...binding,
           projectId: valid.projectId,
@@ -111,14 +111,14 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
         if (signal?.aborted) throw abortError();
         const chunk = bytes.slice(offset, Math.min(bytes.byteLength, offset + chunkSize));
         await authority.request('/api/projects/chunk', {
-          method: 'POST',
+          method: 'POST', signal,
           headers,
           body: { ...binding, projectId: valid.projectId, chunkIndex: index, data: base64(chunk) },
         });
       }
       if (signal?.aborted) throw abortError();
       const committed = await authority.request('/api/projects/commit', {
-        method: 'POST',
+        method: 'POST', signal,
         headers,
         body: { ...binding, projectId: valid.projectId, contentHash: valid.contentHash, transferHash },
       });
@@ -126,7 +126,7 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
       if (committed?.capabilityHeadAdvanced === false) throw new Error('The card saved the project but the editing permission expired. Pair again before continuing.');
       authority.advanceOwnerCapabilityHead?.(committed?.head || valid.contentHash);
       const readbackHeaders = ownerHeaders(authority, requireCapability(authority), committed?.head || valid.contentHash);
-      const readback = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders });
+      const readback = await authority.request(`/api/projects/read?id=${queryId(valid.projectId)}`, { headers: readbackHeaders, signal });
       const verified = validateProjectEnvelope(readback?.envelope || readback);
       if (verified.contentHash !== valid.contentHash) throw new Error('Card project readback hash did not match.');
       return verified;

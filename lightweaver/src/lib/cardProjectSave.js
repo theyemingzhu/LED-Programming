@@ -27,7 +27,7 @@ export async function saveProjectToCardFromGesture({
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (!authority?.issueOwnerCapability) return { ok: false, reason: 'disconnected' };
   try {
-    await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead });
+    await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal });
     onProgress('pairing');
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     onProgress('uploading');

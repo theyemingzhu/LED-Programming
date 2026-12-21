@@ -7,7 +7,9 @@ import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
    the real handlers ported from the old PatternsScreen. No visual markup, class
    names, or LED-render helpers changed. */
 import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
-import { useOpenCardProject } from './CardPickup.jsx';
+import { forgetCardBackupReads, useOpenCardProject } from './CardPickup.jsx';
+import { saveInstalledLayoutBackup } from '../lib/installedLayoutBackup.js';
+import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen } from '../lib/patternGate.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
@@ -524,7 +526,7 @@ function writeSectionDisplayOrder(projectId, ids) {
   }
 
   function PatternScreen({ connected, cardLink, cardLifecycle, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
-    const { workspaceAssets } = useCloudLibrary();
+    const { workspaceAssets, session: cloudSession } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
     // and the existing Recover lights button (data-testid="recover-lights",
@@ -2647,6 +2649,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         const requestedDraftLooks = { ...draftLooks };
         const requestedBoard = board;
         const requestedController = standaloneController;
+        const snapshot = serializeProject();
         const { nextLook, nextBoard, nextController: draftController } = buildCurrentHardwareState();
         const nextController = promotePatternFirst(draftController, nextLook.patternId);
         const prepared = prepareCardDeployment({
@@ -2840,6 +2843,21 @@ function writeSectionDisplayOrder(projectId, ids) {
           setStatusKind('ok');
           setStatus('Saved to the card.');
         }
+        // A new browser opens the card's layout copy. Keep it in sync with
+        // the exact draft just verified, even if another edit is in progress.
+        void saveInstalledLayoutBackup({
+          host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
+          project: {
+            ...snapshot,
+            layout: { ...snapshot.layout, patchBoard: nextBoard },
+            devices: { ...snapshot.devices, standaloneController: nextController },
+          },
+        }).then(result => {
+          if (result.ok) forgetCardBackupReads();
+          else if (projectAuthorizationRef.current === authorizationAtSave && result.reason === 'too-big') {
+            setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+          }
+        });
       } catch (error) {
         dispatchCardSave({ type: 'fail', error: error?.message });
         // The card answered and said no, or nothing was sent: the save did not

@@ -3,9 +3,8 @@ import { forgetCardBackupReads, useOpenCardProject } from '../../../v3/CardPicku
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../../state/useArtworkSend.js';
-import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from '../../../lib/cardTransport.js';
-import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
-import { LAYOUT_BACKUP_TOO_BIG_SENTENCE, writeCardLayoutBackup } from '../../../lib/cardLayoutBackup.js';
+import { saveInstalledLayoutBackup } from '../../../lib/installedLayoutBackup.js';
+import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
 import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
 import {
@@ -203,29 +202,13 @@ export function CardPushControl({
   // artwork) goes into the card's own project store so the layout can be
   // reopened with no internet. Nothing here can fail the save; the only thing
   // it may add is one line when the copy was too big.
-  const writeOfflineBackup = async host => {
-    try {
-      // A save restarts the card, which retires the old transport authority:
-      // take a fresh one for this exact card, giving a slow restart a moment.
-      let authority = getActiveCardTransportAuthority(host);
-      const link = getCardLinkState();
-      const expectedCardId = link.card?.id || readPersistedCardIdentity()?.id || '';
-      for (let attempt = 0; !authority && expectedCardId && attempt < 3; attempt += 1) {
-        if (attempt) await new Promise(resolve => setTimeout(resolve, 1500));
-        const fresh = await reacquireCardTransportAuthority({ ...cardConnectionOptionsFor(link, host), expectedCardId }).catch(() => null);
-        if (fresh?.connected) authority = fresh;
-      }
-      if (!authority) return;
-      const signedIn = cloudSession?.status === 'authenticated' && cloudSession.username;
-      const result = await writeCardLayoutBackup({
-        authority,
-        project: serializeProject(),
-        owner: signedIn ? { accountId: cloudSession.username, name: cloudSession.displayName || cloudSession.username } : null,
-        card: getCardLinkState().readiness,
-      });
-      if (result.ok) forgetCardBackupReads();
-      if (!result.ok && result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
-    } catch { /* a backup is never a reason to fail a save */ }
+  const writeOfflineBackup = async attempt => {
+    const result = await saveInstalledLayoutBackup({
+      host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
+      previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
+    });
+    if (result.ok) forgetCardBackupReads();
+    if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
   };
   // "Check the wall": read what the card's lights hold and compare it with the
   // config this project builds for that card (lib/wallCheck.js). Read-only.
@@ -533,6 +516,8 @@ export function CardPushControl({
           pkg: prepared.runtimePackage,
           mediaProject,
           prepared,
+          previousStatus: status,
+          offlineProject: serializeProject(),
           handoffOnly,
           alreadyCurrent,
           replaceProjectIntent,
@@ -562,7 +547,7 @@ export function CardPushControl({
         recordArtworkVersion({ cardId: attempt.prepared.cardId });
         onInstalled?.();
         // The card may hold the install but no offline copy yet (flashed earlier).
-        writeOfflineBackup(cleanHost);
+        void writeOfflineBackup(attempt);
         return;
       }
       let configPushAttempted = false;
@@ -789,7 +774,7 @@ export function CardPushControl({
         if (attempt.compSentences?.length) showCompSaveNotice(attempt.compSentences);
         recordArtworkVersion({ cardId: verification.cardId });
         onInstalled?.();
-        writeOfflineBackup(cleanHost);
+        void writeOfflineBackup(attempt);
       } catch (postVerifyError) {
         // Exact card readback already succeeded. A later Studio publish or
         // local project change cannot turn that fact into "card missing".
@@ -901,7 +886,7 @@ export function CardPushControl({
       if (pending.compSentences?.length) showCompSaveNotice(pending.compSentences);
       recordArtworkVersion({ cardId: verification.cardId });
       onInstalled?.();
-      writeOfflineBackup(pending.host);
+      void writeOfflineBackup(pending);
     } catch (error) {
       const message = error?.reason === 'project-changed'
         ? `Installed revision ${pending.revision} on the card, but the Studio project changed. Start a new install for the current Studio project.`
@@ -1044,6 +1029,7 @@ export function CardPushControl({
       recordInstallerWiringConfirmation({ cardId: prepared.cardId, projectId: confirmedAttempt.projectId, wiring: mediaProject?.wiring, confirmedRunIds });
       recordArtworkVersion({ cardId: prepared.cardId });
       onInstalled?.();
+      void writeOfflineBackup(confirmedAttempt);
     } catch (error) {
       dispatchAction({ type: 'fail', error: 'The confirmed card status did not reach Studio.' });
       setPushStatus(error.message || 'The wiring is confirmed, but Studio could not refresh the card. Read this card again before opening Patterns.');

@@ -87,6 +87,47 @@ test('Save to card writes a layout-only backup to the card, and it reads back', 
   expect(found.head).toBe(card.state.projectStore!.head);
 });
 
+test('saving in Patterns updates the offline layout for the next browser with one config write', async ({ page }) => {
+  const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
+  await card.install(page);
+  await page.addInitScript(({ id, firmwareVersion, buildId }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, firmwareVersion, buildId }));
+    localStorage.setItem('lw_card_host', 'lightweaver.local');
+    localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
+  }, { id: MATRIX_CARD_ID, firmwareVersion: MATRIX_FIRMWARE_VERSION, buildId: MATRIX_BUILD_ID });
+  const project = await readyInstallProject(page, edited => {
+    edited.id = MATRIX_PROJECT_ID;
+    edited.name = 'Matrix piece';
+    edited.devices.standaloneController.led.type = 'WS2812B';
+    edited.devices.standaloneController.led.maxMilliamps = 2000;
+  });
+  const prepared = prepareCardDeployment({
+    projectId: project.id, projectName: project.name, strips: project.layout.strips,
+    patchBoard: project.layout.patchBoard, wiring: project.layout.wiring, standaloneController: project.devices.standaloneController,
+  });
+  card.state.explicitOutputs = prepared.config.led.outputs;
+  card.state.pin = prepared.config.led.outputs[0].pin;
+  card.state.pixels = prepared.config.led.pixels;
+  await page.getByTestId('layout-send-to-card').click();
+  await expect.poll(() => card.state.projectStore?.projectId, { timeout: 30000 }).toBe(MATRIX_PROJECT_ID);
+  const firstHead = card.state.projectStore!.head;
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/config').length;
+  const before = writes();
+  await page.evaluate(() => { window.location.hash = '#screen=pattern'; });
+  await page.getByTestId('pattern-tile-plasma').click();
+  const save = page.getByTestId('pattern-install-on-card');
+  await expect(save).toBeEnabled({ timeout: 15000 });
+  await save.click();
+  await expect.poll(() => writes(), { timeout: 20000 }).toBe(before + 1);
+  await expect.poll(() => card.state.projectStore?.head, { timeout: 30000 }).not.toBe(firstHead);
+  const updated = await readBackup(page);
+  expect(updated.projectId).toBe(MATRIX_PROJECT_ID);
+  expect(updated.project.backup.kind).toBe('layout-only');
+  expect(updated.project.devices.standaloneController.defaultLook.patternId).toBe('plasma');
+  expect(writes()).toBe(before + 1);
+});
+
 test('a card that already holds a backup hands it back with its owner', async ({ page }) => {
   const card = createCardSimulator(LAYOUT_BACKUP_CARD_STATE);
   await openStudioOn(page, card);
