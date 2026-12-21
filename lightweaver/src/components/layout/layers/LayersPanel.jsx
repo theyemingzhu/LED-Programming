@@ -23,7 +23,7 @@ import { exploreTargets } from '../../../lib/exploreSession.js';
 import { svgLayerStripId } from '../../../lib/svgLayerWiring.js';
 import { PLACED_SWATCHES, isPlacedSwatchOn, placedFitStrips, placedLookFromSwatch, presetSwatches, takeTileSwatches } from '../../../lib/placedSwatches.js';
 import { setPlacedLookPreview, setPlacedLookSavedAs, usePlacedLookPreview, usePlacedLookSavedAs } from '../canvas/mirrorEcho.js';
-import { addOverlay, overlayDefaultName, removeOverlay, setOverlayHidden, updateOverlay } from '../../../lib/overlays.js';
+import { addOverlay, overlayDefaultName, removeOverlay, setOverlayHidden, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { normalizePlacedLook } from '../../../lib/placedLook.js';
 import { overlayPresetPatch, presetAsPatch, savedOverlayPresets } from '../../../lib/overlayPresets.js';
 import { normalizeOverlayEffects } from '../../../lib/overlayEffects.js';
@@ -1061,6 +1061,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   const overlayMenu = (event, overlay) => openMenuAt(event, [
     { id: 'options', label: 'Options...', run: () => openOverlayOptions(overlay.id) },
     { id: 'hide', label: overlay.hidden ? 'Show' : 'Hide', run: () => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) },
+    { id: 'lock', label: overlay.locked ? 'Unlock' : 'Lock', run: () => update(current => setOverlayLocked(current, grouping.id, overlay.id, !overlay.locked)) },
     { id: 'delete', label: 'Delete', run: () => { if (selectedOverlay?.id === overlay.id) selectOverlay(null); update(current => removeOverlay(current, grouping.id, overlay.id)); } },
   ]);
   const compMenu = (event, item) => {

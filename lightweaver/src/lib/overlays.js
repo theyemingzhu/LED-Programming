@@ -112,6 +112,7 @@ export function normalizeOverlay(raw, valid = null) {
     amount,
     blend: OVERLAY_BLENDS.includes(raw.blend) ? raw.blend : 'cover',
     hidden: raw.hidden === true,
+    ...(raw.locked === true ? { locked: true } : {}),
     ...targetsField(targets),
     ...effectsField(normalizeOverlayEffects(raw.effects)),
   };
@@ -276,6 +277,11 @@ export function moveOverlay(state, groupingId, overlayId, toIndex) {
 
 export function setOverlayHidden(state, groupingId, overlayId, hidden) {
   return updateOverlay(state, groupingId, overlayId, { hidden: hidden === true });
+}
+
+/** Locked: its frame stays where it is on the artwork (no drag, size or nudge) until unlocked. */
+export function setOverlayLocked(state, groupingId, overlayId, locked) {
+  return updateOverlay(state, groupingId, overlayId, { locked: locked === true });
 }
 
 /**

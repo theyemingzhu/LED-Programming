@@ -147,6 +147,14 @@ test('the resolved grouping carries the swatch of each layer; strips map to laye
   assert.notEqual(planSourcesKey({ a: null, b: { kind: 'plain' } }), planSourcesKey({ a: null, b: { kind: 'comp' } }));
 });
 
+test('a Looks Moment draws its own pattern on every layer of its arrangement, not the layers\' own looks', () => {
+  const g = setup();
+  const resolved = resolvedGroupingForSource(g, { kind: 'pattern', patternId: 'ocean', groupingId: 'x' });
+  for (const id of ['l1', 'l2']) assert.equal(resolved.layers.find(l => l.id === id).look.patternId, 'ocean');
+  const other = resolvedGroupingForSource(g, { kind: 'pattern', patternId: 'fire', groupingId: 'x' });
+  assert.equal(other.layers.find(l => l.id === 'l1').look.patternId, 'fire');
+});
+
 test('a layer mix holds the outgoing layer still at the instant the change began', () => {
   const g = setup();
   const { moments } = timelineMoments([entry('a', { changes: [{ id: 'c1', at: 20, layerId: 'l1', swatchId: 'gold', fadeMs: 4000 }] })], { fadeMs: 0 }, { groupings: g });

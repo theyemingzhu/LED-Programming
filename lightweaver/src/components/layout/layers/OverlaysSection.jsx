@@ -1,6 +1,6 @@
 import './overlays-section.css';
 import {
-  MAX_OVERLAYS, OVERLAY_CARD_NOTE, OVERLAY_RULE, overlayOnEverything, overlaysOf, removeOverlay, setOverlayHidden, soloOverlay,
+  MAX_OVERLAYS, OVERLAY_CARD_NOTE, OVERLAY_RULE, overlayOnEverything, overlaysOf, removeOverlay, setOverlayHidden, setOverlayLocked, soloOverlay,
 } from '../../../lib/overlays.js';
 import { placedLookGradient } from '../../../lib/placedSwatches.js';
 import { selectOverlay } from './overlayStore.js';
@@ -23,6 +23,7 @@ const Icon = {
   eye: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.500 8S4 3.500 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8z"/><circle cx="8" cy="8" r="2"/></svg>,
   eyeOff: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.500 8S4 3.500 8 3.500c.9 0 1.700.2 2.400.5M14.500 8s-2.500 4.500-6.500 4.500c-.9 0-1.700-.2-2.400-.5M2.500 2.500l11 11"/></svg>,
   stack: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.500 14 5.500 8 8.500 2 5.500zM2 8.500l6 3 6-3M2 11l6 3 6-3"/></svg>,
+  lock: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1"/><path d="M5.500 7V5a2.500 2.500 0 0 1 5 0v2"/></svg>,
   link: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.500 9.500 9.500 6.500M7 4.500l1-1a2.800 2.800 0 0 1 4 4l-1 1M9 11.500l-1 1a2.800 2.800 0 0 1-4-4l1-1"/></svg>,
 };
 export const OverlayIcon = Icon.stack;
@@ -113,7 +114,12 @@ export function OverlayRow({
                 : setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)))}>
         {overlay.hidden ? Icon.eyeOff : Icon.eye}
       </button>
-      <span className="lyr-lock ovl-lock-gap" aria-hidden="true"/>
+      <button type="button" className={`lyr-lock${overlay.locked ? ' is-locked' : ''}`} data-testid={`overlay-lock-${overlay.id}`}
+              aria-pressed={overlay.locked === true} aria-label={`${overlay.locked ? 'Unlock' : 'Lock'} ${overlay.name}`}
+              title={overlay.locked ? 'Unlock: the frame can be moved and sized again' : 'Lock: the frame stays where it is'}
+              onClick={event => { event.stopPropagation(); update(current => setOverlayLocked(current, grouping.id, overlay.id, !overlay.locked)); }}>
+        {Icon.lock}
+      </button>
       <span className="lyr-tab ovl-tab" title="Overlay" aria-hidden="true">{Icon.stack}</span>
       <span className="lyr-indent" aria-hidden="true"/>
       <span className="lyr-arrow-gap" aria-hidden="true"/>

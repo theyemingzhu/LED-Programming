@@ -12,7 +12,7 @@ export function useTimelineFrame({ plan, buildInputs, groupings, enabled, wiring
   const keyB = sourceKey(plan?.b);
   const build = source => {
     if (!source) return null;
-    const resolved = source.kind === 'comp' ? resolvedGroupingForSource(groupings, source) : null;
+    const resolved = source.kind === 'comp' || source.kind === 'pattern' ? resolvedGroupingForSource(groupings, source) : null;
     return { inputs: buildInputs(resolved, { patternId: source.kind === 'pattern' ? source.patternId : undefined }), resolved };
   };
   const built = useMemo(() => (enabled && plan ? build(plan.b) : null), [enabled, keyB, buildInputs, groupings]); // eslint-disable-line react-hooks/exhaustive-deps
