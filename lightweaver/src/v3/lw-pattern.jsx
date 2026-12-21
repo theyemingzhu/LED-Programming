@@ -106,6 +106,7 @@ import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
 import { cardSectionSummary } from '../lib/cardSectionSync.js';
 import { connectCardTransport, getActiveCardTransportAuthority, readPersistedCardIdentity } from '../lib/cardTransport.js';
+import { previewReplyTimeout } from '../lib/cardIdentity.js';
 import { retryWhileTransient } from '../lib/cardTransientFailure.js';
 import { recoverCardLightsVerified } from '../lib/cardRecoverLights.js';
 import { withStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
@@ -1782,7 +1783,8 @@ function writeSectionDisplayOrder(projectId, ids) {
           const preferBridge = !afterRestart && (await resolveCardBridgePreference({ cardLink, cardHost })).needsBridge;
           const previewOptions = {
             host: cardHost,
-            timeoutMs: 2200,
+            timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, 2200),
+            previewReadMs: preferBridge ? 1200 : previewReplyTimeout(cardHost, 1200),
             ...(target?.kind === 'section' ? { expectedZoneRanges: target.ranges || [] } : {}),
             preferBridge,
             revision: sequence,
@@ -1819,7 +1821,7 @@ function writeSectionDisplayOrder(projectId, ids) {
               attempts: afterRestart ? 1 : 3,
               delayMs: 350,
               readBack: () => (sequence === livePreviewSeq.current
-                ? readBackLivePreview(previewLook, { ...previewOptions, timeoutMs: 1200 })
+                ? readBackLivePreview(previewLook, { ...previewOptions, timeoutMs: previewOptions.previewReadMs })
                 : null),
             },
           );

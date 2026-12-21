@@ -738,6 +738,48 @@ function reassembleChunks(payloads, seg) {
   return frame;
 }
 
+// A five-second response should cost one identity read, not repeated
+// reconnects while the colour test is in progress. A card that actually
+// disappears must still lose the stream after a bounded interval.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  let now = 0;
+  let answer;
+  const reads = [];
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    nowImpl: () => now,
+    fetchImpl: async url => {
+      reads.push(new URL(url).pathname);
+      if (reads.length === 1) {
+        now += 5000;
+        return { ok: true, json: async () => ({ cardId: 'lw-expected',
+          capabilities: { physicalFrameOrder: { version: 1 } } }) };
+      }
+      return new Promise(resolve => { answer = resolve; });
+    },
+  });
+  const send = () => transport.sendFrame(['080000'], undefined, { physicalOrder: true });
+  assert.equal((await send()).ok, true);
+  assert.deepEqual(reads, ['/api/firmware-info'], 'use the capability in the verified reply');
+  now += 1000;
+  assert.equal((await send()).ok, true);
+  now += 4800;
+  assert.equal((await send()).ok, true);
+  assert.deepEqual(reads, ['/api/firmware-info', '/api/status'], 'only one probe in flight');
+  now += 200;
+  answer({ ok: true });
+  await new Promise(resolve => setImmediate(resolve));
+  now += 1200;
+  assert.equal((await send()).ok, true);
+  now += 7000;
+  assert.equal((await send()).reason, 'ws-card-silent');
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].readyState, 3);
+  answer({ ok: true });
+  transport.close();
+});
+
 // Direct transport: a long frame becomes contiguous 'start'-offset chunks.
 await withCardIdentityWindow(async () => {
   const { sockets, ChunkingWS } = makeChunkingWs();

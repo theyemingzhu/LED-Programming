@@ -1077,7 +1077,7 @@ export function cardZoneRangesMatch(expected, actual) {
 
 async function resolveZoneForPreview(host, look, options = {}) {
   try {
-    const zonesPayload = await readCardZones(host, { ...options, timeoutMs: Math.min(options.timeoutMs || 2500, 1200) });
+    const zonesPayload = await readCardZones(host, { ...options, timeoutMs: Math.min(options.timeoutMs || 2500, options.previewReadMs || 1200) });
     if (options.expectedZoneRanges !== undefined) {
       const zone = zonesPayload?.zones?.find(item => String(item.id) === String(look.zone));
       if (!cardZoneRangesMatch(options.expectedZoneRanges, zone?.ranges)) {
@@ -1443,7 +1443,7 @@ async function sendLivePreviewToCard(look, options = {}) {
         const settled = await readBackLivePreview(look, {
           ...options,
           host: found.host,
-          timeoutMs: Math.min(options.timeoutMs || 1200, 1200),
+          timeoutMs: Math.min(options.timeoutMs || 1200, options.previewReadMs || 1200),
         }).catch(() => null);
         requireCurrentPreviewIntent(options);
         if (settled) return settled;
@@ -1551,7 +1551,7 @@ export async function readBackLivePreview(look = {}, options = {}) {
   try {
     payload = await readCardZones(host, {
       ...options,
-      timeoutMs: Math.min(options.timeoutMs || 1200, 1200),
+      timeoutMs: Math.min(options.timeoutMs || 1200, options.previewReadMs || 1200),
       ...(options.expectedCardId ? { expectedCardId: options.expectedCardId } : {}),
     });
   } catch {

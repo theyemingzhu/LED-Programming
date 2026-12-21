@@ -62,6 +62,7 @@ const WS_CONGESTION_BYTES = 8192;
 // flow, and count it gone after this long without any answer.
 export const WS_LIVENESS_PROBE_MS = 1000;
 export const WS_LIVENESS_SILENCE_MS = 2500;
+const DIRECT_FRAME_READ_MS = 6500;
 export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // Bridge protocol version whose relay forwards the per-segment 'start' offset.
 // v≤2 relays build {i, id} only and keep ONE pending frame slot, so a second
@@ -206,16 +207,30 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   // reported undelivered and the socket is dropped so the next one reconnects.
   let lastHeardAt = 0;
   let liveness = null;
+  let silenceMs = WS_LIVENESS_SILENCE_MS;
+  function allowMeasuredReply(elapsed) {
+    // Leave the normal disconnect threshold alone for fast cards. A card
+    // that just took five seconds to verify needs time to answer a poll.
+    silenceMs = Math.max(WS_LIVENESS_SILENCE_MS,
+      WS_LIVENESS_PROBE_MS + Math.min(DIRECT_FRAME_READ_MS, elapsed + 750));
+  }
   function noteHeard() { lastHeardAt = nowFn(); }
   function askCardIsThere() {
     if (liveness || nowFn() - lastHeardAt < WS_LIVENESS_PROBE_MS) return;
+    const socket = ws;
+    const started = nowFn();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), WS_LIVENESS_SILENCE_MS) : null;
+    const timer = controller ? setTimeout(() => controller.abort(), silenceMs) : null;
     liveness = Promise.resolve()
       .then(() => doFetch(`${cardHostToUrl(resolvedHost)}/api/status`, {
         method: 'GET', cache: 'no-store', credentials: 'omit', signal: controller?.signal,
       }))
-      .then(response => { if (response?.ok) noteHeard(); })
+      .then(response => {
+        if (response?.ok && socket === ws) {
+          allowMeasuredReply(nowFn() - started);
+          noteHeard();
+        }
+      })
       .catch(() => {})
       .finally(() => { if (timer) clearTimeout(timer); liveness = null; });
   }
@@ -226,11 +241,24 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     try { socket?.close(); } catch { /* already gone */ }
   }
 
+  async function verifyTarget(physicalOrder = false) {
+    const started = nowFn();
+    const identity = await guardDirectCardMutation(resolvedHost, {
+      fetchImpl: doFetch, timeoutMs: DIRECT_FRAME_READ_MS,
+      onVerified: reply => {
+        if (physicalOrder && reply?.capabilities?.physicalFrameOrder?.version === 1) physicalSupportVerified = true;
+      },
+    });
+    allowMeasuredReply(nowFn() - started);
+    return identity;
+  }
+
   async function verifyPhysicalSupport(identity = null) {
     if (physicalSupportVerified) return;
-    const observed = identity || await guardDirectCardMutation(resolvedHost, { fetchImpl: doFetch });
+    const observed = identity || await verifyTarget(true);
+    if (physicalSupportVerified) return;
     const response = await doFetch(`${cardHostToUrl(resolvedHost)}/api/status`, {
-      method: 'GET', cache: 'no-store', credentials: 'omit',
+      method: 'GET', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
     });
     const status = response?.ok ? await response.json().catch(() => null) : null;
     // The firmware reports this capability on /api/firmware-info only
@@ -240,7 +268,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && observed?.id && status?.cardId === observed.id) {
       const infoResponse = await doFetch(`${cardHostToUrl(resolvedHost)}/api/firmware-info`, {
-        method: 'GET', cache: 'no-store', credentials: 'omit',
+        method: 'GET', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
       }).catch(() => null);
       const info = infoResponse?.ok ? await infoResponse.json().catch(() => null) : null;
       physical = info?.cardId === observed.id && info?.capabilities?.physicalFrameOrder?.version === 1;
@@ -274,7 +302,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       error.reason = 'ws-backoff';
       return Promise.reject(error);
     }
-    const identity = await guardDirectCardMutation(resolvedHost, { fetchImpl: doFetch });
+    const identity = await verifyTarget(physicalOrder);
     if (physicalOrder) await verifyPhysicalSupport(identity);
     // Another caller may have completed an open while identity was checked.
     if (ws && ws.readyState === 1) return ws;
@@ -331,7 +359,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       const socket = await openSocket(physicalOrder);
       requireLegacyFrameTarget();
       if (!isCurrent()) return { ok: true, fenced: true };
-      if (nowFn() - lastHeardAt > WS_LIVENESS_SILENCE_MS) {
+      if (nowFn() - lastHeardAt > silenceMs) {
         dropSilentSocket();
         return { ok: false, delivered: false, reason: 'ws-card-silent', error: 'The card has not answered for a moment.' };
       }
@@ -353,10 +381,11 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       return { ok: true };
     },
     async sendCancel() {
-      await guardDirectCardMutation(resolvedHost, { fetchImpl: doFetch });
+      await verifyTarget();
       requireLegacyFrameTarget();
       const response = await fetchCardMutation(`${cardHostToUrl(resolvedHost)}/api/control`, {
         method: 'POST',
+        signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cancelStream: true }),
       }, doFetch, binding);

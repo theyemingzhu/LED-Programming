@@ -21,6 +21,23 @@ function normalizeHost(value) {
   }
 }
 
+// A recent slow answer can set a more realistic deadline for this card.
+// The timing is only a hint. It grants no access and never skips verification.
+let lastReply = null;
+export function noteVerifiedCardReply(host, cardId, started) {
+  const at = Date.now();
+  const elapsed = at - started;
+  if (!cardId || !host || !Number.isFinite(elapsed) || elapsed < 0) return;
+  lastReply = { host: normalizeHost(host), cardId, at, elapsed };
+}
+
+export function previewReplyTimeout(host, fallback, cardId = readPersistedCardIdentity()?.id) {
+  if (!lastReply || !cardId || cardId !== lastReply.cardId || normalizeHost(host) !== lastReply.host) return fallback;
+  const age = Date.now() - lastReply.at;
+  if (age < 0 || age > 60_000 || lastReply.elapsed < 900) return fallback;
+  return Math.max(fallback, Math.min(7500, lastReply.elapsed + 1500));
+}
+
 function normalizeOutputs(value) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 16).map((item = {}) => ({
@@ -496,6 +513,7 @@ function defaultSessionStorage() {
 }
 
 export function forgetExpectedCardIdentity({ storage = defaultStorage(), sessionStorage = defaultSessionStorage(), now = Date.now } = {}) {
+  lastReply = null;
   if (!storage?.removeItem) return false;
   const forgottenAt = Number(now());
   try {
@@ -543,6 +561,7 @@ export async function verifyExpectedCardAtHost(host, {
   expected = null,
   timeoutMs = 1500,
   endpoints = ['firmware-info', 'status'],
+  onVerified,
 } = {}) {
   const resolvedHost = normalizeHost(host);
   const ctrl = new AbortController();
@@ -550,11 +569,19 @@ export async function verifyExpectedCardAtHost(host, {
   try {
     let lastPayload = null;
     for (const endpoint of endpoints) {
-      const response = await fetchImpl(`http://${resolvedHost}/api/${endpoint}`, { signal: ctrl.signal });
+      const started = Date.now();
+      const response = await fetchImpl(`http://${resolvedHost}/api/${endpoint}`, { signal: ctrl.signal, cache: 'no-store' });
       if (!response?.ok) continue;
       lastPayload = await response.json().catch(() => null);
       const identity = normalizeCardIdentity(lastPayload || {}, resolvedHost);
-      if (identity.id) return requireExpectedCardIdentity(identity, { expected, storage });
+      if (identity.id) {
+        const verified = requireExpectedCardIdentity(identity, { expected, storage });
+        noteVerifiedCardReply(resolvedHost, verified.id, started);
+        // A caller checking capabilities can use this exact, verified reply
+        // without asking the same card for its firmware info all over again.
+        onVerified?.(lastPayload);
+        return verified;
+      }
     }
     throw cardIdentityError(
       lastPayload ? 'identity-missing' : 'firmware-too-old',
