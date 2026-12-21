@@ -28,6 +28,7 @@ import {
   cardStatusAsConfig,
   assertCardDeploymentPreflightIdentity,
   correlateCardDeploymentReadinessEvidence,
+  canReuseDeploymentRead,
   isCardAlreadyCurrent,
   orchestrateCardDeploymentStart,
   waitForCardDeploymentVerification,
@@ -93,11 +94,12 @@ async function readReadyDeploymentEvidence(host, transport = getCardLinkState().
 }
 
 async function waitForReadyDeploymentVerification(prepared, host, { fromBootId, timeoutMs } = {}) {
-  let readiness = null;
+  let sample = null;
   const verification = await waitForCardDeploymentVerification(prepared, {
     readEvidence: async () => {
-      const evidence = await readReadyDeploymentEvidence(host, undefined, timeoutMs);
-      readiness = evidence.readiness;
+      const transport = getCardLinkState().transport;
+      const evidence = await readReadyDeploymentEvidence(host, transport, timeoutMs);
+      sample = { host, transport, status: evidence.readiness, at: Date.now() };
       return evidence;
     },
     requireReady: true,
@@ -109,13 +111,18 @@ async function waitForReadyDeploymentVerification(prepared, host, { fromBootId, 
       intervalMs: 800,
     } : {}),
   });
-  return { verification, readiness };
+  return { verification, sample: { ...sample, verified: verification.ok === true } };
 }
 
-async function publishVerifiedReadiness(prepared, host, timeoutMs) {
-  const transport = getCardLinkState().transport;
+async function publishVerifiedReadiness(prepared, host, timeoutMs, sample) {
+  const link = getCardLinkState();
+  const transport = link.transport;
   if (!['direct', 'bridge'].includes(transport)) return;
-  for (let read = 0; read < 2; read += 1) {
+  // Keep two independently verified samples, always making a fresh
+  // read here. The first can be the check that just confirmed the wiring.
+  const reuse = canReuseDeploymentRead(prepared, sample, link, host);
+  if (reuse) reportCardStatusEnvelope({ host, status: sample.status, transport });
+  for (let read = reuse ? 1 : 0; read < 2; read += 1) {
     const evidence = await readReadyDeploymentEvidence(host, transport, timeoutMs);
     await waitForCardDeploymentVerification(prepared, {
       readEvidence: async () => evidence,
@@ -964,6 +971,7 @@ export function CardPushControl({
     if (!wiringCandidate) return;
     let confirmedAttempt = null;
     let finishingActivity = null;
+    let confirmedSample = null;
     await withCardWriteOwnership('finish-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('finish-wiring', async () => {
     if (!wiringCandidate) return;
     setWiringTestState(visible ? 'confirming' : 'rolling-back');
@@ -985,7 +993,7 @@ export function CardPushControl({
           timeoutMs: CARD_SLOW_READ_MS,
         });
         setPushStatus('Verifying the confirmed wiring on the card…');
-        const { verification } = await waitForReadyDeploymentVerification(
+        const { verification, sample } = await waitForReadyDeploymentVerification(
           wiringCandidate.attempt.prepared,
           wiringCandidate.attempt.host,
           { timeoutMs: CARD_SLOW_READ_MS },
@@ -1003,6 +1011,7 @@ export function CardPushControl({
         setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup. Checking card status…`);
         setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
+        confirmedSample = sample;
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
         await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport });
@@ -1026,7 +1035,7 @@ export function CardPushControl({
       // The card has confirmed the wiring. Keep the same step on screen
       // through the final reads, even if a background check still has
       // the old boot. Don't dismiss a newer operation on the way out.
-      await publishVerifiedReadiness(confirmedAttempt.prepared, confirmedAttempt.host, CARD_SLOW_READ_MS);
+      await publishVerifiedReadiness(confirmedAttempt.prepared, confirmedAttempt.host, CARD_SLOW_READ_MS, confirmedSample);
       setPushStatus(`Wiring confirmed. Revision ${confirmedAttempt.revision} is now the card’s working setup.`);
       const { mediaProject, prepared } = confirmedAttempt;
       const confirmedRunIds = (mediaProject?.compiledWiring?.runs || []).filter(run => run.type === 'strip').map(run => run.id);
