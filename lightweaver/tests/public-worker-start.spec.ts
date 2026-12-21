@@ -82,9 +82,13 @@ for (const viewport of [
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();
       await press('Open saved work');
-      await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
-      await expect(page.getByText('On this device', { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Online library', exact: true })).toBeVisible();
+      const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+      await expect(projects).toBeVisible();
+      for (const name of ['On this device', 'Online library']) {
+        const destination = projects.getByRole('button', { name, exact: true });
+        await expect(destination).toBeVisible();
+        await expect(destination).toBeEnabled();
+      }
     });
   });
 }

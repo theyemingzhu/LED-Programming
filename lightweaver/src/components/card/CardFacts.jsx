@@ -139,6 +139,8 @@ export function CardFacts({
   const strips = Array.isArray(currentProject?.layout?.strips) ? currentProject.layout.strips : [];
   const drawn = currentProject?.layout?.starterPending === false && strips.length > 0;
   const designCount = drawn ? designPixelTotal(strips) : 0;
+  const awaitingFirstCard = currentProject?.layout?.starterPending === true && !count
+    && !cardLink?.card?.id && !cardLink?.readiness?.cardId && !cardLink?.expectedCard?.id;
   const powerSupply = readPowerSupplySettings(standaloneController);
   const powerLedCount = count || designCount;
   const powerRange = recommendPowerRange({ ledCount: powerLedCount, milliampsPerPixel: powerSupply.milliampsPerPixel });
@@ -405,7 +407,7 @@ export function CardFacts({
           )}
           <Row
             label={designCount ? 'Design lights' : 'Lights'}
-            hint={pinEvidence.countHistoryUnknown ? 'Last counted: unknown'
+            hint={awaitingFirstCard ? '' : pinEvidence.countHistoryUnknown ? 'Last counted: unknown'
               : pinEvidence.lastCount ? `Last counted: ${pinEvidence.lastCount.toLocaleString()}` : 'No count recorded'}
             testId="fact-lights"
             note={countEditor?.message ? <p role="status" className="hh lw-fact-note" data-testid="fact-lights-message">{countEditor.message}</p> : null}
@@ -432,6 +434,8 @@ export function CardFacts({
               </button>
                 )}
               </div>
+            ) : awaitingFirstCard ? (
+              <span className="hh is-wrap"><strong>Find my strips</strong> counts them</span>
             ) : (
               <>
                 <Readout dim={!designCount}>{designCount || 'No design count'}</Readout>

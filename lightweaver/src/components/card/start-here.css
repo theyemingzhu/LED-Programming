@@ -67,6 +67,10 @@
 
 @media (max-width: 640px) {
   .sh-steps { flex-direction: column; align-items: stretch; }
+  /* The progress row already shows all three steps. Keep the active action
+     and the owner's layout and project choices above the bottom rail. */
+  .sh-steps[data-current="card"] .sh-step[data-current="false"] { display: none; }
+  .sh-guide .sh-step > .btn { min-height: 44px; }
   .sh-steps > .sh-step, .sh-steps > .sh-step[data-done="true"], .sh-steps[data-current="lights"] > .sh-step[data-current="true"] { flex: 0 0 auto; }
   .sh-step { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; opacity: 0.7; }
   .sh-step[data-current="true"] { opacity: 1; }
