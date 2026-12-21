@@ -7,6 +7,52 @@ function jsonResponse(body) {
   return { ok: true, status: 200, json: async () => body };
 }
 
+function exactStream(request, options = {}) {
+  return createHttpFrameTransport('card.local', {
+    authority: {
+      transport: 'direct-lna', host: 'card.local', cardId: 'lw-tree', bootId: 'boot-1',
+      ownerSessionId: 'studio', operationGeneration: 1, exactWritesRequired: true,
+      ownerCapability: 'cap', ownerCapabilityExpectedHead: 'head', request,
+    },
+    ...options,
+  });
+}
+
+test('a 553 LED composition fits the firmware HTTP limit on every chunk', async () => {
+  for (const maxChunkPixels of [undefined, 416, 1000]) {
+    const chunks = [];
+    const transport = exactStream(async (path, { body } = {}) => {
+      if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } };
+      if (path === '/api/stream/lease') return { leaseId: 'lease', expiresInMs: 6000, nextSequence: 1 };
+      assert.equal(path, '/api/stream/frame');
+      assert.ok(body.pixels.length <= 320 && JSON.stringify(body).length <= 4096);
+      chunks.push([body.sequence, body.start, body.pixels.length, body.lwPhysical]);
+      return { ok: true, nextSequence: body.sequence + 1 };
+    }, { maxChunkPixels });
+    await transport.sendFrame(Array(553).fill('010206'), undefined, { physicalOrder: true });
+    assert.deepEqual(chunks, [[1, 0, 320, 1], [2, 320, 233, 1]]);
+  }
+});
+
+test('exact HTTP frames renew a lost lease once, and never replay refused or wrong-card frames', async () => {
+  for (const [status, reason] of [[409, 'http'], [403, 'http'], [413, 'http'], [409, 'wrong-card'], [409, 'card-restarted']]) {
+    let leases = 0;
+    const transport = exactStream(async path => {
+      if (path === '/api/stream/lease') return { leaseId: String(++leases), expiresInMs: 6000, nextSequence: 1 };
+      if (leases === 1) throw Object.assign(new Error('refusal'), { reason, status });
+      return { ok: true, nextSequence: 2 };
+    });
+    const sent = transport.sendFrame(['080404']);
+    if (status === 409 && reason === 'http') {
+      assert.equal((await sent).ok, true);
+      assert.equal(leases, 2);
+    } else {
+      await assert.rejects(sent, e => e.status === status && e.reason === (reason === 'http' ? 'http-frame-failed' : reason));
+      assert.equal(leases, 1);
+    }
+  }
+});
+
 test('HTTP frames acquire a lease, carry bounded monotonic chunks, and Stop revokes it', async () => {
   const calls = [];
   const authority = {

@@ -429,6 +429,16 @@ test('prewarm fetches the permission once, and the session start does not repeat
   assert.equal(second.log.filter(entry => entry === 'permission:a.local').length, 2);
 });
 
+test('a new boot at the same address does not reuse the previous permission timestamp', async () => {
+  let valid = true;
+  const { director, log } = setup({ director: { permissionCurrent: () => valid } });
+  await director.prewarm({ host: 'card.local' });
+  valid = false;
+  claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  assert.equal(log.filter(entry => entry === 'permission:card.local').length, 2);
+});
+
 test('a prewarm that fails is swallowed and the start asks again', async () => {
   let asks = 0;
   const { director, log } = setup({ director: { ensurePermission: async () => { asks += 1; if (asks === 1) throw new Error('slow card'); } } });
@@ -580,10 +590,14 @@ test('a released claim reports stopping until the lights are let go, then restor
   const claim = claimOf(director, 'placed', '#111111');
   await director.whenSettled();
   assert.equal(director.statusFor('placed').state, 'live');
+  const states = [];
+  const unsubscribe = director.subscribe(() => states.push(director.statusFor('placed')?.state));
   claim.release();
   assert.equal(director.statusFor('placed').state, 'stopping');
   await clock.advance(450);
   await director.whenSettled();
+  unsubscribe();
+  assert.equal(states.at(-1), 'restored', 'the control must update without an unrelated render');
   const ended = director.statusFor('placed');
   assert.equal(ended.state, 'restored');
   assert.equal(ended.restored, true);
@@ -742,6 +756,18 @@ test('a reconnecting claim does not retry while its screen is behind, and retrie
 
 // ---- reconnect after the card restarted, and a refused permission ----
 import { ensureLiveStreamPermission } from './lightsDirector.js';
+
+test('a local HTTP page requests the exact owner permission before streaming to a paired card', async () => {
+  const calls = [];
+  const authority = { transport: 'direct-lna', readiness: { projectHead: 'head' }, issueOwnerCapability: async args => calls.push(args.expectedProjectHead) };
+  const options = { socketOpen: true, getAuthority: () => authority };
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: false }), false);
+  assert.deepEqual(calls, []);
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: true }), true);
+  authority.exactWritesRequired = true;
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: false }), true);
+  assert.deepEqual(calls, ['head', 'head']);
+});
 
 test('after a card restart the retired authority is replaced for the SAME card before the permission is asked', async () => {
   const calls = [];

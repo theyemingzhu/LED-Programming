@@ -3,7 +3,7 @@ import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
 import { getCardLinkState } from './cardLink.js';
-import { readPersistedCardIdentity } from './cardIdentity.js';
+import { activeCardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard } from './cardConnection.js';
 
 // One owner for the lights in this window. Arrange, the wiring marker and a
@@ -29,17 +29,18 @@ const letGoError = reason => new Error(LET_GO_MESSAGES[reason] || 'Studio let go
 // from a caller holding its owner permission, which lasts a minute. Without it
 // the stream falls back to the card-page bridge, which a direct connection
 // does not have, and nothing reaches the strip. Ask before starting and again
-// while the stream runs. A page served over plain http streams over the card's
-// own socket and needs none. Returns false when this connection needs none.
+// while the stream runs. Local HTTP can use the socket only on legacy
+// connections. A paired card requiring exact writes rejects socket frames.
 export async function ensureLiveStreamPermission(host, {
   getAuthority = getActiveCardTransportAuthority,
   socketOpen = canPushDirectlyToCard(),
+  exactWritesRequired = activeCardRequiresExactWrites(),
   reacquire = reacquireCardTransportAuthority,
   getCardLink = getCardLinkState,
   readCardId = () => readPersistedCardIdentity()?.id || '',
 } = {}) {
-  if (socketOpen) return false;
   let authority = getAuthority(host);
+  if (socketOpen && !exactWritesRequired && !authority?.exactWritesRequired) return false;
   if (!authority) {
     // A card that restarted retired the authority tied to its old boot, so none
     // is left to ask with. Take a fresh one for this exact card (never another
@@ -78,6 +79,7 @@ const sameFields = (a, b, fields) => fields.every(field => a[field] === b[field]
 export function createLightsDirector({
   createSession,
   ensurePermission = async () => false,
+  permissionCurrent = () => true,
   reclaim = async () => {},
   fps = 18,
   releaseGraceMs = 400,
@@ -119,7 +121,7 @@ export function createLightsDirector({
   // The permission for a host, fetched at most once in permissionFreshMs.
   function permissionFor(host) {
     const fetchedAt = permissionAt.get(host);
-    if (fetchedAt !== undefined && now() - fetchedAt < permissionFreshMs) return Promise.resolve();
+    if (fetchedAt !== undefined && now() - fetchedAt < permissionFreshMs && permissionCurrent(host)) return Promise.resolve();
     if (permissionInFlight.has(host)) return permissionInFlight.get(host);
     const fetching = Promise.resolve().then(() => ensurePermission(host)).then(() => {
       permissionAt.set(host, now());
@@ -308,6 +310,10 @@ export function createLightsDirector({
     if (!ending) return;
     const token = current;
     token.stopping = true;
+    // The token now fences the final send. Subscribers read statusFor()
+    // synchronously during the final commit. Leaving winding set until
+    // afterwards held the button on Stopping until the next unrelated poll.
+    winding = false;
     stopTimers();
     commit({ state: 'stopping', delivered: false });
     try {
@@ -320,8 +326,6 @@ export function createLightsDirector({
       dropSession();
       forgetPermissions();
       commit({ state: 'error', delivered: false, error, restored: false });
-    } finally {
-      winding = false;
     }
   }
 
@@ -409,7 +413,8 @@ export function createLightsDirector({
     winding = true;
     enqueue(async () => {
       if (claims.size === 0 && session) await stopSession();
-      winding = false;
+      // A pending start can have gone away without creating a session.
+      if (winding) { winding = false; emit(); }
     });
   }
 
@@ -627,6 +632,9 @@ export function getLightsDirector() {
     shared = createLightsDirector({
       createSession: options => createLeanLightsSession(options),
       ensurePermission: host => ensureLiveStreamPermission(host),
+      // A recent permission belongs to one boot and transport. A restart
+      // or re-pair can replace it while the host address stays the same.
+      permissionCurrent: host => !activeCardRequiresExactWrites() || Boolean(getActiveCardTransportAuthority(host)?.ownerCapability),
       reclaim: host => reclaimCardFrameStreams(host),
       visibility: typeof document === 'undefined' ? null : {
         isHidden: () => document.visibilityState === 'hidden',

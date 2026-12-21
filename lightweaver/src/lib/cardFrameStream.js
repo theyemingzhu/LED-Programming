@@ -401,12 +401,15 @@ function revokedStreamError(reason = 'authority-revoked') {
 }
 
 export const HTTP_FRAME_RETRIES = 3;
+// LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
+// from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
+export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
 
 export function createHttpFrameTransport(host = '', {
   authority,
   fetchImpl = globalThis.fetch,
   nowImpl = () => Date.now(),
-  maxChunkPixels = FRAME_CHUNK_MAX_PIXELS,
+  maxChunkPixels = HTTP_FRAME_CHUNK_MAX_PIXELS,
   leaseRefreshMarginMs = 500,
 } = {}) {
   if (!authority || !['direct-lna', 'local-origin'].includes(authority.transport)) {
@@ -433,9 +436,20 @@ export function createHttpFrameTransport(host = '', {
     assertAuthority();
     if (authority.exactWritesRequired || activeCardRequiresExactWrites()) {
       if (!authority.exactWritesRequired || typeof authority.request !== 'function') throw revokedStreamError();
-      const result = await authority.request(path, { method: 'POST', body });
-      assertAuthority();
-      return result;
+      try {
+        const result = await authority.request(path, { method: 'POST', body });
+        assertAuthority();
+        return result;
+      } catch (cause) {
+        // The exact-write client reports ordinary HTTP errors as 'http'.
+        // Keep its identity/boot refusals intact. A lost lease or expired
+        // permission needs the same recovery on both HTTP paths.
+        if (cause?.reason !== 'http') throw cause;
+        assertAuthority();
+        throw Object.assign(new Error(cause.message, { cause }), {
+          reason: 'http-frame-failed', status: cause.status, cardSaid: cause.message,
+        });
+      }
     }
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method: 'POST',
@@ -533,7 +547,7 @@ export function createHttpFrameTransport(host = '', {
         throw error;
       }
       let wireSequence = requestedSequence;
-      const chunkSize = Math.max(1, Math.min(FRAME_CHUNK_MAX_PIXELS, Number(maxChunkPixels) || FRAME_CHUNK_MAX_PIXELS));
+      const chunkSize = Math.max(1, Math.min(HTTP_FRAME_CHUNK_MAX_PIXELS, Math.trunc(Number(maxChunkPixels)) || HTTP_FRAME_CHUNK_MAX_PIXELS));
       let last = { ok: true };
       for (let start = 0; start < pixels.length; start += chunkSize) {
         if (!isCurrent()) return { ok: true, fenced: true };
@@ -595,7 +609,7 @@ export function createHttpFrameTransport(host = '', {
           // A refused permission is not a lost lease: asking again with the same
           // permission only repeats the refusal, so it goes up at once.
           if (attempt >= HTTP_FRAME_RETRIES || error?.reason !== 'http-frame-failed'
-            || error.status === 401 || error.status === 403
+            || error.status !== 409
             || Number.isSafeInteger(Number(options.sequence)) || revoked) throw error;
           // A card with studioStreamPriority hands the lights to whoever leased last.
           // If it names another window, asking again would take them straight back
