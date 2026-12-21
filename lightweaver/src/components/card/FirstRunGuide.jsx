@@ -230,7 +230,8 @@ function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, c
               ) : null
             ) : doors[step.id] ? (
               <button type="button" className={`btn${step.current ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
-                disabled={busy || finding || !step.current} aria-busy={step.id === 'card' && finding || undefined} onClick={doors[step.id]}>
+                disabled={busy || !step.current} aria-disabled={finding || undefined}
+                aria-busy={step.id === 'card' && finding || undefined} onClick={finding ? undefined : doors[step.id]}>
                 {step.id === 'card' && finding ? 'Checking…' : labelFor(step)}
               </button>
             ) : null}

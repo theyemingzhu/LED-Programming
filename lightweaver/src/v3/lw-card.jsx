@@ -93,7 +93,10 @@ const SUPPORT_GROUPS = [
 function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind }) {
   return (
     <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
-      <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card" disabled={checking} onClick={onSetUpCard}>
+      {/* Disabling the focused button during the USB check moves focus to
+          the document, so Escape from the options panel loses its opener. */}
+      <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card"
+        aria-disabled={checking || undefined} onClick={checking ? undefined : onSetUpCard}>
         <strong>{checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>

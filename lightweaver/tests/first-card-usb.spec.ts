@@ -65,3 +65,27 @@ test('a restart between USB and Wi-Fi offers recovery without pairing a stale ca
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
+
+test('checking the cable keeps keyboard focus and ignores repeated Enter until Escape returns to Find', async ({ page }) => {
+  await firstStart(page, true, 'previous-boot');
+  await page.evaluate(() => {
+    const serial = (navigator as any).serial;
+    const original = serial.getPorts;
+    const paused = new Promise<void>(release => { (window as any).__releasePorts = release; });
+    serial.getPorts = async () => { await paused; return original(); };
+  });
+  const find = page.getByTestId('first-run-card-door');
+  await find.focus();
+  await page.keyboard.press('Enter');
+  await expect(find).toBeDisabled();
+  await expect(find).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => (window as any).__releasePorts());
+  await expect(page.getByRole('button', { name: 'Inspect card over USB' })).toBeVisible();
+  await expect(page.locator('#card-connection-center')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(find).toBeFocused();
+  await expect(find).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+});
