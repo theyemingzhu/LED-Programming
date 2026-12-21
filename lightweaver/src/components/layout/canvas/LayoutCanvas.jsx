@@ -1444,7 +1444,8 @@ export function LayoutCanvas({
             )}
             {overlayActive && overlayCanvas.selected && overlayCanvas.selected.picture.mode !== 'take' && !isEditingGesture && (
               <PlacedLookFrame look={overlayCanvas.selected.picture} svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef}
-                               onChange={overlayCanvas.onFrameChange}/>
+                               onChange={overlayCanvas.onFrameChange}
+                               locked={overlayCanvas.selected.locked === true} onLockChange={overlayCanvas.onLockChange}/>
             )}
             {paintOn && (
               <PaintLiveTouch svgRef={svgRef} scale={annotationScale} spaceRef={spaceRef} strips={paintStrips} centre={paintBounds?.centre}/>

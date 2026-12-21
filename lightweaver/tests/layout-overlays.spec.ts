@@ -73,6 +73,54 @@ test('a placed swatch adds an overlay that is saved with the arrangement, and it
   await expect.poll(async () => (await overlaysSaved(page)).map((overlay: any) => overlay.id)).toEqual(['o2', 'o1']);
 });
 
+// The frame moves from anywhere inside it, and a lock keeps it where it is:
+// no drag, no corners, no nudge, and a press inside goes through to the strips.
+test('an overlay frame drags from its middle, and once locked it stays put until unlocked', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  await page.getByTestId('placed-swatch-rings-tide').click();
+  const frame = page.getByTestId('placed-look-frame');
+  await expect(frame).toBeVisible();
+  const where = async () => [Number(await frame.getAttribute('data-x')), Number(await frame.getAttribute('data-y'))];
+  const body = page.getByTestId('placed-look-body');
+  const grab = async (dx: number, dy: number) => {
+    const box = (await body.boundingBox())!;
+    // A third of the way in: inside the frame, off the centre mark.
+    const from = { x: box.x + box.width / 3, y: box.y + box.height / 3 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 3 });
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 3 });
+    await page.mouse.up();
+  };
+  const [x0, y0] = await where();
+  await grab(60, 40);
+  await expect.poll(async () => (await where())[0]).toBeGreaterThan(x0);
+  const [x1, y1] = await where();
+  expect(y1).toBeGreaterThan(y0);
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.picture?.frame?.x).toBeCloseTo(x1, 1);
+
+  await page.getByTestId('placed-look-lock').click();
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.locked).toBe(true);
+  await expect(frame).toHaveAttribute('data-locked', 'true');
+  await expect(page.getByTestId('placed-look-move')).toHaveCount(0);
+  await expect(page.getByTestId('placed-look-corner-0')).toHaveCount(0);
+  await expect(page.getByTestId('overlay-lock-o1')).toHaveAttribute('aria-pressed', 'true');
+  await grab(-80, -50);
+  await frame.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(300);
+  expect(await where()).toEqual([x1, y1]);
+
+  // The row's lock undoes it, and the frame moves again; the lock survives a reload.
+  await page.getByTestId('overlay-lock-o1').click();
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.locked).toBeFalsy();
+  await expect(page.getByTestId('placed-look-move')).toBeVisible();
+  await page.getByTestId('overlay-lock-o1').click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect.poll(async () => (await overlaysSaved(page))[0]?.locked).toBe(true);
+});
+
 test('Delete on a selected overlay row, Remove, or the bin takes an overlay out of the project', async ({ page }) => {
   await openArrange(page);
   await overlaysTab(page);
@@ -94,7 +142,7 @@ test('Delete on a selected overlay row, Remove, or the bin takes an overlay out 
   await expect.poll(async () => (await overlaysSaved(page)).length).toBe(0);
 });
 
-test('an overlay row reads like a layer row and has no controls but its eye; dragging it onto another reorders', async ({ page }) => {
+test('an overlay row reads like a layer row and has no controls but its eye and lock; dragging it onto another reorders', async ({ page }) => {
   await twoLayers(page);
   await overlaysTab(page);
   await page.getByTestId('placed-swatch-rings-tide').click();
@@ -104,7 +152,7 @@ test('an overlay row reads like a layer row and has no controls but its eye; dra
   const row = page.getByTestId('overlay-row-o1');
   await expect(row).toHaveClass(/lyr-row/);
   await expect(row.locator('input, select')).toHaveCount(0);
-  await expect(row.locator('button')).toHaveCount(1); // the eye
+  await expect(row.locator('button')).toHaveCount(2); // the eye and the lock
   await expect(row.getByTestId('overlay-name-o1')).toHaveText('Tide rings');
   await expect(row.getByTestId('overlay-amount-o1')).toHaveText('100%');
   const layer = await page.getByTestId('layer-row-l1').boundingBox();
@@ -378,7 +426,7 @@ test('a double-click anywhere on an overlay row opens Overlay options with the n
 
   // The row is still a layer row: its eye is its only control.
   await expect(row.locator('input, select')).toHaveCount(0);
-  await expect(row.locator('button')).toHaveCount(1);
+  await expect(row.locator('button')).toHaveCount(2); // the eye and the lock
 });
 
 test('a preset is one click: the LEDs and the summary change, the chip shows selected until a value moves, and one Undo takes it back', async ({ page }) => {

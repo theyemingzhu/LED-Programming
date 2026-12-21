@@ -303,6 +303,53 @@ test('scrubbing to a time shows the same lights from wherever the playhead came'
   expect(fromDay).not.toBe(night);
 });
 
+// A Looks Moment (a pattern from the Patterns library) is drawn as its own
+// pattern. It used to be drawn as the open comp, so scrubbing from Fire to
+// Ocean left the canvas on Fire.
+test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const picker = page.getByTestId('layout-primitive-picker');
+  await picker.getByRole('button', { name: 'Rings', exact: true }).click();
+  await picker.getByRole('button', { name: /Create/ }).click();
+  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
+    const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
+    const layer = (n: number) => ({ id: `l${n}`, name: `Layer ${n}`, mirrorOf: null, look: { swatchId: 'fire' }, children: ids.filter((_, i) => i % 2 === n - 1).map(stripId => ({ stripId })) });
+    project.layout.groupings = { version: 3, activeId: 'g1', swatches: {}, groupings: [
+      { id: 'g1', name: 'Piece', seeded: true, stripLooks: {}, layers: [1, 2].map(layer) },
+    ] };
+    const cut = { ms: 0, kind: 'cut' };
+    project.devices.standaloneController = { ...(project.devices.standaloneController || {}), playlist: [
+      { id: 'fire', type: 'pattern', patternId: 'fire', groupingId: 'g1', label: 'Fire', dwellSeconds: 10, enabled: true, fade: cut },
+      { id: 'ocean', type: 'pattern', patternId: 'ocean', groupingId: 'g1', label: 'Ocean', dwellSeconds: 10, enabled: true, fade: cut },
+    ] };
+    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
+  });
+  await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('timeline-ruler')).toBeVisible();
+  // Red against blue, summed over the LEDs: Fire is red, Ocean is blue.
+  const tint = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="strip-led-cores-"] circle')].reduce((sum, dot) => {
+    const [r, , b] = (dot.getAttribute('fill')?.match(/\d+/g) || ['0', '0', '0']).map(Number);
+    return sum + r - b;
+  }, 0));
+  const scrubTo = async (seconds: number, clock: string) => {
+    const ruler = (await page.getByTestId('timeline-ruler').boundingBox())!;
+    await page.mouse.click(ruler.x + ruler.width * (seconds / 20), ruler.y + ruler.height / 2);
+    await expect(page.getByTestId('timeline-time')).toHaveText(clock);
+  };
+  await scrubTo(4, '0:04 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+  await scrubTo(15, '0:15 / 0:20');
+  await expect.poll(tint).toBeLessThan(0);
+  await scrubTo(5, '0:05 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+});
+
 test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses the kind, its edge the length, and the loop seam edits the first Moment', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);

@@ -17,7 +17,7 @@
 //   { kind: 'pattern', patternId, groupingId } or { kind: 'plain' } (a saved
 //   look or a recording, which Studio cannot draw itself: the open arrangement).
 
-import { groupingLines, normalizeGroupings, resolveGrouping, setLayerLook } from './groupings.js';
+import { allLayers, groupingLines, normalizeGroupings, resolveGrouping, setLayerLook, setStripLook } from './groupings.js';
 import { layerTransitionStartMs, lightAmount, momentState, warpedMs } from './timeline.js';
 import { mirrorSourceIndex } from './mirrorFrame.js';
 import { columnView, firstColumnId, selectColumn } from './compColumns.js';
@@ -119,14 +119,24 @@ export function resolvedGroupingForSource(groupingsState, source) {
   // A comp of an arrangement with columns shows its own comp (column). A comp
   // Moment that names none plays the first comp, as on the card
   // (compColumns.setCellLook, columnView), never whichever comp is open now.
-  const columnId = source?.kind === 'comp' ? source.columnId || firstColumnId(base) : null;
+  // A pattern Moment plays its pattern on every line of its arrangement: each
+  // layer that is not a mirror, and each strip with a look of its own, takes
+  // the pattern (a mirror keeps copying its source).
+  const drawn = source?.kind === 'comp' || source?.kind === 'pattern';
+  const columnId = drawn ? source.columnId || firstColumnId(base) : null;
   let next = columnId ? selectColumn(state, base.id, columnId) : state;
   if (source?.kind === 'comp') {
     for (const [layerId, swatchId] of Object.entries(source.swatches || {})) {
       next = setLayerLook(next, base.id, layerId, { swatchId });
     }
+  } else if (source?.kind === 'pattern' && source.patternId) {
+    const view = (columnId ? columnView(next, base.id, columnId) : null) || next.groupings.find(item => item.id === base.id);
+    for (const layer of allLayers(view?.layers || [])) {
+      if (!layer.mirrorOf) next = setLayerLook(next, base.id, layer.id, { swatchId: source.patternId });
+    }
+    for (const stripId of Object.keys(view?.stripLooks || {})) next = setStripLook(next, base.id, stripId, null);
   }
-  return resolveGrouping(next, (source?.kind === 'comp' ? columnView(next, base.id, columnId) : null) || next.groupings.find(item => item.id === base.id));
+  return resolveGrouping(next, (drawn ? columnView(next, base.id, columnId) : null) || next.groupings.find(item => item.id === base.id));
 }
 
 /** The lines a Wipe or Dissolve spreads over, from a resolved arrangement (see mixFrames). `order` is every strip id in wiring order. */

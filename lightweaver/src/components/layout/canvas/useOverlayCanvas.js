@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { activeGrouping } from '../../../lib/groupings.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
-import { overlaysOf, updateOverlay } from '../../../lib/overlays.js';
+import { overlaysOf, setOverlayLocked, updateOverlay } from '../../../lib/overlays.js';
 import { overlayHistoryStep, selectedOverlayIn, useSelectedOverlay } from '../layers/overlayStore.js';
 
 // What the Layout canvas needs to draw the open arrangement's overlays: the
@@ -22,6 +22,10 @@ export function useOverlayCanvas({ strips, enabled }) {
     if (!groupingId || !selectedId) return;
     update(current => updateOverlay(current, groupingId, selectedId, { picture }), { history: overlayHistoryStep(selectedId) });
   }, [update, groupingId, selectedId]);
+  const onLockChange = useCallback(locked => {
+    if (!groupingId || !selectedId) return;
+    update(current => setOverlayLocked(current, groupingId, selectedId, locked), { history: overlayHistoryStep(selectedId) });
+  }, [update, groupingId, selectedId]);
   const active = Boolean(enabled) && (showing.length > 0 || Boolean(selected));
-  return { active, showing, selected, onFrameChange, grouping };
+  return { active, showing, selected, onFrameChange, onLockChange, grouping };
 }
