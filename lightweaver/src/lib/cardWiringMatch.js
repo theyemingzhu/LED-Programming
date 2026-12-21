@@ -38,7 +38,7 @@ const pinName = formatGpio;
 // Layout keeps unused output rows, but installation omits them. Only skip
 // an explicitly empty row. Missing counts on older cards are not evidence
 // that a pin is unused.
-function unusedOutput(output) {
+export function unusedOutput(output) {
   const counts = [output?.pixels, output?.count, output?.pixelCount].filter(v => v != null);
   return counts.length > 0 && counts.every(value => value === 0)
     && Array.isArray(output?.segments) && output.segments.length === 0;
