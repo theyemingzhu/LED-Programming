@@ -66,7 +66,20 @@ async function seedPiece(page: Page, defs: StripDef[]) {
   }
   await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBe(defs.length);
   await expect.poll(async () => (await saved(page))?.layout?.wiring?.runs?.length).toBe(defs.length);
-  await page.evaluate((stripDefs: StripDef[]) => {
+  const strips = (await saved(page)).layout.strips;
+  const ids = Object.fromEntries(defs.map((def, index) => [def.name, strips[index].id]));
+  // The editor can still flush its four plain strips on pagehide. Install
+  // the fixture once, before the next editor mounts, so that last autosave
+  // cannot race either the geometry or the two layers. Later reloads must
+  // use Studio's own saved copy.
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    const pending = sessionStorage.getItem('test.wings.next');
+    if (!pending) return;
+    sessionStorage.removeItem('test.wings.next');
+    localStorage.setItem('lw_autosave_v3', pending);
+  });
+  await page.evaluate(({ stripDefs, arrangement }: { stripDefs: StripDef[], arrangement: any }) => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     project.layout.strips = project.layout.strips.map((strip: any, index: number) => {
       const def = stripDefs[index];
@@ -74,13 +87,13 @@ async function seedPiece(page: Page, defs: StripDef[]) {
       return { ...rest, name: def.name, pathData: def.d, x: 0, y: 0, reversed: false, sourceLayerId: null, sourcePathId: null };
     });
     project.layout.symmetryOfferDismissed = true;
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  }, defs);
+    project.layout.groupings = arrangement;
+    sessionStorage.setItem('test.wings.next', JSON.stringify(project));
+  }, { stripDefs: defs, arrangement: twoLayers(ids) });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.la-strip-row')).toHaveCount(defs.length);
-  const ids: string[] = await page.evaluate(() => (JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout?.strips || [])
-    .map((strip: any) => strip.id));
-  return Object.fromEntries(defs.map((def, index) => [def.name, ids[index]]));
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
+  return ids;
 }
 
 const PIECE: StripDef[] = [
@@ -121,11 +134,6 @@ async function blankCardAndWings(page: Page, observePlayback = false) {
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   const ids = await seedPiece(page, PIECE);
-  await page.evaluate(({ arrangement }: { arrangement: any }) => {
-    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
-    project.layout.groupings = arrangement;
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  }, { arrangement: twoLayers(ids) });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.la-strip-row')).toHaveCount(PIECE.length);
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
