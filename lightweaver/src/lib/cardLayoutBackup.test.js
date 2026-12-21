@@ -46,6 +46,23 @@ function fakeAuthority({ ownerCapability = 'cap' } = {}) {
   return { cardId: 'c', ownerCapability, request: async () => ({}), issueOwnerCapability: async () => 'cap' };
 }
 
+test('only a confirmed empty project list can stop the initial backup reads', async () => {
+  const empty = Symbol('empty');
+  const authority = fakeAuthority();
+  for (const [reply, expected] of [
+    [{ ok: true, projects: [] }, empty], [[], empty], [null, null], [{}, null],
+    [{ ok: false, projects: [] }, null], [{ projects: [{}] }, null],
+  ]) {
+    let bounded = false;
+    authority.request = async (_path, { signal }) => {
+      bounded = signal instanceof AbortSignal;
+      return reply;
+    };
+    assert.equal(await readCardLayoutBackup({ authority, emptyResult: empty }), expected);
+    assert.equal(bounded, true);
+  }
+});
+
 test('a card that needs a touch is skipped, never written', async () => {
   let called = false;
   const result = await writeCardLayoutBackup({

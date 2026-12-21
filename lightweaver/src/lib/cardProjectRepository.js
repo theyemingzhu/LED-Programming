@@ -52,14 +52,16 @@ export function createCardProjectRepository({ authority, maxChunkBytes = CARD_PR
   const source = Object.freeze({ kind: 'card', cardId: authority.cardId || '', label: `Lightweaver ${authority.cardId || 'card'}` });
   return Object.freeze({
     source,
-    async list() {
+    async list({ strict = false, signal } = {}) {
       const capability = requireCapability(authority);
-      const result = await authority.request('/api/projects/list', { headers: ownerHeaders(authority, capability) });
-      return Array.isArray(result) ? result : (result?.projects || []);
+      const result = await authority.request('/api/projects/list', { headers: ownerHeaders(authority, capability), signal });
+      const projects = Array.isArray(result) ? result : result?.projects;
+      if (strict && (result?.ok === false || !Array.isArray(projects))) throw new Error('Could not read the list of card projects.');
+      return projects || [];
     },
-    async read(projectId) {
+    async read(projectId, { signal } = {}) {
       const capability = requireCapability(authority);
-      const result = await authority.request(`/api/projects/read?id=${queryId(projectId)}`, { headers: ownerHeaders(authority, capability) });
+      const result = await authority.request(`/api/projects/read?id=${queryId(projectId)}`, { headers: ownerHeaders(authority, capability), signal });
       return result ? validateProjectEnvelope(result.envelope || result) : null;
     },
     async save(envelope, expectedHead = null, { signal } = {}) {

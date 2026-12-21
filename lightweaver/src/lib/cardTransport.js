@@ -347,11 +347,12 @@ export function createTransportAuthority({
       }
       return nextStatus;
     },
-    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead } = {}) {
+    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal } = {}) {
       assertCurrent();
       if (!String(commissioningProof).trim()) throw new Error('Existing commissioning proof or deliberate physical-pairing confirmation is required.');
       const result = await request('/api/owner/capability', {
         method: 'POST',
+        signal,
         body: {
           ...immutableSnapshot,
           expectedProjectHead: expectedProjectHead || '',

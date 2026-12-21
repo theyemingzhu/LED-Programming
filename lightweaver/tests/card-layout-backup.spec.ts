@@ -25,6 +25,25 @@ const readBackup = (page: any) => page.evaluate(async () => {
   return authority ? readCardLayoutBackup({ authority, card: { capabilities: { ownerNoTouch: 1 } } }) : 'no-authority';
 });
 
+test('a clear empty reply is shared until the backup changes', async ({ page }) => {
+  const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
+  await openStudioOn(page, card);
+  const count = () => card.requests.filter(request => request.path === '/api/projects/list').length;
+  await expect.poll(count, { timeout: 15000 }).toBe(1);
+  // Cover two of the old 1.5 s polling intervals and another explicit reader.
+  await page.waitForTimeout(3200);
+  const readAgain = (invalidate: boolean) => page.evaluate(async refresh => {
+    const { readCardBackupOnce, forgetCardBackupReads } = await import('/src/v3/CardPickup.jsx');
+    const { getCardLinkState } = await import('/src/lib/cardLink.js');
+    if (refresh) forgetCardBackupReads();
+    return readCardBackupOnce(getCardLinkState());
+  }, invalidate);
+  expect(await readAgain(false)).toBeNull();
+  expect(count()).toBe(1);
+  expect(await readAgain(true)).toBeNull();
+  expect(count()).toBe(2);
+});
+
 test('Save to card writes a layout-only backup to the card, and it reads back', async ({ page }) => {
   const card = createCardSimulator({ ...cardState('installed-match'), ownerNoTouch: true });
   await card.install(page);

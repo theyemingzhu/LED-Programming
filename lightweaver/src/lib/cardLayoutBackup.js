@@ -96,18 +96,20 @@ export async function writeCardLayoutBackup({
  */
 export async function readCardLayoutBackup({
   authority, card, commissioningProof = 'owner-confirmed-physical-control', repositoryFactory = createCardProjectRepository,
+  emptyResult = null,
 } = {}) {
   try {
     if (!authority) return null;
     if (!String(authority.ownerCapability || '').trim()) {
       if (cardNeedsTouch(card || authority) || !authority.issueOwnerCapability) return null;
-      await authority.issueOwnerCapability({ commissioningProof });
+      await authority.issueOwnerCapability({ commissioningProof, signal: AbortSignal.timeout(3000) });
     }
     const repository = repositoryFactory({ authority });
-    const listed = await repository.list();
+    const listed = await repository.list({ strict: true, signal: AbortSignal.timeout(3000) });
+    if (Array.isArray(listed) && !listed.length) return emptyResult;
     const entry = listed?.[0];
     if (!entry?.projectId) return null;
-    const envelope = validateProjectEnvelope(await repository.read(entry.projectId));
+    const envelope = validateProjectEnvelope(await repository.read(entry.projectId, { signal: AbortSignal.timeout(6000) }));
     if (!envelope?.project) return null;
     const marker = envelope.project.backup;
     return {

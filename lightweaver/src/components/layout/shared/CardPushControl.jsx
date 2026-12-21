@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { useOpenCardProject } from '../../../v3/CardPickup.jsx';
+import { forgetCardBackupReads, useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../../state/useArtworkSend.js';
@@ -223,6 +223,7 @@ export function CardPushControl({
         owner: signedIn ? { accountId: cloudSession.username, name: cloudSession.displayName || cloudSession.username } : null,
         card: getCardLinkState().readiness,
       });
+      if (result.ok) forgetCardBackupReads();
       if (!result.ok && result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
     } catch { /* a backup is never a reason to fail a save */ }
   };

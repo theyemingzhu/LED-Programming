@@ -21,27 +21,29 @@ import { installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { readCardLayoutBackup } from '../lib/cardLayoutBackup.js';
 
-// The card's layout-only backup, read once per card boot (it never changes
-// without a save from this Studio, which clears it).
-const backupReads = new Map();
-export function readCardBackupOnce(cardLink) {
+// Consumers share the same result, including a confirmed empty list.
+// Missing permission and incomplete reads stay retryable. Hold only the latest
+// card, boot and project head, and discard it on a successful backup write.
+export const EMPTY_CARD_BACKUP = Symbol('empty card backup');
+let backupRead = null;
+export function readCardBackupResult(cardLink) {
   const cardId = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '').trim();
   const bootId = String(cardLink?.readiness?.bootId || '');
-  if (!cardId) return Promise.resolve(null);
-  const key = `${cardId}:${bootId}`;
-  if (!backupReads.has(key)) {
-    const authority = getActiveCardTransportAuthority();
-    if (!authority) return Promise.resolve(null);
-    const read = Promise.resolve()
-      .then(() => readCardLayoutBackup({ authority }))
-      .then(value => value || null, () => null);
-    backupReads.set(key, read);
-    // A miss is not final: let a later call with a fresh authority try again.
-    read.then(value => { if (!value) backupReads.delete(key); });
-  }
-  return backupReads.get(key);
+  if (!cardId || !bootId) return Promise.resolve(null);
+  const key = JSON.stringify([cardId, bootId, cardLink.readiness.projectHead || '', cardLink.disconnectGeneration]);
+  if (backupRead?.key === key) return backupRead.read;
+  const authority = getActiveCardTransportAuthority(cardLink.host);
+  if (!authority || authority.cardId !== cardId || authority.bootId !== bootId) return Promise.resolve(null);
+  const read = readCardLayoutBackup({ authority, emptyResult: EMPTY_CARD_BACKUP });
+  backupRead = { key, read };
+  read.then(value => { if (!value && backupRead?.read === read) backupRead = null; });
+  return read;
 }
-export function forgetCardBackupReads() { backupReads.clear(); }
+export async function readCardBackupOnce(cardLink) {
+  const result = await readCardBackupResult(cardLink);
+  return result === EMPTY_CARD_BACKUP ? null : result;
+}
+export function forgetCardBackupReads() { backupRead = null; }
 
 export function useOpenCardProject() {
   const { serializeProject, replaceProject, markProjectInstalled, origin } = useProject();
