@@ -50,6 +50,7 @@ export function useCardStatus({
     const result = await discoverCardStatus({
       preferredHost: readStoredCardHost(),
       expectedCard: readPersistedCardIdentity(),
+      activeLink: getCardLinkState(),
       timeoutMs,
       persist: false,
     });
@@ -111,6 +112,7 @@ export function useCardStatus({
         const result = await discoverCardStatus({
           preferredHost: readStoredCardHost(),
           expectedCard: readPersistedCardIdentity(),
+          activeLink: getCardLinkState(),
           timeoutMs,
           persist: false,
         });

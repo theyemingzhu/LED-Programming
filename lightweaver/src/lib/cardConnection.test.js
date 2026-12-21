@@ -314,6 +314,39 @@ test('verified host persistence refuses another card and setup AP address', asyn
   });
 });
 
+test('a verified mDNS link polls just the card, with fresh data and immediate fallback on refusal', async () => {
+  const browser = fakeBrowser('', 'lightweaver.local');
+  await withFakeBrowser(browser, async () => {
+    const card = { id: 'lw-gallery', pickerSelectionId: 'one' };
+    const host = 'lightweaver.local';
+    const link = {
+      state: 'connected-direct', host, card, expectedCard: card, validatedBootId: 'boot',
+      readiness: { cardId: card.id, bootId: 'boot' },
+    };
+    const poll = async (activeLink, refuse = false) => {
+      const requested = [];
+      const result = await cardConnection.discoverCardStatus({
+        expectedCard: card, preferredHost: host, activeLink, persist: false,
+        fetchImpl: async url => {
+          const name = new URL(url).hostname;
+          requested.push(name);
+          if (refuse && name === host) throw new TypeError('unreachable');
+          return { ok: true, json: async () => ({ cardId: card.id, bootId: 'new-boot' }) };
+        },
+      });
+      assert.equal(result.status.bootId, 'new-boot');
+      return requested;
+    };
+    assert.deepEqual(await poll(link), [host]);
+    assert.deepEqual(await poll(link, true), [host, '192.168.4.1']);
+    for (const changed of [
+      null, { ...link, state: 'revalidating' }, { ...link, validatedBootId: 'other' },
+      { ...link, handoffCorrelation: 'transfer' }, { ...link, expectedCard: { ...card, id: 'other' } },
+      { ...link, card: { id: 'other' } }, { ...link, expectedCard: { ...card, pickerSelectionId: 'two' } },
+    ]) assert.deepEqual(await poll(changed), [host, '192.168.4.1']);
+  });
+});
+
 test('a stalled URL card hint gets only a bounded head start before mDNS fallback', async () => {
   const browser = fakeBrowser('?cardHost=192.168.18.70');
   await withFakeBrowser(browser, async () => {

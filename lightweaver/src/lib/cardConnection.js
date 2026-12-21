@@ -326,13 +326,20 @@ function persistSelectedWinner(found, { persist, expectedCard }) {
 export async function discoverCardStatus({
   preferredHost = '',
   expectedCard = readPersistedCardIdentity(),
+  activeLink = null,
   timeoutMs = 900,
   persist = true,
   fetchImpl = globalThis.fetch,
 } = {}) {
   const hosts = candidateCardHosts(preferredHost, expectedCard);
   const sessionPreferred = isLocalCardHost(sessionPreferredCardHost) ? sessionPreferredCardHost : '';
-  const preferredTierHosts = sessionPreferred ? [sessionPreferred] : cardSpecificHosts(expectedCard);
+  // A verified link can be on lightweaver.local, which is deliberately
+  // excluded from saved per-card names. Let that live route answer before
+  // polling the setup hotspot on every tick. Refusal and the normal bounded
+  // fallback still apply. Never turn an unverified host into a probe target.
+  const live = hosts.includes(preferredHost) && matchesDirectRoute(activeLink, expectedCard, preferredHost);
+  const firstHost = sessionPreferred || (live ? preferredHost : '');
+  const preferredTierHosts = firstHost ? [firstHost] : cardSpecificHosts(expectedCard);
   const fallbackHosts = hosts.filter(host => !preferredTierHosts.includes(host));
   const controllers = [];
   const priorErrors = [];
@@ -405,18 +412,23 @@ export async function connectCardStatus({ isCurrent, expectedCard, ...options })
   return persistSelectedWinner(found, { persist: true, expectedCard });
 }
 
+function matchesDirectRoute(link, expectedCard, host) {
+  const status = link?.readiness;
+  return link?.state === 'connected-direct' && !link.handoffCorrelation
+    && host && link.host === host && expectedCard?.id && link.card?.id === expectedCard.id
+    && status?.cardId === expectedCard.id
+    && (!link.expectedCard?.id || link.expectedCard.id === expectedCard.id)
+    && (link.expectedCard?.pickerSelectionId || '') === (expectedCard.pickerSelectionId || '')
+    && link.validatedBootId && link.validatedBootId === status.bootId;
+}
+
 // Only the first background poll after startup can reuse a live check.
 // A persisted pairing alone never proves a card is online. A changed route,
 // boot, selection or handoff needs its own read.
 export function restoredCardStatus(link, expectedCard, host, now = Date.now()) {
-  const status = link?.readiness;
   const age = now - Date.parse(link?.acknowledgedAt || '');
-  if (link?.state !== 'connected-direct' || link.handoffCorrelation
-    || !host || link.host !== host || !(age >= 0 && age < 1000)
-    || !expectedCard?.id || link.card?.id !== expectedCard.id || status?.cardId !== expectedCard.id
-    || (link.expectedCard?.pickerSelectionId || '') !== (expectedCard.pickerSelectionId || '')
-    || !link.validatedBootId || link.validatedBootId !== status.bootId) return null;
-  return { connected: true, host, status };
+  if (!(age >= 0 && age < 1000) || !matchesDirectRoute(link, expectedCard, host)) return null;
+  return { connected: true, host, status: link.readiness };
 }
 
 export function reduceCardConnectionState(previous = {}, result = {}, {
