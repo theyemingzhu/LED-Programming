@@ -7,7 +7,7 @@ import {
 import { writeVerifiedFlash } from './flashPlan.js';
 import { cardIdFromEspMac } from './cardCommissioningFlow.js';
 import { espCanReportFirmwareIdentity, readLightweaverFirmwareIdentity } from './usbFirmwareIdentity.js';
-import { selectEspSerialPort } from './serialPortSelection.js';
+import { espFlashBaudRate, selectEspSerialPort } from './serialPortSelection.js';
 
 export { espCanReportFirmwareIdentity };
 
@@ -23,7 +23,7 @@ export async function connectESP({ port: suppliedPort = null, onAttempt, onLog }
     createTransport: selectedPort => new Transport(selectedPort, false),
     createLoader: ({ transport }) => new ESPLoader({
       transport,
-      baudrate: 921600,
+      baudrate: espFlashBaudRate(port),
       debugLogging: false,
       terminal: makeEspConnectTerminal(onLog),
     }),

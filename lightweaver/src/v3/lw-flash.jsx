@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
-import { selectEspSerialPort } from '../lib/serialPortSelection.js';
+import { isCh340Port, selectEspSerialPort } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
@@ -2314,8 +2314,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       wifiSessionRef.current = null;
       try {
         if (choosePort) context.port = await navigator.serial.requestPort();
+        const waitForUartBoot = context.justReset && isCh340Port(context.port);
+        context.justReset = false;
         const session = await openUsbWifiSession({ port: context.port, expected: context.expected,
-          helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0 });
+          helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0, waitForUartBoot });
         if (!mountedRef.current) { await session.close(); return null; }
         reportInstallFirmwareEvidence({ ...session.identity, id: session.identity.cardId, source: 'usb-runtime' });
         if (context.kind === 'preserving-update') {
@@ -2387,6 +2389,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           ? previousStatus
           : { state: 'error', message: usbWifiErrorMessage(error?.code) });
         if (context.kind === 'preserving-update' && !preservingUsbRuntimeVerifiedRef.current) {
+          if (isCh340Port(context.port) && ['timeout', 'disconnected'].includes(error?.code)) {
+            throw new Error('No running firmware reply on CH340. Some releases only answer on native ESP32 USB. Keep the cable connected and use Check running firmware over local network. The update result remains unknown.');
+          }
           throw new Error(`${usbWifiErrorMessage(error?.code)} The update result remains unknown.`);
         }
         return null;
@@ -2447,14 +2452,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           throw new Error('Could not select the updated USB card. Retry with the same card.');
         }
       }
-      const usbInfo = selectedPort.getInfo?.();
-      if (usbInfo?.usbVendorId === 0x1a86 && usbInfo?.usbProductId === 0x7523) {
-        // This signed firmware's runtime identity is on the ESP32 native USB
-        // interface. The CH340 UART can reach ROM, but resetting the board
-        // through it cannot make that runtime response available there.
-        throw new Error('The CH340 connection cannot report running firmware. Keep this cable connected and use Check running firmware over local network, or select the card’s native ESP32 USB connection.');
-      }
-      if (resultUnknown) {
+      // CH340 identifies the adapter, not the running firmware. Ask for an
+      // exact runtime reply without forcing a working UART into the ROM.
+      const uart = isCh340Port(selectedPort);
+      if (resultUnknown && !uart) {
         // A failed transfer may have left the card in the ESP ROM loader. The
         // retained port (or manual recovery's newly selected port) gets the
         // exact MAC check before the existing software reset; this path never
@@ -2484,7 +2485,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       }
       wifiInstallRef.current = {
         kind: 'preserving-update', port: selectedPort, attempt: saved.usbWifiAttempt || null,
-        helloReadyTimeoutMs: resultUnknown ? 12_000 : 0,
+        justReset: Boolean(port && !resultUnknown),
+        helloReadyTimeoutMs: (resultUnknown && !uart) || (port && !resultUnknown) ? 12_000 : 0,
         expected: { cardId: saved.cardId, firmwareVersion: saved.targetFirmwareVersion,
           buildId: saved.targetBuildId, buildNumber: saved.targetBuildNumber,
           previousBootId: saved.previousBootId || '' },
@@ -2780,7 +2782,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         });
         setCardState(previous => ({ state: 'verifying', hardware: previous.hardware, error: '' }));
         wifiInstallRef.current = {
-          flow: started, port: serialPort,
+          flow: started, port: serialPort, justReset: true, helloReadyTimeoutMs: 12_000,
           expected: { cardId: cardState.hardware.cardId, firmwareVersion: manifest.firmwareVersion,
             buildId: manifest.buildId, buildNumber: manifest.buildNumber,
             previousBootId: cardLink?.card?.id === cardState.hardware.cardId ? cardLink?.readiness?.bootId : '' },

@@ -689,6 +689,16 @@ test('[usb-ch340-recovery] a UART adapter explains the LAN option without resett
   });
 });
 
+test('[usb-ch340-runtime] a responding UART can verify the exact runtime without a ROM reset', async ({ page }) => {
+  await openPreservingUsbWifiFixture(page, { ch340: true, savedPhase: 'restarting' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Resume Wi-Fi setup with USB' }).click();
+  await expect(page.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi)).toMatchObject({
+    romConnects: 0, resets: 0, bootstrapRuns: 0, provisions: 0,
+  });
+});
+
 test('[factory-exact-card] factory recovery only offers erase after selecting the intended card', async ({ page }) => {
   await openPreservingUsbWifiFixture(page, { savedUpdate: false });
   await page.evaluate(() => {
