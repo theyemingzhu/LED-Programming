@@ -50,7 +50,7 @@ import { withStudioHardwareOperation } from '../../../lib/studioHardwareOperatio
 import { acquireCardWriteLease } from '../../../lib/cardWriteLease.js';
 import { clearCardProject } from '../../../lib/cardClearProject.js';
 import { BENCH_PROJECT_ID } from '../../../lib/benchConfig.js';
-import { setLightTestActivity } from '../../../lib/lightTestActivity.js';
+import { getLightTestActivity, setLightTestActivity } from '../../../lib/lightTestActivity.js';
 import { mergeCardLooksIntoController, readCardLooksController } from '../../../lib/lookLossGuard.js';
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../../../lib/cardLink.js';
 import { installRecordedMediaForRuntimePackage } from '../../../lib/cardRecordedMedia.js';
@@ -963,10 +963,12 @@ export function CardPushControl({
   const finishWiringTest = async visible => {
     if (!wiringCandidate) return;
     let confirmedAttempt = null;
+    let finishingActivity = null;
     await withCardWriteOwnership('finish-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('finish-wiring', async () => {
     if (!wiringCandidate) return;
     setWiringTestState(visible ? 'confirming' : 'rolling-back');
     setLightTestActivity('finishing');
+    finishingActivity = getLightTestActivity();
     try {
       if (visible) {
         assertCurrentAttempt(wiringCandidate.attempt);
@@ -998,8 +1000,8 @@ export function CardPushControl({
           projectFingerprint: wiringCandidate.attempt.prepared.config.projectFingerprint,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
-        setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup.`);
-        setWiringTestState('confirmed');
+        setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup. Checking card status…`);
+        setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
@@ -1016,12 +1018,16 @@ export function CardPushControl({
       setWiringTestState('failed');
       setPushStatus(error.message || 'The card could not finish the wiring test. It will roll back automatically when the timer ends.');
     } finally {
-      setLightTestActivity('');
+      if (!confirmedAttempt && getLightTestActivity() === finishingActivity) setLightTestActivity('');
     }
     }));
     if (!confirmedAttempt) return;
     try {
+      // The card has confirmed the wiring. Keep the same step on screen
+      // through the final reads, even if a background check still has
+      // the old boot. Don't dismiss a newer operation on the way out.
       await publishVerifiedReadiness(confirmedAttempt.prepared, confirmedAttempt.host, CARD_SLOW_READ_MS);
+      setPushStatus(`Wiring confirmed. Revision ${confirmedAttempt.revision} is now the card’s working setup.`);
       const { mediaProject, prepared } = confirmedAttempt;
       const confirmedRunIds = (mediaProject?.compiledWiring?.runs || []).filter(run => run.type === 'strip').map(run => run.id);
       recordInstallerWiringConfirmation({ cardId: prepared.cardId, projectId: confirmedAttempt.projectId, wiring: mediaProject?.wiring, confirmedRunIds });
@@ -1031,6 +1037,9 @@ export function CardPushControl({
     } catch (error) {
       dispatchAction({ type: 'fail', error: 'The confirmed card status did not reach Studio.' });
       setPushStatus(error.message || 'The wiring is confirmed, but Studio could not refresh the card. Read this card again before opening Patterns.');
+    } finally {
+      setWiringTestState('confirmed');
+      if (getLightTestActivity() === finishingActivity) setLightTestActivity('');
     }
   };
 
@@ -1197,6 +1206,7 @@ export function CardPushControl({
       {pushStatus && !(installerSetup && wiringTestState === 'testing') && (
         <div
           className={`la-card-push-banner ${action.status === 'confirmed' ? 'is-ok' : action.status === 'failed' ? 'is-err' : 'is-pending'}`}
+          aria-busy={['starting', 'confirming', 'rolling-back', 'publishing'].includes(wiringTestState) || undefined}
           {...(installAlreadyCurrent
             ? { 'data-testid': 'card-install-already-current' }
             : installRestarting ? { 'data-testid': 'card-install-restarting' } : {})}

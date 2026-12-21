@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { activeLightTestPhase, getLightTestActivity, subscribeLightTestActivity } from '../lib/lightTestActivity.js';
 import { createPortal } from 'react-dom';
 import { IconChevron, IconLayout } from '../components/card/CardIcons.jsx';
 import { formatGpio } from '../lib/cardPinout.js';
@@ -504,18 +505,27 @@ export function SetupScreen({
     }
   }, [journey.setupComplete]);
 
+  const installIntentOpen = new URLSearchParams(window.location.hash.slice(1)).get('next') === 'patterns';
+  // During our own light test, fresh reads may momentarily suggest Wi-Fi
+  // setup or a different project. Keep the current step and its focus in
+  // place. This is display only. The install control still has to verify
+  // the exact card, candidate and boot before any confirmation.
+  const lightActivity = useSyncExternalStore(subscribeLightTestActivity, getLightTestActivity, getLightTestActivity);
+  const testing = installIntentOpen && Boolean(activeLightTestPhase(lightActivity))
+    && (['wiring-test', 'wiring-test-restart'].includes(cardLifecycle?.state)
+      || (exactTransport && cardLifecycle?.commandReady && cardLifecycle?.exactCard));
+  const shownPhase = testing ? 'verify' : journey.currentPhaseId;
   useEffect(() => {
     const previous = previousPhaseRef.current;
-    previousPhaseRef.current = journey.currentPhaseId || '';
-    if (!previous || !journey.currentPhaseId || previous === journey.currentPhaseId) return undefined;
+    previousPhaseRef.current = shownPhase || '';
+    if (!previous || !shownPhase || previous === shownPhase) return undefined;
     const frame = requestAnimationFrame(() => {
-      document.querySelector(`[data-testid="setup-phase-${journey.currentPhaseId}"]`)?.focus();
+      document.querySelector(`[data-testid="setup-phase-${shownPhase}"]`)?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [journey.currentPhaseId]);
+  }, [shownPhase]);
 
   const go = hash => { window.location.hash = hash; };
-  const installIntentOpen = new URLSearchParams(window.location.hash.slice(1)).get('next') === 'patterns';
   // Where a finished setup sends the owner. `journey.resumeDestination` has
   // existed since the journey was written and nothing ever read it — this
   // button hard-coded Patterns — so an owner who was mid-playlist, followed the
@@ -1270,7 +1280,9 @@ export function SetupScreen({
   };
 
   const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview;
-  const setupPhases = missingPhases(journey);
+  const setupPhases = testing
+    ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
+    : missingPhases(journey);
   const lightsStillOpen = !installedHome && setupPhases.some(phase => phase.id === 'lights');
   const lightsSetupPhase = exactTransport && showSetupPhases && lightsStillOpen ? journey.currentPhaseId : null;
   const lastSeenOutputs = (rememberedInstalled ? displaySession.installation.outputs || [] : [])
@@ -1552,7 +1564,7 @@ export function SetupScreen({
               <span className={`m${healthFacts.length ? ' is-replaced' : ''}`} data-testid="setup-progress">
                 {installedHome ? 'Installed project' : journey.setupComplete
                   ? 'Setup complete'
-                  : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(journey.currentPhaseId) + 1)} of ${SETUP_CHAIN_IDS.length}`}
+                  : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
               </span>
             </div>
             {startActions}

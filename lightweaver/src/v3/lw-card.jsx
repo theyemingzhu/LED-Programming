@@ -811,6 +811,8 @@ function CardHomePanels({
             // A card mid-restart (a save restarts it on purpose) or being
             // re-read right after one is not a card to recover. Interruption
             // test D3, todo/plans/practice-card-interruptions.md.
+            : ['wiring-test', 'wiring-test-restart'].includes(lifecycleState)
+            ? ''
             : !ready && !wiringTestActive && cardRestartingOrRereading(cardLink, lifecycleState)
             ? 'The card is restarting to apply the change. Studio is re-reading it; checks are ready once it answers.'
             : !ready && !wiringTestActive
