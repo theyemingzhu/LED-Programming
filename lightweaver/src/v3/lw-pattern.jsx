@@ -92,7 +92,7 @@ import {
 import { cardRewire } from '../lib/cardRewireRule.js';
 import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
-import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { getCardLinkState, isCardLinkUserDisconnected, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
 import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
@@ -1008,9 +1008,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     // A try-out on the lights is not kept. While this screen is in front and
     // nothing has been tried, the card's own look is read; the first try marks
     // the screen dirty; leaving (or unmounting) puts the card's look back.
-    const previewRestoreRef = useRef({ captured: null, dirty: false, host: '', transport: '' });
-    previewRestoreRef.current.host = cardHost;
-    previewRestoreRef.current.transport = cardLink?.transport || '';
+    const previewRestoreRef = useRef({ captured: null, dirty: false, capturing: null, pending: null, returning: null });
     const previewRestoreReady = patternCardAccess === 'ready';
     const previewRestoreLook = cardLink?.readiness?.currentPatternId || '';
     useEffect(() => {
@@ -1018,19 +1016,34 @@ function writeSectionDisplayOrder(projectId, ids) {
       const state = previewRestoreRef.current;
       if (state.dirty) return undefined;
       let current = true;
-      void captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined }).then(captured => {
-        if (current && !state.dirty && captured) state.captured = captured;
+      state.captured = null;
+      state.capturing = Promise.resolve(state.returning).then(() => {
+        if (!current || state.dirty) return null;
+        // An idle read must not declare a just-opening card page closed.
+        if (cardLink?.transport === 'bridge' && !(hasCardBridge() && getCardBridgeState()?.verified)) return null;
+        return captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined });
+      }).then(captured => {
+        if (current && !state.dirty) state.captured = captured;
       });
       return () => { current = false; };
-    }, [active, previewRestoreReady, cardHost, cardLink?.transport, previewRestoreLook]);
+    }, [active, previewRestoreReady, cardHost, cardLink?.transport, cardLink?.bridgeLifecycle, previewRestoreLook]);
     const releaseTriedLook = useCallback(() => {
       const state = previewRestoreRef.current;
       if (!state.dirty) return;
-      const { captured, host, transport } = state;
+      const { captured, host, transport, pending, intent, disconnectGeneration } = state;
       state.dirty = false;
       state.captured = null;
+      state.pending = null;
       latestPreviewDelivery.current = null;
-      void releasePatternPreview(captured, { host, transport: transport === 'bridge' ? 'bridge' : undefined, preferBridge: transport === 'bridge' });
+      // The card can accept the final tap after the owner leaves Patterns.
+      // Finish that delivery first, including a possible lost acknowledgement.
+      const isCurrent = () => !state.dirty && !isCardLinkUserDisconnected()
+        && getCardLinkState().disconnectGeneration === disconnectGeneration
+        && readPersistedCardIdentity()?.id === captured?.status?.cardId;
+      state.returning = Promise.resolve(pending).catch(() => {}).then(() => {
+        if (!isCurrent()) return;
+        return releasePatternPreview(captured, { host, transport, preferBridge: transport === 'bridge', intent, isCurrent });
+      });
     }, []);
     useEffect(() => { if (!active) releaseTriedLook(); }, [active, releaseTriedLook]);
     useEffect(() => releaseTriedLook, [releaseTriedLook]);
@@ -1766,9 +1779,21 @@ function writeSectionDisplayOrder(projectId, ids) {
             revision: sequence,
             ...(expectedControlPatch ? { expectedControlPatch } : {}),
           };
-          previewRestoreRef.current.dirty = true;
-          await retryWhileTransient(
-            () => pushLivePreviewToCard(previewLook, previewOptions),
+          const restore = previewRestoreRef.current;
+          if (!restore.dirty) await restore.capturing;
+          if (sequence !== livePreviewSeq.current || !hasCurrentAuthority()) return;
+          restore.dirty = true;
+          restore.intent = previewLook;
+          restore.host = cardHost;
+          restore.transport = preferBridge ? 'bridge' : undefined;
+          restore.disconnectGeneration = getCardLinkState().disconnectGeneration;
+          restore.pending = retryWhileTransient(
+            () => {
+              if (sequence !== livePreviewSeq.current || !hasCurrentAuthority()) {
+                throw Object.assign(new Error('Preview changed.'), { reason: 'superseded' });
+              }
+              return pushLivePreviewToCard(previewLook, previewOptions);
+            },
             {
               attempts: 3,
               delayMs: 350,
@@ -1777,6 +1802,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                 : null),
             },
           );
+          await restore.pending;
           delivery.confirmed = true;
           if (sequence === livePreviewSeq.current && hasCurrentAuthority()) {
             dispatchPreviewAction({ type: 'confirm', revision: sequence });

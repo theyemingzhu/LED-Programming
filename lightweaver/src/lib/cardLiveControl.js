@@ -722,7 +722,9 @@ export function buildMirroredLedRepairPackage(runtimePackage = {}, options = {})
 
 async function postControlPayloadToHost(host, payload, options = {}) {
   const authority = options.authority || (!options.pinTransport && getActiveCardTransportAuthority(host));
-  if (authority) return authority.request('/api/control', { method: 'POST', body: payload });
+  if (authority) return authority.request('/api/control', {
+    method: 'POST', body: payload, signal: AbortSignal.timeout(options.timeoutMs || 2500),
+  });
   const binding = captureCardMutation(host, options.expectedCardId);
   await guardDirectCardMutation(host, {
     fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs || 2500,
@@ -831,7 +833,7 @@ async function readCardZones(host, input = {}) {
     if (acquired?.connected) authority = acquired;
     else if (acquired?.reason === 'wrong-card') throw new CardPushError('wrong-card', 'A different Lightweaver card answered.');
   }
-  if (authority) return requireBoundedControlObject(await authority.request('/api/zones'));
+  if (authority) return requireBoundedControlObject(await authority.request('/api/zones', { signal: AbortSignal.timeout(timeoutMs) }));
   if (options.transport === 'bridge' || (options.transport !== 'direct' && (hasVerifiedBridgeForHost(host) || isMixedContentBlocked()))) {
     return requireBoundedControlObject(await sendCardBridgeRequest('zones', {}, { host, timeoutMs }));
   }
