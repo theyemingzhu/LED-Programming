@@ -35,6 +35,16 @@ function fakePort(reply, { openFails = false } = {}) {
 }
 const ok = (request, extra = {}) => ({ ...GOOD, protocol: 'lightweaver-usb-wifi', version: 1, id: request.id, command: 'hello', ...extra });
 
+test('cancelling a background hello releases the port and never sends another request', async () => {
+  const controller = new AbortController();
+  const port = fakePort(() => { controller.abort(); return []; });
+  assert.equal(await helloUsbCard({ port, signal: controller.signal }), null);
+  assert.equal(await helloUsbCard({ port, signal: controller.signal }), null);
+  assert.equal(port.writes.length, 1);
+  assert.equal(port.opened, 1);
+  assert.equal(port.closed, 1);
+});
+
 test('valid reply resolves a frozen identity and closes the port', async () => {
   const port = fakePort(r => [ok(r)]);
   const hello = await helloUsbCard({ port, timeoutMs: 1500 });

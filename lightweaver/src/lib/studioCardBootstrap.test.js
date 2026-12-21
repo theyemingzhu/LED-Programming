@@ -40,6 +40,38 @@ test('stale DHCP address heals with one authorized hello and one independent sam
   assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
 });
 
+test('a silent old IP does not delay USB recovery for a full network timeout', { timeout: 1500 }, async () => {
+  const { options, next, paired } = changedAddress();
+  let oldSignal;
+  const probe = options.probeTransport;
+  options.probeTransport = args => {
+    if (args.host !== paired.address) return probe(args);
+    oldSignal = args.signal;
+    return new Promise(resolve => args.signal.addEventListener('abort', () => resolve({ connected: false })));
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, next);
+  assert.equal(oldSignal.aborted, true);
+});
+
+test('a late LAN win cancels a USB read without accepting a second address', { timeout: 1500 }, async () => {
+  const { options, next, paired, calls, reply } = changedAddress();
+  let finish, usbSignal;
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    return new Promise(resolve => { finish = () => resolve({ connected: true, host, card: paired }); });
+  };
+  options.hello = async ({ signal }) => {
+    usbSignal = signal;
+    finish();
+    return new Promise(resolve => signal.addEventListener('abort', () => resolve(reply)));
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, paired.address);
+  assert.equal(usbSignal.aborted, true);
+  assert.ok(!calls.includes(next));
+});
+
 test('normal Wi-Fi, an update, inspection or a missing grant never open a background port', async () => {
   for (const override of [
     { probeTransport: async () => ({ connected: true }) },

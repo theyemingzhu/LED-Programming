@@ -25,30 +25,32 @@ import { lanProbesHeld } from './usbInspection.js';
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
 // pairing here. The same boot must independently answer over the LAN.
-async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired }) {
+async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired }, signal) {
   try {
-    if (!canTry()) return null;
+    if (signal.aborted || !canTry()) return null;
     const port = await grantedPort();
-    if (!port || port.readable || port.writable || !canTry()) return null;
-    const reply = await hello({ port, timeoutMs: 800 });
-    if (!canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
+    if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
+    const reply = await hello({ port, timeoutMs: 800, signal });
+    if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
     if (!host) return null;
-    const result = await probeTransport({ host, expectedCardId, pinLocalHandoff: true, timeoutMs: 1800 });
-    if (!canTry() || !result?.connected || result.card?.id !== expectedCardId
+    const result = await probeTransport({ host, expectedCardId, pinLocalHandoff: true, timeoutMs: 1800, signal });
+    if (signal.aborted || !canTry() || !result?.connected || result.card?.id !== expectedCardId
       || result.readiness?.bootId !== reply.bootId
       || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) return null;
     return result;
   } catch { return null; }
 }
 
-async function probeRememberedCard(hosts, { expectedCardId, exactWritesRequired, probeTransport }) {
+async function probeRememberedCard(hosts, options) {
+  const { expectedCardId, exactWritesRequired, probeTransport } = options;
   const [preferred, ...fallbacks] = hosts;
-  if (!preferred) return null;
-
   const controller = new AbortController();
+  if (!preferred) return recoverPairedAddress(options, controller.signal);
   const probe = async host => {
+    controller.signal.throwIfAborted();
     const result = await probeTransport({ host, expectedCardId, signal: controller.signal });
+    controller.signal.throwIfAborted();
     if (!result?.connected || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) {
       throw new Error('Card route unavailable');
     }
@@ -61,12 +63,25 @@ async function probeRememberedCard(hosts, { expectedCardId, exactWritesRequired,
     preferredProbe.catch(resolve);
   }).then(() => Promise.any(fallbacks.map(probe)));
 
+  // Give both known routes a head start. Do not wait out a four-second
+  // stale-host timeout if a cable can identify the new address sooner.
+  const lan = Promise.any([preferredProbe, fallbackProbes]);
+  let usbTimer;
+  const usb = new Promise(resolve => {
+    usbTimer = setTimeout(resolve, 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    lan.catch(resolve);
+  }).then(async () => {
+    const result = await recoverPairedAddress(options, controller.signal);
+    if (!result) throw new Error('No authorized USB route');
+    return result;
+  });
   try {
-    return await Promise.any([preferredProbe, fallbackProbes]);
+    return await Promise.any([lan, usb]);
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
+    clearTimeout(usbTimer);
     controller.abort();
   }
 }
@@ -161,8 +176,7 @@ export async function bootstrapStudioCardConnection({
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
     probeTransport,
   };
-  const probe = await probeRememberedCard(hosts, options)
-    || await recoverPairedAddress({ ...options, grantedPort, hello, canTry });
+  const probe = await probeRememberedCard(hosts, { ...options, grantedPort, hello, canTry });
   const current = getLinkState();
   if (disconnectedSinceStart(current) || isConnected(current) || current?.handoffCorrelation || probesHeld()) return current;
   const liveIdentity = readIdentity();
