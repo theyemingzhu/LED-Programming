@@ -54,6 +54,24 @@ test('a recent working address gets through a delayed first reply without openin
   assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
 });
 
+test('a silent first read from a recently used card gets one fresh status read before opening USB', { timeout: 3000 }, async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  let stalled;
+  options.probeTransport = async ({ host, signal, expectedCardId }) => {
+    calls.push(host);
+    assert.equal(expectedCardId, paired.id);
+    if (!stalled) {
+      stalled = signal;
+      return new Promise(resolve => signal.addEventListener('abort', () => resolve({ connected: false })));
+    }
+    return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+  };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+  assert.equal(stalled.aborted, true);
+  assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
 test('a refused recent address can use the cable while another lookup is silent', { timeout: 1000 }, async () => {
   const { options, paired, next } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();

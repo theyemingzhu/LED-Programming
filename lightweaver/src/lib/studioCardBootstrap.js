@@ -22,6 +22,8 @@ import { singleGrantedEspPort } from './serialPortSelection.js';
 import { helloUsbCard } from './usbCardHello.js';
 import { lanProbesHeld } from './usbInspection.js';
 
+const RECENT_CARD_RECHECK_MS = 1200;
+
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
 // pairing here. The same boot must independently answer over the LAN.
@@ -56,7 +58,19 @@ async function probeRememberedCard(hosts, options) {
     }
     return result;
   };
-  const preferredProbe = probe(preferred);
+  const recent = preferred === options.recentAddress;
+  const first = probe(preferred);
+  // A single lost status connection on Windows can stay pending for several
+  // seconds even though this card just answered. Only then, try one more
+  // read on the same address. A refusal goes straight to the other routes.
+  let retryTimer;
+  const preferredProbe = !recent ? first : Promise.any([first, new Promise((resolve, reject) => {
+    retryTimer = setTimeout(resolve, RECENT_CARD_RECHECK_MS);
+    first.catch(error => { clearTimeout(retryTimer); reject(error); });
+  }).then(() => {
+    if (controller.signal.aborted || !options.canTry()) throw new Error('Connection changed');
+    return probe(preferred);
+  })]);
   let timer;
   const fallbackProbes = new Promise(resolve => {
     timer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
@@ -69,7 +83,7 @@ async function probeRememberedCard(hosts, options) {
   // Old pairings and an explicit refusal still fall back promptly.
   const lan = Promise.any([preferredProbe, fallbackProbes]);
   const quick = 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
-  const grace = preferred === options.recentAddress ? 1300 : quick;
+  const grace = recent ? RECENT_CARD_RECHECK_MS + quick : quick;
   let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
     usbTimer = setTimeout(resolve, grace);
@@ -87,6 +101,7 @@ async function probeRememberedCard(hosts, options) {
   } catch {
     return null;
   } finally {
+    clearTimeout(retryTimer);
     clearTimeout(timer);
     clearTimeout(usbTimer);
     clearTimeout(refusalTimer);
