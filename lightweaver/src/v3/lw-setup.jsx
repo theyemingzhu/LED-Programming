@@ -1501,7 +1501,9 @@ export function SetupScreen({
                   itself whether it has anything to show (CardInstallAction);
                   an empty door slot collapses (CSS :empty). */}
               <div className="lw-setup-doors" data-testid={cardReady ? 'setup-card-ready' : 'setup-doors'} aria-label="Card doors">
-                {!installedHome && !artworkReadOnly && (journey.setupComplete || evidence.count > 0) && (<>
+                {/* The last read opens Patterns itself. A second way in here
+                    could unmount that check before it has verified the save. */}
+                {!finishingTest && !installedHome && !artworkReadOnly && (journey.setupComplete || evidence.count > 0) && (<>
                 {/* One primary per page: Open Patterns is it only on a finished,
                     lit card. Before install it is a preview door (the card
                     plays a pattern it will not keep), and while the card is
@@ -1564,7 +1566,7 @@ export function SetupScreen({
               {/* The label stays for screen readers and tests; the health
                   line takes its place on screen. */}
               <span className={`m${healthFacts.length ? ' is-replaced' : ''}`} data-testid="setup-progress">
-                {installedHome ? 'Installed project' : journey.setupComplete
+                {installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
                   ? 'Setup complete'
                   : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
               </span>

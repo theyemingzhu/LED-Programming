@@ -57,10 +57,12 @@ test('a slow card that is testing the saved wiring reaches the light test, and S
   const pending = await checking.evaluate(el => ({
     busy: el.getAttribute('aria-busy'),
     save: Boolean(document.querySelector('[data-testid="layout-send-to-card"]')),
+    premature: Boolean(document.querySelector('[data-testid="setup-open-patterns"]'))
+      || document.querySelector('[data-testid="setup-progress"]')?.textContent === 'Setup complete',
     prompt: /Confirm or restore it|Check the wall|Nothing is permanent yet/.test(document.body.innerText),
     connection: document.querySelector('[data-testid="setup-identity-connection"]')?.textContent,
   }));
-  expect(pending).toMatchObject({ busy: 'true', save: false, prompt: false });
+  expect(pending).toMatchObject({ busy: 'true', save: false, prompt: false, premature: false });
   expect(pending.connection).toContain('Checking card');
   await expect(page).toHaveURL(/#screen=pattern$/, { timeout: 60_000 });
   expect({ projectId: card.state.projectId, pixels: card.state.pixels, testing: card.state.wiringTestActive })
