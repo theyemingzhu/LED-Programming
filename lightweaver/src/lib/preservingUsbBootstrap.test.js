@@ -103,11 +103,15 @@ test('USB inspection hashes exactly raw [0x8000,0x9000) bytes and never reads NV
 
 test('bootstrap writes app0 without erase, verifies exact SHA-256 readback, resets, and releases USB', async () => {
   const events = [];
+  const received = [];
   const loader = {
     FLASH_READ_TIMEOUT: 100_000,
-    async readFlash(address, size) {
+    async readFlash(address, size, progress) {
       assert.equal(this.FLASH_READ_TIMEOUT, 5_000);
       events.push(['read', address, size]);
+      if (address === 0x10000) {
+        for (const n of [Math.floor(size / 2), 0, Math.floor(size / 2), size + 1, size]) progress(null, n, size);
+      }
       return address === 0x8000 ? TABLE : address === 0xe000 ? OTA : IMAGE.slice(0, size);
     },
   };
@@ -118,8 +122,10 @@ test('bootstrap writes app0 without erase, verifies exact SHA-256 readback, rese
     },
     resetIntoApp: async () => events.push(['reset']),
     disconnect: async () => events.push(['disconnect']),
+    onProgress: event => { if (event.phase === 'verifying') received.push(event.readbackBytes); },
   });
   assert.equal(result.ok, true);
+  assert.deepEqual(received, [0, Math.floor(IMAGE.byteLength / 2), IMAGE.byteLength]);
   assert.equal(loader.FLASH_READ_TIMEOUT, 100_000);
   assert.deepEqual(events, [
     ['read', 0x8000, 0x1000],
@@ -207,6 +213,18 @@ test('readback failure retains the original error even if recovery reset also fa
     return true;
   });
   assert.deepEqual(events, ['write', 'reset', 'disconnect']);
+});
+
+test('an unacknowledged reset after a complete readback retains image proof without claiming a boot', async () => {
+  let resets = 0;
+  await assert.rejects(runPreservingUsbBootstrap({
+    loader: { readFlash: async address => address === 0x8000 ? TABLE : address === 0xe000 ? OTA : IMAGE.slice() },
+    transport: {}, evidence: evidence(), release: release(),
+    writeApplication: async () => {},
+    resetIntoApp: async () => { resets++; throw new Error('no response'); },
+    disconnect: async () => {},
+  }), { code: 'usb-update-verification-unknown', imageVerified: true });
+  assert.equal(resets, 1);
 });
 
 test('pre-write refusal keeps its no-write error and does not attempt a reset', async () => {

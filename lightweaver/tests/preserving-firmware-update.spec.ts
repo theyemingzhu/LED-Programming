@@ -99,7 +99,7 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
     (window as any).__LW_PRESERVING_RECONNECT_TIMEOUT_MS__ = ['reload-disconnected', 'lost-commit-reply', 'rollback', 'in-place-disconnect', 'legacy-full-ack'].includes(outcome) ? 800 : 75;
     (window as any).__LW_RUN_PRESERVING_USB_BOOTSTRAP_FOR_TEST__ = async ({ onProgress }: any) => {
       onProgress({ phase: 'updating', progress: 1 });
-      onProgress({ phase: 'verifying', progress: 1 });
+      onProgress({ phase: 'verifying', progress: 1, readbackBytes: Math.floor(imageBytes.length / 2) });
       if (outcome === 'usb-verifying') await new Promise(() => {});
       return { ok: true };
     };
@@ -1460,8 +1460,13 @@ test('preserving update: completed USB send visibly acknowledges readback verifi
   await expect(panel).not.toContainText('Briefly press BOOT');
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
-  const phaseStatus = panel.locator('.install-release.ready[role="status"]');
-  await expect(phaseStatus).toHaveText('Upload complete · checking the saved update');
+  const phaseStatus = panel.getByTestId('preserving-readback-progress');
+  await expect(phaseStatus).toContainText('Upload complete · checking the saved update');
+  // The small test image contains three bytes, one of which has arrived.
+  await expect(phaseStatus.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+  await expect(panel.getByTestId('preserving-usb-recovery')).toHaveCount(0);
+  await expect(panel.getByTestId('preserving-usb-wifi-resume')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change connected card' })).toHaveCount(0);
   await expect(phaseStatus).not.toContainText('Sending signed update');
 });
 

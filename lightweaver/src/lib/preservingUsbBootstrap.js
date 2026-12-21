@@ -162,10 +162,11 @@ export function planPreservingBootstrap(evidence = {}, release = {}) {
   });
 }
 
-function interrupted(cause) {
+function interrupted(cause, imageVerified) {
   const error = new Error(`Preserving update stopped: ${cause?.message || String(cause)}. Update completion is unverified. Wi-Fi, projects, patterns, wiring, and settings were not targeted by this write. Reconnect this exact card and verify its running firmware before deciding whether another update is needed.`);
   error.cause = cause;
   error.code = 'usb-update-verification-unknown';
+  error.imageVerified = imageVerified;
   error.recovery = 'verify-exact-target-runtime';
   return error;
 }
@@ -202,8 +203,18 @@ export async function runPreservingUsbBootstrap({
     }
     writeStarted = true;
     await writeApplication(loader, plan.bytes, plan.address, false, value => onProgress?.({ phase: 'updating', progress: value }));
-    onProgress?.({ phase: 'verifying', progress: 1 });
-    const readback = bytes(await loader.readFlash(plan.address, plan.bytes.byteLength));
+    onProgress?.({ phase: 'verifying', progress: 1, readbackBytes: 0 });
+    // A 3 MB readback can take longer than the upload. Report received
+    // bytes, capped at one UI update per percentage point. The digest
+    // check below remains the only proof that verification succeeded.
+    let lastPercent = 0;
+    const readback = bytes(await loader.readFlash(plan.address, plan.bytes.byteLength, (_packet, received) => {
+      if (!Number.isSafeInteger(received) || received <= 0 || received > plan.bytes.byteLength) return;
+      const percent = Math.floor(received * 100 / plan.bytes.byteLength);
+      if (percent <= lastPercent) return;
+      lastPercent = percent;
+      onProgress?.({ phase: 'verifying', progress: 1, readbackBytes: received });
+    }));
     if (!readback || readback.byteLength !== plan.bytes.byteLength
       || await sha256Hex(readback) !== plan.expectedSha256) {
       throw new Error('Application readback SHA-256 did not match.');
@@ -219,7 +230,7 @@ export async function runPreservingUsbBootstrap({
       if (!resetAttempted) {
         try { await resetIntoApp?.(transport, loader); } catch { /* preserve the original write/verification error */ }
       }
-      throw interrupted(error);
+      throw interrupted(error, resetAttempted);
     }
     throw error;
   } finally {

@@ -594,6 +594,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     alreadyOnPublishedFirmware = false,
     usbInspectionReady = false,
     usbEvidence = null,
+    onChangeUsbCard,
     usbInspectionError = '',
     usbInspectionBusy = false,
   }) {
@@ -606,6 +607,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     });
     const updateInFlightRef = useRef(false);
     const [acknowledgedBytes, setAcknowledgedBytes] = useState(0);
+    const [readbackBytes, setReadbackBytes] = useState(null);
     const [error, setError] = useState('');
     const [usbCheckNote, setUsbCheckNote] = useState('');
     const [usbCheckBusy, setUsbCheckBusy] = useState(false);
@@ -644,9 +646,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       && savedUsbSession.targetBuildId === target.buildId
       && savedUsbSession.targetFirmwareVersion === target.firmwareVersion
       && savedUsbSession.targetBuildNumber === target.buildNumber;
-    const canResumeUsbWifi = canWebSerialInstall && !recoveryOnly && matchingUsbSession
+    const writingUsb = mode === 'usb' && ['preflight', 'sending', 'verifying'].includes(phase);
+    const canResumeUsbWifi = !writingUsb && canWebSerialInstall && !recoveryOnly && matchingUsbSession
       && ['sending', 'verification-unknown', 'restarting', 'pending-reboot', 'probation', 'valid'].includes(savedUsbSession.phase);
-    const usbResultUnknown = matchingUsbSession
+    const usbResultUnknown = !writingUsb && matchingUsbSession
       && (recoveryOnly || ['sending', 'verification-unknown'].includes(savedUsbSession.phase)
         || (savedUsbSession.usbRecoveryId && phase === 'idle'));
     const usbRecoveryBlocksStart = !usbResultUnknown && hasPendingUsbFirmwareRecovery(card.id);
@@ -1047,6 +1050,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       }
       // A second click can arrive before React removes the start button.
       updateInFlightRef.current = true;
+      setReadbackBytes(null);
       if (mode === 'wifi') setActiveWifiUpdate(card.id);
       let selectedPort = null;
       try {
@@ -1136,6 +1140,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               disconnect: disconnectESP,
               onProgress: event => {
                 setPhase(event.phase === 'updating' ? 'sending' : event.phase);
+                if (Number.isSafeInteger(event.readbackBytes)) setReadbackBytes(event.readbackBytes);
                 setAcknowledgedBytes(Math.round((event.progress || 0) * release.imageBytes.byteLength));
               },
             });
@@ -1265,8 +1270,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         <div className="install-action-copy">
           <h2>On this card</h2>
           <p><strong>Keeps Wi-Fi, project, patterns, wiring, and settings.</strong>{mode === 'usb' ? ' Future updates use Wi-Fi.' : ''}</p>
-          <dl className="card-acknowledged-facts">
+          <dl className="card-acknowledged-facts" data-testid={mode === 'usb' && usbInspectionReady ? 'install-card-identity' : undefined}>
             <dt>Card</dt><dd>{card.id}</dd>
+            {mode === 'usb' && usbInspectionReady && <><dt>Hardware</dt><dd>ESP32-S3 · 16 MB</dd></>}
             <dt>Installed</dt>
             <dd className={usbResultUnknown ? 'preserving-installed-recovery' : ''}>
               {usbResultUnknown ? <div className="preserving-usb-recovery" data-testid="preserving-usb-recovery" ref={onVerificationRegion} role="group" aria-label="Verify running firmware" tabIndex={-1}>
@@ -1391,6 +1397,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               : null}
             caption={`${fmtSize(acknowledgedBytes)} of ${fmtSize(release.imageBytes.byteLength)} acknowledged by the card`}
           />
+        ) : phase === 'verifying' && mode === 'usb' && release && readbackBytes !== null ? (
+          <ProgressRail
+            testId="preserving-readback-progress"
+            label={phaseLabel}
+            value={readbackBytes / release.imageBytes.byteLength}
+            caption={`${fmtSize(readbackBytes)} of ${fmtSize(release.imageBytes.byteLength)} read from the card`}
+          />
         ) : phaseLabel ? (
           <div className="install-release ready" role="status">
             <strong>{phaseLabel}</strong>
@@ -1472,6 +1485,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           mode === 'usb' && showConfirm ? (
             <details className="preserving-update-details preserving-update-alternative">
               <summary>Other recovery options</summary>
+              <button type="button" className="btn" onClick={onChangeUsbCard}>Change connected card</button>
               <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
             </details>
           ) : <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
@@ -3108,6 +3122,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               alreadyOnPublishedFirmware={alreadyOnPublishedFirmware}
               usbInspectionReady={usbInspectionReady}
               usbEvidence={usbUpdateCard}
+              onChangeUsbCard={async () => {
+                try {
+                  const port = await navigator.serial.requestPort();
+                  if (mountedRef.current) await findCard({ preservingTarget: preservingCard.id, suppliedPort: port });
+                } catch (error) {
+                  if (error?.name !== 'NotFoundError') publishNotice({ tone: 'error', title: 'Could not select the USB card.' });
+                }
+              }}
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
               usbInspectionBusy={cardState.state === 'finding'}
               onUsbReleased={() => {
@@ -3126,7 +3148,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               onFirmwareSession={rememberFirmwareSession}
             />
           )}
-          {preservingMode !== 'wifi' && (capabilities.canWebSerialInstall || preservingFixture) && (
+          {preservingMode !== 'wifi' && !(preservingMode === 'usb' && usbInspectionReady)
+            && (capabilities.canWebSerialInstall || preservingFixture) && (
           <section className="card install-action-card install-card-check">
             {preservingMode && !releaseReady && <div className={`install-card-release install-release ${releaseState.state}`} role="status">
               <div>
