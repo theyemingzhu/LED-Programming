@@ -117,6 +117,7 @@ test('bootstrap writes app0 without erase, verifies exact SHA-256 readback, rese
   };
   const result = await runPreservingUsbBootstrap({
     loader, transport: {}, evidence: evidence(), release: release(),
+    beforeWrite: () => events.push(['recovery']),
     writeApplication: async (_loader, bytes, address, eraseAll, onProgress) => {
       events.push(['write', address, eraseAll, bytes.byteLength]); onProgress?.(1);
     },
@@ -131,10 +132,24 @@ test('bootstrap writes app0 without erase, verifies exact SHA-256 readback, rese
     ['read', 0x8000, 0x1000],
     ['read', 0xe000, 0x2000],
     ['read', 0xe000, 0x2000],
+    ['recovery'],
     ['write', 0x10000, false, IMAGE.byteLength],
     ['read', 0x10000, IMAGE.byteLength],
     ['reset'], ['disconnect'],
   ]);
+});
+
+test('recovery storage refusal stops the write and releases the inspected USB port', async () => {
+  const events = [];
+  await assert.rejects(runPreservingUsbBootstrap({
+    loader: { readFlash: async address => address === 0x8000 ? TABLE : OTA },
+    transport: {}, evidence: evidence(), release: release(),
+    beforeWrite: async () => { throw new Error('No recovery storage'); },
+    writeApplication: async () => events.push('write'),
+    resetIntoApp: async () => events.push('reset'),
+    disconnect: async () => events.push('disconnect'),
+  }), /No recovery storage/);
+  assert.deepEqual(events, ['disconnect']);
 });
 
 test('bootstrap announces readback verification as soon as the full USB write is acknowledged', async () => {
@@ -300,6 +315,7 @@ test('changed OTA selector after preflight stops before any preserving write', a
   newer.set([0x11, 0x50, 0x4a, 0xed], 0x1000 + 28);
   let otaReads = 0;
   let writes = 0;
+  let recoveryMarkers = 0;
   await assert.rejects(() => runPreservingUsbBootstrap({
     loader: {
       async readFlash(address) {
@@ -309,9 +325,11 @@ test('changed OTA selector after preflight stops before any preserving write', a
       },
     },
     evidence: evidence(), release: release(),
+    beforeWrite: () => { recoveryMarkers += 1; },
     writeApplication: async () => { writes += 1; },
   }), /selector changed/i);
   assert.equal(writes, 0);
+  assert.equal(recoveryMarkers, 0);
 });
 
 test('app1, pending, malformed and unreadable OTA selectors never reach a preserving write', async () => {

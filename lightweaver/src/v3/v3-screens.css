@@ -595,6 +595,22 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
   .preserving-release-fact, .preserving-release-status { justify-items: start; }
 }
 .preserving-update-panel h2 { font-size: var(--text-title); line-height: 1.2; letter-spacing: 0; }
+.preserving-update-panel > .install-confirm-action {
+  justify-items: start; gap: var(--space-3); margin-top: var(--space-3);
+}
+.preserving-update-panel > .install-confirm-action > p { margin: 0; max-width: 65ch; }
+.preserving-update-panel .preserving-grant-status {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  font-size: var(--text-small); color: var(--text-mid); line-height: 1.5;
+}
+.preserving-update-panel .preserving-grant-status > span { max-width: 60ch; overflow-wrap: anywhere; }
+.preserving-update-panel .preserving-usb-confirm {
+  display: flex; gap: var(--space-2); align-items: center; cursor: pointer;
+  min-height: var(--lw-tap, 44px); line-height: 1.5; overflow-wrap: anywhere;
+}
+.preserving-usb-confirm input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
+.preserving-update-panel > .install-release.ready { margin-block: var(--space-3); }
+.preserving-update-panel > .lwui-rail { margin-top: var(--space-4); }
 .preserving-update-choice { display: grid; justify-items: end; gap: var(--space-2); margin-top: var(--space-3); }
 .preserving-update-choice > p { margin: 0; color: var(--text-mid); font-size: var(--text-small); line-height: 1.5; text-align: right; }
 .preserving-update-details { margin-top: var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
@@ -603,6 +619,11 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .preserving-update-alternative { margin-top: 1px; justify-self: end; text-align: right; }
 .preserving-update-alternative summary { margin-left: auto; }
 .preserving-update-alternative .btn { margin-top: var(--space-2); }
+.preserving-update-panel > .preserving-update-alternative {
+  justify-self: start; margin-top: var(--space-3); text-align: left;
+}
+.preserving-update-panel > .preserving-update-alternative summary { margin-left: 0; }
+.preserving-update-panel > .preserving-update-alternative .btn { margin-right: var(--space-2); }
 .preserving-update-notice,
 .preserving-update-usb-unavailable {
   margin: 0; font-size: var(--text-small); line-height: 1.5; color: var(--text-mid); text-align: right;

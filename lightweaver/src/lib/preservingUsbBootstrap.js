@@ -176,6 +176,7 @@ export async function runPreservingUsbBootstrap({
   transport,
   evidence,
   release,
+  beforeWrite,
   writeApplication,
   resetIntoApp,
   disconnect,
@@ -201,6 +202,10 @@ export async function runPreservingUsbBootstrap({
       || freshSelection.otaDataSha256 !== inspected.otaDataSha256) {
       fail('The card boot selector changed during USB preflight.');
     }
+    // A refusal while inspecting the table, image or OTA selector must not
+    // leave an "unknown transfer" marker. Persist recovery only after the
+    // last read-only check and before permitting any application bytes.
+    await beforeWrite?.();
     writeStarted = true;
     await writeApplication(loader, plan.bytes, plan.address, false, value => onProgress?.({ phase: 'updating', progress: value }));
     onProgress?.({ phase: 'verifying', progress: 1, readbackBytes: 0 });
