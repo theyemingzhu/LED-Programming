@@ -31,8 +31,9 @@ export function controllerFromCardParts(currentProject, parts) {
   const nextOutputs = Array.isArray(parts?.outputs) ? parts.outputs : null;
   const installedController = parts?.devices?.standaloneController || parts?.standaloneController || {};
   const base = currentProject?.devices?.standaloneController || {};
+  const { recoveredStartup: _previousBootLook, ...previous } = base;
   return {
-    ...base,
+    ...previous,
     ...installedController,
     ...(installedController.controls ? {
       controls: {
@@ -68,6 +69,7 @@ export function projectFromCardParts(currentProject, parts, status = null) {
     layout: {
       ...(currentProject?.layout || {}),
       strips: parts.strips,
+      layerGroups: parts.layerGroups || [],
       starterPending: false,
       patchBoard: parts.patchBoard,
       wiring: parts.wiring,

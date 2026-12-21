@@ -10,7 +10,10 @@ import { readCardPatternsFromCard, MAX_CARD_PATTERNS_RESPONSE_BYTES } from './ca
 const BENCH_PATTERNS_TEXT = readFileSync(new URL('./fixtures/real-card-bench-2026-11-23-patterns.json', import.meta.url), 'utf8');
 const SIX_LOOKS = JSON.parse(BENCH_PATTERNS_TEXT).patterns;
 import { cardProjectFingerprint } from './cardProjectResolver.js';
-import { createDefaultProject } from './projectModel.js';
+import { createDefaultProject, defaultStandaloneController } from './projectModel.js';
+import { recoveredProjectFromCardParts } from './cardPickup.js';
+import { compileWiring } from './wiringCompiler.js';
+import { cardSectionDifference } from './cardSectionSync.js';
 import { buildCardRuntimePackageFromProject } from './cardRuntimeProject.js';
 import { sampleNativeColorJourneyPixel } from './colorJourneyNative.js';
 import { renderPatternLabRecipeFrame } from './patternLabPatternAdapter.js';
@@ -706,6 +709,89 @@ test('reconstructed sections keep the card zone identities when a segment has a 
     ? { ...zone, ranges: [{ start: 0, count: 10 }] } : zone);
   const unaligned = reconstructInstalledCardState({ skeleton, zones: { zones: mismatchedZones } });
   assert.equal(unaligned.strips[0].id, 'bench-18-full', 'a different physical range must not be relabelled as the card zone');
+});
+
+function groupedCard() {
+  const segments = [4, 2, 3, 6, 5].map((count, i) => ({
+    id: `run-strip-${i + 1}`, count, direction: i === 1 ? 'reverse' : 'forward',
+  }));
+  const status = statusEnvelope({
+    outputs: [{ id: 'out1', pin: 18, pixels: 20, segments }],
+    led: { outputGammaEnabled: false, outputGammaValue: 2.3, calibration: { red: 0.9, green: 0.85, blue: 1 } },
+  });
+  const zones = [
+    { id: 'layer-a', label: 'Branches', patternId: 'plasma', continuous: true, ranges: [{ start: 0, count: 4 }, { start: 6, count: 9 }] },
+    { id: 'layer-b', label: 'Trunk', patternId: 'fire', ranges: [{ start: 15, count: 5 }] },
+    { id: 'own-strip-2', label: 'Star', patternId: 'scanner', ranges: [{ start: 4, count: 2 }] },
+  ];
+  const patterns = {
+    currentId: 'fire', startupPatternId: 'lightweaver-section-layout',
+    patterns: [
+      { id: 'fire', mode: 'procedural', preset: 'fire', runtimePatternId: 'fire', label: 'Fire' },
+      { id: 'lightweaver-section-layout', mode: 'combo', label: 'Current sections',
+        zones: zones.map(({ id, patternId }) => ({ id, patternId })) },
+    ],
+  };
+  const input = { skeleton: projectSkeletonFromCardStatus(status), cardId: CARD_ID,
+    firmwareInfo: { cardId: CARD_ID, led: { brightnessLimit: 0.26 } }, patterns, zones: { zones } };
+  return { status, input, segments, zones };
+}
+
+test('one pickup restores grouped addresses, the separate startup look, and the exact LED output settings', () => {
+  const { status, input, segments, zones } = groupedCard();
+  const adopted = reconstructInstalledCardState(input);
+  const project = recoveredProjectFromCardParts(adopted, status);
+  const layout = project.layout;
+  const standaloneController = defaultStandaloneController(project.devices.standaloneController);
+  const compiledWiring = compileWiring({ ...layout, groups: layout.layerGroups });
+  const targets = deriveSectionTargets({ ...layout, compiledWiring });
+  const difference = cardSectionDifference(targets, input.zones);
+  assert.equal(difference.held.length, 3);
+  assert.deepEqual([difference.missing, difference.extra], [[], []]);
+  assert.deepEqual(targets.slice(1).map(t => t.label), zones.map(z => z.label));
+  const exportProject = controller => buildCardRuntimePackageFromProject({
+    ...layout, projectId: 'test', standaloneController: controller,
+  }).config;
+  const config = exportProject(standaloneController);
+  assert.equal(config.led.outputGammaEnabled, false);
+  assert.equal(config.led.outputGammaValue, 2.3);
+  assert.equal(config.led.brightnessLimit, 0.26);
+  assert.deepEqual(config.led.calibration, status.led.calibration);
+  assert.deepEqual(config.led.outputs[0].segments.map(s => [s.id, s.count, s.direction]), segments.map(s => [s.id, s.count, s.direction]));
+  const geometry = zone => [zone.id, zone.patternId, zone.ranges, Boolean(zone.continuous)];
+  assert.deepEqual(config.zones.map(geometry), zones.map(geometry));
+  assert.deepEqual(config.looks.map(l => [l.id, l.mode]), [['fire', 'procedural'], ['lightweaver-section-layout', 'combo']]);
+  assert.deepEqual(config.looks[1].zones.map(z => z.patternId), zones.map(z => z.patternId));
+  assert.equal(config.startupPatternId, 'lightweaver-section-layout');
+  const changed = defaultStandaloneController({ ...standaloneController, playlist: standaloneController.playlist.slice(1) });
+  assert.equal(changed.recoveredStartup, undefined);
+  const replaced = defaultStandaloneController({ ...standaloneController, playlist: standaloneController.playlist.slice(0, 1) });
+  assert.equal(replaced.recoveredStartup, undefined);
+});
+
+test('recovery rejects partial, overlapping, duplicated or misaligned zones and never moves a later wiring edit', () => {
+  for (const change of [
+    zones => zones.pop(),
+    zones => { zones[1].ranges[0] = { start: 0, count: 4 }; },
+    zones => { zones[2].id = zones[0].id; },
+    zones => { zones[0].ranges[1].count = 8; },
+    zones => { zones[1].ranges[0].start = -1; },
+    zones => { zones[0].ranges.reverse(); },
+    zones => { zones[0].ranges[0].count = 1e12; },
+  ]) {
+    const { input, zones } = groupedCard();
+    change(zones);
+    const recovered = reconstructInstalledCardState(input);
+    assert.equal(recovered.layerGroups, undefined);
+    assert.deepEqual(recovered.wiring, input.skeleton.wiring);
+  }
+  const { input } = groupedCard();
+  const adopted = reconstructInstalledCardState(input);
+  const groups = adopted.layerGroups;
+  groups[0].members = groups[0].members.slice(0, 1);
+  const edited = compileWiring({ ...adopted, groups }).zones.find(zone => zone.id === 'layer-a');
+  assert.deepEqual(edited.ranges, [{ start: 0, count: 4 }]);
+  assert.equal(edited.continuous, undefined);
 });
 
 test('native journey card readback preserves exact phase through Lab handoff, edits, preview, and resave', async () => {

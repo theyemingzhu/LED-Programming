@@ -220,6 +220,9 @@ export function defaultStandaloneController(overrides = {}) {
     },
     defaultLook,
     activeLookId: String(overrides.activeLookId || ''),
+    ...(playlist.length && overrides.recoveredStartup?.firstId === playlist[0].id && overrides.recoveredStartup?.patternId
+      && playlist.some(item => item.type === 'combo' && item.id === overrides.recoveredStartup.patternId)
+      ? { recoveredStartup: { firstId: playlist[0].id, patternId: overrides.recoveredStartup.patternId } } : {}),
     looks,
     activeSequenceAssetId,
     sequenceAssets,

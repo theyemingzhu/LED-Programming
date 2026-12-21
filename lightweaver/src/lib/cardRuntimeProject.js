@@ -58,6 +58,7 @@ function buildCardRuntimePackage({
   patchBoard = null,
   wiring = null,
   compiledWiring = null,
+  layerGroups = [],
   symmetry = null,
   sidesMirrored = true,
   symSettings = null,
@@ -80,7 +81,7 @@ function buildCardRuntimePackage({
   if (usesKaleidoscope && !compiledWiring && !wiring) {
     throw new Error('Kaleidoscope card setup requires current project wiring so its standalone mapping can be compiled safely.');
   }
-  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, symmetry, groupings, sideReflections: Number(cardCapabilities?.sideReflections) >= 1 }) : null);
+  const compiled = compiledWiring || (wiring ? compileWiring({ wiring, strips, groups: layerGroups, symmetry, groupings, sideReflections: Number(cardCapabilities?.sideReflections) >= 1 }) : null);
   if (compiled && !compiled.ok) throw new Error(compiled.errors.map(error => error.message).join(' '));
   const totalPixels = compiled?.totalPixels ?? totalPhysicalAddresses(patchBoard, strips);
   const configuredOutputs = standaloneController?.outputs || [];
@@ -289,11 +290,16 @@ function buildCardRuntimePackage({
   const hasAuthoredSectionLook = (patchBoard?.patches || []).some(patch => (
     patch.playback && Object.values(patch.playback).some(value => value !== undefined && value !== null)
   ));
-  let startupPatternId = looks[0]?.id || visualLook.patternId;
+  // Reopening a card must not move its saved boot look to the front of
+  // the dial. A new first entry, autoplay or removal ends that preference.
+  const savedStartup = standaloneController?.recoveredStartup;
+  const keepStartup = savedStartup && !playlistTiming.enabled && savedStartup.firstId === looks[0]?.id
+    && looks.some(look => look.mode === 'combo' && look.id === savedStartup.patternId);
+  let startupPatternId = keepStartup ? savedStartup.patternId : looks[0]?.id || visualLook.patternId;
   // An arrangement's layer looks are authored too: a plain first look would
   // replace them all at boot.
   if ((hasIndependentLooks || ((hasAuthoredSectionLook || arrangement) && plainStartupWouldChangeSections))
-    && !playlistTiming.enabled && looks[0]?.mode !== 'combo') {
+    && !playlistTiming.enabled && !keepStartup && looks[0]?.mode !== 'combo') {
     if (looks.length >= (cardTableLimits?.looks ?? CARD_PLAYLIST_LIMIT)) {
       throw new RangeError('The card has no room for a combined startup look. Remove one timeline look and try again.');
     }
