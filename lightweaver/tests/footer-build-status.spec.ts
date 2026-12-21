@@ -219,6 +219,32 @@ test('phone footer keeps firmware and Studio identities visible without overflow
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
 });
 
+for (const connected of [false, true]) test(`narrow phones show the full build numbers and copy control ${connected ? 'when an update is ready' : 'before connecting'}`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openStudio(page, connected ? { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) } : null);
+  const firmware = page.getByTestId('footer-firmware-status');
+  await expect(firmware).toHaveText(connected
+    ? `Card firmware ${release.buildNumber - 1} → ${release.buildNumber}`
+    : `Card firmware unknown · latest ${release.buildNumber}`);
+  await expect(page.getByTestId('studio-freshness')).toContainText(`Studio ${studioBuild}`);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const id of ['card-link-status', 'footer-firmware-status', 'studio-freshness', 'copy-versions']) {
+      const field = page.getByTestId(id);
+      await expect(field).toBeInViewport({ ratio: 1 });
+      const clipped = await field.evaluate(el => el.scrollWidth - el.clientWidth);
+      expect(clipped, `${id} clipped at ${width}px`).toBeLessThanOrEqual(1);
+    }
+    const copy = page.getByTestId('copy-versions');
+    expect(await copy.evaluate(el => {
+      const b = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+    })).toBe(true);
+    await expect(firmware).toHaveAccessibleName(new RegExp(`Card firmware .*${release.buildNumber}`));
+  }
+});
+
 test('footer exposes a legacy card as an actionable update', async ({ page }) => {
   await openStudio(page, { buildNumber: 0, buildId: 'a'.repeat(40) });
   await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware legacy → ${release.buildNumber}`);

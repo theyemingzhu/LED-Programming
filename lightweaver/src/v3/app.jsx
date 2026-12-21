@@ -802,7 +802,13 @@ const STUDIO_RUNS_LOCAL = Boolean(import.meta.env?.DEV) && !import.meta.env?.VIT
 function firmwareLabelParts(label) {
   const match = /^Card firmware (.*)$/.exec(label || '');
   if (!match) return label;
-  return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {match[1]}</span>;
+  // On a small screen the connection control already says no card is
+  // connected. Keep the signed release number and retain the full label
+  // for the title, accessibility tree and copied version report.
+  const latestOnly = /^unknown (· latest \d+)$/.exec(match[1]);
+  return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {latestOnly
+    ? <><span className="sb-fw-unpaired">unknown </span>{latestOnly[1]}</>
+    : match[1]}</span>;
 }
 
 function CopyVersionsButton({ getReport }) {
