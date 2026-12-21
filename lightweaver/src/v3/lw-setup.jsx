@@ -511,9 +511,11 @@ export function SetupScreen({
   // place. This is display only. The install control still has to verify
   // the exact card, candidate and boot before any confirmation.
   const lightActivity = useSyncExternalStore(subscribeLightTestActivity, getLightTestActivity, getLightTestActivity);
-  const testing = installIntentOpen && Boolean(activeLightTestPhase(lightActivity))
+  const lightPhase = activeLightTestPhase(lightActivity);
+  const testing = installIntentOpen && Boolean(lightPhase)
     && (['wiring-test', 'wiring-test-restart'].includes(cardLifecycle?.state)
       || (exactTransport && cardLifecycle?.commandReady && cardLifecycle?.exactCard));
+  const finishingTest = lightPhase === 'finishing' && (testing || wiringTestActive);
   const shownPhase = testing ? 'verify' : journey.currentPhaseId;
   useEffect(() => {
     const previous = previousPhaseRef.current;
@@ -1013,7 +1015,7 @@ export function SetupScreen({
       if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
     });
   }, [autoPickupKey]);
-  const identityStatus = wiringTestActive
+  const identityStatus = finishingTest ? 'Checking card' : wiringTestActive
     ? 'Testing lights'
     : identityLifecycle.connectionLabel || identityLifecycle.label;
   const firmwareBannerCopy = readyBannerFirmwareCopy(firmwareStatus);
@@ -1247,7 +1249,7 @@ export function SetupScreen({
             and waits for your explicit visible confirmation" — four pieces of
             developer vocabulary on the one screen where a visual artist most
             needs to know what is about to happen to their piece. */}
-        {journey.taskId === 'confirm-visible-lights' ? (
+        {finishingTest ? null : journey.taskId === 'confirm-visible-lights' ? (
           <p role="status">The card is running the final light test. Confirm or restore it with the controls below.</p>
         ) : !installIntentOpen && !journey.setupComplete ? (
           // Only while the project is NOT yet on the card. Once setup is

@@ -975,6 +975,7 @@ export function CardPushControl({
     await withCardWriteOwnership('finish-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('finish-wiring', async () => {
     if (!wiringCandidate) return;
     setWiringTestState(visible ? 'confirming' : 'rolling-back');
+    setPushStatus(visible ? 'Confirming the wiring with the card…' : 'Restoring the last working setup…');
     setLightTestActivity('finishing');
     finishingActivity = getLightTestActivity();
     try {
@@ -1053,7 +1054,10 @@ export function CardPushControl({
   };
 
   const pushing = action.status === 'pending' && wiringTestState === 'idle';
-  const wiringTransactionActive = Boolean(wiringCandidate);
+  // Confirmation clears the candidate before the last independent read.
+  // Keep Save and Check the wall out of the way until that read settles.
+  const finishingWiring = ['confirming', 'rolling-back', 'publishing'].includes(wiringTestState);
+  const wiringTransactionActive = Boolean(wiringCandidate) || finishingWiring;
   useEffect(() => {
     if (!['testing', 'unverified'].includes(wiringTestState) || !wiringCandidate?.expiresAt) return undefined;
     let cancelled = false;
@@ -1215,12 +1219,12 @@ export function CardPushControl({
       {pushStatus && !(installerSetup && wiringTestState === 'testing') && (
         <div
           className={`la-card-push-banner ${action.status === 'confirmed' ? 'is-ok' : action.status === 'failed' ? 'is-err' : 'is-pending'}`}
-          aria-busy={['starting', 'confirming', 'rolling-back', 'publishing'].includes(wiringTestState) || undefined}
+          aria-busy={wiringTestState === 'starting' || finishingWiring || undefined}
           {...(installAlreadyCurrent
             ? { 'data-testid': 'card-install-already-current' }
             : installRestarting ? { 'data-testid': 'card-install-restarting' } : {})}
         >
-          {(action.status === 'pending' || pushStatus === 'Checking card…' || clearState === 'busy') && <span className="lw-notice-spinner" aria-hidden="true" />}
+          {(action.status === 'pending' || finishingWiring || pushStatus === 'Checking card…' || clearState === 'busy') && <span className="lw-notice-spinner" aria-hidden="true" />}
           {pushStatus}
           {staleLookIds.length > 0 && <StackSectionLinks lookIds={staleLookIds} looks={standaloneController.looks} />}
           {storageFull && cardHoldsTemporarySetup && (
@@ -1255,7 +1259,7 @@ export function CardPushControl({
           </div>
         </div>
       )}
-      {wiringCandidate && (
+      {wiringCandidate && !finishingWiring && (
         <section className="lw-wiring-candidate" aria-label="Wiring safety check" data-installer-setup={installerSetup || undefined}>
           {/* This is the SECOND time the owner is asked to look at the lights,
               and it is not Studio repeating itself: the card is holding its

@@ -29,9 +29,8 @@ test('a slow card that is testing the saved wiring reaches the light test, and S
   await page.getByRole('button', { name: 'Connect this card', exact: true }).click();
   await expect.poll(() => linkState(page), { timeout: 30_000 }).toMatch(/^connected-/);
   await page.getByTestId('setup-lights-action').click();
-  // The sweep ("That's mine"), the way the combined flow's main path finds a
-  // strip. The tap path currently ends in read-back-mismatch on Real-timing
-  // (separate finding, 2026-11-23); it is not what this test is about.
+  // Use the sweep here. interruption-slow-first-setup covers tapping a pin
+  // directly with the delay already active before the first strip check.
   await findStrip(page, { pin: 18, count: 41, via: 'sweep' });
   await expect(page.getByTestId('discovery-done')).toBeVisible({ timeout: 30_000 });
   const projectId = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}')?.id || '');
@@ -40,9 +39,7 @@ test('a slow card that is testing the saved wiring reaches the light test, and S
   await startFalseFailureWatch(page, WRONG);
   await page.getByTestId('discovery-save-to-card').click();
   // The card restarts into the candidate for the light test and comes back
-  // slow: every reply from then on takes 5 s (D9's stage). A card that is slow
-  // through the whole save is a separate finding (the save's own reads give up
-  // first); it is not what this test is about.
+  // slow: every reply from then on takes 5 s (D9's stage).
   await expect.poll(() => card.requests.some(r => r.method === 'POST' && r.path === '/api/wiring/activate'), { timeout: 120_000 }).toBe(true);
   card.setReplyDelay(SLOW_REPLY_MS);
 
@@ -52,7 +49,20 @@ test('a slow card that is testing the saved wiring reaches the light test, and S
   expect(card.state.wiringTestActive).toBe(true);
   expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/wiring/confirm')).toHaveLength(0);
   await confirm.click();
-  await expect(page.getByText(/Wiring confirmed\. Revision \d+ is now the card’s working setup/)).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText('Confirming the wiring with the card…')).toBeVisible();
+  const checking = page.getByText(/Wiring confirmed\. Revision \d+ is now the card’s working setup\. Checking card status/);
+  await expect(checking).toBeVisible({ timeout: 120_000 });
+  // Sample within the final read. Waiting for these controls to disappear
+  // could pass just because navigation to Patterns eventually removed them.
+  const pending = await checking.evaluate(el => ({
+    busy: el.getAttribute('aria-busy'),
+    save: Boolean(document.querySelector('[data-testid="layout-send-to-card"]')),
+    prompt: /Confirm or restore it|Check the wall|Nothing is permanent yet/.test(document.body.innerText),
+    connection: document.querySelector('[data-testid="setup-identity-connection"]')?.textContent,
+  }));
+  expect(pending).toMatchObject({ busy: 'true', save: false, prompt: false });
+  expect(pending.connection).toContain('Checking card');
+  await expect(page).toHaveURL(/#screen=pattern$/, { timeout: 60_000 });
   expect({ projectId: card.state.projectId, pixels: card.state.pixels, testing: card.state.wiringTestActive })
     .toEqual({ projectId, pixels: 41, testing: false });
   expect(card.requests.filter(r => r.method === 'POST' && r.path.startsWith('/api/wiring/') && !r.path.endsWith('/discover'))
