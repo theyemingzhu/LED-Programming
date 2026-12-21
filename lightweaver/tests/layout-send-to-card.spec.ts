@@ -30,7 +30,14 @@ async function mockLocalCard(page: any, options: any = {}) {
     testing: false,
     bootId: 'initial-boot',
   };
-  await (options.routeOnContext ? page.context() : page).route('http://lightweaver.local/**', async (route: any) => {
+  const target = options.routeOnContext ? page.context() : page;
+  // This card is on the LAN. Discovery can also check for its setup
+  // hotspot, which should be unavailable here. Keep the write guard.
+  await target.route('http://192.168.4.1/**', async (route: any) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.abort('connectionrefused');
+  });
+  await target.route('http://lightweaver.local/**', async (route: any) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (pathname === '/api/status') {
@@ -673,8 +680,11 @@ test('mixed-content recovery copies JSON, opens the installer, and retries the s
 
 
 test('candidate runtime readback cannot replace an open project with no port roles during confirmation', async ({ page }) => {
+  // It is the open draft that has no port roles. The card needs a real
+  // previous pin to protect. Zero-output firmware applies its first wiring
+  // directly and cannot exercise confirmation or rollback.
   const card = await mockLocalCard(page, {
-    currentOutputs: [], forceStagedConfig: true, exposeCandidateRuntime: true,
+    currentOutputs: [{ id: 'out1', pin: 17, pixels: 44 }], forceStagedConfig: true, exposeCandidateRuntime: true,
   });
   await gotoWire(page, {
     verified: true,
@@ -697,6 +707,8 @@ test('candidate runtime readback cannot replace an open project with no port rol
   expect(before.installation).toBeNull();
   expect(during.installation).toBeNull();
   expect(during.dirty).toBe(before.dirty);
+  expect(card.candidateConfig.wiringRevision).toBeGreaterThan(0);
+  expect(card.candidateConfig.wiringDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(card.operations.filter(operation => operation === 'confirm')).toHaveLength(0);
   await confirm.click();
   await expect(page).toHaveURL(/#screen=pattern$/, { timeout: 10000 });
@@ -707,7 +719,7 @@ test('candidate runtime readback cannot replace an open project with no port rol
 
 test('reload during probation resumes the exact candidate read-only and notices automatic rollback', async ({ page }) => {
   const card = await mockLocalCard(page, {
-    currentOutputs: [], exposeCandidateRuntime: true,
+    currentOutputs: [{ id: 'out1', pin: 17, pixels: 44 }], exposeCandidateRuntime: true,
     candidateOutputsDuringTest: true, routeOnContext: true,
     autoExpireProbationMs: 6000,
   });
