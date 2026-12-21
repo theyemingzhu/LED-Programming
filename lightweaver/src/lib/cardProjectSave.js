@@ -1,5 +1,6 @@
 import { createCardProjectRepository } from './cardProjectRepository.js';
 import { ProjectHeadConflictError } from './projectRepository.js';
+import { cardReportsNoTouch } from './cardNeedsTouch.js';
 
 function failureReason(error, signal) {
   if (signal?.aborted || error?.name === 'AbortError') return 'cancelled';
@@ -20,6 +21,7 @@ export async function saveProjectToCardFromGesture({
   envelope,
   expectedHead = null,
   commissioningProof,
+  reuseLayoutPermission = false,
   repositoryFactory = createCardProjectRepository,
   signal,
   onProgress = () => {},
@@ -27,7 +29,14 @@ export async function saveProjectToCardFromGesture({
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (!authority?.issueOwnerCapability) return { ok: false, reason: 'disconnected' };
   try {
-    await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal });
+    // A no-touch layout read can have obtained permission just before this
+    // write. Reuse it only on the very same authority, with enough time left
+    // for the complete bounded upload. Explicit project saves still pair.
+    const reuse = reuseLayoutPermission && cardReportsNoTouch(authority)
+      && commissioningProof === 'owner-confirmed-physical-control'
+      && authority.ownerCapability && authority.ownerCapabilityRemainingMs >= 46000
+      && (authority.ownerCapabilityExpectedHead || null) === (expectedHead || null);
+    if (!reuse) await authority.issueOwnerCapability({ commissioningProof, expectedProjectHead: expectedHead, signal });
     onProgress('pairing');
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     onProgress('uploading');

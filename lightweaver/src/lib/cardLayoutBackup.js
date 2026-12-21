@@ -80,7 +80,9 @@ export async function writeCardLayoutBackup({
     });
     bytes = new TextEncoder().encode(canonicalProjectJson(envelope)).byteLength;
     if (bytes > CARD_PROJECT_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
-    const result = await saveSource({ authority, envelope, expectedHead: head || null, commissioningProof, signal });
+    const result = await saveSource({
+      authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true,
+    });
     if (result?.ok) return { ok: true, bytes };
     return { ok: false, reason: failureReasonOf(result), bytes };
   } catch {

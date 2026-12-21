@@ -1,9 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { forgetCardBackupReads, useOpenCardProject } from '../../../v3/CardPickup.jsx';
+import { saveCardBackupAfterInstall, useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../../state/useArtworkSend.js';
-import { saveInstalledLayoutBackup } from '../../../lib/installedLayoutBackup.js';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
 import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
@@ -203,11 +202,10 @@ export function CardPushControl({
   // reopened with no internet. Nothing here can fail the save; the only thing
   // it may add is one line when the copy was too big.
   const writeOfflineBackup = async attempt => {
-    const result = await saveInstalledLayoutBackup({
+    const result = await saveCardBackupAfterInstall({
       host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
       previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
     });
-    if (result.ok) forgetCardBackupReads();
     if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
   };
   // "Check the wall": read what the card's lights hold and compare it with the

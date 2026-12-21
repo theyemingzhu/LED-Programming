@@ -7,8 +7,7 @@ import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
    the real handlers ported from the old PatternsScreen. No visual markup, class
    names, or LED-render helpers changed. */
 import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
-import { forgetCardBackupReads, useOpenCardProject } from './CardPickup.jsx';
-import { saveInstalledLayoutBackup } from '../lib/installedLayoutBackup.js';
+import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen } from '../lib/patternGate.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
@@ -2542,6 +2541,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     // (layout safety, project evidence, card and wiring status) are three card
     // reads, and on a slow card the button sat unchanged for seconds.
     const [installPreparing, setInstallPreparing] = useState(false);
+    const [savingLayoutCopy, setSavingLayoutCopy] = useState(false);
     // The save's own outcome on its own button: "Restarting card…" while the
     // card restarts on purpose, then "Saved" for a few seconds. A status line
     // elsewhere can be replaced by another screen's notice; the button cannot.
@@ -2621,7 +2621,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       try {
         if (compHoldingLights.current) await suspendLights('save');
         await savePreviewToCardRun();
-      } finally { noteCardCheckRelease(); setInstallPreparing(false); saveAnywayRef.current = false; }
+      } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
     };
     const savePreviewToCardRun = async () => {
       if (editingProjectOnly) {
@@ -2793,7 +2793,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         dispatchCardSave({ type: 'confirm' });
         clearPendingCardSave();
         setSaveRestarting(false);
-        setSavedAt(Date.now());
+        setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
           && JSON.stringify(latestBoardRef.current) !== JSON.stringify(nextBoard);
         const commitController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController)
@@ -2845,19 +2845,22 @@ function writeSectionDisplayOrder(projectId, ids) {
         }
         // A new browser opens the card's layout copy. Keep it in sync with
         // the exact draft just verified, even if another edit is in progress.
-        void saveInstalledLayoutBackup({
+        const backup = await saveCardBackupAfterInstall({
           host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
           project: {
             ...snapshot,
             layout: { ...snapshot.layout, patchBoard: nextBoard },
             devices: { ...snapshot.devices, standaloneController: nextController },
           },
-        }).then(result => {
-          if (result.ok) forgetCardBackupReads();
-          else if (projectAuthorizationRef.current === authorizationAtSave && result.reason === 'too-big') {
-            setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+        }).catch(() => ({ ok: false, reason: 'failed' }));
+        setSavedAt(Date.now());
+        if (projectAuthorizationRef.current === authorizationAtSave && !backup.ok) {
+          if (backup.reason === 'too-big') setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+          else if (!['touch-required', 'missing-evidence', 'card-changed', 'project-changed'].includes(backup.reason)) {
+            setStatusKind('info');
+            setStatus('The lights are updated. The offline layout copy was not refreshed.');
           }
-        });
+        }
       } catch (error) {
         dispatchCardSave({ type: 'fail', error: error?.message });
         // The card answered and said no, or nothing was sent: the save did not
@@ -3855,7 +3858,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
-                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : installPreparing ? 'Checking card…' : savedAt && cardSave.status === 'confirmed' ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
+                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : savedAt && cardSave.status === 'confirmed' ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
                     booting, a mismatch resolving) are exactly when an owner

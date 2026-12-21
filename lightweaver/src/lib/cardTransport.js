@@ -294,6 +294,7 @@ export function createTransportAuthority({
     ...immutableSnapshot,
     exactWritesRequired,
     get ownerCapability() { return capability && Date.now() < capabilityExpiresAt ? capability : ''; },
+    get ownerCapabilityRemainingMs() { return !revoked && capability ? Math.max(0, capabilityExpiresAt - Date.now()) : 0; },
     get ownerCapabilityExpectedHead() { return capabilityExpectedHead; },
     get revoked() { return revoked; },
     snapshot: () => immutableSnapshot,

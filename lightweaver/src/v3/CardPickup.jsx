@@ -20,19 +20,20 @@ import { cardCopyOrigin, cardPartialOrigin } from '../lib/projectCopyLabel.js';
 import { installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { readCardLayoutBackup } from '../lib/cardLayoutBackup.js';
+import { saveInstalledLayoutBackup } from '../lib/installedLayoutBackup.js';
 
 // Consumers share the same result, including a confirmed empty list.
 // Missing permission and incomplete reads stay retryable. Hold only the latest
 // card, boot and project head, and discard it on a successful backup write.
 export const EMPTY_CARD_BACKUP = Symbol('empty card backup');
 let backupRead = null;
-export function readCardBackupResult(cardLink) {
+export function readCardBackupResult(cardLink, verifiedAuthority = null) {
   const cardId = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '').trim();
   const bootId = String(cardLink?.readiness?.bootId || '');
   if (!cardId || !bootId) return Promise.resolve(null);
   const key = JSON.stringify([cardId, bootId, cardLink.readiness.projectHead || '', cardLink.disconnectGeneration]);
   if (backupRead?.key === key) return backupRead.read;
-  const authority = getActiveCardTransportAuthority(cardLink.host);
+  const authority = verifiedAuthority || getActiveCardTransportAuthority(cardLink.host);
   if (!authority || authority.cardId !== cardId || authority.bootId !== bootId) return Promise.resolve(null);
   const read = readCardLayoutBackup({ authority, emptyResult: EMPTY_CARD_BACKUP });
   backupRead = { key, read };
@@ -44,6 +45,23 @@ export async function readCardBackupOnce(cardLink) {
   return result === EMPTY_CARD_BACKUP ? null : result;
 }
 export function forgetCardBackupReads() { backupRead = null; }
+
+// The reconnected app and the writer both need the previous owner. Share
+// that read for this exact boot and head, including a truly empty store.
+export async function saveCardBackupAfterInstall(options) {
+  const result = await saveInstalledLayoutBackup({
+    ...options,
+    read: async ({ authority, card, emptyResult }) => {
+      const previous = await readCardBackupResult({
+        host: authority.host, card: { id: card.cardId }, readiness: card,
+        disconnectGeneration: getCardLinkState().disconnectGeneration,
+      }, authority);
+      return previous === EMPTY_CARD_BACKUP ? emptyResult : previous;
+    },
+  });
+  if (result.ok) forgetCardBackupReads();
+  return result;
+}
 
 export function useOpenCardProject() {
   const { serializeProject, replaceProject, markProjectInstalled, origin } = useProject();
