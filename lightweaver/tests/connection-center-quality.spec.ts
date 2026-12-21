@@ -172,6 +172,34 @@ test('a remembered card offers read-only USB address recovery beside Wi-Fi recon
 const USB_HELLO = { cardId: 'lw-441bf681feb0', bootId: 'boot-1', firmwareVersion: '1.2.21', buildId: 'b', buildNumber: 1400,
   hasProject: true, projectName: 'Gallery', freshInstallEligible: false, wifi: { stationIp: '', transition: '', apActive: true } };
 
+test('paired USB lookup reuses one grant and stops at a wrong card without a second probe', async ({ page }) => {
+  await page.addInitScript(hello => {
+    const counts = (window as any).__portCalls = { requests: 0, hello: 0, opens: 0 };
+    const uart = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      open: async () => { counts.opens++; throw new Error('unexpected second probe'); },
+    };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [uart],
+      requestPort: async () => { counts.requests++; return uart; },
+    } });
+    (window as any).__LW_HELLO_USB_CARD_FOR_TEST__ = async () => {
+      counts.hello++;
+      return counts.requests ? hello : { ...hello, cardId: 'lw-001122334455' };
+    };
+  }, USB_HELLO);
+  await seedRememberedCard(page);
+  await page.getByRole('button', { name: 'Connect Lightweaver' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  const initial = await page.evaluate(() => (window as any).__portCalls.opens);
+  await dialog.getByRole('button', { name: 'Find this card over USB' }).click();
+  await expect(dialog.getByText(/different card answered over USB/)).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__portCalls)).toEqual({ requests: 0, hello: 1, opens: initial });
+  await dialog.getByRole('button', { name: 'Choose another USB port' }).click();
+  await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);
+  expect(await page.evaluate(() => (window as any).__portCalls)).toEqual({ requests: 1, hello: 2, opens: initial });
+});
+
 async function openWithFakeHello(page, hello) {
   await page.addInitScript(h => {
     Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => ({}) } });

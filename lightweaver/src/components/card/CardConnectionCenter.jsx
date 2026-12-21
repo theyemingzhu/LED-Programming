@@ -34,6 +34,7 @@ import { getActiveUsbInspection, releaseActiveUsbInspection } from '../../lib/us
 import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
 import { helloUsbCard } from '../../lib/usbCardHello.js';
+import { selectEspSerialPort } from '../../lib/serialPortSelection.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, connectHelloCardOverWifi, describeUsbHello } from '../../lib/usbCardHelloFollowUp.js';
 import { holdUsbWifiChange, offersWifiChangeOverUsb, usbUnavailableNote, usbWifiChangeHint } from '../../lib/usbWifiChangeEntry.js';
 import { BridgeResumePanel } from './BridgeResumePanel.jsx';
@@ -111,6 +112,7 @@ export function CardConnectionCenter({
   const [usbReleaseState, setUsbReleaseState] = useState('idle');
   const [usbLocateBusy, setUsbLocateBusy] = useState(false);
   const [usbLocatedHost, setUsbLocatedHost] = useState('');
+  const [offerPortChoice, setOfferPortChoice] = useState(false);
   const [usbHelloNote, setUsbHelloNote] = useState('');
   // The card the last USB hello identified, with its port, for the quiet
   // "Change Wi-Fi over USB" entry. Only a hello that says usbWifiChange keeps it.
@@ -195,6 +197,9 @@ export function CardConnectionCenter({
     setUsbInspection(getActiveUsbInspection());
     setUsbReleaseState('idle');
     setUsbLocatedHost('');
+    setOfferPortChoice(false);
+    setUsbHelloNote('');
+    setUsbHelloHeld(null);
     const timer = window.setTimeout(() => panelRef.current?.focus(), 0);
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
@@ -325,34 +330,45 @@ export function CardConnectionCenter({
     }
   };
 
-  const locatePairedCardOverUsb = async () => {
+  const locatePairedCardOverUsb = async ({ choose = false } = {}) => {
     if (usbLocateBusy || !navigator.serial?.requestPort) return;
     setFailure('');
     setUsbLocatedHost('');
+    setOfferPortChoice(false);
     setUsbLocateBusy(true);
     try {
-      const port = await navigator.serial.requestPort();
+      const expected = readPersistedCardIdentity();
+      const port = choose ? await navigator.serial.requestPort() : await selectEspSerialPort();
       setUsbHelloNote('');
       setUsbHelloHeld(null);
-      // Ask the running card who it is. A card that answers as the paired card
-      // (or any card, when none is saved) is described here; anything else falls
-      // through to the read-only address recovery below.
+      // One live hello is enough. A different card is a reason to stop,
+      // not to open the same port a second time.
       const testHello = import.meta.env.DEV ? window.__LW_HELLO_USB_CARD_FOR_TEST__ : null;
       const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port });
-      const savedId = readPersistedCardIdentity()?.id;
-      if (hello && (!savedId || hello.cardId === savedId)) {
+      const saved = readPersistedCardIdentity();
+      if (expected?.id !== saved?.id || expected?.pickerSelectionId !== saved?.pickerSelectionId) return;
+      if (hello && saved?.id && hello.cardId !== saved.id) {
+        setFailure('A different card answered over USB. Choose the cable for your paired card.');
+        setOfferPortChoice(true);
+        return;
+      }
+      if (hello) {
         const note = [describeUsbHello(hello, firmwareRelease?.buildNumber)];
         if (offersWifiChangeOverUsb(hello)) setUsbHelloHeld({ hello, port });
         const joined = await connectHelloCardOverWifi(hello);
-        if (joined.ok) { setHost(joined.host); setUsbLocatedHost(joined.host); }
-        else if (joined.message) note.push(joined.message);
+        if (joined.ok) setHost(joined.host);
+        else {
+          if (joined.message) note.push(joined.message);
+          if (joined.host && joined.reason !== 'wrong-card' && joined.reason !== 'cancelled') setUsbLocatedHost(joined.host);
+        }
         setUsbHelloNote(note.join(' '));
         return;
       }
-      const address = await findPairedCardUsbAddress({ port, pairedCard: readPersistedCardIdentity() });
+      const address = await findPairedCardUsbAddress({ port, pairedCard: saved });
       setHost(address);
       setUsbLocatedHost(address);
     } catch (error) {
+      setOfferPortChoice(error?.name !== 'NotFoundError' || choose);
       if (error?.name !== 'NotFoundError') setFailure(error?.code === 'identity_mismatch'
         ? 'USB answered with a different card or firmware build. Inspect this exact card over USB to refresh its saved identity.'
         : error?.code ? usbWifiErrorMessage(error.code)
@@ -908,9 +924,12 @@ export function CardConnectionCenter({
 
       {!usbInspection && hasKnownCard && capabilities.canWebSerialInstall && !directAttempt?.connected && (
         <div className="card-connection-actions">
-          <button type="button" className="btn" onClick={locatePairedCardOverUsb} disabled={usbLocateBusy}>
+          <button type="button" className="btn" onClick={() => locatePairedCardOverUsb()} disabled={usbLocateBusy}>
             {usbLocateBusy ? 'Reading card over USB…' : 'Find this card over USB'}
           </button>
+          {offerPortChoice && <button type="button" className="btn" onClick={() => locatePairedCardOverUsb({ choose: true })}>
+            Choose another USB port
+          </button>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
           {usbLocatedHost && <button type="button" className="btn primary" onClick={() => connectCardLink(usbLocatedHost)}>
             Open card at {usbLocatedHost}

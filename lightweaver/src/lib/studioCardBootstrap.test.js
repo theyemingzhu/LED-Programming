@@ -3,6 +3,92 @@ import assert from 'node:assert/strict';
 
 import { bootstrapStudioCardConnection } from './studioCardBootstrap.js';
 
+function changedAddress(overrides = {}) {
+  const paired = { id: 'lw-441bf681feb0', address: '192.168.18.70', pickerSelectionId: 'first' };
+  const bootId = 'boot-usb';
+  const next = '192.168.18.88';
+  const calls = [];
+  const reply = { cardId: paired.id, bootId, wifi: { transition: 'station', stationIp: next } };
+  const options = {
+    bootstrapLink: async () => ({ connected: false }),
+    getLinkState: () => ({ operationGeneration: 1 }),
+    canPushDirect: () => true,
+    isConnected: () => false,
+    readIdentity: () => paired,
+    readHost: () => paired.address,
+    readUpdateSession: () => null,
+    candidateHosts: () => [paired.address],
+    grantedPort: async () => { calls.push('grant'); return {}; },
+    hello: async () => { calls.push('hello'); return reply; },
+    probeTransport: async ({ host, expectedCardId, pinLocalHandoff }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      if (host !== next) return { connected: false };
+      assert.equal(pinLocalHandoff, true);
+      return { connected: true, host, card: paired, readiness: { bootId } };
+    },
+    activateTransport: probe => ({ ...probe, cardId: paired.id, bootId }),
+    persistIdentity: value => { calls.push('save ' + value.address); },
+    ...overrides,
+  };
+  return { options, calls, paired, next, reply };
+}
+
+test('stale DHCP address heals with one authorized hello and one independent same-boot LAN check', async () => {
+  const { options, calls, paired, next } = changedAddress();
+  assert.equal((await bootstrapStudioCardConnection(options)).connected, true);
+  assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
+});
+
+test('normal Wi-Fi, an update, inspection or a missing grant never open a background port', async () => {
+  for (const override of [
+    { probeTransport: async () => ({ connected: true }) },
+    { locationHash: '#screen=flash&mode=install' },
+    { locationHash: '#screen=card&section=install' },
+    { readUpdateSession: () => ({ phase: 'sending' }) },
+    { canPushDirect: () => false },
+    { probesHeld: () => true },
+    { grantedPort: async () => null },
+    { grantedPort: async () => ({ readable: {} }) },
+  ]) {
+    const { options, calls } = changedAddress(override);
+    await bootstrapStudioCardConnection(options);
+    assert.ok(!calls.includes('hello'));
+  }
+});
+
+test('automatic USB address recovery cannot pair the wrong card, follow a hotspot, or accept a stale response', async () => {
+  for (const failure of ['wrong USB', 'wrong LAN', 'hotspot', 'joining', 'other boot', 'picker', 'busy', 'inspection', 'unplugged']) {
+    const { options, calls, paired, reply, next } = changedAddress();
+    let held = false;
+    options.probesHeld = () => held;
+    const current = { ...paired };
+    options.readIdentity = () => current;
+    let operationGeneration = 1;
+    options.getLinkState = () => ({ connected: false, operationGeneration });
+    options.hello = async () => {
+      if (failure === 'wrong USB') reply.cardId = 'lw-001122334455';
+      if (failure === 'hotspot') reply.wifi.stationIp = '192.168.4.1';
+      if (failure === 'joining') reply.wifi.transition = 'joining';
+      if (failure === 'picker') current.pickerSelectionId = 'second';
+      if (failure === 'busy') operationGeneration++;
+      if (failure === 'inspection') held = true;
+      if (failure === 'unplugged') throw Error('gone');
+      return reply;
+    };
+    const probe = options.probeTransport;
+    options.probeTransport = async args => {
+      const found = await probe(args);
+      if (found.connected && failure === 'other boot') found.readiness.bootId = 'stale';
+      if (found.connected && failure === 'wrong LAN') found.card = { id: 'lw-001122334455' };
+      return found;
+    };
+    options.activateTransport = () => assert.fail('must not activate: ' + failure);
+    assert.equal((await bootstrapStudioCardConnection(options)).connected, false, failure);
+    assert.equal(calls.includes(next), ['wrong LAN', 'other boot'].includes(failure), failure);
+  }
+});
+
 test('Studio reload restores its persisted exact card through direct transport', async () => {
   const calls = [];
   let persisted = null;

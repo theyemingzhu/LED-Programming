@@ -22,8 +22,9 @@ function isConnectedUsbPort(port) {
   }
 }
 
-export async function selectEspSerialPort({ suppliedPort = null, serial = navigator.serial } = {}) {
-  if (suppliedPort) return suppliedPort;
+// Enumeration never asks for a grant. A USB printer, a second board or an
+// unrecognized adapter leaves the choice to a person in an explicit action.
+export async function singleGrantedEspPort(serial = globalThis.navigator?.serial) {
   if (typeof serial?.getPorts === 'function') {
     try {
       // Keep the click's transient user activation available for the ordinary
@@ -34,8 +35,17 @@ export async function selectEspSerialPort({ suppliedPort = null, serial = naviga
         new Promise(resolve => { timer = setTimeout(() => resolve([]), 500); }),
       ]).finally(() => clearTimeout(timer));
       const eligible = Array.isArray(authorized) ? authorized.filter(isConnectedUsbPort) : [];
-      if (eligible.length === 1) return eligible[0];
+      if (eligible.length === 1) {
+        const [port] = eligible;
+        const { usbVendorId, usbProductId } = port.getInfo();
+        if (isCh340Port(port) || (usbVendorId === 0x303a && usbProductId === 0x1001)) return port;
+      }
     } catch { /* The normal chooser still owns permission requests. */ }
   }
-  return serial.requestPort();
+  return null;
+}
+
+export async function selectEspSerialPort({ suppliedPort = null, serial = globalThis.navigator?.serial } = {}) {
+  if (suppliedPort) return suppliedPort;
+  return await singleGrantedEspPort(serial) || serial.requestPort();
 }
