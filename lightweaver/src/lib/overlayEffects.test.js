@@ -22,7 +22,7 @@ const wired = list => {
 };
 const sweep = (extra = {}) => normalizePlacedLook({
   mode: 'sweep', speed: 0.5, width: 0.2, softness: 0.3, repeat: 1, colours: [[255, 120, 20], [40, 80, 255]],
-  frame: { x: 30, y: 50, halfWidth: 32, halfHeight: 10, turn: 0 }, ...extra,
+  frame: { x: 30, y: 50, halfWidth: 32, halfHeight: 10, turn: 0 }, glow: 0, ...extra,
 });
 const black = strips => () => new Map(strips.map(strip => [strip.id, { leds: strip.pixels.map(() => ({ r: 0, g: 0, b: 0 })) }]));
 const flatOf = (map, strips) => strips.flatMap(strip => map.get(strip.id).leds.flatMap(led => (led ? [led.r, led.g, led.b] : [0, 0, 0])));

@@ -21,8 +21,10 @@ test('six swatches in the order sweep-ember, rings-ember, sweep-tide, rings-tide
 test('a sweep draws as a linear gradient and rings as a radial one, from the look itself', () => {
   const sweep = PLACED_SWATCHES.find(swatch => swatch.id === 'sweep-tide');
   const rings = PLACED_SWATCHES.find(swatch => swatch.id === 'rings-tide');
-  assert.match(sweep.gradient, /^linear-gradient\(90deg, rgb\(0, 0, 0\) 0\.0%/);
-  assert.match(rings.gradient, /^radial-gradient\(circle closest-side, rgb\(0, 0, 0\) 0\.0%/);
+  assert.match(sweep.gradient, /^linear-gradient\(90deg, rgb\(\d+, \d+, \d+\) 0\.0%/);
+  // The gaps glow dimly, so the tile never starts on black.
+  assert.doesNotMatch(sweep.gradient, /^linear-gradient\(90deg, rgb\(0, 0, 0\)/);
+  assert.match(rings.gradient, /^radial-gradient\(circle closest-side, rgb\(\d+, \d+, \d+\) 0\.0%/);
   assert.match(sweep.gradient, /100\.0%\)$/);
   // The band is in the middle of one repeat: its brightest stop is the full mix of the two colours there.
   assert.equal(sweep.gradient, placedLookGradient(normalizePlacedLook({ mode: 'sweep', colours: PLACED_LOOK_PALETTES.tide })));

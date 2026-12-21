@@ -16,6 +16,8 @@ import {
   defaultPlacedLookFrame,
   estimatePlacedLookBake,
   normalizePlacedLook,
+  PLACED_LOOK_GAP_GLOW,
+  placedLookSample,
   placedFrameCorners,
   placedLookColour,
   placedLookFrame,
@@ -31,7 +33,7 @@ const A = [200, 100, 0];
 const B = [0, 100, 200];
 const look = (extra = {}) => normalizePlacedLook({
   mode: 'sweep', frame: { x: 50, y: 50, halfWidth: 50, halfHeight: 50, turn: 0 },
-  colours: [A, B], width: 0.5, softness: 0, repeat: 1, speed: 0.25, ...extra,
+  colours: [A, B], width: 0.5, softness: 0, repeat: 1, speed: 0.25, glow: 0, ...extra,
 });
 const at = (x, y) => ({ x, y });
 const row = (id, xs, y = 50) => ({ id, pixels: xs.map(x => ({ x, y })) });
@@ -58,6 +60,10 @@ test('normalizePlacedLook fills defaults, clamps every dial and does not mutate'
   assert.deepEqual([clean.width, clean.softness, clean.repeat, clean.speed, clean.reverse, clean.alikeOnSides], [0.9, 0, 3, 1, false, false]);
   assert.equal(normalizePlacedLook({ repeat: 99 }).repeat, 6);
   assert.equal(normalizePlacedLook({ width: 0 }).width, 0.05);
+  assert.equal(blank.glow, PLACED_LOOK_GAP_GLOW);
+  assert.equal(clean.glow, PLACED_LOOK_GAP_GLOW);
+  assert.equal(normalizePlacedLook({ glow: 2 }).glow, 0.5);
+  assert.equal(normalizePlacedLook({ glow: -1 }).glow, 0);
   // A second pass changes nothing, and the result shares nothing with the input.
   assert.deepEqual(normalizePlacedLook(clean), clean);
   assert.notEqual(normalizePlacedLook(clean).frame, clean.frame);
@@ -410,4 +416,17 @@ test('flipping a strip reverses a moving placed look in the canvas, live output,
     assert.deepEqual(mirror(preview).flatMap(rgb), asBytes(b));
   }
   assert.deepEqual(frozen.bytes, frozenBytes);
+});
+
+// Adrian, 2026-12-21: between the bands every strip keeps a dim glow of the
+// picture's colours, so no strip in the frame goes black.
+test('the gaps between bands keep a dim glow of the colour; outside the frame stays dark', () => {
+  const glowing = look({ glow: PLACED_LOOK_GAP_GLOW });
+  const gap = placedLookSample(glowing, at(10, 50), 0); // u = 0.1: in the gap at phase 0
+  assert.equal(gap.level, PLACED_LOOK_GAP_GLOW);
+  assert.ok(gap.rgb.some(value => value > 0));
+  const band = placedLookSample(glowing, at(50, 50), 0);
+  assert.equal(band.level, 1);
+  assert.equal(placedLookSample(glowing, at(150, 50), 0), null);
+  assert.equal(placedLookSample(look(), at(10, 50), 0).level, 0, 'glow 0 keeps black gaps');
 });

@@ -17,7 +17,7 @@ const base = colour => new Map(STRIPS.map(s => [s.id, { id: s.id, leds: s.pixels
 // A still sweep over strip a only, wide enough that its band covers every LED.
 const pictureOverA = (extra = {}) => normalizePlacedLook({
   mode: 'sweep', speed: 0, width: 0.9, softness: 0, repeat: 1, colours: [[200, 0, 0], [200, 0, 0]],
-  frame: { x: 15, y: 0, halfWidth: 20, halfHeight: 10, turn: 0 }, ...extra,
+  frame: { x: 15, y: 0, halfWidth: 20, halfHeight: 10, turn: 0 }, glow: 0, ...extra,
 });
 const record = () => normalizeGroupings({ groupings: [{ id: 'g1', name: 'Whole tree', layers: [{ id: 'l1', name: 'All', children: [{ stripId: 'a' }, { stripId: 'b' }] }] }] }, STRIPS);
 
