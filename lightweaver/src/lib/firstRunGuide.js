@@ -65,7 +65,9 @@ export function deriveFirstRunGuide({
 } = {}) {
   const connected = Boolean(cardAnswering);
   const blank = projectState === 'blank' || projectDoor === 'setup';
-  const projectDone = projectState === 'matches' || (connected && projectDoor === 'none');
+  // The installed looks work even when the editable copy lives in a
+  // signed-out library. Opening that copy remains available in Card status.
+  const projectDone = !blank && (projectState === 'matches' || (connected && (canPlay || projectDoor === 'none')));
   const steps = [
     {
       id: 'card', number: 1, art: 'plug', done: connected,

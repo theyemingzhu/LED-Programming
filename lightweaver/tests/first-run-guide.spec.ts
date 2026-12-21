@@ -17,6 +17,7 @@ test('a new computer with no card answering sees Start here, and putting it away
   await expect(page.getByTestId('first-run-project')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-lights')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled();
+  await expect(guide(page).locator('.sh-step:visible')).toHaveCount(1);
   await expect(guide(page).locator('.btn.primary')).toHaveCount(1);
   // Sign-in is one quiet row, not a numbered step.
   await expect(page.getByTestId('first-run-sign-in-door')).toBeVisible();
@@ -107,6 +108,8 @@ test('a fresh browser with a practice card reaches "Your lights are on." in at m
   // Step 3: the card's own looks, as tiles. One tap plays one.
   const tile = guide(page).locator('[data-testid^="first-run-look-"]').first();
   await expect(tile).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('first-run-lights')).toHaveAttribute('data-current', 'true');
+  await expect(page.getByTestId('first-run-project-door')).toHaveCount(0);
   const testId = (await tile.getAttribute('data-testid')) || '';
   const lookId = testId.replace('first-run-look-', '');
   await tile.click();
@@ -137,5 +140,13 @@ test('a blank card does not dead-end: step 2 offers the setup door', async ({ pa
   await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-done', 'true', { timeout: 30000 });
   await expect(page.getByTestId('first-run-project-door')).toBeEnabled();
   await expect(page.getByTestId('first-run-project-door')).toHaveText('Set it up');
+  const step = page.getByTestId('first-run-project');
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(guide(page).locator('.sh-step:visible')).toHaveCount(1);
+    await expect(step).toBeVisible();
+    const fits = await step.evaluate(el => el.clientWidth >= 230 && el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+  }
   await expect(guide(page).locator('[data-testid^="first-run-look-"]')).toHaveCount(0);
 });
