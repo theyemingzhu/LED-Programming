@@ -105,8 +105,8 @@ export const SHORTCUT_GROUPS = [
       { id: 'zoom-in', label: 'Zoom in', combos: ['Mod+Plus'] },
       { id: 'zoom-out', label: 'Zoom out', combos: ['Mod+Minus'] },
       { id: 'zoom-fit', label: 'Fit all', combos: ['Mod+0', 'F'] },
-      { id: 'scroll-pan', label: 'Move the artwork', combos: ['Scroll'] },
-      { id: 'scroll-zoom', label: 'Zoom at the pointer', combos: ['Alt+Scroll', 'Mod+Scroll'] },
+      { id: 'scroll-zoom', label: 'Zoom at the pointer', combos: ['Scroll'] },
+      { id: 'scroll-pan', label: 'Move the artwork', combos: ['Space+Drag', 'Shift+Scroll', 'Alt+Scroll'] },
     ],
   },
   {

@@ -23,14 +23,18 @@ export function nextZoomStep(zoom, direction) {
   return current / 1.5;
 }
 
-// A plain wheel or two-finger scroll moves the artwork. Pinch (a trackpad
-// sends it as ctrl+wheel), Cmd or Ctrl, and Alt zoom at the pointer. Shift
-// turns a vertical scroll into a sideways one when the device sent no sideways
-// part of its own.
+// A plain wheel or two-finger scroll zooms at the pointer, with no end in
+// either direction, like an infinite canvas. Pinch (a trackpad sends it as
+// ctrl+wheel) and Cmd or Ctrl zoom too. A mostly sideways swipe moves the
+// artwork sideways. Shift+scroll moves it sideways and Alt+scroll moves it
+// freely, so the wheel can still pan; Space-drag, the Hand tool and a
+// middle-button drag pan as well.
 export function wheelIntent({ ctrlKey = false, metaKey = false, altKey = false, shiftKey = false, deltaX = 0, deltaY = 0 } = {}) {
-  if (ctrlKey || metaKey || altKey) return { kind: 'zoom', deltaY };
-  if (shiftKey && !deltaX) return { kind: 'pan', dx: deltaY, dy: 0 };
-  return { kind: 'pan', dx: deltaX, dy: deltaY };
+  if (ctrlKey || metaKey) return { kind: 'zoom', deltaY };
+  if (shiftKey) return deltaX ? { kind: 'pan', dx: deltaX, dy: deltaY } : { kind: 'pan', dx: deltaY, dy: 0 };
+  if (altKey) return { kind: 'pan', dx: deltaX, dy: deltaY };
+  if (Math.abs(deltaX) > Math.abs(deltaY)) return { kind: 'pan', dx: deltaX, dy: 0 };
+  return { kind: 'zoom', deltaY };
 }
 
 export function wheelDeltaScale(deltaMode = 0) {
