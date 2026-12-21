@@ -806,6 +806,7 @@ export function createCardFrameStream({
   let ownership = null;
   let transportClosed = false;
   let latest = null;
+  let latestTag;
   let latestDirty = false;
   let inflightPromise = null;
   let sendGeneration = 0;
@@ -858,11 +859,12 @@ export function createCardFrameStream({
     if (truncationNotice) truncationNoticeAt = now();
   }
 
-  function emitHealth() {
+  function emitHealth(frameTag) {
     if (typeof onHealth !== 'function') return;
     try {
       onHealth({
         active,
+        ...(frameTag !== undefined ? { frameTag } : {}),
         delivered: consecutiveFailures === 0,
         consecutiveFailures,
         failingForMs: failingSince ? now() - failingSince : 0,
@@ -910,6 +912,7 @@ export function createCardFrameStream({
     const idleTooLong = latest && (now() - lastSentAt) >= keepaliveMs;
     if (!latestDirty && !idleTooLong) return;
     const frame = latest;
+    const frameTag = latestTag;
     latestDirty = false;
     const generation = sendGeneration;
     const isCurrent = () => active
@@ -951,7 +954,7 @@ export function createCardFrameStream({
       } catch (error) {
         if (isCurrent()) noteFailure(error);
       }
-      if (isCurrent()) emitHealth();
+      if (isCurrent()) emitHealth(frameTag);
     })();
     inflightPromise = send;
     try {
@@ -974,12 +977,15 @@ export function createCardFrameStream({
     return true;
   }
 
-  function push(pixels) {
+  function push(pixels, frameTag) {
     if (yielded || !Array.isArray(pixels) || !pixels.length) return false;
     // Frame producers intentionally reuse their pixel buffers. Keep our own
     // immutable snapshot so a later render cannot alter a queued/in-flight
     // frame.
     if (latestDirty) droppedFrames += 1; // previous frame never made the wire
+    // The caller may be waiting on a particular picture. Its tag travels with
+    // that picture even if the next one arrives before this reply.
+    latestTag = frameTag;
     const profile = typeof getColorProfile === 'function' ? getColorProfile() : colorProfile;
     latest = profile
       ? pixels.map(pixel => applyPatternLabPreviewCalibrationToHex(pixel, profile))

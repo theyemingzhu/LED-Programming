@@ -769,6 +769,23 @@ test('a local HTTP page requests the exact owner permission before streaming to 
   assert.deepEqual(calls, ['head', 'head']);
 });
 
+test('a first install check can request frames only on its intended card and boot', async () => {
+  let grants = 0;
+  const authority = {
+    transport: 'direct-lna', cardId: 'lw-1', bootId: 'boot-a',
+    issueOwnerCapability: async ({ signal }) => { grants += 1; assert.ok(signal instanceof AbortSignal); },
+  };
+  const options = { socketOpen: false, getAuthority: () => authority, expectedCardId: 'lw-1', expectedBootId: 'boot-b' };
+  assert.equal(await ensureLiveStreamPermission('card.local', options), false);
+  authority.bootId = 'boot-b';
+  authority.cardId = 'lw-2';
+  assert.equal(await ensureLiveStreamPermission('card.local', options), false);
+  assert.equal(grants, 0);
+  authority.cardId = 'lw-1';
+  assert.equal(await ensureLiveStreamPermission('card.local', options), true);
+  assert.equal(grants, 1);
+});
+
 test('after a card restart the retired authority is replaced for the SAME card before the permission is asked', async () => {
   const calls = [];
   let current = null; // the old boot's authority is gone

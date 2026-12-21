@@ -32,6 +32,8 @@ const letGoError = reason => new Error(LET_GO_MESSAGES[reason] || 'Studio let go
 // while the stream runs. Local HTTP can use the socket only on legacy
 // connections. A paired card requiring exact writes rejects socket frames.
 export async function ensureLiveStreamPermission(host, {
+  expectedCardId = '',
+  expectedBootId = '',
   getAuthority = getActiveCardTransportAuthority,
   socketOpen = canPushDirectlyToCard(),
   exactWritesRequired = activeCardRequiresExactWrites(),
@@ -47,14 +49,15 @@ export async function ensureLiveStreamPermission(host, {
     // card: with no known id nothing is attempted).
     let link = null;
     try { link = getCardLink(); } catch { link = null; }
-    const expectedCardId = link?.card?.id || readCardId() || '';
-    if (!expectedCardId) return false;
+    const selectedCardId = link?.card?.id || readCardId() || '';
+    if (!selectedCardId || (expectedCardId && selectedCardId !== expectedCardId)) return false;
     const fresh = await Promise.resolve()
-      .then(() => reacquire({ host: link?.host || host, expectedCardId, transport: link?.transport }))
+      .then(() => reacquire({ host: link?.host || host, expectedCardId: selectedCardId, transport: link?.transport }))
       .catch(() => null);
     authority = fresh?.connected ? (getAuthority(host) || fresh) : null;
   }
   if (!authority?.issueOwnerCapability || !['direct-lna', 'local-origin'].includes(authority.transport)) return false;
+  if ((expectedCardId && authority.cardId !== expectedCardId) || (expectedBootId && authority.bootId !== expectedBootId)) return false;
   await authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
     expectedProjectHead: String(authority.readiness?.projectHead || ''),

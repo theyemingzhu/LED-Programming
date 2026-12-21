@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHttpFrameTransport } from './cardFrameStream.js';
+import { createCardFrameStream, createHttpFrameTransport } from './cardFrameStream.js';
 
 function jsonResponse(body) {
   return { ok: true, status: 200, json: async () => body };
@@ -17,6 +17,34 @@ function exactStream(request, options = {}) {
     ...options,
   });
 }
+
+test('a delayed colour reply cannot count as delivery of the next strip-end frame', async () => {
+  let pump;
+  let accept;
+  const delivered = [];
+  const stream = createCardFrameStream({
+    transport: {
+      sendFrame: () => new Promise(resolve => { accept = resolve; }),
+      sendCancel: async () => ({ ok: true }),
+    },
+    ownershipCoordinator: null,
+    setIntervalImpl: callback => { pump = callback; return 1; },
+    clearIntervalImpl: () => {},
+    onHealth: health => { if (health.delivered) delivered.push(health.frameTag); },
+  });
+  stream.start();
+  stream.push(['010000'], 'colour');
+  const first = pump();
+  stream.push(['010001'], 'ends');
+  accept({ ok: true });
+  await first;
+  assert.deepEqual(delivered, ['colour']);
+  const second = pump();
+  accept({ ok: true });
+  await second;
+  assert.deepEqual(delivered, ['colour', 'ends']);
+  await stream.stop();
+});
 
 test('every HTTP preview stage has a deadline and an ambiguous timeout never repeats the post', async () => {
   for (const exact of [true, false]) {
