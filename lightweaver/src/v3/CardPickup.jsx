@@ -18,6 +18,7 @@ import { createProjectId } from '../lib/projectModel.js';
 import { ARTWORK_READONLY_KIND } from '../lib/artworkSend.js';
 import { cardCopyOrigin, cardPartialOrigin } from '../lib/projectCopyLabel.js';
 import { installedProjectIdFromCardStatus } from '../lib/cardReadiness.js';
+import { lifecycleLabel } from '../lib/projectLifecycle.js';
 import { getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { readCardLayoutBackup } from '../lib/cardLayoutBackup.js';
 import { saveInstalledLayoutBackup } from '../lib/installedLayoutBackup.js';
@@ -44,6 +45,32 @@ export async function readCardBackupOnce(cardLink) {
   const result = await readCardBackupResult(cardLink);
   return result === EMPTY_CARD_BACKUP ? null : result;
 }
+// An installed playback config and the editable layout are separate stores.
+// A different project or a superseded head must not become the open draft.
+export async function readInstalledBackup(link) {
+  const initial = link?.readiness;
+  const id = installedProjectIdFromCardStatus(initial || {});
+  if (!id || !initial?.projectHead || !initial.bootId) return null;
+  const found = await readCardBackupOnce(link);
+  return found?.projectId === id && found?.head === initial.projectHead ? found : null;
+}
+
+// A library lookup or the layout read may finish after a screen change,
+// a draft edit, a different card or a reboot. Check again inside replaceProject.
+export function guardStarterPickup(link, readLifecycle, stillHere) {
+  const before = link.readiness;
+  const { generation, editedRevision } = readLifecycle();
+  return () => {
+    const active = getCardLinkState();
+    const lifecycle = readLifecycle();
+    return stillHere() && lifecycle.generation === generation && lifecycle.editedRevision === editedRevision
+      && lifecycleLabel(lifecycle) === 'New project'
+      && active.disconnectGeneration === link.disconnectGeneration
+      && ['connected-direct', 'connected-bridge'].includes(active.state)
+      && ['cardId', 'bootId', 'projectId', 'projectFingerprint', 'projectHead'].every(key =>
+        active.readiness?.[key] === before?.[key]);
+  };
+}
 export function forgetCardBackupReads() { backupRead = null; }
 
 // The reconnected app and the writer both need the previous owner. Share
@@ -69,7 +96,7 @@ export function useOpenCardProject() {
   // Read live: an adoption that began before a piece was opened must still see it.
   const originRef = useRef(origin);
   originRef.current = origin;
-  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false } = {}) => {
+  return useCallback(async ({ report = () => {}, keepCopy = false, rebuild = false, cloudId = '', backup = null, useBackup = false, asCopy = false, starterCurrent } = {}) => {
     if (!cardActions?.adoptCardProject) return { ok: false, reason: 'unavailable' };
     if (keepCopy) {
       // This window's work shares the card project's id, so the save barrier
@@ -130,7 +157,11 @@ export function useOpenCardProject() {
     // The card's offline layout copy: strips and wiring, no artwork.
     const openBackup = async found => {
       if (!found?.project) return { ok: false, reason: 'no-backup' };
-      const saved = await cardActions.saveBeforeSwitch?.();
+      if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
+      if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
+      // Saving an empty starter would turn it into a library project and
+      // defeat the untouched-starter check. Owner-initiated switches still save.
+      const saved = starterCurrent ? null : await cardActions.saveBeforeSwitch?.();
       if (saved && !saved.ok) {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
         return { ok: false, reason: saved.reason || 'save-failed' };
@@ -146,7 +177,7 @@ export function useOpenCardProject() {
           ...found.project,
           ...(found.projectId ? { id: found.projectId } : {}),
           origin: cardPartialOrigin(cardId),
-        }, { confirmDiscard: () => true });
+        }, { confirmDiscard: () => true, canApply: starterCurrent });
       return replacement?.ok ? { ok: true, source: 'backup' } : { ok: false, reason: replacement?.reason || 'replace-failed' };
     };
     if (useBackup) return openBackup(backup || await readCardBackupOnce(getCardLinkState()));
@@ -163,15 +194,17 @@ export function useOpenCardProject() {
       if (cloudId) return { ok: false, reason: 'not-in-library' };
       // Not in any library this browser can read: the card's own layout copy
       // keeps the wiring and strips, which beats guessing straight strips.
-      const offline = await openBackup(await readCardBackupOnce(getCardLinkState()));
+      if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
+      const offline = await openBackup(await readInstalledBackup(getCardLinkState()));
       if (offline.ok || offline.reason !== 'no-backup') return offline;
     }
+    if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
     return cardActions.adoptCardProject({ strategy: 'reconstruct', applyCardParts, openPatterns: () => {}, report });
   }, [cardActions, serializeProject, replaceProject, markProjectInstalled]);
 }
 
 export function CardPickup({ cardLink, active }) {
-  const { serializeProject, projectLifecycle } = useProject();
+  const { serializeProject, projectLifecycle, readProjectLifecycle } = useProject();
   const openCardProject = useOpenCardProject();
   const doneRef = useRef('');
   const connected = ['connected-direct', 'connected-bridge'].includes(cardLink?.state);
@@ -185,7 +218,10 @@ export function CardPickup({ cardLink, active }) {
     doneRef.current = key;
     // Quiet by design: the owner did nothing, so a failure raises no alert;
     // Card Home still offers "Open installed project".
-    openCardProject().catch(error => console.warn('Lightweaver card pick-up did not complete', error));
+    let active = true;
+    const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => active);
+    openCardProject({ starterCurrent }).catch(error => console.warn('Lightweaver card pick-up did not complete', error));
+    return () => { active = false; doneRef.current = ''; };
   }, [key]);
   return null;
 }

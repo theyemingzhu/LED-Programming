@@ -6,6 +6,9 @@ import { test, expect } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { readyInstallProject } from './harness/cardSimulator';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
+import { createDefaultProject } from '../src/lib/projectModel.js';
+import { canonicalProjectJson, createProjectEnvelope } from '../src/lib/projectRepository.js';
+import { layoutBackupFromProject } from '../src/lib/cardLayoutBackup.js';
 import { cardState, LAYOUT_BACKUP_CARD_STATE, MATRIX_PROJECT_ID, MATRIX_CARD_ID, MATRIX_BUILD_ID, MATRIX_FIRMWARE_VERSION } from './harness/cardStates';
 
 async function openStudioOn(page: any, card: ReturnType<typeof createCardSimulator>) {
@@ -23,6 +26,48 @@ const readBackup = (page: any) => page.evaluate(async () => {
   const { readCardLayoutBackup } = await import('/src/lib/cardLayoutBackup.js');
   const authority = getActiveCardTransportAuthority('lightweaver.local');
   return authority ? readCardLayoutBackup({ authority, card: { capabilities: { ownerNoTouch: 1 } } }) : 'no-authority';
+});
+
+function curvedLayout() {
+  const card = createCardSimulator(LAYOUT_BACKUP_CARD_STATE);
+  const backup = createDefaultProject();
+  backup.layout.starterPending = false;
+  backup.id = card.state.projectId;
+  backup.name = 'Saved curves';
+  const envelope = createProjectEnvelope(layoutBackupFromProject(backup), { source: { kind: 'card', cardId: MATRIX_CARD_ID } });
+  card.state.projectStore = { projectId: envelope.projectId, head: envelope.contentHash, text: canonicalProjectJson(envelope) };
+  return { card, backup };
+}
+
+test('Card Home opens the stored layout once before reconstructing straight strips', async ({ page }) => {
+  const { card, backup } = curvedLayout();
+  await openStudioOn(page, card);
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}'));
+  await expect.poll(async () => (await draft()).name, { timeout: 17000 }).toBe(backup.name);
+  await page.getByRole('button', { name: 'Patterns', exact: true }).click();
+  await expect(page.getByTestId('pattern-install-on-card')).toBeVisible();
+  const opened = await draft();
+  expect(opened.id).toBe(backup.id);
+  expect(opened.layout.strips.length).toBe(backup.layout.strips.length);
+  expect(opened.origin.kind).toBe('card-partial');
+  expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(1);
+  expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
+});
+
+test('leaving Card Home mid-read keeps a later browser edit', async ({ page }) => {
+  const { card } = curvedLayout();
+  const release = card.holdNextReply('/api/projects/read');
+  try {
+    await openStudioOn(page, card);
+    await expect.poll(() => card.requests.some(r => r.path === '/api/projects/read')).toBe(true);
+    await page.getByRole('button', { name: 'Layout', exact: true }).click();
+    await page.getByTestId('project-name-edit').click({ timeout: 2100 });
+    const name = page.getByTestId('project-name-input');
+    await name.fill('New sketch');
+    await name.press('Enter');
+  } finally { release(); }
+  await page.waitForTimeout(1300);
+  await expect(page.getByTestId('project-name-edit')).toContainText('New sketch');
 });
 
 test('a clear empty reply is shared until the backup changes', async ({ page }) => {

@@ -47,6 +47,7 @@ import { PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
+import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -170,6 +171,7 @@ export function SetupScreen({
   } = useProject();
   const artworkReadOnly = Boolean(useReadOnlyArtwork());
   const cardActions = useCardActions();
+  const openCardProject = useOpenCardProject();
   const healthFacts = useCardHealthFacts(healthFirmwareStatus);
   const [commissioningFlow, setCommissioningFlow] = useState(() => inspectCardCommissioning().flow);
   const [cardState, setCardState] = useState({ evidence: null, status: null, wiringStatus: null, read: false });
@@ -677,7 +679,7 @@ export function SetupScreen({
     });
   };
 
-  const openInstalledProject = () => {
+  const openInstalledProject = async () => {
     // The panel can render from live readiness before the background resolver
     // finishes. Check the library here so an early press still keeps the artwork.
     const exactCopy = resolveCardProject({
@@ -686,7 +688,22 @@ export function SetupScreen({
       browserProjects: readBrowserProjects?.() || browserProjects,
     });
     if (exactCopy.status === 'match') return loadResolvedProject(exactCopy);
-    return resolution.kind === 'saved-match' ? loadResolvedProject() : startFromCard();
+    if (resolution.kind === 'saved-match') return loadResolvedProject();
+    // Card Home used to reconstruct straight strips here, losing the layout
+    // that the very same card opened from Patterns. Try its stored copy
+    // before rebuilding, while the starter is still truly untouched.
+    if (untouchedStarter && !artworkReadOnly && cardLink?.readiness?.projectHead) {
+      const token = ++reconstructionRunTokenRef.current;
+      const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => token === reconstructionRunTokenRef.current);
+      const backup = await readInstalledBackup(cardLink);
+      if (!starterCurrent()) return;
+      if (backup) {
+        const result = await openCardProject({ useBackup: true, backup, starterCurrent });
+        if (result.ok || !starterCurrent() || result.reason === 'cancelled') return;
+        if (result.reason !== 'invalid') return reportAdoptionFailure(result.reason);
+      }
+    }
+    return startFromCard();
   };
 
   // Project adoption is always explicit; card control never replaces the browser draft.
