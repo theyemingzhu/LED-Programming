@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
 import { FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
+import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
@@ -89,11 +90,11 @@ const SUPPORT_GROUPS = [
   ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
-function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard }) {
+function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking }) {
   return (
     <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
-      <button type="button" className="lw-worker-start-path btn primary" data-testid="setup-connect-card" onClick={onSetUpCard}>
-        <strong>Set up this card</strong>
+      <button type="button" className="lw-worker-start-path btn primary" data-testid="setup-connect-card" disabled={checking} onClick={onSetUpCard}>
+        <strong>{checking ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         <strong>Start a layout</strong>
@@ -1099,6 +1100,30 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     journeyTaskId: sharedJourney.taskId,
     rememberedCard: Boolean(readPersistedCardIdentity()?.id || cardLink?.expectedCard?.id),
   });
+  const firstFind = useRef(null);
+  const [checkingCable, setCheckingCable] = useState(false);
+  const cancelFirstFind = () => {
+    firstFind.current?.abort();
+    firstFind.current = null;
+    setCheckingCable(false);
+  };
+  useEffect(() => {
+    if (!home || !freshWorkspace || pairingInDialog) cancelFirstFind();
+    return () => { firstFind.current?.abort(); firstFind.current = null; };
+  }, [home, freshWorkspace, pairingInDialog]);
+  const findStarter = async choose => {
+    if (firstFind.current) return;
+    if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
+    const controller = new AbortController();
+    firstFind.current = controller;
+    setCheckingCable(true);
+    const outcome = await findFirstCardOverUsb({ choose, signal: controller.signal });
+    if (firstFind.current !== controller) return;
+    firstFind.current = null;
+    setCheckingCable(false);
+    if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
+    else if (outcome === 'options') onOpenInstallerConnection?.();
+  };
   const cardRoute = typeof window !== 'undefined'
     ? new URLSearchParams(window.location.hash.slice(1))
     : new URLSearchParams();
@@ -1142,7 +1167,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
           )}
         </div>
       )}
-      <FirstRunGuide onFindCard={onOpenInstallerConnection || onOpenConnectionCenter || null} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />
+      <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />
       <SetupScreen
         {...cardProps}
         healthFirmwareStatus={firmwareStatus}
@@ -1153,7 +1178,8 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
           <PublicWorkerStart
             onStartLayout={() => go('layout')}
             onOpenProjects={onOpenProjects}
-            onSetUpCard={onOpenInstallerConnection}
+            onSetUpCard={() => findStarter(false)}
+            checking={checkingCable}
           />
         ) : null}
         onOpenConnectionCenter={onOpenConnectionCenter}

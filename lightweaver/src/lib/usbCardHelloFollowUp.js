@@ -20,7 +20,7 @@ export function describeUsbHello(hello, releaseBuildNumber = null) {
   } else if (hello.hasProject === false) {
     parts.push('No project on it yet.');
   }
-  if (Number.isSafeInteger(releaseBuildNumber) && releaseBuildNumber > hello.buildNumber) {
+  if (hello.buildId !== 'dev' && Number.isSafeInteger(releaseBuildNumber) && releaseBuildNumber > hello.buildNumber) {
     parts.push(`Update ready: build ${releaseBuildNumber}.`);
   }
   return parts.join(' ');
@@ -61,12 +61,15 @@ export function usbWifiSetupMessage(hello) {
 export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, signal } = {}) {
   const host = usableCardStationIp(hello?.wifi?.stationIp);
   if (!host || !hello?.cardId) return { ok: false, reason: 'no-address', message: '' };
-  const result = await select({ id: hello.cardId, host }, { connect: true, signal });
+  const result = await select({ id: hello.cardId, host }, { connect: true, expectedBootId: hello.bootId, signal });
   if (result?.ok && result.connected) return { ok: true, host, card: result.card };
   if (result?.reason === 'wrong-card' || result?.reason === 'identity-missing') {
     return { ok: false, reason: 'wrong-card', host, message: HELLO_WRONG_CARD_MESSAGE };
   }
   if (result?.reason === 'cancelled') return { ok: false, reason: 'cancelled', host, message: '' };
+  if (result?.reason === 'boot-changed') {
+    return { ok: false, reason: 'boot-changed', message: 'The card restarted while connecting. Check the cable again.' };
+  }
   return { ok: false, reason: result?.reason || 'not-reached', host,
     message: `Studio could not reach the card at ${host} yet. Check that this device is on the same Wi-Fi.` };
 }

@@ -117,7 +117,7 @@ function Step({ step, children }) {
   );
 }
 
-function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle }) {
+function GuideBody({ onFindCard, finding, onCancelFind, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
@@ -150,7 +150,7 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
 
   if (!guide.visible) return null;
 
-  const dismiss = () => { markFirstRunGuideDone(); setDone(true); };
+  const dismiss = () => { onCancelFind?.(); markFirstRunGuideDone(); setDone(true); };
   const goTo = hash => () => { markFirstRunGuideDone(); setDone(true); window.location.hash = hash; };
   const openProject = async () => {
     if (busy) return;
@@ -221,8 +221,8 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
               ) : null
             ) : doors[step.id] ? (
               <button type="button" className={`btn${step.current ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
-                disabled={busy || !step.current} onClick={doors[step.id]}>
-                {labelFor(step)}
+                disabled={busy || finding || !step.current} aria-busy={step.id === 'card' && finding || undefined} onClick={doors[step.id]}>
+                {step.id === 'card' && finding ? 'Checking…' : labelFor(step)}
               </button>
             ) : null}
           </Step>
@@ -238,11 +238,11 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
   );
 }
 
-export function FirstRunGuide({ onFindCard = null, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
+export function FirstRunGuide({ onFindCard = null, finding = false, onCancelFind, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
   // Opening the card's project ends the starter state; the session flag keeps
   // the guide for its last step. Outside both, or once put away, nothing mounts.
   if (readFirstRunGuideDone()) return null;
   if (starterPending !== true && !readFirstRunGuideActive()) return null;
-  return <GuideBody onFindCard={onFindCard} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
+  return <GuideBody onFindCard={onFindCard} finding={finding} onCancelFind={onCancelFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }
