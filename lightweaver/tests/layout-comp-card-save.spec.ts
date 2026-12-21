@@ -106,9 +106,10 @@ function twoLayers(ids: Record<string, string>) {
   };
 }
 
-async function blankCardAndWings(page: Page) {
+async function blankCardAndWings(page: Page, observePlayback = false) {
   const { card } = createPracticeCard({ ...cardState('factory-blank'), lookZoneSets: true, frameReadback: true }, {
     restartAfterSaveMs: RESTART_AFTER_SAVE_MS,
+    ...(observePlayback ? { previewPlayback: { syncZones: false, zones: [] } } : {}),
     seed: 11,
   });
   card.state.explicitOutputs = [];
@@ -225,6 +226,47 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   const zones = config.zones as Record<string, any>[];
   expect(look.zones.map((zone: any) => zone.id).sort(), 'the look names the same parts the card holds').toEqual(zones.map(zone => zone.id).sort());
   expect(card.unhandled, 'the journey asked the practice card nothing it does not model').toEqual([]);
+});
+
+test('one click previews the composition from Patterns, follows edits and lets go without saving', async ({ page }) => {
+  const { card } = await blankCardAndWings(page, true);
+  const streaming = async () => (await card.handleBridge('status', {})).response?.streaming;
+  await openArrange(page);
+  await page.getByTestId('layout-check-and-install').click();
+  await page.getByTestId('blank-card-save').click({ timeout: SETTLE_MS });
+  await answerFirstInstallCheck(page, { timeout: SETTLE_MS });
+  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
+  card.outOfBandBlackout(true);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const preview = page.getByTestId('comp-preview-card');
+  await expect(preview).toHaveAttribute('title', /lights are off/, { timeout: 20_000 });
+  await expect(preview).toBeDisabled();
+  card.outOfBandBlackout(false);
+  await expect(preview).toBeEnabled({ timeout: 30_000 });
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(streaming).toBe(false);
+  const initial = card.frames.length;
+  await preview.click();
+  await expect(preview).toHaveAttribute('data-delivered', 'true', { timeout: 10_000 });
+  expect(card.frames.length).toBeGreaterThan(initial);
+  await expect.poll(streaming).toBe(true);
+  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  await page.getByTestId('pattern-tile-aurora').click();
+  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Aurora');
+  const edited = card.frames.length;
+  await expect.poll(() => card.frames.length).toBeGreaterThan(edited);
+  await expect(page.getByText(/verify that this exact Studio project is still installed/)).toBeHidden();
+  await expect(preview).toHaveAttribute('data-delivered', 'true');
+  await preview.click();
+  await expect.poll(streaming).toBe(false);
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  await expect.poll(streaming).toBe(true);
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  await expect.poll(streaming).toBe(false);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  await expect(preview).toHaveAttribute('aria-pressed', 'false', { timeout: SETTLE_MS });
+  expect(configPosts(card), 'only the initial install wrote a project').toHaveLength(1);
 });
 
 test('taking the comp out in Layout, or deleting its arrangement, leaves no entry behind', async ({ page }) => {

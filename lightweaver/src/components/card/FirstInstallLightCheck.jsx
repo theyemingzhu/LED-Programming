@@ -82,7 +82,7 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
 
   useEffect(() => {
     if (frame && streamRef.current) streamRef.current.push(frame);
-  }, [frame, bootId]);
+  }, [frame, host, transport, bootId]);
 
   // Nothing to answer until the strip shows what the question is about.
   const waiting = lit.sent === 0 || lit.failing;

@@ -134,6 +134,8 @@ import {
 import { computeSymmetryFit } from '../lib/symmetry.js';
 import { StripColorOrderCheck } from '../components/layout/wire/StripColorOrderCheck.jsx';
 import { PatternPreview } from './PatternPreview.jsx';
+import { CompCardPreview } from './CompCardPreview.jsx';
+import { suspendLights } from '../lib/lightsHold.js';
 import { deriveSectionPresentationRows } from '../lib/sectionPresentation.js';
 import { ProjectStackSummary } from '../components/patterns/ProjectStackSummary.jsx';
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
@@ -578,6 +580,8 @@ function writeSectionDisplayOrder(projectId, ids) {
     const layerRows = useMemo(() => gridLayerRows(openArrangement), [openArrangement]);
     const layersMode = layerRows.length > 0;
     const compId = layersMode ? openArrangement.id : null;
+    const compFrame = useRef(null);
+    const compHoldingLights = useRef(false);
     const openColumnId = openArrangement ? activeColumnId(openArrangement) : null;
     const patternTarget = usePatternTarget();
     const targetRow = layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || layerRows[0] || null;
@@ -1102,9 +1106,12 @@ function writeSectionDisplayOrder(projectId, ids) {
     const projectAuthorizationRef = useRef(projectAuthorizationCurrent);
     projectAuthorizationRef.current = projectAuthorizationCurrent;
     const previousProjectAuthorizationRef = useRef(projectAuthorizationCurrent);
+    const previousArrangements = useRef(arrangements);
     useEffect(() => {
       const previous = previousProjectAuthorizationRef.current;
       previousProjectAuthorizationRef.current = projectAuthorizationCurrent;
+      const changedComp = compId && previousArrangements.current !== arrangements;
+      previousArrangements.current = arrangements;
       if (previous && !projectAuthorizationCurrent && patternAccessRef.current === 'ready') {
         // A grant that merely aged out while the card kept proving the same
         // facts is not a loss of authority — re-derive it before telling the
@@ -1114,6 +1121,14 @@ function writeSectionDisplayOrder(projectId, ids) {
           refreshPatternAuthorization();
           return;
         }
+        // A local composition edit changes the draft fingerprint. If the
+        // card still proves the very same installation, Save to card is
+        // already available. Do not send the owner away to verify again.
+        // This changes only the notice, never a grant or a write check.
+        if (changedComp && !colorOrderOpen && !installIntentRef.current
+          && currentPatternInstallAccess() === 'ready'
+          && ['cardId', 'firmwareVersion', 'buildId', 'bootId', 'installedProjectId', 'installedProjectFingerprint', 'studioProjectId']
+            .every(key => lastExactBinding?.[key] && patternAuthorizationBinding[key] === lastExactBinding[key])) return;
         // Losing the grant closes the install-shaped controls and says so.
         // It is NOT a refused tap: previews no longer ride on this
         // authorization, so raising the grid's "that tap was not sent to the
@@ -1124,7 +1139,8 @@ function writeSectionDisplayOrder(projectId, ids) {
         setStatusKind('err');
         setStatus(patternGateMessage('project'));
       }
-    }, [hasCurrentProjectAuthorization, projectAuthorizationCurrent]);
+    }, [arrangements, colorOrderOpen, compId, currentPatternInstallAccess, hasCurrentProjectAuthorization,
+      lastExactBinding, patternAuthorizationBinding, projectAuthorizationCurrent]);
 
     useEffect(() => {
       // Card authority is tied to the exact readiness envelope that existed
@@ -2574,7 +2590,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       // While the save checks a slow card, the footer does not call it gone.
       noteCardCheckHold();
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
-      try { await savePreviewToCardRun(); } finally { noteCardCheckRelease(); setInstallPreparing(false); saveAnywayRef.current = false; }
+      try {
+        if (compHoldingLights.current) await suspendLights('save');
+        await savePreviewToCardRun();
+      } finally { noteCardCheckRelease(); setInstallPreparing(false); saveAnywayRef.current = false; }
     };
     const savePreviewToCardRun = async () => {
       if (editingProjectOnly) {
@@ -3994,10 +4013,21 @@ function writeSectionDisplayOrder(projectId, ids) {
                           motionSmoothing="soft"
                           targetFps={30}
                           reactToSound={Boolean(comp) || sectionsReact}
+                          onFrame={comp && active && connected
+                            ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         />
                       ) : (
                         <p className="pm-preview-empty">Add LEDs in Layout to preview this piece.</p>
+                      )}
+                      {active && comp && !previewNeedsLab && connected && cardLink && (
+                        <CompCardPreview
+                          key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
+                          frame={compFrame} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
+                          compiled={compiledWiring} cardLink={cardLink} projectId={projectId}
+                          permitted={authorizedPatternCardAccess === 'ready'} blackout={cardBlackedOut}
+                          busy={installPreparing || cardSave.conflictsDisabled}
+                        />
                       )}
                     </div>
                     {previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&
