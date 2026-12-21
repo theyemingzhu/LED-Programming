@@ -404,13 +404,28 @@ export const HTTP_FRAME_RETRIES = 3;
 // LightweaverHttpFrameStream.h bounds the decoded RGB buffer separately
 // from the WebSocket payload limit. A 416-pixel socket chunk gets HTTP 413.
 export const HTTP_FRAME_CHUNK_MAX_PIXELS = 320;
+const MAX_RGB_BASE64_PIXELS = 640;
+
+// RGB triples fill exactly four base64 characters each. A short strip can
+// change all at once even if it used to take two JSON arrays to send.
+function encodeFramePixels(pixels) {
+  let bytes = '';
+  for (const pixel of pixels) {
+    if (typeof pixel !== 'string' || !/^[0-9a-f]{6}$/i.test(pixel)) {
+      throw new TypeError('A frame pixel must be RRGGBB.');
+    }
+    const rgb = Number.parseInt(pixel, 16);
+    bytes += String.fromCharCode(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
+  }
+  return btoa(bytes);
+}
 
 export function createHttpFrameTransport(host = '', {
   authority,
   fetchImpl = globalThis.fetch,
   nowImpl = () => Date.now(),
   requestTimeoutMs = 2200,
-  maxChunkPixels = HTTP_FRAME_CHUNK_MAX_PIXELS,
+  maxChunkPixels,
   leaseRefreshMarginMs = 500,
 } = {}) {
   if (!authority || !['direct-lna', 'local-origin'].includes(authority.transport)) {
@@ -526,6 +541,10 @@ export function createHttpFrameTransport(host = '', {
     lease = {
       leaseId: String(result.leaseId),
       expiresAt: nowImpl() + Math.max(1, Number(result.expiresInMs) || 1000),
+      // A replacement lease can come from a different firmware version.
+      // Older cards never receive a field they don't understand.
+      packedLimit: typeof btoa === 'function' && Number.isSafeInteger(result.maxRgbBase64Pixels) && result.maxRgbBase64Pixels > 0
+        ? Math.min(MAX_RGB_BASE64_PIXELS, result.maxRgbBase64Pixels) : 0,
     };
     nextSequence = Number.isSafeInteger(Number(result.nextSequence)) ? Number(result.nextSequence) : sequence;
   };
@@ -548,7 +567,8 @@ export function createHttpFrameTransport(host = '', {
         throw error;
       }
       let wireSequence = requestedSequence;
-      const chunkSize = Math.max(1, Math.min(HTTP_FRAME_CHUNK_MAX_PIXELS, Math.trunc(Number(maxChunkPixels)) || HTTP_FRAME_CHUNK_MAX_PIXELS));
+      const limit = lease.packedLimit || HTTP_FRAME_CHUNK_MAX_PIXELS;
+      const chunkSize = Math.max(1, Math.min(limit, Math.trunc(Number(maxChunkPixels)) || limit));
       let last = { ok: true };
       for (let start = 0; start < pixels.length; start += chunkSize) {
         if (!isCurrent()) return { ok: true, fenced: true };
@@ -558,7 +578,7 @@ export function createHttpFrameTransport(host = '', {
           leaseId: lease.leaseId,
           sequence: wireSequence,
           start,
-          pixels: chunkPixels,
+          ...(lease.packedLimit ? { rgbBase64: encodeFramePixels(chunkPixels) } : { pixels: chunkPixels }),
           ...(Number.isInteger(seg) ? { seg } : {}),
           ...(physicalOrder ? { lwPhysical: 1 } : {}),
         });

@@ -103,6 +103,62 @@ test('a 553 LED composition fits the firmware HTTP limit on every chunk', async 
   }
 });
 
+test('on an advertising lease, all 553 physical pixels arrive in one ordered RGB request', async () => {
+  const posts = [];
+  const transport = exactStream(async (path, { body }) => {
+    if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } };
+    if (path === '/api/stream/lease') return { leaseId: 'one', nextSequence: 1, expiresInMs: 6000, maxRgbBase64Pixels: 640 };
+    assert.equal(path, '/api/stream/frame');
+    posts.push(body);
+    return { ok: true, nextSequence: body.sequence + 1 };
+  });
+  const pixels = Array.from({ length: 553 }, (_, i) => ((i * 65539) & 0xffffff).toString(16).padStart(6, '0'));
+  await transport.sendFrame(pixels, undefined, { physicalOrder: true });
+  assert.equal(posts.length, 1);
+  const [frame] = posts;
+  assert.equal(frame.leaseId, 'one');
+  assert.equal(frame.sequence, 1);
+  assert.equal(frame.lwPhysical, 1);
+  assert.equal(frame.start, 0);
+  assert.equal(frame.pixels, undefined);
+  assert.equal(frame.rgbBase64.length, 553 * 4);
+  assert.equal(Buffer.from(frame.rgbBase64, 'base64').toString('hex'), pixels.join(''));
+  assert.ok(Buffer.byteLength(JSON.stringify(frame)) < 4096);
+});
+
+test('packed frames respect the smaller limit and a replacement lease can require legacy chunks', async () => {
+  for (const [reported, limit] of [[500, 500], [100000, 640]]) {
+    const posts = [];
+    let now = 0;
+    const transport = exactStream(async (path, { body }) => {
+      if (path === '/api/stream/lease') return { leaseId: now ? 'old' : 'new', nextSequence: 1, expiresInMs: 6000,
+        ...(!now ? { maxRgbBase64Pixels: reported } : {}) };
+      posts.push([body.leaseId, body.sequence, body.start, body.rgbBase64?.length / 4 || 0, body.pixels?.length || 0]);
+      return { ok: true, nextSequence: body.sequence + 1 };
+    }, { nowImpl: () => now });
+    await transport.sendFrame(Array(800).fill('0AA015'));
+    now = 7000;
+    await transport.sendFrame(Array(553).fill('0AA015'));
+    assert.deepEqual(posts, [
+      ['new', 1, 0, limit, 0], ['new', 2, limit, 800 - limit, 0],
+      ['old', 1, 0, 0, 320], ['old', 2, 320, 0, 233],
+    ]);
+  }
+});
+
+test('packed RGB requires six hexadecimal digits for every pixel before posting', async () => {
+  let writes = 0;
+  const transport = exactStream(async path => {
+    if (path === '/api/stream/lease') return { leaseId: 'one', nextSequence: 1, expiresInMs: 6000, maxRgbBase64Pixels: 640 };
+    writes++;
+    return { ok: true };
+  });
+  for (const bad of ['XX0000', '00', '000000ff', '#001040', 123456, null]) {
+    await assert.rejects(transport.sendFrame(['010204', bad]), /RRGGBB/);
+  }
+  assert.equal(writes, 0);
+});
+
 test('exact HTTP frames renew a lost lease once, and never replay refused or wrong-card frames', async () => {
   for (const [status, reason] of [[409, 'http'], [403, 'http'], [413, 'http'], [409, 'wrong-card'], [409, 'card-restarted']]) {
     let leases = 0;

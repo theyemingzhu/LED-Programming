@@ -32,6 +32,21 @@ assert.match(source, /runtimeCancelStream\(\)/,
   'Stop, timeout, and interruption return through the canonical Stop API');
 assert.match(source, /runtimeWriteHttpFrame\(/,
   'accepted frames write through the canonical runtime frame buffer API');
+// Packed RGB uses three bytes per pixel and four characters on the wire.
+// An older Studio must still fit in the same decode buffer.
+const pixelLimit = Number(header.match(/LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS = (\d+)/)?.[1]);
+const legacyLimit = Number(header.match(/LW_HTTP_STREAM_MAX_PIXELS_PER_CHUNK = (\d+)/)?.[1]);
+const bodyLimit = Number(header.match(/LW_HTTP_STREAM_MAX_BODY_BYTES = (\d+)/)?.[1]);
+assert.ok(pixelLimit >= Math.max(553, legacyLimit) && pixelLimit * 4 + 1536 <= bodyLimit);
+assert.match(source, /response\["maxRgbBase64Pixels"\] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS/);
+const frame = source.slice(source.indexOf('void handleFrame()'), source.indexOf('void handleStop()'));
+assert.match(frame, /validateLease[\s\S]*?sequence != g_streamNextSequence[\s\S]*?mbedtls_base64_decode/,
+  'both encodings require the same lease and sequence');
+assert.match(frame, /!doc\["pixels"\]\.isNull\(\) \|\| !doc\["rgbBase64"\]\.is<const char\*>\(\)/);
+assert.match(frame, /encoded\.size\(\) % 4 != 0[\s\S]*?decoded != encoded\.size\(\) \/ 4 \* 3[\s\S]*?index = decoded \/ 3/,
+  'padded or incomplete pixel data is refused before a frame can go live');
+assert.equal(frame.match(/runtimeWriteHttpFrame\(/g)?.length, 1);
+assert.match(frame, /parsePixel[\s\S]*?runtimeWriteHttpFrame[\s\S]*?g_streamNextSequence\+\+/);
 assert.match(main, /physicalOrder \? FRAME_HTTP_PHYSICAL : FRAME_HTTP/);
 assert.match(main, /frameSourceClaim\(source\)/);
 assert.match(main, /frameSourceMarkExternal\(source\)/);
