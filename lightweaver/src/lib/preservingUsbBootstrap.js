@@ -6,6 +6,22 @@ const USB_READ_PACKET_TIMEOUT_MS = 5_000;
 const BUILD_ID = /^[a-f0-9]{40}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 
+// A single, explicitly named confirmation is enough when a paired live
+// card and a fresh USB inspection independently identify the same source.
+// This changes only the confirmation UI. The signed plan, OTA selector,
+// pre-write lock and exact restart verification are still mandatory.
+export function matchesPairedUsbSource({ pairedId, live, usb, target }) {
+  return Boolean(/^lw-[a-f0-9]{12}$/.test(pairedId) && pairedId === live?.cardId
+    && pairedId === usb?.cardId && usb.source === 'usb-flash'
+    && live.bootId && SHA256.test(live.projectHead) && SHA256.test(live.projectFingerprint)
+    && BUILD_ID.test(live.buildId) && live.buildId === usb.buildId
+    && live.firmwareVersion && live.firmwareVersion === usb.firmwareVersion
+    && Number.isSafeInteger(live.buildNumber) && live.buildNumber > 0 && live.buildNumber === usb.buildNumber
+    && Number.isSafeInteger(target?.buildNumber) && BUILD_ID.test(target.buildId)
+    && (target.buildNumber > live.buildNumber || (target.buildNumber === live.buildNumber
+      && target.buildId === live.buildId && target.firmwareVersion === live.firmwareVersion)));
+}
+
 function text(value, max = 128) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }

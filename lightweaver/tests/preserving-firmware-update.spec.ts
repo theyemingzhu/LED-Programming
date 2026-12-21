@@ -39,6 +39,9 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       localStorage.clear();
       sessionStorage.clear();
     }
+    if (outcome === 'paired-usb') {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId }));
+    }
     (window as any).__LW_GRANT_PROBE_RESULT_FOR_TEST__ = grantProbe === 'blocked'
       ? { state: 'unavailable', reason: 'no-grant-service' }
       : grantProbe === 'service-unavailable'
@@ -63,6 +66,7 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       card: { id: cardId, cardId, firmwareVersion: recovering ? '1.2.0' : '1.1.1', buildId: recovering ? targetBuild : oldBuild, buildNumber: recovering ? 1300 : 1198 },
       readiness: {
         ...(outcome.startsWith('usb-lan-') ? { host: 'lightweaver.local' } : {}),
+        ...(outcome === 'paired-usb' ? { host: 'lightweaver.local', commandReady: true, buildNumber: 1198 } : {}),
         cardId, bootId: recovering ? 'boot-new' : 'boot-old', projectHead: blankRecovery ? '' : head, projectFingerprint: blankRecovery ? '' : fingerprint,
         firmwareVersion: recovering ? '1.2.0' : '1.1.1', buildId: recovering ? targetBuild : oldBuild,
         firmwareUpdate: { phase: recovering ? 'valid' : 'idle', rollbackReason: '' },
@@ -105,7 +109,7 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       await beforeWrite();
       onProgress({ phase: 'updating', progress: 1 });
       onProgress({ phase: 'verifying', progress: 1, readbackBytes: Math.floor(imageBytes.length / 2) });
-      if (outcome === 'usb-verifying') await new Promise(() => {});
+      if (outcome === 'usb-verifying' || outcome === 'paired-usb') await new Promise(() => {});
       if (outcome.startsWith('usb-lan-')) {
         onProgress({ phase: 'verifying', progress: 1, readbackBytes: imageBytes.length });
         throw Object.assign(new Error('Reset acknowledgement lost'), {
@@ -114,7 +118,7 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       }
       return { ok: true };
     };
-    if (mode === 'usb') {
+    if (mode === 'usb' || outcome === 'paired-usb') {
       // These update tests still use the real Find connected card transition:
       // the fake card must be explicitly inspected before the write CTA exists.
       (window as any).__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
@@ -1491,6 +1495,35 @@ test('preserving update: completed USB send visibly acknowledges readback verifi
   await expect(phaseStatus).not.toContainText('Sending signed update');
   await expect(panel).not.toContainText('Checking restarted card');
   await expect(panel).toContainText('Before update');
+});
+
+test('[paired-usb] one named confirmation after the live pair matches the USB inspection', async ({ page }) => {
+  await openPreservingFixture(page, 'wifi', 'paired-usb', 'current', { grantProbe: 'blocked' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Continue with USB' }).click();
+  const update = panel.getByRole('button', { name: 'Update ' + CARD_ID, exact: true });
+  await expect(update).toBeVisible();
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+  await update.click();
+  await expect(panel.getByTestId('preserving-readback-progress')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_firmware_update_session_v1') || 'null')?.previousBootId)).toBe('boot-old');
+});
+
+test('[paired-usb] changing a pair before confirmation blocks the write', async ({ page }) => {
+  await openPreservingFixture(page, 'wifi', 'paired-usb', 'current', { grantProbe: 'blocked' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Continue with USB' }).click();
+  const update = panel.getByRole('button', { name: 'Update ' + CARD_ID, exact: true });
+  await expect(update).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-aaaaaaaaaaaa' }));
+    (document.querySelector('[data-testid="confirm-paired-usb-update"]') as HTMLButtonElement).click();
+  });
+  await expect(panel.getByRole('alert')).toContainText('The paired card changed');
+  await expect(panel.getByTestId('preserving-readback-progress')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
 });
 
 test('preserving update: USB preflight refusal requires inspection but never leaves a transfer to recover', async ({ page }) => {

@@ -8,6 +8,7 @@ import {
   LIGHTWEAVER_OTA_SELECTION_RANGE,
   inspectPreservingBootstrapEvidence,
   inspectUsbOtaSelection,
+  matchesPairedUsbSource,
   parseUsbOtaSelection,
   planPreservingBootstrap,
   runPreservingUsbBootstrap,
@@ -16,6 +17,23 @@ import {
 const CARD_ID = 'lw-b0fe81f61b44';
 const SOURCE_BUILD = '1'.repeat(40);
 const TARGET_BUILD = '2'.repeat(40);
+
+test('named USB confirmation requires two matching sources and never applies to a downgrade', () => {
+  const source = { cardId: CARD_ID, firmwareVersion: '1.7.0', buildId: SOURCE_BUILD, buildNumber: 3403 };
+  const live = { ...source, bootId: 'boot-before', projectHead: 'a'.repeat(64), projectFingerprint: 'b'.repeat(64) };
+  const usb = { ...source, source: 'usb-flash' };
+  const target = { firmwareVersion: '1.8.0', buildId: TARGET_BUILD, buildNumber: 3406 };
+  const evidence = { pairedId: CARD_ID, live, usb, target };
+  assert.equal(matchesPairedUsbSource(evidence), true);
+  assert.equal(matchesPairedUsbSource({ ...evidence, target: source }), true);
+  for (const change of [
+    { pairedId: 'lw-000000000000' }, { live: null }, { live: { ...live, bootId: '' } },
+    { live: { ...live, projectHead: '' } }, { live: { ...live, projectFingerprint: '' } },
+    { usb: null }, { usb: { ...usb, source: 'usb-app0-image' } }, { usb: { ...usb, buildId: TARGET_BUILD } },
+    { usb: { ...usb, cardId: 'lw-000000000000' } }, { usb: { ...usb, buildNumber: 0 } },
+    { target: { ...target, buildNumber: 3403 } }, { target: { ...target, buildNumber: 3402 } },
+  ]) assert.equal(matchesPairedUsbSource({ ...evidence, ...change }), false);
+});
 const TABLE = new Uint8Array(4096).fill(0xff);
 TABLE.set([0xaa, 0x50, 0x01, 0x02], 0);
 const TABLE_SHA = createHash('sha256').update(TABLE).digest('hex');

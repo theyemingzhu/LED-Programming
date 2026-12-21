@@ -85,7 +85,7 @@ import {
 } from '../lib/cardFirmwareUpdater.js';
 import { pairedUsbRecoveryBridgeLifecycle, recoverFirmwareUpdate } from '../lib/firmwareUpdateRecovery.js';
 import { cardReturnDestination, clearCardReturnIntent } from '../lib/cardReturnIntent.js';
-import { runPreservingUsbBootstrap } from '../lib/preservingUsbBootstrap.js';
+import { matchesPairedUsbSource, runPreservingUsbBootstrap } from '../lib/preservingUsbBootstrap.js';
 import { connectCardTransport, getActiveCardTransportAuthority } from '../lib/cardTransport.js';
 import { consumeCardUpdateAutostart } from '../lib/cardUpdatePrompt.js';
 import { probeFirmwareUpdateGrantService, requestSoftwareFirmwareUpdateGrant } from '../lib/ownerFirmwareUpdateGrant.js';
@@ -594,6 +594,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     alreadyOnPublishedFirmware = false,
     usbInspectionReady = false,
     usbEvidence = null,
+    pairedUsbSource = null,
     onChangeUsbCard,
     usbInspectionError = '',
     usbInspectionBusy = false,
@@ -1041,12 +1042,22 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       }
     };
 
-    const start = async () => {
+    const namedUsbConfirmation = mode === 'usb' && usbInspectionReady
+      && matchesPairedUsbSource({ pairedId: readPersistedCardIdentity()?.id, live: pairedUsbSource, usb: usbEvidence, target });
+    const start = async (confirmedCardId = '') => {
       if (updateInFlightRef.current || phase !== 'idle' || recoveryOnly) return;
       if (activeWifiUpdateCardId || (mode === 'wifi' && (alreadyOnPublishedFirmware || wifiReadbackRequired))) return;
       if (mode === 'usb' && (!usbInspectionReady || usbEvidence?.cardId !== card.id
         || usbEvidence.source !== 'usb-flash')) return;
-      if (!release || (mode === 'wifi' ? !softwareGrantReady : !usbConfirmed)) return;
+      if (!release || (mode === 'wifi' && !softwareGrantReady)) return;
+      if (mode === 'usb') {
+        if (namedUsbConfirmation) {
+          if (confirmedCardId !== card.id || readPersistedCardIdentity()?.id !== card.id) {
+            setError('The paired card changed. Select the intended card again. Nothing was written.');
+            return;
+          }
+        } else if (!usbConfirmed) return;
+      }
       if (hasPendingUsbFirmwareRecovery(card.id)
         || (mode === 'usb' && ['sending', 'verification-unknown'].includes(readFirmwareUpdateSession()?.phase))) {
         setError('The previous USB update result is unknown. Check the exact running firmware before another update.');
@@ -1118,10 +1129,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             throw new Error('USB inspection was interrupted. Select this exact USB card again before updating. Nothing was written.');
           }
           selectedPort = transportRef.current?.device || null;
-          const beforeReset = readiness?.cardId === card.id ? readiness : card;
+          const beforeReset = namedUsbConfirmation ? pairedUsbSource : readiness?.cardId === card.id ? readiness : card;
           const verifyOverLan = isCh340Port(selectedPort) && beforeReset.bootId
             && beforeReset.projectHead && beforeReset.projectFingerprint
-            && [reconnectHost, readiness?.host].some(host => host && isLocalCardHost(host));
+            && [reconnectHost, beforeReset.host].some(host => host && isLocalCardHost(host));
           await withUsbFirmwareRecoveryLock(card.id, async lock => {
             let started;
             const runBootstrap = testBootstrap || runPreservingUsbBootstrap;
@@ -1133,7 +1144,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               evidence: { ...usbEvidence, installedAppOffset: 0x10000 },
               release,
               beforeWrite: () => {
-                if (usbInspectionInvalidRef?.current || !loaderRef.current || !transportRef.current) {
+                if (usbInspectionInvalidRef?.current || !loaderRef.current || !transportRef.current
+                  || (namedUsbConfirmation && readPersistedCardIdentity()?.id !== card.id)) {
                   throw new Error('USB inspection was interrupted. Select this card again. Nothing was written.');
                 }
                 started = beginUsbFirmwareUpdateSession({
@@ -1413,11 +1425,17 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             ) : (
               <>
                 <p>Keep USB connected until the card restarts.</p>
-                <label className="preserving-usb-confirm">
-                  <input type="checkbox" checked={usbConfirmed} onChange={event => setUsbConfirmed(event.target.checked)} />
-                  <span>I confirm the selected USB card is Lightweaver card {card.id}.</span>
-                </label>
-                <button className="btn-lg" type="button" disabled={!usbConfirmed} onClick={start}>Start preserving update</button>
+                {namedUsbConfirmation ? (
+                  <button className="btn-lg" type="button" data-testid="confirm-paired-usb-update" onClick={() => start(card.id)}>
+                    {target.buildNumber === pairedUsbSource.buildNumber ? 'Reinstall on' : 'Update'} {card.id}
+                  </button>
+                ) : <>
+                  <label className="preserving-usb-confirm">
+                    <input type="checkbox" checked={usbConfirmed} onChange={event => setUsbConfirmed(event.target.checked)} />
+                    <span>I confirm the selected USB card is Lightweaver card {card.id}.</span>
+                  </label>
+                  <button className="btn-lg" type="button" disabled={!usbConfirmed} onClick={() => start()}>Start preserving update</button>
+                </>}
               </>
             )}
           </div>
@@ -3071,7 +3089,16 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
     const switchToPreservingUsb = async () => {
       const target = connectedUpdateCard || usbUpdateCard || preservingCard;
-      setSelectedUsbUpdateCard(target);
+      // Capture the live identity before ROM inspection takes Wi-Fi offline.
+      // A remembered name, IP, or USB adapter alone is insufficient.
+      const live = connectedUpdateCard && updateReadiness?.cardId === target?.id
+        && updateReadiness.commandReady && !updateReadiness.safeMode
+        && readPersistedCardIdentity()?.id === target.id ? updateReadiness : null;
+      setSelectedUsbUpdateCard(live ? { ...target, pairedSource: {
+        cardId: live.cardId, bootId: live.bootId, buildNumber: live.buildNumber, buildId: live.buildId,
+        firmwareVersion: live.firmwareVersion, projectHead: live.projectHead, projectFingerprint: live.projectFingerprint,
+        host: live.host || cardLink?.host,
+      } } : target);
       setPreferUsbUpdate(true);
       // A click on the USB action is the gesture for the chooser when one
       // is needed. Do not make the owner press Find again to grant access.
@@ -3178,6 +3205,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               alreadyOnPublishedFirmware={alreadyOnPublishedFirmware}
               usbInspectionReady={usbInspectionReady}
               usbEvidence={usbUpdateCard}
+              pairedUsbSource={selectedUsbUpdateCard?.pairedSource}
               onChangeUsbCard={chooseDifferentCard}
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
               usbInspectionBusy={cardState.state === 'finding'}
