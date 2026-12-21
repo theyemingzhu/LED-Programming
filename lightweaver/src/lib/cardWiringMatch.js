@@ -35,9 +35,18 @@ const pinNumber = output => {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pinName = formatGpio;
 
+// Layout keeps unused output rows, but installation omits them. Only skip
+// an explicitly empty row. Missing counts on older cards are not evidence
+// that a pin is unused.
+function unusedOutput(output) {
+  const counts = [output?.pixels, output?.count, output?.pixelCount].filter(v => v != null);
+  return counts.length > 0 && counts.every(value => value === 0)
+    && Array.isArray(output?.segments) && output.segments.length === 0;
+}
+
 function normalise(outputs) {
   if (!Array.isArray(outputs)) return [];
-  return outputs.map(output => {
+  return outputs.filter(output => !unusedOutput(output)).map(output => {
     const declared = Array.isArray(output?.segments) && output.segments.length
       ? output.segments.map(segment => ({
         id: sanitizeProjectId(segment?.id || ''),
@@ -148,7 +157,7 @@ export function differencesFor(order, differences = []) {
  * exists, and `sentence` names those.
  */
 export function wiringGuardFor(order, cardOutputs, projectConfigOutputs) {
-  if (!Array.isArray(cardOutputs) || !Array.isArray(projectConfigOutputs) || !projectConfigOutputs.length) {
+  if (!Array.isArray(cardOutputs) || !Array.isArray(projectConfigOutputs) || projectConfigOutputs.every(unusedOutput)) {
     return { state: 'unknown', blocks: false, differences: [], sentence: '' };
   }
   const result = compareCardWiring(cardOutputs, projectConfigOutputs);
