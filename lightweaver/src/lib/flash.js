@@ -7,7 +7,7 @@ import {
 import { writeVerifiedFlash } from './flashPlan.js';
 import { cardIdFromEspMac } from './cardCommissioningFlow.js';
 import { espCanReportFirmwareIdentity, readLightweaverFirmwareIdentity } from './usbFirmwareIdentity.js';
-import { espFlashBaudRate, selectEspSerialPort } from './serialPortSelection.js';
+import { espFlashBaudRate, isCh340Port, selectEspSerialPort } from './serialPortSelection.js';
 
 export { espCanReportFirmwareIdentity };
 
@@ -24,6 +24,9 @@ export async function connectESP({ port: suppliedPort = null, onAttempt, onLog }
     createLoader: ({ transport }) => new ESPLoader({
       transport,
       baudrate: espFlashBaudRate(port),
+      // A full readback arrives as back-to-back 4 KiB packets. Give the
+      // CH340 room for a burst while Chrome is painting or collecting.
+      ...(isCh340Port(port) ? { serialOptions: { bufferSize: 64 * 1024 } } : {}),
       debugLogging: false,
       terminal: makeEspConnectTerminal(onLog),
     }),

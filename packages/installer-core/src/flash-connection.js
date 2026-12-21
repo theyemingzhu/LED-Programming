@@ -1,4 +1,12 @@
 export const ESP_CONNECT_RESET_SEQUENCE = ['default_reset', 'usb_reset', 'no_reset'];
+
+export function isCh340Port(port) {
+  try {
+    const info = port?.getInfo?.();
+    return info?.usbVendorId === 0x1a86 && info?.usbProductId === 0x7523;
+  } catch { return false; }
+}
+
 const pendingPortCleanup = new WeakMap();
 const UNRELEASED_PORT_MESSAGE = 'USB serial port was not released. Close and reopen the Studio tab, then select the exact card again.';
 

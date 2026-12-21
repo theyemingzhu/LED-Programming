@@ -1,9 +1,5 @@
-export function isCh340Port(port) {
-  try {
-    const info = port?.getInfo?.();
-    return info?.usbVendorId === 0x1a86 && info?.usbProductId === 0x7523;
-  } catch { return false; }
-}
+import { isCh340Port } from './flashConnection.js';
+export { isCh340Port };
 
 // Sustained full-image readback on the Windows CH340 dropped bytes at
 // 921600. Use the tested lower line rate from the first connection.
