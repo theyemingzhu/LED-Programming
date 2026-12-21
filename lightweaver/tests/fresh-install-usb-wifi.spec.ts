@@ -10,7 +10,7 @@ import { projectAction } from './harness/projectActions';
 const CARD_ID = 'lw-aabbccddeeff';
 const SSID = 'Gallery USB privacy sentinel';
 const PASSWORD = 'Only-USB-secret-2819';
-type Outcome = 'connected' | 'ssid-not-found' | 'authentication-failed' | 'unknown' | 'wrong-card' | 'wrong-status-card' | 'wrong-bridge-card' | 'lost-response' | 'already-configured' | 'already-configured-early' | 'already-handoff-ready';
+type Outcome = 'connected' | 'ssid-not-found' | 'authentication-failed' | 'unknown' | 'wrong-card' | 'wrong-status-card' | 'wrong-bridge-card' | 'lost-response' | 'already-configured' | 'already-configured-early' | 'already-handoff-ready' | 'uart-silent' | 'uart-ready';
 
 test.afterEach(async ({ page }) => {
   // A navigation can still be loading a Studio module when the test's final
@@ -54,6 +54,9 @@ async function openFreshInstaller(page: Page, request: any, outcome: Outcome = '
       open: async () => {
         state.opens += 1;
         port.readable = new ReadableStream({ start(value) { controller = value; } });
+        if (state.outcome === 'uart-ready') setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode('\nLW_USB_WIFI_READY_1\r\n'));
+        }, 120);
         port.writable = new WritableStream({ write(bytes) {
           pending += new TextDecoder().decode(bytes);
           while (pending.includes('\n')) {
@@ -63,6 +66,7 @@ async function openFreshInstaller(page: Page, request: any, outcome: Outcome = '
             if (!line) continue;
             const message = JSON.parse(line);
             state.commands.push(message);
+            if (state.outcome === 'uart-silent') continue;
             if (message.command === 'provision') { provisioned = true; attemptId = message.id; sessionStorage.setItem('__LW_USB_WIFI_FIXTURE_ATTEMPT__', attemptId); state.provisionCount += 1; state.generation += 1; }
             const connected = ['already-configured', 'already-configured-early', 'already-handoff-ready'].includes(state.outcome)
               || (provisioned && message.command === 'status' && ['connected', 'lost-response', 'wrong-bridge-card'].includes(state.outcome));
@@ -82,7 +86,9 @@ async function openFreshInstaller(page: Page, request: any, outcome: Outcome = '
         } });
       },
       close: async () => { state.closes += 1; },
-      getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+      getInfo: () => selectedOutcome.startsWith('uart-')
+        ? { usbVendorId: 0x1a86, usbProductId: 0x7523 }
+        : { usbVendorId: 0x303a, usbProductId: 0x1001 },
     };
     let activeHost = '192.168.18.70';
     let acked = false;
@@ -171,6 +177,33 @@ async function install(page: Page) {
   await page.getByRole('button', { name: 'Erase card and install Lightweaver', exact: true }).click();
 }
 async function serialCommands(page: Page) { return page.evaluate(() => (window as any).__usbWifiFixture.commands); }
+
+test('CH340 waits for the rebooted parser and asks once without another chooser', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'uart-ready');
+  await install(page);
+  await expect(page.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeVisible();
+  expect((await serialCommands(page)).map((c: any) => c.command)).toEqual(['hello']);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.opens)).toBe(1);
+});
+
+test('a silent CH340 after a verified factory write shows a single setup action without another erase', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'uart-silent');
+  await fillWifi(page);
+  await install(page);
+  await expect(page.getByRole('heading', { name: 'Firmware written. Finish Wi-Fi setup' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('usb-wifi-status')).toContainText('without erasing again');
+  await expect(page.getByRole('button', { name: 'Open card setup' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry USB setup' })).toBeHidden();
+  await expect(page.getByTestId('usb-wifi-password')).toHaveCount(0);
+  await expect(page.locator('.usb-wifi-form button:visible')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('ch340-setup.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText('Other connection options').click();
+  await expect(page.getByRole('button', { name: 'Retry USB setup' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await serialCommands(page)).every((c: any) => c.command === 'hello')).toBe(true);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([{ eraseAll: true, addresses: [0] }]);
+});
 
 test('factory install stops before erase when its setup recovery step cannot be saved, then retries', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'connected');

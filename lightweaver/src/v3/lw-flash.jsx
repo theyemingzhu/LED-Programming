@@ -2385,9 +2385,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           await wifiSessionRef.current?.close();
           wifiSessionRef.current = null;
         }
+        const setupAfterWrite = context.factoryWriteVerified && isCh340Port(context.port)
+          && error?.code === 'timeout' && !context.flow?.usbWifiAttempt;
+        if (setupAfterWrite) {
+          setWifiPassword('');
+          setWifiPasswordVisible(false);
+        }
         if (mountedRef.current) setWifiStatus(error?.name === 'NotFoundError'
           ? previousStatus
-          : { state: 'error', message: usbWifiErrorMessage(error?.code) });
+          : { state: 'error', message: usbWifiErrorMessage(error?.code), setupAfterWrite });
         if (context.kind === 'preserving-update' && !preservingUsbRuntimeVerifiedRef.current) {
           if (isCh340Port(context.port) && ['timeout', 'disconnected'].includes(error?.code)) {
             throw new Error('No running firmware reply on CH340. Some releases only answer on native ESP32 USB. Keep the cable connected and use Check running firmware over local network. The update result remains unknown.');
@@ -2602,6 +2608,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const preservingUsbWifi = wifiInstallRef.current?.kind === 'preserving-update';
     const checkingWifiUsb = wifiStatus.state === 'connecting';
     const usbSetupBlocked = installState === 'wifi-setup' && !wifiSessionRef.current && !pendingSetupSave;
+    const needsCardSetupPage = usbSetupBlocked && wifiStatus.setupAfterWrite && !hasSavedWifiAttempt;
     const openWifiSetupPage = () => {
       const result = openLocalCardPage('192.168.4.1', { path: '/?wifiSetup=1', reason: 'usb-wifi-fallback' });
       setWifiPageError(result.ok ? '' : 'The card setup page could not open. Allow the popup, then try again.');
@@ -2633,7 +2640,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setInstallState('idle');
       setSelectedStage('connect-card');
     };
-    const usbSetupRecovery = (
+    const usbSetupRecovery = needsCardSetupPage ? (
+      <section className="card install-action-card usb-wifi-form">
+        <p role="status" data-testid="usb-wifi-status">
+          The firmware write passed verification. This USB connection didn’t answer after restart. You can finish setup without erasing again.
+        </p>
+        <p>Join <strong>{setupNetworkLabelForCardId(wifiInstallRef.current?.expected.cardId)}</strong> in your Wi-Fi settings, then open the setup page.</p>
+        <div className="install-confirm-action">
+          <button type="button" className="btn primary" onClick={openWifiSetupPage}>Open card setup</button>
+        </div>
+        {wifiPageError && <p role="alert">{wifiPageError}</p>}
+        <details className="usb-wifi-help">
+          <summary>Other connection options</summary>
+          <div>
+            <p>If the card has already joined your network, reconnect from a device on that network.</p>
+            <div className="install-confirm-action">
+              <button type="button" className="btn" onClick={reconnectWifiSetup}>Reconnect over Wi-Fi</button>
+              <button type="button" className="btn" onClick={() => { void connectWifiUsb(); }}>Retry USB setup</button>
+              <button type="button" className="btn" onClick={() => { void connectWifiUsb({ choosePort: true }); }}>Select USB card again</button>
+            </div>
+          </div>
+        </details>
+      </section>
+    ) : (
       <section className="card install-action-card usb-wifi-form">
         <p role={wifiStatus.state === 'error' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
         <div className="install-confirm-action">
@@ -2782,7 +2811,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         });
         setCardState(previous => ({ state: 'verifying', hardware: previous.hardware, error: '' }));
         wifiInstallRef.current = {
-          flow: started, port: serialPort, justReset: true, helloReadyTimeoutMs: 12_000,
+          flow: started, port: serialPort, factoryWriteVerified: true, justReset: true, helloReadyTimeoutMs: 12_000,
           expected: { cardId: cardState.hardware.cardId, firmwareVersion: manifest.firmwareVersion,
             buildId: manifest.buildId, buildNumber: manifest.buildNumber,
             previousBootId: cardLink?.card?.id === cardState.hardware.cardId ? cardLink?.readiness?.bootId : '' },
@@ -2968,7 +2997,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       <div className={`install-flow${embedded ? ' embedded' : ''}`}><div className="install-task">
         <header className="install-intro">
           {!checkingWifiUsb && !usbSetupBlocked && <div className="eyebrow">{preservingUsbWifi ? 'Firmware updated' : 'Firmware installed'}</div>}
-          <InstallHeading>{pendingSetupSave ? 'Save card setup progress' : checkingWifiUsb ? 'Checking card Wi-Fi' : usbSetupBlocked ? (wifiStatus.state === 'configured' ? 'Reconnect your card' : 'Could not verify the card over USB') : 'Connect to Wi-Fi'}</InstallHeading>
+          <InstallHeading>{pendingSetupSave ? 'Save card setup progress' : checkingWifiUsb ? 'Checking card Wi-Fi'
+            : needsCardSetupPage ? 'Firmware written. Finish Wi-Fi setup'
+              : usbSetupBlocked ? (wifiStatus.state === 'configured' ? 'Reconnect your card' : 'Could not verify the card over USB')
+                : 'Connect to Wi-Fi'}</InstallHeading>
         </header>
         {checkingWifiUsb ? <p role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p> : usbSetupBlocked ? usbSetupRecovery : wifiForm}
       </div></div>
