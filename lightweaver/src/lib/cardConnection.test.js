@@ -6,6 +6,28 @@ import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
 
+test('only a fresh live startup check for this same direct pairing can seed the first poll', () => {
+  const host = '192.168.18.47', now = Date.now();
+  const card = { id: 'lw-abc', pickerSelectionId: 'first' };
+  const status = { cardId: card.id, bootId: 'boot' };
+  const link = {
+    state: 'connected-direct', host, card, expectedCard: card, readiness: status,
+    validatedBootId: status.bootId, acknowledgedAt: new Date(now - 20).toISOString(),
+  };
+  const read = (override, expected = card, route = host) =>
+    cardConnection.restoredCardStatus({ ...link, ...override }, expected, route, now);
+  assert.deepEqual(read({}), { connected: true, host, status });
+  for (const change of [
+    { state: 'revalidating' }, { state: 'connected-bridge' }, { handoffCorrelation: 'active' },
+    { card: null }, { validatedBootId: 'other' }, { readiness: null }, { readiness: { ...status, cardId: 'other' } },
+    { acknowledgedAt: '' }, { acknowledgedAt: new Date(now - 1000).toISOString() },
+    { acknowledgedAt: new Date(now + 1).toISOString() },
+  ]) assert.equal(read(change), null);
+  assert.equal(read({}, null), null);
+  assert.equal(read({}, { ...card, pickerSelectionId: 'next' }), null);
+  assert.equal(read({}, card, 'lightweaver.local'), null);
+});
+
 // ── F36: every card-reaching call must forward the link's transport ────────
 //
 // W1-6 (b6a9bfa9) / F33 (97f71964) / F33b (0598fe44) each fixed ONE site that

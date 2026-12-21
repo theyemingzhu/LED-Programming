@@ -1667,7 +1667,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // machine. A reload first restores an existing bridge, then safely retries
   // the exact persisted card over local HTTP when no bridge is available.
   const directCardControl = typeof window === 'undefined' ? false : canPushDirectlyToCard(window.location.protocol);
-  const cardStatus = useCardStatus({ enabled: directCardControl });
+  const cardStatus = useCardStatus({ enabled: directCardControl, restoring: restoringCardConnection });
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const [firmwareRecoveryState, setFirmwareRecoveryState] = useState(() => firmwareRecoveryStateFromSession(readFirmwareUpdateSession()));
   useEffect(() => subscribeToUsbFirmwareRecovery(() => {

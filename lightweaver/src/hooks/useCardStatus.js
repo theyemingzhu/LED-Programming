@@ -6,6 +6,7 @@ import {
   discoverCardStatus,
   readStoredCardHost,
   reduceCardConnectionState,
+  restoredCardStatus,
 } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
@@ -13,6 +14,7 @@ import { lanProbesHeld } from '../lib/usbInspection.js';
 
 export function useCardStatus({
   enabled: allowDirect = true,
+  restoring = false,
   intervalMs = 5000,
   reconnectIntervalMs = 2500,
   timeoutMs = 12000,
@@ -22,6 +24,7 @@ export function useCardStatus({
   const enabled = allowDirect && !paused;
   const requestGeneration = useRef(0);
   const connectFlight = useRef(0);
+  const firstRestore = useRef(restoring);
   const contextKey = () => `${getCardLinkState().disconnectGeneration}:${readStoredCardHost()}:${readPersistedCardIdentity()?.id || ''}`;
   const [state, setState] = useState({
     checking: Boolean(enabled),
@@ -91,6 +94,9 @@ export function useCardStatus({
       }));
       return undefined;
     }
+    // The app already probes a remembered card during restoration. Let its
+    // verified result seed this poll without delaying an explicit Connect.
+    if (restoring) return undefined;
     let active = true;
     let timer = null;
     let latestState = state;
@@ -134,7 +140,14 @@ export function useCardStatus({
       guardedRefresh();
     };
 
-    reconnectNow();
+    const restored = firstRestore.current && !connectFlight.current && !lanProbesHeld()
+      && restoredCardStatus(getCardLinkState(), readPersistedCardIdentity(), readStoredCardHost());
+    firstRestore.current = false;
+    if (restored) {
+      setState(prev => reduceCardConnectionState(prev, restored, { missLimit }));
+    } else {
+      reconnectNow();
+    }
     schedule(reconnectIntervalMs);
     const onHostChange = () => { requestGeneration.current += 1; reconnectNow(); };
     const onOnline = () => reconnectNow();
@@ -152,7 +165,7 @@ export function useCardStatus({
       window.removeEventListener?.('online', onOnline);
       document.removeEventListener?.('visibilitychange', onVisible);
     };
-  }, [enabled, intervalMs, missLimit, reconnectIntervalMs, timeoutMs]);
+  }, [enabled, restoring, intervalMs, missLimit, reconnectIntervalMs, timeoutMs]);
 
   return {
     ...state,

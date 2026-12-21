@@ -53,6 +53,30 @@ async function seedCardAndDraft(page: Page, spec: CardStateSpec, led: Record<str
   return card;
 }
 
+test('startup and the status bar share the first check of a remembered card', async ({ page }) => {
+  await seedCardAndDraft(page, cardState('installed-match'), {});
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const requests: string[] = [];
+  await page.route('**/api/status*', async route => {
+    const req = route.request();
+    if (req.method() === 'GET' && new URL(req.url()).hostname === 'lightweaver.local') {
+      requests.push(req.headers().accept);
+    }
+    await gate;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => requests.length).toBeGreaterThan(0);
+    // No status has been delivered yet. Unrelated follow-up reads after the
+    // landing page opens are deliberately outside this assertion.
+    await page.waitForTimeout(80);
+    expect(requests).toEqual(['application/json']);
+  } finally { resume(); }
+  await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 18000 });
+});
+
 test('Card Home recommends a power supply range instead of a limit', async ({ page }, testInfo) => {
   const spec = cardState('installed-match');
   await seedCardAndDraft(page, spec, { maxMilliamps: 3200, psuAmps: 4, milliampsPerPixel: 50, brightnessLimit: 0.45 });

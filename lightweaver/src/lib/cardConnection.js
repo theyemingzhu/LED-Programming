@@ -405,6 +405,20 @@ export async function connectCardStatus({ isCurrent, expectedCard, ...options })
   return persistSelectedWinner(found, { persist: true, expectedCard });
 }
 
+// Only the first background poll after startup can reuse a live check.
+// A persisted pairing alone never proves a card is online. A changed route,
+// boot, selection or handoff needs its own read.
+export function restoredCardStatus(link, expectedCard, host, now = Date.now()) {
+  const status = link?.readiness;
+  const age = now - Date.parse(link?.acknowledgedAt || '');
+  if (link?.state !== 'connected-direct' || link.handoffCorrelation
+    || !host || link.host !== host || !(age >= 0 && age < 1000)
+    || !expectedCard?.id || link.card?.id !== expectedCard.id || status?.cardId !== expectedCard.id
+    || (link.expectedCard?.pickerSelectionId || '') !== (expectedCard.pickerSelectionId || '')
+    || !link.validatedBootId || link.validatedBootId !== status.bootId) return null;
+  return { connected: true, host, status };
+}
+
 export function reduceCardConnectionState(previous = {}, result = {}, {
   now = Date.now(),
   missLimit = CARD_CONNECTION_MISS_LIMIT,
