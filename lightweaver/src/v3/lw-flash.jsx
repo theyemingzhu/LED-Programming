@@ -2123,7 +2123,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         setUsbHelloCard(null);
         if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !readPersistedCardIdentity()?.id && navigator.serial?.requestPort) {
-          helloPort = await selectEspSerialPort();
+          helloPort = await selectEspSerialPort({ suppliedPort });
           const hello = await helloUsbCard({ port: helloPort });
           if (hello && mountedRef.current) {
             const releaseBuild = releaseState.state === 'ready' ? releaseState.release.manifest.buildNumber : null;
@@ -2169,9 +2169,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const expectedInspectionCard = factoryReset ? factoryResetTarget : uncertainUsbRecovery ? recoveryCard.id : preservingTarget;
         if (expectedInspectionCard && hardware.cardId !== expectedInspectionCard) {
           await releaseInspectedConnection(connection.loader, connection.transport);
-          throw new Error(factoryReset
+          const mismatch = new Error(factoryReset
             ? `A different card answered over USB. Factory reset was opened for ${expectedInspectionCard}. Nothing was erased.`
             : `A different card answered over USB. Select ${expectedInspectionCard} to continue. Nothing was written.`);
+          mismatch.code = 'wrong-usb-card';
+          throw mismatch;
         }
         recordUsbHardwareEvidence(hardware);
         if (!factoryReset && uncertainUsbRecovery) {
@@ -2285,9 +2287,24 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           setCardState({ state: 'idle', hardware: null, error: '' });
           return;
         }
-        setCardState({ state: 'error', hardware: null, error: error?.message || String(error) });
+        setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
+          choosePort: error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
+      }
+    };
+
+    // Change means a deliberate new selection. A retry after an identity
+    // mismatch must not silently pick the same previously granted adapter.
+    const chooseDifferentCard = async () => {
+      if (findingRef.current || installingRef.current) return;
+      try {
+        const port = await navigator.serial.requestPort();
+        if (mountedRef.current) await findCard({
+          preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '', suppliedPort: port,
+        });
+      } catch (error) {
+        if (error?.name !== 'NotFoundError') publishNotice({ tone: 'error', title: 'Could not select the USB card.' });
       }
     };
 
@@ -3161,14 +3178,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               alreadyOnPublishedFirmware={alreadyOnPublishedFirmware}
               usbInspectionReady={usbInspectionReady}
               usbEvidence={usbUpdateCard}
-              onChangeUsbCard={async () => {
-                try {
-                  const port = await navigator.serial.requestPort();
-                  if (mountedRef.current) await findCard({ preservingTarget: preservingCard.id, suppliedPort: port });
-                } catch (error) {
-                  if (error?.name !== 'NotFoundError') publishNotice({ tone: 'error', title: 'Could not select the USB card.' });
-                }
-              }}
+              onChangeUsbCard={chooseDifferentCard}
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
               usbInspectionBusy={cardState.state === 'finding'}
               usbRestartInProgress={cardState.state === 'reconnecting'}
@@ -3215,7 +3225,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 </button>
               )}
             </div>
-            <button className="btn-lg" type="button" onClick={() => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })} disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
+            <button className="btn-lg" type="button"
+              onClick={cardState.state === 'ready' || cardState.choosePort
+                ? chooseDifferentCard : () => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })}
+              disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
               {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card' : 'Find connected card'}
             </button>
             {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (

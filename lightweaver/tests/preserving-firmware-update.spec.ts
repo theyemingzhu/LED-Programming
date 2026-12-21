@@ -731,11 +731,16 @@ test('[factory-exact-card] factory recovery only offers erase after selecting th
   await find.click();
   await expect(page.getByRole('alert')).toContainText(/different card|expected.*lw-b0fe81f61b44/i);
   await expect(erase).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(0);
   await find.click();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(1);
   await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
   await expect(erase).toBeDisabled();
   await page.getByRole('checkbox', { name: 'I understand this will erase everything currently stored on this card.' }).check();
   await expect(erase).toBeEnabled();
+  await page.getByRole('button', { name: 'Change connected card' }).click();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(2);
+  await expect(erase).toBeDisabled();
 });
 
 test('[usb-lan-recovery] Setup verifies an interrupted USB transfer over the card bridge without touching Tree', async ({ page }, testInfo) => {
