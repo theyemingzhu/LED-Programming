@@ -1756,6 +1756,9 @@ test('[factory-ota-direct-unavailable] a bridge-proven factory card keeps the pr
   await expect(panel.getByTestId('preserving-usb-inspection-required')).toContainText('Select and verify this exact USB card');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
+  // Cancelling the chooser can leave a local HTTPS fixture fetch in flight.
+  // Finish it before closing the context so a real route error still fails.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('[F34-one-door] a connected, capable card opens straight on the preserving Wi-Fi update panel, never the USB eraser', async ({ page }) => {
@@ -1948,6 +1951,7 @@ test('[F40-usb-door] a card that cannot take a Wi-Fi update yet leads with the o
   await expect(panel.getByTestId('preserving-usb-inspection-required')).toContainText('Select and verify this exact USB card');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('[F40-wifi-ready] a card that CAN take a Wi-Fi update leads with Wi-Fi and still offers the USB door', async ({ page }) => {
@@ -1976,6 +1980,7 @@ test('[F40-wifi-ready] a card that CAN take a Wi-Fi update leads with Wi-Fi and 
   const usb = panel.getByRole('button', { name: 'Continue with USB' });
   await expect(usb).toBeVisible();
   await expect(usb).toHaveClass(/btn-lg/);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('Card Home retains an unchecked saved-look notice after shell-only recovery and reload', async ({ page }, testInfo) => {
