@@ -72,8 +72,9 @@ export function swatchFamily(palette) {
 }
 
 // Entries ({ pattern: { pal } } as the panel holds them) in family order, empty families left out.
-export function groupByFamily(entries) {
+// `paletteOf(entry)` can name the colours to sort by (the colours a pattern really shows).
+export function groupByFamily(entries, paletteOf = entry => entry?.pattern?.pal || entry?.pal) {
   const buckets = new Map(SWATCH_FAMILIES.map(family => [family.id, []]));
-  for (const entry of entries) buckets.get(swatchFamily(entry?.pattern?.pal || entry?.pal))?.push(entry);
+  for (const entry of entries) buckets.get(swatchFamily(paletteOf(entry)))?.push(entry);
   return SWATCH_FAMILIES.map(family => ({ ...family, items: buckets.get(family.id) })).filter(group => group.items.length);
 }

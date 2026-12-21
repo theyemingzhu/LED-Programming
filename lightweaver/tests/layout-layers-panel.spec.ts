@@ -86,14 +86,29 @@ test('choosing a swatch never moves the swatches; recently used has its own line
   const row = page.locator('.lyr-scroll .lyr-row').first();
   await row.click();
   const swatch = page.getByTestId('pattern-swatch-plasma');
-  // Swatches sit in colour families, so the second choice is in plasma's own family (Cool): nothing has to scroll.
+  // Swatches sit in colour families by the colours they show, so the second choice is in plasma's own family (Rainbow): nothing has to scroll.
   await swatch.click();
   const before = await swatch.boundingBox();
-  await page.getByTestId('pattern-swatch-ocean').click();
+  await page.getByTestId('pattern-swatch-neon').click();
   const after = await swatch.boundingBox();
   expect(after).toEqual(before);
   await expect(page.getByTestId('pattern-recent').locator('.ptn-swatch')).toHaveCount(2);
-  await expect(row.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'ocean');
+  await expect(row.locator('.lyr-fx')).toHaveAttribute('data-pattern', 'neon');
+});
+
+test('each swatch shows its motion print, and the swatch under the pointer plays', async ({ page }) => {
+  await openArrange(page);
+  const swatch = page.getByTestId('pattern-swatch-scanner');
+  const print = swatch.getByTestId('swatch-print');
+  await expect(print).toBeVisible();
+  await expect(print).not.toHaveAttribute('data-playing', 'true');
+  await swatch.hover();
+  await expect(print).toHaveAttribute('data-playing', 'true');
+  // Playing draws one line of lights at a time across the tile.
+  await expect.poll(() => print.evaluate((node: HTMLCanvasElement) => node.height)).toBe(1);
+  await page.mouse.move(0, 0);
+  await expect(print).not.toHaveAttribute('data-playing', 'true');
+  await expect.poll(() => print.evaluate((node: HTMLCanvasElement) => node.height)).toBeGreaterThan(1);
 });
 
 test('the Pattern panel has no sliders; a double-click on a layer opens the options box with the gradient, a copy and the original', async ({ page }) => {
