@@ -71,8 +71,8 @@ export function deriveFirstRunGuide({
   const steps = [
     {
       id: 'card', number: 1, art: 'plug', done: connected,
-      headline: 'Plug in your card',
-      line: 'USB cable, then press Find my card.',
+      headline: 'Connect your card',
+      line: 'Use a USB data cable.',
       door: 'Find my card',
     },
     {

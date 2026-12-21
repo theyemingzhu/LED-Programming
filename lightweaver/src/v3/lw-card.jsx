@@ -90,11 +90,11 @@ const SUPPORT_GROUPS = [
   ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
-function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking }) {
+function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind }) {
   return (
     <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
-      <button type="button" className="lw-worker-start-path btn primary" data-testid="setup-connect-card" disabled={checking} onClick={onSetUpCard}>
-        <strong>{checking ? 'Checking the card…' : 'Set up this card'}</strong>
+      <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card" disabled={checking} onClick={onSetUpCard}>
+        <strong>{checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         <strong>Start a layout</strong>
@@ -1102,6 +1102,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   });
   const firstFind = useRef(null);
   const [checkingCable, setCheckingCable] = useState(false);
+  const [showingFind, setShowingFind] = useState(false);
   const cancelFirstFind = () => {
     firstFind.current?.abort();
     firstFind.current = null;
@@ -1169,7 +1170,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
       )}
       <SetupScreen
         {...cardProps}
-        firstRunGuide={<FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
+        firstRunGuide={<FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         healthFirmwareStatus={firmwareStatus}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
@@ -1180,6 +1181,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
             onOpenProjects={onOpenProjects}
             onSetUpCard={() => findStarter(false)}
             checking={checkingCable}
+            showingFind={showingFind}
           />
         ) : null}
         onOpenConnectionCenter={onOpenConnectionCenter}

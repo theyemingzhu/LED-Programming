@@ -17,6 +17,8 @@ test('a new computer with no card answering sees Start here, and putting it away
   await expect(page.getByTestId('first-run-project')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-lights')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled();
+  await expect(guide(page).getByRole('button').first()).toHaveText('Find my card');
+  await expect(guide(page)).toContainText('Use a USB data cable.');
   await expect(guide(page).locator('.sh-step:visible')).toHaveCount(1);
   await expect(guide(page).locator('.btn.primary')).toHaveCount(1);
   // Sign-in is one quiet row, not a numbered step.
@@ -25,6 +27,7 @@ test('a new computer with no card answering sees Start here, and putting it away
 
   await page.getByTestId('first-run-guide-dismiss').click();
   await expect(guide(page)).toHaveCount(0);
+  await expect(page.getByTestId('setup-connect-card')).toHaveClass(/\bprimary\b/);
   expect(await page.evaluate(() => localStorage.getItem('lw_first_run_guide_v1'))).toBe('done');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
