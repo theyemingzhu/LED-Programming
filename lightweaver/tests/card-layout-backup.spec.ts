@@ -54,6 +54,22 @@ test('Card Home opens the stored layout once before reconstructing straight stri
   expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
 });
 
+test('Card Home shows one opening message while reading the project without a sign-in step', async ({ page }) => {
+  const { card, backup } = curvedLayout();
+  const release = card.holdNextReply('/api/projects/read');
+  try {
+    await openStudioOn(page, card);
+    await expect.poll(() => card.requests.some(r => r.path === '/api/projects/read')).toBe(true);
+    await expect(page.getByTestId('installed-project-opening')).toHaveText('Opening the project on this card…', { timeout: 1800 });
+    for (const id of ['first-run-guide', 'card-project-link-primary', 'installed-project-open', 'board-setup-connect']) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+  } finally { release(); }
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name), { timeout: 12000 }).toBe(backup.name);
+  await expect(page.getByTestId('installed-project-opening')).toHaveCount(0);
+  expect(card.requests.filter(r => r.path === '/api/projects/read')).toHaveLength(1);
+});
+
 test('leaving Card Home mid-read keeps a later browser edit', async ({ page }) => {
   const { card } = curvedLayout();
   const release = card.holdNextReply('/api/projects/read');

@@ -162,6 +162,7 @@ export function SetupScreen({
   installAction = null,
   startOwnsPrimary = false,
   startActions = null,
+  firstRunGuide = null,
   // The header's connection chip slot (lw-card.jsx). Null until it mounts.
   chipHost = null,
 }) {
@@ -975,6 +976,7 @@ export function SetupScreen({
   // itself, once per card boot, the same way "Open installed project" would.
   // Open work (starterPending false) is never replaced here.
   const autoPickupKeyRef = useRef('');
+  const [pickupFinished, setPickupFinished] = useState('');
   // starterPending clears only on a physical (layout) edit, so it alone does
   // not prove the starter is untouched: saved looks, a playlist or a rename
   // leave it set. The lifecycle label is "New project" only while nothing was
@@ -989,11 +991,17 @@ export function SetupScreen({
     && /^[a-f0-9]{16,64}$/.test(session.installation.fingerprint || '')
     && !String(cardLink?.readiness?.productionJobId || '')
     ? `${session.identity.cardId}:${session.identity.bootId}` : '';
+  // A project already opening from this card needs no sign-in, second
+  // Open button or new setup. Keep the usual recovery actions on failure.
+  const openingInstalled = Boolean(autoPickupKey && cardLink?.readiness?.projectHead
+    && !artworkReadOnly && pickupFinished !== autoPickupKey);
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     autoPickupKeyRef.current = autoPickupKey;
     ownerAskedToAdoptRef.current = false;
-    openInstalledProject().catch(error => reportAdoptionFailure('', error));
+    openInstalledProject().catch(error => reportAdoptionFailure('', error)).finally(() => {
+      if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+    });
   }, [autoPickupKey]);
   const identityStatus = wiringTestActive
     ? 'Testing lights'
@@ -1353,7 +1361,7 @@ export function SetupScreen({
         );
   };
 
-  return (
+  const panel = (
     // The wrapper exists so the journey's verdict is readable from ONE element
     // (the same two attributes the working-screen chip carries). It used to be
     // `display: contents` to avoid inserting a box — but a box is exactly what
@@ -1503,7 +1511,7 @@ export function SetupScreen({
                 </div> : installDoor)}
               </div>
             </div>
-            {installedHome && (displaySession.differenceCopy || session.draft.relationship !== 'matches') && (
+            {installedHome && !openingInstalled && (displaySession.differenceCopy || session.draft.relationship !== 'matches') && (
               // One line: how the draft relates to the card, with the two ways
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
@@ -1533,10 +1541,12 @@ export function SetupScreen({
                   {firmwareBannerCopy.link}
                 </button>
               )}
-              {boardConnect && (
+              {boardConnect && !openingInstalled && (
                 <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>Set up this card</button>
               )}
-              <CardHealthLine facts={healthFacts} />
+              {openingInstalled
+                ? <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>
+                : <CardHealthLine facts={healthFacts} />}
               {/* The label stays for screen readers and tests; the health
                   line takes its place on screen. */}
               <span className={`m${healthFacts.length ? ' is-replaced' : ''}`} data-testid="setup-progress">
@@ -1546,7 +1556,7 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            <CardProjectLinkRow onChangesPending={setCardSavePending} />
+            {!openingInstalled && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
             <CheckForNewVersion />
             <AddCardToPlace />
             {installedHome
@@ -1627,4 +1637,5 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
+  return <>{!openingInstalled && firstRunGuide}{panel}</>;
 }
