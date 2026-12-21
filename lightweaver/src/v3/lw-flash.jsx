@@ -45,6 +45,7 @@ import { openUsbWifiSession, usbWifiErrorMessage } from '../lib/usbWifiProvision
 import {
   cardSupportsSoftwareFirmwareUpdateGrant,
   describeFirmwareUpdate,
+  developmentFirmwareAheadOfRelease,
   factoryCardReadyForNetworkFirmwareUpdate,
   normalizeFirmwareUpdateCard,
   resolveInstalledFirmware,
@@ -628,6 +629,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const [keptFirmware, setKeptFirmware] = useState(null);
     const rolledBackRef = useRef(false);
     const target = recoveryOnly ? card : (wifiReadbackTarget || release?.manifest);
+    const olderRelease = !recoveryOnly && !wifiReadbackTarget && developmentFirmwareAheadOfRelease(
+      readiness?.cardId === card?.id ? readiness : card, target,
+    );
     const pairedBridgeRecoveryHost = mode === 'usb' && cardLink?.transport === 'bridge'
       && cardLink.card?.id === card.id ? cardLink.host : '';
     const discoveredUsbCard = mode === 'usb' && usbJoinedHost && cardLink?.host === usbJoinedHost
@@ -1343,12 +1347,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               </div> : installedLabel}
             </dd>
             {phase !== 'reconnected' && <>
-            <dt>{recoveryOnly ? 'USB transfer target' : 'New'}</dt>
+            <dt>{recoveryOnly ? 'USB transfer target' : olderRelease ? 'Older release' : 'New'}</dt>
             <dd className="preserving-release-fact">
               <span>{!recoveryOnly && !wifiReadbackTarget && releaseStatus?.state === 'error' ? 'Update unavailable' : targetLabel}</span>
               {!recoveryOnly && (!wifiReadbackTarget || release?.manifest.buildId === wifiReadbackTarget.buildId) && (
                 <div className={`preserving-release-status ${releaseStatus?.state || 'loading'}`} role="status" data-testid="preserving-release-status">
-                  {release && 'Verified official update'}
+                  {release && (olderRelease ? 'Installing this release replaces the newer development firmware.' : 'Verified official update')}
                   {releaseStatus?.state === 'error' && <>
                     <span>Signed preserving update could not be verified. {releaseStatus.error}</span>
                     <button className="btn" type="button" onClick={onRetryRelease}>Retry official firmware</button>
@@ -1433,14 +1437,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 <p>Keep USB connected until the card restarts.</p>
                 {namedUsbConfirmation ? (
                   <button className="btn-lg" type="button" data-testid="confirm-paired-usb-update" onClick={() => start(card.id)}>
-                    {target.buildNumber === pairedUsbSource.buildNumber ? 'Reinstall on' : 'Update'} {card.id}
+                    {olderRelease ? 'Install older release on' : target.buildNumber === pairedUsbSource.buildNumber ? 'Reinstall on' : 'Update'} {card.id}
                   </button>
                 ) : <>
                   <label className="preserving-usb-confirm">
                     <input type="checkbox" checked={usbConfirmed} onChange={event => setUsbConfirmed(event.target.checked)} />
                     <span>I confirm the selected USB card is Lightweaver card {card.id}.</span>
                   </label>
-                  <button className="btn-lg" type="button" disabled={!usbConfirmed} onClick={() => start()}>Start preserving update</button>
+                  <button className="btn-lg" type="button" disabled={!usbConfirmed} onClick={() => start()}>{olderRelease ? 'Install older release and keep card data' : 'Start preserving update'}</button>
                 </>}
               </>
             )}
@@ -3127,28 +3131,39 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     };
     // A matching revision alone blocks a redundant firmware write. A current
     // result also needs this running card's signed version and build number.
-    const verifiedCurrent = alreadyOnPublishedFirmware && preservingMode === 'wifi'
+    const canCompareRunningCard = preservingMode === 'wifi' && publishedManifest
       && !recoverySession && cardLifecycle?.exactCard && cardLifecycle.installedControlsReady
-      && updateReadiness.cardId === preservingCard?.id && updateReadiness.bootId
+      && updateReadiness?.cardId === preservingCard?.id && updateReadiness?.bootId;
+    const aheadOfRelease = canCompareRunningCard && developmentFirmwareAheadOfRelease(updateReadiness, publishedManifest);
+    const verifiedCurrent = canCompareRunningCard && alreadyOnPublishedFirmware
       && updateReadiness.firmwareVersion === publishedManifest.firmwareVersion
       && Number.isSafeInteger(publishedManifest.buildNumber) && publishedManifest.buildNumber > 0
       && updateReadiness.buildNumber === publishedManifest.buildNumber;
-    if (verifiedCurrent) {
+    if (verifiedCurrent || aheadOfRelease) {
+      const resume = embedded ? cardReturnDestination({ cardId: preservingCard.id, resumeDestination: 'patterns' }) : null;
       return (
         <div className={`install-flow${embedded ? ' embedded' : ''}`}>
           <div className="install-task">
-            <section className="card install-action-card preserving-update-panel" data-testid="preserving-update-panel">
+            <section className="card install-action-card preserving-update-panel preserving-version-summary" data-testid="preserving-update-panel">
               <div className="install-action-copy">
-                <InstallHeading>Firmware is up to date</InstallHeading>
-                <p data-testid="preserving-release-status">Card {preservingCard.id} is running the verified release.</p>
-                <strong>{publishedManifest.firmwareVersion} · {formatFirmwareBuildLabel(publishedManifest)}</strong>
+                <InstallHeading>{aheadOfRelease ? 'This card has newer firmware' : 'Firmware is up to date'}</InstallHeading>
+                <p data-testid="preserving-release-status">
+                  {aheadOfRelease
+                    ? `Card ${preservingCard.id} is running development version ${updateReadiness.firmwareVersion}.`
+                    : `Card ${preservingCard.id} is running the verified release.`}
+                </p>
+                <strong>{aheadOfRelease && 'Latest signed release · '}{publishedManifest.firmwareVersion} · {formatFirmwareBuildLabel(publishedManifest)}</strong>
               </div>
               <div className="preserving-update-choice">
-                <a className="btn primary" href="#screen=card&section=overview">Back to Card</a>
+                {resume ? (
+                  <a className="btn primary" href={resume.hash} onClick={() => clearCardReturnIntent()}>{resume.label}</a>
+                ) : <a className="btn primary" href="#screen=card&section=overview">Back to Card</a>}
                 {capabilities.canWebSerialInstall && (
                   <details className="preserving-update-details preserving-update-alternative">
                     <summary>Need another way?</summary>
-                    <button className="btn" type="button" onClick={switchToPreservingUsb}>Reinstall this build over USB while keeping card data</button>
+                    <button className="btn" type="button" onClick={switchToPreservingUsb}>
+                      {aheadOfRelease ? 'Review the older release over USB' : 'Reinstall this build over USB while keeping card data'}
+                    </button>
                     <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
                   </details>
                 )}

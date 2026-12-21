@@ -1788,6 +1788,31 @@ test('[F34-one-door] a connected, capable card opens straight on the preserving 
   expect(crashes, 'the screen crashed').toEqual([]);
 });
 
+test('[development-door] a newer development card never invites an accidental downgrade', async ({ page }) => {
+  const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+  const spec = { ...realCardOlderBuildSpec(), buildId: 'dev', buildNumber: 0, firmwareVersion: '9.0.0' };
+  const card = createCardSimulator(spec, { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  await page.addInitScript(releaseManifest => {
+    (window as any).__LW_LOAD_UPDATE_RELEASE_FOR_TEST__ = async () => ({ manifest: releaseManifest });
+  }, manifest);
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await expect(panel.getByRole('heading', { name: 'This card has newer firmware' })).toBeVisible({ timeout: 15000 });
+  await expect(panel.getByTestId('preserving-release-status')).toContainText('development version 9.0.0');
+  await expect(panel).toContainText(`Latest signed release · ${manifest.firmwareVersion}`);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'development-build');
+  await expect(panel.getByRole('button', { name: /Start secure Wi-Fi update|Factory reset/ })).toHaveCount(0);
+  await panel.getByText('Need another way?').click();
+  await expect(panel.getByRole('button', { name: 'Review the older release over USB' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to Card' })).toHaveCount(1);
+  await panel.getByRole('link', { name: 'Open Patterns' }).click();
+  await expect(page).toHaveURL(/screen=pattern/);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path.includes('firmware'))).toEqual([]);
+});
+
 test('[same-build-door] a connected configured card stays safe when the signed release resolves to its installed build', async ({ page }, info) => {
   const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
   const { buildId, buildNumber, firmwareVersion } = manifest;
@@ -1811,8 +1836,9 @@ test('[same-build-door] a connected configured card stays safe when the signed r
   await expect(panel.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
   await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'current');
   await page.screenshot({ path: info.outputPath('firmware-current.png') });
-  await panel.getByRole('link', { name: 'Back to Card' }).click();
-  await expect(page).toHaveURL(/section=overview/);
+  await expect(panel.getByRole('link', { name: 'Open Patterns' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Card' }).click();
+  await expect(page).toHaveURL(/section=(?:setup|overview)/);
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`);
   await expect(page.getByRole('heading', { name: 'Firmware is up to date' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update over Wi-Fi' })).toHaveCount(0);
