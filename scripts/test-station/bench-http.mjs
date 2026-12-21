@@ -26,7 +26,12 @@ export function createCardHttp(host, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
           resolve({ status, json, text: buffer.toString('utf8') });
         });
       });
-      req.setTimeout(timeoutMs, () => req.destroy(new Error(`${method} ${path} did not answer within ${timeoutMs} ms`)));
+      // A socket timeout starts after connection. A lost SYN or a stalled
+      // name lookup must not hold a one-second probe for a full TCP retry.
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        req.destroy(new Error(`${method} ${path} did not answer within ${timeoutMs} ms`));
+      }, timeoutMs) : null;
+      req.once('close', () => clearTimeout(timer));
       req.on('error', reject);
       if (payload) req.write(payload);
       req.end();
