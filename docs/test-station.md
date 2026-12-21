@@ -13,6 +13,29 @@ npm run station:check
 It is read-only and prints, for each capability, `ready` or `missing` and what
 the missing one blocks. Treat that output as the truth about what may run.
 
+## Windows and alternate bench cards
+
+Install the locked dependencies in `lightweaver/` first. In PowerShell, point
+the station at a directory containing the operator's approval.json and the
+specific authorized card. Keep backups and approvals outside the checkout.
+
+```powershell
+$env:LW_STATION_DIR = 'C:\path\to\station'
+$env:LW_BENCH_HOST = '192.168.18.70'
+$env:LW_BENCH_CARD_ID = 'lw-b0fe81f61b44'
+npm run station:check -- --bench-only --json
+npm run station:bench -- --only card-status,crash-record --i-hold-the-test-card
+```
+
+The ID selects the expected network peer. It does not grant write permission.
+The reply must also match an entry in `approval.json`. Leave the ID unset for
+the default bench card. On Windows the serial check lists native ESP32 USB
+separately from a CH340 adapter. Finding a port never proves card identity.
+Use `--usb COM7` (substitute the actual port) with `bench:rig`. A UART-only
+adapter can inspect the bootloader even on older releases that have no
+running USB protocol on that connector. The camera, SSH, Chrome policy and
+signed-in profile checks below describe the Mac setup.
+
 ## What it uses
 
 | Capability | How | Unlocks |

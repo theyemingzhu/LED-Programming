@@ -186,6 +186,13 @@ test('preflight stops with a plain reason and touches nothing: unreachable, unap
     assert.match(r.stopped, /not approved for writes: No approval file/);
 
     h = harness(fake);
+    h.station['bench-lan'] = { ok: true, cardId: 'lw-aaaaaaaaaaaa' };
+    h.station['bench-approved'] = { ok: true, cards: ['lw-aaaaaaaaaaaa', CARD] };
+    r = await runBench(h.options, h.deps);
+    assert.match(r.stopped, /card changed/);
+    assert.equal(fake.s.posts.length, 0);
+
+    h = harness(fake);
     h.station['bench-approved'] = { ok: true, cards: ['lw-aaaaaaaaaaaa'] };
     r = await runBench(h.options, h.deps);
     assert.match(r.stopped, /not named in approval\.json/);
