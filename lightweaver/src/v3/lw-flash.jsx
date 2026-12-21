@@ -90,6 +90,7 @@ import { connectCardTransport, getActiveCardTransportAuthority } from '../lib/ca
 import { consumeCardUpdateAutostart } from '../lib/cardUpdatePrompt.js';
 import { probeFirmwareUpdateGrantService, requestSoftwareFirmwareUpdateGrant } from '../lib/ownerFirmwareUpdateGrant.js';
 import {
+  allowLanProbes,
   cardRestartedAfterUsbInspection,
   clearActiveUsbInspection,
   recordUsbHardwareEvidence,
@@ -578,6 +579,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     loaderRef,
     transportRef,
     usbInspectionInvalidRef,
+    acquireUsbInstall,
     onUsbReleased,
     onUsbBootstrapComplete,
     onResumeUsbWifi,
@@ -1133,6 +1135,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           const verifyOverLan = isCh340Port(selectedPort) && beforeReset.bootId
             && beforeReset.projectHead && beforeReset.projectFingerprint
             && [reconnectHost, beforeReset.host].some(host => host && isLocalCardHost(host));
+          // The installer owns this port from the first preflight read
+          // through disconnect. Navigation and "restart for Wi-Fi" must
+          // never reset the board in the middle of the application write.
+          const releaseInstall = acquireUsbInstall();
           await withUsbFirmwareRecoveryLock(card.id, async lock => {
             let started;
             const runBootstrap = testBootstrap || runPreservingUsbBootstrap;
@@ -1189,7 +1195,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               phase: 'restarting',
               acknowledgedBytes: release.imageBytes.byteLength,
             }));
-          });
+          }).finally(releaseInstall);
           loaderRef.current = null;
           transportRef.current = null;
           onUsbReleased?.();
@@ -2914,7 +2920,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     };
 
     const openStage = async (stage) => {
-      if (findingRef.current || installState === 'installing' || installState === 'observing' || installState === 'wifi-setup') return;
+      if (findingRef.current || installingRef.current || installState === 'installing' || installState === 'observing' || installState === 'wifi-setup') return;
       let inspectedCardId = cardState.state === 'ready' ? cardState.hardware?.cardId : '';
       // USB inspection holds the ESP32-S3 in its ROM loader while reading the
       // installed firmware. The setup and light-check steps need the running
@@ -3141,6 +3147,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       );
     }
     const releaseReady = releaseState.state === 'ready';
+    // An update on an installed piece leaves wiring and setup intact. The
+    // commissioning steps are for a new card or unfinished setup only.
+    const configuredUpdate = preservingMode && (preservingCard?.projectHead
+      || (updateReadiness?.cardId === preservingCard?.id && updateReadiness?.projectHead));
     // A card Studio already reaches (an update that keeps card data) is past
     // "Connect card": the screen below is the install step, so the stepper
     // says so instead of asking the owner to connect a card that answers.
@@ -3148,12 +3158,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
         <div className="install-task">
-          <CardCommissioningSteps
+          {!configuredUpdate && <CardCommissioningSteps
             stage={stepperStage}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
               || installState === 'installing' || installState === 'observing'}
             onSelect={stage => { void openStage(stage); }}
-          />
+          />}
 
           {rememberedCardLinkUnreachable && (
             <div className="install-release error" role="status" data-testid="install-remembered-card-unreachable">
@@ -3210,8 +3220,20 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
               usbInspectionBusy={cardState.state === 'finding'}
               usbRestartInProgress={cardState.state === 'reconnecting'}
+              acquireUsbInstall={() => {
+                if (installingRef.current || findingRef.current || inspectionReleaseRef.current
+                  || !inspectionRef.current || inspectionRef.current.cardId !== preservingCard.id) {
+                  throw new Error('USB is busy. Check this card again before updating. Nothing was written.');
+                }
+                installingRef.current = true;
+                setInstallState('installing');
+                return () => {
+                  installingRef.current = false;
+                  if (mountedRef.current) setInstallState('idle');
+                };
+              }}
               onUsbReleased={({ reinspect = false } = {}) => {
-                if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
+                if (inspectionRef.current && clearActiveUsbInspection(inspectionRef.current)) allowLanProbes();
                 inspectionRef.current = null;
                 if (reinspect) {
                   setSelectedUsbUpdateCard(preservingCard);

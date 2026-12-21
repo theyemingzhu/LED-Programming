@@ -1495,6 +1495,18 @@ test('preserving update: completed USB send visibly acknowledges readback verifi
   await expect(phaseStatus).not.toContainText('Sending signed update');
   await expect(panel).not.toContainText('Checking restarted card');
   await expect(panel).toContainText('Before update');
+  // A setup step or the Connection Center releasing the inspection used
+  // to reset the chip in the middle of a preserving write.
+  await expect(page.getByRole('button', { name: 'Set up card', exact: true })).toHaveCount(0);
+  const protectedWrite = await page.evaluate(async () => {
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    const { releaseActiveUsbInspection } = await import('/src/lib/usbInspection.js');
+    const attempt = await releaseActiveUsbInspection();
+    return { blocked: leave.defaultPrevented, released: attempt.released };
+  });
+  expect(protectedWrite).toEqual({ blocked: true, released: false });
+  await expect(phaseStatus).toBeVisible();
 });
 
 test('[paired-usb] one named confirmation after the live pair matches the USB inspection', async ({ page }) => {
@@ -1534,6 +1546,7 @@ test('preserving update: USB preflight refusal requires inspection but never lea
   await panel.getByRole('checkbox', { name: /selected USB card/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   await expect(panel.getByRole('alert')).toContainText('Nothing was written');
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await expect(panel.getByTestId('preserving-usb-recovery')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
   await find.click();
@@ -1554,6 +1567,7 @@ for (const scenario of ['verified', 'stale', 'changed', 'unverified']) {
       await expect(panel.getByTestId('preserving-update-continue')).toHaveText('Open Patterns');
       await expect(panel.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
       await expect(panel.getByTestId('preserving-usb-wifi-resume')).toHaveCount(0);
+      expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
       expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
     } else {
       await expect(panel.getByRole('alert')).toBeVisible();
