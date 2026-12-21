@@ -1,7 +1,8 @@
 // A placed look: a frame the owner drags over the strips on the Layout canvas.
 // Inside it a moving picture runs as a sweep (a bar crossing the frame) or as
 // rings (growing from the frame's centre), and each LED takes the colour under
-// it. Outside the frame the lights are dark.
+// it. Between the bands it keeps a dim glow of its colours. Outside the frame
+// the lights are dark.
 //
 //   { kind: 'placed', mode: 'sweep' | 'rings',
 //     frame: { x, y, halfWidth, halfHeight, turn },
@@ -20,7 +21,8 @@
 //          = 2 * hypot(u - .5, v - .5)      (rings)
 //   p      = fract(along * repeat - phase * dir)      phase = t * speed
 //   d      = |p - .5| * 2                   0 mid-band, 1 at its edge
-//   level  = smoothstep over the last `softness * width` of the band
+//   level  = smoothstep over the last `softness * width` of the band,
+//            lifted so the gaps keep `glow` of the colour
 //   colour = mix(colourA, colourB, p) * level
 // `speed` is whole passes per second, so the picture repeats every 1 / speed s.
 //
@@ -54,6 +56,7 @@ export const PLACED_LOOK_LIMITS = Object.freeze({
   softness: [0, 1],
   repeat: [1, 6],
   speed: [0, 1],
+  glow: [0, 0.5],
   turn: [-180, 180],
   minHalf: 1,
 });
@@ -124,6 +127,7 @@ export function normalizePlacedLook(value, { strips = null } = {}) {
     softness: clamp(number(raw.softness, 0.7), ...limits.softness),
     repeat: clamp(Math.round(number(raw.repeat, 2)), ...limits.repeat),
     speed: clamp(number(raw.speed, 0.3), ...limits.speed),
+    glow: clamp(number(raw.glow, PLACED_LOOK_GAP_GLOW), ...limits.glow),
     reverse: raw.reverse === true,
     alikeOnSides: take ? false : raw.alikeOnSides !== false,
     ...(media ? { media } : {}),
@@ -162,15 +166,25 @@ export function placedFrameCorners(look) {
   }));
 }
 
+// Between the bands a sweep or rings picture keeps this much of its colour, so
+// every strip inside the frame always shows the picture's colours and the bands
+// still travel (Adrian, 2026-12-21: "dim glow in the gaps"). Black gaps hid
+// every strip between the bars, which read as colours missing from strips.
+// Kept per picture as `glow` (0 gives black gaps); a picture saved before it
+// existed reads as the default and glows too.
+export const PLACED_LOOK_GAP_GLOW = 0.15;
+
 // Brightness 0..1 and place in the colour range for `band` = along * repeat
-// and a phase counted in whole passes.
+// and a phase counted in whole passes. Never below the look's `glow`.
 function bandAt(look, band, phase) {
   const p = fract(band - phase * (look.reverse ? -1 : 1));
   const d = Math.abs(p - 0.5) * 2;
   const half = look.width;
   const edge = Math.max(0.02, look.softness * half);
   const level = d <= half - edge ? 1 : d >= half ? 0 : (half - d) / edge;
-  return { level: level * level * (3 - 2 * level), mix: p };
+  const eased = level * level * (3 - 2 * level);
+  const glow = Number.isFinite(look.glow) ? look.glow : PLACED_LOOK_GAP_GLOW;
+  return { level: glow + (1 - glow) * eased, mix: p };
 }
 
 function levelAt(look, u, v, phase) {

@@ -1680,8 +1680,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
       startReflectGesture(e);
       return;
     }
-    // Space held, or the Hand tool: a drag moves the artwork.
-    if (spaceRef.current || tool === 'hand') {
+    // Space held, the Hand tool, or the middle button: a drag moves the artwork.
+    if (spaceRef.current || tool === 'hand' || e.button === 1) {
       cancelGlide();
       isPanningRef.current = true;
       panMovedRef.current = false;
@@ -1795,8 +1795,8 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     }
   };
 
-  // Scrolling moves the artwork. Pinch, Cmd/Ctrl+scroll and Alt+scroll zoom at
-  // the pointer, which stays fixed under the fingers.
+  // Scrolling zooms at the pointer, which stays fixed under the fingers, with
+  // no end either way. Shift+scroll and Alt+scroll move the artwork instead.
   const handleWheel = (e) => {
     e.preventDefault?.();
     if (!svgRef.current) return;

@@ -434,7 +434,8 @@ test('Show it on the lights streams the look to the card, follows the frame, and
   await expect(note).toHaveAttribute('data-state', 'live', { timeout: 20_000 });
   await expect(note).toContainText('On the lights.');
   await expect.poll(() => card.frames.length, { timeout: 10_000 }).toBeGreaterThan(3);
-  const lights = (frame: string[]) => frame.filter(colour => colour !== '000000').length;
+  // Lit = brighter than the dim glow every gap keeps (15% of the colour).
+  const lights = (frame: string[]) => frame.filter(colour => Math.max(...[0, 2, 4].map(at => parseInt(colour.slice(at, at + 2), 16))) > 64).length;
   expect(card.frames.at(-1)!.length).toBe(168);
   expect(lights(card.frames.at(-1)!)).toBeGreaterThan(20);
 
