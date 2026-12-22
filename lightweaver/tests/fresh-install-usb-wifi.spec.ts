@@ -484,7 +484,42 @@ test('current-card USB setup resumes a saved attempt after reload without anothe
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
-for (const next of ['same cable', 'changed hardware', 'changed port', 'changed pairing', 'cancel', 'already paired'] as const) {
+for (const step of ['boot read', 'runtime check'] as const) {
+  test('a pairing change during the USB ' + step + ' stops setup before it can continue', async ({ page, request }) => {
+    await openFreshInstaller(page, request, 'connected', { skipFind: true, currentInstalled: true });
+    const newId = 'lw-112233445566';
+    await page.evaluate(({ step, newId }) => {
+      const w = window as any;
+      const setNewPair = () => localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: newId, exactWritesRequired: true }));
+      const original = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        const result = await original();
+        if (step === 'boot read') {
+          result.connection.loader.readFlash = async () => { setNewPair(); return new Uint8Array(4096).fill(255); };
+        } else {
+          const port = result.connection.transport.device;
+          const open = port.open;
+          port.open = async () => { await open(); setNewPair(); };
+        }
+        return result;
+      };
+    }, { step, newId });
+    await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(newId);
+    await expect(page.getByTestId('usb-hello-result')).toContainText('changed', { timeout: 3500 });
+    await expect(page.getByRole('button', { name: 'Choose USB port', exact: true })).toBeEnabled();
+    await expect(page.getByTestId('install-card-identity')).toHaveCount(0);
+    await expect(page.getByTestId('usb-wifi-setup')).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).toHaveCount(0);
+    const state = await page.evaluate(() => (window as any).__usbWifiFixture);
+    expect(state.flashWrites).toEqual([]);
+    expect(state.provisionCount).toBe(0);
+    expect(state.opens).toBe(step === 'boot read' ? 0 : 1);
+    expect(state.closes).toBe(state.opens);
+  });
+}
+
+for (const next of ['same cable', 'changed hardware', 'changed port', 'changed pairing', 'cancel', 'already paired', 'lost grant', 'failed reopen'] as const) {
   test('a silent USB card different from the remembered card needs an explicit choice, ' + next, async ({ page, request }) => {
     const original = 'lw-112233445566';
     await openFreshInstaller(page, request, 'connected', { skipFind: true });
@@ -509,6 +544,8 @@ for (const next of ['same cable', 'changed hardware', 'changed port', 'changed p
       w.__checks = 0;
       w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
         w.__checks++;
+        if (next === 'lost grant') throw new DOMException('USB port gone', 'NotFoundError');
+        if (next === 'failed reopen') throw new DOMException('USB unavailable', 'NetworkError');
         const result = await original();
         if (next === 'changed hardware') result.hardware.cardId = other;
         if (next === 'changed port') result.connection.transport.device = { ...result.connection.transport.device };
@@ -531,6 +568,12 @@ for (const next of ['same cable', 'changed hardware', 'changed port', 'changed p
         await expect(identity).toContainText(CARD_ID);
         await expect(erase).not.toBeChecked();
         await expect(page.getByTestId('usb-wifi-ssid')).toHaveValue('');
+      } else if (next === 'lost grant' || next === 'failed reopen') {
+        const choose = page.getByRole('button', { name: 'Choose USB port', exact: true });
+        await expect(choose).toBeEnabled({ timeout: 3000 });
+        await choose.click();
+        await page.waitForFunction(() => (window as any).__dismissed);
+        await expect(choose).toBeEnabled();
       } else {
         await expect(page.getByTestId('usb-hello-result')).toContainText('changed');
       }

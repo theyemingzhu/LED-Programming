@@ -2315,7 +2315,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       clearWifiForm();
       setEraseConfirmed(false);
       setCardState({ state: 'unverified', hardware: null, error: '', choosePort: true, fromFind: true });
-      setUsbHelloNote('The card or connection changed. Choose the USB port again. Nothing was written.');
+      setUsbHelloNote('The card or connection changed. Choose the USB port again. No firmware or Wi-Fi details were sent.');
     };
     const canCheckOtherHardware = choice => {
       const live = getCardLinkState();
@@ -2438,9 +2438,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // A silent cable can bypass the running application's identity check.
         // ROM identifies the board, but never authorizes replacing a pairing.
         // Release USB during the decision, then check the same port AND ID again.
-        const choiceChanged = () => setupChoice && (hardware.cardId !== setupChoice.id
-          || connection.transport?.device !== setupChoice.port || !canCheckOtherHardware(setupChoice));
-        if (!expectedInspectionCard && (!selection.current() || choiceChanged())) {
+        const choiceChanged = () => !expectedInspectionCard && (!selection.current() || (setupChoice
+          && (hardware.cardId !== setupChoice.id || connection.transport?.device !== setupChoice.port
+            || !canCheckOtherHardware(setupChoice))));
+        if (choiceChanged()) {
           await releaseInspectedConnection(connection.loader, connection.transport);
           stopChangedSetup();
           return;
@@ -2480,7 +2481,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const checkRuntime = !factoryReset && !preservingTarget && preservingMode !== 'usb'
           && (!testFindCard || found.probeCurrentRuntime === true)
           && connection.transport?.device && releaseState.state === 'ready';
-        const erased = checkRuntime && await hasErasedBootArea(connection.loader, hardware, () => !mountedRef.current);
+        const erased = checkRuntime && await hasErasedBootArea(connection.loader, hardware, () => !mountedRef.current || choiceChanged());
         if (!mountedRef.current) {
           await releaseInspectedConnection(connection.loader, connection.transport);
           return;
@@ -2495,6 +2496,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           if (!await releaseInspectedConnection(connection.loader, connection.transport)) {
             throw new Error('USB inspection could not release this card. Close and reopen Studio, then retry Find connected card. Nothing was written.');
           }
+          if (!mountedRef.current) return;
+          if (choiceChanged()) { stopChangedSetup(); return; }
           const manifest = releaseState.release.manifest;
           const expected = { cardId: hardware.cardId, firmwareVersion: manifest.firmwareVersion,
             buildId: manifest.buildId, buildNumber: manifest.buildNumber };
@@ -2508,6 +2511,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             // The second inspection owns a new transport too. The same
             // cleanup must run if a register read or validation fails.
             if (!mountedRef.current) return;
+            if (choiceChanged()) { stopChangedSetup(); return; }
             ({ connection, hardware } = await inspectPort(port));
             if (!mountedRef.current || hardware.cardId !== expected.cardId) {
               await releaseInspectedConnection(connection.loader, connection.transport);
@@ -2546,6 +2550,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 throw new Error('Studio could not save the card setup recovery step. Nothing was sent over USB.');
               }
               if (!mountedRef.current) { await runtimeSession.close(); return; }
+              if (choiceChanged()) {
+                await runtimeSession.close();
+                stopChangedSetup();
+                return;
+              }
               const running = { ...hardware, ...runtimeSession.identity, source: 'usb-runtime' };
               setCardState({ state: 'ready', hardware: running, error: '' });
               setUsbFirmwareRead({ state: 'done', progress: 1, bytesRead: 0, totalBytes: 0 });
@@ -2559,6 +2568,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 setInstallState('wifi-setup');
               } else {
                 await runtimeSession.close();
+                if (!mountedRef.current) return;
+                if (choiceChanged()) { stopChangedSetup(); return; }
                 const completed = completeCardInstall(started, {
                   operation: 'inspect-card', cardId: expected.cardId,
                   firmwareVersion: expected.firmwareVersion, buildId: expected.buildId,
@@ -2567,6 +2578,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 if (!await writeCardCommissioning(completed)) {
                   throw new Error('Studio could not save this card’s setup step. No Wi-Fi details were changed.');
                 }
+                if (!mountedRef.current) return;
+                if (choiceChanged()) { stopChangedSetup(); return; }
                 setCommissioning(completed);
                 setSelectedStage('set-up-card');
                 setInstallState('complete');
@@ -2597,6 +2610,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         transportRef.current = null;
         if (signal.aborted) return;
         if (error?.name === 'NotFoundError') {
+          // Reopening a port did not display a chooser. Losing that grant
+          // must not let the next click inspect a different sole grant.
+          if (suppliedPort && !preservingTarget) { stopChangedSetup(); return; }
           // Dismissing the browser chooser is safe. Leave the USB action
           // available without reporting a broken connection or firmware.
           setCardState({ state: 'idle', hardware: null, error: '' });
@@ -2606,7 +2622,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           openRejected: error?.code === 'usb-open-failed',
           // After switching physical sockets the old grant can still be
           // listed. Let the next click select the COM socket explicitly.
-          choosePort: inspectingNewCard || error?.code === 'wrong-usb-card' });
+          fromFind: Boolean(suppliedPort && !preservingTarget),
+          choosePort: inspectingNewCard || Boolean(suppliedPort && !preservingTarget) || error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
       }
