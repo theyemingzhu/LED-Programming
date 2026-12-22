@@ -300,7 +300,10 @@ export function zonesFromZonesEnvelope(envelope) {
 
 function blackoutFromZonesEnvelope(envelope) {
   const zones = Array.isArray(envelope?.zones) ? envelope.zones : [];
-  return zones.length > 0 && zones[0]?.blackout === true;
+  // The physical switch can black out the whole card without changing
+  // individual zones. A single muted strip can also coexist with lit ones.
+  return envelope?.blackout === true
+    || (zones.length > 0 && zones.every(zone => zone?.blackout === true));
 }
 
 // Deliberately NOT an `async function`: an async wrapper mints a fresh promise
