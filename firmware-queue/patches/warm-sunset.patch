@@ -1,0 +1,16 @@
+diff --git a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+index ef7a3bb..01a47d3 100644
+--- a/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
++++ b/firmware/lightweaver-controller/src/LightweaverPatterns.cpp
+@@ -889,8 +889,9 @@ bool renderProceduralPattern(const String& preset, CRGB* leds, uint16_t totalPix
+       auto sunsetAt = [&](uint32_t step) -> CRGB {
+         uint8_t drift = uint8_t(step);
+         uint8_t pos = uint8_t((spatial * 256 / count) + drift);
+-        // Map 0..255 onto 220..32 (magenta through red/orange to gold)
+-        uint8_t hue = 220 - uint8_t((uint16_t(pos) * 188) / 255);
++        // Magenta (220) forward through red (0) to gold (40) and back, so
++        // the drift never passes through blue or green.
++        uint8_t hue = uint8_t(220 + (uint16_t(triwave8(pos)) * 76) / 255);
+         uint8_t sat = 210 + (sin8(pos * 2) / 16);
+         uint8_t val = 140 + (sin8(pos) / 4);
+         return CHSV(shiftHue(hue, mods.hueShift), sat, val);
