@@ -107,6 +107,23 @@ test('a stale tab cannot send a write as a different account or accept a differe
   await assert.rejects(client.switchAccount('studio-worker'), CloudLibraryError);
 });
 
+test('a late account rejection fails its caller without pausing a newer sign-out', async () => {
+  let epoch = 1;
+  const changes = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => 'studio-owner',
+    currentAuthEpoch: () => epoch,
+    onAccountChanged: name => changes.push(name),
+    fetchImpl: async () => Response.json({ error: { code: 'account_changed' } }, { status: 409 }),
+  });
+  const loading = client.listSavedAccounts();
+  epoch++;
+  await assert.rejects(loading, error => error.code === 'account_changed');
+  assert.deepEqual(changes, []);
+  await assert.rejects(client.listSavedAccounts(), error => error.code === 'account_changed');
+  assert.deepEqual(changes, ['studio-owner']);
+});
+
 function account(overrides = {}) {
   return {
     id: 'account-one',

@@ -318,6 +318,7 @@ export function createCloudLibraryClient({
   fetchImpl = fetch,
   baseUrl = '/api/library',
   currentUsername = () => '',
+  currentAuthEpoch = () => 0,
   onAccountChanged,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
@@ -342,6 +343,7 @@ export function createCloudLibraryClient({
     // the account on its own screen. A session check discovers who is active.
     const accountRequest = requestBaseUrl === '/api/account';
     const username = currentUsername();
+    const authEpoch = currentAuthEpoch();
     if (accountRequest ? !['session', 'login'].includes(path) : username) {
       headers['x-lightweaver-account'] = username || '-';
     }
@@ -393,7 +395,9 @@ export function createCloudLibraryClient({
 
     if (!response.ok) {
       const error = await errorFromResponse(response, { artworkWrite });
-      if (error.code === 'account_changed') onAccountChanged?.(username);
+      // The server may reject a read from just before this tab changed
+      // sessions. Reject the request but never cancel the newer transition.
+      if (error.code === 'account_changed' && currentAuthEpoch() === authEpoch) onAccountChanged?.(username);
       throw error;
     }
     if (!jsonContentType(response)) {

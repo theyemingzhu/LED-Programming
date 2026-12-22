@@ -475,8 +475,10 @@ function isAuthenticationError(error) {
 export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const sessionRef = useRef(null);
   const mismatchRef = useRef(null);
+  const authEpochRef = useRef(0);
   const client = useMemo(() => suppliedClient || createCloudLibraryClient({
     currentUsername: () => sessionRef.current?.username,
+    currentAuthEpoch: () => authEpochRef.current,
     onAccountChanged: name => mismatchRef.current?.(name),
   }), [suppliedClient]);
   const {
@@ -542,7 +544,6 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const lifecycleRef = useRef(projectLifecycle);
   const documentRef = useRef(null);
   const activeRemoteRef = useRef(activeRemoteProject);
-  const authEpochRef = useRef(0);
   const conflictRef = useRef(conflict);
   const saveTimerRef = useRef(null);
   const inFlightRef = useRef(false);
@@ -2455,8 +2456,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     protectLocalDraft();
   }, [protectLocalDraft, restoringOnlineProject, saveBeforeStudioReload]);
 
+  // Finishing project restoration changes the switch guard. It does not
+  // change the saved accounts or warrant a second read during sign-out.
+  const listSavedAccounts = useCallback(() => client.listSavedAccounts(), [client]);
   const savedAccounts = useMemo(() => ({
-    list: () => client.listSavedAccounts(),
+    list: listSavedAccounts,
     verifyFailed(expected) {
       pauseChangedAccount(expected === '-' ? '' : expected, 'sign-in');
       announceAccountChange();
@@ -2491,7 +2495,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       stopAccountSync();
       await loadSession(result);
     },
-  }), [authEpochIsCurrent, beginAuthTransition, client, loadSession, pauseChangedAccount, prepareAccountChange, stopAccountSync]);
+  }), [authEpochIsCurrent, beginAuthTransition, client, listSavedAccounts, loadSession, pauseChangedAccount, prepareAccountChange, stopAccountSync]);
 
   const accountAction = useCallback(async action => {
     const authToken = captureAuthenticatedSession();

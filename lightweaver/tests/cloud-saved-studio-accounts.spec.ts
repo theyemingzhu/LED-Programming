@@ -18,6 +18,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
     loseLogout: false,
     gatewayLogout: false,
     holdEmail: null as null | Promise<void>,
+    holdLogout: null as null | Promise<void>,
     loseEmail: false,
     refuseRemember: false,
     calls: [] as { path: string, expected?: string, method: string, query: string }[],
@@ -71,6 +72,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
       return json({ session: target });
     }
     if (path === '/api/account/logout') {
+      if (state.holdLogout) await state.holdLogout;
       if (state.gatewayLogout) return route.fulfill({ status: 401, contentType: 'text/html', body: 'Sign in required' });
       state.saved = body?.all ? [] : state.saved.filter(item => item.username !== state.current?.username);
       state.current = null;
@@ -219,6 +221,40 @@ test('sign out does not silently resume another session, and ending all sessions
   await expect(named(page, 'Continue with Google')).toBeVisible();
   await expect(named(page, 'Switch to Woven Light')).toHaveCount(0);
   expect(writes(state)).toEqual(['/api/account/logout', '/api/account/logout']);
+});
+
+test('a saved account read from before sign-out cannot interrupt a successful sign-out', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  await launch(page);
+  let releaseRead!: () => void;
+  let releaseLogout!: () => void;
+  const reading = new Promise<void>(resume => { releaseRead = resume; });
+  const signingOut = new Promise<void>(resume => { releaseLogout = resume; });
+  await page.route('**/api/account/saved', async route => {
+    await reading;
+    await route.fulfill({ status: 409, json: { error: { code: 'account_changed' } } });
+  }, { times: 1 });
+  state.holdLogout = signingOut;
+  try {
+    const read = page.waitForRequest('**/api/account/saved');
+    await openAccounts(page);
+    await read;
+    const logout = page.waitForRequest('**/api/account/logout');
+    await named(page, 'Sign out').click();
+    await logout;
+    const stale = page.waitForResponse('**/api/account/saved');
+    releaseRead();
+    await (await stale).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    releaseLogout();
+    await expect(named(page, 'Continue with Google')).toBeVisible({ timeout: 3500 });
+    await expect(named(page, 'Check current account')).toHaveCount(0);
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    expect(writes(state)).toEqual(['/api/account/logout']);
+  } finally {
+    releaseRead();
+    releaseLogout();
+  }
 });
 
 test('switching in another tab pauses the old tab until its worker checks the account', async ({ page, context, baseURL }) => {
