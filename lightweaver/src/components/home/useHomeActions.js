@@ -223,7 +223,8 @@ export function useHomeActions({ library, records, onLibraryMutated, onSaveRecor
   };
 
   const createOnline = async title => {
-    const result = await run('create', () => library.createProject(title), created => `Created ${created.project.title} online.`);
+    const result = await run('create', () => library.createProject(title, { separateCopy: library.firstSave?.copyRequired }),
+      created => `Created ${created.project.title} online.`);
     if (result?.reason === 'title-required') setNotice('Give the project a useful title before saving it online.');
     return result;
   };

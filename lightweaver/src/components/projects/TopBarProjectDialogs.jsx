@@ -40,7 +40,7 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
     setError('');
     let result;
     try {
-      result = await library.createProject(cleanTitle);
+      result = await library.createProject(cleanTitle, { separateCopy: library.firstSave?.copyRequired });
     } catch (failure) {
       result = { ok: false, error: failure };
     } finally {
@@ -84,7 +84,9 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
               </label>
               <div className="set-actions">
                 {!skipDestination && <button type="button" className="btn" disabled={saving} onClick={onSaveBrowser}>Save in browser</button>}
-                <button type="submit" className="btn primary" disabled={saving || !title.trim()}>{saving ? 'Saving…' : 'Save online'}</button>
+                <button type="submit" className="btn primary" disabled={saving || !title.trim()}>
+                  {saving ? 'Saving…' : library.firstSave?.copyRequired ? 'Save as separate copy' : 'Save online'}
+                </button>
               </div>
             </form>
           ) : (

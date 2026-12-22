@@ -76,7 +76,9 @@ export function HomeOnlineFooter({ library, actions }) {
             placeholder="Artwork title"
             maxLength={160}
           />
-          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>Create online project</button>
+          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>
+            {library.firstSave?.copyRequired ? 'Save as separate copy' : 'Create online project'}
+          </button>
         </div>
       )}
       {maker && library.browserProjects.length > 0 && (

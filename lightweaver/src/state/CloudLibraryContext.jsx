@@ -60,6 +60,10 @@ function authenticatedPrincipal(session) {
   return `${session?.username || session?.email || ''}:${session?.role || ''}:${session?.mustChangePassword ? 'forced' : 'ready'}`;
 }
 
+function listsArtwork(lists, projectId) {
+  return Boolean(projectId && [...lists.active, ...lists.archived].some(project => project.embeddedProjectId === projectId));
+}
+
 function readActiveRemoteAssociation() {
   try {
     const [storage, key] = activeAssociationStorage();
@@ -73,6 +77,8 @@ function readActiveRemoteAssociation() {
           signedOut: value.signedOut === true,
           principal: typeof value.principal === 'string' ? value.principal : '',
           projectId: typeof value.projectId === 'string' ? value.projectId : '',
+          pendingRequestId: !value.id && typeof value.pendingRequestId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(value.pendingRequestId)
+            ? value.pendingRequestId : '',
           revision: Number.isInteger(value.revision) && value.revision >= 1 ? value.revision : null,
           syncedDigests: Array.isArray(value.syncedDigests)
             ? value.syncedDigests.filter(item => typeof item === 'string').slice(-SYNCED_DIGEST_LIMIT)
@@ -86,6 +92,18 @@ function readActiveRemoteAssociation() {
   } catch {
     return null;
   }
+}
+
+// The server rejects a reused create key. Retain it with this one local
+// draft until an acknowledged link replaces it, including across a reload.
+function rememberDraftAccount(projectId, principal, pendingRequestId = '') {
+  if (!projectId || !principal || hasOnlineCardHandoffDraft()) return;
+  const stored = readActiveRemoteAssociation();
+  if (stored?.id || (stored?.projectId === projectId
+    && (stored.principal !== principal || (!pendingRequestId && stored.pendingRequestId)))) return;
+  try {
+    localStorage.setItem(ACTIVE_REMOTE_KEY, JSON.stringify({ projectId, principal, id: '', draftOnly: true, pendingRequestId }));
+  } catch { /* The in-memory guard still protects this tab. */ }
 }
 
 // The digests are of documents this browser saw saved online for this
@@ -953,14 +971,28 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, publishWorkspaceAssetConflicts, queueWorkspaceAssetSync, setWorkspaceAssetStatus]);
   loadWorkspaceAssetsRef.current = loadWorkspaceAssets;
 
-  const refreshProjects = useCallback(async ({ isCurrent } = {}) => {
+  const listRequestRef = useRef(0);
+  const appliedListRef = useRef(0);
+  const refreshProjects = useCallback(async ({ isCurrent, acknowledgedId } = {}) => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { active: [], archived: [], stale: true };
-    const [active, archived] = await Promise.all([
+    const request = ++listRequestRef.current;
+    const remoteEpoch = activeRemoteEpochRef.current;
+    const current = () => authenticatedSessionIsCurrent(authToken) && (!isCurrent || isCurrent());
+    const superseded = () => request < appliedListRef.current || remoteEpoch !== activeRemoteEpochRef.current;
+    const lists = await Promise.all([
       client.listProjects({ state: 'active' }),
       client.listProjects({ state: 'archived' }),
-    ]);
-    if (!authenticatedSessionIsCurrent(authToken) || (isCurrent && !isCurrent())) return { active, archived, stale: true };
+    ]).catch(error => {
+      if (current() && !superseded()) throw error;
+      return null;
+    });
+    if (!current()) return { active: [], archived: [], stale: true };
+    // A slow startup snapshot must not replace a newer list or detach a
+    // project opened or created while the two lists were being read.
+    if (!lists || superseded()) return { active: [], archived: [], superseded: true };
+    const [active, archived] = lists;
+    appliedListRef.current = request;
     setProjectsByState({ active, archived });
     const associatedId = activeRemoteRef.current?.id;
     const associated = [...active, ...archived].find(project => project.id === associatedId) || null;
@@ -984,7 +1016,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         setCurrentConflict(nextConflict);
         setSyncStatus('conflict');
       }
-    } else if (activeRemoteRef.current) {
+    } else if (activeRemoteRef.current && associatedId !== acknowledgedId) {
       setActiveRemote(null);
     }
     return { active, archived };
@@ -1092,6 +1124,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setSession(authenticated);
       const lists = await refreshProjects();
       if (!authEpochIsCurrent(authEpoch) || lists.stale) return { ok: false, reason: 'stale-session' };
+      if (lists.superseded) {
+        setLibrarySettled(true);
+        return { ok: false, reason: 'superseded' };
+      }
       let rememberedAssociation = readActiveRemoteAssociation();
       const tabOnly = hasOnlineCardHandoffDraft();
       const projectId = documentRef.current?.id || '';
@@ -1474,26 +1510,27 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const createScope = `${principal}:${projectLifecycle.generation}:${draftId}`;
   const differentDraftAccount = canUseWorkspaceAssets(session) && !activeRemoteProject
     && Boolean(draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal);
+  const recoveredRequestId = !activeRemoteProject && session.status === 'authenticated'
+    && draftAccount?.projectId === draftId && draftAccount?.principal === principal && draftAccount.pendingRequestId;
   // Remember attribution before the first timer or network response. A local
   // draft has no remote id and cannot confer a saved status. An explicit
   // create or Open establishes a new association through setActiveRemote.
   useEffect(() => {
     if (!draftId || !canUseWorkspaceAssets(session) || hasOnlineCardHandoffDraft() || differentDraftAccount) return;
     if (!activeRemoteProject && !projectLifecycle.editedRevision && !projectLifecycle.restored) return;
-    if (draftAccount?.projectId === draftId && draftAccount.principal === principal) return;
+    if (draftAccount?.projectId === draftId && draftAccount.principal === principal
+      && !(activeRemoteProject && draftAccount.pendingRequestId)) return;
     const account = { projectId: draftId, principal };
     setDraftAccount(account);
-    if (!activeRemoteProject && !readActiveRemoteAssociation()?.id) {
-      try {
-        localStorage.setItem(ACTIVE_REMOTE_KEY, JSON.stringify({ ...account, id: '', draftOnly: true }));
-      } catch { /* The in-memory guard still protects this tab. */ }
-    }
+    if (!activeRemoteProject) rememberDraftAccount(draftId, principal);
   }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, principal, projectLifecycle.editedRevision,
     projectLifecycle.restored, session]);
   const firstSaveRef = useRef(null);
   const [firstSaveState, setFirstSaveState] = useState(null);
   const firstSave = !activeRemoteProject && session.status === 'authenticated' && firstSaveState?.scope === createScope
-    ? firstSaveState : null;
+    ? firstSaveState : recoveredRequestId
+      ? { requestId: recoveredRequestId, message: 'Online save unconfirmed. Check Online library before trying Save online again.' }
+      : null;
   const setFirstSave = useCallback(value => {
     firstSaveRef.current = value;
     if (mountedRef.current) setFirstSaveState(value);
@@ -1508,11 +1545,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     // An untouched new project has nothing worth keeping yet.
     if (!(projectLifecycle.editedRevision > 0 || projectLifecycle.restored)) return undefined;
     const projectId = documentRef.current?.id || '';
-    if (differentDraftAccount || autoCreatePaused || firstSaveRef.current?.scope === createScope) return undefined;
+    if (differentDraftAccount || recoveredRequestId || autoCreatePaused || firstSaveRef.current?.scope === createScope) return undefined;
     // This project is already in the library (opened elsewhere): never make a
     // second copy of it. The owner opens that one instead.
-    const listed = [...projectsByStateRef.current.active, ...projectsByStateRef.current.archived];
-    if (projectId && listed.some(project => project.embeddedProjectId === projectId)) return undefined;
+    if (listsArtwork(projectsByStateRef.current, projectId) || firstSaveRef.current?.projectId === projectId) return undefined;
     const auth = captureAuthenticatedSession();
     const timer = setTimeout(() => {
       if (!authenticatedSessionIsCurrent(auth) || documentRef.current?.id !== projectId
@@ -1523,7 +1559,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }, CLOUD_AUTO_CREATE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [activeRemoteProject, authenticatedSessionIsCurrent, autoCreatePaused, captureAuthenticatedSession, conflict, createScope, differentDraftAccount,
-    librarySettled, online, projectLifecycle.editedRevision, projectLifecycle.generation,
+    librarySettled, online, projectLifecycle.editedRevision, projectLifecycle.generation, recoveredRequestId,
     projectLifecycle.restored, restoringOnlineProject, session.email, session.mustChangePassword, session.role, session.status, session.username]);
 
   const associateOpenedProject = useCallback(async (remote, { force = false, canApply } = {}) => {
@@ -1584,24 +1620,45 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, handleLibraryError, setCurrentConflict]);
   followRemoteRevisionRef.current = followRemoteRevision;
 
-  const createProject = useCallback(async (title) => {
+  const createProject = useCallback(async (title, { separateCopy = false } = {}) => {
     const authToken = captureAuthenticatedSession();
     if (!authToken) return { ok: false, reason: 'stale-session' };
     const cleanTitle = String(title || '').trim();
     if (!cleanTitle) return { ok: false, reason: 'title-required' };
+    const priorDraft = firstSaveRef.current?.projectId === draftId && firstSaveRef.current?.principal === principal;
     const previous = firstSaveRef.current?.scope === createScope ? firstSaveRef.current : null;
     if (previous?.pending || previous?.reviewOnly || activeRemoteRef.current) return { ok: false, reason: 'superseded' };
     // A retry after a lost response must spend the same key. An accepted
     // key yields a conflict, never the identity of the project it created.
-    const attempt = { scope: createScope, requestId: previous?.requestId || mutationRequestId(), pending: true };
+    const confirmedCopy = separateCopy && previous?.copyRequired;
+    const retryKey = (priorDraft && firstSaveRef.current.requestId) || recoveredRequestId;
+    const requestId = (!confirmedCopy && retryKey) || mutationRequestId();
+    const attempt = { scope: createScope, projectId: draftId, principal, requestId, pending: true };
     setFirstSave(attempt);
     openOperationRef.current += 1;
     const previousMarker = projectMarker(lifecycleRef.current);
     const isCurrent = () => authenticatedSessionIsCurrent(authToken)
-      && lifecycleRef.current.generation === previousMarker.generation && !activeRemoteRef.current;
-    const titleChanged = documentRef.current.name !== cleanTitle;
-    if (titleChanged) setProjectName(cleanTitle);
+      && lifecycleRef.current.generation === previousMarker.generation && documentRef.current?.id === draftId
+      && !activeRemoteRef.current;
+    let sent = false;
     try {
+      if (!previous?.requestId && !confirmedCopy) {
+        let lists = projectsByStateRef.current;
+        if (!listsArtwork(lists, draftId) && (!librarySettled || priorDraft || recoveredRequestId)) {
+          lists = await refreshProjects({ isCurrent });
+          if (!isCurrent() || lists.stale) return { ok: false, reason: 'superseded' };
+          if (lists.superseded) throw new Error('The library changed while checking this draft.');
+        }
+        // An embedded ID can refer to several library copies. It warrants
+        // review, never an automatic association or a guessed update.
+        if (listsArtwork(lists, draftId)) {
+          const message = 'This artwork already has an online copy. Open it in Projects or save a separate copy.';
+          setFirstSave({ scope: createScope, projectId: draftId, principal, copyRequired: true, message });
+          return { ok: false, reason: 'already-listed', error: { message } };
+        }
+      }
+      const titleChanged = documentRef.current.name !== cleanTitle;
+      if (titleChanged) setProjectName(cleanTitle);
       const capturedLocalEdit = !titleChanged
         || await waitForLocalEdit(previousMarker, () => documentRef.current.name === cleanTitle);
       if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
@@ -1610,6 +1667,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       const capturedMarker = projectMarker(lifecycleRef.current);
       const document = structuredClone(documentRef.current);
       document.name = cleanTitle;
+      rememberDraftAccount(draftId, principal, attempt.requestId);
+      sent = true;
       const created = await client.createProject(
         { title: cleanTitle, project: document },
         { requestId: attempt.requestId, isCurrent },
@@ -1631,7 +1690,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       }
       setSyncError(null);
       // A list refresh failure cannot undo the acknowledged create.
-      await refreshProjects().catch(error => {
+      await refreshProjects({ acknowledgedId: created.id }).catch(error => {
         if (authenticatedSessionIsCurrent(authToken)) handleLibraryError(error);
       });
       return { ok: true, project: created };
@@ -1640,6 +1699,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (!isCurrent()) return { ok: false, reason: 'superseded' };
       const normalized = handleLibraryError(error);
       if (isAuthenticationError(normalized)) return { ok: false, error: normalized };
+      if (!sent) {
+        const message = 'Could not check Online library. Nothing was sent. Try Save online again.';
+        setFirstSave({ scope: createScope, projectId: draftId, principal, message });
+        return { ok: false, error: { message } };
+      }
       const reviewOnly = normalized.code === 'idempotency_conflict';
       const message = reviewOnly
         ? 'An earlier save was accepted. Save newer edits in this browser before opening the copy in Online library.'
@@ -1655,7 +1719,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     } finally {
       if (firstSaveRef.current === attempt) setFirstSave(null);
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, createScope, handleLibraryError, markProjectPersisted, refreshProjects, setActiveRemote, setCurrentConflict, setFirstSave, setProjectName, waitForLocalEdit]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, createScope, draftId, handleLibraryError, librarySettled, markProjectPersisted, principal, recoveredRequestId, refreshProjects, setActiveRemote, setCurrentConflict, setFirstSave, setProjectName, waitForLocalEdit]);
   createProjectRef.current = createProject;
 
   const openProject = useCallback(async (projectOrId, options) => {

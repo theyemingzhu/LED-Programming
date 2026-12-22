@@ -13,8 +13,9 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.routeWebSocket(url => url.host !== new URL(baseURL!).host, socket => socket.close());
 });
 
-async function start(page: Page, fixture: LibraryFixture) {
+async function start(page: Page, fixture: LibraryFixture, beforeLoad?: () => Promise<void>) {
   await fixture.install(page);
+  await beforeLoad?.();
   await page.clock.install();
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('project-name-edit')).toBeVisible();
@@ -416,3 +417,212 @@ test('a guest draft with no previous worker still saves for the first worker', a
   expect(projectWrites(first)).toEqual(['POST /projects']);
   expect([...first.projects.values()][0].document.name).toBe('Paper Lantern');
 });
+
+for (const failed of [false, true]) {
+  test(`late initial library ${failed ? 'failure' : 'snapshot'} cannot detach an acknowledged first save or recreate it`, async ({ page }) => {
+    const fixture = new LibraryFixture('worker');
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let held = false;
+    await start(page, fixture, () => page.route('**/api/library/projects?state=active', async route => {
+      held = true;
+      await delayed;
+      if (failed) return json(route, { error: { code: 'unavailable', message: 'No list.' } }, 503);
+      return json(route, { projects: [] });
+    }, { times: 1 }));
+    await expect.poll(() => held).toBe(true);
+    await projectAction(page, 'Save project');
+    const save = page.getByRole('dialog', { name: 'Save project' });
+    await save.getByRole('button', { name: 'Save online', exact: true }).click();
+    await expect(save).toHaveCount(0);
+    await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+    expect(projectWrites(fixture)).toEqual(['POST /projects']);
+    const stale = page.waitForResponse('**/api/library/projects?state=active');
+    release();
+    await stale;
+    await page.clock.runFor(3000);
+    await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', /worker@example.test/, { timeout: 2500 });
+    expect(projectWrites(fixture)).toEqual(['POST /projects']);
+    await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+    await rename(page, 'Lantern revised');
+    await page.clock.runFor(2600);
+    await expect.poll(() => [...fixture.projects.values()].map(project => project.document.name)).toEqual(['Lantern revised']);
+    expect(projectWrites(fixture)).toEqual(['POST /projects', 'PUT /projects/remote-1']);
+  });
+}
+
+test('unavailable first list blocks an unchecked create without locking the local draft', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await start(page, fixture, () => page.route('**/api/library/projects?state=active', async route => {
+    requests += 1;
+    if (requests === 1) {
+      await delayed;
+      return json(route, { projects: [] });
+    }
+    if (requests === 2) return json(route, { error: { code: 'unavailable', message: 'Unavailable.' } }, 503);
+    return route.fallback();
+  }));
+  await expect.poll(() => requests).toBe(1);
+  await projectAction(page, 'Save project');
+  const dialog = page.getByRole('dialog', { name: 'Save project' });
+  await dialog.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect.poll(() => requests).toBe(2);
+  expect(projectWrites(fixture)).toEqual([]);
+  await expect(dialog.getByRole('alert')).toContainText('Nothing was sent');
+  await expect(dialog.getByRole('button', { name: 'Save in browser' })).toBeEnabled();
+  const initial = page.waitForResponse('**/api/library/projects?state=active');
+  release();
+  await initial;
+  await page.clock.runFor(2500);
+  expect(projectWrites(fixture)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(fixture)).toEqual(['POST /projects']);
+});
+
+test('an empty list immediately after a first save cannot undo the receipt', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  fixture.holdNextCreate();
+  await start(page, fixture);
+  await page.clock.runFor(2200);
+  await fixture.delayedCreateStarted;
+  await page.route('**/api/library/projects?state=active', route => json(route, { projects: [] }), { times: 1 });
+  const empty = page.waitForResponse('**/api/library/projects?state=active');
+  fixture.releaseCreate();
+  await empty;
+  await page.clock.runFor(4000);
+  expect(projectWrites(fixture)).toEqual(['POST /projects']);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  await rename(page, 'Lantern updated');
+  await page.clock.runFor(2000);
+  await expect.poll(() => [...fixture.projects.values()].map(project => project.document.name)).toEqual(['Lantern updated']);
+});
+
+test('an empty list after reload cannot automatically repeat a first save whose reply was lost', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  await start(page, fixture);
+  await page.route('**/api/library/projects', async route => {
+    const { title, project } = route.request().postDataJSON();
+    fixture.seed(title, { revisions: [project] });
+    return route.abort();
+  }, { times: 1 });
+  await page.clock.runFor(2100);
+  await expect(page.getByTestId('workspace-notice')).toContainText('Online save unconfirmed');
+  await expect.poll(() => fixture.requestLog.filter(request => request === 'GET /projects').length).toBeGreaterThanOrEqual(4);
+  await page.route('**/api/library/projects?state=active', route => json(route, { projects: [] }), { times: 1 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(4000);
+  expect(projectWrites(fixture)).toEqual([]);
+  await projectAction(page, 'Save project');
+  await page.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save as separate copy' })).toBeVisible();
+  expect(projectWrites(fixture)).toEqual([]);
+  expect(fixture.projects.size).toBe(1);
+});
+
+test('a recovered first save with no listed copy reuses its key only on explicit retry', async ({ page }) => {
+  const fixture = new LibraryFixture('worker');
+  await start(page, fixture);
+  const keys: string[] = [];
+  await page.route('**/api/library/projects', route => {
+    keys.push(route.request().headers()['x-lightweaver-request']);
+    return keys.length === 1 ? route.abort() : route.fallback();
+  });
+  await page.clock.runFor(2200);
+  await expect(page.getByTestId('workspace-notice')).toContainText('Online save unconfirmed');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(4000);
+  await expect(page.getByTestId('workspace-notice')).toContainText('Online save unconfirmed');
+  expect(keys).toHaveLength(1);
+  await projectAction(page, 'Save project');
+  await page.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(fixture.projects.size).toBe(1);
+});
+
+test('worker switch while checking an initial list prevents a delayed create', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let waiting = 0;
+  await start(page, first, () => page.route('**/api/library/projects?state=active', async route => {
+    waiting += 1;
+    await held;
+    return json(route, { projects: [] });
+  }, { times: 2 }));
+  const panel = await onlineLibrary(page);
+  await panel.getByLabel('Online project title').fill('Pending first save');
+  await panel.getByRole('button', { name: 'Create online project' }).click();
+  await expect.poll(() => waiting).toBe(2);
+  await panel.getByRole('button', { name: 'Close Projects' }).click();
+  await switchWorker(page, second);
+  release();
+  await page.clock.runFor(3500);
+  expect(projectWrites(first)).toEqual([]);
+  expect(projectWrites(second)).toEqual([]);
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', /second@example.test/);
+});
+
+for (const recovery of ['reload', 'opening the browser copy', 'opening the browser copy after a failed list']) {
+  test(`unconfirmed create recovered by ${recovery} requires an explicit separate copy`, async ({ page }) => {
+    const browserCopy = recovery !== 'reload';
+    const fixture = new LibraryFixture('worker');
+    await start(page, fixture);
+    if (browserCopy) {
+      await projectAction(page, 'Save project');
+      await page.getByRole('button', { name: 'Save in browser', exact: true }).click();
+      await expect(page.getByTestId('workspace-notice')).toContainText('saved in browser library');
+    }
+    await page.route('**/api/library/projects', async route => {
+      const { title, project } = route.request().postDataJSON();
+      fixture.seed(title, { revisions: [project] });
+      if (recovery.endsWith('failed list')) fixture.projectListFailures.push(503);
+      return route.abort();
+    }, { times: 1 });
+    await page.clock.runFor(2100);
+    await expect(page.getByTestId('workspace-notice')).toContainText('Online save unconfirmed');
+    if (browserCopy) {
+      await projectAction(page, 'New project');
+      const projects = await openProjectsPanel(page);
+      await projects.getByRole('button', { name: 'On this device', exact: true }).click();
+      await projects.getByRole('button', { name: 'Open Paper Lantern' }).click();
+    } else {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+    }
+    await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+    await rename(page, 'Lantern restored locally');
+    await page.clock.runFor(2500);
+    expect(projectWrites(fixture)).toEqual([]);
+    await expect(page.getByTestId('project-online-status')).toHaveCount(0);
+    if (browserCopy) {
+      const panel = await onlineLibrary(page);
+      await panel.getByLabel('Online project title').fill('Lantern restored locally');
+      await panel.getByRole('button', { name: 'Create online project' }).click();
+    } else {
+      await projectAction(page, 'Save project');
+      await page.getByRole('button', { name: 'Save online', exact: true }).click();
+    }
+    await page.clock.runFor(2200);
+    expect(projectWrites(fixture)).toEqual([]);
+    await expect(page.getByTestId('project-online-status')).toHaveCount(0);
+    const copy = page.getByRole('button', { name: 'Save as separate copy', exact: true });
+    await expect(copy).toBeVisible();
+    await copy.click();
+    await page.clock.runFor(2000);
+    await expect.poll(() => [...fixture.projects.values()].map(item => item.document.name))
+      .toEqual(['Paper Lantern', 'Lantern restored locally']);
+    expect(projectWrites(fixture)).toEqual(['POST /projects']);
+  });
+}

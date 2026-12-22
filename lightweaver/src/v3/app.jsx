@@ -3583,9 +3583,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       persistent: true,
       review: true,
     };
-  } else if (cloudLibrary.firstSave?.message) {
+  } else if (cloudLibrary.firstSave?.message && !cloudLibrary.firstSave.copyRequired) {
     persistentNotice = {
-      key: `first-save:${cloudLibrary.firstSave.requestId}`,
+      key: `first-save:${cloudLibrary.firstSave.requestId || cloudLibrary.firstSave.projectId}`,
       kind: 'error',
       source: 'cloud-sync',
       message: cloudLibrary.firstSave.message,
