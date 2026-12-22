@@ -738,6 +738,35 @@ function reassembleChunks(payloads, seg) {
   return frame;
 }
 
+// Only a missing read at the old address can prove that no cancel was
+// sent. A mismatched identity or a lost POST has to keep its own failure.
+await withCardIdentityWindow(async () => {
+  const { ChunkingWS } = makeChunkingWs();
+  for (const fail of ['read', 'identity', 'write']) {
+    let writes = 0;
+    const failure = new TypeError('Failed to fetch');
+    const transport = createDirectFrameTransport('card.local', {
+      WebSocketImpl: ChunkingWS,
+      fetchImpl: async (_url, init) => {
+        if (init.method === 'POST') { writes++; throw failure; }
+        if (fail === 'read') throw failure;
+        return { ok: true, json: async () => ({ cardId: fail === 'identity' ? 'lw-other' : 'lw-expected' }) };
+      },
+    });
+    try {
+      await assert.rejects(transport.sendCancel(), error => {
+        if (fail === 'read') return error.reason === 'stream-release-probe-unavailable'
+          && error.delivery === 'not-sent' && error.cause === failure;
+        if (fail === 'identity') return error.reason === 'wrong-card';
+        return error === failure && !error.delivery;
+      });
+      assert.equal(writes, fail === 'write' ? 1 : 0);
+    } finally {
+      transport.close();
+    }
+  }
+});
+
 // A verified post-restart answer near the measured tail should open one
 // socket without a second probe. Exercise the real identity guard's timer.
 await withCardIdentityWindow(async () => {

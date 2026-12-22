@@ -421,7 +421,20 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       return { ok: true };
     },
     async sendCancel() {
-      await verifyTarget();
+      try {
+        await verifyTarget();
+      } catch (error) {
+        // A disappearing address can fail this GET before even one frame
+        // is marked late. Preserve the distinction from a lost POST reply,
+        // a refused release, or a different card answering at this host.
+        if (['TypeError', 'AbortError', 'TimeoutError'].includes(error?.name)
+          && !error.status && !error.reason && !error.delivery) {
+          throw Object.assign(new Error('Could not reach the card to check it before stopping the preview.', { cause: error }), {
+            reason: 'stream-release-probe-unavailable', delivery: 'not-sent',
+          });
+        }
+        throw error;
+      }
       requireLegacyFrameTarget();
       const response = await fetchCardMutation(`${cardHostToUrl(resolvedHost)}/api/control`, {
         method: 'POST',

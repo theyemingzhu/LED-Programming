@@ -206,13 +206,19 @@ export function readFirmwareUpdateSession({
   rememberedCardId = readPersistedCardIdentity()?.id || '',
 } = {}) {
   const tab = readStoredSession(storage);
-  if (tab && !tab.usbRecoveryId) return tab;
+  // A completed failure in this tab can outlive a later USB transfer made
+  // in another tab. Show only the exact card's single verification record.
+  // Never replace active Wi-Fi readback or copy a different tab's authority.
+  const stoppedWifi = tab && tab.mode !== 'usb' && tab.cardId === rememberedCardId
+    && ['blocked', 'commit-rejected', 'transfer-interrupted'].includes(tab.phase);
+  if (tab && !tab.usbRecoveryId && !stoppedWifi) return tab;
   if (tab?.usbRecoveryId && (!rememberedCardId || rememberedCardId === tab.cardId)
     && sameRecoveryIdentity(tab, readUsbRecovery(recoveryStorage, usbRecoveryKey(tab)))) return tab;
   try {
     const keys = usbRecoveryKeys(recoveryStorage, rememberedCardId);
-    return keys.length === 1 ? readUsbRecovery(recoveryStorage, keys[0]) : null;
-  } catch { return null; }
+    const shared = keys.length === 1 ? readUsbRecovery(recoveryStorage, keys[0]) : null;
+    return shared || (stoppedWifi ? tab : null);
+  } catch { return stoppedWifi ? tab : null; }
 }
 
 export function hasPendingUsbFirmwareRecovery(cardId, recoveryStorage = browserRecoveryStorage()) {
