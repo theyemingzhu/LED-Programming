@@ -242,6 +242,30 @@
   --wall-led-off: oklch(1 0 0 / 0.4);   /* the ring of an unlit LED in Wall view */
   --wall-daylight: oklch(0.42 0.01 70);   /* the room light the wood is seen by when no LED is on it */
   --guide: oklch(0.780 0.110 205);
+  /* The front door (components/front): a stranger's first page. Always dark, in both themes. */
+  --front-bg: oklch(0.158 0.008 68);
+  --front-bg-none: oklch(0.158 0.008 68 / 0);
+  --front-ink: oklch(0.935 0.020 78);
+  --front-soft: oklch(0.775 0.022 74);
+  --front-glass: oklch(0.210 0.012 68 / 0.86);
+  --front-edge: oklch(0.415 0.020 68);
+  --front-edge-hi: oklch(0.570 0.028 70);
+  --front-action: oklch(0.350 0.058 128);
+  --front-action-hi: oklch(0.395 0.064 128);
+  --front-action-edge: oklch(0.600 0.080 128);
+  --front-action-ink: oklch(0.915 0.055 128);
+  --front-live: oklch(0.790 0.125 72);
+  --front-focus: oklch(0.850 0.070 100);
+  --front-gutter: clamp(20px, 6vw, 112px);
+  --front-text-w: 480px;
+  --front-display-w: 580px;
+  --front-display: clamp(40px, 5.2vw, 80px);
+  --front-title: clamp(29px, 3.4vw, 50px);
+  --front-card-title: clamp(24px, 2.2vw, 32px);
+  --front-lead-display: 1.02;
+  --front-lead-title: 1.08;
+  --front-body: 18px;
+  --front-control: 16px;
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
 }
 
