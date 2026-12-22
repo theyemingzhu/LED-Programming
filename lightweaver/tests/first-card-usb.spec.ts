@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createCardSimulator } from './harness/cardSimulator';
+import { createCardSimulator, type CardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
 import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { testBaseURL } from './testPort.mjs';
@@ -53,10 +53,11 @@ async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1'
   return card;
 }
 
-async function finishHostedCheck(page: Page) {
+async function finishHostedCheck(page: Page, card: CardSimulator) {
   // Stop new polling first. Let the last simulated card replies settle
   // before removing the routes together, with all handler errors visible.
-  await page.goto('about:blank', { waitUntil: 'networkidle' });
+  await page.goto('about:blank', { waitUntil: 'commit' });
+  await card.drainReplies();
   await page.unrouteAll({ behavior: 'wait' });
 }
 
@@ -91,7 +92,7 @@ for (const fault of ['lost', 'slow'] as const) {
       expect(await page.evaluate(() => (window as any).__firstUsb))
         .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
       expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
-      await finishHostedCheck(page);
+      await finishHostedCheck(page, card);
     });
   }
 }
@@ -129,7 +130,7 @@ for (const sameBoot of [true, false]) {
       expect(await saved()).toMatchObject({ id: cardId, address: old, pickerSelectionId: 'first' });
     }
     expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
-    await finishHostedCheck(page);
+    await finishHostedCheck(page, card);
   });
 }
 
@@ -169,7 +170,7 @@ test('an open Studio tab follows its paired card to a new Wi-Fi address without 
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
   expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
-  await finishHostedCheck(page);
+  await finishHostedCheck(page, card);
 });
 
 for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-card', true], ['first-run-card-door', false]] as const) {

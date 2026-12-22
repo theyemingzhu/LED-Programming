@@ -212,6 +212,8 @@ export type CardSimulator = {
   };
   /** `hosts` replaces the default card hosts, so several practice cards can share one page. */
   install(page: Page, hosts?: string[]): Promise<void>;
+  /** Let requests already accepted by the card finish before removing test routes. */
+  drainReplies(): Promise<void>;
   /** The pattern the card is actually playing right now. */
   playingId(): string;
   requests: CardRequest[];
@@ -1999,6 +2001,13 @@ export function createCardSimulator(
     config: { method: 'POST', path: '/api/config' },
   };
 
+  const pendingReplies = new Set<Promise<void>>();
+  async function serve(route: Route) {
+    const reply = handle(route);
+    pendingReplies.add(reply);
+    try { await reply; } finally { pendingReplies.delete(reply); }
+  }
+
   async function handle(route: Route) {
     const request = route.request();
     let path = new URL(request.url()).pathname;
@@ -2234,11 +2243,12 @@ export function createCardSimulator(
       heldReplyGates.set(path, gate);
       return () => release();
     },
+    async drainReplies() { await Promise.all(pendingReplies); },
     async install(page: Page, hosts: string[] = CARD_HOSTS) {
       const self = this as { frameSocketGate: (() => boolean) | null };
       for (const host of hosts) {
-        await page.route(`http://${host}/**`, handle);
-        await page.route(`https://${host}/**`, handle);
+        await page.route(`http://${host}/**`, serve);
+        await page.route(`https://${host}/**`, serve);
         // The frame streamer's direct transport (cardFrameStream.js) opens
         // ws://<host>:81/ws itself — a page.route on the HTTP origin above
         // never sees it. Without this the strip-discovery probe/decade/
