@@ -273,16 +273,30 @@ export function isFactoryCardStatus(status = {}) {
     || status.source === 'defaults';
 }
 
+// Polls can cross a newer preview command in either direction. Keep the
+// local request time alongside the exact answer, out of the wire data and
+// the identity/boot checks. An untagged reading has no known start time.
+const statusReadTimes = new WeakMap();
+export function recordStatusRead(status, startedAt) {
+  if (status && typeof status === 'object') statusReadTimes.set(status, startedAt);
+  return status;
+}
+
+export function statusReadBefore(status, time) {
+  return Number.isFinite(time) && statusReadTimes.get(status) < time;
+}
+
 async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard, keepHost }) {
   const ctrl = new AbortController();
   controllers.push(ctrl);
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    const startedAt = performance.now();
     const response = await fetchImpl(`${cardHostToUrl(host)}/api/status`, { signal: ctrl.signal });
     if (!response?.ok) throw new Error(`status ${response?.status || 'failed'}`);
     // A timed-out or truncated body is a missed read, never a successful
     // reply from an unidentified card. A complete reply still needs its ID.
-    const status = await response.json();
+    const status = recordStatusRead(await response.json(), startedAt);
     ctrl.signal.throwIfAborted();
     if (!status || typeof status !== 'object' || Array.isArray(status)) throw new Error('Invalid card status');
     if (status?.ok === false) throw new Error(status.error || 'card not ok');

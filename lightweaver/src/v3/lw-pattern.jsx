@@ -74,6 +74,7 @@ import {
   isLocalCardHost,
   normalizeCardHost,
   readStoredCardHost,
+  statusReadBefore,
   writeStoredCardHost,
 } from '../lib/cardConnection.js';
 import { isCardTransportConnected } from '../lib/cardConnectionFlow.js';
@@ -1479,12 +1480,21 @@ function writeSectionDisplayOrder(projectId, ids) {
     const lastCardPlayingRef = useRef(cardPlayingId);
     useEffect(() => {
       const previous = lastCardPlayingRef.current;
+      // A status poll can still describe the previous tap while the next
+      // preview is in flight. Don't discard the pending confirmation or
+      // consume that reading as a move from another window. A fresh poll
+      // after delivery must still count even when it repeats the same ID.
+      const delivery = latestPreviewDelivery.current;
+      if (knownCardPattern && delivery?.browseClick && delivery.sequence === livePreviewSeq.current
+        && latestPreviewIntent.current?.look?.patternId === look.patternId
+        && (previewAction.pendingRevision === delivery.sequence
+          || statusReadBefore(cardLink?.readiness, delivery.confirmedAt))) return;
       lastCardPlayingRef.current = cardPlayingId;
       if (!knownCardPattern || !previous || previous === cardPlayingId) return;
       if (cardPlayingId === look.patternId) { setCardMovedTo(''); return; }
       setCardMovedTo(cardPlayingId);
       dispatchPreviewAction({ type: 'reset' });
-    }, [cardPlayingId]);
+    }, [cardPlayingId, cardLink?.readiness]);
     useEffect(() => { setCardMovedTo(''); }, [look.patternId]);
     const followCard = knownCardPattern && (!selectedTargetHasDraft || cardMovedTo === cardPlayingId);
     const selId = followCard ? cardPlayingId : selectedTargetHasDraft
@@ -1861,6 +1871,9 @@ function writeSectionDisplayOrder(projectId, ids) {
           await restore.pending;
           delivery.confirmedAt = performance.now();
           if (sequence === livePreviewSeq.current && hasCurrentAuthority()) {
+            // A second remote can switch straight back to the old pattern
+            // before our first poll. Compare against what we just sent.
+            if (browseClick && !zone) lastCardPlayingRef.current = nextLook.patternId;
             dispatchPreviewAction({ type: 'confirm', revision: sequence });
             setPreviewFailure(null);
             markCardLookConfirmed({ ...nextLook, zone, syncZones: target?.kind === 'section' ? false : true });

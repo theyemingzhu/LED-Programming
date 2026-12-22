@@ -24,7 +24,7 @@ import {
   sendCardBridgeRequest,
   verifyCardBridgeIdentity,
 } from './cardBridge.js';
-import { cardHostToUrl, normalizeCardHost, readStoredCardHost, rememberCardHost, rememberVerifiedPairedCardHost, writeStoredCardHost } from './cardConnection.js';
+import { cardHostToUrl, normalizeCardHost, readStoredCardHost, recordStatusRead, rememberCardHost, rememberVerifiedPairedCardHost, writeStoredCardHost } from './cardConnection.js';
 import {
   classifyPairedCardReadiness,
   compareCardIdentity,
@@ -1100,11 +1100,15 @@ export function createCardLink({
     const pingHost = state.host;
     const epoch = visibilityEpoch;
     pinging = true;
-    const askOnce = () => sendRequest('status', { cache: 'no-store', nonce: Date.now() }, {
-      host: pingHost,
-      timeoutMs: pingTimeoutMs,
-      retryOnTimeout: false,
-    });
+    const askOnce = async () => {
+      const startedAt = performance.now();
+      const status = await sendRequest('status', { cache: 'no-store', nonce: Date.now() }, {
+        host: pingHost,
+        timeoutMs: pingTimeoutMs,
+        retryOnTimeout: false,
+      });
+      return recordStatusRead(status, startedAt);
+    };
     try {
       let readiness;
       try {
@@ -1195,6 +1199,7 @@ export function createCardLink({
     const askDirectOnce = async () => {
       const fetcher = fetchImpl || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
       if (typeof fetcher !== 'function') throw new Error('fetch unavailable');
+      const startedAt = performance.now();
       const response = await Promise.race([
         fetcher(`${cardHostToUrl(pingHost)}/api/status`, { cache: 'no-store' }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), pingTimeoutMs)),
@@ -1202,7 +1207,7 @@ export function createCardLink({
       if (!response?.ok) throw new Error('not ok');
       const body = await response.json().catch(() => null);
       if (!body) throw new Error('invalid status');
-      return body;
+      return recordStatusRead(body, startedAt);
     };
     try {
       let readiness;
