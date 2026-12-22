@@ -30,6 +30,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/look-palette.patch"
       }
+    },
+    {
+      "id": "warm-sunset",
+      "what": "Sunset on the card drifts magenta to red to gold and back instead of running through blue and green.",
+      "why": "A one-line pattern fix is not worth a signed release on its own; it waits for the next card update.",
+      "added": "2026-12-22",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/warm-sunset.patch"
+      }
     }
   ]
 }
