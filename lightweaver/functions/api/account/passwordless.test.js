@@ -1056,3 +1056,35 @@ test('one mailbox gets at most six code emails an hour, whoever asks, and the an
   assert.equal((await f.request('email/start', { body: { email: EMAIL } })).status, 202);
   assert.equal(f.mail.length, 7);
 });
+
+test('first email code for a listed worker opens a worker session that can create a project', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  const email = STAFF.email;
+  f.staff.ask = async address => address === email ? 'worker' : null;
+  assert.equal((await f.request('email/start', { body: { email } })).status, 202);
+  assert.equal(f.mail.length, 1);
+  const login = await f.request('email/verify', { body: { email, code: codeFrom(f.mail[0]) } });
+  const cookie = cookieFrom(login);
+  assert.equal((await login.json()).session.role, 'worker');
+  const created = await f.library('projects', cookie, {
+    title: 'Worker draft',
+    project: { version: 3, id: 'lwproj-worker-draft', name: 'Worker draft',
+      layout: { strips: [] }, pattern: {}, show: {}, live: {}, devices: {} },
+  });
+  assert.equal(created.status, 201);
+  f.staff.ask = async () => null;
+  assert.equal((await f.library('projects', cookie)).status, 401);
+});
+
+test('removing a listed worker before code verification prevents login', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  const email = STAFF.email;
+  f.staff.ask = async () => 'worker';
+  await f.request('email/start', { body: { email } });
+  f.staff.ask = async () => null;
+  const response = await f.request('email/verify', { body: { email, code: codeFrom(f.mail[0]) } });
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('set-cookie'), null);
+});

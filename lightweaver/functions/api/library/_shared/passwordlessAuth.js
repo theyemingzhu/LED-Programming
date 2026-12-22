@@ -232,7 +232,7 @@ function createPasswordlessAuth(env, options) {
   async function requestEmailCode(request, email, waitUntil) {
     if (!await limit(request, 'email-send', 15, 10 * 60_000)) return;
     if (!await limitEmail('email-send-address', email, EMAIL_SEND_WINDOWS)) return;
-    await createKeeperCustomerByEmail(request, email);
+    await prepareEmailAccount(request, email);
     const code = randomCode();
     const emailHash = await keyedDigest(JSON.stringify(['email', email]));
     const codeHash = await keyedDigest(JSON.stringify(['code', email, code]));
@@ -265,19 +265,27 @@ function createPasswordlessAuth(env, options) {
     }
   }
 
-  // The email-code twin of createKeeperCustomer. A mailbox the art registry has
+  // Prepare listed staff and artwork holders for email sign-in. A mailbox the art registry has
   // itself verified, whose person keeps a plate that an artwork here carries,
   // gets a customer account when a code is asked for. The account is made
   // before the code is proven, but nothing opens it except the code sent to
   // that mailbox, and at most one can exist per registered holder. The registry
   // is read, never copied: access still follows it on every request.
-  async function createKeeperCustomerByEmail(request, email) {
+  async function prepareEmailAccount(request, email) {
     try {
       const known = await db.prepare('SELECT 1 AS found FROM account_sign_in_emails WHERE email = ?').bind(email).first();
       if (known) return;
-      // Staff accounts come from a Google sign-in as workers. A listed email
-      // must not become a customer here first, or that sign-in would find it.
-      if (await isStaffListed(registryStaffReader(env, options.staffList), email)) return;
+      // An approved staff mailbox may start with email, just like a registry
+      // holder. Only the emailed code can open a session. Never bind an
+      // unverified Google identity or fall through to the customer path.
+      if (await isStaffListed(registryStaffReader(env, options.staffList), email)) {
+        await createEligibleAccount(request, {
+          email, googleSubject: null, action: 'staff-account',
+          allowedSql: '1 = 1', allowedValues: () => [],
+          role: 'worker', staffListEmail: email,
+        });
+        return;
+      }
       const person = await personIdForEmail(registryEmailPersonReader(env, options.registryEmailPeople), email);
       if (!person) return;
       const codes = await keptPlateCodes(registryKeeperReader(env, options.registryKeepers), [person]);
@@ -363,7 +371,13 @@ function createPasswordlessAuth(env, options) {
         )
       RETURNING account_id, account_generation, consumed
     `).bind(codeHash, emailHash, now(), MAX_CODE_ATTEMPTS, email).first();
-    return accepted?.consumed === 1 ? accepted : null;
+    if (accepted?.consumed !== 1) return null;
+    // Membership may have changed while the code was in transit.
+    const account = await db.prepare('SELECT staff_list_email FROM accounts WHERE id = ?')
+      .bind(accepted.account_id).first();
+    if (!account || (account.staff_list_email
+      && !await isStaffListed(registryStaffReader(env, options.staffList), account.staff_list_email))) return null;
+    return accepted;
   }
 
   async function validShare(shareHash, current) {
@@ -434,13 +448,13 @@ function createPasswordlessAuth(env, options) {
     }
   }
 
-  // Creates the customer account for a verified Google identity that has none.
+  // Creates a new account for a verified Google identity or a listed staff mailbox.
   // Every condition is checked inside the insert, so a concurrent callback, an
   // existing email, an existing Google identity, or a link revoked a moment ago
   // creates nothing.
   async function createShareCustomer(request, { email, googleSubject, mandalaSubject = null, shareHash }) {
     if (!shareHash) return null;
-    return createVerifiedCustomer(request, {
+    return createEligibleAccount(request, {
       email,
       googleSubject,
       mandalaSubject,
@@ -469,7 +483,7 @@ function createPasswordlessAuth(env, options) {
     } catch {
       return null;
     }
-    return createVerifiedCustomer(request, {
+    return createEligibleAccount(request, {
       email,
       googleSubject,
       mandalaSubject,
@@ -487,7 +501,7 @@ function createPasswordlessAuth(env, options) {
   async function createStaffWorker(request, { email, googleSubject, mandalaSubject = null }) {
     if (!googleSubject) return null;
     if (!await isStaffListed(registryStaffReader(env, options.staffList), email)) return null;
-    return createVerifiedCustomer(request, {
+    return createEligibleAccount(request, {
       email,
       googleSubject,
       mandalaSubject,
@@ -499,15 +513,15 @@ function createPasswordlessAuth(env, options) {
     });
   }
 
-  // Creates the customer account for a verified Google identity that has none.
+  // Creates a new account for a verified Google identity or a listed staff mailbox.
   // Every condition is checked inside the insert, so a concurrent callback, an
   // existing email, an existing Google identity, or a reason that lapsed a
   // moment ago creates nothing.
-  async function createVerifiedCustomer(request, {
+  async function createEligibleAccount(request, {
     email, googleSubject, mandalaSubject = null, action, allowedSql, allowedValues, role = 'customer', staffListEmail = null,
   }) {
     const current = now();
-    if (!googleSubject) return null;
+    if (!googleSubject && !(role === 'worker' && staffListEmail === email)) return null;
     if (!await limit(request, action, 10, 10 * 60_000)) return null;
     const id = crypto.randomUUID();
     const createdAt = new Date(current).toISOString();
@@ -539,6 +553,7 @@ function createPasswordlessAuth(env, options) {
       // A concurrent callback created the same account. The sign-in below reads it.
       return null;
     }
+    if (!googleSubject) return null; // Email sign-in uses the mailbox challenge, never a Google result.
     const created = await db.prepare(`
       SELECT a.id AS account_id, a.session_generation AS account_generation
       FROM account_sign_in_emails AS e JOIN accounts AS a ON a.id = e.account_id

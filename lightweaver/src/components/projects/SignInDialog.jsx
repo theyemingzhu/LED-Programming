@@ -177,7 +177,7 @@ export function AccountButton({ onOpen }) {
           <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6" /></svg>
         )}
       </span>
-      <span className="top-action-label">{signedIn ? 'Account' : 'Sign in'}</span>
+      <span className="top-action-label">Account</span>
     </button>
   );
 }
