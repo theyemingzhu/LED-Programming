@@ -90,6 +90,15 @@
   .front-ways { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-8); }
   .front-ways > .open-lights-card { padding: var(--space-6) var(--space-4); }
   .front-door .front-still { right: var(--front-gutter); }
-  .front-door.is-picture { background-position: 72% top; background-size: auto 60%; }
+  .front-door.is-picture {
+    background: linear-gradient(to bottom, transparent 30%, var(--front-bg) 47%), var(--front-bg) url('/front/lit-piece.jpg') 82% top / auto 48% no-repeat;
+  }
 }
 .front-nowrap { white-space: nowrap; }
+
+/* A short phone has little room above the words. */
+@media (max-width: 560px) and (max-height: 660px) {
+  .front-door.is-picture {
+    background: linear-gradient(to bottom, transparent 10%, var(--front-bg) 21%), var(--front-bg) url('/front/lit-piece.jpg') 50% top / auto 24% no-repeat;
+  }
+}

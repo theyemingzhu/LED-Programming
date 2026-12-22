@@ -121,7 +121,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
       }}>
         <div className="front-text">
           <h2>Choose how it moves.</h2>
-          <p>Every part can play its own pattern. Pick a part, or press it on the piece, then give it a pattern.</p>
+          <p>Every part can play its own pattern.{drawn && ' Pick a part, or press it on the piece, then give it a pattern.'}</p>
           {drawn && <>
             <div className="front-parts" role="group" aria-label="Part of the piece">
               {['All', ...RINGS].map((name, i) => (
