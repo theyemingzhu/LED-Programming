@@ -2,26 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import {
   fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
 } from '../../../lib/timelineLayout.js';
-import { momentGradient, momentName, swatchGradient } from './timelineColours.js';
+import { momentName, momentTint } from './timelineColours.js';
 
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
 import { groupingReactsToSound } from '../../../lib/soundSpread.js';
 import { JoinIcon } from './JoinIcons.jsx';
+import { MomentPicture } from './MomentPicture.jsx';
 
 // Rough width of one character of a Moment's name, and the space the clip keeps
 // for its edges and the actions button, used to show words only when they fit.
 const CHAR_PX = 7;
 const WORD_ROOM_PX = 36;
+// The picture of the piece in a clip, and the narrowest clip that has room for it.
+const PICTURE_PX = 40;
+const PICTURE_MIN_CLIP_PX = 76;
 
-// A comp Moment drawn as thin stripes, one per layer, each the colour of that layer's swatch in the Moment's comp.
-function Weave({ moment, arrangements }) {
-  const stripes = moment.type === 'comp' ? moment.layers.map(layer => ({ id: layer.layerId, background: layer.swatchId ? swatchGradient(arrangements, layer.swatchId) : null })) : [];
-  if (!stripes.length) return null;
-  return <span className="tl-weave" aria-hidden="true">{stripes.map(stripe => <i key={stripe.id} style={stripe.background ? { background: stripe.background } : undefined}/>)}</span>;
+// A comp Moment's fill: one calm colour. What each layer plays is named in the layer rows below.
+function Fill({ moment, arrangements }) {
+  if (!woven(moment)) return null;
+  return <span className="tl-moment-fill" aria-hidden="true" style={{ background: momentTint(moment, arrangements) }}/>;
 }
 const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
 
+// The time into its pattern that a still picture shows.
+const STILL_SECONDS = 4;
 const COMP_DRAG = 'application/x-lightweaver-comp';
 
 // One join: the incoming Moment's fade drawn as its own band, from the boundary to the end of the fade, with a
@@ -37,9 +42,9 @@ function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, s
     <div className={`tl-join${selected ? ' is-selected' : ''}`} data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined}
          data-seam={seam ? 'true' : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ left: rect.x, width: fadePx }}>
       {fadePx > 1 && (
-        <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentGradient(previous, arrangements) }}
+        <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentTint(previous, arrangements) }}
               onPointerDown={event => event.stopPropagation()} onClick={open}>
-          {behind && <Weave moment={previous} arrangements={arrangements}/>}
+          {behind && <Fill moment={previous} arrangements={arrangements}/>}
         </span>
       )}
       {cut && <span className="tl-join-line" aria-hidden="true"/>}
@@ -63,7 +68,7 @@ function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, s
 // end of its fade to set the fade; double-click the name to rename.
 export function MomentsRow({
   moments, display, pxPerSecond, selectedId, arrangements, trackRef, actions, onSelect, onMenu, dropIndex, onDropHover,
-  renamingId, onRenameDone, draft, setDraft, end, joinId, onJoin,
+  renamingId, onRenameDone, draft, setDraft, end, joinId, onJoin, piece = null, nowId = null, nowSeconds = 0,
 }) {
   const [moveHint, setMoveHint] = useState(null);
   const focusId = useRef(null);
@@ -178,23 +183,26 @@ export function MomentsRow({
         const name = momentName(moment, arrangements);
         // Words show only when they fit whole (no "Risin..."): room for the name,
         // then for the time beside it. The clip alone, its colours, says the rest.
-        const room = rect.w - WORD_ROOM_PX;
-        const words = room >= name.length * CHAR_PX ? (room >= (name.length + 6) * CHAR_PX ? 'all' : 'name') : 'none';
-        const dragging = moveHint?.id === moment.id;
         const joined = index > 0 || (end === 'repeat' && display.length > 1);
         const joinPx = joined ? Math.min(timeToX(moment.fadeKind === 'cut' ? 0 : moment.fadeMs, pxPerSecond), rect.w / 2) : 0;
+        const pictured = woven(moment) && Boolean(piece?.strips?.length) && rect.w - joinPx >= PICTURE_MIN_CLIP_PX;
+        const now = moment.id === nowId;
+        const room = rect.w - joinPx - WORD_ROOM_PX - (pictured ? PICTURE_PX : 0);
+        const words = room >= name.length * CHAR_PX ? (room >= (name.length + 6) * CHAR_PX ? 'all' : 'name') : 'none';
+        const dragging = moveHint?.id === moment.id;
         const sizing = draft?.kind === 'length' && draft.id === moment.id;
         return (
           <div key={moment.id} className={`tl-moment${selected ? ' is-selected' : ''}${dragging ? ' is-dragging' : ''}`}
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
-               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-words={words}
+               data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-words={words} data-now={now ? 'true' : undefined}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
-               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentTint(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
-            <Weave moment={moment} arrangements={arrangements}/>
+            <Fill moment={moment} arrangements={arrangements}/>
             <span className="tl-moment-label">
+              {pictured && <MomentPicture moment={moment} arrangements={arrangements} piece={piece} seconds={now ? nowSeconds : STILL_SECONDS}/>}
               {renamingId === moment.id ? (
                 <input className="tl-rename" data-no-drag autoFocus defaultValue={name} aria-label={`New name for ${name}`} data-testid="timeline-rename"
                        onPointerDown={event => event.stopPropagation()}
@@ -208,6 +216,7 @@ export function MomentsRow({
               ) : (
                 <span className="tl-moment-name" onDoubleClick={event => { event.stopPropagation(); actions.startRename(moment.id); }}>{name}{moment.type === 'comp' && groupingReactsToSound(arrangements, moment.groupingId) && <SoundMark inline/>}</span>
               )}
+              {renamingId !== moment.id && <span className="tl-moment-len" aria-hidden="true">{formatClock(moment.lengthMs)}</span>}
             </span>
             <button type="button" className="tl-more" data-no-drag tabIndex={-1} aria-label={`${name} actions`} data-testid={`timeline-more-${moment.id}`}
                     onPointerDown={event => event.stopPropagation()}

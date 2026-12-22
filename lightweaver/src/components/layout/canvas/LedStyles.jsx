@@ -121,17 +121,19 @@ export function LedStyleStrip({ style, pixels, colours: patternColours, tint, sc
     // Close in the chips grow with the zoom (up to 40 screen px) so each LED stays the thing you see.
     const size = Math.min(Math.max(scale * 9, pitch * 0.32), scale * 40, pitch * 0.72);
     const win = size * 0.8;
+    // Lit, the wire steps back and the light fills its chip, so the LEDs are what you see.
+    const lit = colours.some(Boolean);
     return (
       <g pointerEvents="none" data-strip-chips={stripId}>
-        <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.8, size * 0.11)} opacity={0.45}/>
+        <path d={wire} fill="none" stroke={tint} strokeWidth={Math.min(scale * 0.8, size * 0.11)} opacity={lit ? 0.22 : 0.45}/>
         {pixels.map((px, i) => (
           <g key={i} data-marker={markOf(i)} transform={`translate(${px.x} ${px.y}) rotate(${dirs[i].deg})`}>
             <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.16}
                   fill={BODY} stroke={tint} strokeWidth={size * (selected ? 0.14 : 0.09)}/>
             {colours[i] && <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.16} fill={colours[i]} opacity={0.38}/>}
-            <circle r={win / 2} fill={colours[i] || DARK}/>
+            <circle r={(colours[i] ? size * 0.96 : win) / 2} fill={colours[i] || DARK}/>
             {/* The hot centre of a lit LED: its own colour run toward white, as the eye sees a real one. */}
-            {colours[i] && <circle r={win * 0.27} fill={`color-mix(in oklch, ${colours[i]} 45%, white)`} opacity={0.9}/>}
+            {colours[i] && <circle r={win * 0.3} fill={`color-mix(in oklch, ${colours[i]} 38%, white)`} opacity={0.95}/>}
             {colours[i] && <circle cx={-win * 0.14} cy={-win * 0.14} r={win * 0.14} fill="white" opacity={0.45}/>}
             {/* An end pixel is the thing being looked for: a soft halo and a thin rounded frame in the chip's own shape make it findable under labels and selection marks without shouting. */}
             {END_MARK[markOf(i)] && <>

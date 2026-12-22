@@ -62,6 +62,10 @@ export function ZoomMenu({ zoom, onFit, onActual, onSelection, view = null, clas
           ))}
           {view && <>
             <span className="lw-zoom-menu-sep" role="separator"/>
+            {view.onToggleWallView && <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.wallView)} tabIndex={-1}
+                    data-testid="view-menu-wall" onClick={() => { close(false); view.onToggleWallView(); }}>
+              <span>Wall view</span><span className="lw-zoom-check" aria-hidden="true">{view.wallView ? '✓' : ''}</span>
+            </button>}
             <button type="button" role="menuitemcheckbox" aria-checked={Boolean(view.smartGuides)} tabIndex={-1}
                     data-testid="view-menu-guides" onClick={() => { close(false); view.onToggleGuides?.(); }}>
               <span>Smart guides</span><span className="lw-zoom-check" aria-hidden="true">{view.smartGuides ? '✓' : ''}</span>

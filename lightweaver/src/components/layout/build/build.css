@@ -1,0 +1,37 @@
+/* The Build tab: sheets of wood and the lights between them, front to back. */
+.bld { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg-panel); color: var(--text-md); font-size: var(--text-small); }
+.bld > * { flex: none; }
+.bld-note { padding-right: var(--space-2); color: var(--text-lo); font-size: var(--text-caption); }
+.bld-stack { display: flex; flex-direction: column; }
+.bld-row { min-block-size: calc(var(--space-1) * 7.5); display: flex; align-items: center; gap: var(--space-2); padding-inline: var(--space-2); border-bottom: 1px solid var(--border-hair); cursor: grab; user-select: none; touch-action: none; }
+.bld-row:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.bld-row.is-wood { background: linear-gradient(color-mix(in oklab, var(--wall-wood) 34%, var(--bg-panel)), color-mix(in oklab, var(--wall-wood) 25%, var(--bg-panel))); color: var(--text-hi); font-weight: 600; }
+.bld-row.is-light { padding-left: var(--space-6); }
+.bld-row.is-wall { background: var(--wall-back); color: white; opacity: 0.7; cursor: default; }
+.bld-row.is-selected { box-shadow: inset 0 0 0 1px var(--live); }
+.bld-row.is-dragging { cursor: grabbing; box-shadow: inset 0 0 0 2px var(--live); }
+.bld-row[data-hidden] .bld-name, .bld-row[data-hidden] .bld-count { opacity: 0.45; }
+.bld-eye { flex: none; display: grid; place-items: center; inline-size: calc(var(--space-1) * 5); block-size: calc(var(--space-1) * 6); border: 0; background: none; color: var(--text-lo); cursor: pointer; }
+.bld-row.is-wall .bld-eye { cursor: default; color: inherit; }
+.bld-eye:hover { color: var(--text-hi); }
+.bld-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bld-count { color: var(--text-lo); font-variant-numeric: tabular-nums; font-size: var(--text-caption); }
+.bld-aim, .bld-kind { flex: none; display: inline-flex; overflow: hidden; border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.bld-aim button, .bld-kind button { display: grid; place-items: center; block-size: calc(var(--space-1) * 5.5); min-inline-size: calc(var(--space-1) * 6.5); padding-inline: var(--space-1); border: 0; background: none; color: var(--text-lo); font: inherit; cursor: pointer; }
+.bld-kind button { padding-inline: var(--space-3); }
+.bld-aim button:hover, .bld-kind button:hover:not(:disabled) { color: var(--text-hi); }
+.bld-aim button[aria-checked="true"], .bld-kind button[aria-checked="true"] { background: var(--accent-soft, color-mix(in oklch, var(--accent) 28%, transparent)); color: var(--text-hi); }
+.bld svg.bld-side { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 300 / 132; stroke: none; background: var(--wall-back); }
+.bld svg.bld-side text { stroke: none; fill: white; opacity: 0.55; font-size: var(--text-caption); }
+.bld-side-wall { fill: color-mix(in oklab, white 26%, var(--wall-back)); }
+.bld-side-wood rect { fill: color-mix(in oklab, var(--wall-wood) 78%, black); }
+.bld-side-light rect { fill: white; }
+.bld-beam { fill: var(--live); opacity: 0.42; }
+.bld svg.bld-side [data-picked] rect { stroke: var(--live); stroke-width: 1.5; }
+[data-picked] .bld-beam { opacity: 0.8; }
+.bld-hint { margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-lo); }
+.bld-detail { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-3); }
+.bld-detail .bld-hint { color: var(--text-hi); padding-bottom: 0; }
+.bld-field { display: flex; align-items: center; justify-content: space-between; padding-inline: var(--space-3); }
+.bld-field button:disabled { opacity: 0.5; cursor: default; }
+.bld-wall { align-self: stretch; justify-content: center; margin-inline: var(--space-3); gap: var(--space-2); }
