@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { changeTenthsFromX, fadeFromDrag, formatFade, timeToX } from '../../../lib/timelineLayout.js';
-import { swatchGradient, swatchLabel } from './timelineColours.js';
+import { swatchGradient, swatchLabel, swatchTint } from './timelineColours.js';
 import { trackPointer } from './trackPointer.js';
 import { MomentArrangement } from './MomentArrangement.jsx';
 import { wireJoins } from './layerChips.js';
@@ -11,6 +11,11 @@ const LinkGlyph = () => (
     <path d="M5 7 7 5M4.5 8.5l-1 1a1.6 1.6 0 0 1-2.3-2.3l1-1M7.5 3.5l1-1a1.6 1.6 0 0 1 2.3 2.3l-1 1" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>
   </svg>
 );
+
+// The pattern's palette, small, beside its name.
+const PaletteChip = ({ arrangements, swatchId }) => <i className="tl-lbar-chip" aria-hidden="true" style={{ background: swatchGradient(arrangements, swatchId) || undefined }}/>;
+// The narrowest bar that has room for a name.
+const NAMED_BAR_PX = 72;
 
 // The show's layers, one row each, in the Layers panel's order, across every Moment.
 // A layer's bar is its swatch in each comp Moment (the same colours as the comps
@@ -114,11 +119,18 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
           <span className="tl-gutter-name" title={chip.name}>{chip.name}</span>
         </div>
         <div className="tl-track">
-          {pieces.map(piece => (
-            <span key={`${piece.startMs}-${piece.hatch ? 'h' : piece.swatchId}`} className={`tl-lbar${piece.hatch ? ' tl-lbar--hatch' : ''}`} aria-hidden="true"
-                  data-testid={piece.hatch ? undefined : `timeline-bar-${layerId}`}
-                  style={{ left: timeToX(piece.startMs, pxPerSecond), width: Math.max(2, timeToX(piece.endMs - piece.startMs, pxPerSecond)), background: piece.hatch ? undefined : swatchGradient(arrangements, piece.swatchId) || undefined }}/>
-          ))}
+          {pieces.map(piece => {
+            const width = Math.max(2, timeToX(piece.endMs - piece.startMs, pxPerSecond));
+            // The selected Moment's own clips name themselves; every other stretch carries its name here.
+            const named = !piece.hatch && width >= NAMED_BAR_PX && !(editable && piece.startMs >= selected.startMs && piece.startMs < selected.startMs + selected.lengthMs);
+            return (
+              <span key={`${piece.startMs}-${piece.hatch ? 'h' : piece.swatchId}`} className={`tl-lbar${piece.hatch ? ' tl-lbar--hatch' : ''}`} aria-hidden="true"
+                    data-testid={piece.hatch ? undefined : `timeline-bar-${layerId}`}
+                    style={{ left: timeToX(piece.startMs, pxPerSecond), width, background: piece.hatch ? undefined : swatchTint(arrangements, piece.swatchId) || undefined }}>
+                {named && <span className="tl-lbar-name"><PaletteChip arrangements={arrangements} swatchId={piece.swatchId}/>{swatchLabel(arrangements, piece.swatchId)}</span>}
+              </span>
+            );
+          })}
           {editable && (
             <div className="tl-span" style={{ left: rect.x, width: rect.w }} data-timeline-drop="layer"
                  data-layer-id={layerId} data-moment-id={selected.id}>
@@ -134,7 +146,7 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
                 return (
                 <div key={`${index}-${change?.id || 'own'}`}
                      className={`tl-clip${change ? ' is-change' : ' is-linked'}${picked ? ' is-selected' : ''}`}
-                     style={{ left, width, background: change ? swatchGradient(arrangements, stop.swatchId) || undefined : 'transparent' }}
+                     style={{ left, width, background: change ? swatchTint(arrangements, stop.swatchId) || undefined : 'transparent' }}
                      data-testid={change ? `timeline-change-${change.id}` : `timeline-linked-${layer.layerId}`}
                      tabIndex={change ? 0 : -1} role={change ? 'button' : undefined}
                      aria-label={change ? `${chip.name} changes to ${label}` : `${chip.name} plays ${label}, set in the Layers panel`}
@@ -153,9 +165,9 @@ export function LayerRows({ moments, selectedId, interactive, pxPerSecond, arran
                        }
                      }}>
                   {change && fadePx > 1 && previous && (
-                    <span className="tl-wedge" aria-hidden="true" data-kind={change.kind || 'blend'} data-dir={change.kind === 'wipe' ? change.dir : undefined} style={{ width: Math.min(fadePx, width), background: swatchGradient(arrangements, previous.swatchId) || undefined }}/>
+                    <span className="tl-wedge" aria-hidden="true" data-kind={change.kind || 'blend'} data-dir={change.kind === 'wipe' ? change.dir : undefined} style={{ width: Math.min(fadePx, width), background: swatchTint(arrangements, previous.swatchId) || undefined }}/>
                   )}
-                  <span className="tl-clip-label">{!change && <LinkGlyph/>}{label}</span>
+                  <span className="tl-clip-label">{!change && <LinkGlyph/>}{stop.swatchId && <PaletteChip arrangements={arrangements} swatchId={stop.swatchId}/>}{label}</span>
                   {change && <span className="tl-grip tl-grip-start" data-testid={`timeline-change-move-${change.id}`} title={`Drag to move. At ${formatFade(change.atMs)} s`} onPointerDown={event => startMove(event, change)}/>}
                   {change && <span className="tl-grip tl-grip-fade" data-testid={`timeline-change-fade-${change.id}`} title={`Fade ${formatFade(change.fadeMs)} s. Drag to change.`}
                                    style={{ left: Math.max(0, Math.min(fadePx, width - 6)) }} onPointerDown={event => startFade(event, change)}/>}

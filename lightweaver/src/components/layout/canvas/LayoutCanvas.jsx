@@ -724,7 +724,7 @@ export function LayoutCanvas({
               <span style={{ color: 'var(--accent)', fontSize: 'var(--fs-md)', fontWeight: 500 }}>Drop SVG here</span>
             </div>
           )}
-          {wallView && <WallView svgRef={svgRef} camera={computedViewBox} size={viewportSize} layers={layers} strips={strips} hidden={hidden}
+          {wallView && <WallView svgRef={svgRef} camera={computedViewBox} size={viewportSize} layers={layers} strips={strips} stack={chrome.stack} hidden={hidden}
                                  frame={effectiveShowLight ? layoutPatternFrame : null} pxPerMm={chrome.pxPerMm} theme={chrome.theme}/>}
           <svg
             ref={svgRef}

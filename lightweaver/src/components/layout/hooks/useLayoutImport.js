@@ -20,7 +20,7 @@ export function useLayoutImport(ctx, deps) {
     svgText, setSvgText, starterLayoutActive,
     setViewBox,
     setPxPerMm,
-    setLayerGroups, setLayerOrder,
+    setLayerGroups, setLayerOrder, setWoodStack,
     setSectionFamilies,
     setPatchBoard,
     pushLayoutHistory,
@@ -100,6 +100,7 @@ export function useLayoutImport(ctx, deps) {
     setHidden({});
     setLayerGroups([]);
     setLayerOrder(newLayerOrder);
+    setWoodStack(null);
     clearLayoutSelection();
     setDrawMode(false);
     setWaypoints([]);

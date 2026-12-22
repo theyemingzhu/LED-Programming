@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   fadeFromDrag, formatClock, formatFade, insertIndexAtX, insertLineX, lengthFromDrag, momentRects, reorderTarget, timeToX, xToTime,
 } from '../../../lib/timelineLayout.js';
-import { momentGradient, momentName, swatchGradient } from './timelineColours.js';
+import { momentName, momentTint } from './timelineColours.js';
 
 import { trackPointer } from './trackPointer.js';
 import { SoundMark } from '../layers/SoundRow.jsx';
@@ -18,11 +18,10 @@ const WORD_ROOM_PX = 36;
 const PICTURE_PX = 40;
 const PICTURE_MIN_CLIP_PX = 76;
 
-// A comp Moment drawn as thin stripes, one per layer, each the colour of that layer's swatch in the Moment's comp.
-function Weave({ moment, arrangements }) {
-  const stripes = moment.type === 'comp' ? moment.layers.map(layer => ({ id: layer.layerId, background: layer.swatchId ? swatchGradient(arrangements, layer.swatchId) : null })) : [];
-  if (!stripes.length) return null;
-  return <span className="tl-weave" aria-hidden="true">{stripes.map(stripe => <i key={stripe.id} style={stripe.background ? { background: stripe.background } : undefined}/>)}</span>;
+// A comp Moment's fill: one calm colour. What each layer plays is named in the layer rows below.
+function Fill({ moment, arrangements }) {
+  if (!woven(moment)) return null;
+  return <span className="tl-moment-fill" aria-hidden="true" style={{ background: momentTint(moment, arrangements) }}/>;
 }
 const woven = moment => moment.type === 'comp' && moment.layers.length > 0;
 
@@ -43,9 +42,9 @@ function Join({ moment, rect, previous, seam, name, arrangements, pxPerSecond, s
     <div className={`tl-join${selected ? ' is-selected' : ''}`} data-kind={moment.fadeKind} data-dir={moment.fadeKind === 'wipe' ? moment.fadeDir : undefined}
          data-seam={seam ? 'true' : undefined} data-testid={`timeline-wedge-${moment.id}`} style={{ left: rect.x, width: fadePx }}>
       {fadePx > 1 && (
-        <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentGradient(previous, arrangements) }}
+        <span className="tl-join-band" aria-hidden="true" data-no-drag style={{ background: behind ? undefined : momentTint(previous, arrangements) }}
               onPointerDown={event => event.stopPropagation()} onClick={open}>
-          {behind && <Weave moment={previous} arrangements={arrangements}/>}
+          {behind && <Fill moment={previous} arrangements={arrangements}/>}
         </span>
       )}
       {cut && <span className="tl-join-line" aria-hidden="true"/>}
@@ -197,11 +196,11 @@ export function MomentsRow({
                role="option" aria-selected={selected} tabIndex={moment.id === tabStop ? 0 : -1}
                data-moment-id={moment.id} data-testid={`timeline-moment-${moment.id}`} data-kind={moment.type} data-woven={woven(moment) ? 'true' : undefined} data-words={words} data-now={now ? 'true' : undefined}
                aria-label={`${name}, ${formatClock(moment.lengthMs)}`}
-               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentGradient(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
+               style={{ left: rect.x, width: Math.max(8, rect.w), background: woven(moment) ? undefined : momentTint(moment, arrangements), transform: dragging ? `translateX(${moveHint.shift}px)` : undefined, '--join-w': `${joinPx}px` }}
                onPointerDown={event => startReorder(event, moment, index)}
                onContextMenu={event => { event.preventDefault(); onSelect(moment.id); onMenu(moment.id, event.clientX, event.clientY); }}
                onKeyDown={event => key(event, moment, index)}>
-            <Weave moment={moment} arrangements={arrangements}/>
+            <Fill moment={moment} arrangements={arrangements}/>
             <span className="tl-moment-label">
               {pictured && <MomentPicture moment={moment} arrangements={arrangements} piece={piece} seconds={now ? nowSeconds : STILL_SECONDS}/>}
               {renamingId === moment.id ? (

@@ -143,7 +143,7 @@ export function nextCompNumber(groupings) {
   return String(n);
 }
 
-export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null }) {
+export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, build = null }) {
   const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
@@ -2123,14 +2123,16 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
   );
   // The switch between Wiring and Arrange. It is fixed at the top of the side panel in both views
   // and is not part of the dock, so it never moves, folds or floats.
+  const arranging = mode === 'arrange' && !build?.open;
   const modeRow = (
-    <div className="arr-tabs lyr-modes" data-testid="layers-modes" role="tablist" aria-label="Wiring or Arrange">
+    <div className={`arr-tabs lyr-modes${build ? ' has-build' : ''}`} data-testid="layers-modes" role="tablist" aria-label={build ? 'Wiring, Arrange or Build' : 'Wiring or Arrange'}>
       {wiringTab}
-      <button type="button" role="tab" className={`arr-tab lyr-mode-tab${mode === 'arrange' ? ' is-open' : ''}`} data-testid="mode-arrange-tab"
-              aria-selected={mode === 'arrange'} tabIndex={mode === 'arrange' ? 0 : -1}
+      <button type="button" role="tab" className={`arr-tab lyr-mode-tab${arranging ? ' is-open' : ''}`} data-testid="mode-arrange-tab"
+              aria-selected={arranging} tabIndex={arranging ? 0 : -1}
               title="Layers, comps and patterns"
               onClick={() => { if (mode !== 'arrange') tabFocusRef.current = 'arrange'; onMode?.('arrange'); }}
               onKeyDown={event => {
+                if (event.key === 'ArrowRight' && build) { event.preventDefault(); build.onOpen(); return; }
                 if (event.key !== 'ArrowLeft') return;
                 event.preventDefault();
                 tabFocusRef.current = 'wiring';
@@ -2138,6 +2140,18 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
               }}>
         <span className="arr-tab-name">Arrange</span>
       </button>
+      {build && <button type="button" role="tab" className={`arr-tab lyr-mode-tab${build.open ? ' is-open' : ''}`} data-testid="mode-build"
+              aria-selected={build.open} tabIndex={build.open ? 0 : -1}
+              title="How it is built: the layers of wood and the lights between them"
+              onClick={build.onOpen}
+              onKeyDown={event => {
+                if (event.key !== 'ArrowLeft') return;
+                event.preventDefault();
+                tabFocusRef.current = 'arrange';
+                onMode?.('arrange');
+              }}>
+        <span className="arr-tab-name">Build</span>
+      </button>}
       <WindowMenu toolsAvailable={toolsAvailable}/>
       {sideCollapse && <SideCollapseButton collapsed={false} onToggle={sideCollapse.onToggle}/>}
     </div>
@@ -2281,6 +2295,26 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       </div>
   );
 
+  const controlBar = (
+    <ControlBar slot={controlSlot} strip={advancedStrip} selectionCount={selectedIds.size} selectedIds={selectedIds}
+              layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
+              grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
+              actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
+              viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
+              onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
+              onEditSwatch={setEditingSwatch}/>
+  );
+
+  if (build?.open) {
+    return (
+      <section ref={shellRef} className="lyr lyr-shell" data-testid="layers-panel" aria-label="Build">
+        {modeRow}
+        {build.panel}
+        {controlBar}
+      </section>
+    );
+  }
+
   if (mode === 'wiring') {
     return (
       <section ref={shellRef} className="lyr lyr-shell" data-testid="layers-panel" aria-label="Layers">
@@ -2308,13 +2342,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
                        }));
                        return '';
                      }}/>
-        <ControlBar slot={controlSlot} strip={advancedStrip} selectionCount={selectedIds.size} selectedIds={selectedIds}
-                  layerId={!advancedStrip && liveLayerSel.length === 1 ? liveLayerSel[0] : null}
-                  grouping={grouping} resolved={resolved} stripById={stripById} outputNumberOf={outputNumberOf} pinOf={pinOf}
-                  actionsRef={actionsRef} wiringLocked={wiringLocked} artboard={artboardLabel(state.viewBox, state.pxPerMm)}
-                  viewBox={state.viewBox} pxPerMm={state.pxPerMm} setViewBox={state.setViewBox} allStrips={strips}
-                  onOptions={revealStripAdvanced} onLayerOptions={id => setOptionsTarget({ kind: 'layer', id })}
-                  onEditSwatch={setEditingSwatch}/>
+        {controlBar}
         {selectedPin == null && <StripAdvanced strip={advancedStrip} selectionCount={selectedIds.size} actionsRef={actionsRef} update={update} onSelectFirst={selectFirstForPanels}
                        wiringLocked={wiringLocked} onCutPreview={onCutPreview} reveal={advancedReveal}/>}
         {optionsTarget && (

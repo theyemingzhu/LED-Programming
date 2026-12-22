@@ -1,5 +1,5 @@
 import { formatClock, formatSeconds } from '../../../lib/timelineLayout.js';
-import { momentColourStops, momentName } from './timelineColours.js';
+import { momentName, momentTint } from './timelineColours.js';
 import { LwIcon } from '../../icons/lwIcons.jsx';
 import { SectionCueButton } from './SectionCueButton.jsx';
 import { takeFadeLabel } from '../../../lib/performTake.js';
@@ -30,13 +30,12 @@ function MiniStrip({ moments, arrangements, onOpen, nowId, share }) {
   if (!moments.length) return <span className="tl-mini is-empty" aria-hidden="true"/>;
   return (
     <button type="button" className="tl-mini" data-testid="timeline-mini" onClick={onOpen} aria-label="Open the Timeline" tabIndex={-1}>
-      {moments.map(moment => {
-        const stops = momentColourStops(moment, arrangements);
-        return <span key={moment.id} className="tl-mini-cell" data-now={moment.id === nowId ? 'true' : undefined} title={`${moment.label || moment.id} ${formatSeconds(moment.seconds)}`}
-                     style={{ flexGrow: moment.lengthMs, background: stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : stops[0] || undefined }}>
+      {moments.map(moment => (
+        <span key={moment.id} className="tl-mini-cell" data-now={moment.id === nowId ? 'true' : undefined} title={`${moment.label || moment.id} ${formatSeconds(moment.seconds)}`}
+                     style={{ flexGrow: moment.lengthMs, background: momentTint(moment, arrangements) }}>
           <i className="tl-mini-name">{momentName(moment, arrangements)}</i>
-        </span>;
-      })}
+        </span>
+      ))}
       <span className="tl-mini-head" aria-hidden="true" style={{ left: `${share * 100}%` }}/>
     </button>
   );

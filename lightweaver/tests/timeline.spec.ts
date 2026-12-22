@@ -399,7 +399,7 @@ test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses
   await expect.poll(async () => (await playlist(page))[0].fade).toMatchObject({ kind: 'dark' });
 });
 
-test('the layer rows run across every Moment, name the selected Moment only, and draw a layer that does not change as one bar', async ({ page }) => {
+test('the layer rows run across every Moment, name the pattern on every bar, and draw a layer that does not change as one bar', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);
   await page.getByTestId('timeline-toggle').click();

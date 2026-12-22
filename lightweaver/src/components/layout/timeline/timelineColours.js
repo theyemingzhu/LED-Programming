@@ -18,6 +18,25 @@ export const swatchLabel = (arrangements, swatchId) => {
   return swatch.custom ? swatch.name : (REAL_PATTERN_BY_ID.get(swatch.patternId)?.label || swatch.patternId);
 };
 
+// Along a timeline, a row of colours reads as time passing. So a block is one calm colour,
+// the middle of what it plays, and the palette itself stays in a small chip beside the name.
+const calm = colour => `color-mix(in oklab, ${colour} 52%, var(--bg-elev))`;
+const middle = colours => colours[Math.floor(colours.length / 2)];
+export const swatchTint = (arrangements, swatchId) => {
+  const colour = middle(swatchColours(arrangements, swatchId));
+  return colour ? calm(colour) : null;
+};
+
+/** A Moment's one colour: its first layer's for a comp, the middle of its palette for the rest. */
+export function momentTint(moment, arrangements) {
+  if (moment.type === 'comp') {
+    const lead = moment.layers.find(layer => layer.swatchId);
+    return (lead && swatchTint(arrangements, lead.swatchId)) || 'var(--bg-elev-2)';
+  }
+  const colours = moment.colours?.length ? moment.colours : (moment.type === 'pattern' && REAL_PATTERN_BY_ID.get(moment.entry?.patternId)?.pal) || [];
+  return colours.length ? calm(middle(colours)) : 'var(--bg-elev-2)';
+}
+
 /** The colours of a saved look: the palettes of the patterns its sections play, each pattern once, in order. */
 export function lookColours(look) {
   const ids = [...Object.values(look?.sectionLooks || {}), look?.defaultLook].map(value => value?.patternId).filter(Boolean);

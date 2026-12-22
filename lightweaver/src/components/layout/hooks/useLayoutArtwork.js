@@ -1,3 +1,4 @@
+import { woodLayerIds } from '../../../lib/woodStack.js';
 import { useState, useMemo, useCallback } from 'react';
 import { samplePath as libSamplePath } from '../../../lib/mapper.js';
 import {
@@ -293,13 +294,29 @@ export function useLayoutArtwork(ctx, { getLedCount }) {
   };
 
   const addAllStrips = ({ history = true } = {}) => {
-    const drawableLayers = layers.filter(layer => layer.pathData);
+    // Layers the file names as wood stay artwork: they are cut, not wired.
+    const wood = woodLayerIds(layers);
+    const drawableLayers = layers.filter(layer => layer.pathData && !wood.has(layer.layerId));
     const entries = drawableLayers.map(entryForLayer);
     if (entries.some(entry => !entry)) return;
     const hasArtworkStrips = strips.length > 0;
     if (hasArtworkStrips && typeof window !== 'undefined' &&
         !window.confirm('Replace the current LED strips with separate runs from every artwork layer? Review the data wiring and affected looks before installing again.')) return;
     finishCreatedStrips(createSvgStrips(entries, { replace: true, history }));
+  };
+
+  // Build tab: an artwork layer is a sheet of wood or a run of LEDs. Each is one Undo.
+  const layerToWood = layerId => {
+    const gone = new Set(strips.filter(strip => strip.sourceLayerId === layerId).map(strip => strip.id));
+    if (!gone.size) return;
+    pushLayoutHistory();
+    setStrips(strips.filter(strip => !gone.has(strip.id) && !gone.has(strip.twinOf)));
+    clearLayoutSelection();
+  };
+  const layerToLights = layerId => {
+    const layer = layers.find(item => item.layerId === layerId);
+    const entry = layer && entryForLayer(layer);
+    if (entry) finishCreatedStrips(createSvgStrips([entry]));
   };
 
   // ── Rename helpers ─────────────────────────────────────────────────────────
@@ -485,7 +502,7 @@ export function useLayoutArtwork(ctx, { getLedCount }) {
     addSubPathStrip,
     addSelectedPathsAsStrips,
     placeStripOnPath, traceStripsOntoArtwork, confirmStripPlaced,
-    addAllStrips, svgWiringIssue,
+    addAllStrips, svgWiringIssue, layerToWood, layerToLights,
     renameLayer,
     renameSubPath,
     renameGroup,

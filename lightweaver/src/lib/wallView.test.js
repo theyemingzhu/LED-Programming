@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutPaths, hasOuterEdge, isClosedPath, lightPool } from './wallView.js';
+import { hasOuterEdge, isClosedPath, lightPool } from './wallView.js';
 
 test('a path is a cut only when it closes', () => {
   assert.equal(isClosedPath('M0 0 L10 0 L10 10 Z'), true);
@@ -8,18 +8,6 @@ test('a path is a cut only when it closes', () => {
   assert.equal(isClosedPath('M0 0 L10 0 L10 10'), false);
   assert.equal(isClosedPath('M0 0'), false);
   assert.equal(isClosedPath(''), false);
-});
-
-test('strips, hidden layers and repeated paths are not cuts', () => {
-  const closed = n => `M${n} 0 L10 0 L10 10 Z`;
-  const layers = [
-    { layerId: 'a', subPaths: [{ pathId: 'a1', pathData: closed(1) }, { pathId: 'a2', pathData: closed(1) }, { pathId: 'a3', pathData: closed(2) }] },
-    { layerId: 'b', subPaths: [{ pathId: 'b1', pathData: closed(3) }] },
-    { layerId: 'c', subPaths: [{ pathId: 'c1', pathData: closed(4) }] },
-    { layerId: 'd', pathData: closed(5) },
-  ];
-  const strips = [{ sourceLayerId: 'a', sourcePathId: 'a3' }, { sourceLayerId: 'b', sourcePathId: null }];
-  assert.deepEqual(cutPaths(layers, { hidden: { c: true }, strips }), [closed(1), closed(5)]);
 });
 
 test('the wood edge is a cut line that goes round the rest', () => {

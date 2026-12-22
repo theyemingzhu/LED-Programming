@@ -233,11 +233,12 @@
   /* Wall view: the piece as it hangs in a dim room. The same in every theme, because light needs the dark. */
   --wall: oklch(0.165 0.008 62);
   --wall-back: oklch(0.090 0.006 60);
-  --wall-wood: oklch(0.285 0.036 58);
+  --wall-wood: oklch(0.660 0.080 62);     /* bare wood in full light; the light on it is multiplied in */
   --wall-grain-light: oklch(0.520 0.060 62 / 0.16);
   --wall-grain-dark: oklch(0.100 0.015 55 / 0.28);
   --wall-shadow: oklch(0 0 0 / 0.75);
   --wall-led-off: oklch(1 0 0 / 0.4);   /* the ring of an unlit LED in Wall view */
+  --wall-daylight: oklch(0.42 0.01 70);   /* the room light the wood is seen by when no LED is on it */
   --guide: oklch(0.780 0.110 205);
   --tool-stage-phone: clamp(180px, 36vh, 300px); /* that stage's height when a phone stacks it above the controls */
 }

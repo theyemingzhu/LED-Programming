@@ -291,6 +291,8 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('menu-root').getByRole('menuitem')).toHaveText(['File', 'View', 'Help']);
+    // The menu takes the keyboard a frame after it opens.
+    await expect(page.getByTestId('menu-root').getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('menu-file-list')).toBeVisible();
     await expect(page.getByTestId('menu-item-file-new')).toBeFocused();

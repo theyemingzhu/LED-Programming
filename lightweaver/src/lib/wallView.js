@@ -27,23 +27,6 @@ export function isClosedPath(d) {
   return Math.abs(x - Number(start[1])) < 0.01 && Math.abs(y - Number(start[2])) < 0.01;
 }
 
-// The cut lines in the artwork: closed paths on visible layers that are not
-// themselves an LED strip. The same path twice (a fill and its stroke) counts once.
-export function cutPaths(layers = [], { hidden = {}, strips = [] } = {}) {
-  const wholeLayers = new Set(strips.filter(strip => strip.sourceLayerId && !strip.sourcePathId).map(strip => strip.sourceLayerId));
-  const stripPaths = new Set(strips.map(strip => strip.sourcePathId).filter(Boolean));
-  const seen = new Set();
-  for (const layer of layers) {
-    if (!layer || hidden[layer.layerId] || wholeLayers.has(layer.layerId)) continue;
-    const paths = layer.subPaths?.length ? layer.subPaths : [{ pathId: layer.layerId, pathData: layer.pathData }];
-    for (const path of paths) {
-      if (!path?.pathData || hidden[path.pathId] || stripPaths.has(path.pathId) || !isClosedPath(path.pathData)) continue;
-      seen.add(path.pathData.trim());
-    }
-  }
-  return [...seen];
-}
-
 // Does one of the cut lines go round everything else? Then it is the edge of the
 // wood. If none does, the piece needs a sheet drawn behind its cuts.
 export function hasOuterEdge(boxes, share = 0.9) {
