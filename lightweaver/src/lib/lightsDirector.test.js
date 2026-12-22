@@ -72,6 +72,55 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
   id, getFrame: () => [frame], host: 'card.local', cardId: 'c1', projectId: 'p1', ...extra,
 });
 
+for (const timeout of ['TimeoutError', 'AbortError']) test(`reconnect to the same card and project after ${timeout} on the old address`, async () => {
+  const { director, sessions, clock, log } = setup({ failStop: new DOMException('signal timed out', timeout) });
+  const old = claimOf(director, 'lab', '#111111');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+  old.release();
+  claimOf(director, 'lab-again', '#222222', { host: '192.168.4.1' });
+  await director.whenSettled();
+  assert.equal(director.getState().state, 'reconnecting');
+  assert.equal(director.getState().restored, false);
+  assert.deepEqual(sessions[0].pushed, [['#111111']]);
+  await clock.advance(1100);
+  await director.whenSettled();
+  assert.equal(director.getState().state, 'live');
+  assert.equal(sessions.length, 2);
+  assert.deepEqual(sessions[1].pushed[0], ['#222222']);
+  assert.ok(log.includes('permission:192.168.4.1'));
+});
+
+test('an old stop failure still blocks a different project or card, an invalid claim, or a refused stop', async () => {
+  for (const change of [{ projectId: 'elsewhere' }, { cardId: 'elsewhere' }, { validate: () => false }, { refused: true }]) {
+    const error = change.refused ? Object.assign(new Error('refused'), { status: 403 }) : new DOMException('signal timed out', 'TimeoutError');
+    const { director, sessions, clock } = setup({ failStop: error });
+    const old = claimOf(director, 'lab', '#111111');
+    await director.whenSettled();
+    sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+    old.release();
+    claimOf(director, 'new', '#222222', { host: '192.168.4.1', ...change });
+    await director.whenSettled();
+    await clock.advance(5000);
+    assert.equal(sessions.length, 1);
+    assert.deepEqual(sessions[0].pushed, [['#111111']]);
+    if (!change.validate) assert.equal(director.getState().error, error);
+  }
+});
+
+test('a timeout on an explicit stop is never treated as a route change', async () => {
+  const error = new DOMException('signal timed out', 'AbortError');
+  const { director, sessions, clock } = setup({ failStop: error });
+  const claim = claimOf(director, 'lab', '#111111');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+  claim.release({ immediate: true });
+  await director.whenSettled();
+  await clock.advance(5000);
+  assert.equal(sessions.length, 1);
+  assert.equal(director.getState().error, error);
+});
+
 test('a single claim starts one session and pumps its frames', async () => {
   const { director, clock, log, sessions } = setup();
   claimOf(director, 'arrange', '#111111');

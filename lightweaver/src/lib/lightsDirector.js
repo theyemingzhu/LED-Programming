@@ -191,6 +191,8 @@ export function createLightsDirector({
     dropInvalidClaims();
     const winner = pickWinner();
     if (!winner || !session || (snapshot.state !== 'live' && snapshot.state !== 'reconnecting')) return;
+    // A new claim can win a tick before the old route finishes closing.
+    if (sessionKey !== keyOf(winner)) return;
     const frame = frameFrom(winner);
     if (frame) session.push(frame);
   }
@@ -309,10 +311,13 @@ export function createLightsDirector({
     }
   }
 
-  async function stopSession() {
+  async function stopSession(next = null) {
     const ending = session;
     if (!ending) return;
     const token = current;
+    const changingRoute = next?.host && next.cardId && next.projectId
+      && next.cardId === token.cardId && next.projectId === token.projectId
+      && (snapshot.state === 'reconnecting' || snapshot.stalledMs > 0);
     token.stopping = true;
     // The token now fences the final send. Subscribers read statusFor()
     // synchronously during the final commit. Leaving winding set until
@@ -320,16 +325,32 @@ export function createLightsDirector({
     winding = false;
     stopTimers();
     commit({ state: 'stopping', delivered: false });
+    const stopFailed = error => {
+      forgetPermissions();
+      // A restarting card can answer on another address while the old
+      // cancel request times out. Reacquire permission through the usual
+      // start path only for that same card, project and still-wanted claim.
+      // A refusal or an explicit Stop must remain visible as a failure.
+      // The identity probe uses a timed AbortController. The final cancel
+      // uses AbortSignal.timeout. Both can expire on the retired address.
+      if (changingRoute && ['AbortError', 'TimeoutError'].includes(error?.name) && !error.status && !error.reason) {
+        dropInvalidClaims();
+        if (!parked && pickWinner() === next) {
+          fail(error, false);
+          return;
+        }
+      }
+      commit({ state: 'error', delivered: false, error, restored: false });
+    };
     try {
       await ending.stop('user');
       const status = ending.status();
       dropSession();
-      if (status.state === 'error') { forgetPermissions(); commit({ state: 'error', delivered: false, error: status.error, restored: false }); }
+      if (status.state === 'error') stopFailed(status.error);
       else commit({ state: 'idle', delivered: false, error: null, restored: status.restored ?? null });
     } catch (error) {
       dropSession();
-      forgetPermissions();
-      commit({ state: 'error', delivered: false, error, restored: false });
+      stopFailed(error);
     }
   }
 
@@ -340,7 +361,7 @@ export function createLightsDirector({
     // A retry keeps saying 'reconnecting' until a frame is delivered.
     if (retrying) commit({ driver: winner.id });
     else commit({ state: 'starting', driver: winner.id, delivered: false, error: null, restored: null });
-    const token = { stopping: false };
+    const token = { stopping: false, cardId: winner.cardId, projectId: winner.projectId };
     try {
       // Other windows let go first, then the permission is in hand before the
       // session picks its route to the card. A live session of ours is never
@@ -398,7 +419,7 @@ export function createLightsDirector({
       if (snapshot.state === 'stood-down' || snapshot.state === 'error') return;
       // Between retries nothing starts until the timer, a new claim or takeBack says so.
       if (snapshot.state === 'reconnecting' && !session && !retryDue) return;
-      if (session && sessionKey !== keyOf(winner)) { await stopSession(); continue; }
+      if (session && sessionKey !== keyOf(winner)) { await stopSession(winner); continue; }
       if (!session) { await startSession(winner); continue; }
       return;
     }
