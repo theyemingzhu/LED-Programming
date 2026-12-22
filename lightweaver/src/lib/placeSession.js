@@ -156,6 +156,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     mixedBrightness,
     ceiling,
     playing: status?.playlist?.playing === true,
+    // The card's Off switch, apart from brightness.
+    blackout: zones?.blackout === true || (zones?.zones?.length > 0 && zones.zones.every(item => item?.blackout === true)),
     // The card's own playlist block, so the piece view can say what is playing and for how long.
     playlist: status?.playlist && typeof status.playlist === 'object' ? status.playlist : null,
   };
@@ -165,7 +167,7 @@ function notFound(artwork, reason) {
   return {
     artworkId: artwork.id, name: text(artwork.name), cardId: text(artwork.cardId),
     host: '', reachable: false, reason, exact: false, sharedClock: false, bootId: '', firmwareBuild: null,
-    looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false,
+    looks: [], currentLookId: '', brightness: null, ceiling: null, playing: false, blackout: false,
   };
 }
 
@@ -257,7 +259,7 @@ function joinNames(names) {
 // ---- writes ----
 
 // The one control body for one piece, or null when this piece is skipped.
-//   action: { kind: 'look', name } | { kind: 'brightness', value } | { kind: 'playlist', verb }
+//   action: { kind: 'look', name } | { kind: 'brightness', value } | { kind: 'playlist', verb } | { kind: 'power', on }
 // Brightness never goes above the ceiling the piece reports.
 export function controlBody(piece, action) {
   if (action?.kind === 'look') {
@@ -271,6 +273,10 @@ export function controlBody(piece, action) {
     const wanted = unit(action.value);
     if (wanted === null) return null;
     return { brightness: piece.ceiling === null ? wanted : Math.min(wanted, piece.ceiling) };
+  }
+  // Off and On again, the same switch the phone player uses. Brightness is left as it was.
+  if (action?.kind === 'power') {
+    return typeof action.on === 'boolean' ? { blackout: !action.on } : null;
   }
   if (action?.kind === 'playlist') {
     return PLAYLIST_VERBS.includes(action.verb) ? { playlist: action.verb } : null;

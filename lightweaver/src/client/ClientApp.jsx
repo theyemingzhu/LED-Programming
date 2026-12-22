@@ -83,6 +83,10 @@ export default function ClientApp() {
   // The pattern bank colours the look swatches. Loaded after first paint, so the lights are never waiting on it.
   const [bank, setBank] = useState(null);
   useEffect(() => { let live = true; import('../lib/cardPatternBank.js').then(module => { if (live) setBank(module); }, () => {}); return () => { live = false; }; }, []);
+  // Look pictures on the piece's own shape, also fetched after first paint.
+  const [pictures, setPictures] = useState(null);
+  const [shapeRead, setShapeRead] = useState(0);
+  useEffect(() => { let live = true; import('./playerPictures.js').then(module => { if (live) setPictures(module); }, () => {}); return () => { live = false; }; }, []);
   // The private link's check: { phase: 'idle' | 'checking' | 'current' | 'ready' | 'updating' | 'done' | 'problem', ... }
   const [piece, setPiece] = useState({ phase: 'idle' });
   // Who the website said this private link is for; set only by a press on Check.
@@ -292,6 +296,8 @@ export default function ClientApp() {
       // Fetched only now: it carries Studio's card deployment code, which most visits never need.
       ({ loadFailure, loadVersionOntoCard } = await import('./clientProjectLoad.js'));
       await loadVersionOntoCard({ session: current, project: sent.project, revision, onStep: name => step(name, revision) });
+      // This phone now knows the piece's shape, for the look pictures.
+      try { (await import('./playerPictures.js')).rememberPlayerShape(current.identity.cardId, sent.project); setShapeRead(count => count + 1); } catch { /* the swatches stay */ }
       const next = await current.read();
       if (token !== generation.current || sessionRef.current !== current) return;
       setData(next); setAddId(next.controls.patterns[0]?.id || ''); setPatternEdits({}); setLookSelection(null);
@@ -328,6 +334,11 @@ export default function ClientApp() {
   const editEntries = entries => { setDraft(entries); setDirty(true); setNotice(''); };
   const patterns = data?.controls.patterns || [];
   const swatches = useMemo(() => patterns.map(pattern => lookSwatch(pattern, bank)), [data?.controls.patterns, bank]);
+  const shape = useMemo(() => (pictures && data ? pictures.findPlayerShape({
+    cardId: data.status.cardId, projectId: data.status.projectId || data.status.piece?.id,
+  }) : null), [pictures, data?.status.cardId, data?.status.projectId, data?.status.piece?.id, shapeRead]);
+  const looks = useMemo(() => patterns.map(pattern => pictures?.lookPicture(pattern, bank, shape) || null), [data?.controls.patterns, pictures, bank, shape]);
+  const stillOnly = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
   const activeId = data?.controls.activePatternId;
   const active = patterns.find(pattern => pattern.id === activeId);
   const switching = lookSelection && !lookSelection.error ? patterns.find(pattern => pattern.id === lookSelection.id) : null;
@@ -391,7 +402,9 @@ export default function ClientApp() {
               const failure = lookSelection?.id === pattern.id ? lookSelection.error : null;
               return <div className="cl-pattern-item" key={pattern.id}>
                 <button className="cl-pattern" data-testid={`player-look-${pattern.id}`} disabled={disabled} aria-pressed={selected} aria-busy={pending} onClick={() => selectLook(pattern.id)}>
-                  <span className="cl-swatch" aria-hidden="true" style={{ backgroundImage: swatches[index] }}>
+                  <span className="cl-swatch" aria-hidden="true" data-picture={looks[index] ? 'yes' : undefined} style={looks[index] ? undefined : { backgroundImage: swatches[index] }}>
+                    {/* Only the look that is on moves, to spare the phone's battery. */}
+                    {looks[index] && <pictures.ShapeTile {...looks[index]} points={shape.points} geometryHash={shape.hash} live={selected && !blackout && !stillOnly} />}
                     {selected && <span className="cl-active-tag">{activeLabel}</span>}
                     {pending && <span className="cl-switching"><span className="cl-switch-spinner" />Switching…</span>}
                   </span>
