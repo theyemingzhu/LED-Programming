@@ -352,7 +352,15 @@
   .home-nav-guest .home-nav-more { display: flex; position: relative; gap: var(--space-1); }
   /* The native picker retains the selected page and its keyboard position.
      The button text stays short when the current page has a long title. */
-  .home-nav-more select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: var(--text-touch-input); }
+  .home-nav-more select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: var(--text-touch-input);
+  }
   .home-nav-more:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
   .home-nav-item[aria-pressed="true"], .home-nav-more[data-active="true"] { box-shadow: none; border-color: var(--control-selected-edge); background: var(--control-selected); color: var(--control-selected-ink); }
   .home-status { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding-top: var(--space-2); border-top: 0; }
