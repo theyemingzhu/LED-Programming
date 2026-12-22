@@ -1271,6 +1271,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
       updateIntent={cardRoute.get('intent') === 'update-card'}
       cardLink={cardLink}
       cardLifecycle={cardLifecycle}
+      firmwareReleaseManifest={firmwareReleaseManifest}
       onFirmwareRecoveryState={onFirmwareRecoveryState}
       onConnectCard={onConnectCard}
       persistCurrentProjectToBrowser={saveProjectToBrowserGuarded}

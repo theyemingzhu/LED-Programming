@@ -1558,13 +1558,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, onFirmwareRecoveryState, onVerificationRegion, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, onFirmwareRecoveryState, onVerificationRegion, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     const preservingFixture = import.meta.env.DEV ? window.__LW_PRESERVING_UPDATE_FIXTURE__ || null : null;
     const handoff = nextCardConnectionAction({ intent: 'blank-card', capabilities });
     const [releaseState, setReleaseState] = useState({ state: 'loading', release: null, error: '' });
     const [updateReleaseState, setUpdateReleaseState] = useState({ state: 'loading', release: null, error: '' });
+    const [reinstallRequested, setReinstallRequested] = useState(false);
     const [cardState, setCardState] = useState({ state: 'idle', hardware: null, error: '' });
     const [eraseConfirmed, setEraseConfirmed] = useState(false);
     const [factoryResetTarget, setFactoryResetTarget] = useState(null);
@@ -1988,6 +1989,22 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const preservingDiscovery = Boolean(preservingMode && !uncertainUsbRecovery);
     const needsFactoryImage = Boolean(factoryReset || interruptedInstallFlowId
       || (!preservingDiscovery && !awaitingRememberedCardLink));
+    // The shell already verified the signed release manifest. It can answer
+    // a version question for this live card, never authorize a write or
+    // resume a transfer. Those still need the full ticket and application.
+    const summaryManifest = publishedManifest || firmwareReleaseManifest;
+    const canCompareRunningCard = preservingMode === 'wifi' && summaryManifest
+      && !recoverySession && cardLifecycle?.exactCard && cardLifecycle.installedControlsReady
+      && updateReadiness?.cardId === preservingCard?.id && updateReadiness?.bootId;
+    const aheadOfRelease = canCompareRunningCard && developmentFirmwareAheadOfRelease(updateReadiness, summaryManifest);
+    const verifiedCurrent = canCompareRunningCard && summaryManifest.buildId
+      && updateReadiness.buildId === summaryManifest.buildId
+      && updateReadiness.firmwareVersion === summaryManifest.firmwareVersion
+      && Number.isSafeInteger(summaryManifest.buildNumber) && summaryManifest.buildNumber > 0
+      && updateReadiness.buildNumber === summaryManifest.buildNumber;
+    const deferUpdateDownload = Boolean(!verifiedUpdateRelease && !reinstallRequested
+      && !recoverySession && !interruptedInstallFlowId
+      && (awaitingRememberedCardLink || verifiedCurrent || aheadOfRelease));
     useEffect(() => {
       if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
@@ -2007,6 +2024,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     }, [capabilities.canWebSerialInstall, needsFactoryImage, releaseAttempt]);
 
     useEffect(() => {
+      if (deferUpdateDownload) return undefined;
       let active = true;
       setUpdateReleaseState({ state: 'loading', release: null, error: '' });
       const testLoader = import.meta.env.DEV && window.__LW_LOAD_UPDATE_RELEASE_FOR_TEST__;
@@ -2015,7 +2033,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         .then(release => { if (active) setUpdateReleaseState({ state: 'ready', release, error: '' }); })
         .catch(error => { if (active) setUpdateReleaseState({ state: 'error', release: null, error: error?.message || String(error) }); });
       return () => { active = false; };
-    }, [releaseAttempt]);
+    }, [deferUpdateDownload, releaseAttempt]);
 
     useEffect(() => {
       mountedRef.current = true;
@@ -3182,16 +3200,6 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (!mountedRef.current || findingRef.current || installingRef.current) return;
       await findCard({ preservingTarget: target.id });
     };
-    // A matching revision alone blocks a redundant firmware write. A current
-    // result also needs this running card's signed version and build number.
-    const canCompareRunningCard = preservingMode === 'wifi' && publishedManifest
-      && !recoverySession && cardLifecycle?.exactCard && cardLifecycle.installedControlsReady
-      && updateReadiness?.cardId === preservingCard?.id && updateReadiness?.bootId;
-    const aheadOfRelease = canCompareRunningCard && developmentFirmwareAheadOfRelease(updateReadiness, publishedManifest);
-    const verifiedCurrent = canCompareRunningCard && alreadyOnPublishedFirmware
-      && updateReadiness.firmwareVersion === publishedManifest.firmwareVersion
-      && Number.isSafeInteger(publishedManifest.buildNumber) && publishedManifest.buildNumber > 0
-      && updateReadiness.buildNumber === publishedManifest.buildNumber;
     if (verifiedCurrent || aheadOfRelease) {
       const resume = embedded ? cardReturnDestination({ cardId: preservingCard.id, resumeDestination: 'patterns' }) : null;
       return (
@@ -3205,18 +3213,26 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                     ? `Card ${preservingCard.id} is running development version ${updateReadiness.firmwareVersion}.`
                     : `Card ${preservingCard.id} is running the verified release.`}
                 </p>
-                <strong>{aheadOfRelease && 'Latest signed release · '}{publishedManifest.firmwareVersion} · {formatFirmwareBuildLabel(publishedManifest)}</strong>
+                <strong>{aheadOfRelease && 'Latest signed release · '}{summaryManifest.firmwareVersion} · {formatFirmwareBuildLabel(summaryManifest)}</strong>
               </div>
               <div className="preserving-update-choice">
                 {resume ? (
                   <a className="btn primary" href={resume.hash} onClick={() => clearCardReturnIntent()}>{resume.label}</a>
                 ) : <a className="btn primary" href="#screen=card&section=overview">Back to Card</a>}
                 {capabilities.canWebSerialInstall && (
-                  <details className="preserving-update-details preserving-update-alternative">
+                  <details className="preserving-update-details preserving-update-alternative"
+                    onToggle={event => { if (event.currentTarget.open) setReinstallRequested(true); }}>
                     <summary>Need another way?</summary>
-                    <button className="btn" type="button" onClick={switchToPreservingUsb}>
-                      {aheadOfRelease ? 'Review the older release over USB' : 'Reinstall this build over USB while keeping card data'}
-                    </button>
+                    {verifiedUpdateRelease ? (
+                      <button className="btn" type="button" onClick={switchToPreservingUsb}>
+                        {aheadOfRelease ? 'Review the older release over USB' : 'Reinstall this build over USB while keeping card data'}
+                      </button>
+                    ) : updateReleaseState.state === 'error' ? (
+                      <div role="status">
+                        <span>Studio couldn't verify the download for USB reinstall.</span>
+                        <button className="btn" type="button" onClick={() => setReleaseAttempt(attempt => attempt + 1)}>Retry official firmware</button>
+                      </div>
+                    ) : <span role="status">Checking the signed USB download…</span>}
                     <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
                   </details>
                 )}
