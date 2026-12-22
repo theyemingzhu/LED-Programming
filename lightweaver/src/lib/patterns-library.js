@@ -1178,6 +1178,18 @@ const on = randomF(col * 23.1 + floor(phase * 15)) > (1 - params.density);
 return on ? hsv(0.35, head > 0 ? 0.0 : 0.8, clamp(trail + head * 1.5, 0, 1)) : rgb(0, 0, 0);`,
   },
   {
+    id: 'sunset', name: 'Sunset',
+    desc: 'Warm magenta, orange and gold drifting slowly, never blue or green',
+    preview: 'linear-gradient(90deg,#2a0830,#8a2050,#d04a18,#f1c40f,#d04a18,#8a2050,#2a0830)',
+    code:
+`// @param speed float 0.1 0.02 0.5
+const p = fract(x * 0.8 + y * 0.2 + time * params.speed * 0.25);
+const w = 0.5 - 0.5 * cos(p * PI * 2);
+const h = fract(0.9 + w * 0.22);
+const v = 0.55 + 0.3 * w;
+return hsv(h, 0.85, v);`,
+  },
+  {
     id: 'sunrise', name: 'Sunrise',
     desc: 'Warm horizon glow transitioning from deep purple to golden daylight',
     preview: 'linear-gradient(180deg, #220033 0%, #8800aa 30%, #ff4400 60%, #ff9900 80%, #ffdd00 100%)',
@@ -1188,7 +1200,7 @@ const t2 = fract(time * params.speed);
 const sunY = params.horizon + sin(t2 * PI) * 0.3;
 const d = abs(y - sunY);
 const glow = exp(-d * d * 40) + exp(-d * 6) * 0.4;
-const skyH = lerp(0.78, 0.08, clamp((y - sunY + 0.2) / 0.4, 0, 1));
+const skyH = fract(lerp(0.78, 1.08, clamp((y - sunY + 0.2) / 0.4, 0, 1)));
 const skyV = 0.3 + y * 0.4;
 return hsv(skyH, 0.9, clamp(skyV + glow, 0, 1));`,
   },
