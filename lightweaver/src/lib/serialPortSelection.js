@@ -7,6 +7,10 @@ const GRANT_LOOKUP_TIMEOUT_MS = 2500;
 
 export const USB_PERMISSION_MESSAGE = 'Studio needs permission to open this USB card. Check the browser permission and try again.';
 
+// COM here is the marking on a dual-socket board, independent of the
+// computer's serial device name. Single-socket boards still work as before.
+export const USB_SOCKET_HINT = 'If the card has sockets marked USB and COM, plug the data cable into COM only.';
+
 export function usbPermissionDenied(error) {
   return error?.name === 'SecurityError' || error?.name === 'NotAllowedError';
 }

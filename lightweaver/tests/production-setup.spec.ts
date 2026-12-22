@@ -906,10 +906,12 @@ test('Workshop offers the regular installer for new artwork before choosing a jo
   const ownCard = page.getByRole('link', { name: 'Set up a new card for your own artwork' });
   await expect(ownCard).toBeVisible();
   await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await expect(page.locator('.prod-action')).toContainText('plug the data cable into COM only');
   await page.getByRole('button', { name: 'Connect one USB card' }).click();
   await expect(page.getByRole('region', { name: 'Safe recovery' })).toContainText('USB released?Yes');
   await ownCard.click();
   await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible();
+  await expect(page.locator('.install-card-check')).toContainText('plug the data cable into COM only');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
   await expect(page).not.toHaveURL(/job=/);
   expect(await page.evaluate(() => [

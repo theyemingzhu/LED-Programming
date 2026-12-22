@@ -18,7 +18,7 @@ import { invalidateCardLinkOperationLease, reportDirectCardStatus, revalidateSha
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { connectESP, disconnectESP, flashFirmware, inspectConnectedESP } from '../lib/flash.js';
 import { serialPortCleanupState } from '../lib/flashConnection.js';
-import { selectEspSerialPort } from '../lib/serialPortSelection.js';
+import { selectEspSerialPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { flashFirmwareAndRelease, resetEspIntoApp } from '../lib/flashWorkflow.js';
 import { validateInstallHardware, validateProductionInstallRelease } from '../lib/flashPlan.js';
 import { loadProductionFirmwareRelease } from '../lib/firmwareRelease.js';
@@ -1272,6 +1272,8 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
               {job && <section className="prod-action" ref={actionRef} aria-live="polite">
                 <div className="prod-section-head"><div><span className="prod-kicker">Current action</span><h2>{run?.state?.replaceAll('-', ' ') || 'Preparing'}</h2></div>{hardware && <span className="prod-card-id">{hardware.cardId}</span>}</div>
                 <p className="prod-status" role="status">{status}</p>
+                {run?.state === 'connect-card' && release.state === 'ready' && !busy && !usbConnected && !usbOwnershipBlocked
+                  && <p className="prod-status">{USB_SOCKET_HINT}</p>}
                 {release.state === 'loading' && <p>Verifying and preloading official firmware…</p>}
                 {!recovery && <>{run?.state === 'connect-card' && <button className="btn primary" type="button" disabled={busy || release.state !== 'ready' || usbOwnershipForeign} onClick={connectCard}>{busy ? 'Inspecting card…' : 'Connect one USB card'}</button>}
                 {usbOwnershipForeign && retainedUsb.connection && <button className="btn" type="button" disabled={busy || retainedUsb.releasing} onClick={() => void releaseRetainedUsbOwnership()}>{retainedUsb.releasing ? 'Releasing retained USB…' : 'Release retained USB safely'}</button>}

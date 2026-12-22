@@ -352,6 +352,35 @@ test('a verified cable replaces the old network search while both setup addresse
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
 
+test('a new card can switch to the COM socket after the remembered port will not open', async ({ page }) => {
+  const card = await installCable(page, true);
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  const find = page.getByRole('button', { name: 'Find connected card' });
+  await expect(find).toBeEnabled();
+  await expect(page.locator('.install-card-check')).toContainText('plug the data cable into COM only');
+  await page.evaluate(() => {
+    const serial = (navigator as any).serial;
+    const busy = {
+      getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+      open: async () => {
+        (window as any).__busyOpens = ((window as any).__busyOpens || 0) + 1;
+        throw new DOMException('Port failed to open', 'NetworkError');
+      },
+    };
+    serial.getPorts = async () => [busy];
+  });
+  await find.click();
+  await expect(page.getByText(/Studio could not open this USB card/).first()).toBeVisible();
+  await find.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__firstUsb)).toEqual({
+    chooser: 1, opens: 1, closes: 1, commands: ['hello'],
+  });
+  expect(await page.evaluate(() => (window as any).__busyOpens)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__activeChoice)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  await finishHostedCheck(page, card);
+});
+
 for (const matches of [true, false]) {
   test('manual Find on an addressless pairing ' + (matches
     ? 'reconnects over the approved cable without resetting a running card'
