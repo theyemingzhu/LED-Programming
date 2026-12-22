@@ -58,6 +58,8 @@ async function readFirstAction(page: Page, step: string): Promise<FirstActionRep
       .find(el => visible(el) && textOf(el) && textOf(el) !== heading);
     const chromeButton = el => (
       el.classList.contains('lw-setup-phase-head')
+      || el.classList.contains('card-settings-jump')
+      || el.closest('.card-settings-heading')
       || el.classList.contains('lw-setup-identity-door')
       || el.classList.contains('lw-identity-name')
       || el.classList.contains('lw-status-update')
@@ -118,6 +120,8 @@ async function pairFromSetup(page: Page, note: string) {
 }
 
 async function expectInstalledPlayback(page: Page, card: CardSimulator) {
+  const settings = page.getByRole('button', { name: 'Card setup and settings', exact: true });
+  if (await settings.isVisible()) await settings.click();
   const previousPattern = card.playingId();
   const targetPattern = card.state.patterns.find(pattern => pattern.id !== previousPattern)!;
   const writesBefore = card.requests.filter(request => request.method === 'POST').length;
@@ -202,7 +206,7 @@ test('[FA-plugged-loaded] a plugged-in loaded card pairs explicitly, then opens 
     .toBe(spec.projectName);
   const after = await captureStep(page, 'fa-plugged-loaded-connected');
   expect(after.firstHeading).not.toMatch(/newer card release|update/i);
-  expectOneFirstAction(after, /^Control installed project$/, 'paired loaded card');
+  expectOneFirstAction(after, /^Continue Matrix piece/, 'paired loaded card');
 
   await expectInstalledPlayback(page, card);
   await page.getByTestId('setup-identity-lights').click();
@@ -314,7 +318,7 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
   await expect(page.getByTestId('setup-journey')).toHaveAttribute('data-journey-complete', 'true');
   const report = await captureStep(page, 'fa-wifi-saved');
   expect(report.firstHeading).not.toMatch(/join the|setup network/i);
-  expectOneFirstAction(report, /^Control installed project$/, 'Wi-Fi already saved');
+  expectOneFirstAction(report, /^Continue Matrix piece/, 'Wi-Fi already saved');
 
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
@@ -337,7 +341,7 @@ test('[FA-remembered] a remembered complete install still opens lights as a door
   const report = await captureStep(page, 'fa-remembered-complete');
   expect(report.heading).toMatch(/matrix piece|your lightweaver|lightweaver card/i);
   expect(report.firstHeading).not.toMatch(/newer card release|update/i);
-  expectOneFirstAction(report, /^Control installed project$/, 'remembered complete install');
+  expectOneFirstAction(report, /^Continue Matrix piece/, 'remembered complete install');
   await expectInstalledPlayback(page, card);
 });
 

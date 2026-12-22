@@ -2,6 +2,7 @@
 // card, its firmware and the project it plays. Practice card, Fast timing: this
 // is wording, routing and open/close rules, not timing.
 import { test, expect } from '@playwright/test';
+import { createDefaultProject } from '../src/lib/projectModel.js';
 import { readFile } from 'node:fs/promises';
 import { createCardSimulator, readyInstallProject } from './harness/cardSimulator';
 import { LAYOUT_BACKUP_CARD_STATE, cardState } from './harness/cardStates';
@@ -160,22 +161,120 @@ test('with an older build and a differing project, the project gets the primary 
   }
 });
 
-test('Card Home carries one health line: project, firmware and online, with nothing stacked above it', async ({ page }) => {
+test('Card keeps the specific project difference without a contradictory all-clear', async ({ page }) => {
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');
-  const line = page.getByTestId('card-health-line');
-  await expect(line).toBeVisible({ timeout: 40000 });
-  await expect(page.getByTestId('card-health-project')).toHaveText('Project matches');
-  await expect(page.getByTestId('card-health-firmware')).toHaveText('Firmware current');
+  await expect(page.getByTestId('card-draft-difference')).toContainText(/pixel count|light count|number of lights/i, { timeout: 40000 });
+  await expect(page.getByTestId('card-health-line')).toHaveCount(0);
+  await expect(page.getByText('Project matches', { exact: true })).toHaveCount(0);
   await expect(page.getByTestId('card-detected-state')).toHaveCount(0);
-  await expect(line).toHaveCount(1);
+  await expect(page.getByTestId('setup-identity-connection')).toHaveAccessibleName(/Connected/);
+  await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
 });
 
-test('the health line says Update available for an older build and Project differs for another project', async ({ page }) => {
+test('a different project and an older build keep both actions together in the summary', async ({ page }) => {
   const card = await differingCard(page, olderRelease);
   await openAt(page, card, '#screen=card');
-  await expect(page.getByTestId('card-health-line')).toBeVisible({ timeout: 40000 });
-  await expect(page.getByTestId('card-health-project')).toHaveText('Project differs');
-  await expect(page.getByTestId('card-health-project')).toHaveAttribute('data-tone', 'attention');
-  await expect(page.getByTestId('card-health-firmware')).toHaveText('Update available');
+  await expect(summary(page)).toBeVisible({ timeout: 40000 });
+  await expect(page.getByTestId('card-summary-project')).toContainText('Gallery Lotus');
+  await expect(page.getByTestId('card-summary-update')).toHaveText('Update card');
+  await expect(page.getByTestId('card-health-line')).toHaveCount(0);
+});
+
+test('Card offers new or existing projects on desktop and phone and protects unsaved edits', async ({ page }) => {
+  const card = await matchingCard(page, onRelease);
+  await openAt(page, card, '#screen=card');
+  const start = page.getByRole('button', { name: 'Start a new project', exact: true });
+  const load = page.getByRole('button', { name: 'Load an existing project', exact: true });
+  await expect(page.getByTestId('setup-project-name-edit')).toBeVisible({ timeout: 40000 });
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await expect(load).toBeInViewport({ ratio: 1 });
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/card-' + width + '.png' });
+  }
+  await load.click();
+  const library = page.getByRole('dialog', { name: 'Projects' });
+  await expect(library).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(library).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.getByTestId('setup-project-name-edit').click();
+  const name = page.getByTestId('setup-project-name-input');
+  await name.fill('Tree in progress');
+  await name.press('Enter');
+  await start.click();
+  const confirm = page.getByRole('dialog', { name: 'Replace current project?' });
+  await expect(confirm).toContainText('Tree in progress');
+  await confirm.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByTestId('setup-project-name-edit')).toContainText('Tree in progress');
+  await start.click();
+  await confirm.getByRole('button', { name: 'Replace project' }).click();
+  await expect(page).toHaveURL(/screen=layout/);
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('Load an existing project opens a saved browser project without writing to the card', async ({ page }) => {
+  const saved = createDefaultProject();
+  saved.id = 'lwproj-gallery-tree';
+  saved.name = 'Gallery Tree';
+  saved.layout.starterPending = false;
+  await page.addInitScript(project => {
+    localStorage.setItem('lw_project_library_v1', JSON.stringify({
+      version: 1, records: [{
+        id: 'saved-tree', name: project.name, createdAt: 1, updatedAt: 1,
+        projectVersion: project.version, project,
+      }],
+    }));
+  }, saved);
+  const card = await matchingCard(page, onRelease);
+  await openAt(page, card, '#screen=card');
+  await page.getByRole('button', { name: 'Load an existing project', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Projects' });
+  await library.getByRole('button', { name: 'Open Gallery Tree', exact: true }).click();
+  await expect(library).toBeHidden();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(saved.id);
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('Card leads with the current draft and keeps hardware choices out of the first view', async ({ page }) => {
+  const card = await matchingCard(page, onRelease);
+  await openAt(page, card, '#screen=card');
+  const chooser = page.getByRole('region', { name: 'Choose a project' });
+  const resume = chooser.getByRole('button', { name: 'Continue Matrix piece', exact: true });
+  const settings = chooser.getByRole('button', { name: 'Card setup and settings', exact: true });
+  const facts = page.getByTestId('card-facts');
+  await expect(facts).toBeVisible({ timeout: 40000 });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(resume).toBeInViewport({ ratio: 1 });
+    await expect(facts).not.toBeInViewport({ timeout: 2500 });
+    await expect(page.getByTestId('setup-identity-row')).not.toBeInViewport();
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    await expect(chooser.getByRole('button').first()).toHaveAccessibleName('Continue Matrix piece');
+  }
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await settings.click();
+  await expect(facts).toBeInViewport();
+  await expect(page.getByTestId('topbar-projects')).toBeInViewport();
+  if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/settings.png' });
+  await page.getByRole('button', { name: 'Back to projects', exact: true }).click();
+  await expect(resume).toBeInViewport({ ratio: 1 });
+  await expect(facts).not.toBeInViewport();
+  await resume.click();
+  await expect(page).toHaveURL(/screen=layout/);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').name)).toBe('Matrix piece');
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+});
+
+test('Card with no draft starts with a new project and still offers saved work', async ({ page }) => {
+  const card = createCardSimulator({ ...cardState('factory-blank'), ...onRelease }, { cardId: CARD_ID });
+  await card.install(page);
+  await openAt(page, card, '#screen=card&section=overview');
+  const chooser = page.getByRole('region', { name: 'Choose a project' });
+  await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected', { timeout: 20000 });
+  await expect(chooser.getByRole('button').first()).toHaveAccessibleName('Start a new project');
+  await expect(chooser.getByRole('button', { name: 'Load an existing project' })).toBeInViewport();
+  await expect(chooser.getByRole('button', { name: /^Continue / })).toHaveCount(0);
+  if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/blank.png' });
 });

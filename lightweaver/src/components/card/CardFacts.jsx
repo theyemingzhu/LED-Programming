@@ -368,7 +368,7 @@ export function CardFacts({
       <div className="lw-mod-head">
         <span className={`lw-led${pinEvidence.livePins !== null ? ' is-live' : ''}`} aria-hidden="true" />
         <span className="t">This card</span>
-        <span className="m">ESP32-S3{installedBuildLabel && ` · ${developmentBuild ? 'build' : 'release'} ${installedBuildLabel}`}</span>
+        <span className="m">ESP32-S3{developmentBuild && ' · build dev'}</span>
       </div>
       <div className="lw-facts-grid">
         <div className="lw-facts-col">
@@ -532,7 +532,7 @@ export function CardFacts({
         </div>
         <div className="lw-facts-col">
           <Row
-            label="Release"
+            label="Card software"
             hint={releaseHint}
             hintTone={updateRequired ? 'warn' : ''}
             // Advice is never cut off with an ellipsis: these hints are
@@ -552,7 +552,9 @@ export function CardFacts({
               <Readout dim={installedBuildLabel === null}>{installedBuildLabel ?? 'Unknown'}</Readout>
             ) : (
               <a className="lw-rv-link" href={releaseHref} data-testid="fact-release-open" title="Card software" onClick={linkTo(releaseHref)}>
-                <Readout dim={installedBuildLabel === null}>{installedBuildLabel ?? 'Unknown'}</Readout>
+                <Readout dim={installedBuildLabel === null}>
+                  {firmwareStatus?.state === 'current' && installedBuildLabel ? 'View updates' : installedBuildLabel ?? 'Unknown'}
+                </Readout>
                 <span className="lw-sr-only"> Card software</span>
                 <Icon.Go />
               </a>
