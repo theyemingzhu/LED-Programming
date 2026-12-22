@@ -441,6 +441,13 @@ export function createAccountStore(repository, options = {}) {
     }
     const identity = accountIdentity(result.account);
     if (result.session.passwordless_email) identity.mustChangePassword = false;
+    if (authenticationOptions.sessionDetails) {
+      return {
+        identity,
+        passwordless: Boolean(result.session.passwordless_email),
+        remainingSeconds: Math.floor((Date.parse(result.session.expires_at) - currentMs) / 1000),
+      };
+    }
     return authenticationOptions.includeGeneration
       ? {
           identity,

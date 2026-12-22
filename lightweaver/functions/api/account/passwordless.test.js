@@ -7,6 +7,7 @@ import { Miniflare } from 'miniflare';
 import { handleAccountPagesRequest } from './[[path]].js';
 import { handleLibraryPagesRequest } from '../library/[[path]].js';
 import { createD1AccountStore } from '../library/_shared/accountStore.js';
+import { handleOwnerStudio } from '../owner/studio.js';
 
 const ROOT = 'https://studio.example.test';
 const EMAIL = 'founder@example.test';
@@ -87,17 +88,17 @@ async function fixture(t) {
     await db.prepare('INSERT INTO account_sign_in_emails (email, account_id) VALUES (?, ?)')
       .bind(email, owner.id).run();
   }
-  function library(path, cookie, body, method = body ? 'POST' : 'GET', options = {}) {
+  function library(path, cookie, body, method = body ? 'POST' : 'GET', options = {}, headers = {}) {
     return handleLibraryPagesRequest({
       env,
       request: new Request(`${ROOT}/api/library/${path}`, {
         method,
-        headers: { cookie, ...(body ? { 'content-type': 'application/json', origin: ROOT } : {}) },
+        headers: { cookie, ...headers, ...(body ? { 'content-type': 'application/json', origin: ROOT } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       }),
     }, { accountStore, ...options });
   }
-  return { env, db, owner, mail, request, library, staff, migrateAndLink, advance: ms => { time += ms; },
+  return { env, db, owner, mail, request, library, staff, accountStore, migrateAndLink, advance: ms => { time += ms; },
     setExchange: handler => { exchange = handler; } };
 }
 
@@ -107,6 +108,311 @@ function cookieFrom(response) {
   assert.ok(header);
   return header.split(';')[0];
 }
+
+const DAY = 86400_000;
+const expected = username => ({ 'X-Lightweaver-Account': username });
+async function savedFixture(t) {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  const worker = await f.accountStore.createPasswordlessAccount({
+    email: 'alex@example.test', displayName: 'Studio founder', role: 'worker',
+  });
+  const jar = new Map();
+  const cookie = () => [...jar].map(([name, value]) => name + '=' + value).join('; ');
+  function apply(response) {
+    for (const value of response.headers.getSetCookie()) {
+      const [name, token] = value.split(';')[0].split('=');
+      assert.match(name, /^__Host-lightweaver_/);
+      if (name === '__Host-lightweaver_oauth') {
+        assert.match(value, /^__Host-lightweaver_oauth=; Path=\/; Max-Age=0; HttpOnly; Secure; SameSite=Lax$/);
+        continue;
+      }
+      assert.match(value, /Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=\d+$/);
+      if (token) jar.set(name, token);
+      else jar.delete(name);
+    }
+    return response;
+  }
+  async function call(path, username, body, extra = {}) {
+    const headers = { cookie: cookie(), 'sec-fetch-site': 'same-origin', ...(username && expected(username)), ...extra };
+    return apply(await f.request(path, { headers, body }));
+  }
+  async function login(email = EMAIL) {
+    await call('email/start', null, { email });
+    assert.equal(f.mail.at(-1).to, email);
+    const response = await call('email/verify', null, { email, code: codeFrom(f.mail.at(-1)) });
+    assert.equal(response.status, 200);
+    return (await response.json()).session;
+  }
+  async function current() {
+    const response = await call('session');
+    if (response.status === 401) return '-';
+    assert.equal(response.status, 200);
+    return (await response.json()).session.username;
+  }
+  async function list(username) {
+    const response = await call('saved', username);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(response.headers.getSetCookie(), []);
+    const { accounts, limit } = await response.json();
+    assert.equal(limit, 3);
+    for (const account of accounts) {
+      assert.deepEqual(Object.keys(account).sort(), ['displayName', 'mustChangePassword', 'role', 'username']);
+    }
+    return accounts.map(account => account.username);
+  }
+  return { ...f, worker, jar, cookie, apply, call, login, current, list };
+}
+
+async function failure(response, status, code) {
+  assert.equal(response.status, status);
+  assert.deepEqual(response.headers.getSetCookie(), []);
+  assert.equal((await response.json()).error.code, code);
+}
+
+test('saved accounts require trusted consent, keep Google callback state separate and switch the exact chosen account', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  const b = f.worker.username;
+  assert.deepEqual(await f.list(a), []);
+  await failure(await f.call('remember', a, {}), 400, 'invalid_request');
+  await failure(await f.call('remember', a, { trusted: false }), 400, 'invalid_request');
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await (await f.call('remember', a, { trusted: true })).json(), { remembered: true });
+  }
+  assert.deepEqual(await f.list(a), []);
+  // Google returns with only the Lax OAuth cookie, without prior Strict cookies.
+  for (let i = 0; i < 2; i++) {
+    const login = await googleVisitor(f, { email: 'alex@example.test', subject: 'approved-alex', hd: 'example.test' });
+    assert.equal(login.headers.get('location'), '/?lwSignIn=success');
+    f.apply(login);
+    assert.equal(await f.current(), b);
+    assert.equal([...f.jar.keys()].filter(key => key.includes('_active_')).length, 1);
+    assert.deepEqual(await f.list(b), [a]);
+  }
+  for (const [from, to] of [[b, a], [a, b], [b, a]]) {
+    const result = await f.call('switch', from, { username: to });
+    assert.equal((await result.json()).session.username, to);
+    assert.equal(await f.current(), to);
+    assert.deepEqual(await f.list(to), [from]);
+    assert.equal([...f.jar.keys()].filter(key => key.includes('_active_')).length, 1);
+  }
+  const before = f.cookie();
+  assert.deepEqual(await (await f.call('logout', a, {})).json(), { loggedOut: true });
+  assert.equal(await f.current(), '-');
+  assert.equal((await f.request('session', { headers: { cookie: before } })).status, 401);
+  assert.deepEqual(await f.list('-'), [b]);
+  assert.equal((await f.call('switch', '-', { username: b })).status, 200);
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), []);
+});
+
+test('saved account changes reject stale identities, cross-origin reads, unsafe bodies and mismatched project writes before mutation', async t => {
+  const f = await savedFixture(t);
+  await failure(await f.call('remember', '-', { trusted: true }), 401, 'unauthenticated');
+  const a = (await f.login()).username;
+  await f.call('remember', a, { trusted: true });
+  const b = (await f.login('alex@example.test')).username;
+  const stale = expected(a);
+  const ownerPage = await handleOwnerStudio({
+    env: f.env, request: new Request(ROOT + '/api/owner/studio', { headers: { cookie: f.cookie() } }),
+  }, { accountStore: f.accountStore });
+  assert.equal(ownerPage.status, 403);
+  assert.ok((await ownerPage.text()).includes('data-account="' + b + '"'));
+  for (const headers of [{ origin: 'https://other.example.test' }, { 'sec-fetch-site': 'same-site' }]) {
+    await failure(await f.call('saved', b, undefined, headers), 403, 'invalid_origin');
+  }
+  await failure(await f.request('saved', { headers: { cookie: f.cookie() } }), 403, 'invalid_origin');
+  await failure(await f.call('saved', a), 409, 'account_changed');
+  await failure(await f.call('email/start', a, { email: EMAIL }), 409, 'account_changed');
+  for (const [path, body] of [
+    ['remember', { trusted: true }], ['switch', { username: a }], ['forget', { username: a }],
+    ['logout', {}], ['logout', { all: true }], ['password', { password: 'fixture-new-password' }],
+  ]) {
+    await failure(await f.call(path, a, body), 409, 'account_changed');
+    await failure(await f.call(path, null, body), 409, 'account_changed');
+    await failure(await f.request(path, {
+      headers: { cookie: f.cookie(), ...expected(b) }, body, sameOrigin: false,
+    }), 403, 'invalid_origin');
+  }
+  await failure(await f.call('switch', b, { username: b }), 401, 'account_unavailable');
+  await failure(await f.call('forget', b, { username: b }), 401, 'account_unavailable');
+  await failure(await f.call('switch', b, { username: [] }), 400, 'invalid_request');
+  await failure(await f.library('projects', f.cookie(), undefined, 'GET', {}, stale), 409, 'account_changed');
+  for (const headers of [stale, {}]) {
+    for (const path of ['projects', 'accounts', 'firmware-update-grant']) {
+      await failure(await f.library(path, f.cookie(), {}, 'POST', {}, headers), 409, 'account_changed');
+    }
+  }
+  const draft = {
+    title: 'One worker draft',
+    project: { version: 3, id: 'lwproj-worker-new', name: 'One worker draft',
+      layout: { strips: [] }, pattern: {}, show: {}, live: {}, devices: {} },
+  };
+  await failure(await f.library('projects', f.cookie(), draft, 'POST', {}, stale), 409, 'account_changed');
+  assert.equal((await f.library('projects', f.cookie(), draft, 'POST', {}, expected(b))).status, 201);
+  const result = await f.library('projects', f.cookie(), undefined, 'GET', {}, expected(b));
+  assert.equal((await result.json()).projects.length, 1);
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), [a]);
+});
+
+test('saved accounts never make an old session active when renewal arrives after a switch, login or logout', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  await f.call('remember', a, { trusted: true });
+  f.advance(2 * DAY);
+  const delayedA = await f.request('session', { headers: { cookie: f.cookie() } });
+  assert.ok(delayedA.headers.getSetCookie().length);
+  const b = (await f.login('alex@example.test')).username;
+  f.apply(delayedA);
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), [a]);
+  f.advance(2 * DAY);
+  const delayedB = await f.request('session', { headers: { cookie: f.cookie() } });
+  assert.ok(delayedB.headers.getSetCookie().length);
+  const switchToA = await f.call('switch', b, { username: a });
+  assert.equal(switchToA.status, 200);
+  for (const header of switchToA.headers.getSetCookie().filter(value => value.includes('_active_') && !value.includes('Max-Age=0'))) {
+    assert.ok(header.endsWith('Max-Age=' + 88 * 86400), 'Switching itself must not add lifetime.');
+  }
+  f.apply(delayedB);
+  const withoutGuard = f.cookie().split('; ').filter(value => !value.startsWith('__Host-lightweaver_choice=')).join('; ');
+  assert.equal((await f.request('session', { headers: { cookie: withoutGuard } })).status, 401);
+  assert.equal(await f.current(), a);
+  assert.deepEqual(await f.list(a), [b]);
+  assert.equal((await f.call('logout', a, {})).status, 200);
+  f.apply(delayedB);
+  assert.equal(await f.current(), '-');
+  assert.deepEqual(await f.list('-'), [b]);
+  f.advance(181 * DAY);
+  f.jar.delete('__Host-lightweaver_choice');
+  assert.equal(await f.current(), '-');
+  assert.deepEqual(await f.list('-'), []);
+});
+
+test('saved account cap is three peers, a full swap keeps every peer and sign-out-all revokes each copied session', async t => {
+  const f = await savedFixture(t);
+  const users = [(await f.login()).username];
+  const cookies = [f.cookie()];
+  for (const email of ['alex@example.test', 'lin@example.test', 'eve@example.test']) {
+    if (!email.startsWith('alex')) {
+      await f.accountStore.createPasswordlessAccount({ email, displayName: 'Another worker', role: 'worker' });
+    }
+    assert.equal((await f.call('remember', users.at(-1), { trusted: true })).status, 200);
+    users.push((await f.login(email)).username);
+    cookies.push(f.cookie());
+  }
+  const [a, b, c, d] = users;
+  assert.deepEqual(await f.list(d), [a, b, c]);
+  await failure(await f.call('remember', d, { trusted: true }), 409, 'account_limit');
+  assert.equal((await f.call('switch', d, { username: b })).status, 200);
+  assert.deepEqual(await f.list(b), [a, d, c]);
+  assert.deepEqual(await (await f.call('forget', b, { username: a })).json(), { removed: true });
+  assert.deepEqual(await f.list(b), [d, c]);
+  assert.equal((await f.request('session', { headers: { cookie: cookies[0] } })).status, 401);
+  assert.equal((await f.call('remember', b, { trusted: true })).status, 200);
+  assert.deepEqual(await (await f.call('logout', b, { all: true })).json(), { loggedOut: true });
+  assert.deepEqual(await f.list('-'), []);
+  assert.equal(await f.current(), '-');
+  for (const cookie of cookies) assert.equal((await f.request('session', { headers: { cookie } })).status, 401);
+});
+
+test('saved accounts become unavailable on disabled, unlisted, unlinked and elapsed sessions without disturbing the active one', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  await f.call('remember', a, { trusted: true });
+  f.advance(2 * DAY);
+  const b = (await f.login('alex@example.test')).username;
+  async function unavailable() {
+    assert.deepEqual(await f.list(b), []);
+    await failure(await f.call('switch', b, { username: a }), 401, 'account_unavailable');
+    assert.equal(await f.current(), b);
+  }
+  const change = statement => f.db.prepare('UPDATE accounts SET ' + statement + ' WHERE id = ?').bind(f.owner.id).run();
+  await change("status = 'disabled'");
+  await unavailable();
+  await change("status = 'active', staff_list_email = 'founder@example.test'");
+  await unavailable();
+  f.staff.ask = async () => { throw new Error('staff unavailable'); };
+  await unavailable();
+  await change('staff_list_email = NULL');
+  await f.db.prepare('DELETE FROM account_sign_in_emails WHERE email = ?').bind(EMAIL).run();
+  await unavailable();
+  await f.db.prepare('INSERT INTO account_sign_in_emails (email, account_id) VALUES (?, ?)').bind(EMAIL, f.owner.id).run();
+  assert.deepEqual(await f.list(b), [a]);
+  f.advance(87 * DAY);
+  assert.deepEqual(await f.list(b), [a]);
+  f.advance(DAY);
+  await unavailable();
+});
+
+test('saved account operations stay out of legacy mode and cannot retain a password-only login', async t => {
+  const f = await savedFixture(t);
+  const login = await f.call('login', '-', { username: 'founder', password: 'unused-temporary-password' });
+  assert.equal(login.status, 200);
+  await failure(await f.call('remember', 'founder', { trusted: true }), 401, 'account_unavailable');
+  f.env.STUDIO_PASSWORDLESS_AUTH_ENABLED = 'false';
+  await failure(await f.call('saved', 'founder'), 404, 'not_found');
+  await failure(await f.call('remember', 'founder', { trusted: true }), 404, 'not_found');
+  assert.equal((await f.call('logout', null, {})).status, 200);
+  assert.equal(await f.current(), '-');
+  assert.equal((await f.call('login', '-', { username: 'founder', password: 'unused-temporary-password' })).status, 200);
+  assert.equal(await f.current(), 'founder');
+});
+
+test('saved accounts stay opt-in and the selected login keeps rolling past the selection guard lifetime', async t => {
+  const f = await savedFixture(t);
+  await f.login();
+  const b = (await f.login('alex@example.test')).username;
+  assert.deepEqual(await f.list(b), []);
+  for (const days of [89, 89]) {
+    f.advance(days * DAY);
+    assert.equal(await f.current(), b);
+  }
+  f.advance(3 * DAY);
+  f.jar.delete('__Host-lightweaver_choice');
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), []);
+  assert.equal([...f.jar.keys()].filter(key => key.includes('_active_')).length, 0);
+  assert.equal((await f.call('logout', b, {})).status, 200);
+  assert.equal(await f.current(), '-');
+});
+
+test('saved account logout-all also revokes a pre-callback cookie and works from signed out', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  const previous = f.cookie();
+  f.apply(await googleVisitor(f, { email: 'alex@example.test', subject: 'approved-alex', hd: 'example.test' }));
+  const b = f.worker.username;
+  assert.equal((await f.call('logout', b, { all: true })).status, 200);
+  assert.equal((await f.request('session', { headers: { cookie: previous } })).status, 401);
+  f.advance(61_000); // The first address is still inside its one-minute resend window.
+  await f.login();
+  await f.call('remember', a, { trusted: true });
+  const copied = f.cookie();
+  await f.login('alex@example.test');
+  await f.call('logout', b, {});
+  assert.deepEqual(await f.list('-'), [a]);
+  await failure(await f.call('logout', a, { all: true }), 409, 'account_changed');
+  assert.equal((await f.call('logout', '-', { all: true })).status, 200);
+  assert.equal((await f.request('session', { headers: { cookie: copied } })).status, 401);
+  assert.deepEqual(await f.list('-'), []);
+});
+
+test('saved account switch checks revocation after listing and never falls back to an invalidated session', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  const first = f.jar.get('__Host-lightweaver_session');
+  await f.call('remember', a, { trusted: true });
+  const b = (await f.login('alex@example.test')).username;
+  assert.deepEqual(await f.list(b), [a]);
+  await f.accountStore.revokeSession(first);
+  await failure(await f.call('switch', b, { username: a }), 401, 'account_unavailable');
+  assert.deepEqual(await f.list(b), []);
+  assert.equal(await f.current(), b);
+});
 
 test('passwordless readiness fails closed until D1 migration and an approved owner exist', async t => {
   const f = await fixture(t);
@@ -446,7 +752,7 @@ async function shareFixture(t, { mandala = false } = {}) {
   return { f, owner, official, share, token };
 }
 
-async function googleVisitor(f, { email, subject, share, options = {} }) {
+async function googleVisitor(f, { email, subject, share, hd, options = {} }) {
   const keys = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
@@ -458,7 +764,7 @@ async function googleVisitor(f, { email, subject, share, options = {} }) {
   const nonce = authorization.searchParams.get('nonce');
   const cookie = started.headers.getSetCookie()[0].split(';')[0];
   f.setExchange(async () => Response.json({
-    id_token: await new SignJWT({ nonce, email, email_verified: true })
+    id_token: await new SignJWT({ nonce, email, email_verified: true, hd })
       .setProtectedHeader({ alg: 'RS256', kid: 'tests' })
       .setSubject(subject).setIssuer('https://accounts.google.com').setAudience(credentials.STUDIO_GOOGLE_CLIENT_ID)
       .setIssuedAt(clockStart / 1000).setExpirationTime(clockStart / 1000 + 60).sign(keys.privateKey),

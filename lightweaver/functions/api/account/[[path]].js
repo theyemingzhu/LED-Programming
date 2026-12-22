@@ -1,10 +1,20 @@
 import {
+  ACCOUNT_HEADER,
+  SAVED_ACCOUNT_LIMIT,
+  accountChanged,
+  browserSessionTokens,
+  hasSessionSelection,
+  obsoleteSessionCookies,
   readSessionCookie,
+  renewSessionCookies,
+  savedSessionCookie,
+  savedSessionTokens,
+  selectSession,
   serializeSessionCookie,
   serializeSessionCookieRemoval,
 } from '../library/_shared/accountAuth.js';
 import { createD1AccountStore } from '../library/_shared/accountStore.js';
-import { handleStudioPasswordless } from '../library/_shared/passwordlessAuth.js';
+import { handleStudioPasswordless, studioPasswordlessEnabled } from '../library/_shared/passwordlessAuth.js';
 
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',
@@ -14,11 +24,10 @@ const MAX_ACCOUNT_BODY_BYTES = 8 * 1024;
 const MAX_USERNAME_LENGTH = 64;
 const MAX_PASSWORD_LENGTH = 256;
 
-function jsonResponse(value, status = 200, headers = {}) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: { ...NO_STORE_HEADERS, ...headers },
-  });
+function jsonResponse(value, status = 200, cookies = []) {
+  const headers = new Headers(NO_STORE_HEADERS);
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  return new Response(JSON.stringify(value), { status, headers });
 }
 
 function errorResponse(status, code, message) {
@@ -147,10 +156,110 @@ function requireNewPassword(body) {
   }
 }
 
+function changedAccount() {
+  return errorResponse(409, 'account_changed', 'The signed-in account changed. Check your account and try again.');
+}
+
+function unavailableAccount() {
+  return errorResponse(401, 'account_unavailable', 'Sign in again to use that account.');
+}
+
+function sameOriginRead(request) {
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin') return false;
+  return request.headers.has('origin') ? requireSameOrigin(request) : site === 'same-origin';
+}
+
+async function manageAccounts(path, request, store, enabled) {
+  const list = path === 'saved';
+  if (request.method !== (list ? 'GET' : 'POST')) {
+    return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.');
+  }
+  if (!(list ? sameOriginRead(request) : requireSameOrigin(request))) {
+    return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.');
+  }
+  const body = list ? {} : await readJson(request);
+  const token = readSessionCookie(request);
+  const saved = savedSessionTokens(request);
+  const logout = path === 'logout';
+  const all = logout && enabled && body.all === true;
+  const current = token ? await store.authenticateSession(token, { sessionDetails: true }) : null;
+  const identity = current?.identity;
+  const requireExpected = !list && (!logout || all || (enabled && (current?.passwordless || saved.some(Boolean))));
+  if (accountChanged(request, identity, requireExpected)) {
+    return changedAccount();
+  }
+  if (!logout && current && !current.passwordless) return unavailableAccount();
+  if (path === 'remember') {
+    if (body.trusted !== true) return errorResponse(400, 'invalid_request', 'Confirm that you trust this browser.');
+    if (!identity) return errorResponse(401, 'unauthenticated', 'Authentication is required.');
+    if (current.remainingSeconds < 1) return unavailableAccount();
+  }
+  if ((path === 'switch' || path === 'forget')
+    && (typeof body.username !== 'string' || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(body.username))) {
+    return errorResponse(400, 'invalid_request', 'Choose a saved account.');
+  }
+
+  // A saved slot is a copy of a previously authenticated session. It confers
+  // no access by itself. Recheck email, generation, staff and expiry every time.
+  const slots = await Promise.all(saved.map(async (value, index) => {
+    if (!value || !enabled || all) return null;
+    const session = value === token ? current : await store.authenticateSession(value, { sessionDetails: true });
+    if (!session?.passwordless || session.remainingSeconds < 1) return null;
+    return { ...session, token: value, index };
+  }));
+  const sameUser = slot => slot && slot.identity.accountId === identity?.accountId;
+  const others = slots.filter(slot => slot && !sameUser(slot));
+  if (list) {
+    const accounts = new Map(others.map(slot => [slot.identity.accountId, publicSession(slot.identity)]));
+    return jsonResponse({ accounts: [...accounts.values()], limit: SAVED_ACCOUNT_LIMIT });
+  }
+  if (logout) {
+    const changes = enabled || hasSessionSelection(request) ? selectSession(request, null) : [serializeSessionCookieRemoval()];
+    const revoke = new Set(all ? browserSessionTokens(request) : []);
+    if (token) revoke.add(token);
+    saved.forEach((value, index) => {
+      if (value && (all || value === token || sameUser(slots[index]))) {
+        revoke.add(value);
+        changes.push(savedSessionCookie(index, null));
+      }
+    });
+    for (const value of revoke) await store.revokeSession(value);
+    return jsonResponse({ loggedOut: true }, 200, changes);
+  }
+
+  const active = current ? { token, remainingSeconds: current.remainingSeconds } : null;
+  if (path === 'remember') {
+    const index = slots.find(sameUser)?.index ?? slots.indexOf(null);
+    if (index < 0) return errorResponse(409, 'account_limit', 'Remove a saved account before adding another.');
+    return jsonResponse({ remembered: true }, 200, [savedSessionCookie(index, active)]);
+  }
+  const matches = others.filter(slot => slot.identity.username === body.username);
+  if (!matches.length) return unavailableAccount();
+  if (path === 'forget') {
+    for (const slot of matches) await store.revokeSession(slot.token);
+    return jsonResponse({ removed: true }, 200, matches.map(slot => savedSessionCookie(slot.index, null)));
+  }
+
+  // Swap into the selected slot so even a full list cannot evict a third user.
+  const [target, ...duplicates] = matches;
+  const changes = selectSession(request, target.token, target.remainingSeconds);
+  changes.push(savedSessionCookie(target.index, active));
+  for (const slot of [...duplicates, ...slots.filter(sameUser)]) {
+    changes.push(savedSessionCookie(slot.index, null));
+  }
+  return jsonResponse({ session: publicSession(target.identity) }, 200, changes);
+}
+
 async function handleAccountRequest(context, accountStore, options) {
   const { request } = context;
   const segments = parsePath(request);
   if (!segments) return errorResponse(404, 'not_found', 'The requested account route was not found.');
+  if (request.method === 'POST' && accountStore && requireSameOrigin(request) && request.headers.has(ACCOUNT_HEADER)
+    && ['login', 'email/start', 'email/verify'].includes(segments.join('/'))) {
+    const token = readSessionCookie(request);
+    if (accountChanged(request, token && await accountStore.authenticateSession(token))) return changedAccount();
+  }
   const passwordless = await handleStudioPasswordless({
     context, options, segments, readJson, jsonResponse, errorResponse,
     async openSession(challenge, email) {
@@ -160,11 +269,16 @@ async function handleAccountRequest(context, accountStore, options) {
       });
       const identity = await accountStore.authenticateSession(session.token);
       if (!identity) throw new Error('The new sign-in session could not be read.');
-      return { cookie: serializeSessionCookie(session.token), session: publicSession(identity) };
+      return { cookies: selectSession(request, session.token, accountStore.sessionTtlSeconds), session: publicSession(identity) };
     },
   });
   if (passwordless) return passwordless;
   if (!accountStore) return errorResponse(503, 'account_unavailable', 'Account access is unavailable.');
+  const enabled = studioPasswordlessEnabled(context.env);
+  if (segments.length === 1 && (segments[0] === 'logout'
+    || (enabled && ['saved', 'remember', 'switch', 'forget'].includes(segments[0])))) {
+    return manageAccounts(segments[0], request, accountStore, enabled);
+  }
 
   if (segments.length === 1 && segments[0] === 'login') {
     if (request.method !== 'POST') {
@@ -182,9 +296,9 @@ async function handleAccountRequest(context, accountStore, options) {
     const session = await accountStore.createSession(verified.identity.accountId, {
       expectedGeneration: verified.observedGeneration,
     });
-    return jsonResponse({ session: publicSession(verified.identity) }, 200, {
-      'set-cookie': serializeSessionCookie(session.token),
-    });
+    return jsonResponse({ session: publicSession(verified.identity) }, 200, enabled || hasSessionSelection(request)
+      ? selectSession(request, session.token, accountStore.sessionTtlSeconds)
+      : [serializeSessionCookie(session.token)]);
   }
 
   if (segments.length === 1 && segments[0] === 'session') {
@@ -202,9 +316,9 @@ async function handleAccountRequest(context, accountStore, options) {
     } catch {
       renewal = null;
     }
-    return jsonResponse({ session: publicSession(identity) }, 200, renewal?.renewed
-      ? { 'set-cookie': serializeSessionCookie(token, { maxAgeSeconds: accountStore.sessionTtlSeconds }) }
-      : undefined);
+    const changes = obsoleteSessionCookies(request);
+    if (renewal?.renewed) changes.push(...renewSessionCookies(request, token, accountStore.sessionTtlSeconds));
+    return jsonResponse({ session: publicSession(identity) }, 200, changes);
   }
 
   if (segments.length === 1 && segments[0] === 'password') {
@@ -221,6 +335,9 @@ async function handleAccountRequest(context, accountStore, options) {
       ? await accountStore.authenticateSession(token, { includeGeneration: true })
       : null;
     if (!authenticated) return errorResponse(401, 'unauthenticated', 'Authentication is required.');
+    if (accountChanged(request, authenticated.identity, enabled && savedSessionTokens(request).some(Boolean))) {
+      return changedAccount();
+    }
 
     const changed = await accountStore.changePassword({
       accountId: authenticated.identity.accountId,
@@ -230,24 +347,9 @@ async function handleAccountRequest(context, accountStore, options) {
     const replacement = await accountStore.createSession(changed.account.id, {
       expectedGeneration: changed.observedGeneration,
     });
-    return jsonResponse({ session: publicSession(changed.account) }, 200, {
-      'set-cookie': serializeSessionCookie(replacement.token),
-    });
-  }
-
-  if (segments.length === 1 && segments[0] === 'logout') {
-    if (request.method !== 'POST') {
-      return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.');
-    }
-    if (!requireSameOrigin(request)) {
-      return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.');
-    }
-    await readJson(request);
-    const token = readSessionCookie(request);
-    if (token) await accountStore.revokeSession(token);
-    return jsonResponse({ loggedOut: true }, 200, {
-      'set-cookie': serializeSessionCookieRemoval(),
-    });
+    return jsonResponse({ session: publicSession(changed.account) }, 200, enabled || hasSessionSelection(request)
+      ? selectSession(request, replacement.token, accountStore.sessionTtlSeconds)
+      : [serializeSessionCookie(replacement.token)]);
   }
 
   return errorResponse(404, 'not_found', 'The requested account route was not found.');

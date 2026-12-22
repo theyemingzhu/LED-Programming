@@ -87,9 +87,9 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 302, headers });
 }
 
-function studioReturn(success, cookie, outcome = success ? 'success' : 'error') {
+function studioReturn(success, cookies = [], outcome = success ? 'success' : 'error') {
   return redirect(`/?lwSignIn=${outcome}`,
-    oauthCookie('', 0), ...(cookie ? [cookie] : []));
+    oauthCookie('', 0), ...cookies);
 }
 
 function assertHttps(url) {
@@ -705,8 +705,8 @@ export async function handleStudioPasswordless({ context, options, segments, rea
       const result = await auth.finishGoogle(request, requestUrl, viaMandala);
       if (!result) return studioReturn(false);
       if (result.notApproved) return studioReturn(false, undefined, 'not-approved');
-      const { cookie } = await openSession(result, result.email);
-      return studioReturn(true, cookie);
+      const { cookies } = await openSession(result, result.email);
+      return studioReturn(true, cookies);
     } catch {
       return studioReturn(false);
     }
@@ -734,6 +734,6 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   }
   const result = await auth.consumeEmailCode(request, email, body.code);
   if (!result) return errorResponse(401, 'invalid_code', 'This code is invalid or has expired.');
-  const { cookie, session } = await openSession(result, email);
-  return jsonResponse({ session }, 200, { 'set-cookie': cookie });
+  const { cookies, session } = await openSession(result, email);
+  return jsonResponse({ session }, 200, cookies);
 }
