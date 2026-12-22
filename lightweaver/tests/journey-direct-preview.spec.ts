@@ -187,6 +187,38 @@ for (const phase of ['drop', 'accepted', 'change', 'cancel'] as const) {
   });
 }
 
+test('a delayed HTTPS control request reaches the card exactly once while the link stays healthy', async ({ page }) => {
+  const host = '192.168.18.70', cardId = 'lw-112233aabbcc';
+  const card = createCardSimulator({ ...spec, exactWrites: true, ownerNoTouch: true }, { cardId });
+  await card.install(page, [host]);
+  await installHttpsStudio(page, testBaseURL);
+  await page.addInitScript(({ id, host }) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, address: host, exactWritesRequired: true }));
+    localStorage.setItem('lw_chip_card_host', host);
+  }, { id: cardId, host });
+  let posted = 0;
+  await page.route('http://' + host + '/api/exact/v1/control*', async route => {
+    // The request is already in transit. A status read in the meantime
+    // still sees the previous pattern and cannot prove the POST was lost.
+    if (route.request().method() === 'POST' && ++posted === 1) {
+      await new Promise(resolve => setTimeout(resolve, 4100));
+    }
+    return route.fallback();
+  });
+  await page.goto(STUDIO_ORIGIN + '/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  await ensureConnectedDirect(page);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
+    { timeout: 15000 }).toBe('lwproj-matrix-piece');
+  await page.getByTestId('pattern-tile-plasma').click();
+  await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 12000 });
+  await page.unrouteAll({ behavior: 'wait' });
+  expect(posted).toBe(1);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(1);
+  expect(card.state.currentId).toBe('plasma');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await card.drainReplies();
+});
+
 for (const phase of ['after delivery', 'before delivery', 'another lost read', 'cancel', 'refused read']) {
   test('a reset HTTPS preview connection checks the exact command, ' + phase, async ({ page }) => {
     const host = '192.168.18.70', cardId = 'lw-112233aabbcc';

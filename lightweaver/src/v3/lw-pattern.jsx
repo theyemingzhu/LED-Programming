@@ -1799,10 +1799,15 @@ function writeSectionDisplayOrder(projectId, ids) {
             && target?.id && REAL_PATTERN_BY_ID.has(nextLook.patternId) && !document.hidden) {
             check = capturePreviewCheck(getCardLinkState(), readPersistedCardIdentity(), cardHost, previewEditor.current);
           }
+          // A slow POST can still reach the card after a faster status read
+          // has returned the previous pattern. On a verified direct website
+          // tap allow the same six seconds as the direct connection probe.
+          // A real connection reset still starts verification immediately.
+          const replyMs = check && window.location.protocol === 'https:' ? 6000 : 2200;
           const previewOptions = {
             host: cardHost,
             ...(check ? { autoDiscover: false, checkOnInterruption: true } : {}),
-            timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, 2200),
+            timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, replyMs),
             previewReadMs: preferBridge ? 1200 : previewReplyTimeout(cardHost, 1200),
             ...(target?.kind === 'section' ? { expectedZoneRanges: target.ranges || [] } : {}),
             preferBridge,
