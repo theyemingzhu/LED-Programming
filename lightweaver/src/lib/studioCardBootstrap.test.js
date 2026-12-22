@@ -72,6 +72,42 @@ test('only a top-level secure Studio tab can reuse its website USB grant for a p
   }
 });
 
+test('one dropped link rechecks only a changed address and cannot revive a superseded connection', async () => {
+  for (const scenario of ['moved', 'same address', 'bridge', 'switch', 'disconnect', 'cancel', 'install', 'new boot', 'retired boot']) {
+    const { options, paired, reply, next, calls } = changedAddress();
+    const controller = new AbortController();
+    const link = {
+      state: 'reconnecting', reason: 'card-stopped-answering', transport: 'direct', host: paired.address,
+      expectedCard: { ...paired }, validatedBootId: reply.bootId, operationGeneration: 1, disconnectGeneration: 0,
+    };
+    options.getLinkState = () => ({ ...link });
+    options.reconnectSignal = controller.signal;
+    options.bootstrapLink = () => assert.fail('existing links already own their retries');
+    options.candidateHosts = () => assert.fail('do not start another address search');
+    if (scenario === 'same address') reply.wifi.stationIp = paired.address;
+    if (scenario === 'bridge') link.transport = 'bridge';
+    if (scenario === 'install') options.readUpdateSession = () => ({ phase: 'sending' });
+    if (scenario === 'retired boot') link.retiredBootId = reply.bootId;
+    const probe = options.probeTransport;
+    options.probeTransport = async args => {
+      const result = await probe(args);
+      if (scenario === 'disconnect') link.disconnectGeneration++;
+      if (scenario === 'cancel') controller.abort();
+      if (scenario === 'switch') paired.pickerSelectionId = 'another';
+      if (scenario === 'new boot') result.readiness.bootId = 'other';
+      return result;
+    };
+    if (scenario !== 'moved') options.activateTransport = () => assert.fail(scenario);
+    await bootstrapStudioCardConnection(options);
+    if (scenario === 'moved') assert.deepEqual(calls, ['grant', 'hello', next, 'save ' + next]);
+    if (scenario === 'same address') assert.deepEqual(calls, ['grant', 'hello']);
+    if (scenario === 'bridge' || scenario === 'install') assert.deepEqual(calls, []);
+    if (['switch', 'disconnect', 'cancel', 'new boot', 'retired boot'].includes(scenario)) {
+      assert.deepEqual(calls, ['grant', 'hello', next], scenario);
+    }
+  }
+});
+
 test('a recent station reply during Layout startup avoids the hotspot and other hostnames', async () => {
   const { options, paired, calls } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();

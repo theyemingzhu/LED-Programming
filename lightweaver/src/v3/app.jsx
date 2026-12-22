@@ -152,7 +152,7 @@ import { createStudioFreshnessMonitor } from '../lib/studioFreshness.js';
 import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT, withStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 import { getRunningStudioRelease } from '../lib/studioRelease.js';
 import { footerVersionReport, studioBuildLabel } from '../lib/footerVersionReport.js';
-import { bootstrapStudioCardConnection } from '../lib/studioCardBootstrap.js';
+import { bootstrapStudioCardConnection, droppedCardHost } from '../lib/studioCardBootstrap.js';
 import { CONNECTED_CARD_LINK_STATES, setupTaskRoute } from '../lib/setupJourney.js';
 import { assembleSetupJourney } from '../lib/setupJourneyInputs.js';
 import { getCardJourneyEvidence } from '../lib/cardJourneyEvidence.js';
@@ -1890,6 +1890,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     void bootstrapStudioCardConnection({ unpairedHosts: [] }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
   }, []);
+  // Once per loss of an established direct connection. Another missed
+  // ping at the same address must never keep reopening a USB port.
+  const droppedHost = droppedCardHost(cardLink);
+  useEffect(() => {
+    if (!droppedHost) return undefined;
+    const controller = new AbortController();
+    void bootstrapStudioCardConnection({ reconnectSignal: controller.signal }).catch(() => {});
+    return () => controller.abort();
+  }, [droppedHost, cardLink.expectedCard?.id]);
   useEffect(() => {
     if (!directCardControl) return;
     reportDirectCardStatus({

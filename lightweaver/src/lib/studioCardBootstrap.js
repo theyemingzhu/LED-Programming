@@ -23,6 +23,7 @@ import { singleGrantedEspPort } from './serialPortSelection.js';
 import { helloUsbCard } from './usbCardHello.js';
 import { lanProbesHeld } from './usbInspection.js';
 import { ONLINE_STUDIO_URL } from './runtimeMode.js';
+import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 
 const RECENT_CARD_RECHECK_MS = 1200;
 
@@ -38,7 +39,7 @@ function onHostedStudio() {
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
 // pairing here. The same boot must independently answer over the LAN.
-async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired }, signal) {
+async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost }, signal) {
   try {
     if (signal.aborted || !canTry()) return null;
     const port = await grantedPort();
@@ -46,7 +47,7 @@ async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId
     const reply = await hello({ port, timeoutMs: 800, signal });
     if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
-    if (!host) return null;
+    if (!host || host === droppedHost) return null;
     const result = await probeTransport({ host, expectedCardId, pinLocalHandoff: true, timeoutMs: 1800, signal });
     if (signal.aborted || !canTry() || !result?.connected || result.card?.id !== expectedCardId
       || result.readiness?.bootId !== reply.bootId
@@ -130,6 +131,12 @@ function persistAuthority(persistIdentity, expectedCard, authority) {
   }, { acknowledgedAt: new Date().toISOString() });
 }
 
+export function droppedCardHost(link) {
+  return link?.state === 'reconnecting' && link.transport === 'direct'
+    && link.reason === 'card-stopped-answering' && link.validatedBootId && link.expectedCard?.id
+    ? link.host : '';
+}
+
 // Restore the exact card Studio already paired with. Bridge handoffs retain
 // priority. A short lead for the preferred host usually needs one local GET,
 // and a stale route cannot delay a responding fallback by a full timeout.
@@ -157,18 +164,24 @@ export async function bootstrapStudioCardConnection({
   grantedPort = singleGrantedEspPort,
   hello = helloUsbCard,
   probesHeld = lanProbesHeld,
+  reconnectSignal,
 } = {}) {
   const start = getLinkState();
   const disconnectedSinceStart = current => isCardLinkUserDisconnected(current)
     || current?.disconnectGeneration !== start?.disconnectGeneration;
   if (disconnectedSinceStart(start)) return start;
-  const bridgeState = await bootstrapLink();
+  // An open tab has already tried its current address twice. Only ask
+  // the granted cable for a changed route. Leave normal retries to the link.
+  const droppedHost = reconnectSignal && droppedCardHost(start);
+  if (reconnectSignal && (!droppedHost || reconnectSignal.aborted)) return start;
+  const bridgeState = reconnectSignal ? start : await bootstrapLink();
   if (disconnectedSinceStart(getLinkState())) return getLinkState();
   if (isConnected(bridgeState) || bridgeState?.handoffCorrelation) return bridgeState;
 
   // Snapshot the pairing before any asynchronous read, including adapters
   // that expose a live mutable record.
   const expectedCard = { ...readIdentity() };
+  if (reconnectSignal && expectedCard.id !== start.expectedCard.id) return start;
   const installing = /(?:^|[&#])(?:section=install|screen=flash|mode=install)(?:&|$)/.test(String(locationHash || ''));
   if (!expectedCard?.id) {
     if (!canPushDirect()) return bridgeState;
@@ -199,21 +212,25 @@ export async function bootstrapStudioCardConnection({
     const current = getLinkState();
     const live = readIdentity();
     return (canPushDirect() || onHostedStudio()) && !installing && !readUpdateSession() && !probesHeld()
+      && (!reconnectSignal || (!reconnectSignal.aborted && !hasStudioHardwareOperation()
+        && droppedCardHost(current) === droppedHost && current.expectedCard.id === expectedCard.id))
       && globalThis.document?.visibilityState !== 'hidden'
       && !disconnectedSinceStart(current) && !isConnected(current) && !current?.handoffCorrelation
       && current?.operationGeneration === generation && live?.id === expectedCard.id
       && live?.pickerSelectionId === expectedCard.pickerSelectionId;
   };
-  const hosts = candidateHosts(readHost(), expectedCard);
   const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
   const options = {
     recentAddress: age >= 0 && age < 120000 ? expectedCard.address : '',
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
-    probeTransport,
+    probeTransport, grantedPort, hello, canTry, droppedHost,
   };
-  const probe = await probeRememberedCard(hosts, { ...options, grantedPort, hello, canTry });
+  const probe = reconnectSignal
+    ? await recoverPairedAddress(options, reconnectSignal)
+    : await probeRememberedCard(candidateHosts(readHost(), expectedCard), options);
   const current = getLinkState();
+  if (reconnectSignal && (!canTry() || (probe && probe.readiness.bootId === current.retiredBootId))) return current;
   if (disconnectedSinceStart(current) || isConnected(current) || current?.handoffCorrelation || probesHeld()) return current;
   const liveIdentity = readIdentity();
   if (!probe || liveIdentity?.id !== expectedCard.id

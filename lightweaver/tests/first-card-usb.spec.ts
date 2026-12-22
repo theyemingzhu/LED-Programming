@@ -51,6 +51,13 @@ async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1'
   return card;
 }
 
+async function finishHostedCheck(page: Page) {
+  // Connection can finish while the website is still loading tools for
+  // other screens. Let the local HTTPS fixture finish those requests.
+  await page.goto('about:blank');
+  await page.unrouteAll({ behavior: 'wait' });
+}
+
 for (const sameBoot of [true, false]) {
   test('the website checks a paired cable after an address change ' + (sameBoot ? 'and remembers the new address' : 'but refuses another boot'), async ({ page }) => {
     const old = '192.168.18.68';
@@ -62,7 +69,6 @@ for (const sameBoot of [true, false]) {
       localStorage.setItem('lw_card_identity_v1', JSON.stringify({
         version: 1, id: cardId, address: old, exactWritesRequired: true, pickerSelectionId: 'first',
       }));
-      localStorage.setItem('lw_card_host', old);
       localStorage.setItem('lw_chip_card_host', old);
     }, { cardId, old });
     await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
@@ -83,8 +89,48 @@ for (const sameBoot of [true, false]) {
       expect(await saved()).toMatchObject({ id: cardId, address: old, pickerSelectionId: 'first' });
     }
     expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page);
   });
 }
+
+test('an open Studio tab follows its paired card to a new Wi-Fi address without a reload', async ({ page }) => {
+  const old = '192.168.18.68';
+  const card = await installCable(page, true);
+  await card.install(page, [old]);
+  await installHttpsStudio(page, testBaseURL);
+  let moved = false;
+  let checks = 0;
+  await page.route(`http://${old}/api/status*`, route => {
+    if (moved) return route.abort('connectionrefused');
+    const status = card.handleBridge('status', {}).response as { wifi: Record<string, unknown> };
+    return route.fulfill({ json: { ...status, wifi: { ...status.wifi, ip: old, stationIp: old } },
+      headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.route(`http://${host}/api/status*`, route => {
+    if (!moved) return route.abort('connectionrefused');
+    checks++;
+    return route.fallback();
+  });
+  await page.addInitScript(({ cardId, old }) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId, address: old, exactWritesRequired: true }));
+    localStorage.setItem('lw_chip_card_host', old);
+  }, { cardId, old });
+  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  const link = page.getByTestId('card-link-status');
+  await expect(link).toHaveAttribute('aria-label', /· Connected/i);
+  expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
+  moved = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host')), { timeout: 10000 }).toBe(host);
+  await expect(link).toHaveAttribute('aria-label', /· Connected/i);
+  expect(checks).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}')))
+    .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page);
+});
 
 for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-card', true], ['first-run-card-door', false]] as const) {
   test(action + ' pairs the verified cable in one press ' + (granted ? 'with a grant' : 'including the browser choice'), async ({ page }) => {
