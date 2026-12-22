@@ -55,11 +55,12 @@ test('missing bank source stays unavailable with or without a custom shadow; tru
 });
 
 test('resolved metadata aliases and bundled IDs keep exact RGB/clock when storage contains shadows', async () => {
-  const alias = getCardPatternById('sunset').previewPatternId;
-  assert.equal(alias, 'sunrise');
+  // Smoke is a card pattern whose preview borrows the bundled Drift pattern.
+  const alias = getCardPatternById('smoke').previewPatternId;
+  assert.equal(alias, 'drift');
   assert.equal(isBuiltInPattern(alias), true);
   const baseline = createSceneExpressionPreviewRenderer(options(alias)).compiledFn(...args);
-  await withCustomPatterns([{ id: 'sunset', code: probeCode }, { id: alias, code: probeCode }], () => {
+  await withCustomPatterns([{ id: 'smoke', code: probeCode }, { id: alias, code: probeCode }], () => {
     const renderer = createSceneExpressionPreviewRenderer(options(alias));
     assert.equal(renderer.ok, true);
     assert.deepEqual(renderer.compiledFn(...args), baseline);
