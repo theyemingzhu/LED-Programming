@@ -92,6 +92,13 @@ export function useArtworks({ client, session, run }) {
   const removeOwnCheck = useCallback(id => run(() => client.removeOwnCheck(id)), [client, run]);
   const recordCheck = useCallback((id, checkId, result) => run(() => client.recordCheck(id, checkId, result)), [client, run]);
 
+  // A dark piece. Read when a screen needs it, never on a timer.
+  const readHelp = useCallback(id => run(() => client.readHelp(id)), [client, run]);
+  const sendHelp = useCallback((id, report) => run(() => client.sendHelp(id, report)), [client, run]);
+  const backOn = useCallback(id => run(() => client.backOn(id)), [client, run]);
+  const listReports = useCallback(() => run(() => client.listReports()), [client, run]);
+  const answerReport = useCallback((id, answer) => run(() => client.answerReport(id, answer)), [client, run]);
+
   const selectArtwork = useCallback(id => {
     const next = typeof id === 'string' && id ? id : null;
     writeCurrentArtworkId(next);
@@ -140,10 +147,16 @@ export function useArtworks({ client, session, run }) {
     addOwnCheck,
     removeOwnCheck,
     recordCheck,
+    readHelp,
+    sendHelp,
+    backOn,
+    listReports,
+    answerReport,
   }), [
     addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
     readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
+    readHelp, sendHelp, backOn, listReports, answerReport,
   ]);
 }

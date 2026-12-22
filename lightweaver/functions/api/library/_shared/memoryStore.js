@@ -989,6 +989,7 @@ export function createMemoryLibraryStore(seed = {}) {
       build_number: artwork.buildNumber,
       card_hostname: artwork.cardHostname,
       card_address: artwork.cardAddress,
+      plug_note: artwork.plugNote,
       seen_at: artwork.seenAt,
       latest_revision: project?.revision,
     }, { redactAudit: role(identity) === 'customer' });
@@ -1068,6 +1069,7 @@ export function createMemoryLibraryStore(seed = {}) {
       projectId: artwork.projectId,
       cardId: artwork.cardId,
       registryCode: artwork.registryCode ?? null,
+      plugNote: artwork.plugNote ?? null,
       position: artwork.position ?? 0,
       publishedRevision: null,
       publishedAt: null,
@@ -1098,6 +1100,7 @@ export function createMemoryLibraryStore(seed = {}) {
       cardId: changes.cardId === undefined ? record.cardId : changes.cardId,
       position: changes.position ?? record.position,
       registryCode: changes.registryCode === undefined ? record.registryCode ?? null : changes.registryCode,
+      plugNote: changes.plugNote === undefined ? record.plugNote ?? null : changes.plugNote,
     };
     if (next.placeId !== record.placeId && !places.has(next.placeId)) throw notFound();
     if (next.projectId !== record.projectId) requireOfficialProject(next.projectId);

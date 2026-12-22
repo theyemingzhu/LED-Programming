@@ -1891,11 +1891,11 @@ export function createD1R2LibraryStore(env, options = {}) {
     const attemptId = crypto.randomUUID();
     await artworkBatch([
       db.prepare(`
-        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, registry_code, card_hostname, card_address, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO artworks (id, name, place_id, project_id, card_id, position, registry_code, card_hostname, card_address, plug_note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         id, artwork.name, artwork.placeId, artwork.projectId, artwork.cardId, artwork.position ?? 0, artwork.registryCode ?? null,
-        artwork.cardId ? artwork.cardHostname ?? null : null, artwork.cardId ? artwork.cardAddress ?? null : null, createdAt, createdAt,
+        artwork.cardId ? artwork.cardHostname ?? null : null, artwork.cardId ? artwork.cardAddress ?? null : null, artwork.plugNote ?? null, createdAt, createdAt,
       ),
       mutationStatement(db, {
         actor,
@@ -1924,6 +1924,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       cardId: changes.cardId === undefined ? current.card_id : changes.cardId,
       position: changes.position ?? current.position,
       registryCode: changes.registryCode === undefined ? current.registry_code ?? null : changes.registryCode,
+      plugNote: changes.plugNote === undefined ? current.plug_note ?? null : changes.plugNote,
     };
     if (next.placeId !== current.place_id) await requirePlaceExists(next.placeId);
     if (next.projectId !== current.project_id) await officialProjectRow(next.projectId);
@@ -1936,7 +1937,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     await artworkBatch([
       db.prepare(`
         UPDATE artworks SET
-          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?,
+          name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?, plug_note = ?,
           card_hostname = COALESCE(?, CASE WHEN ? THEN NULL ELSE card_hostname END),
           card_address = COALESCE(?, CASE WHEN ? THEN NULL ELSE card_address END),
           published_revision = CASE WHEN ? THEN NULL ELSE published_revision END,
@@ -1947,7 +1948,7 @@ export function createD1R2LibraryStore(env, options = {}) {
           updated_at = ?
         WHERE id = ?
       `).bind(
-        next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode,
+        next.name, next.placeId, next.projectId, next.cardId, next.position, next.registryCode, next.plugNote,
         next.cardId ? changes.cardHostname ?? null : null, next.cardId !== current.card_id ? 1 : 0,
         next.cardId ? changes.cardAddress ?? null : null, next.cardId !== current.card_id ? 1 : 0,
         projectChanged ? 1 : 0, projectChanged ? 1 : 0, projectChanged ? 1 : 0,
@@ -1976,6 +1977,9 @@ export function createD1R2LibraryStore(env, options = {}) {
     await unusedKey(idempotencyKey);
     const removedAt = timestamp();
     const attemptId = crypto.randomUUID();
+    const { results: photos } = await db.prepare(
+      'SELECT photo_key FROM artwork_reports WHERE artwork_id = ? AND photo_key IS NOT NULL',
+    ).bind(id).all();
     await artworkBatch([
       mutationStatement(db, {
         actor,
@@ -1989,8 +1993,10 @@ export function createD1R2LibraryStore(env, options = {}) {
       db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_checks WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_reports WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
+    await cleanupObjects((photos || []).map(row => row.photo_key));
     return { deleted: true };
   }
 

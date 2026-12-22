@@ -212,22 +212,23 @@ test('when the browser has already allowed it, there is no introduction', async 
   await expect(page.getByTestId('piece-find')).toHaveCount(0);
 });
 
-test('a piece that does not answer gets one card: Same Wi-Fi as your piece, Try again, and a quiet New Wi-Fi', async ({ page }) => {
+test('a piece that does not answer asks if it is lit; lit means the Wi-Fi, with Try again and I have new Wi-Fi', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await localNetwork(page, 'granted');
   const { card } = await invited(page, { offline: true });
   await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
-  const missing = page.getByTestId('piece-status');
-  await expect(missing.getByRole('heading', { name: 'Same Wi-Fi as your piece?' })).toBeVisible({ timeout: 45000 });
-  await expect(missing).toContainText('Join it, then try again.');
+  const missing = page.getByTestId('dark-help');
+  await expect(missing.getByRole('heading', { name: /Is it lit\?$/ })).toBeVisible({ timeout: 45000 });
+  await expect(missing).toContainText('It isn’t answering this phone.');
+  await missing.getByRole('button', { name: 'Lit', exact: true }).click();
+  await expect(missing).toContainText('This phone is on different Wi-Fi.');
   await expect(missing.locator('.btn.primary')).toHaveText('Try again');
-  await expect(missing.getByRole('button', { name: 'New Wi-Fi' })).toBeVisible();
   // Never an endless spinner: no progress text beside the card.
   await expect(page.getByRole('progressbar')).toHaveCount(0);
   expect(await noSideways(page)).toBe(true);
   await page.screenshot({ path: '/tmp/first-time-shots/owner/unreachable-390.png' });
 
-  await missing.getByRole('button', { name: 'New Wi-Fi' }).click();
+  await missing.getByRole('button', { name: 'I have new Wi-Fi' }).click();
   await expect(page.getByTestId('owner-guide')).toHaveAttribute('data-guide-view', 'wifi');
   await expect(page.getByRole('heading', { name: 'Wait a minute.' })).toBeVisible();
   await page.keyboard.press('Escape');

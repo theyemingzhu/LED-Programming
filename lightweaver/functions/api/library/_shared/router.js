@@ -21,6 +21,7 @@ import {
   validateRecordId,
 } from './artworks.js';
 import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
+import { HELP_BODY_MAX, validateHelpBody } from './darkReports.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
 import { validateCheckId, validateCheckResult, validateOwnCheckBody, validateOwnCheckId } from './pieceChecks.js';
@@ -43,6 +44,7 @@ const SAFE_STORE_ERRORS = {
   share_limit: [409, 'This project already has 20 active share links. Turn one off first.'],
   share_unavailable: [404, 'This share link is not available.'],
   rate_limited: [429, 'Too many share link attempts. Try again in a few minutes.'],
+  too_many_reports: [429, 'This has been sent many times today. Write to the maker instead.'],
   revision_conflict: [409, 'The library record changed since it was opened.'],
   revision_not_found: [404, 'The requested revision was not found.'],
   place_not_empty: [409, 'This place still holds artworks. Move or remove them first.'],
@@ -202,6 +204,7 @@ export async function handleLibraryRequest({
   registryKeepers,
   registryLight,
   registryPlates,
+  reports = null,
   maxBytes = DEFAULT_MAX_BYTES,
   maxBackupBytes = DEFAULT_MAX_BACKUP_BYTES,
 }) {
@@ -529,6 +532,28 @@ export async function handleLibraryRequest({
       return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
     }
 
+    // The maker's side of a dark piece: what is open, the photo, seen, back on.
+    if (segments[0] === 'reports') {
+      if (identity.role !== 'owner' && identity.role !== 'worker') {
+        return errorResponse(403, 'forbidden', 'Only an owner or a worker may read reports.', requestId);
+      }
+      if (!reports) return errorResponse(503, 'library_unavailable', 'Reports are unavailable right now.', requestId);
+      if (segments.length === 1 && method === 'GET') return jsonResponse({ reports: await reports.listOpen() });
+      if (segments.length === 3) {
+        const reportId = validateRecordId(segments[1], 'report');
+        if (segments[2] === 'photo' && method === 'GET') {
+          const photo = await reports.photo(reportId);
+          if (!photo) return errorResponse(404, 'not_found', 'The requested library record was not found.', requestId);
+          return new Response(photo.body, {
+            headers: { 'cache-control': 'private, no-store', 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff' },
+          });
+        }
+        if (segments[2] === 'seen' && method === 'POST') return jsonResponse({ report: await reports.markSeen(reportId) });
+        if (segments[2] === 'back-on' && method === 'POST') return jsonResponse({ report: await reports.resolve(reportId) });
+      }
+      return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+    }
+
     if (segments[0] === 'artworks') {
       // A customer also sees the artworks whose plate they keep in the art
       // registry. Only customers on these routes pay for the lookup.
@@ -586,6 +611,23 @@ export async function handleLibraryRequest({
         const checkId = validateCheckId(segments[3]);
         const result = validateCheckResult(await readJson(request, 2048));
         return jsonResponse({ result: await store.recordCheck({ id, checkId, result, identity }) });
+      }
+      // Someone who can see the piece says it is dark. GET answers their open
+      // report, POST sends one, DELETE says it came back on. docs/dark-piece.md
+      if (segments.length === 3 && segments[2] === 'help') {
+        if (!reports) return errorResponse(503, 'library_unavailable', 'Reports are unavailable right now.', requestId);
+        const artwork = (await store.listArtworks({ identity })).artworks.find(item => item.id === id);
+        if (!artwork) return errorResponse(404, 'not_found', 'The requested library record was not found.', requestId);
+        if (method === 'GET') return jsonResponse({ report: await reports.latestFor(id), hasEmail: Boolean(await reports.emailFor(identity)) });
+        if (method === 'POST') {
+          const report = validateHelpBody(await readJson(request, HELP_BODY_MAX));
+          return jsonResponse({ report: await reports.create({ artwork, identity, report }) }, 201);
+        }
+        if (method === 'DELETE') {
+          await reports.resolveFor(id);
+          return jsonResponse({ report: null });
+        }
+        return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
       }
       // The private link for the phone player. The token is made here, shown
       // once in the answer to POST, and only its hash is stored.

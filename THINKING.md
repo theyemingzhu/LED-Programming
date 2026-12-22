@@ -1105,7 +1105,7 @@ new piece. He saw four mockups and chose "Build all of it".
 **Decision:** Each artwork has a page (Home, Artworks and places) with eight checks
 in three groups: Build, Test, Hand over. Whatever can be known ticks itself from
 the artwork (lights, looks, card build, plate, claimed). Only what a person or a
-test found is stored (`artwork_checks`, migration 0016). It keeps the 2026-09-11
+test found is stored (`artwork_checks`, migration 0017). It keeps the 2026-09-11
 rule: a status, not a staircase. Nothing gates anything.
 
 **The overnight test needs no card update.** Pull the plug, plug it back in,
@@ -1130,3 +1130,27 @@ before the code.
 **Open:** not run on a real card yet. "Invite the owner" opens the art site's
 registry and ticks when the plate is claimed; claiming is still off
 (livingLegacy).
+
+## 2026-12-22 - A dark piece: a person tells the maker, the card never does
+
+**Topic:** A piece goes dark in someone's home. What do they see, and how does
+Adrian find out? He approved the drawn design and asked for all of it.
+
+**Decision:** Two facts find the cause: is it lit (only eyes know) and does the
+card answer (only the phone knows). The player asks the first when the second
+is no, walks through a restart, and offers "Tell the maker". A report is saved
+first and emailed second, so a lost email is not a lost report; every open one
+sits at the top of Artworks. Contract: `docs/dark-piece.md`.
+
+**Rejected, with reasons:**
+- **The card reporting by itself.** The 2026-12-12 rule: no traffic of its own.
+  The honest cost is that if nobody looks, Adrian does not know.
+- **An account for the plate's way in.** A guest standing at a dark piece should
+  not sign up for anything. The email they type is the only thing asked, and
+  the route is limited per address and per plate.
+- **Watching every piece's last-seen time and warning when it is old.** An owner
+  who has not opened the app for a month would look like a broken piece.
+
+**Open:** not tried on a real card. That a restart brings the saved look back is
+read from the firmware source, not seen. The early warning needs two power
+losses among the card's last three crash records.

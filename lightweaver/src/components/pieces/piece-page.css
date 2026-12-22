@@ -15,20 +15,14 @@
 .piece-picture .project-preview g { fill: color-mix(in oklch, var(--warn) 55%, white); }
 .piece-picture.is-large { aspect-ratio: 1; border-radius: var(--r-lg); }
 
-.home-artworks .artworks-list { display: grid; gap: var(--space-4); }
-.home-artworks .artworks-head, .home-artworks .artworks-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.home-artworks .artworks-head h3 { margin: 0; }
+/* The list's own rules are in ../projects/dark-reports.css; these are only for cards. */
 .home-artworks .artworks-place-head strong { margin-right: var(--space-2); font-size: var(--text-section); }
-.home-artworks .artworks-edit { display: grid; gap: var(--space-3); }
-.home-artworks .artworks-list > .artworks-edit, .home-artworks .artworks-place > .artworks-edit { padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
-.home-artworks .artworks-edit-actions, .home-artworks .artworks-edit-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .home-artworks .artworks-edit-inline .pm-input { flex: 1 1 200px; min-width: 0; }
 .home-artworks .artworks-link { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev); }
-.home-artworks .artworks-hint { margin: 0; color: var(--text-lo); font-size: var(--text-small); }
 .artworks-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-4); margin-top: var(--space-2); }
 .artworks-row.is-card {
   display: flex;
-  flex-direction: column;
+  flex-flow: column nowrap;
   align-items: stretch;
   gap: var(--space-3);
   min-width: 0;
@@ -41,9 +35,10 @@
 .artworks-row.is-card.is-current { border-color: var(--accent-line); }
 .artworks-row.is-card.is-editing { grid-column: 1 / -1; }
 .artworks-row.is-editing .piece-picture { display: none; }
-.artworks-row.is-card .artworks-pick { display: grid; justify-items: start; gap: var(--space-1); width: 100%; min-width: 0; padding: 0; text-align: left; white-space: normal; }
+.artworks-row.is-card .artworks-pick { flex: none; display: grid; justify-items: start; gap: var(--space-1); width: 100%; min-width: 0; padding: 0; text-align: left; white-space: normal; }
 .artworks-row.is-card .artworks-pick strong { margin-top: var(--space-2); font-size: var(--text-section); }
-.artworks-row.is-card .artworks-pick > span:not(.piece-picture) { color: var(--text-lo); font-size: var(--text-small); }
+.artworks-row.is-card .artworks-pick > span:not(.piece-picture, .artworks-told) { color: var(--text-lo); font-size: var(--text-small); }
+.artworks-row.is-card > .artworks-edit { flex: none; padding: 0; border: 0; background: none; }
 .artworks-row.is-card > .btn { align-self: start; }
 
 .piece-bar { display: grid; gap: var(--space-2); order: 1; width: 100%; margin-top: auto; padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev); text-align: left; }

@@ -1520,6 +1520,8 @@ export function createCardSimulator(
         if (httpLease && String(payload.leaseId || '') === httpLease.id) { httpLease = null; httpStreaming = false; }
         if (previewPlayback) previewPlayback.streaming = false;
         return ok({ ok: true });
+      case '/api/crash-log':
+        return ok({ total: 0, records: [], ...((state as { crashLog?: object }).crashLog || {}) });
       case '/api/status':
         return ok({
           ...statusBody(state),

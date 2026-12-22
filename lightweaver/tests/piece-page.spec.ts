@@ -81,6 +81,10 @@ test('the pieces list shows how far each piece is, and opens its page', async ({
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Edit Low Sun' }).click();
   await expect(page.getByLabel('Artwork name')).toHaveValue('Low Sun');
+  // The form opens inside its own card, under the name.
+  const card = (await row.boundingBox())!;
+  const field = (await page.getByLabel('Artwork name').boundingBox())!;
+  expect(field.x + field.width).toBeLessThanOrEqual(card.x + card.width);
   await shot(page, 'pieces-edit');
 });
 

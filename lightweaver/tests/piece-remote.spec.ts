@@ -107,9 +107,11 @@ test('the gear leads to Card Home and back leads to Your pieces', async ({ page 
 test('a piece that is not on this Wi-Fi shows a calm empty state, no placeholders and no dock', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await remote(page, { online: false });
-  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByRole('heading', { name: 'Same Wi-Fi as your piece?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New Wi-Fi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Look at Lotus. Is it lit?' })).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Lit', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Lotus is fine.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'I have new Wi-Fi' })).toBeVisible();
   await expect(page.getByTestId('piece-remote').locator('[class*="placeholder"], [data-testid*="placeholder"]')).toHaveCount(0);
   await expect(page.getByTestId('piece-brightness')).toHaveCount(0);
   await expect(page.getByTestId('piece-playpause')).toHaveCount(0);
