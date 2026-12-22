@@ -385,6 +385,26 @@ test('a late ROM cleanup failure keeps its serial port quarantined', async () =>
   assert.equal(starts, 1);
 });
 
+test('a failed native open stops reset fallback after cleanup and permits the next action', async () => {
+  const port = {};
+  const attempts = [];
+  let releases = 0;
+  const failure = Object.assign(new Error('Adapter unavailable'), { code: 'usb-open-failed' });
+  const connect = () => connectEspWithResetSequence({
+    port,
+    createTransport: () => ({ disconnect: async () => { releases++; } }),
+    createLoader: () => ({ main: async mode => {
+      attempts.push(mode);
+      if (attempts.length === 1) throw failure;
+      return 'ESP32-S3';
+    } }),
+  });
+  await assert.rejects(connect(), error => error === failure);
+  assert.equal((await connect()).chip, 'ESP32-S3');
+  assert.deepEqual(attempts, ['default_reset', 'default_reset']);
+  assert.equal(releases, 1);
+});
+
 test('an immediate ROM release failure cannot be followed by another reset', async () => {
   const port = {};
   let starts = 0;
