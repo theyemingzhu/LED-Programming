@@ -401,6 +401,24 @@ test('saved account logout-all also revokes a pre-callback cookie and works from
   assert.deepEqual(await f.list('-'), []);
 });
 
+test('a pre-switch Studio tab can still sign out its original single session after deployment', async t => {
+  const f = await savedFixture(t);
+  const { username } = await f.login();
+  const only = '__Host-lightweaver_session';
+  const previous = only + '=' + f.jar.get(only);
+  // A browser that has selected an account already needs an exact assertion.
+  await failure(await f.call('logout', null, {}), 409, 'account_changed');
+  // The previous Studio build sends only the original HttpOnly cookie and
+  // an empty body on logout. It has no switcher or account header.
+  for (const key of f.jar.keys()) if (key !== only) f.jar.delete(key);
+  assert.equal(await f.current(), username);
+  await failure(await f.call('logout', null, { all: true }), 409, 'account_changed');
+  await failure(await f.call('logout', 'someone-else', {}), 409, 'account_changed');
+  assert.equal((await f.call('logout', null, {})).status, 200);
+  assert.equal(await f.current(), '-');
+  assert.equal((await f.request('session', { headers: { cookie: previous } })).status, 401);
+});
+
 test('saved account switch checks revocation after listing and never falls back to an invalidated session', async t => {
   const f = await savedFixture(t);
   const a = (await f.login()).username;

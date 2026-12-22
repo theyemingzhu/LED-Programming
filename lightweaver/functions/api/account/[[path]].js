@@ -187,7 +187,11 @@ async function manageAccounts(path, request, store, enabled) {
   const all = logout && enabled && body.all === true;
   const current = token ? await store.authenticateSession(token, { sessionDetails: true }) : null;
   const identity = current?.identity;
-  const requireExpected = !list && (!logout || all || (enabled && (current?.passwordless || saved.some(Boolean))));
+  // A tab opened before switching shipped has one original session cookie
+  // and no account header. It must still be able to sign itself out. Once
+  // this browser has made a selection or saved a peer, demand the header.
+  // A supplied header is always checked, including for a legacy session.
+  const requireExpected = !list && (!logout || all || (enabled && (hasSessionSelection(request) || saved.some(Boolean))));
   if (accountChanged(request, identity, requireExpected)) {
     return changedAccount();
   }
