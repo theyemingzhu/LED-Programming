@@ -64,6 +64,32 @@ test('a passive lookup never prompts, guesses between adapters, or uses an unkno
   }
 });
 
+test('a slow list of approved adapters still reuses the one connected card', async () => {
+  const remembered = usb('remembered');
+  let prompts = 0;
+  const serial = {
+    getPorts: async () => {
+      await new Promise(resolve => setTimeout(resolve, 650));
+      return [remembered];
+    },
+    requestPort: async () => { prompts++; return usb('prompted'); },
+  };
+  const [passive, explicit] = await Promise.all([singleGrantedEspPort(serial), selectEspSerialPort({ serial })]);
+  assert.equal(prompts, 0);
+  assert.equal(passive, remembered);
+  assert.equal(explicit, remembered);
+});
+
+test('cancelling a stalled port list returns immediately and ignores the late grant', async () => {
+  const controller = new AbortController();
+  let release;
+  const late = new Promise(resolve => { release = resolve; });
+  const result = singleGrantedEspPort({ getPorts: () => late }, { signal: controller.signal });
+  controller.abort();
+  release([usb('late')]);
+  assert.equal(await result, null);
+});
+
 test('failed or stalled enumeration falls back to the normal chooser', async () => {
   const chosen = usb('prompted');
   for (const getPorts of [

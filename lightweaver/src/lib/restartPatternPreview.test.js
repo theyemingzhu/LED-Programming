@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterSave } from './restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterRestore, previewAfterSave } from './restartPatternPreview.js';
 import { CARD_TRANSPORTS } from './cardTransport.js';
 
 const plan = {
@@ -22,6 +22,26 @@ const state = {
   link, paired: { id: plan.cardId, pickerSelectionId: plan.picker },
   projectId: plan.projectId, generation: 5, active: true, ready: true, now: 19_000,
 };
+
+test('a first tap waits only for this paired card and visible editor', () => {
+  const paired = { ...state.paired, address: '192.168.18.70' };
+  const moved = { ...link, host: paired.address };
+  const decide = change => previewAfterRestore(pick, { ...state, paired, link: moved, ...change });
+  assert.equal(decide({ restoring: true }), 'wait');
+  assert.equal(decide({}), 'preview');
+  for (const change of [
+    { paired: { ...paired, id: 'other' } }, { paired: { ...paired, pickerSelectionId: 'next' } },
+    { projectId: 'other' }, { generation: 6 }, { active: false }, { now: 32000 },
+    { link: { ...moved, card: { id: 'other' } } }, { link: { ...moved, disconnectGeneration: 4 } },
+    { link: { ...moved, transport: 'bridge' } }, { link: { ...moved, handoffCorrelation: 'busy' } },
+  ]) assert.equal(decide(change), 'cancel');
+  assert.equal(decide({ link }), 'unavailable');
+  assert.equal(decide({ ready: false }), 'unavailable');
+  for (const change of [
+    { cardId: 'other' }, { bootId: 'unverified' }, { commandReady: false }, { playbackReady: false },
+    { blackout: true }, { streaming: true }, { safeMode: true }, { playlist: { playing: true } },
+  ]) assert.equal(decide({ link: { ...moved, readiness: { ...reading, ...change } } }), 'unavailable');
+});
 
 test('a silent preview waits for a fresh reading, even if Wi-Fi returns on the same boot', () => {
   const check = capturePreviewCheck(link, state.paired, plan.host, state);

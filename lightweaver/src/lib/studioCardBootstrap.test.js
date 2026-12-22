@@ -127,6 +127,48 @@ test('one dropped link rechecks only a changed address and cannot revive a super
   }
 });
 
+test('a reset connection to the saved station takes one more read before USB, including on the installer', async () => {
+  for (const scenario of ['cold', 'recent', 'installer']) {
+    const { options, paired, calls } = changedAddress();
+    if (scenario === 'recent') paired.acknowledgedAt = new Date().toISOString();
+    if (scenario === 'installer') options.locationHash = '#screen=card&section=install';
+    options.candidateHosts = () => [paired.address, 'lightweaver.local', '192.168.4.1'];
+    options.probeTransport = async ({ host, expectedCardId }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      if (calls.length === 1) return { connected: false, reason: 'direct-unavailable', cause: new TypeError('reset') };
+      return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+    };
+    assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address, scenario);
+    assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address], scenario);
+  }
+});
+
+test('an interrupted station read cannot retry after a switch or override an explicit refusal', async () => {
+  for (const scenario of ['lost twice', 'refused', 'malformed', 'wrong-card', 'switch', 'busy', 'update', 'exact writes missing']) {
+    const { options, paired, calls } = changedAddress({
+      grantedPort: async () => null,
+      getLinkState: () => ({ connected: false, operationGeneration: 1 }),
+    });
+    const count = scenario === 'lost twice' ? 2 : 1;
+    if (scenario === 'exact writes missing') paired.exactWritesRequired = true;
+    if (scenario === 'update') options.readUpdateSession = () => ({ mode: 'usb' });
+    let busy = false;
+    options.probesHeld = () => busy;
+    options.probeTransport = async ({ host }) => {
+      calls.push(host);
+      if (scenario === 'busy') setTimeout(() => { busy = true; }, 20);
+      if (scenario === 'switch') setTimeout(() => { paired.pickerSelectionId = 'changed'; }, 20);
+      if (scenario === 'wrong-card') return { connected: false, reason: 'wrong-card' };
+      if (scenario === 'exact writes missing') return { connected: true, card: paired, readiness: { bootId: 'same' } };
+      const cause = scenario === 'refused' ? new Error('HTTP 403') : scenario === 'malformed' ? new SyntaxError('JSON') : new TypeError('reset');
+      return { connected: false, reason: 'direct-unavailable', cause };
+    };
+    assert.equal((await bootstrapStudioCardConnection(options)).connected, false, scenario);
+    assert.deepEqual(calls, Array(count).fill(paired.address), scenario);
+  }
+});
+
 test('a recent station reply during Layout startup avoids the hotspot and other hostnames', async () => {
   const { options, paired, calls } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();
@@ -171,6 +213,27 @@ test('a silent first read from a recently used card gets one fresh status read b
   assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
   assert.equal(stalled.aborted, true);
   assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
+test('an older Wi-Fi pairing still recovers a silent first read without a cable', { timeout: 4000 }, async () => {
+  await Promise.all(['', '#screen=card&section=install'].map(async locationHash => {
+    const { options, paired, calls } = changedAddress({ locationHash, grantedPort: async () => null });
+    paired.acknowledgedAt = new Date(Date.now() - 86400000).toISOString();
+    let first;
+    options.probeTransport = async ({ host, signal, expectedCardId }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      if (first) return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+      first = signal;
+      return new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ connected: false }), 2500);
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve({ connected: false }); });
+      });
+    };
+    assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+    assert.equal(first.aborted, true);
+    assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+  }));
 });
 
 test('a refused recent address can use the cable while another lookup is silent', { timeout: 1000 }, async () => {

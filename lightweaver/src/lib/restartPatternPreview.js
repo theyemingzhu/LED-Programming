@@ -31,6 +31,32 @@ export function previewAfterInterruption(pick, state) {
   return evaluatePendingPreview(pick, state, true);
 }
 
+// This pick has never been sent. While Studio verifies the stored pairing,
+// the old host can be stale. Only the same selection on a verified, live
+// direct link can play it. Never open a second route to settle a pending tap.
+export function previewAfterRestore(pick, { link, paired, projectId, generation, active, ready, restoring, now = Date.now() }) {
+  const { plan, time } = pick;
+  if (!active || !(now >= time && now - time < TRANSIENT_RETRY_WINDOW_MS)
+    || !plan.cardId || paired?.id !== plan.cardId || (paired.pickerSelectionId || '') !== plan.picker
+    || projectId !== plan.projectId || generation !== plan.generation
+    || !link || link.disconnectGeneration !== plan.disconnect || link.handoffCorrelation
+    || link.transport === 'bridge' || link.reason === 'disconnected-by-user'
+    || [link.card, link.expectedCard, link.discoveredCard].some(card => card?.id && card.id !== plan.cardId)) return 'cancel';
+  if (restoring) return 'wait';
+  const live = link.readiness;
+  if (!ready || link.state !== 'connected-direct' || !link.host || link.host !== paired.address
+    || !live?.bootId || live.bootId !== link.validatedBootId || live.cardId !== plan.cardId || link.card?.id !== plan.cardId
+    || live.playbackReady !== true || live.commandReady !== true
+    || playbackOccupied(live)) return 'unavailable';
+  return 'preview';
+}
+
+function playbackOccupied(live) {
+  return live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
+    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
+    || live?.currentPatternId === 'blackout';
+}
+
 function evaluatePendingPreview(pick, { link, paired, projectId, generation, active, ready, now = Date.now() }, checkFirst) {
   const { plan, time, verifiedBoot } = pick;
   const elapsed = now - time;
@@ -47,9 +73,7 @@ function evaluatePendingPreview(pick, { link, paired, projectId, generation, act
     || link.state === 'disconnected' || link.transport === 'bridge'
     || (link.host && link.host !== plan.host) || link.state === 'connected-bridge') return 'cancel';
   const live = link.readiness;
-  if (live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
-    || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
-    || live?.currentPatternId === 'blackout' || (live?.cardId && live.cardId !== plan.cardId)) return 'cancel';
+  if (playbackOccupied(live) || (live?.cardId && live.cardId !== plan.cardId)) return 'cancel';
   if (link.state !== 'connected-direct' || !live) return 'wait';
   if (checkFirst ? live === plan.previousReading : !verifiedBoot || live.bootId === plan.bootId) return 'wait';
   if (!live.bootId || link.validatedBootId !== live.bootId

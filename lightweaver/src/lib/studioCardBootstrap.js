@@ -17,7 +17,7 @@ import {
 } from './cardLink.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { readCardStatusEnvelope } from './cardPushClient.js';
-import { activateCardTransport, probeCardTransport, probeUsbStation } from './cardTransport.js';
+import { activateCardTransport, interruptedStatusRead, probeCardTransport, probeKnownStation } from './cardTransport.js';
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { singleGrantedEspPort } from './serialPortSelection.js';
 import { helloUsbCard } from './usbCardHello.js';
@@ -25,7 +25,7 @@ import { lanProbesHeld } from './usbInspection.js';
 import { ONLINE_STUDIO_URL } from './runtimeMode.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 
-const RECENT_CARD_RECHECK_MS = 1200;
+const SAVED_CARD_RECHECK_MS = 1200;
 
 // A paired website session can already read its card over the local network.
 // The local HTTP discovery switch is separate from permission to reuse a
@@ -42,13 +42,13 @@ function onHostedStudio() {
 async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost }, signal) {
   try {
     if (signal.aborted || !canTry()) return null;
-    const port = await grantedPort();
+    const port = await grantedPort({ signal });
     if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
     const reply = await hello({ port, replyTimeoutMs: 800, signal });
     if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
     if (!host || host === droppedHost) return null;
-    const result = await probeUsbStation({ host, expectedCardId, signal }, canTry, probeTransport);
+    const result = await probeKnownStation({ host, expectedCardId, signal }, canTry, probeTransport);
     if (signal.aborted || !canTry() || !result?.connected || result.card?.id !== expectedCardId
       || result.readiness?.bootId !== reply.bootId
       || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) return null;
@@ -61,33 +61,42 @@ async function probeRememberedCard(hosts, options) {
   const [preferred, ...fallbacks] = hosts;
   const controller = new AbortController();
   if (!preferred) return recoverPairedAddress(options, controller.signal);
-  const probe = async host => {
+  const probe = async (host, initial = false) => {
     controller.signal.throwIfAborted();
     const result = await probeTransport({ host, expectedCardId, signal: controller.signal });
     controller.signal.throwIfAborted();
+    if (initial && host === options.pairedAddress && interruptedStatusRead(result) && options.canReadAgain()) {
+      // One dropped packet should not require a cable or a page reload.
+      // Give the same station one more chance during its normal head start.
+      await new Promise(resolve => setTimeout(resolve, 90));
+      return retryPreferred();
+    }
     if (!result?.connected || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) {
       throw new Error('Card route unavailable');
     }
     return result;
   };
+  // The pending-read timer and an early network failure share one retry.
+  let retry;
+  const retryPreferred = () => {
+    if (controller.signal.aborted || !options.canReadAgain()) throw new Error('Connection changed');
+    return retry ??= probe(preferred);
+  };
   const recent = preferred === options.recentAddress;
-  const first = probe(preferred);
-  // A single lost status connection on Windows can stay pending for several
-  // seconds even though this card just answered. Only then, try one more
-  // read on the same address. A refusal goes straight to the other routes.
+  const first = probe(preferred, true);
+  // Even after a night away the saved card may be reachable while the
+  // first GET stays pending. Retry only its saved address. Older pairings
+  // still let USB and other routes race early in case the address changed.
   let retryTimer;
-  const preferredProbe = !recent ? first : Promise.any([first, new Promise((resolve, reject) => {
-    retryTimer = setTimeout(resolve, RECENT_CARD_RECHECK_MS);
+  const preferredProbe = preferred !== options.pairedAddress ? first : Promise.any([first, new Promise((resolve, reject) => {
+    retryTimer = setTimeout(resolve, SAVED_CARD_RECHECK_MS);
     first.catch(error => { clearTimeout(retryTimer); reject(error); });
-  }).then(() => {
-    if (controller.signal.aborted || !options.canTry()) throw new Error('Connection changed');
-    return probe(preferred);
-  })]);
+  }).then(retryPreferred)]);
   let timer;
   const fallbackProbes = new Promise(resolve => {
     timer = setTimeout(resolve, recent ? VERIFIED_CARD_HEAD_START_MS : CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
     preferredProbe.catch(resolve);
-  }).then(() => Promise.any(fallbacks.map(probe)));
+  }).then(() => Promise.any(fallbacks.map(host => probe(host))));
 
   // A fast reload can arrive while the card is finishing a layout read for
   // the previous tab. A recently verified address sometimes takes just over
@@ -95,7 +104,7 @@ async function probeRememberedCard(hosts, options) {
   // Old pairings and an explicit refusal still fall back promptly.
   const lan = Promise.any([preferredProbe, fallbackProbes]);
   const quick = 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
-  const grace = recent ? RECENT_CARD_RECHECK_MS + quick : quick;
+  const grace = recent ? SAVED_CARD_RECHECK_MS + quick : quick;
   let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
     usbTimer = setTimeout(resolve, grace);
@@ -161,7 +170,7 @@ export async function bootstrapStudioCardConnection({
   unpairedHosts = CARD_HOST_FALLBACKS,
   locationHash = typeof window === 'undefined' ? '' : window.location.hash,
   readUpdateSession = readFirmwareUpdateSession,
-  grantedPort = singleGrantedEspPort,
+  grantedPort = options => singleGrantedEspPort(undefined, options),
   hello = helloUsbCard,
   probesHeld = lanProbesHeld,
   reconnectSignal,
@@ -208,19 +217,24 @@ export async function bootstrapStudioCardConnection({
 
   if (probesHeld()) return bridgeState;
   const generation = getLinkState()?.operationGeneration;
-  const canTry = () => {
+  const canReadAgain = () => {
     const current = getLinkState();
     const live = readIdentity();
-    return (canPushDirect() || onHostedStudio()) && !installing && !readUpdateSession() && !probesHeld()
-      && (!reconnectSignal || (!reconnectSignal.aborted && !hasStudioHardwareOperation()
+    return (canPushDirect() || onHostedStudio()) && !readUpdateSession() && !probesHeld() && !hasStudioHardwareOperation()
+      && (!reconnectSignal || (!reconnectSignal.aborted
         && droppedCardHost(current) === droppedHost && current.expectedCard.id === expectedCard.id))
       && globalThis.document?.visibilityState !== 'hidden'
       && !disconnectedSinceStart(current) && !isConnected(current) && !current?.handoffCorrelation
       && current?.operationGeneration === generation && live?.id === expectedCard.id
       && live?.pickerSelectionId === expectedCard.pickerSelectionId;
   };
+  // An idle installer can check its saved address. It owns the USB port,
+  // so no background check may open that port on this screen.
+  const canTry = () => !installing && canReadAgain();
   const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
   const options = {
+    pairedAddress: expectedCard.address,
+    canReadAgain,
     recentAddress: age >= 0 && age < 120000 ? expectedCard.address : '',
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),

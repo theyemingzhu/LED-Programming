@@ -3404,6 +3404,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   }, [roomKey, underlyingView]);
   const screenProps = {
     connected: connected,
+    restoringCardConnection,
     cardHost: cardLink.host || cardStatus.host,
     cardLink: cardLink,
     cardLifecycle: cardLifecycle,
