@@ -72,6 +72,15 @@ function lookId(status) {
   return String(status?.currentLookId || status?.currentPatternId || '').trim();
 }
 
+export function samePreviewContext(before, after) {
+  return Boolean(before?.cardId && before.bootId && sameFields(before, after, CONTEXT_FIELDS));
+}
+
+export function samePreviewSelection(before, after) {
+  return lookId(before) === lookId(after) && before.streaming === after.streaming
+    && sameFields(before.playlist, after.playlist, PLAYLIST_FIELDS);
+}
+
 function sameZones(before, after) {
   return before.syncZones === after.syncZones && before.blackout === after.blackout
     && before.zones.length === after.zones?.length
@@ -81,7 +90,7 @@ function sameZones(before, after) {
     });
 }
 
-function localOutput(status) {
+export function localOutput(status) {
   return status.streaming === false && status.frameSource !== 'artnet'
     && status.lwOutput?.sourceClass !== 'external'
     && status.ok !== false && status.commandReady !== false && status.outputReady !== false;
@@ -95,7 +104,7 @@ function outputMatches(before, after) {
     && sameFields(original?.calibration, actual?.calibration, ['red', 'green', 'blue']);
 }
 
-function samePlayback(before, after) {
+export function samePlayback(before, after) {
   return lookId(before.status) === lookId(after.status)
     && sameFields(before.status.playlist, after.status.playlist, PLAYLIST_FIELDS)
     && sameZones(before, after)
@@ -126,6 +135,64 @@ function restoreZonePayload(zone, includePattern) {
   return Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS
     .filter(({ control }) => (includePattern || control !== 'patternId') && Object.hasOwn(zone, control))
     .map(({ control, wire }) => [wire, zone[control]]));
+}
+
+// Patterns and the Lab restore the same card-native controls. A named look
+// may drive a different renderer on every strip. Reselect it once before
+// considering any per-zone adjustments, then verify the actual playback.
+export async function restoreCapturedPlayback({ before, current, isCurrent, nativeApplied, command, capture, readReleasedOutput }) {
+  const write = payload => command(payload, isCurrent, current.status);
+  const named = lookId(before.status);
+  const installed = named && Number.isInteger(before.status.currentLookIndex) && before.status.currentLookIndex >= 0;
+  if (before.status.playlist?.playing) {
+    throw new Error('The active timeline could not be returned to local output.');
+  }
+
+  if (named) {
+    if (!nativeApplied && !installed) throw new Error('The card did not confirm that its prior output resumed.');
+    await write({ patternId: named, syncZones: installed ? before.syncZones : true });
+    current = await capture();
+    if (lookId(current.status) !== named) throw new Error('The card did not reselect its previous look.');
+    if (samePlayback(before, current) && outputMatches(before, current)) return;
+  }
+  if (typeof before.blackout === 'boolean' && before.blackout !== current.blackout) {
+    await write({ blackout: before.blackout, syncZones: before.syncZones });
+    current = await capture();
+  }
+  for (const zone of before.zones) {
+    const actual = current.zones.find(candidate => candidate.id === zone.id);
+    const fields = named ? RESTORE_FIELDS.filter(field => field !== 'patternId') : RESTORE_FIELDS;
+    if (actual && sameFields(zone, actual, fields)) continue;
+    await write({ ...restoreZonePayload(zone, !named), zone: zone.id, syncZones: false });
+    if (!named) {
+      current = await capture();
+      if (current.zones.length > 1 && lookId(current.status)) {
+        throw superseded('The card selected a newer look while restoring its zones.');
+      }
+    }
+  }
+  current = await capture();
+  if (typeof before.syncZones === 'boolean' && before.syncZones !== current.syncZones) {
+    await write({ syncZones: before.syncZones });
+    current = await capture();
+  }
+  const changes = Object.fromEntries(TUNING_FIELDS
+    .filter(field => before.lookTuning?.live?.[field] !== undefined
+      && before.lookTuning.live[field] !== current.lookTuning?.live?.[field])
+    .map(field => [field, before.lookTuning.live[field]]));
+  if (Object.keys(changes).length && current.lookTuning) {
+    await write({ lookTuning: {
+      patternId: named,
+      expectedCardId: before.status.cardId,
+      expectedBootId: before.status.bootId,
+      session: current.lookTuning.session,
+      changes,
+    } });
+  }
+  const verified = await readReleasedOutput();
+  if (!samePlayback(before, verified) || !outputMatches(before, verified)) {
+    throw new Error('The card did not confirm its previous look and output.');
+  }
 }
 
 export function createPatternLabPreviewSession({
@@ -192,8 +259,7 @@ export function createPatternLabPreviewSession({
     const after = await readStatus(options);
     requireContext(after);
     if (!status.cardId || !sameFields(status, after, CONTEXT_FIELDS)
-      || lookId(status) !== lookId(after) || status.streaming !== after.streaming
-      || !sameFields(status.playlist, after.playlist, PLAYLIST_FIELDS)
+      || !samePreviewSelection(status, after)
       || !Array.isArray(zones?.zones) || !zones.zones.length) {
       throw new Error('The card playback could not be captured consistently.');
     }
@@ -203,8 +269,7 @@ export function createPatternLabPreviewSession({
   async function command(payload, isCurrent, expectedPlayback = null) {
     const status = await readStatus(options);
     requireContext(status);
-    if (expectedPlayback && (lookId(status) !== lookId(expectedPlayback)
-      || !sameFields(status.playlist, expectedPlayback.playlist, PLAYLIST_FIELDS) || status.streaming !== expectedPlayback.streaming)) {
+    if (expectedPlayback && !samePreviewSelection(status, expectedPlayback)) {
       throw superseded('The card playback changed during preview. Its newer playback was left in place.');
     }
     if (!isCurrent()) throw superseded('Another preview took control of the lights.');
@@ -225,59 +290,10 @@ export function createPatternLabPreviewSession({
     return result;
   }
 
-  async function restorePlayback(current, isCurrent = currentSelection) {
-    const write = payload => command(payload, isCurrent, current.status);
-    const before = snapshot;
-    const named = lookId(before.status);
-    const installed = named && Number.isInteger(before.status.currentLookIndex) && before.status.currentLookIndex >= 0;
-    if (before.status.playlist?.playing) {
-      throw new Error('The active timeline could not be returned to local output.');
-    }
-
-    if (named) {
-      if (!nativeApplied && !installed) throw new Error('The card did not confirm that its prior output resumed.');
-      await write({ patternId: named, syncZones: installed ? before.syncZones : true });
-      current = await capture();
-      if (lookId(current.status) !== named) throw new Error('The card did not reselect its previous look.');
-    }
-    if (typeof before.blackout === 'boolean' && before.blackout !== current.blackout) {
-      await write({ blackout: before.blackout, syncZones: before.syncZones });
-      current = await capture();
-    }
-    for (const zone of before.zones) {
-      const actual = current.zones.find(candidate => candidate.id === zone.id);
-      const fields = named ? RESTORE_FIELDS.filter(field => field !== 'patternId') : RESTORE_FIELDS;
-      if (named && actual && sameFields(zone, actual, fields)) continue;
-      await write({ ...restoreZonePayload(zone, !named), zone: zone.id, syncZones: false });
-      if (!named) {
-        current = await capture();
-        if (current.zones.length > 1 && lookId(current.status)) {
-          throw superseded('The card selected a newer look while restoring its zones.');
-        }
-      }
-    }
-    current = await capture();
-    if (typeof before.syncZones === 'boolean' && before.syncZones !== current.syncZones) {
-      await write({ syncZones: before.syncZones });
-      current = await capture();
-    }
-    const changes = Object.fromEntries(TUNING_FIELDS
-      .filter(field => before.lookTuning?.live?.[field] !== undefined
-        && before.lookTuning.live[field] !== current.lookTuning?.live?.[field])
-      .map(field => [field, before.lookTuning.live[field]]));
-    if (Object.keys(changes).length && current.lookTuning) {
-      await write({ lookTuning: {
-        patternId: named,
-        expectedCardId: before.status.cardId,
-        expectedBootId: before.status.bootId,
-        session: current.lookTuning.session,
-        changes,
-      } });
-    }
-    const verified = await readReleasedOutput();
-    if (!samePlayback(before, verified) || !outputMatches(before, verified)) {
-      throw new Error('The card did not confirm its previous look and output.');
-    }
+  function restorePlayback(current, isCurrent = currentSelection) {
+    return restoreCapturedPlayback({
+      before: snapshot, current, isCurrent, nativeApplied, command, capture, readReleasedOutput,
+    });
   }
 
   async function restoreLegacy() {

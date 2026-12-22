@@ -25,7 +25,7 @@ import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
-import { useCardStatus } from '../hooks/useCardStatus.js';
+import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -128,7 +128,6 @@ import {
   writeTestStrip,
   TEST_STRIP_CHANGED_EVENT,
 } from '../lib/testStrip.js';
-import { LayoutScreen } from './lw-layout.jsx';
 import { MenuBar } from '../components/layout/menus/MenuBar.jsx';
 import { appMenus, useLayoutMenusActive } from '../components/layout/menus/appMenus.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from '../components/Tweaks.jsx';
@@ -214,6 +213,9 @@ import {
 } from '../scene-expression/sceneExpressionPreviewTopology.js';
 import { prepareCompOverlaysForSave, showCompSaveNotice } from './compOverlaySave.js';
 
+// Opening or resuming a card install should not wait on the canvas,
+// strip editors and inspectors that only Layout uses.
+const LayoutScreen = lazy(() => import('./lw-layout.jsx').then(module => ({ default: module.LayoutScreen })));
 const PatternScreen = lazy(() => import('./lw-pattern.jsx').then(module => ({ default: module.PatternScreen })));
 const PatternLabScreen = lazy(() => import('../pattern-lab/PatternLabScreen.jsx'));
 const LookDesignScreen = lazy(() => import('./lw-look-design.jsx'));
@@ -466,6 +468,16 @@ function restoreBareOnlineHandoffRoute() {
 if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
 bootstrapFirstRunSetupRoute();
+
+// A saved layout and its menus must mount with the project. Suspending
+// only the canvas leaves a blank editor active during project restore.
+// Only a direct USB install can skip the editor at startup.
+export async function prepareInitialScreen() {
+  const hash = originalStudioEntryHash;
+  if (studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
+    && cardRouteFromHash(hash).section === 'install') return;
+  SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+}
 
 /* ---------- tiny icon set (stroked, 1.6) ---------- */
 const I = {
@@ -802,7 +814,13 @@ const STUDIO_RUNS_LOCAL = Boolean(import.meta.env?.DEV) && !import.meta.env?.VIT
 function firmwareLabelParts(label) {
   const match = /^Card firmware (.*)$/.exec(label || '');
   if (!match) return label;
-  return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {match[1]}</span>;
+  // On a small screen the connection control already says no card is
+  // connected. Keep the signed release number and retain the full label
+  // for the title, accessibility tree and copied version report.
+  const latestOnly = /^unknown · (latest \d+)$/.exec(match[1]);
+  return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {latestOnly
+    ? <><span className="sb-fw-unpaired">unknown · </span><span className="sb-fw-latest">{latestOnly[1]}</span></>
+    : match[1]}</span>;
 }
 
 function CopyVersionsButton({ getReport }) {
@@ -1667,7 +1685,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // machine. A reload first restores an existing bridge, then safely retries
   // the exact persisted card over local HTTP when no bridge is available.
   const directCardControl = typeof window === 'undefined' ? false : canPushDirectlyToCard(window.location.protocol);
-  const cardStatus = useCardStatus({ enabled: directCardControl });
+  const cardStatus = useCardStatus({ enabled: directCardControl, restoring: restoringCardConnection });
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const [firmwareRecoveryState, setFirmwareRecoveryState] = useState(() => firmwareRecoveryStateFromSession(readFirmwareUpdateSession()));
   useEffect(() => subscribeToUsbFirmwareRecovery(() => {
@@ -1866,7 +1884,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     releaseInheritedBridgeWindowName();
     let active = true;
     const finishRestoring = () => { if (active) setRestoringCardConnection(false); };
-    void bootstrapStudioCardConnection().then(finishRestoring, finishRestoring);
+    // On a first visit the local status poll already checks the setup
+    // addresses and reports an unpaired card. Bootstrap still owns bridge
+    // handoffs and restoration of an existing pairing.
+    void bootstrapStudioCardConnection({ unpairedHosts: [] }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -3550,6 +3571,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // history — THINKING.md 2026-08-07). Its `deps` object is rebuilt per
     // render, but the provider reads it through a ref, so the context VALUE
     // identity stays stable too.
+    <StudioCardStatus.Provider value={directCardControl ? cardStatus : null}>
     <CardActionsProvider
       deps={{
         cardLink,
@@ -3838,6 +3860,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>
     </CardActionsProvider>
+    </StudioCardStatus.Provider>
   );
 }
 

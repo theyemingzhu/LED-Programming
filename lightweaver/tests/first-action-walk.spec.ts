@@ -152,7 +152,9 @@ test('[FA-unplugged] no card answering: Find my card is first', async ({ page })
   await expect(page.getByTestId('setup-connect-card')).toBeVisible({ timeout: CONNECT_BUDGET_MS });
   const report = await captureStep(page, 'fa-unplugged');
   expect(report.heading).toMatch(/start lightweaver|set up your lightweaver/i);
-  expectOneFirstAction(report, /^Set up this card$/, 'unplugged');
+  expectOneFirstAction(report, /^Find my card$/, 'unplugged');
+  await page.getByTestId('first-run-guide-dismiss').click();
+  expectOneFirstAction(await readFirstAction(page, 'after-dismiss'), /^Set up this card$/, 'after dismissal');
   await expect(page.getByTestId('board-setup-connect')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Board Manager', exact: true })).toBeVisible();
   await page.getByRole('group', { name: 'Start', exact: true }).getByRole('button', { name: 'Set up this card', exact: true }).click();

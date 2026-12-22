@@ -3,7 +3,7 @@ import { lightsHeld, registerLightsHolder } from './lightsHold.js';
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from './cardTransport.js';
 import { getCardLinkState } from './cardLink.js';
-import { readPersistedCardIdentity } from './cardIdentity.js';
+import { activeCardRequiresExactWrites, readPersistedCardIdentity } from './cardIdentity.js';
 import { canPushDirectlyToCard } from './cardConnection.js';
 
 // One owner for the lights in this window. Arrange, the wiring marker and a
@@ -29,34 +29,39 @@ const letGoError = reason => new Error(LET_GO_MESSAGES[reason] || 'Studio let go
 // from a caller holding its owner permission, which lasts a minute. Without it
 // the stream falls back to the card-page bridge, which a direct connection
 // does not have, and nothing reaches the strip. Ask before starting and again
-// while the stream runs. A page served over plain http streams over the card's
-// own socket and needs none. Returns false when this connection needs none.
+// while the stream runs. Local HTTP can use the socket only on legacy
+// connections. A paired card requiring exact writes rejects socket frames.
 export async function ensureLiveStreamPermission(host, {
+  expectedCardId = '',
+  expectedBootId = '',
   getAuthority = getActiveCardTransportAuthority,
   socketOpen = canPushDirectlyToCard(),
+  exactWritesRequired = activeCardRequiresExactWrites(),
   reacquire = reacquireCardTransportAuthority,
   getCardLink = getCardLinkState,
   readCardId = () => readPersistedCardIdentity()?.id || '',
 } = {}) {
-  if (socketOpen) return false;
   let authority = getAuthority(host);
+  if (socketOpen && !exactWritesRequired && !authority?.exactWritesRequired) return false;
   if (!authority) {
     // A card that restarted retired the authority tied to its old boot, so none
     // is left to ask with. Take a fresh one for this exact card (never another
     // card: with no known id nothing is attempted).
     let link = null;
     try { link = getCardLink(); } catch { link = null; }
-    const expectedCardId = link?.card?.id || readCardId() || '';
-    if (!expectedCardId) return false;
+    const selectedCardId = link?.card?.id || readCardId() || '';
+    if (!selectedCardId || (expectedCardId && selectedCardId !== expectedCardId)) return false;
     const fresh = await Promise.resolve()
-      .then(() => reacquire({ host: link?.host || host, expectedCardId, transport: link?.transport }))
+      .then(() => reacquire({ host: link?.host || host, expectedCardId: selectedCardId, transport: link?.transport }))
       .catch(() => null);
     authority = fresh?.connected ? (getAuthority(host) || fresh) : null;
   }
   if (!authority?.issueOwnerCapability || !['direct-lna', 'local-origin'].includes(authority.transport)) return false;
+  if ((expectedCardId && authority.cardId !== expectedCardId) || (expectedBootId && authority.bootId !== expectedBootId)) return false;
   await authority.issueOwnerCapability({
     commissioningProof: 'owner-confirmed-physical-control',
     expectedProjectHead: String(authority.readiness?.projectHead || ''),
+    signal: AbortSignal.timeout(2500),
   });
   return true;
 }
@@ -78,6 +83,7 @@ const sameFields = (a, b, fields) => fields.every(field => a[field] === b[field]
 export function createLightsDirector({
   createSession,
   ensurePermission = async () => false,
+  permissionCurrent = () => true,
   reclaim = async () => {},
   fps = 18,
   releaseGraceMs = 400,
@@ -119,7 +125,7 @@ export function createLightsDirector({
   // The permission for a host, fetched at most once in permissionFreshMs.
   function permissionFor(host) {
     const fetchedAt = permissionAt.get(host);
-    if (fetchedAt !== undefined && now() - fetchedAt < permissionFreshMs) return Promise.resolve();
+    if (fetchedAt !== undefined && now() - fetchedAt < permissionFreshMs && permissionCurrent(host)) return Promise.resolve();
     if (permissionInFlight.has(host)) return permissionInFlight.get(host);
     const fetching = Promise.resolve().then(() => ensurePermission(host)).then(() => {
       permissionAt.set(host, now());
@@ -185,6 +191,8 @@ export function createLightsDirector({
     dropInvalidClaims();
     const winner = pickWinner();
     if (!winner || !session || (snapshot.state !== 'live' && snapshot.state !== 'reconnecting')) return;
+    // A new claim can win a tick before the old route finishes closing.
+    if (sessionKey !== keyOf(winner)) return;
     const frame = frameFrom(winner);
     if (frame) session.push(frame);
   }
@@ -303,25 +311,46 @@ export function createLightsDirector({
     }
   }
 
-  async function stopSession() {
+  async function stopSession(next = null) {
     const ending = session;
     if (!ending) return;
     const token = current;
+    const changingRoute = next?.host && next.cardId && next.projectId
+      && next.cardId === token.cardId && next.projectId === token.projectId
+      && (snapshot.state === 'reconnecting' || snapshot.stalledMs > 0);
     token.stopping = true;
+    // The token now fences the final send. Subscribers read statusFor()
+    // synchronously during the final commit. Leaving winding set until
+    // afterwards held the button on Stopping until the next unrelated poll.
+    winding = false;
     stopTimers();
     commit({ state: 'stopping', delivered: false });
+    const stopFailed = error => {
+      forgetPermissions();
+      // A restarting card can answer on another address while the old
+      // cancel request times out. Reacquire permission through the usual
+      // start path only for that same card, project and still-wanted claim.
+      // A refusal or an explicit Stop must remain visible as a failure.
+      // The identity probe uses a timed AbortController. The final cancel
+      // uses AbortSignal.timeout. Both can expire on the retired address.
+      if (changingRoute && ['AbortError', 'TimeoutError'].includes(error?.name) && !error.status && !error.reason) {
+        dropInvalidClaims();
+        if (!parked && pickWinner() === next) {
+          fail(error, false);
+          return;
+        }
+      }
+      commit({ state: 'error', delivered: false, error, restored: false });
+    };
     try {
       await ending.stop('user');
       const status = ending.status();
       dropSession();
-      if (status.state === 'error') { forgetPermissions(); commit({ state: 'error', delivered: false, error: status.error, restored: false }); }
+      if (status.state === 'error') stopFailed(status.error);
       else commit({ state: 'idle', delivered: false, error: null, restored: status.restored ?? null });
     } catch (error) {
       dropSession();
-      forgetPermissions();
-      commit({ state: 'error', delivered: false, error, restored: false });
-    } finally {
-      winding = false;
+      stopFailed(error);
     }
   }
 
@@ -332,7 +361,7 @@ export function createLightsDirector({
     // A retry keeps saying 'reconnecting' until a frame is delivered.
     if (retrying) commit({ driver: winner.id });
     else commit({ state: 'starting', driver: winner.id, delivered: false, error: null, restored: null });
-    const token = { stopping: false };
+    const token = { stopping: false, cardId: winner.cardId, projectId: winner.projectId };
     try {
       // Other windows let go first, then the permission is in hand before the
       // session picks its route to the card. A live session of ours is never
@@ -390,7 +419,7 @@ export function createLightsDirector({
       if (snapshot.state === 'stood-down' || snapshot.state === 'error') return;
       // Between retries nothing starts until the timer, a new claim or takeBack says so.
       if (snapshot.state === 'reconnecting' && !session && !retryDue) return;
-      if (session && sessionKey !== keyOf(winner)) { await stopSession(); continue; }
+      if (session && sessionKey !== keyOf(winner)) { await stopSession(winner); continue; }
       if (!session) { await startSession(winner); continue; }
       return;
     }
@@ -409,7 +438,8 @@ export function createLightsDirector({
     winding = true;
     enqueue(async () => {
       if (claims.size === 0 && session) await stopSession();
-      winding = false;
+      // A pending start can have gone away without creating a session.
+      if (winding) { winding = false; emit(); }
     });
   }
 
@@ -421,7 +451,7 @@ export function createLightsDirector({
     }
   }
 
-  function releaseEntry(entry) {
+  function releaseEntry(entry, { immediate = false } = {}) {
     const { id } = entry;
     if (claims.get(id) !== entry) return;
     claims.delete(id);
@@ -434,7 +464,10 @@ export function createLightsDirector({
         resetStoppedState();
       } else if (session || snapshot.state === 'starting' || snapshot.state === 'stopping') {
         cancelGrace();
-        graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
+        // Layout tools can hand off to each other. A standalone preview
+        // should send Stop as soon as the current frame has settled.
+        if (immediate) onGraceExpired();
+        else graceTimer = setTimeoutImpl(onGraceExpired, releaseGraceMs);
       } else if (snapshot.state !== 'idle') {
         commit({ state: 'idle' });
       }
@@ -464,7 +497,7 @@ export function createLightsDirector({
     emit();
     void kick();
     return {
-      release() { releaseEntry(entry); emit(); if (claims.size > 0) void kick(); },
+      release(options) { releaseEntry(entry, options); emit(); if (claims.size > 0) void kick(); },
       isDriving: () => claims.get(id) === entry && snapshot.driver === id,
       // A claim can change its level without being made again.
       setLevel(next) {
@@ -627,6 +660,9 @@ export function getLightsDirector() {
     shared = createLightsDirector({
       createSession: options => createLeanLightsSession(options),
       ensurePermission: host => ensureLiveStreamPermission(host),
+      // A recent permission belongs to one boot and transport. A restart
+      // or re-pair can replace it while the host address stays the same.
+      permissionCurrent: host => !activeCardRequiresExactWrites() || Boolean(getActiveCardTransportAuthority(host)?.ownerCapability),
       reclaim: host => reclaimCardFrameStreams(host),
       visibility: typeof document === 'undefined' ? null : {
         isHidden: () => document.visibilityState === 'hidden',

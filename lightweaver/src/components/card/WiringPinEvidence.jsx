@@ -1,6 +1,7 @@
 import { isCardTransportConnected } from '../../lib/cardConnectionFlow.js';
 import { installedProjectIdFromCardStatus } from '../../lib/cardReadiness.js';
 import { formatGpio } from '../../lib/cardPinout.js';
+import { unusedOutput } from '../../lib/cardWiringMatch.js';
 import { STRIP_DISCOVERY_ROUTE } from '../../lib/cardAction.js';
 import { measuredStripPorts } from '../../lib/designCapacity.js';
 import { isUncountedHeadroomCount } from '../../lib/discoveryCommit.js';
@@ -36,7 +37,14 @@ function configuredOutputs(link) {
 }
 
 export function wiringPinEvidence({ wiring, compiledWiring, portRoles, cardLink, projectId, origin }) {
-  const planned = (wiring?.outputs || []).filter(output => Number.isInteger(output.pin) && output.pin >= 0);
+  const compiled = new Map(compiledWiring.outputs.map(output => [output.id, output]));
+  const planned = (wiring?.outputs || []).filter(output => {
+    if (!Number.isInteger(output.pin) || output.pin < 0) return false;
+    // A spare row is still editable in Layout. Only exclude it from the
+    // comparison when the plan and the compiled strip counts both say empty.
+    const row = compiled.get(output.id);
+    return !(row?.pin === output.pin && output.runIds?.length === 0 && unusedOutput(row));
+  });
   const plannedPins = new Set(planned.map(output => output.pin));
   // A partial card copy can populate saved roles and the wiring flag from
   // configuration alone. Those fields cannot prove a physical observation.
@@ -46,7 +54,6 @@ export function wiringPinEvidence({ wiring, compiledWiring, portRoles, cardLink,
   const countedByPin = new Map(counted.map(port => [port.pin, port.pixelCount]));
   const configured = configuredOutputs(cardLink);
   const livePins = configured?.pins ?? null;
-  const plannedCounts = new Map(compiledWiring.outputs.map(output => [output.id, output.pixels]));
   const outsidePlan = pin => !plannedPins.has(pin);
   const countedPins = [...countedByPin.keys()];
   const sameProject = Boolean(projectId) && installedProjectIdFromCardStatus(cardLink?.readiness) === projectId;
@@ -54,7 +61,7 @@ export function wiringPinEvidence({ wiring, compiledWiring, portRoles, cardLink,
 
   const mismatches = planned.flatMap(output => {
     const lastCount = countedByPin.get(output.pin);
-    const plannedCount = plannedCounts.get(output.id);
+    const plannedCount = compiled.get(output.id)?.pixels;
     const missingCount = counted.length > 0 && lastCount === undefined;
     const countDiffers = lastCount !== undefined && plannedCount !== undefined && lastCount !== plannedCount;
     // A card output ID can identify a slot only for the same project. A

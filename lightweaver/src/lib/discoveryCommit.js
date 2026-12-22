@@ -286,6 +286,13 @@ export function projectSkeletonFromCardStatus(status = {}) {
     colorOrder: normalizeUsbLedColorOrder(status?.led?.colorOrder || status?.outputColor?.colorOrder, ''),
     led: {
       ...(status?.led?.type ? { type: String(status.led.type) } : {}),
+      ...(typeof status?.led?.outputGammaEnabled === 'boolean' ? { outputGammaEnabled: status.led.outputGammaEnabled } : {}),
+      ...(Number.isFinite(status?.led?.outputGammaValue) && status.led.outputGammaValue >= 1 && status.led.outputGammaValue <= 3
+        ? { outputGammaValue: status.led.outputGammaValue } : {}),
+      ...(['red', 'green', 'blue'].every(key => Number.isFinite(status?.led?.calibration?.[key])
+        && status.led.calibration[key] >= 0 && status.led.calibration[key] <= 1) ? {
+        calibration: { red: status.led.calibration.red, green: status.led.calibration.green, blue: status.led.calibration.blue },
+      } : {}),
       ...(Number.isSafeInteger(Number(status?.led?.maxMilliamps ?? status?.maxMilliamps))
         ? { maxMilliamps: Number(status?.led?.maxMilliamps ?? status?.maxMilliamps) }
         : {}),

@@ -60,14 +60,16 @@ function readIdentity(reply, ids) {
  * or one in the bootloader stays silent, and the caller falls back to the
  * slower flash-read inspection. The port is closed on every path.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500 } = {}) {
-  if (!port?.open || serialPortCleanupState(port)) return null;
+export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
+  if (signal?.aborted || !port?.open || serialPortCleanupState(port)) return null;
   const deadline = Date.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
   const ids = new Set();
   let settle;
   const result = new Promise(resolve => { settle = resolve; });
   const finish = value => { if (!done) { done = true; settle(value); } };
+  const cancel = () => finish(null);
+  signal?.addEventListener('abort', cancel, { once: true });
 
   const close = async () => {
     if (closed) return;
@@ -103,6 +105,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500 } = {}) {
     }
     if (outcome !== 'opened') { closed = true; return null; }
     opened = true;
+    if (signal?.aborted) return null;
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     const decoder = new TextDecoder();
@@ -155,6 +158,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500 } = {}) {
   } catch {
     return null;
   } finally {
+    signal?.removeEventListener('abort', cancel);
     done = true;
     if (opened) await close();
   }

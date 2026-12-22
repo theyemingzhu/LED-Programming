@@ -23,6 +23,12 @@ function clean(value, max) {
 
 export function shortCardName(cardId) {
   const id = String(cardId || '').trim();
+  // Some older and practice ids end in the word "card". Keep the
+  // distinguishing part of the id instead of calling every one "Card card".
+  if (/(^|[-_ ])card$/i.test(id)) {
+    const part = id.replace(/^lw-/i, '').replace(/(^|[-_ ])card$/i, '').trim();
+    return part ? `Lightweaver card · ${part}` : 'Lightweaver card';
+  }
   return id ? `Card ${id.slice(-4)}` : '';
 }
 

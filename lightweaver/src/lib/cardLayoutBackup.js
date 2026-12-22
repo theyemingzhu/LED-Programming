@@ -9,6 +9,7 @@
 // written is a quiet "not saved", never a failed save.
 
 import { cardNeedsTouch } from './cardNeedsTouch.js';
+import { retryWhileTransient } from './cardTransientFailure.js';
 import { withoutEmbeddedCustomPatterns } from './embeddedCustomPatterns.js';
 import { createCardProjectRepository } from './cardProjectRepository.js';
 import { saveProjectToCardFromGesture } from './cardProjectSave.js';
@@ -80,7 +81,9 @@ export async function writeCardLayoutBackup({
     });
     bytes = new TextEncoder().encode(canonicalProjectJson(envelope)).byteLength;
     if (bytes > CARD_PROJECT_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
-    const result = await saveSource({ authority, envelope, expectedHead: head || null, commissioningProof, signal });
+    const result = await saveSource({
+      authority, envelope, expectedHead: head || null, commissioningProof, signal, reuseLayoutPermission: true,
+    });
     if (result?.ok) return { ok: true, bytes };
     return { ok: false, reason: failureReasonOf(result), bytes };
   } catch {
@@ -96,19 +99,35 @@ export async function writeCardLayoutBackup({
  */
 export async function readCardLayoutBackup({
   authority, card, commissioningProof = 'owner-confirmed-physical-control', repositoryFactory = createCardProjectRepository,
+  emptyResult = null,
 } = {}) {
   try {
     if (!authority) return null;
     if (!String(authority.ownerCapability || '').trim()) {
       if (cardNeedsTouch(card || authority) || !authority.issueOwnerCapability) return null;
-      await authority.issueOwnerCapability({ commissioningProof });
+      await authority.issueOwnerCapability({ commissioningProof, signal: AbortSignal.timeout(3000) });
     }
     const repository = repositoryFactory({ authority });
-    const listed = await repository.list();
+    // A lost layout GET used to look like an empty store to the first screen.
+    // Keep the one shared opening in flight while that GET gets a second
+    // chance. A new permission or a write is never part of the retry.
+    const readPart = get => retryWhileTransient(async () => {
+      if (authority.revoked) throw new Error('Card selection changed.');
+      try { return await get(); }
+      catch (error) {
+        // A refusal can mention a network. Its status is authoritative.
+        if ([401, 403, 404, 409].includes(error?.status)) return null;
+        throw error;
+      }
+    }, { attempts: 2, delayMs: 150 });
+    const listed = await readPart(() => repository.list({ strict: true, signal: AbortSignal.timeout(3000) }));
+    if (Array.isArray(listed) && !listed.length) return emptyResult;
     const entry = listed?.[0];
     if (!entry?.projectId) return null;
-    const envelope = validateProjectEnvelope(await repository.read(entry.projectId));
-    if (!envelope?.project) return null;
+    const envelope = validateProjectEnvelope(await readPart(() =>
+      repository.read(entry.projectId, { signal: AbortSignal.timeout(6000) })));
+    if (!envelope?.project || envelope.projectId !== entry.projectId
+      || (entry.head && entry.head !== envelope.contentHash)) return null;
     const marker = envelope.project.backup;
     return {
       projectId: envelope.projectId,

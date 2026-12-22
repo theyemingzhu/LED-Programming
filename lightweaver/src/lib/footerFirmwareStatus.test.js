@@ -7,6 +7,20 @@ const BUILD_ID = 'a'.repeat(40);
 const OTHER_BUILD_ID = 'b'.repeat(40);
 const RELEASE = { buildNumber: 1154, buildId: BUILD_ID };
 
+test('a newer development version is not an update or signed verification', () => {
+  const published = { ...RELEASE, firmwareVersion: '1.8.0' };
+  const dev = { buildId: 'dev', buildNumber: 0, firmwareVersion: '1.8.1' };
+  assert.deepEqual(classifyFooterFirmwareStatus(dev, published), {
+    state: 'development-build', installedBuildNumber: null, releaseBuildNumber: 1154,
+    label: 'Card firmware 1.8.1 dev', actionable: false,
+  });
+  for (const firmwareVersion of ['1.8.0', '1.7.9', '1.8.2-beta', '1.9', undefined]) {
+    assert.equal(classifyFooterFirmwareStatus({ ...dev, firmwareVersion }, published).state, 'legacy');
+  }
+  assert.equal(classifyFooterFirmwareStatus({ ...dev, buildId: OTHER_BUILD_ID }, published).state, 'legacy');
+  assert.equal(classifyFooterFirmwareStatus(dev, { ...published, buildId: 'abc' }).state, 'release-unknown');
+});
+
 test('footer firmware status requires both the numbered build and exact revision for current', () => {
   assert.deepEqual(classifyFooterFirmwareStatus({ buildNumber: 1154, buildId: BUILD_ID }, RELEASE), {
     state: 'current',

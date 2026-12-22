@@ -14,6 +14,8 @@ import {
   persistCardIdentity,
   readPersistedCardIdentity,
   refreshExpectedCardFirmware,
+  previewReplyTimeout,
+  verifyExpectedCardAtHost,
   GENERIC_SETUP_NETWORK_LABEL,
   setupNetworkLabelForCardId,
   setupNetworkSsidForCardId,
@@ -288,6 +290,36 @@ function memoryStorage(seed = null) {
     removeItem: key => values.delete(key),
   };
 }
+
+test('a slow verified reply gives only this card and host time for the next preview', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 300_000 });
+  const host = 'studio-test.local';
+  const id = firmwareInfo.cardId;
+  const storage = memoryStorage({ id, version: 1 });
+  const observe = (ms, cardId = id) => verifyExpectedCardAtHost(host, {
+    storage, timeoutMs: 15_000,
+    fetchImpl: async () => {
+      t.mock.timers.tick(ms);
+      return { ok: true, json: async () => ({ ...firmwareInfo, cardId }) };
+    },
+  });
+  const deadline = (address = host, card = id) => previewReplyTimeout(address, 2200, card);
+  await assert.rejects(observe(5000, 'lw-000000000000'), { reason: 'wrong-card' });
+  assert.equal(deadline(), 2200, 'unverified answers do not change the wait');
+  await observe(5000);
+  assert.equal(deadline(), 6500);
+  assert.equal(deadline('STUDIO-TEST.LOCAL'), 6500);
+  assert.equal(deadline('another-card.local'), 2200);
+  assert.equal(deadline(host, 'lw-999999999999'), 2200);
+  assert.equal(previewReplyTimeout(host, 1200, id), 6500, 'the readback can finish too');
+  t.mock.timers.tick(60_001);
+  assert.equal(deadline(), 2200, 'the timing expires without another response');
+  await observe(11_000);
+  assert.equal(deadline(), 7500, 'the extension has a ceiling');
+  await observe(92);
+  assert.equal(deadline(), 2200, 'a fast answer restores normal behavior immediately');
+  assert.equal(previewReplyTimeout(host, 1200, id), 1200);
+});
 
 const PAIRED_ON_OLD_BUILD = {
   version: 1,

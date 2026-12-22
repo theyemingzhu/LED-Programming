@@ -773,6 +773,18 @@ test('lazy route shows its fallback while the screen module loads', async ({ pag
   await expect(page.getByTestId('show-stage')).toBeVisible();
 });
 
+test('opening the USB installer leaves the Layout editor unloaded until it is needed', async ({ page }) => {
+  const requested: string[] = [];
+  page.on('request', request => requested.push(new URL(request.url()).pathname));
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Install or update' })).toBeVisible();
+  expect(requested).toContain('/src/v3/lw-flash.jsx');
+  expect(requested).not.toContain('/src/components/LayoutScreen.jsx');
+  await openStudioPlace(page, 'Layout');
+  await expect.poll(() => requested.includes('/src/components/LayoutScreen.jsx')).toBe(true);
+  await expect(page.locator('.route-loading')).toHaveCount(0);
+});
+
 test('initial Layout route excludes lazy Studio screen modules', async ({ page }) => {
   // Asked through the browser's own resource log, this question cannot be
   // answered here. That log holds 250 entries and the Studio dev server serves

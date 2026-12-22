@@ -24,6 +24,28 @@ test('deliberate card save pairs physically, reports progress, and saves through
   assert.equal(events[0][1].expectedProjectHead, 'head-1');
 });
 
+test('only a bounded no-touch layout copy can reuse a fresh permission on the same project head', async () => {
+  for (const [change, grants] of [
+    [{}, 0], [{ ownerCapabilityExpectedHead: 'other' }, 1], [{ ownerCapabilityRemainingMs: 45000 }, 1],
+    [{ ownerCapability: '' }, 1], [{ readiness: { capabilities: {} } }, 1],
+  ]) {
+    let issued = 0;
+    const opts = {
+      authority: {
+        ownerCapability: 'cap', ownerCapabilityRemainingMs: 58000, ownerCapabilityExpectedHead: 'head',
+        readiness: { capabilities: { ownerNoTouch: 1 } },
+        async issueOwnerCapability() { issued++; }, ...change,
+      },
+      expectedHead: 'head', envelope: {}, commissioningProof: 'owner-confirmed-physical-control',
+      repositoryFactory: () => ({ save: async () => ({}) }),
+    };
+    assert.equal((await saveProjectToCardFromGesture({ ...opts, reuseLayoutPermission: true })).ok, true);
+    assert.equal(issued, grants);
+    await saveProjectToCardFromGesture(opts);
+    assert.equal(issued, grants + 1);
+  }
+});
+
 test('card save names pairing, conflict, quota, and cancellation failures', async () => {
   const base = { envelope: {}, commissioningProof: 'physical', repositoryFactory: () => ({ save: async () => ({}) }) };
   const forbidden = new Error('touch a card control to pair'); forbidden.status = 403;

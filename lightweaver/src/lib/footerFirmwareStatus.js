@@ -1,3 +1,5 @@
+import { developmentFirmwareAheadOfRelease } from './firmwareUpdatePlan.js';
+
 const BUILD_ID = /^[0-9a-f]{40}$/;
 
 function validBuildNumber(value) {
@@ -85,6 +87,9 @@ export function classifyFooterFirmwareStatus(installed, verifiedRelease, { check
     return result('current', card.buildNumber, release.buildNumber, `Card firmware ${release.buildNumber} ✓${usbProof}`, false);
   }
 
+  if (developmentFirmwareAheadOfRelease(installed, verifiedRelease)) {
+    return result('development-build', null, release.buildNumber, `Card firmware ${installed.firmwareVersion} dev${usbProof}`, false);
+  }
   if (card.buildNumber === null) {
     return result('legacy', null, release.buildNumber, `Card firmware ${installedName(card)} → ${release.buildNumber}${usbProof}`, true);
   }

@@ -9,7 +9,10 @@ test('a directly reached card is asked for its owner permission before a live st
     issueOwnerCapability: async request => { asked.push(request); return 'token'; },
   };
   assert.equal(await ensureLiveStreamPermission('192.168.1.9', { getAuthority: () => authority, socketOpen: false }), true);
-  assert.deepEqual(asked, [{ commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: 'head-7' }]);
+  const signal = asked[0]?.signal;
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(asked, [{ commissioningProof: 'owner-confirmed-physical-control', expectedProjectHead: 'head-7', signal }]);
 });
 
 test('the card-page bridge and an unconnected card are not asked', async () => {

@@ -11,9 +11,21 @@
 .card-page-canvas { display: none; }
 
 @media (min-width: 901px) {
-  .card-workspace-screen .card-workspace-body.is-page {
+  .app {
     --card-left-w: 360px;
     --card-right-w: 380px;
+  }
+  /* The automatic firmware summary can open before Card Home loads. Let
+     the page place it as soon as the middle column exists so neither
+     Open installed project nor the connection controls are obscured. */
+  @media (min-width: 1024px) {
+    .app:has(.card-workspace-body.is-page) .card-summary[data-auto-open] {
+      left: calc((100% + var(--card-left-w) - var(--card-right-w)) / 2);
+      transform: translateX(-50%);
+      max-width: calc(100% - var(--card-left-w) - var(--card-right-w) - var(--space-6));
+    }
+  }
+  .card-workspace-screen .card-workspace-body.is-page {
     display: grid;
     grid-template-columns: var(--card-left-w) minmax(0, 1fr) var(--card-right-w);
     grid-template-rows: auto repeat(8, auto) minmax(0, 1fr);
@@ -35,7 +47,12 @@
     grid-column: 1;
   }
   .card-workspace-screen .card-workspace-body.is-page .lw-worker-start { grid-template-columns: minmax(0, 1fr); }
-  .card-workspace-screen .card-workspace-body.is-page .sh-steps { grid-template-columns: minmax(0, 1fr); }
+  /* The left rail is only 360 px wide. The progress row shows the steps.
+     Give the current action the full row, including when a card has just
+     connected and the owner can open its project or play a look. */
+  .card-workspace-screen .card-workspace-body.is-page .sh-steps { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .card-workspace-screen .card-workspace-body.is-page .sh-step[data-current="false"] { display: none; }
+  .card-workspace-screen .card-workspace-body.is-page .sh-step > .btn { align-self: stretch; min-height: calc(var(--control-h) + var(--space-1)); }
   .card-workspace-screen .card-workspace-body.is-page .sh-art-wrap { display: none; }
   .card-workspace-screen .card-workspace-body.is-page .first-run-guide { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: var(--space-3); }
 

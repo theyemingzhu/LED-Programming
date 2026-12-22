@@ -35,6 +35,16 @@ function fakePort(reply, { openFails = false } = {}) {
 }
 const ok = (request, extra = {}) => ({ ...GOOD, protocol: 'lightweaver-usb-wifi', version: 1, id: request.id, command: 'hello', ...extra });
 
+test('cancelling a background hello releases the port and never sends another request', async () => {
+  const controller = new AbortController();
+  const port = fakePort(() => { controller.abort(); return []; });
+  assert.equal(await helloUsbCard({ port, signal: controller.signal }), null);
+  assert.equal(await helloUsbCard({ port, signal: controller.signal }), null);
+  assert.equal(port.writes.length, 1);
+  assert.equal(port.opened, 1);
+  assert.equal(port.closed, 1);
+});
+
 test('valid reply resolves a frozen identity and closes the port', async () => {
   const port = fakePort(r => [ok(r)]);
   const hello = await helloUsbCard({ port, timeoutMs: 1500 });
@@ -134,12 +144,16 @@ test('next step follows the station address then eligibility', () => {
 test('Wi-Fi connect passes the USB card id as the expected id and reports a different card', async () => {
   const calls = [];
   const connected = await connectHelloCardOverWifi(GOOD, { select: async (record, options) => {
-    calls.push([record, options.connect]); return { ok: true, connected: true, card: { id: record.id } };
+    calls.push([record, options.connect, options.expectedBootId]); return { ok: true, connected: true, card: { id: record.id } };
   } });
-  assert.deepEqual(calls, [[{ id: GOOD.cardId, host: '192.168.18.70' }, true]]);
+  assert.deepEqual(calls, [[{ id: GOOD.cardId, host: '192.168.18.70' }, true, GOOD.bootId]]);
   assert.equal(connected.ok, true);
   const wrong = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason: 'wrong-card' }) });
   assert.equal(wrong.message, 'A different card answered at that address.');
+  const changed = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason: 'boot-changed' }) });
+  assert.equal(changed.reason, 'boot-changed');
+  assert.ok(!changed.host);
+  assert.doesNotMatch(describeUsbHello({ ...GOOD, buildId: 'dev', buildNumber: 0 }, 3406), /Update ready/);
   const none = await connectHelloCardOverWifi({ ...GOOD, wifi: { stationIp: '' } }, { select: async () => { throw new Error('no'); } });
   assert.equal(none.reason, 'no-address');
 });

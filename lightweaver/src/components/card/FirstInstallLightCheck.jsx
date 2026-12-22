@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createCardFrameStream } from '../../lib/cardFrameStream.js';
+import { activeCardRequiresExactWrites } from '../../lib/cardIdentity.js';
+import { getActiveCardTransportAuthority } from '../../lib/cardTransport.js';
+import { ensureLiveStreamPermission } from '../../lib/lightsDirector.js';
+import { isPermissionRefusal } from '../../lib/lightsDirectorSession.js';
 import { suspendLights } from '../../lib/lightsHold.js';
 import { correctFrameForChannelMap } from '../../lib/stripDiscovery.js';
 import { buildFirstCheckColourFrame, buildFirstCheckEndsFrame, colourRowVerdict } from '../../lib/firstInstallCheck.js';
@@ -15,7 +19,7 @@ const COLOUR_ROWS = Object.freeze([
   ['red', 'green', 'blue'], ['green', 'red', 'blue'], ['blue', 'red', 'green'],
   ['red', 'blue', 'green'], ['green', 'blue', 'red'], ['blue', 'green', 'red'],
 ]);
-const HEALTH_POLL_MS = 500;
+const WAIT_EXIT_MS = 5000;
 
 // The question's picture: a short strip, with the lights to look at marked.
 function CheckStrip({ look = [], purpleLast = false, rows = 1, testId }) {
@@ -38,7 +42,7 @@ function CheckStrip({ look = [], purpleLast = false, rows = 1, testId }) {
   );
 }
 
-export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, onOpenLayout }) {
+export function FirstInstallLightCheck({ host, transport, cardId, bootId = '', onDone, onOpenLayout, onClose }) {
   const { compiledWiring, standaloneController, setStandaloneController } = useProject();
   const outputs = compiledWiring?.outputs || [];
   const outputKey = outputs.map(output => `${output.pin}:${output.start}:${output.count}`).join('|');
@@ -46,6 +50,9 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
   const [step, setStep] = useState('colour');
   const [colourFix, setColourFix] = useState(null);
   const [lit, setLit] = useState({ sent: 0, failing: false, reason: '' });
+  const [slow, setSlow] = useState(false);
+  const connection = useMemo(() => ({ host, transport, cardId, bootId }), [host, transport, cardId, bootId]);
+  const frameRef = useRef(null);
   const streamRef = useRef(null);
 
   const frame = useMemo(() => {
@@ -55,37 +62,73 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, outputKey, colourFix]);
 
-  // A stream is bound to the boot it started on; the first save restarts the
-  // card, so a new boot gets a new stream (and the frame is pushed again).
+  // First install restarts the card. Wait for the new boot and its own
+  // permission before selecting the stream transport, even on local HTTP.
   useEffect(() => {
-    const stream = createCardFrameStream({ host, transport });
-    streamRef.current = stream;
-    // Any other Studio screen lets go of the lights first; this check keeps its
-    // own fenced stream (bound to this boot).
+    const { host, transport, cardId, bootId } = connection;
+    if (!host || !transport || !cardId || !bootId) return undefined;
     let ended = false;
-    void suspendLights('install-check').then(() => { if (!ended) stream.start(); });
-    const timer = setInterval(() => {
-      const stats = stream.getStats?.() || {};
-      setLit(current => {
-        const failing = (Number(stats.consecutiveFailures) || 0) > 0;
-        const next = { sent: Number(stats.sentFrames) || 0, failing, reason: failing ? String(stats.lastError?.reason || stats.lastError?.message || '') : '' };
-        return next.sent === current.sent && next.failing === current.failing && next.reason === current.reason ? current : next;
+    let stream = null;
+    let retry = null;
+    let preparing = false;
+    let retryAfter = 0;
+    const onHealth = health => {
+      if (ended) return;
+      const failing = !health.delivered || health.truncated;
+      const sent = stream.getStats().sentFrames;
+      setLit({ connection, frame: health.frameTag, sent, failing, reason: health.reason || '' });
+      if (isPermissionRefusal(health.lastError)) void prepare(true);
+      else if (failing) retryAfter = Date.now() + 500;
+    };
+    const prepare = async (renew = false) => {
+      if (ended || preparing) return;
+      preparing = true;
+      const authority = getActiveCardTransportAuthority(host);
+      const needsPermission = renew || activeCardRequiresExactWrites() || authority?.exactWritesRequired;
+      if (needsPermission) {
+        const reuse = !renew && authority?.cardId === cardId && authority.bootId === bootId && authority.ownerCapability;
+        const ready = reuse || await ensureLiveStreamPermission(host, {
+          socketOpen: false, expectedCardId: cardId, expectedBootId: bootId,
+        }).catch(() => false);
+        if (ended) return;
+        const current = getActiveCardTransportAuthority(host);
+        if (!ready || current?.cardId !== cardId || current.bootId !== bootId || !current.ownerCapability) {
+          setLit({ connection, sent: 0, failing: true, reason: 'waiting-for-card' });
+          retry = setTimeout(() => { preparing = false; void prepare(renew); }, 1500);
+          return;
+        }
+      }
+      preparing = false;
+      if (stream) return;
+      stream = createCardFrameStream({
+        host, transport, onHealth,
+        canSendFrame: () => !ended && !preparing && Date.now() >= retryAfter,
       });
-    }, HEALTH_POLL_MS);
+      streamRef.current = stream;
+      stream.start();
+      if (frameRef.current) stream.push(frameRef.current, frameRef.current);
+    };
+    void suspendLights('install-check').then(() => prepare());
     return () => {
       ended = true;
-      clearInterval(timer);
+      clearTimeout(retry);
       streamRef.current = null;
-      void stream.stop();
+      void stream?.stop().catch(() => {});
     };
-  }, [host, transport, bootId]);
+  }, [connection]);
 
   useEffect(() => {
-    if (frame && streamRef.current) streamRef.current.push(frame);
-  }, [frame, bootId]);
+    frameRef.current = frame;
+    if (frame) streamRef.current?.push(frame, frame);
+  }, [frame]);
 
   // Nothing to answer until the strip shows what the question is about.
-  const waiting = lit.sent === 0 || lit.failing;
+  const waiting = lit.connection !== connection || lit.frame !== frame || !lit.sent || lit.failing;
+  useEffect(() => {
+    if (!waiting) { setSlow(false); return undefined; }
+    const timer = setTimeout(() => setSlow(true), WAIT_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
 
   const answerColour = row => {
     const verdict = colourRowVerdict(row, savedOrder);
@@ -164,6 +207,9 @@ export function FirstInstallLightCheck({ host, transport, bootId = '', onDone, o
         <p className="strip-discovery-note" role="status" data-testid="first-install-check-wait" data-reason={lit.reason} data-sent={lit.sent}>
           {lit.failing ? 'Waiting for the card to take the lights. It may still be restarting.' : 'Waiting for the card to light up.'}
         </p>
+      )}
+      {waiting && slow && frame && onClose && (
+        <button type="button" className="btn btn-ghost" data-testid="first-install-check-close" onClick={onClose}>Return to Card</button>
       )}
     </section>
   );

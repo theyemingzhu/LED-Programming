@@ -34,6 +34,20 @@ export function reverseStripPath(strip) {
 // every coincidence-era comparison keeps identical behaviour.
 export const stripSourceKey = strip => strip?.sourcePathId ?? strip?.sourceLayerId ?? strip?.id;
 
+export function stripGroupMember(strip) {
+  return {
+    type: 'strip',
+    stripId: strip.id,
+    pathId: stripSourceKey(strip),
+    layerId: stripSourceKey(strip),
+    pathData: strip.pathData,
+    name: strip.name,
+    svgLength: strip.svgLength || 0,
+    pixelCount: strip.pixelCount,
+    color: strip.color,
+  };
+}
+
 // Allocate the next collision-free `strip-<n>` id by scanning existing strips for
 // the highest number in use. (The layout reducer carries `nextStripSeq` for a
 // persistence-safe monotonic sequence; this scan is enough while layout state is

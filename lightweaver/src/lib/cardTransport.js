@@ -2,6 +2,7 @@ import { cardHostToUrl, isLocalCardHost, normalizeCardHost, rememberCardHost, re
 import {
   cardRequiresExactWrites,
   normalizeCardIdentity,
+  noteVerifiedCardReply,
   persistCardIdentity,
   readPersistedCardIdentity,
   refreshExpectedCardFirmware,
@@ -270,11 +271,15 @@ export function createTransportAuthority({
       throw authorityError('transport-revoked');
     }
     const request = exactWrite ? exactCardWriteRequest(url, fetchInit, immutableSnapshot) : { url, init: fetchInit };
+    const started = Date.now();
     const response = await doFetch(request.url, request.init);
     if (rejectRedirects && response.redirected) throw authorityError('transport-revoked');
     try {
       const result = await parseJsonResponse(response);
       assertCurrent({ requestSent: true });
+      if (path === '/api/status' && result?.cardId === immutableSnapshot.cardId && result.bootId === immutableSnapshot.bootId) {
+        noteVerifiedCardReply(normalizedHost, result.cardId, started);
+      }
       return result;
     } catch (error) {
       if (exactWrite && ['wrong-card', 'card-restarted'].includes(error.code)) {
@@ -294,6 +299,7 @@ export function createTransportAuthority({
     ...immutableSnapshot,
     exactWritesRequired,
     get ownerCapability() { return capability && Date.now() < capabilityExpiresAt ? capability : ''; },
+    get ownerCapabilityRemainingMs() { return !revoked && capability ? Math.max(0, capabilityExpiresAt - Date.now()) : 0; },
     get ownerCapabilityExpectedHead() { return capabilityExpectedHead; },
     get revoked() { return revoked; },
     snapshot: () => immutableSnapshot,
@@ -347,11 +353,12 @@ export function createTransportAuthority({
       }
       return nextStatus;
     },
-    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead } = {}) {
+    async issueOwnerCapability({ commissioningProof = '', expectedProjectHead = immutableSnapshot.projectHead, signal } = {}) {
       assertCurrent();
       if (!String(commissioningProof).trim()) throw new Error('Existing commissioning proof or deliberate physical-pairing confirmation is required.');
       const result = await request('/api/owner/capability', {
         method: 'POST',
+        signal,
         body: {
           ...immutableSnapshot,
           expectedProjectHead: expectedProjectHead || '',
@@ -408,6 +415,7 @@ export async function probeCardTransport({
   const timer = setTimeout(abort, timeoutMs);
   try {
     controller.signal.throwIfAborted();
+    const started = Date.now();
     const response = await fetchImpl(`${baseUrl}/api/status`, {
       method: 'GET', cache: 'no-store', credentials: 'omit',
       signal: controller.signal,
@@ -424,6 +432,7 @@ export async function probeCardTransport({
       expectedCardId: String(expectedCardId || ''), observedCardId: exact.observedCardId,
       ...(exact.observedCard ? { observedCard: exact.observedCard, readiness: status } : {}),
     });
+    if (expectedCardId) noteVerifiedCardReply(normalizedHost, exact.card.id, started);
     return { connected: true, host: normalizedHost, card: exact.card, readiness: status };
   } catch (cause) {
     if (cause?.reason === 'wrong-card') throw cause;

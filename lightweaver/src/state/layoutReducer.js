@@ -13,7 +13,7 @@
 // DOM-backed sampler; tests pass a stub).
 
 import { createDefaultPatchBoard, normalizePatchBoard } from '../lib/patchBoard.js';
-import { reverseStripPath, stripSourceKey } from '../lib/layoutGeometry.js';
+import { reverseStripPath, stripGroupMember, stripSourceKey } from '../lib/layoutGeometry.js';
 import { normalizeSectionFamilies } from '../lib/connectedSections.js';
 import { normalizeSymmetry, removeStripsFromSymmetry } from '../lib/pieceSymmetry.js';
 
@@ -217,20 +217,6 @@ function pruneRemovedStrips(state, removedIds, extra = {}) {
     patchBoard: resyncBoard(state.patchBoard, strips),
     selection,
     ...extra,
-  };
-}
-
-function stripGroupMember(strip) {
-  return {
-    type: 'strip',
-    stripId: strip.id,
-    pathId: stripSourceKey(strip),
-    layerId: stripSourceKey(strip),
-    pathData: strip.pathData,
-    name: strip.name,
-    svgLength: strip.svgLength || 0,
-    pixelCount: strip.pixelCount,
-    color: strip.color,
   };
 }
 

@@ -1,7 +1,127 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CUSTOMER_CONTROL_WIRE_FIELDS } from './cardCustomerControlContract.js';
 
-import { postPlaylistControlToCard, pushSectionPreviewToCard, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
+import { buildLivePreviewControlPayload, postPlaylistControlToCard, pushLivePreviewToCard, pushSectionPreviewToCard, readCardZonesFromCard, readCardPatternsFromCard, recoverCardLights, zoneConfirmsLivePreviewIntent } from './cardLiveControl.js';
+
+test('a stuck control reply releases the preview queue for the next choice', async () => {
+  const sent = [];
+  const authority = {
+    cardId: 'lw-slow',
+    async request(path, { signal, body }) {
+      sent.push(body.patternId);
+      if (sent.length === 1) {
+        await new Promise((resolve, reject) => {
+          const fallback = setTimeout(resolve, 500);
+          signal?.addEventListener('abort', () => { clearTimeout(fallback); reject(signal.reason); }, { once: true });
+        });
+      }
+      return { ok: true, cardId: this.cardId, appliedPatternId: body.patternId };
+    },
+  };
+  const options = { host: '192.168.50.77', authority, autoDiscover: false, timeoutMs: 35 };
+  const stalled = pushLivePreviewToCard({ patternId: 'aurora' }, options);
+  const next = pushLivePreviewToCard({ patternId: 'plasma' }, options);
+  await assert.rejects(stalled, { reason: 'timeout' });
+  assert.equal((await next).appliedPatternId, 'plasma');
+  assert.deepEqual(sent, ['aurora', 'plasma']);
+});
+
+test('after silence read the pinned card before sending, and never write on a missing or stale read', async () => {
+  const sent = buildLivePreviewControlPayload({ patternId: 'plasma' });
+  const matching = Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS.map(f => [f.control, sent[f.wire]]));
+  for (const scenario of ['applied', 'not-applied', 'silent', 'missing', 'partial', 'superseded']) {
+    const paths = [];
+    let current = true;
+    const authority = {
+      cardId: 'lw-pinned',
+      async request(path, { body }) {
+        paths.push(path);
+        if (path === '/api/zones') {
+          if (scenario === 'silent') throw new TypeError('offline');
+          if (scenario === 'missing') return { zones: [] };
+          if (scenario === 'superseded') current = false;
+          if (scenario === 'partial') return { zones: [{ patternId: 'plasma' }] };
+          return { zones: [scenario === 'applied' ? matching : { ...matching, patternId: 'fire' }] };
+        }
+        return { ok: true, cardId: this.cardId, appliedPatternId: body.patternId };
+      },
+    };
+    const result = pushLivePreviewToCard({ patternId: 'plasma' }, {
+      authority, host: '192.168.50.77', pinTransport: true, autoDiscover: false,
+      verifyBeforeResend: true, expectedCardId: authority.cardId, previewStillCurrent: () => current,
+    });
+    if (scenario === 'applied') assert.equal((await result).readBack, true);
+    else if (scenario === 'not-applied') assert.equal((await result).appliedPatternId, 'plasma');
+    else await assert.rejects(result, { reason: scenario === 'superseded' ? 'superseded' : 'preview-read-unavailable' });
+    assert.deepEqual(paths, scenario === 'not-applied' ? ['/api/zones', '/api/control'] : ['/api/zones']);
+  }
+});
+
+test('a pinned preview with a lost reply can be verified once on that same connection', async () => {
+  for (const applied of [true, false]) {
+    const paths = [];
+    let zone;
+    const authority = {
+      cardId: 'lw-pinned',
+      async request(path, { body }) {
+        paths.push(path);
+        if (path === '/api/zones') return { zones: [zone] };
+        zone = Object.fromEntries(CUSTOMER_CONTROL_WIRE_FIELDS.map(f => [f.control, body[f.wire]]));
+        if (!applied) zone.patternId = 'fire';
+        throw new DOMException('Reply dropped', 'TimeoutError');
+      },
+    };
+    const result = pushLivePreviewToCard({ patternId: 'aurora' }, {
+      host: '192.168.50.77', pinTransport: true, authority, autoDiscover: false,
+    });
+    if (applied) assert.equal((await result).readBack, true);
+    else await assert.rejects(result, { reason: 'timeout' });
+    assert.deepEqual(paths, ['/api/control', '/api/zones']);
+  }
+});
+
+test('a verified card refusal keeps its status and never triggers a search or another write', async () => {
+  const previousFetch = globalThis.fetch;
+  let scans = 0;
+  let posts = 0;
+  globalThis.fetch = async () => { scans++; throw new Error('unexpected search'); };
+  const authority = {
+    cardId: 'lw-responded',
+    async request() {
+      posts++;
+      throw Object.assign(new Error('Unknown pattern'), { reason: 'http', status: 422 });
+    },
+  };
+  try {
+    await assert.rejects(() => pushLivePreviewToCard({ patternId: 'plasma' }, {
+      host: '192.168.50.77', authority,
+    }), { reason: 'http', status: 422 });
+    assert.equal(scans, 0);
+    assert.equal(posts, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('a pending preview that expires during the section check sends no control command', async () => {
+  const paths = [];
+  const ranges = [{ start: 12, count: 16 }];
+  let current = true;
+  const authority = {
+    cardId: 'lw-after-save',
+    async request(path) {
+      paths.push(path);
+      current = false;
+      return { ok: true, zones: [{ id: 'left', ranges }] };
+    },
+  };
+  await assert.rejects(() => pushLivePreviewToCard({ patternId: 'plasma', zone: 'left' }, {
+    host: '192.168.50.77', expectedCardId: authority.cardId, authority, pinTransport: true,
+    expectedZoneRanges: ranges, autoDiscover: false, previewStillCurrent: () => current,
+  }), { reason: 'superseded' });
+  assert.deepEqual(paths, ['/api/zones']);
+});
 
 test('HTTPS section controls honor explicit direct transport and reject a different paired card', async () => {
   const previousWindow = globalThis.window;

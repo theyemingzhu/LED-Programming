@@ -36,6 +36,9 @@ test('look change on the quick path into a 10 s Wi-Fi drop: the card plays it on
   const quiet = await stopQuietWatch(page);
   await page.waitForTimeout(3_000);
   await expect(page.getByText(/did not answer/i)).toHaveCount(0);
+  await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 15_000 });
+  expect(practice.card.requests.filter(r => r.method === 'POST' && r.path === '/api/control'
+    && JSON.stringify(r.body).includes('aurora')), 'one preview command after the Wi-Fi gap').toHaveLength(1);
   expect(await notTakenSeen(page), 'failure wording about a change the card made').toEqual([]);
   expect(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
   expect(configWrites(practice.card)).toHaveLength(0);

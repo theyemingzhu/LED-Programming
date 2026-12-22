@@ -428,7 +428,7 @@ function selectionId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 }
 
-export async function selectPickerCard(record, { connect = false, signal, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', signal, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
@@ -444,6 +444,7 @@ export async function selectPickerCard(record, { connect = false, signal, fetchI
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };
+  if (expectedBootId && probe.readiness?.bootId !== expectedBootId) return { ok: false, reason: 'boot-changed' };
   const card = recordFromProbe(probe, listProjectLibraryRecords());
   if (card?.id !== id) return { ok: false, reason: 'identity-missing' };
   if (!connect) return { ok: true, card };

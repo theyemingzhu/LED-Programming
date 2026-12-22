@@ -15,7 +15,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { BENCH_CARD_ID, cardFromStatus, describeCard, parseApproval, parseAvfoundationVideo, renderReport } from './station-lib.mjs';
+import { createRequire } from 'node:module';
+import { BENCH_CARD_ID, benchIdentityMatches, describeWindowsUsb, cardFromStatus, describeCard, parseApproval, parseAvfoundationVideo, renderReport } from './station-lib.mjs';
 
 export const STATION_DIR = process.env.LW_STATION_DIR || join(homedir(), '.lightweaver-test-station');
 const BENCH_HOST = process.env.LW_BENCH_HOST || 'lightweaver.local';
@@ -37,21 +38,35 @@ function run(cmd, args, timeout = 12000) {
 async function probe({ benchOnly = false } = {}) {
   const r = {};
 
-  let ports = [];
-  try { ports = readdirSync('/dev').filter(n => n.startsWith('cu.usbmodem')); } catch { /* not a Mac */ }
-  r['bench-usb'] = ports.length
-    ? { ok: true, detail: ports.map(p => `/dev/${p}`).join(', ') }
-    : { ok: false, detail: 'No /dev/cu.usbmodem* port. Plug the bench card into this Mac.' };
+  if (process.platform === 'win32') {
+    try {
+      const { SerialPort } = createRequire(new URL('../../lightweaver/package.json', import.meta.url))('serialport');
+      r['bench-usb'] = describeWindowsUsb(await SerialPort.list());
+    } catch {
+      r['bench-usb'] = { ok: false, detail: 'Cannot enumerate Windows ports. Check drivers and run npm ci in lightweaver/.' };
+    }
+  } else {
+    let ports = [];
+    try { ports = readdirSync('/dev').filter(n => n.startsWith('cu.usbmodem')); } catch { /* not a Mac */ }
+    r['bench-usb'] = ports.length
+      ? { ok: true, detail: ports.map(p => `/dev/${p}`).join(', ') }
+      : { ok: false, detail: 'No /dev/cu.usbmodem* port. Plug the bench card into this Mac.' };
+  }
 
   try {
     const card = cardFromStatus(await getJson(`http://${BENCH_HOST}/api/firmware-info`));
-    r['bench-lan'] = { ok: card?.id === BENCH_CARD_ID, detail: `${BENCH_HOST}: ${describeCard(card)}` };
+    const expected = process.env.LW_BENCH_CARD_ID ?? BENCH_CARD_ID;
+    const ok = benchIdentityMatches(card?.id, expected);
+    r['bench-lan'] = { ok, cardId: card?.id, detail: `${BENCH_HOST}: ${describeCard(card)}${ok ? '' : ' (expected ' + expected + ')'}` };
   } catch (e) {
     r['bench-lan'] = { ok: false, detail: `${BENCH_HOST} did not answer (${e.message}). If the card is on, the Claude sandbox may be blocking the network.` };
   }
 
   const approvalFile = join(STATION_DIR, 'approval.json');
   r['bench-approved'] = parseApproval(existsSync(approvalFile) ? readFileSync(approvalFile, 'utf8') : '');
+  if (r['bench-approved'].ok && !r['bench-approved'].cards.includes(r['bench-lan'].cardId)) {
+    r['bench-approved'] = { ok: false, detail: 'The answering card is missing or not listed in approval.json.' };
+  }
 
   if (benchOnly) return r; // npm run station:bench needs only the card and its approval
 

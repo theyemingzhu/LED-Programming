@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bench rig: one command that proves a firmware change on a SPARE card over
-// USB before it becomes a signed release. Run it on the Mac the card is plugged
+// USB before it becomes a signed release. Run it on the computer the card is plugged
 // into. It never runs against a card that is not named with --card.
 //
 //   npm run bench:rig -- --card lw-xxxxxxxxxxxx --host 192.168.18.80 --dry-run
@@ -11,7 +11,7 @@
 //
 // Options: --card <id> (required, repeatable; LW_BENCH_CARDS adds more)
 //   --host <addr>        HTTP address of the card (default lightweaver.local)
-//   --usb <path>         serial port (default: first /dev/cu.usbmodem*)
+//   --usb <path>         serial port (default: the only native S3 or CH340)
 //   --flash              run scripts/firmware-dev.sh first; hello must report buildId "dev"
 //   --wifi-rollback      USB-provision a wrong password and expect the old network back
 //   --config-body <file> the exact /api/config body Studio sends for this card
@@ -23,12 +23,14 @@
 // Pure logic lives in bench-rig-lib.mjs and is tested in bench-rig.test.mjs.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { parseArgs, renderPlan, renderReport, runRig, validateOptions, buildPlan } from './bench-rig-lib.mjs';
+import { SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL } from '../lightweaver/src/lib/usbWifiProvisioning.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -53,12 +55,28 @@ export const httpClient = {
   },
 };
 
-function findUsbPath(explicit) {
-  if (explicit) return explicit;
-  let found = [];
-  try { found = readdirSync('/dev').filter(n => n.startsWith('cu.usbmodem')); } catch { /* not a Mac */ }
-  if (!found.length) throw new Error('No USB card found (looked for /dev/cu.usbmodem*). Plug it in or pass --usb.');
-  return `/dev/${found[0]}`;
+export function resolveBenchUsbPort(ports, explicit, platform = process.platform) {
+  const uart = p => p.vendorId?.toLowerCase() === '1a86' && p.productId === '7523';
+  const native = p => p.vendorId?.toLowerCase() === '303a' && p.productId === '1001';
+  const match = p => platform === 'win32'
+    ? p.path.toUpperCase() === explicit.toUpperCase() : p.path === explicit;
+  const found = explicit ? ports.filter(match) : ports.filter(p => uart(p) || native(p));
+  if (found.length > 1) throw new Error('Multiple USB cards found. Pass --usb to select the intended card.');
+  if (!found.length && (!explicit || platform === 'win32')) {
+    throw new Error('No matching USB card found. Connect the card or pass --usb with its serial port.');
+  }
+  return { path: found[0]?.path || explicit, releaseLines: platform === 'win32' && uart(found[0]) };
+}
+
+// Pace USB writes like Studio. A single large provision frame can overflow
+// the native USB buffer before the firmware drains it. Split bytes so UTF-8
+// names round-trip exactly, and stop sending as soon as the request ends.
+export async function writeBenchRequest(request, write, active, wait = delay) {
+  const bytes = Buffer.from(`\n${JSON.stringify(request)}\n`);
+  for (let offset = 0; offset < bytes.length && active(); offset += SERIAL_WRITE_CHUNK_BYTES) {
+    await write(bytes.subarray(offset, offset + SERIAL_WRITE_CHUNK_BYTES));
+    if (offset + SERIAL_WRITE_CHUNK_BYTES < bytes.length) await wait(SERIAL_WRITE_PACE_MS);
+  }
 }
 
 // The same newline-delimited JSON the Studio installer speaks
@@ -67,26 +85,40 @@ export function usbClient(portPath) {
   const requireFromStudio = createRequire(join(root, 'lightweaver/package.json'));
   async function exchange(request, timeoutMs = 4000) {
     const { SerialPort, ReadlineParser } = requireFromStudio('serialport');
-    const port = new SerialPort({ path: findUsbPath(portPath), baudRate: 115200, autoOpen: false });
+    const ports = !portPath || process.platform === 'win32' ? await SerialPort.list() : [];
+    const { path, releaseLines } = resolveBenchUsbPort(ports, portPath);
+    const port = new SerialPort({ path, baudRate: 115200, autoOpen: false });
     await new Promise((res, rej) => port.open(e => (e ? rej(e) : res())));
     try {
+      // The Windows CH340 driver can assert DTR on open. That holds GPIO0
+      // low, which the running card also reads as the encoder's Next button.
+      // Release both lines immediately, before waiting for the first byte.
+      if (releaseLines) await new Promise((res, rej) => port.set({ dtr: false, rts: false }, e => (e ? rej(e) : res())));
       const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }));
+      let active = true;
       const reply = new Promise((res, rej) => {
         const timer = setTimeout(() => rej(new Error(`No USB reply to ${request.command} within ${timeoutMs} ms.`)), timeoutMs);
+        const fail = () => { clearTimeout(timer); rej(new Error(`USB disconnected during ${request.command}.`)); };
+        port.once('error', fail);
+        parser.once('error', fail);
+        port.once('close', fail);
         parser.on('data', line => {
           let json;
           try { json = JSON.parse(line); } catch { return; } // boot chatter
-          if (json?.protocol === 'lightweaver-usb-wifi' && json.id === request.id) { clearTimeout(timer); res(json); }
+          if (json?.protocol === request.protocol && json.version === request.version
+              && json.command === request.command && json.id === request.id) { clearTimeout(timer); res(json); }
         });
+        const write = bytes => new Promise((resolve, reject) => port.write(bytes, error => error ? reject(error) : resolve()));
+        writeBenchRequest(request, write, () => active && port.isOpen).catch(fail);
       });
-      port.write(`\n${JSON.stringify(request)}\n`);
-      return await reply;
+      try { return await reply; }
+      finally { active = false; }
     } finally {
-      await new Promise(res => port.close(() => res()));
+      if (port.isOpen) await new Promise(res => port.close(() => res()));
     }
   }
   const id = () => `bench-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const envelope = command => ({ protocol: 'lightweaver-usb-wifi', version: 1, id: id(), command });
+  const envelope = command => ({ protocol: USB_WIFI_PROTOCOL, version: 1, id: id(), command });
   return {
     async hello() {
       const reply = await exchange(envelope('hello'));

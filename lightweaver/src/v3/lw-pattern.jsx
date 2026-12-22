@@ -7,8 +7,10 @@ import { pixelsInPlaybackOrder } from '../lib/wiringCompiler.js';
    the real handlers ported from the old PatternsScreen. No visual markup, class
    names, or LED-render helpers changed. */
 import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
-import { useOpenCardProject } from './CardPickup.jsx';
-import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen } from '../lib/patternGate.js';
+import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx';
+import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
+import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterSave } from '../lib/restartPatternPreview.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { tileShapePoints, tileShapeHash } from '../lib/patternTileShape.js';
@@ -92,7 +94,7 @@ import {
 import { cardRewire } from '../lib/cardRewireRule.js';
 import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
-import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { getCardLinkState, isCardLinkUserDisconnected, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
 import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
@@ -104,6 +106,7 @@ import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
 import { cardSectionSummary } from '../lib/cardSectionSync.js';
 import { connectCardTransport, getActiveCardTransportAuthority, readPersistedCardIdentity } from '../lib/cardTransport.js';
+import { previewReplyTimeout } from '../lib/cardIdentity.js';
 import { retryWhileTransient } from '../lib/cardTransientFailure.js';
 import { recoverCardLightsVerified } from '../lib/cardRecoverLights.js';
 import { withStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
@@ -134,6 +137,8 @@ import {
 import { computeSymmetryFit } from '../lib/symmetry.js';
 import { StripColorOrderCheck } from '../components/layout/wire/StripColorOrderCheck.jsx';
 import { PatternPreview } from './PatternPreview.jsx';
+import { CompCardPreview } from './CompCardPreview.jsx';
+import { lightsHeld, onLightsLetGo, suspendLights } from '../lib/lightsHold.js';
 import { deriveSectionPresentationRows } from '../lib/sectionPresentation.js';
 import { ProjectStackSummary } from '../components/patterns/ProjectStackSummary.jsx';
 import { StackLibraryTabs, stackLibraryPanelId, stackLibraryTabId } from '../components/patterns/StackLibraryTabs.jsx';
@@ -524,7 +529,7 @@ function writeSectionDisplayOrder(projectId, ids) {
   }
 
   function PatternScreen({ connected, cardLink, cardLifecycle, currentProject, go, roomTab = '', onRoomTabChange, onOpenLocalHandoff, active = true }) {
-    const { workspaceAssets } = useCloudLibrary();
+    const { workspaceAssets, session: cloudSession } = useCloudLibrary();
     // F16: the shared journey is the one place that knows whether the card's
     // zones report a blackout — read here so the hero status line can say so
     // and the existing Recover lights button (data-testid="recover-lights",
@@ -580,6 +585,8 @@ function writeSectionDisplayOrder(projectId, ids) {
     const layerRows = useMemo(() => gridLayerRows(openArrangement), [openArrangement]);
     const layersMode = layerRows.length > 0;
     const compId = layersMode ? openArrangement.id : null;
+    const compFrame = useRef(null);
+    const compHoldingLights = useRef(false);
     const openColumnId = openArrangement ? activeColumnId(openArrangement) : null;
     const patternTarget = usePatternTarget();
     const targetRow = layerRows.find(row => row.id === patternTarget?.layerId && patternTarget?.groupingId === compId) || layerRows[0] || null;
@@ -770,6 +777,13 @@ function writeSectionDisplayOrder(projectId, ids) {
     const failedAtRef = useRef(null);
     const latestPreviewDelivery = useRef(null);
     const installIntentRef = useRef(null);
+    const restartingSave = useRef(null);
+    const [restartPick, setRestartPick] = useState(null);
+    const restartPickEpoch = useRef(0);
+    const cancelRestartPick = useCallback(() => {
+      restartPickEpoch.current++;
+      setRestartPick(null);
+    }, []);
 
     const patternAuthorizationBinding = useMemo(() => {
       const readiness = cardLink?.readiness || {};
@@ -1007,9 +1021,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     // A try-out on the lights is not kept. While this screen is in front and
     // nothing has been tried, the card's own look is read; the first try marks
     // the screen dirty; leaving (or unmounting) puts the card's look back.
-    const previewRestoreRef = useRef({ captured: null, dirty: false, host: '', transport: '' });
-    previewRestoreRef.current.host = cardHost;
-    previewRestoreRef.current.transport = cardLink?.transport || '';
+    const previewRestoreRef = useRef({ captured: null, dirty: false, capturing: null, pending: null, returning: null });
     const previewRestoreReady = patternCardAccess === 'ready';
     const previewRestoreLook = cardLink?.readiness?.currentPatternId || '';
     useEffect(() => {
@@ -1017,19 +1029,34 @@ function writeSectionDisplayOrder(projectId, ids) {
       const state = previewRestoreRef.current;
       if (state.dirty) return undefined;
       let current = true;
-      void captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined }).then(captured => {
-        if (current && !state.dirty && captured) state.captured = captured;
+      state.captured = null;
+      state.capturing = Promise.resolve(state.returning).then(() => {
+        if (!current || state.dirty) return null;
+        // An idle read must not declare a just-opening card page closed.
+        if (cardLink?.transport === 'bridge' && !(hasCardBridge() && getCardBridgeState()?.verified)) return null;
+        return captureCardOwnLook({ host: cardHost, transport: cardLink?.transport === 'bridge' ? 'bridge' : undefined });
+      }).then(captured => {
+        if (current && !state.dirty) state.captured = captured;
       });
       return () => { current = false; };
-    }, [active, previewRestoreReady, cardHost, cardLink?.transport, previewRestoreLook]);
+    }, [active, previewRestoreReady, cardHost, cardLink?.transport, cardLink?.bridgeLifecycle, previewRestoreLook]);
     const releaseTriedLook = useCallback(() => {
       const state = previewRestoreRef.current;
       if (!state.dirty) return;
-      const { captured, host, transport } = state;
+      const { captured, host, transport, pending, intent, disconnectGeneration } = state;
       state.dirty = false;
       state.captured = null;
+      state.pending = null;
       latestPreviewDelivery.current = null;
-      void releasePatternPreview(captured, { host, transport: transport === 'bridge' ? 'bridge' : undefined, preferBridge: transport === 'bridge' });
+      // The card can accept the final tap after the owner leaves Patterns.
+      // Finish that delivery first, including a possible lost acknowledgement.
+      const isCurrent = () => !state.dirty && !isCardLinkUserDisconnected()
+        && getCardLinkState().disconnectGeneration === disconnectGeneration
+        && readPersistedCardIdentity()?.id === captured?.status?.cardId;
+      state.returning = Promise.resolve(pending).catch(() => {}).then(() => {
+        if (!isCurrent()) return;
+        return releasePatternPreview(captured, { host, transport, preferBridge: transport === 'bridge', intent, isCurrent });
+      });
     }, []);
     useEffect(() => { if (!active) releaseTriedLook(); }, [active, releaseTriedLook]);
     useEffect(() => releaseTriedLook, [releaseTriedLook]);
@@ -1105,9 +1132,12 @@ function writeSectionDisplayOrder(projectId, ids) {
     const projectAuthorizationRef = useRef(projectAuthorizationCurrent);
     projectAuthorizationRef.current = projectAuthorizationCurrent;
     const previousProjectAuthorizationRef = useRef(projectAuthorizationCurrent);
+    const previousArrangements = useRef(arrangements);
     useEffect(() => {
       const previous = previousProjectAuthorizationRef.current;
       previousProjectAuthorizationRef.current = projectAuthorizationCurrent;
+      const changedComp = compId && previousArrangements.current !== arrangements;
+      previousArrangements.current = arrangements;
       if (previous && !projectAuthorizationCurrent && patternAccessRef.current === 'ready') {
         // A grant that merely aged out while the card kept proving the same
         // facts is not a loss of authority — re-derive it before telling the
@@ -1117,6 +1147,14 @@ function writeSectionDisplayOrder(projectId, ids) {
           refreshPatternAuthorization();
           return;
         }
+        // A local composition edit changes the draft fingerprint. If the
+        // card still proves the very same installation, Save to card is
+        // already available. Do not send the owner away to verify again.
+        // This changes only the notice, never a grant or a write check.
+        if (changedComp && !colorOrderOpen && !installIntentRef.current
+          && currentPatternInstallAccess() === 'ready'
+          && ['cardId', 'firmwareVersion', 'buildId', 'bootId', 'installedProjectId', 'installedProjectFingerprint', 'studioProjectId']
+            .every(key => lastExactBinding?.[key] && patternAuthorizationBinding[key] === lastExactBinding[key])) return;
         // Losing the grant closes the install-shaped controls and says so.
         // It is NOT a refused tap: previews no longer ride on this
         // authorization, so raising the grid's "that tap was not sent to the
@@ -1127,7 +1165,8 @@ function writeSectionDisplayOrder(projectId, ids) {
         setStatusKind('err');
         setStatus(patternGateMessage('project'));
       }
-    }, [hasCurrentProjectAuthorization, projectAuthorizationCurrent]);
+    }, [arrangements, colorOrderOpen, compId, currentPatternInstallAccess, hasCurrentProjectAuthorization,
+      lastExactBinding, patternAuthorizationBinding, projectAuthorizationCurrent]);
 
     useEffect(() => {
       // Card authority is tied to the exact readiness envelope that existed
@@ -1673,7 +1712,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       });
     };
 
-    const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, { bridgeAuthority = null, expectedControlPatch = null, browseClick = false } = {}) => {
+    const scheduleLivePreview = useCallback((nextLook, target = selectedTarget, delayMs = 0, {
+      bridgeAuthority = null, expectedControlPatch = null, browseClick = false,
+      afterRestart = null, verifyBeforeResend = false, automaticRetry = false,
+    } = {}) => {
       const hasCurrentAuthority = () => {
         if (currentPatternPreviewAccess() !== 'ready') return false;
         if (patternAccessRef.current === 'ready') return true;
@@ -1699,15 +1741,18 @@ function writeSectionDisplayOrder(projectId, ids) {
       const zone = target?.kind === 'section' ? target.zoneId || target.id : '';
       const signature = JSON.stringify({ look: nextLook, zone, ranges: zone ? target.ranges : null, patch: expectedControlPatch });
       const previous = latestPreviewDelivery.current;
-      const startedAt = performance.now();
-      // A fast acknowledgment can land between the two clicks on a tile.
-      // Fold the repeat into that delivery while allowing a later replay.
+      // While sending, identical requests share a delivery. Measure the
+      // repeat-click window from the acknowledgement so a slow response
+      // can't turn a second tap at confirmation into another command.
       if (previous?.sequence === livePreviewSeq.current && previous.signature === signature
-        && (!previous.confirmed || (browseClick && previous.browseClick && startedAt - previous.startedAt < BROWSE_REPEAT_CLICK_MS))) return;
+        && (previous.confirmedAt === null
+          || (browseClick && previous.browseClick && performance.now() - previous.confirmedAt < BROWSE_REPEAT_CLICK_MS))) return;
       if (livePreviewTimer.current) clearTimeout(livePreviewTimer.current);
       const sequence = ++livePreviewSeq.current;
-      const delivery = { signature, sequence, startedAt, browseClick, confirmed: false };
+      const delivery = { signature, sequence, browseClick, confirmedAt: null };
       latestPreviewDelivery.current = delivery;
+      const epoch = restartPickEpoch.current;
+      const issuedAt = Date.now();
       // The world this request was issued into. If the project authorization
       // changes before it lands, the response describes a world that no longer
       // exists and must not speak for the present — see the status write below.
@@ -1717,6 +1762,8 @@ function writeSectionDisplayOrder(projectId, ids) {
       setPreviewFailure(null);
       livePreviewTimer.current = setTimeout(async () => {
         setHandoffUrl('');
+        let check = null;
+        const waitForReading = error => check && ['timeout', 'card-restarted'].includes(classifyCardActionFailure(error).code);
         if (!hasCurrentAuthority()) {
           if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
           blockPatternCardEffect(currentPatternPreviewAccess());
@@ -1746,27 +1793,61 @@ function writeSectionDisplayOrder(projectId, ids) {
           // introduces — `pushLivePreviewToCard`'s own "latest wins"
           // arbitration and `requireCurrentPreviewIntent` already cancel a
           // superseded send, exactly as they did before this existed.
-          const { needsBridge: preferBridge } = await resolveCardBridgePreference({ cardLink, cardHost });
+          const preferBridge = !afterRestart && (await resolveCardBridgePreference({ cardLink, cardHost })).needsBridge;
+          if (browseClick && !afterRestart && !preferBridge && !bridgeAuthority && !expectedControlPatch
+            && target?.id && REAL_PATTERN_BY_ID.has(nextLook.patternId) && !document.hidden) {
+            check = capturePreviewCheck(getCardLinkState(), readPersistedCardIdentity(), cardHost, previewEditor.current);
+          }
           const previewOptions = {
             host: cardHost,
-            timeoutMs: 2200,
+            ...(check ? { autoDiscover: false } : {}),
+            timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, 2200),
+            previewReadMs: preferBridge ? 1200 : previewReplyTimeout(cardHost, 1200),
             ...(target?.kind === 'section' ? { expectedZoneRanges: target.ranges || [] } : {}),
             preferBridge,
             revision: sequence,
             ...(expectedControlPatch ? { expectedControlPatch } : {}),
           };
-          previewRestoreRef.current.dirty = true;
-          await retryWhileTransient(
-            () => pushLivePreviewToCard(previewLook, previewOptions),
+          const restore = previewRestoreRef.current;
+          if (!restore.dirty) await restore.capturing;
+          if (sequence !== livePreviewSeq.current || !hasCurrentAuthority()) return;
+          if (afterRestart) {
+            const authority = afterRestart() && bindRestartPreview(getCardLinkState(), cardHost);
+            if (!authority) {
+              if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
+              dispatchPreviewAction({ type: 'reset' });
+              return;
+            }
+            Object.assign(previewOptions, {
+              authority, pinTransport: true, autoDiscover: false, expectedCardId: authority.cardId, verifyBeforeResend,
+              previewStillCurrent: () => sequence === livePreviewSeq.current && afterRestart(),
+            });
+          }
+          restore.dirty = true;
+          restore.intent = previewLook;
+          restore.host = cardHost;
+          restore.transport = preferBridge ? 'bridge' : undefined;
+          restore.disconnectGeneration = getCardLinkState().disconnectGeneration;
+          restore.pending = retryWhileTransient(
+            () => {
+              if (sequence !== livePreviewSeq.current || !hasCurrentAuthority()) {
+                throw Object.assign(new Error('Preview changed.'), { reason: 'superseded' });
+              }
+              return pushLivePreviewToCard(previewLook, previewOptions);
+            },
             {
-              attempts: 3,
+              attempts: afterRestart ? 1 : 3,
+              // A silent card may still receive the first POST. Keep the
+              // tap visible until a fresh reading can settle its delivery.
+              canRetry: error => !waitForReading(error),
               delayMs: 350,
               readBack: () => (sequence === livePreviewSeq.current
-                ? readBackLivePreview(previewLook, { ...previewOptions, timeoutMs: 1200 })
+                ? readBackLivePreview(previewLook, { ...previewOptions, timeoutMs: previewOptions.previewReadMs })
                 : null),
             },
           );
-          delivery.confirmed = true;
+          await restore.pending;
+          delivery.confirmedAt = performance.now();
           if (sequence === livePreviewSeq.current && hasCurrentAuthority()) {
             dispatchPreviewAction({ type: 'confirm', revision: sequence });
             setPreviewFailure(null);
@@ -1779,14 +1860,25 @@ function writeSectionDisplayOrder(projectId, ids) {
         } catch (error) {
           if (latestPreviewDelivery.current === delivery) latestPreviewDelivery.current = null;
           if (error?.reason === 'superseded') {
+            if (afterRestart && sequence === livePreviewSeq.current) dispatchPreviewAction({ type: 'reset' });
             return;
           }
           if (sequence === livePreviewSeq.current) {
+            if (waitForReading(error)) {
+              dispatchPreviewAction({ type: 'reset' });
+              if (epoch === restartPickEpoch.current && !document.hidden) {
+                setRestartPick({
+                  plan: check, look: nextLook, targetId: target.id, ranges: target.ranges,
+                  epoch, time: issuedAt, checkFirst: true,
+                });
+              }
+              return;
+            }
             const failure = classifyCardActionFailure(error);
             dispatchPreviewAction({ type: 'fail', revision: sequence, error: failure.message });
             failedReadingRef.current = cardReadingRef.current;
             failedAtRef.current = Date.now();
-            transientRetriedRef.current = false;
+            transientRetriedRef.current = Boolean(afterRestart || automaticRetry);
             setPreviewFailure(failure);
             setStatusKind('err');
             if (error?.reason === 'mixed-content') {
@@ -1798,10 +1890,10 @@ function writeSectionDisplayOrder(projectId, ids) {
       }, delayMs);
     }, [blockPatternCardEffect, cardHost, cardLink?.transport, currentPatternPreviewAccess, markCardLookConfirmed, selectedTarget]);
 
-    const retryLatestPreview = useCallback(() => {
+    const retryLatestPreview = useCallback((automaticRetry = false) => {
       const latest = latestPreviewIntent.current;
       if (!latest) return;
-      scheduleLivePreview(latest.look, latest.target, 0, { expectedControlPatch: latest.expectedControlPatch });
+      scheduleLivePreview(latest.look, latest.target, 0, { expectedControlPatch: latest.expectedControlPatch, automaticRetry });
     }, [scheduleLivePreview]);
 
     // A slow reply, a restart or a busy card is not a fault once the card
@@ -1818,7 +1910,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         now: Date.now(),
       })) return;
       transientRetriedRef.current = true;
-      retryLatestPreview();
+      retryLatestPreview(true);
     }, [cardLink?.readiness, patternCardAccess, previewAction.status, previewFailure, retryLatestPreview]);
 
     const openConnectionCenter = useCallback(() => {
@@ -2503,16 +2595,76 @@ function writeSectionDisplayOrder(projectId, ids) {
     // (layout safety, project evidence, card and wiring status) are three card
     // reads, and on a slow card the button sat unchanged for seconds.
     const [installPreparing, setInstallPreparing] = useState(false);
+    const [savingLayoutCopy, setSavingLayoutCopy] = useState(false);
     // The save's own outcome on its own button: "Restarting card…" while the
     // card restarts on purpose, then "Saved" for a few seconds. A status line
     // elsewhere can be replaced by another screen's notice; the button cannot.
     const [saveRestarting, setSaveRestarting] = useState(false);
-    const [savedAt, setSavedAt] = useState(0);
+    // A pick made during a save waits for the verified new boot. An
+    // interrupted pick waits for a read before considering another send.
+    // Neither can queue a save or follow the owner out of this editor.
+    const previewEditor = useRef(null);
+    previewEditor.current = { active, projectId, generation: projectLifecycle.generation, selectedTarget, look, cardBlackedOut, comp };
     useEffect(() => {
-      if (!savedAt) return undefined;
-      const timer = setTimeout(() => setSavedAt(0), 6000);
+      const hide = () => { if (document.hidden) cancelRestartPick(); };
+      const unsubscribe = onLightsLetGo(cancelRestartPick);
+      document.addEventListener('visibilitychange', hide);
+      return () => {
+        restartPickEpoch.current++;
+        unsubscribe();
+        document.removeEventListener('visibilitychange', hide);
+      };
+    }, [cancelRestartPick]);
+    useEffect(() => {
+      if (!restartPick) return;
+      const timer = setTimeout(() => {
+        if (restartPick.checkFirst && restartPick.epoch === restartPickEpoch.current) {
+          setStatusKind('err');
+          setStatus('Studio could not verify playback. Check the card and select the pattern again.');
+        }
+        cancelRestartPick();
+      }, Math.max(0, restartPick.time + TRANSIENT_RETRY_WINDOW_MS - Date.now()));
       return () => clearTimeout(timer);
-    }, [savedAt]);
+    }, [restartPick, cancelRestartPick]);
+    useEffect(() => {
+      if (!restartPick) return;
+      const decision = () => {
+        const editor = previewEditor.current;
+        const evaluate = restartPick.checkFirst ? previewAfterInterruption : previewAfterSave;
+        return evaluate(restartPick, {
+          link: getCardLinkState(), paired: readPersistedCardIdentity(),
+          projectId: editor.projectId, generation: editor.generation,
+          active: editor.active && !document.hidden && !editor.cardBlackedOut && !editor.comp && !lightsHeld()
+            && restartPick.epoch === restartPickEpoch.current
+            && editor.selectedTarget?.id === restartPick.targetId
+            && JSON.stringify(editor.selectedTarget?.ranges) === JSON.stringify(restartPick.ranges)
+            && JSON.stringify(editor.look) === JSON.stringify(restartPick.look),
+          ready: currentPatternPreviewAccess() === 'ready',
+        });
+      };
+      const action = decision();
+      if (action === 'wait') return;
+      setRestartPick(null);
+      const checkedBoot = getCardLinkState().validatedBootId;
+      if (action === 'preview' || action === 'check') scheduleLivePreview(restartPick.look, selectedTarget, 0, {
+        browseClick: true, verifyBeforeResend: action === 'check',
+        afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
+      });
+    }, [restartPick, cardLink, active, projectId, projectLifecycle.generation, selectedTarget, look,
+      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview]);
+    // A save can finish after the next pattern is already on screen.
+    // Limit its confirmation to the exact draft that was sent.
+    const [savedDraft, setSavedDraft] = useState(null);
+    const currentSave = savedDraft && savedDraft.id === projectId
+      && savedDraft.generation === projectLifecycle.generation
+      && savedDraft.revision === projectLifecycle.editedRevision
+      && !hasChangedAssignments && cardSave.status === 'confirmed';
+    useEffect(() => {
+      if (!savedDraft) return undefined;
+      if (!currentSave) { setSavedDraft(null); return undefined; }
+      const timer = setTimeout(() => setSavedDraft(null), 6000);
+      return () => clearTimeout(timer);
+    }, [savedDraft, currentSave]);
     // The other half: after a reload or a lost reply, the card itself is read
     // holding exactly what this browser sent. Make that the project (it was
     // the owner's Save), so Studio and the card agree again.
@@ -2534,7 +2686,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       // (studio-hardening "exposes retry after failure").
       if (cardSave.status === 'failed') {
         dispatchCardSave({ type: 'confirm' });
-        setSavedAt(Date.now());
+        setSavedDraft({ id: projectId, generation: projectLifecycle.generation, revision: cardSave.pendingRevision });
         setStatusKind('ok');
         setStatus('Saved to the card.');
       }
@@ -2574,12 +2726,15 @@ function writeSectionDisplayOrder(projectId, ids) {
       if (staleCardConflict) setStaleCardConflict(false);
       if (lookLoss) setLookLoss(null);
       if (lookKeepOutcome) setLookKeepOutcome(null);
-      setSavedAt(0);
+      setSavedDraft(null);
       setInstallPreparing(true);
       // While the save checks a slow card, the footer does not call it gone.
       noteCardCheckHold();
       // The owner's "Save mine anyway" covers exactly one attempt, however it ends.
-      try { await savePreviewToCardRun(); } finally { noteCardCheckRelease(); setInstallPreparing(false); saveAnywayRef.current = false; }
+      try {
+        if (compHoldingLights.current) await suspendLights('save');
+        await savePreviewToCardRun();
+      } finally { noteCardCheckRelease(); setInstallPreparing(false); setSavingLayoutCopy(false); saveAnywayRef.current = false; }
     };
     const savePreviewToCardRun = async () => {
       if (editingProjectOnly) {
@@ -2599,6 +2754,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       const authorizationAtSave = projectAuthorizationRef.current;
       const installIntent = {};
       installIntentRef.current = installIntent;
+      cancelRestartPick();
       let packageForCard = null;
       let restartPlanned = false;
       try {
@@ -2607,6 +2763,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         const requestedDraftLooks = { ...draftLooks };
         const requestedBoard = board;
         const requestedController = standaloneController;
+        const snapshot = serializeProject();
         const { nextLook, nextBoard, nextController: draftController } = buildCurrentHardwareState();
         const nextController = promotePatternFirst(draftController, nextLook.patternId);
         const prepared = prepareCardDeployment({
@@ -2725,6 +2882,15 @@ function writeSectionDisplayOrder(projectId, ids) {
           // Every accepted save restarts the card; it is quiet for about 14 s.
           noteCardRestartPlanned({ waitMs: CARD_RESTART_WAIT_MS });
           restartPlanned = true;
+          if (!response.replyLost && cardLink?.transport === 'direct' && before.bootId && !cardBlackedOut) {
+            restartingSave.current = {
+              cardId: before.cardId, bootId: before.bootId, firmwareVersion: before.firmwareVersion, buildId: before.buildId,
+              host: safety.host || cardHost, picker: readPersistedCardIdentity()?.pickerSelectionId || '',
+              disconnect: cardLink.disconnectGeneration, projectId, generation: requestedGeneration,
+              projectRevision: exactPrepared.config.projectRevision, projectFingerprint: exactPrepared.config.projectFingerprint,
+              savedPattern: exactPrepared.config.startupPatternId || nextLook.patternId,
+            };
+          }
           setSaveRestarting(true);
           setStatusKind('info');
           setStatus('Restarting the card…');
@@ -2739,8 +2905,12 @@ function writeSectionDisplayOrder(projectId, ids) {
           window.location.hash = '#screen=card&section=setup&task=install-project&next=patterns&resume=candidate';
           return;
         }
+        let evidence;
         const verification = await waitForCardDeploymentVerification(exactPrepared, {
-          readEvidence: () => readCardProjectEvidence({ host: safety.host || cardHost, transport: cardLink?.transport }),
+          readEvidence: async () => {
+            evidence = await readCardProjectEvidence({ host: safety.host || cardHost, transport: cardLink?.transport });
+            return evidence;
+          },
           ...(response?.rebooting ? {
             restartWaitMs: CARD_RESTART_WAIT_MS,
             restartFromBootId: before.bootId || '',
@@ -2750,7 +2920,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         dispatchCardSave({ type: 'confirm' });
         clearPendingCardSave();
         setSaveRestarting(false);
-        setSavedAt(Date.now());
+        setSavingLayoutCopy(true);
         const commitBoard = JSON.stringify(latestBoardRef.current) === JSON.stringify(requestedBoard)
           && JSON.stringify(latestBoardRef.current) !== JSON.stringify(nextBoard);
         const commitController = JSON.stringify(latestControllerRef.current) === JSON.stringify(requestedController)
@@ -2796,9 +2966,27 @@ function writeSectionDisplayOrder(projectId, ids) {
         // at all and a card that may no longer hold their project. A finished
         // save may report its own success; it may not erase someone else's
         // warning.
-        if (projectAuthorizationRef.current === authorizationAtSave) {
-          setStatusKind('ok');
-          setStatus('Saved to the card.');
+        // A new browser opens the card's layout copy. Keep it in sync with
+        // the exact draft just verified, even if another edit is in progress.
+        const backup = await saveCardBackupAfterInstall({
+          host: safety.host || cardHost, prepared: exactPrepared, previousStatus: cardStatus, session: cloudSession,
+          project: {
+            ...snapshot,
+            layout: { ...snapshot.layout, patchBoard: nextBoard },
+            devices: { ...snapshot.devices, standaloneController: nextController },
+          },
+        }).catch(() => ({ ok: false, reason: 'failed' }));
+        setSavedDraft({ id: projectId, generation: requestedGeneration, revision: requestedRevision });
+        const plan = restartingSave.current;
+        if (plan && evidence?.bootId && evidence.bootId !== plan.bootId) {
+          setRestartPick(pick => pick?.plan === plan ? { ...pick, verifiedBoot: evidence.bootId } : null);
+        }
+        if (projectAuthorizationRef.current === authorizationAtSave && !backup.ok) {
+          if (backup.reason === 'too-big') setStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
+          else if (!['touch-required', 'missing-evidence', 'card-changed', 'project-changed'].includes(backup.reason)) {
+            setStatusKind('info');
+            setStatus('The lights are updated. The offline layout copy was not refreshed.');
+          }
         }
       } catch (error) {
         dispatchCardSave({ type: 'fail', error: error?.message });
@@ -2843,7 +3031,12 @@ function writeSectionDisplayOrder(projectId, ids) {
         }
       } finally {
         allowLookRemovalRef.current = false;
-        if (restartPlanned) { noteCardRestartSettled(); setSaveRestarting(false); }
+        if (restartPlanned) {
+          restartingSave.current = null;
+          setRestartPick(pick => pick?.verifiedBoot ? pick : null);
+          noteCardRestartSettled();
+          setSaveRestarting(false);
+        }
         if (installIntentRef.current === installIntent) installIntentRef.current = null;
       }
     };
@@ -3132,6 +3325,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     // Select a browse card: pattern -> preview; saved mix -> apply look.
     const selectCard = (p, { preview = true, target = selectedTarget } = {}) => {
       if (handoffInvalid) return;
+      cancelRestartPick();
       if (p.mix) {
         const realLook = findSavedLook(p.id);
         if (realLook) {
@@ -3171,6 +3365,15 @@ function writeSectionDisplayOrder(projectId, ids) {
       if (!editingSavedLook) setMixName('');
       setLookSaveState('');
       const nextLook = updatePreviewLook({ patternId: p.id }, { push: false, target });
+      if (nextLook && preview && saveRestarting && restartingSave.current && REAL_PATTERN_BY_ID.has(p.id)
+        && active && !document.hidden && !cardBlackedOut && !comp && target?.id) {
+        invalidatePendingPreview();
+        setPatternCardGate('');
+        setStatus(prev => prev === 'Restarting the card…' || prev === patternGateMessage('restarting') ? '' : prev);
+        setRestartPick({ plan: restartingSave.current, look: nextLook, targetId: target.id,
+          ranges: target.ranges, epoch: restartPickEpoch.current, time: Date.now() });
+        return;
+      }
       scheduleBrowseLivePreview(nextLook, target);
     };
     // A click on a tile fills the selected cell of the open comp: the same write
@@ -3741,7 +3944,13 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <p>{lookKeepOutcome.text}</p>
                   </div>
                 }
-                {patternCardGate &&
+                {restartPick && <div className="lw-setup-banner" data-testid="restart-preview" role="status">
+                  <p>{restartPick.checkFirst
+                    ? `Checking whether the card is playing ${patternNameFor(restartPick.look.patternId)}…`
+                    : `${patternNameFor(restartPick.look.patternId)} will preview after the card restarts.`}</p>
+                  <button type="button" className="wordlink" onClick={cancelRestartPick}>{restartPick.checkFirst ? 'Stop checking' : 'Cancel preview'}</button>
+                </div>}
+                {!restartPick && patternCardGate &&
                   <div className="pattern-gate-inline lw-field" data-testid="pattern-gate-notice" role="alert" aria-live="assertive">
                     <p className="pattern-gate-inline-title">That tap was not sent to the card.</p>
                     <p className="pattern-gate-inline-body">{status || patternGateMessage(patternCardGate)}</p>
@@ -3797,7 +4006,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
-                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : installPreparing ? 'Checking card…' : savedAt && cardSave.status === 'confirmed' ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
+                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
                     booting, a mismatch resolving) are exactly when an owner
@@ -3999,10 +4208,21 @@ function writeSectionDisplayOrder(projectId, ids) {
                           motionSmoothing="soft"
                           targetFps={30}
                           reactToSound={Boolean(comp) || sectionsReact}
+                          onFrame={comp && active && connected
+                            ? pixels => { compFrame.current = { segments: visiblePatternPreviewSegments, pixels }; } : null}
                           ariaLabel={`${previewTargetName} animated LED preview`}
                         />
                       ) : (
                         <p className="pm-preview-empty">Add LEDs in Layout to preview this piece.</p>
+                      )}
+                      {active && comp && !previewNeedsLab && connected && cardLink && (
+                        <CompCardPreview
+                          key={JSON.stringify([projectId, cardLink.card?.id, cardLink.readiness?.bootId])}
+                          frame={compFrame} holding={compHoldingLights} segments={visiblePatternPreviewSegments}
+                          compiled={compiledWiring} cardLink={cardLink} projectId={projectId}
+                          permitted={authorizedPatternCardAccess === 'ready'} blackout={cardBlackedOut}
+                          busy={installPreparing || cardSave.conflictsDisabled}
+                        />
                       )}
                     </div>
                     {previewFocusId && !previewNeedsLab && visiblePatternPreviewSegments.length > 0 &&

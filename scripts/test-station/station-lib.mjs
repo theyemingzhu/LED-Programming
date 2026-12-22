@@ -4,7 +4,7 @@
 // Each probe result is { ok: boolean, detail: string }.
 
 export const CAPABILITIES = [
-  { id: 'bench-usb', label: 'Bench card on this Mac\'s USB', unlocks: 'flashing dev builds, USB Wi-Fi tests, bench rig' },
+  { id: 'bench-usb', label: 'Native ESP32 USB port available', unlocks: 'USB Wi-Fi tests and bench rig identification' },
   { id: 'bench-lan', label: 'Bench card answers on the network', unlocks: 'bench rig read-back, live Studio checks' },
   { id: 'bench-approved', label: 'Standing approval to write to the bench card', unlocks: 'writing projects and flashing without asking' },
   { id: 'camera', label: 'Camera that sees the bench strip', unlocks: 'checking what the lights really show' },
@@ -15,6 +15,24 @@ export const CAPABILITIES = [
 ];
 
 export const BENCH_CARD_ID = 'lw-b0fe81f61b44';
+
+// Presence is not identity. Only a runtime hello or ROM MAC can bind a
+// serial port to the specific card the operator approved.
+export function describeWindowsUsb(ports) {
+  const matches = (vid, pid) => ports.filter(p => /^COM[1-9]\d*$/i.test(p.path)
+    && parseInt(p.vendorId, 16) === vid && parseInt(p.productId, 16) === pid);
+  const native = matches(0x303a, 0x1001);
+  if (native.length === 1) return { ok: true, detail: native[0].path + ' native ESP32 USB. Verify the card ID before writing.' };
+  if (native.length > 1) return { ok: false, detail: 'Multiple native ESP32 ports. Connect only the intended test card or select it explicitly.' };
+  const uart = matches(0x1a86, 0x7523);
+  return { ok: false, detail: uart.length
+    ? uart.map(p => p.path).join(', ') + ' CH340 can reach the bootloader. Use the native USB connector for runtime checks.'
+    : 'No native ESP32 USB port found. Check the data cable and USB connector.' };
+}
+
+export function benchIdentityMatches(id, expected = BENCH_CARD_ID) {
+  return /^lw-[0-9a-f]{12}$/.test(expected) && id === expected;
+}
 
 // The approval file is the single, explicit record that Adrian granted
 // standing write access to one dedicated card. Nothing else grants it.

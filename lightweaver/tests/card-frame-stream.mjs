@@ -738,6 +738,158 @@ function reassembleChunks(payloads, seg) {
   return frame;
 }
 
+// A verified post-restart answer near the measured tail should open one
+// socket without a second probe. Exercise the real identity guard's timer.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  const originalSetTimeout = globalThis.setTimeout;
+  let now = 0;
+  let reads = 0;
+  let deadline;
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    nowImpl: () => now,
+    fetchImpl: async (_url, { signal }) => {
+      reads += 1;
+      now += 9700;
+      if (deadline.delay <= now) deadline.callback();
+      signal.throwIfAborted();
+      return { ok: true, json: async () => ({ cardId: 'lw-expected' }) };
+    },
+  });
+  try {
+    globalThis.setTimeout = (callback, delay) => { deadline = { callback, delay }; };
+    assert.equal((await transport.sendFrame(['080000'])).ok, true);
+    assert.equal(reads, 1);
+    assert.equal(sockets[0].sent.length, 1);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    transport.close();
+  }
+});
+
+// Stop while the first reply is still in flight. Even an adapter that
+// finishes reading after abort cannot open a socket behind the release.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  const clock = makeClock();
+  let finish;
+  let pending;
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    fetchImpl: (_url, { signal }) => new Promise(resolve => {
+      pending = signal;
+      finish = () => resolve({ ok: true, json: async () => ({
+        cardId: 'lw-expected', capabilities: { physicalFrameOrder: { version: 1 } },
+      }) });
+    }),
+  });
+  const stream = createCardFrameStream({ transport, ...clock, ownershipCoordinator: null });
+  stream.start();
+  stream.push(FRAME(1));
+  const frame = clock.advance(60);
+  assert.equal(pending.aborted, false);
+  let releases = 0;
+  const stop = stream.stop({ cancel: async () => { releases += 1; } });
+  assert.equal(pending.aborted, true, 'stop interrupts the initial read');
+  finish();
+  await Promise.all([frame, stop]);
+  assert.equal(sockets.length, 0);
+  assert.equal(releases, 1);
+});
+
+// Constructor failures and a stalled handshake must not poison every later
+// attempt. Stop must cancel the handshake itself, even if onopen arrives late.
+await withCardIdentityWindow(async () => {
+  let now = 0;
+  let attempts = 0;
+  let reads = 0;
+  const sockets = [];
+  class DelayedSocket {
+    constructor() {
+      if (++attempts === 1) throw new Error('Cannot open');
+      this.readyState = 0;
+      this.bufferedAmount = 0;
+      this.sent = [];
+      sockets.push(this);
+      if (attempts === 3) queueMicrotask(() => this.open());
+    }
+    open() { this.readyState = 1; this.onopen?.(); }
+    send(payload) { this.sent.push(payload); }
+    close() { this.closed = true; this.readyState = 3; }
+  }
+  const wire = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: DelayedSocket,
+    nowImpl: () => now,
+    fetchImpl: async () => {
+      reads += 1;
+      return { ok: true, json: async () => ({ cardId: 'lw-expected' }) };
+    },
+  });
+  const send = () => wire.sendFrame(['010203']);
+  await assert.rejects(send(), /Cannot open/);
+  await assert.rejects(send(), error => error.reason === 'ws-backoff');
+  now += DIRECT_BACKOFF_MIN_MS;
+  const pending = Promise.all([send(), send()]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2, 'concurrent frames share one new identity check');
+  assert.equal(sockets.length, 1);
+  wire.close();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+  assert.equal(sockets[0].closed, true);
+  assert.equal((await send()).ok, true);
+  sockets[0].open();
+  sockets[0].onerror();
+  sockets[0].onclose();
+  assert.equal((await send()).ok, true);
+  assert.equal(sockets[0].sent.length, 0, 'a delayed handshake cannot revive a closed stream');
+  assert.equal(sockets[1].sent.length, 2, 'a late close cannot drop the replacement');
+  assert.equal(reads, 3);
+  wire.close();
+});
+
+// A five-second response should cost one identity read, not repeated
+// reconnects while the colour test is in progress. A card that actually
+// disappears must still lose the stream after a bounded interval.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  let now = 0;
+  let answer;
+  const reads = [];
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    nowImpl: () => now,
+    fetchImpl: async url => {
+      reads.push(new URL(url).pathname);
+      if (reads.length === 1) {
+        now += 5000;
+        return { ok: true, json: async () => ({ cardId: 'lw-expected',
+          capabilities: { physicalFrameOrder: { version: 1 } } }) };
+      }
+      return new Promise(resolve => { answer = resolve; });
+    },
+  });
+  const send = () => transport.sendFrame(['080000'], undefined, { physicalOrder: true });
+  assert.equal((await send()).ok, true);
+  assert.deepEqual(reads, ['/api/firmware-info'], 'use the capability in the verified reply');
+  now += 1000;
+  assert.equal((await send()).ok, true);
+  now += 4800;
+  assert.equal((await send()).ok, true);
+  assert.deepEqual(reads, ['/api/firmware-info', '/api/status'], 'only one probe in flight');
+  now += 200;
+  answer({ ok: true });
+  await new Promise(resolve => setImmediate(resolve));
+  now += 1200;
+  assert.equal((await send()).ok, true);
+  now += 7000;
+  assert.equal((await send()).reason, 'ws-card-silent');
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].readyState, 3);
+  answer({ ok: true });
+  transport.close();
+});
+
 // Direct transport: a long frame becomes contiguous 'start'-offset chunks.
 await withCardIdentityWindow(async () => {
   const { sockets, ChunkingWS } = makeChunkingWs();

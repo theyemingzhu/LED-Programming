@@ -1,6 +1,25 @@
 import test from 'node:test';
+import { benchIdentityMatches, describeWindowsUsb } from './station-lib.mjs';
 import assert from 'node:assert/strict';
 import { averageRgb, colourName, parseApproval, parseAvfoundationVideo, renderReport, cardFromStatus, describeCard, CAPABILITIES } from './station-lib.mjs';
+
+test('Windows distinguishes bootloader-only UART, native USB and ambiguous ports', () => {
+  const uart = { path: 'COM7', vendorId: '1A86', productId: '7523' };
+  const native = { path: 'COM11', vendorId: '303A', productId: '1001' };
+  assert.equal(describeWindowsUsb([uart]).ok, false);
+  assert.match(describeWindowsUsb([uart]).detail, /CH340/);
+  assert.equal(describeWindowsUsb([{path: 'COM1'}, uart, native]).ok, true);
+  assert.equal(describeWindowsUsb([native, { ...native, path: 'COM12' }]).ok, false);
+  assert.equal(describeWindowsUsb([{ path: 'COM3', vendorId: '303A' }]).ok, false);
+});
+
+test('an alternate station must specify an exact card ID and still requires approval', () => {
+  const id = 'lw-010203040506';
+  assert.equal(benchIdentityMatches(id), false);
+  assert.equal(benchIdentityMatches(id, id), true);
+  assert.equal(benchIdentityMatches('bad', 'bad'), false);
+  assert.equal(benchIdentityMatches(undefined, ''), false);
+});
 
 test('approval needs a well-formed card id', () => {
   assert.equal(parseApproval('').ok, false);

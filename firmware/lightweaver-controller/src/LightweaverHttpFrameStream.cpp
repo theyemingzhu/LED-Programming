@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <WebServer.h>
 #include <esp_system.h>
+#include <mbedtls/base64.h>
 
 #include "LightweaverOwnerCapability.h"
 #include "LightweaverFirmwareUpdate.h"
@@ -149,6 +150,7 @@ void handleLease() {
   g_streamNextSequence = 1;
   g_streamLeaseActive = true;
   JsonDocument response; response["ok"] = true; response["leaseId"] = g_streamLeaseId;
+  response["maxRgbBase64Pixels"] = LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS;
   response["expiresInMs"] = LW_HTTP_STREAM_LEASE_TTL_MS; response["nextSequence"] = g_streamNextSequence;
   String body; serializeJson(response, body); g_streamServer->send(200, "application/json", body);
 }
@@ -176,17 +178,37 @@ void handleFrame() {
   if (!validateLease(doc.as<JsonVariantConst>(), validationError)) { streamError(409, validationError); return; }
   const uint32_t sequence = doc["sequence"] | 0U;
   if (sequence != g_streamNextSequence) { streamError(409, "sequence is not nextSequence"); return; }
-  JsonArrayConst pixels = doc["pixels"].as<JsonArrayConst>();
-  if (pixels.isNull() || !pixels.size() || pixels.size() > LW_HTTP_STREAM_MAX_PIXELS_PER_CHUNK) {
-    streamError(413, "frame chunk is empty or too large"); return;
-  }
-  uint8_t rgb[LW_HTTP_STREAM_MAX_PIXELS_PER_CHUNK * 3] = {};
+  // One server processes these requests synchronously. Keep its decode
+  // space off the loop stack and write the canvas only after a full decode.
+  static uint8_t rgb[LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS * 3];
   size_t index = 0;
-  for (JsonVariantConst pixel : pixels) {
-    if (!pixel.is<const char*>() || !parsePixel(pixel.as<const char*>(), rgb + index * 3)) {
-      streamError(400, "frame pixel must be RRGGBB"); return;
+  if (!doc["rgbBase64"].isNull()) {
+    if (!doc["pixels"].isNull() || !doc["rgbBase64"].is<const char*>()) {
+      streamError(400, "provide one RGB frame format"); return;
     }
-    index++;
+    const JsonString encoded = doc["rgbBase64"].as<JsonString>();
+    if (!encoded.size() || encoded.size() > LW_HTTP_STREAM_MAX_RGB_BASE64_PIXELS * 4) {
+      streamError(413, "frame chunk is empty or too large"); return;
+    }
+    size_t decoded = 0;
+    if (encoded.size() % 4 != 0 ||
+        mbedtls_base64_decode(rgb, sizeof(rgb), &decoded,
+            reinterpret_cast<const unsigned char*>(encoded.c_str()), encoded.size()) != 0 ||
+        decoded != encoded.size() / 4 * 3) {
+      streamError(400, "frame must contain complete RGB triples"); return;
+    }
+    index = decoded / 3;
+  } else {
+    JsonArrayConst pixels = doc["pixels"].as<JsonArrayConst>();
+    if (pixels.isNull() || !pixels.size() || pixels.size() > LW_HTTP_STREAM_MAX_PIXELS_PER_CHUNK) {
+      streamError(413, "frame chunk is empty or too large"); return;
+    }
+    for (JsonVariantConst pixel : pixels) {
+      if (!pixel.is<const char*>() || !parsePixel(pixel.as<const char*>(), rgb + index * 3)) {
+        streamError(400, "frame pixel must be RRGGBB"); return;
+      }
+      index++;
+    }
   }
   const uint32_t start = doc["start"] | 0U;
   if (start > UINT16_MAX || !runtimeWriteHttpFrame(static_cast<uint16_t>(start), rgb, index,

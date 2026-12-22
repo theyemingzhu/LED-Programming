@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { activeLightTestPhase, getLightTestActivity, subscribeLightTestActivity } from '../lib/lightTestActivity.js';
 import { createPortal } from 'react-dom';
 import { IconChevron, IconLayout } from '../components/card/CardIcons.jsx';
 import { formatGpio } from '../lib/cardPinout.js';
@@ -47,6 +48,7 @@ import { PROJECT_IMPORT_ACCEPT } from '../lib/projectFiles.js';
 import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
+import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -161,6 +163,7 @@ export function SetupScreen({
   installAction = null,
   startOwnsPrimary = false,
   startActions = null,
+  firstRunGuide = null,
   // The header's connection chip slot (lw-card.jsx). Null until it mounts.
   chipHost = null,
 }) {
@@ -170,6 +173,7 @@ export function SetupScreen({
   } = useProject();
   const artworkReadOnly = Boolean(useReadOnlyArtwork());
   const cardActions = useCardActions();
+  const openCardProject = useOpenCardProject();
   const healthFacts = useCardHealthFacts(healthFirmwareStatus);
   const [commissioningFlow, setCommissioningFlow] = useState(() => inspectCardCommissioning().flow);
   const [cardState, setCardState] = useState({ evidence: null, status: null, wiringStatus: null, read: false });
@@ -501,18 +505,29 @@ export function SetupScreen({
     }
   }, [journey.setupComplete]);
 
+  const installIntentOpen = new URLSearchParams(window.location.hash.slice(1)).get('next') === 'patterns';
+  // During our own light test, fresh reads may momentarily suggest Wi-Fi
+  // setup or a different project. Keep the current step and its focus in
+  // place. This is display only. The install control still has to verify
+  // the exact card, candidate and boot before any confirmation.
+  const lightActivity = useSyncExternalStore(subscribeLightTestActivity, getLightTestActivity, getLightTestActivity);
+  const lightPhase = activeLightTestPhase(lightActivity);
+  const testing = installIntentOpen && Boolean(lightPhase)
+    && (['wiring-test', 'wiring-test-restart'].includes(cardLifecycle?.state)
+      || (exactTransport && cardLifecycle?.commandReady && cardLifecycle?.exactCard));
+  const finishingTest = lightPhase === 'finishing' && (testing || wiringTestActive);
+  const shownPhase = testing ? 'verify' : journey.currentPhaseId;
   useEffect(() => {
     const previous = previousPhaseRef.current;
-    previousPhaseRef.current = journey.currentPhaseId || '';
-    if (!previous || !journey.currentPhaseId || previous === journey.currentPhaseId) return undefined;
+    previousPhaseRef.current = shownPhase || '';
+    if (!previous || !shownPhase || previous === shownPhase) return undefined;
     const frame = requestAnimationFrame(() => {
-      document.querySelector(`[data-testid="setup-phase-${journey.currentPhaseId}"]`)?.focus();
+      document.querySelector(`[data-testid="setup-phase-${shownPhase}"]`)?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [journey.currentPhaseId]);
+  }, [shownPhase]);
 
   const go = hash => { window.location.hash = hash; };
-  const installIntentOpen = new URLSearchParams(window.location.hash.slice(1)).get('next') === 'patterns';
   // Where a finished setup sends the owner. `journey.resumeDestination` has
   // existed since the journey was written and nothing ever read it — this
   // button hard-coded Patterns — so an owner who was mid-playlist, followed the
@@ -677,7 +692,7 @@ export function SetupScreen({
     });
   };
 
-  const openInstalledProject = () => {
+  const openInstalledProject = async () => {
     // The panel can render from live readiness before the background resolver
     // finishes. Check the library here so an early press still keeps the artwork.
     const exactCopy = resolveCardProject({
@@ -686,7 +701,22 @@ export function SetupScreen({
       browserProjects: readBrowserProjects?.() || browserProjects,
     });
     if (exactCopy.status === 'match') return loadResolvedProject(exactCopy);
-    return resolution.kind === 'saved-match' ? loadResolvedProject() : startFromCard();
+    if (resolution.kind === 'saved-match') return loadResolvedProject();
+    // Card Home used to reconstruct straight strips here, losing the layout
+    // that the very same card opened from Patterns. Try its stored copy
+    // before rebuilding, while the starter is still truly untouched.
+    if (untouchedStarter && !artworkReadOnly && cardLink?.readiness?.projectHead) {
+      const token = ++reconstructionRunTokenRef.current;
+      const starterCurrent = guardStarterPickup(cardLink, readProjectLifecycle, () => token === reconstructionRunTokenRef.current);
+      const backup = await readInstalledBackup(cardLink);
+      if (!starterCurrent()) return;
+      if (backup) {
+        const result = await openCardProject({ useBackup: true, backup, starterCurrent });
+        if (result.ok || !starterCurrent() || result.reason === 'cancelled') return;
+        if (result.reason !== 'invalid') return reportAdoptionFailure(result.reason);
+      }
+    }
+    return startFromCard();
   };
 
   // Project adoption is always explicit; card control never replaces the browser draft.
@@ -958,6 +988,7 @@ export function SetupScreen({
   // itself, once per card boot, the same way "Open installed project" would.
   // Open work (starterPending false) is never replaced here.
   const autoPickupKeyRef = useRef('');
+  const [pickupFinished, setPickupFinished] = useState('');
   // starterPending clears only on a physical (layout) edit, so it alone does
   // not prove the starter is untouched: saved looks, a playlist or a rename
   // leave it set. The lifecycle label is "New project" only while nothing was
@@ -972,13 +1003,19 @@ export function SetupScreen({
     && /^[a-f0-9]{16,64}$/.test(session.installation.fingerprint || '')
     && !String(cardLink?.readiness?.productionJobId || '')
     ? `${session.identity.cardId}:${session.identity.bootId}` : '';
+  // A project already opening from this card needs no sign-in, second
+  // Open button or new setup. Keep the usual recovery actions on failure.
+  const openingInstalled = Boolean(autoPickupKey && cardLink?.readiness?.projectHead
+    && !artworkReadOnly && pickupFinished !== autoPickupKey);
   useEffect(() => {
     if (!autoPickupKey || autoPickupKeyRef.current === autoPickupKey) return;
     autoPickupKeyRef.current = autoPickupKey;
     ownerAskedToAdoptRef.current = false;
-    openInstalledProject().catch(error => reportAdoptionFailure('', error));
+    openInstalledProject().catch(error => reportAdoptionFailure('', error)).finally(() => {
+      if (autoPickupKeyRef.current === autoPickupKey) setPickupFinished(autoPickupKey);
+    });
   }, [autoPickupKey]);
-  const identityStatus = wiringTestActive
+  const identityStatus = finishingTest ? 'Checking card' : wiringTestActive
     ? 'Testing lights'
     : identityLifecycle.connectionLabel || identityLifecycle.label;
   const firmwareBannerCopy = readyBannerFirmwareCopy(firmwareStatus);
@@ -1212,7 +1249,7 @@ export function SetupScreen({
             and waits for your explicit visible confirmation" — four pieces of
             developer vocabulary on the one screen where a visual artist most
             needs to know what is about to happen to their piece. */}
-        {journey.taskId === 'confirm-visible-lights' ? (
+        {finishingTest ? null : journey.taskId === 'confirm-visible-lights' ? (
           <p role="status">The card is running the final light test. Confirm or restore it with the controls below.</p>
         ) : !installIntentOpen && !journey.setupComplete ? (
           // Only while the project is NOT yet on the card. Once setup is
@@ -1245,7 +1282,9 @@ export function SetupScreen({
   };
 
   const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview;
-  const setupPhases = missingPhases(journey);
+  const setupPhases = testing
+    ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
+    : missingPhases(journey);
   const lightsStillOpen = !installedHome && setupPhases.some(phase => phase.id === 'lights');
   const lightsSetupPhase = exactTransport && showSetupPhases && lightsStillOpen ? journey.currentPhaseId : null;
   const lastSeenOutputs = (rememberedInstalled ? displaySession.installation.outputs || [] : [])
@@ -1336,7 +1375,7 @@ export function SetupScreen({
         );
   };
 
-  return (
+  const panel = (
     // The wrapper exists so the journey's verdict is readable from ONE element
     // (the same two attributes the working-screen chip carries). It used to be
     // `display: contents` to avoid inserting a box — but a box is exactly what
@@ -1462,7 +1501,9 @@ export function SetupScreen({
                   itself whether it has anything to show (CardInstallAction);
                   an empty door slot collapses (CSS :empty). */}
               <div className="lw-setup-doors" data-testid={cardReady ? 'setup-card-ready' : 'setup-doors'} aria-label="Card doors">
-                {!installedHome && !artworkReadOnly && (journey.setupComplete || evidence.count > 0) && (<>
+                {/* The last read opens Patterns itself. A second way in here
+                    could unmount that check before it has verified the save. */}
+                {!finishingTest && !installedHome && !artworkReadOnly && (journey.setupComplete || evidence.count > 0) && (<>
                 {/* One primary per page: Open Patterns is it only on a finished,
                     lit card. Before install it is a preview door (the card
                     plays a pattern it will not keep), and while the card is
@@ -1486,7 +1527,7 @@ export function SetupScreen({
                 </div> : installDoor)}
               </div>
             </div>
-            {installedHome && (displaySession.differenceCopy || session.draft.relationship !== 'matches') && (
+            {installedHome && !openingInstalled && (displaySession.differenceCopy || session.draft.relationship !== 'matches') && (
               // One line: how the draft relates to the card, with the two ways
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
@@ -1516,20 +1557,22 @@ export function SetupScreen({
                   {firmwareBannerCopy.link}
                 </button>
               )}
-              {boardConnect && (
+              {boardConnect && !openingInstalled && (
                 <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>Set up this card</button>
               )}
-              <CardHealthLine facts={healthFacts} />
+              {openingInstalled
+                ? <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>
+                : <CardHealthLine facts={healthFacts} />}
               {/* The label stays for screen readers and tests; the health
                   line takes its place on screen. */}
               <span className={`m${healthFacts.length ? ' is-replaced' : ''}`} data-testid="setup-progress">
-                {installedHome ? 'Installed project' : journey.setupComplete
+                {installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
                   ? 'Setup complete'
-                  : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(journey.currentPhaseId) + 1)} of ${SETUP_CHAIN_IDS.length}`}
+                  : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
               </span>
             </div>
             {startActions}
-            <CardProjectLinkRow onChangesPending={setCardSavePending} />
+            {!openingInstalled && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
             <CheckForNewVersion />
             <AddCardToPlace />
             {installedHome
@@ -1610,4 +1653,5 @@ export function SetupScreen({
       <input ref={importRef} className="lw-setup-import" type="file" accept={PROJECT_IMPORT_ACCEPT} hidden data-testid="setup-import-input" onChange={onImportFile} />
     </div>
   );
+  return <>{!openingInstalled && firstRunGuide}{panel}</>;
 }

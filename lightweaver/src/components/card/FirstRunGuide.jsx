@@ -4,7 +4,7 @@
 // exists elsewhere (Connection Center, the card project link, the card's own
 // look control); nothing here gates anything. Wording and the step model live
 // in lib/firstRunGuide.js, the drawings in startHereArt.jsx.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import {
   START_SIGN_IN, START_SUCCESS, deriveFirstRunGuide, markFirstRunGuideActive, markFirstRunGuideDone,
@@ -25,6 +25,8 @@ import { StartHereArt } from './startHereArt.jsx';
 import './start-here.css';
 
 const MAX_TILES = 4;
+// A local-only distribution has no account service behind its login URL.
+const hasLibraryLogin = import.meta.env.VITE_LIGHTWEAVER_LOCAL_ONLY !== '1';
 const SETUP_ROUTE = '#screen=card&section=setup';
 
 function useLibrarySafely() {
@@ -117,7 +119,7 @@ function Step({ step, children }) {
   );
 }
 
-function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle }) {
+function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
@@ -148,9 +150,17 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
     done,
   });
 
+  // Only highlight manual setup when the one-press connection is absent.
+  // Derive this here so it follows dismissal even with storage disabled.
+  const showingFind = guide.visible && guide.currentId === 'card' && Boolean(onFindCard);
+  useLayoutEffect(() => {
+    if (!showingFind || !onCardStep) return;
+    onCardStep(true);
+    return () => onCardStep(false);
+  }, [showingFind, onCardStep]);
   if (!guide.visible) return null;
 
-  const dismiss = () => { markFirstRunGuideDone(); setDone(true); };
+  const dismiss = () => { onCancelFind?.(); markFirstRunGuideDone(); setDone(true); };
   const goTo = hash => () => { markFirstRunGuideDone(); setDone(true); window.location.hash = hash; };
   const openProject = async () => {
     if (busy) return;
@@ -196,7 +206,6 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
             </li>
           ))}
         </ol>
-        <button type="button" className="btn btn-ghost" data-testid="first-run-guide-dismiss" onClick={dismiss}>Not now</button>
       </div>
       <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
@@ -221,14 +230,16 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
               ) : null
             ) : doors[step.id] ? (
               <button type="button" className={`btn${step.current ? ' primary' : ''}`} data-testid={`first-run-${step.id}-door`}
-                disabled={busy || !step.current} onClick={doors[step.id]}>
-                {labelFor(step)}
+                disabled={busy || !step.current} aria-disabled={finding || undefined}
+                aria-busy={step.id === 'card' && finding || undefined} onClick={finding ? undefined : doors[step.id]}>
+                {step.id === 'card' && finding ? 'Checking…' : labelFor(step)}
               </button>
             ) : null}
           </Step>
         ))}
       </ol>
-      {guide.showSignIn && library?.signIn && !link?.primary?.id?.startsWith('sign-in') && (
+      <button type="button" className="btn btn-ghost sh-dismiss" data-testid="first-run-guide-dismiss" onClick={dismiss}>Not now</button>
+      {hasLibraryLogin && guide.showSignIn && library?.signIn && !link?.primary?.id?.startsWith('sign-in') && (
         <p className="sh-signin">
           <span>{START_SIGN_IN.line}</span>
           <button type="button" className="btn btn-ghost" data-testid="first-run-sign-in-door" onClick={() => library.signIn()}>{START_SIGN_IN.door}</button>
@@ -238,11 +249,11 @@ function GuideBody({ onFindCard, connected, cardLink, cardHost, cardLifecycle })
   );
 }
 
-export function FirstRunGuide({ onFindCard = null, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
+export function FirstRunGuide({ onFindCard = null, finding = false, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
   // Opening the card's project ends the starter state; the session flag keeps
   // the guide for its last step. Outside both, or once put away, nothing mounts.
   if (readFirstRunGuideDone()) return null;
   if (starterPending !== true && !readFirstRunGuideActive()) return null;
-  return <GuideBody onFindCard={onFindCard} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
+  return <GuideBody onFindCard={onFindCard} finding={finding} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }

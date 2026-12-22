@@ -3,6 +3,182 @@ import assert from 'node:assert/strict';
 
 import { bootstrapStudioCardConnection } from './studioCardBootstrap.js';
 
+function changedAddress(overrides = {}) {
+  const paired = { id: 'lw-441bf681feb0', address: '192.168.18.70', pickerSelectionId: 'first' };
+  const bootId = 'boot-usb';
+  const next = '192.168.18.88';
+  const calls = [];
+  const reply = { cardId: paired.id, bootId, wifi: { transition: 'station', stationIp: next } };
+  const options = {
+    bootstrapLink: async () => ({ connected: false }),
+    getLinkState: () => ({ operationGeneration: 1 }),
+    canPushDirect: () => true,
+    isConnected: () => false,
+    readIdentity: () => paired,
+    readHost: () => paired.address,
+    readUpdateSession: () => null,
+    candidateHosts: () => [paired.address],
+    grantedPort: async () => { calls.push('grant'); return {}; },
+    hello: async () => { calls.push('hello'); return reply; },
+    probeTransport: async ({ host, expectedCardId, pinLocalHandoff }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      if (host !== next) return { connected: false };
+      assert.equal(pinLocalHandoff, true);
+      return { connected: true, host, card: paired, readiness: { bootId } };
+    },
+    activateTransport: probe => ({ ...probe, cardId: paired.id, bootId }),
+    persistIdentity: value => { calls.push('save ' + value.address); },
+    ...overrides,
+  };
+  return { options, calls, paired, next, reply };
+}
+
+test('stale DHCP address heals with one authorized hello and one independent same-boot LAN check', async () => {
+  const { options, calls, paired, next } = changedAddress();
+  assert.equal((await bootstrapStudioCardConnection(options)).connected, true);
+  assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
+});
+
+test('a recent station reply during Layout startup avoids the hotspot and other hostnames', async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  options.candidateHosts = () => [paired.address, 'gallery.local', 'lightweaver.local', '192.168.4.1'];
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    if (host !== paired.address) return { connected: false };
+    await new Promise(resolve => setTimeout(resolve, 310));
+    return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+  };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
+test('a recent working address gets through a delayed first reply without opening USB', async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    if (host !== paired.address) return { connected: false };
+    await new Promise(resolve => setTimeout(resolve, 1040));
+    return { connected: true, host, card: paired };
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, paired.address);
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
+test('a silent first read from a recently used card gets one fresh status read before opening USB', { timeout: 3000 }, async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  let stalled;
+  options.probeTransport = async ({ host, signal, expectedCardId }) => {
+    calls.push(host);
+    assert.equal(expectedCardId, paired.id);
+    if (!stalled) {
+      stalled = signal;
+      return new Promise(resolve => signal.addEventListener('abort', () => resolve({ connected: false })));
+    }
+    return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+  };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+  assert.equal(stalled.aborted, true);
+  assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+});
+
+test('a refused recent address can use the cable while another lookup is silent', { timeout: 1000 }, async () => {
+  const { options, paired, next } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  const probe = options.probeTransport;
+  options.candidateHosts = () => [paired.address, 'lightweaver.local'];
+  options.probeTransport = args => args.host === 'lightweaver.local'
+    ? new Promise(resolve => args.signal.addEventListener('abort', () => resolve({ connected: false })))
+    : probe(args);
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, next);
+});
+
+test('a silent old IP does not delay USB recovery for a full network timeout', { timeout: 1500 }, async () => {
+  const { options, next, paired } = changedAddress();
+  let oldSignal;
+  const probe = options.probeTransport;
+  options.probeTransport = args => {
+    if (args.host !== paired.address) return probe(args);
+    oldSignal = args.signal;
+    return new Promise(resolve => args.signal.addEventListener('abort', () => resolve({ connected: false })));
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, next);
+  assert.equal(oldSignal.aborted, true);
+});
+
+test('a late LAN win cancels a USB read without accepting a second address', { timeout: 1500 }, async () => {
+  const { options, next, paired, calls, reply } = changedAddress();
+  let finish, usbSignal;
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    return new Promise(resolve => { finish = () => resolve({ connected: true, host, card: paired }); });
+  };
+  options.hello = async ({ signal }) => {
+    usbSignal = signal;
+    finish();
+    return new Promise(resolve => signal.addEventListener('abort', () => resolve(reply)));
+  };
+  const result = await bootstrapStudioCardConnection(options);
+  assert.equal(result.host, paired.address);
+  assert.equal(usbSignal.aborted, true);
+  assert.ok(!calls.includes(next));
+});
+
+test('normal Wi-Fi, an update, inspection or a missing grant never open a background port', async () => {
+  for (const override of [
+    { probeTransport: async () => ({ connected: true }) },
+    { locationHash: '#screen=flash&mode=install' },
+    { locationHash: '#screen=card&section=install' },
+    { readUpdateSession: () => ({ phase: 'sending' }) },
+    { canPushDirect: () => false },
+    { probesHeld: () => true },
+    { grantedPort: async () => null },
+    { grantedPort: async () => ({ readable: {} }) },
+  ]) {
+    const { options, calls } = changedAddress(override);
+    await bootstrapStudioCardConnection(options);
+    assert.ok(!calls.includes('hello'));
+  }
+});
+
+test('automatic USB address recovery cannot pair the wrong card, follow a hotspot, or accept a stale response', async () => {
+  for (const failure of ['wrong USB', 'wrong LAN', 'hotspot', 'joining', 'other boot', 'picker', 'busy', 'inspection', 'unplugged']) {
+    const { options, calls, paired, reply, next } = changedAddress();
+    let held = false;
+    options.probesHeld = () => held;
+    const current = { ...paired };
+    options.readIdentity = () => current;
+    let operationGeneration = 1;
+    options.getLinkState = () => ({ connected: false, operationGeneration });
+    options.hello = async () => {
+      if (failure === 'wrong USB') reply.cardId = 'lw-001122334455';
+      if (failure === 'hotspot') reply.wifi.stationIp = '192.168.4.1';
+      if (failure === 'joining') reply.wifi.transition = 'joining';
+      if (failure === 'picker') current.pickerSelectionId = 'second';
+      if (failure === 'busy') operationGeneration++;
+      if (failure === 'inspection') held = true;
+      if (failure === 'unplugged') throw Error('gone');
+      return reply;
+    };
+    const probe = options.probeTransport;
+    options.probeTransport = async args => {
+      const found = await probe(args);
+      if (found.connected && failure === 'other boot') found.readiness.bootId = 'stale';
+      if (found.connected && failure === 'wrong LAN') found.card = { id: 'lw-001122334455' };
+      return found;
+    };
+    options.activateTransport = () => assert.fail('must not activate: ' + failure);
+    assert.equal((await bootstrapStudioCardConnection(options)).connected, false, failure);
+    assert.equal(calls.includes(next), ['wrong LAN', 'other boot'].includes(failure), failure);
+  }
+});
+
 test('Studio reload restores its persisted exact card through direct transport', async () => {
   const calls = [];
   let persisted = null;

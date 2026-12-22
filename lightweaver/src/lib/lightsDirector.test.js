@@ -72,6 +72,55 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
   id, getFrame: () => [frame], host: 'card.local', cardId: 'c1', projectId: 'p1', ...extra,
 });
 
+for (const timeout of ['TimeoutError', 'AbortError']) test(`reconnect to the same card and project after ${timeout} on the old address`, async () => {
+  const { director, sessions, clock, log } = setup({ failStop: new DOMException('signal timed out', timeout) });
+  const old = claimOf(director, 'lab', '#111111');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+  old.release();
+  claimOf(director, 'lab-again', '#222222', { host: '192.168.4.1' });
+  await director.whenSettled();
+  assert.equal(director.getState().state, 'reconnecting');
+  assert.equal(director.getState().restored, false);
+  assert.deepEqual(sessions[0].pushed, [['#111111']]);
+  await clock.advance(1100);
+  await director.whenSettled();
+  assert.equal(director.getState().state, 'live');
+  assert.equal(sessions.length, 2);
+  assert.deepEqual(sessions[1].pushed[0], ['#222222']);
+  assert.ok(log.includes('permission:192.168.4.1'));
+});
+
+test('an old stop failure still blocks a different project or card, an invalid claim, or a refused stop', async () => {
+  for (const change of [{ projectId: 'elsewhere' }, { cardId: 'elsewhere' }, { validate: () => false }, { refused: true }]) {
+    const error = change.refused ? Object.assign(new Error('refused'), { status: 403 }) : new DOMException('signal timed out', 'TimeoutError');
+    const { director, sessions, clock } = setup({ failStop: error });
+    const old = claimOf(director, 'lab', '#111111');
+    await director.whenSettled();
+    sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+    old.release();
+    claimOf(director, 'new', '#222222', { host: '192.168.4.1', ...change });
+    await director.whenSettled();
+    await clock.advance(5000);
+    assert.equal(sessions.length, 1);
+    assert.deepEqual(sessions[0].pushed, [['#111111']]);
+    if (!change.validate) assert.equal(director.getState().error, error);
+  }
+});
+
+test('a timeout on an explicit stop is never treated as a route change', async () => {
+  const error = new DOMException('signal timed out', 'AbortError');
+  const { director, sessions, clock } = setup({ failStop: error });
+  const claim = claimOf(director, 'lab', '#111111');
+  await director.whenSettled();
+  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+  claim.release({ immediate: true });
+  await director.whenSettled();
+  await clock.advance(5000);
+  assert.equal(sessions.length, 1);
+  assert.equal(director.getState().error, error);
+});
+
 test('a single claim starts one session and pumps its frames', async () => {
   const { director, clock, log, sessions } = setup();
   claimOf(director, 'arrange', '#111111');
@@ -150,6 +199,38 @@ test('the last release stops the session only after the grace', async () => {
   assert.deepEqual(log.filter(entry => entry.startsWith('stop')), ['stop:user']);
   assert.equal(director.getState().state, 'idle');
   assert.equal(director.getState().restored, true);
+});
+
+test('Stop preview releases the last claim immediately and still waits for the card to reply', async () => {
+  let confirm;
+  const arrived = new Promise(resolve => { confirm = resolve; });
+  const { director, sessions } = setup();
+  const handle = claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  const stop = sessions[0].stop;
+  let calls = 0;
+  sessions[0].stop = async reason => { calls++; await arrived; return stop(reason); };
+  handle.release({ immediate: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls, 1, 'no handoff timer for an explicit Stop');
+  assert.equal(director.statusFor('patterns').state, 'stopping');
+  confirm();
+  await director.whenSettled();
+  assert.equal(director.statusFor('patterns').state, 'restored');
+});
+
+test('an explicit Stop leaves the stream alone when another control is using it', async () => {
+  const { director, clock, log } = setup();
+  claimOf(director, 'arrange', '#222222');
+  const preview = claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  preview.release({ immediate: true });
+  await clock.advance(500);
+  await director.whenSettled();
+  assert.equal(director.getState().driver, 'arrange');
+  assert.equal(director.statusFor('patterns').state, 'handed-over');
+  assert.equal(log.filter(entry => entry.startsWith('stop')).length, 0);
 });
 
 test('a claim inside the grace window reuses the session', async () => {
@@ -429,6 +510,16 @@ test('prewarm fetches the permission once, and the session start does not repeat
   assert.equal(second.log.filter(entry => entry === 'permission:a.local').length, 2);
 });
 
+test('a new boot at the same address does not reuse the previous permission timestamp', async () => {
+  let valid = true;
+  const { director, log } = setup({ director: { permissionCurrent: () => valid } });
+  await director.prewarm({ host: 'card.local' });
+  valid = false;
+  claimOf(director, 'patterns', '#111111');
+  await director.whenSettled();
+  assert.equal(log.filter(entry => entry === 'permission:card.local').length, 2);
+});
+
 test('a prewarm that fails is swallowed and the start asks again', async () => {
   let asks = 0;
   const { director, log } = setup({ director: { ensurePermission: async () => { asks += 1; if (asks === 1) throw new Error('slow card'); } } });
@@ -580,10 +671,14 @@ test('a released claim reports stopping until the lights are let go, then restor
   const claim = claimOf(director, 'placed', '#111111');
   await director.whenSettled();
   assert.equal(director.statusFor('placed').state, 'live');
+  const states = [];
+  const unsubscribe = director.subscribe(() => states.push(director.statusFor('placed')?.state));
   claim.release();
   assert.equal(director.statusFor('placed').state, 'stopping');
   await clock.advance(450);
   await director.whenSettled();
+  unsubscribe();
+  assert.equal(states.at(-1), 'restored', 'the control must update without an unrelated render');
   const ended = director.statusFor('placed');
   assert.equal(ended.state, 'restored');
   assert.equal(ended.restored, true);
@@ -742,6 +837,35 @@ test('a reconnecting claim does not retry while its screen is behind, and retrie
 
 // ---- reconnect after the card restarted, and a refused permission ----
 import { ensureLiveStreamPermission } from './lightsDirector.js';
+
+test('a local HTTP page requests the exact owner permission before streaming to a paired card', async () => {
+  const calls = [];
+  const authority = { transport: 'direct-lna', readiness: { projectHead: 'head' }, issueOwnerCapability: async args => calls.push(args.expectedProjectHead) };
+  const options = { socketOpen: true, getAuthority: () => authority };
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: false }), false);
+  assert.deepEqual(calls, []);
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: true }), true);
+  authority.exactWritesRequired = true;
+  assert.equal(await ensureLiveStreamPermission('card.local', { ...options, exactWritesRequired: false }), true);
+  assert.deepEqual(calls, ['head', 'head']);
+});
+
+test('a first install check can request frames only on its intended card and boot', async () => {
+  let grants = 0;
+  const authority = {
+    transport: 'direct-lna', cardId: 'lw-1', bootId: 'boot-a',
+    issueOwnerCapability: async ({ signal }) => { grants += 1; assert.ok(signal instanceof AbortSignal); },
+  };
+  const options = { socketOpen: false, getAuthority: () => authority, expectedCardId: 'lw-1', expectedBootId: 'boot-b' };
+  assert.equal(await ensureLiveStreamPermission('card.local', options), false);
+  authority.bootId = 'boot-b';
+  authority.cardId = 'lw-2';
+  assert.equal(await ensureLiveStreamPermission('card.local', options), false);
+  assert.equal(grants, 0);
+  authority.cardId = 'lw-1';
+  assert.equal(await ensureLiveStreamPermission('card.local', options), true);
+  assert.equal(grants, 1);
+});
 
 test('after a card restart the retired authority is replaced for the SAME card before the permission is asked', async () => {
   const calls = [];

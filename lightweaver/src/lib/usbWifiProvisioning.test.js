@@ -8,7 +8,7 @@ function fakePort(reply) {
   const decoder = new TextDecoder();
   let controller;
   let input = '';
-  return { writes, async open() {
+  return { writes, receive(text) { controller.enqueue(new TextEncoder().encode(text)); }, async open() {
     this.readable = new ReadableStream({ start(c) { controller = c; } });
     this.writable = new WritableStream({ write(bytes) {
       input += decoder.decode(bytes, { stream: true });
@@ -63,6 +63,33 @@ function boundedNativeUsbPort() {
   port.close = async () => {};
   return port;
 }
+test('after UART reset the first hello waits for the fragmented ready line and still pins identity', async () => {
+  const port = fakePort(r => response(r));
+  const opening = openUsbWifiSession({ port, expected, requestTimeoutMs: 100, helloReadyTimeoutMs: 700, waitForUartBoot: true });
+  port.receive('boot log\r\nLW_USB_WIFI_RE');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual(port.writes, []);
+  port.receive('ADY_1\r\n');
+  const session = await opening;
+  assert.equal(session.helloAttempts, 1);
+  assert.equal(session.identity.cardId, expected.cardId);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+  await session.close();
+});
+test('a ready line never authorizes a different card', async () => {
+  const port = fakePort(r => response(r, { cardId: 'lw-111111111111' }));
+  const opening = openUsbWifiSession({ port, expected, requestTimeoutMs: 100, helloReadyTimeoutMs: 500, waitForUartBoot: true });
+  port.receive('\nLW_USB_WIFI_READY_1\n');
+  await assert.rejects(opening, { code: 'identity_mismatch' });
+  assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+});
+test('a missed UART boot message leaves time for a normal pinned hello', async () => {
+  const port = fakePort(r => response(r));
+  const session = await openUsbWifiSession({ port, expected, requestTimeoutMs: 180,
+    helloReadyTimeoutMs: 240, waitForUartBoot: true });
+  assert.equal(session.helloAttempts, 1);
+  await session.close();
+});
 test('authenticated USB commands survive a 256-byte native receive queue drained once per 10 ms loop', async () => {
   const port = boundedNativeUsbPort();
   const session = await openUsbWifiSession({ port, expected, requestTimeoutMs: 500 });
@@ -349,6 +376,7 @@ test('retries only hello while the exact card application is still booting', asy
   const session = await openUsbWifiSession({ port, expected, openTimeoutMs: 200, requestTimeoutMs: 50, helloReadyTimeoutMs: 200 });
   assert.equal(session.identity.cardId, expected.cardId);
   assert.deepEqual(port.writes.map(request => request.command), ['hello', 'hello']);
+  assert.equal(session.helloAttempts, 2);
   await session.close();
 });
 test('a non-answering card stays unverified after bounded hello retries', async () => {
