@@ -805,9 +805,9 @@ function firmwareLabelParts(label) {
   // On a small screen the connection control already says no card is
   // connected. Keep the signed release number and retain the full label
   // for the title, accessibility tree and copied version report.
-  const latestOnly = /^unknown (· latest \d+)$/.exec(match[1]);
+  const latestOnly = /^unknown · (latest \d+)$/.exec(match[1]);
   return <span className="sb-fw-text">Card<span className="sb-fw-word"> firmware</span> {latestOnly
-    ? <><span className="sb-fw-unpaired">unknown </span>{latestOnly[1]}</>
+    ? <><span className="sb-fw-unpaired">unknown · </span><span className="sb-fw-latest">{latestOnly[1]}</span></>
     : match[1]}</span>;
 }
 

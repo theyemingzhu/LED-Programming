@@ -197,6 +197,14 @@
   .status-bar .card-status-name,
   .status-bar .sb-spring,
   .status-bar .sb-firmware.is-disconnected .sb-fw-unpaired { display: none; }
+  /* A wider system font can push the last digits past the copy button
+     at 320px. Keep the release together on its own line when needed. */
+  .status-bar .sb-firmware.is-disconnected:has(.sb-fw-latest) {
+    white-space: normal;
+    line-height: normal;
+    text-align: center;
+  }
+  .status-bar .sb-firmware .sb-fw-latest { white-space: nowrap; }
   .status-bar .sb-freshness { flex-shrink: 0; gap: var(--space-1); }
   .status-bar .card-status-control { min-width: max-content; }
 }
