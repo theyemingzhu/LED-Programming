@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 
 const lightweaver = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(lightweaver, '..');
+// Invoke the installed CLI with Node. The extensionless .bin shim is a
+// shell script on Windows and execFile cannot run it as an executable.
+const playwrightCli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
 
 const tracked = spawnSync('git', ['ls-files'], { cwd: repo, encoding: 'utf8' }).stdout.split('\n')
   .filter(file => /(^|\/)[^/]*playwright[^/]*\.config\.(ts|js|mjs|cjs)$/.test(file));
@@ -58,9 +61,7 @@ for (const file of tracked) {
   }
   test(`${file} loads and carries the network guard`, async () => {
     const cwd = path.join(repo, path.dirname(file).split('/')[0] === 'lightweaver' ? 'lightweaver' : '.');
-    // Local playwright binary: no npx lookup per config.
-    const bin = path.join(lightweaver, 'node_modules', '.bin', 'playwright');
-    const run = await execFileAsync(bin, ['test', '-c', path.join(repo, file), '--list', '--reporter=json'], {
+    const run = await execFileAsync(process.execPath, [playwrightCli, 'test', '-c', path.join(repo, file), '--list', '--reporter=json'], {
       cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
       // Four listings run at once. Sharing one cold transform cache let one
       // process read a file another was still writing, which surfaced as
