@@ -18,6 +18,8 @@ import { SwatchCard } from './SwatchCard.jsx';
 import { SwatchPrint } from './SwatchPrint.jsx';
 import { shownColours } from '../../../lib/swatchMotionPrint.js';
 import { groupByFamily } from '../../../lib/swatchFamilies.js';
+import { matchesFilters, swatchFacets } from '../../../lib/swatchFilter.js';
+import { SwatchFilter } from './SwatchFilter.jsx';
 import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
 import { paceOf, paceWords } from '../../../lib/patternPace.js';
 
@@ -61,6 +63,11 @@ const clampSwatchH = value => Math.min(SWATCH_H_MAX, Math.max(SWATCH_H_MIN, Math
 
 // Built-in swatches sort into colour families by the colours their pattern really shows.
 const shownPaletteOf = entry => shownColours({ patternId: entry.pattern.id, palette: tintPaletteForLook(entry.pattern.pal, entry) });
+
+// What the filter chips read from a swatch.
+const facetsOfEntry = entry => swatchFacets({
+  patternId: entry.pattern.id, palette: tintPaletteForLook(entry.pattern.pal, entry), speed: entry.speed ?? 1, reacts: reactsToSound(entry),
+});
 
 export const DEFAULT_LOOK = { speed: 1, brightness: 1, hueShift: 0 };
 
@@ -230,6 +237,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const setFocusId = onFocusId || setOwnFocusId;
   const [swatchH, setSwatchHState] = useState(readSwatchH);
   const [view, setViewState] = useState(readView);
+  // Filter chips that are on. Not remembered: a reload shows every swatch again.
+  const [filters, setFilters] = useState(() => new Set());
   const cycleView = () => {
     const next = VIEW_IDS[(VIEW_IDS.indexOf(view) + 1) % VIEW_IDS.length];
     setViewState(next);
@@ -476,10 +485,12 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
 
   // The grid's sections: the owner's own swatches, then the built-in ones by colour family.
   const ownEntries = customSwatches(groupings).map(custom => entryOf(custom.id)).filter(Boolean);
-  const sections = [
+  const allSections = [
     ...(ownEntries.length ? [{ id: 'yours', label: 'Yours', items: ownEntries, custom: true }] : []),
     ...groupByFamily(REAL_PATTERNS.map(pattern => entryOf(pattern.id)).filter(Boolean), shownPaletteOf),
   ];
+  const keeps = entry => !filters.size || matchesFilters(facetsOfEntry(entry), filters);
+  const sections = allSections.map(section => ({ ...section, items: section.items.filter(keeps) })).filter(section => section.items.length);
   const noneSwatch = (
     <button key="none" type="button" className="ptn-swatch ptn-swatch-none" disabled={!canPick}
             aria-label="No pattern of its own" title="No pattern of its own" aria-pressed={canPick && !look}
@@ -489,7 +500,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
         : <svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 25 25 5"/></svg>}
     </button>
   );
-  const recentEntries = recent.map(entryOf).filter(Boolean).slice(0, recentCols);
+  const recentEntries = recent.map(entryOf).filter(Boolean).filter(keeps).slice(0, recentCols);
 
   const viewLabel = VIEWS.find(item => item.id === view).label;
   const nextViewLabel = VIEWS[(VIEW_IDS.indexOf(view) + 1) % VIEWS.length].label;
@@ -524,7 +535,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                  ref={swatchBoxRef} data-rows={swatchH === 0 ? '0' : undefined} style={swatchBoxStyle} onPointerDownCapture={endRest}>
               <div className="ptn-recent-wrap">
                 <div className="ptn-group-label" data-testid="pattern-group-label" data-group="recent">Recent</div>
-                <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used">
+                <div className="ptn-recent-row" data-testid="pattern-recent" role="group" aria-label="Recently used" data-filtered={filters.size ? 'true' : undefined}>
                   {recentEntries.map(entry => (
                     <button key={entry.id} {...swatchProps(entry)} title={`Recent: ${swatchProps(entry).title}`} className={`ptn-swatch${entry.custom ? ' is-custom' : ''}`}
                             aria-label={`Recent: ${entry.label}`} data-testid={`pattern-recent-${entry.id}`}
@@ -532,6 +543,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                   ))}
                 </div>
               </div>
+              {!sections.length && <>{noneSwatch}<p className="ptn-nomatch" data-testid="pattern-no-match">No swatch matches the filter.</p></>}
               {sections.map((section, at) => (
                 <Fragment key={section.id}>
                   <div className="ptn-group-label" data-testid="pattern-group-label" data-group={section.id}>{section.label}</div>
@@ -563,6 +575,8 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
           <div className="ptn-foot" role="toolbar" aria-label="Swatch tools" data-testid="pattern-foot"
 >
             {targetName ? <span className="ptn-target" data-testid="pattern-target" title={targetName}>{targetName}</span> : <span className="pnl-fill"/>}
+            <SwatchFilter className="ptn-tool" testId="pattern-filter" selected={filters} onChange={setFilters}
+                          facetsList={() => allSections.flatMap(section => section.items).map(facetsOfEntry)}/>
             <button type="button" className="ptn-tool" data-testid="pattern-view" data-view={view} aria-label={`Swatch view: ${viewLabel}. Switch to ${nextViewLabel}`}
                     title={`Swatch view: ${viewLabel}. Click for ${nextViewLabel}`} onClick={cycleView}>{Icon[`view-${view}`]}</button>
             {onEditSwatch && (
