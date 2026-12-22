@@ -15,6 +15,8 @@ import { activateDockTab } from './dock/panelDock.js';
 import { bandOfReact } from '../../../lib/soundSpread.js';
 import { SoundMark, reactsToSound } from './SoundRow.jsx';
 import { SwatchCard } from './SwatchCard.jsx';
+import { SwatchPrint } from './SwatchPrint.jsx';
+import { shownColours } from '../../../lib/swatchMotionPrint.js';
 import { groupByFamily } from '../../../lib/swatchFamilies.js';
 import { clearSwatchTrial, setSwatchTrial } from '../../../lib/swatchTrial.js';
 import { paceOf, paceWords } from '../../../lib/patternPace.js';
@@ -56,6 +58,9 @@ const SWATCH_H_MIN = 0;
 const SWATCH_H_MAX = 20 * SWATCH_ROW;
 const SWATCH_H_DEFAULT = 4 * SWATCH_ROW;
 const clampSwatchH = value => Math.min(SWATCH_H_MAX, Math.max(SWATCH_H_MIN, Math.round(value)));
+
+// Built-in swatches sort into colour families by the colours their pattern really shows.
+const shownPaletteOf = entry => shownColours({ patternId: entry.pattern.id, palette: tintPaletteForLook(entry.pattern.pal, entry) });
 
 export const DEFAULT_LOOK = { speed: 1, brightness: 1, hueShift: 0 };
 
@@ -432,7 +437,9 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
     onContextMenu: event => onSwatchContext?.(event, entry),
     ...(swatchDrag?.handlers(entry.id, entry.label) || {}),
   });
+  // Each tile shows its motion print and plays while the pointer or keyboard focus is on it.
   const marks = entry => <>
+    <SwatchPrint patternId={entry.pattern.id} palette={tintPaletteForLook(entry.pattern.pal, entry)} speed={entry.speed ?? 1} playing={hoverId === entry.id}/>
     {entry.custom && <i className="ptn-mark" aria-hidden="true"/>}
     {!entry.custom && entry.changed && <i className="ptn-dot" aria-hidden="true"/>}
     {reactsToSound(entry) && <SoundMark band={bandOfReact(entry.react)}/>}
@@ -465,7 +472,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   const ownEntries = customSwatches(groupings).map(custom => entryOf(custom.id)).filter(Boolean);
   const sections = [
     ...(ownEntries.length ? [{ id: 'yours', label: 'Yours', items: ownEntries, custom: true }] : []),
-    ...groupByFamily(REAL_PATTERNS.map(pattern => entryOf(pattern.id)).filter(Boolean)),
+    ...groupByFamily(REAL_PATTERNS.map(pattern => entryOf(pattern.id)).filter(Boolean), shownPaletteOf),
   ];
   const noneSwatch = (
     <button key="none" type="button" className="ptn-swatch ptn-swatch-none" disabled={!canPick}
