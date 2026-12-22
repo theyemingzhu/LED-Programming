@@ -382,6 +382,53 @@ for (const matches of [true, false]) {
   });
 }
 
+for (const scenario of ['same', 'changed', 'multiple', 'unapproved', 'leave', 'hide']) {
+  test('Inspect over USB uses the explicit click after verification, ' + scenario, async ({ page }) => {
+    const card = await firstStart(page, scenario !== 'unapproved');
+    let checking = false;
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    await page.route(/\/firmware\/.*factory\.bin(?:\?|$)/, async route => {
+      checking = true;
+      await held;
+      return route.continue();
+    });
+    const log = () => page.evaluate(() => (window as any).__firstUsb);
+    const none = { chooser: 0, opens: 0, closes: 0, commands: [] };
+    await page.getByTestId('card-link-status').click();
+    const inspect = page.getByRole('button', { name: 'Inspect card over USB' });
+    try {
+      await inspect.click();
+      await expect(page).toHaveURL(/#screen=flash&mode=install$/);
+      await expect.poll(() => checking).toBe(true);
+      expect(await log()).toEqual(none);
+      if (scenario === 'changed' || scenario === 'multiple') await page.evaluate(async multiple => {
+        const serial = (navigator as any).serial;
+        const [port] = await serial.getPorts();
+        const replacement = { ...port };
+        serial.getPorts = async () => multiple ? [port, replacement] : [replacement];
+      }, scenario === 'multiple');
+      if (scenario === 'hide') await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      if (scenario === 'leave') {
+        await page.evaluate(() => { location.hash = 'screen=card&section=setup'; });
+        await expect(page.getByTestId('first-run-card-door')).toBeVisible();
+      }
+    } finally { release(); }
+    if (scenario === 'same') {
+      await expect.poll(log, { timeout: 5000 }).toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+      await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    } else {
+      if (scenario === 'leave') await page.evaluate(() => { location.hash = 'screen=flash&mode=install'; });
+      await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+      await page.waitForTimeout(400);
+      expect(await log()).toEqual(none);
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('one lost status reply after the USB hello needs neither another click nor another port open', async ({ page }) => {
   const card = await firstStart(page, true);
   let reads = 0;

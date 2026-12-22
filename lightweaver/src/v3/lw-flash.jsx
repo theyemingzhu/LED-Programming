@@ -100,6 +100,7 @@ import {
   registerActiveUsbInspection,
   releaseActiveUsbInspection,
   requireFreshRuntimeAfterUsbInspection,
+  takeGrantedInspection,
 } from '../lib/usbInspection.js';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
@@ -2126,11 +2127,42 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // owner chose "Change Wi-Fi over USB" there. Take it once and run the same
     // flow as the entry below, without asking the cable again.
     const changeWifiHandoffRef = useRef(null);
+    const pendingInspection = useRef(null);
+    const inspectGranted = useRef(null);
     const [handoffRun, setHandoffRun] = useState(false);
     useEffect(() => {
       const handoff = takeUsbWifiChange();
+      const request = takeGrantedInspection();
+      if (request && !handoff) pendingInspection.current = request;
       if (handoff) { setUsbHelloCard(handoff); setHandoffRun(true); }
     }, []);
+    // A plain installer visit still waits for Find. An explicit inspection
+    // in the connection panel is already that click. Never carry it into
+    // recovery, a paired card or a factory reset.
+    const canContinueInspection = capabilities.canWebSerialInstall && !factoryReset && !preservingMode
+      && !updateIntent && !commissioning && !recoverySession && !cardLinkIsConnected
+      && !cardLink.card?.id && !cardLink.expectedCard?.id && !cardLink.discoveredCard?.id
+      && !cardLink.handoffCorrelation && !releaseAttempt && releaseState.state !== 'error'
+      && cardState.state === 'idle' && installState === 'idle' && !usbHelloCard;
+    useEffect(() => {
+      const request = pendingInspection.current;
+      if (!request) return;
+      if (!canContinueInspection || readPersistedCardIdentity()?.id) {
+        request.cancel();
+        pendingInspection.current = null;
+        return;
+      }
+      if (releaseState.state !== 'ready') return;
+      let active = true;
+      void request.port().then(port => {
+        if (!active || pendingInspection.current !== request) return;
+        pendingInspection.current = null;
+        const proceed = port && !request.signal.aborted && !readPersistedCardIdentity()?.id;
+        request.cancel();
+        if (proceed) void inspectGranted.current?.({ suppliedPort: port });
+      });
+      return () => { active = false; };
+    }, [canContinueInspection, releaseState.state]);
     useEffect(() => {
       if (!handoffRun || !usbHelloCard || !changeWifiHandoffRef.current) return;
       setHandoffRun(false);
@@ -2222,6 +2254,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
+      pendingInspection.current?.cancel();
+      pendingInspection.current = null;
       findingRef.current = true;
       // A new selection cannot inherit Wi-Fi details entered for a
       // previous card. Keep them if the chooser was simply dismissed.
@@ -2448,6 +2482,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         findingRef.current = false;
       }
     };
+
+    inspectGranted.current = findCard;
 
     // Change means a deliberate new selection. A retry after an identity
     // mismatch must not silently pick the same previously granted adapter.

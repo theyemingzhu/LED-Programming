@@ -30,7 +30,7 @@ import {
   SECURE_INSTALLER_URL,
   detectPlatformCapabilities,
 } from '../../lib/platformCapabilities.js';
-import { getActiveUsbInspection, releaseActiveUsbInspection } from '../../lib/usbInspection.js';
+import { getActiveUsbInspection, releaseActiveUsbInspection, requestGrantedInspection } from '../../lib/usbInspection.js';
 import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
 import { helloUsbCard } from '../../lib/usbCardHello.js';
@@ -462,7 +462,10 @@ export function CardConnectionCenter({
   const chooseBlankCard = () => {
     connectRun.current?.abort();
     setIntent('blank-card');
-    if (capabilities.canWebSerialInstall) openInstall();
+    if (capabilities.canWebSerialInstall) {
+      if (firstRunConnect && !hasKnownCard) requestGrantedInspection();
+      openInstall();
+    }
   };
 
   const pairDiscoveredBridgeCard = async (targetHost) => {
