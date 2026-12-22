@@ -194,7 +194,7 @@ test('paired USB lookup reuses one grant and stops at a wrong card without a sec
   const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   const initial = await page.evaluate(() => (window as any).__portCalls.opens);
   await dialog.getByRole('button', { name: 'Find this card over USB' }).click();
-  await expect(dialog.getByText(/different card answered over USB/)).toBeVisible();
+  await expect(dialog.getByTestId('usb-other-card')).toContainText('USB found lw-001122334455. Studio is paired with ' + USB_HELLO.cardId);
   expect(await page.evaluate(() => (window as any).__portCalls)).toEqual({ requests: 0, hello: 1, opens: initial });
   await dialog.getByRole('button', { name: 'Choose another USB port' }).click();
   await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);

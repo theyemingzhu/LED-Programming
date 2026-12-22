@@ -120,7 +120,7 @@ function Step({ step, children }) {
 }
 
 // Before a card or a project exists, only the first step needs to mount.
-export function FirstCardIntro({ canUseUsb, onFindCard, finding, onCancelFind, onShowControls, children }) {
+export function FirstCardIntro({ canUseUsb, onFindCard, finding, onCancelFind, onShowControls, problem, children }) {
   const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
   const firstButton = useRef(null);
   useLayoutEffect(() => {
@@ -138,9 +138,13 @@ export function FirstCardIntro({ canUseUsb, onFindCard, finding, onCancelFind, o
           <p id="first-card-socket">{canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
         </div>
       </div>
+      {problem && !finding && <p className="sh-intro-problem" id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{problem.message}</p>}
       <button type="button" className="btn primary" ref={firstButton} data-testid="first-run-card-door"
-        aria-describedby="first-card-socket" aria-disabled={finding || undefined} aria-busy={finding || undefined}
-        onClick={finding ? undefined : onFindCard}>{finding ? 'Checking the card…' : canUseUsb ? step.door : 'Connect over Wi-Fi'}</button>
+        aria-describedby={problem && !finding ? 'first-card-problem first-card-socket' : 'first-card-socket'}
+        aria-disabled={finding || undefined} aria-busy={finding || undefined}
+        onClick={finding ? undefined : onFindCard}>
+        {finding ? 'Checking the card…' : !canUseUsb ? 'Connect over Wi-Fi' : problem?.choosePort ? 'Choose USB port' : step.door}
+      </button>
       {children}
       <button type="button" className="sh-intro-more" onClick={finding ? onCancelFind : onShowControls}>
         {finding ? 'Stop looking' : 'Show all card controls'}

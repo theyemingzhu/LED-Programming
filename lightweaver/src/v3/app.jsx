@@ -153,6 +153,7 @@ import { beginStudioHardwareOperation, STUDIO_HARDWARE_OPERATION_EVENT, withStud
 import { getRunningStudioRelease } from '../lib/studioRelease.js';
 import { footerVersionReport, studioBuildLabel } from '../lib/footerVersionReport.js';
 import { bootstrapStudioCardConnection, droppedCardHost } from '../lib/studioCardBootstrap.js';
+import { captureUsbSelection } from '../lib/usbCardHelloFollowUp.js';
 import { CONNECTED_CARD_LINK_STATES, setupTaskRoute } from '../lib/setupJourney.js';
 import { assembleSetupJourney } from '../lib/setupJourneyInputs.js';
 import { getCardJourneyEvidence } from '../lib/cardJourneyEvidence.js';
@@ -1901,6 +1902,12 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     refresh: false,
   });
   const cardBlackedOut = footerJourney.blackout === true;
+  const [startupUsbChoice, setStartupUsbChoice] = useState(null);
+  useEffect(() => {
+    if (!startupUsbChoice) return;
+    const expiry = setTimeout(() => setStartupUsbChoice(null), 30000);
+    return () => clearTimeout(expiry);
+  }, [startupUsbChoice]);
   useEffect(() => {
     // F28 — the card page's "Edit in Studio" handoff can leave THIS tab
     // itself carrying the shared card-bridge window name (see
@@ -1914,7 +1921,13 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // On a first visit the local status poll already checks the setup
     // addresses and reports an unpaired card. Bootstrap still owns bridge
     // handoffs and restoration of an existing pairing.
-    void bootstrapStudioCardConnection({ unpairedHosts: [] }).then(finishRestoring, finishRestoring);
+    void bootstrapStudioCardConnection({
+      unpairedHosts: [],
+      onOtherUsbCard: ({ port, hello }) => {
+        if (!active) return;
+        setStartupUsbChoice({ selection: captureUsbSelection(), port, hello, route: window.location.href });
+      },
+    }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
   }, []);
   // Once per loss of an established direct connection. Another missed
@@ -3823,6 +3836,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       />
       <CardConnectionCenter
         open={connectionCenterOpen}
+        startupUsbChoice={startupUsbChoice}
+        clearStartupUsbChoice={setStartupUsbChoice}
         connectIntent={connectPanelIntent}
         link={cardLink}
         lifecycle={cardLifecycle}

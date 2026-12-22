@@ -9,11 +9,13 @@ import {
 } from './cardBridge.js';
 import { getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink, writeBridgeWasActive } from './cardLink.js';
 import { readCardCommissioning } from './cardCommissioningFlow.js';
+import { hasPendingUsbFirmwareRecovery, readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import { readCardWriteOwner } from './cardWriteLease.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { resolveCardProject } from './cardProjectResolver.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness } from './cardReadiness.js';
+import { activeCardUpdateState } from './cardLifecycle.js';
 import { activateCardTransport, probeCardTransport, probeKnownStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
@@ -420,15 +422,50 @@ function pickerSwitchBusy(link, currentId, targetId) {
   const state = link.getState();
   return Boolean(getActiveUsbInspection() || state.handoffCorrelation || getCardBridgeState().handoffCorrelation
     || ['pending', 'recovering'].includes(state.activity) || hasStudioHardwareOperation()
+    || (currentId && currentId !== targetId && (activeCardUpdateState(state.readiness?.firmwareUpdate) || readFirmwareUpdateSession()
+      || hasPendingUsbFirmwareRecovery(currentId) || hasPendingUsbFirmwareRecovery(targetId)))
     || readCardCommissioning() || (currentId && readCardWriteOwner(currentId))
     || readCardWriteOwner(targetId));
+}
+
+export function canSwitchPickerCard(currentId, targetId) {
+  return HARDWARE_ID.test(currentId || '') && HARDWARE_ID.test(targetId || '') && currentId !== targetId
+    && !pickerSwitchBusy(getSharedCardLink(), currentId, targetId);
+}
+
+// A deliberate switch to controls is not a request to load a project. Keep
+// this preference scoped to that selection in this running Studio only.
+let controlsOnlySelection = null;
+export function keepProjectForCardControls(link) {
+  if (!controlsOnlySelection || controlsOnlySelection.id !== link?.card?.id) return false;
+  const saved = link.expectedCard?.pickerSelectionId ? link.expectedCard : readPersistedCardIdentity();
+  return saved?.id === controlsOnlySelection.id && saved.pickerSelectionId === controlsOnlySelection.pickerSelectionId;
 }
 
 function selectionId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, signal, fetchImpl = globalThis.fetch } = {}) {
+// The running project can change without a reboot. The final status read
+// must still describe what the owner saw on USB before changing the pairing.
+function usbControlsProblem(hello, status) {
+  if (activeCardUpdateState(status.firmwareUpdate)) return 'card-busy';
+  const live = classifyCardReadiness(status, { expectedCardId: hello.cardId });
+  if (live.state !== 'connected' && live.state !== 'blank') return 'controls-not-ready';
+  if (live.firmwareVersion !== hello.firmwareVersion || live.buildNumber !== hello.buildNumber
+    || (hello.buildId && live.buildId !== hello.buildId)
+    || (typeof hello.hasProject === 'boolean' && live.knownGoodProject !== hello.hasProject)
+    || (hello.projectId && live.projectId !== hello.projectId)
+    || (hello.projectFingerprint && live.projectFingerprint !== hello.projectFingerprint.toLowerCase())
+    || (hello.projectRevision != null && live.projectRevision !== hello.projectRevision)
+    // The compact status reply can omit the human-readable name.
+    || (hello.projectName && live.projectName && live.projectName.slice(0, 48) !== hello.projectName)) {
+    return 'controls-changed';
+  }
+  return '';
+}
+
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, signal, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
@@ -436,6 +473,11 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (!HARDWARE_ID.test(id || '') || !host) return { ok: false, reason: 'invalid-card' };
   const link = connect ? getSharedCardLink() : null;
   const previousPairing = connect ? readPersistedCardIdentity() : null;
+  if (controlsChoice && (!connect || !expectedBootId || !controlsChoice.current()
+    || controlsChoice.hello?.bootId !== expectedBootId || controlsChoice.hello?.cardId !== id || controlsChoice.address !== host
+    || controlsChoice.previousId !== previousPairing?.id || controlsChoice.id !== id)) {
+    return { ok: false, reason: 'connection-superseded' };
+  }
   const previousLink = link?.getState();
   const disconnected = connect && isCardLinkUserDisconnected(previousLink);
   if (disconnected && !explicitReconnect) return { ok: false, reason: 'disconnected-by-user' };
@@ -444,7 +486,7 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
 
   const selectionUnchanged = () => {
     const current = readPersistedCardIdentity();
-    return current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
+    return (!controlsChoice || controlsChoice.current()) && current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
       && link.getState().operationGeneration === previousLink.operationGeneration
       && isCardLinkUserDisconnected(link.getState()) === disconnected && !cardIdentityForgotAfter(startedAt);
   };
@@ -456,6 +498,10 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };
   if (expectedBootId && probe.readiness?.bootId !== expectedBootId) return { ok: false, reason: 'boot-changed' };
+  if (controlsChoice) {
+    const reason = usbControlsProblem(controlsChoice.hello, probe.readiness);
+    if (reason) return { ok: false, reason };
+  }
   const card = recordFromProbe(probe, listProjectLibraryRecords());
   if (card?.id !== id) return { ok: false, reason: 'identity-missing' };
   if (!connect) return { ok: true, card };
@@ -471,6 +517,7 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
     pickerSelectionId: selectionId(),
   };
   if (!persistCardIdentity(expectedCard)) return { ok: false, reason: 'storage-unavailable' };
+  controlsOnlySelection = controlsChoice ? { id, pickerSelectionId: expectedCard.pickerSelectionId } : null;
 
   // Disconnect holds the link even when a probe succeeds. Lift it only
   // for an explicit, verified selection whose identity was saved, before

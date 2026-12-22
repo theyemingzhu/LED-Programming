@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { helloUsbCard } from './usbCardHello.js';
 import { serialPortCleanupState } from './flashConnection.js';
-import { connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep } from './usbCardHelloFollowUp.js';
+import { canReuseUsbHello, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 
 const GOOD = {
   cardId: 'lw-b0fe81f61b44', bootId: 'boot-1', firmwareVersion: '1.2.19', buildId: 'a'.repeat(40),
@@ -248,6 +248,23 @@ test('Wi-Fi connect passes the USB card id as the expected id and reports a diff
   const changed = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason: 'boot-changed' }) });
   assert.equal(changed.reason, 'boot-changed');
   assert.ok(!changed.host);
+  assert.equal(canReuseUsbHello(changed), false);
+  assert.equal(canReuseUsbHello(wrong), false);
+  assert.equal(canReuseUsbHello({ ok: true }), true);
+  for (const reason of ['no-address', 'not-reached', 'direct-unavailable']) {
+    assert.equal(canReuseUsbHello({ ok: false, reason }), true);
+  }
+  for (const [reason, expected] of [
+    ['storage-unavailable', /storage/], ['card-busy', /operation/], ['usb-inspection', /USB/],
+    ['connection-superseded', /selected card changed/], ['disconnected-by-user', /disconnected/],
+    ['exact-writes-unavailable', /firmware/], ['firmware-incompatible', /firmware/],
+  ]) {
+    const blocked = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason }) });
+    assert.equal(blocked.reason, reason);
+    assert.match(blocked.message, expected);
+    assert.ok(!blocked.host, 'no direct IP fallback for a refused selection');
+    assert.equal(canReuseUsbHello(blocked), false, reason);
+  }
   assert.doesNotMatch(describeUsbHello({ ...GOOD, buildId: 'dev', buildNumber: 0 }, 3406), /Update ready/);
   const none = await connectHelloCardOverWifi({ ...GOOD, wifi: { stationIp: '' } }, { select: async () => { throw new Error('no'); } });
   assert.equal(none.reason, 'no-address');

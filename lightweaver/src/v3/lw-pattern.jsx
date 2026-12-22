@@ -786,6 +786,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     const restartingSave = useRef(null);
     const [restartPick, setRestartPick] = useState(null);
     const restartPickEpoch = useRef(0);
+    const restartStatusRead = useRef(null);
     const cancelRestartPick = useCallback(() => {
       restartPickEpoch.current++;
       setRestartPick(null);
@@ -2636,7 +2637,11 @@ function writeSectionDisplayOrder(projectId, ids) {
         }
         cancelRestartPick();
       }, Math.max(0, restartPick.time + TRANSIENT_RETRY_WINDOW_MS - Date.now()));
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        restartStatusRead.current?.abort();
+        restartStatusRead.current = null;
+      };
     }, [restartPick, cancelRestartPick]);
     useEffect(() => {
       if (!restartPick || restartPick.pickup) return;
@@ -2660,14 +2665,20 @@ function writeSectionDisplayOrder(projectId, ids) {
         // The HTTPS site has no local status poll. After losing a direct
         // reply, request the fresh reading the same-card check needs.
         // Never search for another host or repeat the command here.
-        if (!restartPick.checkFirst || window.location.protocol !== 'https:') return;
+        // This read belongs to the pending pick. A redraw (for example,
+        // resizing the preview) must not abort it and start another read
+        // that could win before the owner can press Stop checking.
+        if (!restartPick.checkFirst || window.location.protocol !== 'https:' || restartStatusRead.current) return;
         const { cardId, host, previousReading } = restartPick.plan;
         const controller = new AbortController();
         const current = () => !controller.signal.aborted && decision() === 'wait'
           && getCardLinkState().readiness === previousReading;
         if (!current()) return;
+        restartStatusRead.current = controller;
         void probeKnownStation({ host, expectedCardId: cardId, signal: controller.signal }, current)
           .catch(() => null).then(result => {
+            if (restartStatusRead.current !== controller) return;
+            restartStatusRead.current = null;
             if (!current()) return;
             if (result?.connected && result.card?.id === cardId && result.host === host) {
               reportDirectCardStatus({ connected: true, host, status: result.readiness });
@@ -2677,7 +2688,7 @@ function writeSectionDisplayOrder(projectId, ids) {
               setStatus('Studio could not verify playback. Check the card and select the pattern again.');
             }
           });
-        return () => controller.abort();
+        return;
       }
       setRestartPick(null);
       if (action === 'unavailable') {

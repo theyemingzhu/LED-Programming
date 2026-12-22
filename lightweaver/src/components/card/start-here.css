@@ -30,6 +30,7 @@
 }
 .sh-intro-plug h1 { margin: 0; font-size: var(--text-page-title); color: var(--text-hi); font-weight: 600; }
 .sh-intro-plug p { margin: var(--space-1) 0 0; font-size: var(--text-body); color: var(--text-mid); line-height: var(--leading-body); }
+.sh-intro-problem { margin: 0; font-size: var(--text-body); color: var(--warn); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .sh-intro > .btn { width: 100%; min-height: var(--control-h-touch); font-size: var(--text-section); }
 .card-first-connection .lw-worker-start {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2);

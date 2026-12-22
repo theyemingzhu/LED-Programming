@@ -324,7 +324,10 @@ test('automatic USB address recovery cannot pair the wrong card, follow a hotspo
       return found;
     };
     options.activateTransport = () => assert.fail('must not activate: ' + failure);
+    const observations = [];
+    options.onOtherUsbCard = observation => observations.push(observation.hello.cardId);
     assert.equal((await bootstrapStudioCardConnection(options)).connected, false, failure);
+    assert.deepEqual(observations, failure === 'wrong USB' ? ['lw-001122334455'] : [], failure);
     assert.equal(calls.includes(next), ['wrong LAN', 'other boot'].includes(failure), failure);
   }
 });

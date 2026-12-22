@@ -1,5 +1,7 @@
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
-import { selectPickerCard } from './cardPicker.js';
+import { canSwitchPickerCard, selectPickerCard } from './cardPicker.js';
+import { readCardEditIntent } from './cardEditIntent.js';
+import { helloUsbCard } from './usbCardHello.js';
 import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 
@@ -13,7 +15,7 @@ export function captureUsbSelection() {
   const link = getCardLinkState();
   const disconnected = isCardLinkUserDisconnected(link);
   return {
-    paired, disconnected,
+    paired, disconnected, state: link.state, operationGeneration: link.operationGeneration,
     current() {
       const saved = readPersistedCardIdentity();
       const now = getCardLinkState();
@@ -22,6 +24,60 @@ export function captureUsbSelection() {
         && isCardLinkUserDisconnected(now) === disconnected && !cardIdentityForgotAfter(started);
     },
   };
+}
+
+// A failed initial Wi-Fi search retires one link generation. Wait for that
+// search to settle before offering the observation. Once shown, the new
+// choice stays pinned to its generation, including during both fresh reads.
+export function startupUsbCardChoice({ selection, port, hello, route }) {
+  const now = getCardLinkState();
+  if (now.state !== 'disconnected' || now.card?.id || now.handoffCorrelation
+    || !selection.current() || globalThis.window?.location?.href !== route) return null;
+  const searchEnded = selection.state === 'connecting' && now.transport === 'direct'
+    && now.operationGeneration === selection.operationGeneration + 1;
+  if (!searchEnded && now.operationGeneration !== selection.operationGeneration) return null;
+  const choice = otherUsbCardChoice({ selection: captureUsbSelection(), port, hello });
+  return choice?.canSwitch ? choice : null;
+}
+
+// Receipt of a different card never authorizes a switch. Keep the observed
+// cable and the original choice in memory only while this offer is on screen.
+export function otherUsbCardChoice({ selection, port, hello }) {
+  const previousId = selection.paired?.id;
+  const id = hello?.cardId;
+  if (!previousId || !id || previousId === id || !selection.current()) return null;
+  const address = usableCardStationIp(hello.wifi?.stationIp);
+  const location = globalThis.window?.location;
+  const route = location?.href;
+  const task = new URLSearchParams(location?.hash?.slice(1));
+  const current = () => {
+    const link = getCardLinkState();
+    return selection.current() && location?.href === route
+      && !readCardEditIntent(location?.search) && !['task', 'next', 'intent'].some(key => task.has(key))
+      && !link.card?.id && (link.state === 'disconnected' || (selection.state === 'connecting'
+        && link.state === 'connecting' && link.transport !== 'bridge'))
+      && link.operationGeneration === selection.operationGeneration
+      && canSwitchPickerCard(previousId, id);
+  };
+  const verifiedStation = Boolean(port && address && typeof hello.bootId === 'string' && hello.bootId.trim()
+    && hello.wifi?.transition === 'station');
+  return { previousId, id, hello, port, address, current, canSwitch: verifiedStation && current() };
+}
+
+export async function switchToUsbCard(choice, { signal, read = helloUsbCard, select } = {}) {
+  const stopped = { ok: false, message: 'The card or connection changed. Check the cable again before switching.' };
+  if (signal?.aborted || !choice?.canSwitch || !choice.current()) return stopped;
+  let fresh;
+  try {
+    fresh = await read({ port: choice.port, requireOpen: true, signal });
+  } catch {
+    return { ok: false, message: 'Studio could not reopen this USB port. Close other connections and try again.' };
+  }
+  if (signal?.aborted || !fresh || !choice.current() || fresh.wifi?.transition !== 'station'
+    || usableCardStationIp(fresh.wifi?.stationIp) !== choice.address
+    || ['cardId', 'bootId', 'firmwareVersion', 'buildId', 'buildNumber', 'hasProject', 'projectId', 'projectName', 'projectRevision', 'projectFingerprint']
+      .some(key => fresh[key] !== choice.hello[key])) return stopped;
+  return connectHelloCardOverWifi(fresh, { select, signal, explicitReconnect: true, controlsChoice: choice });
 }
 
 // Plain sentences for the card the USB hello just identified. No em dashes.
@@ -66,6 +122,12 @@ export function canChangeWifiOverUsb(hello) {
   return hello?.usbWifiChange === true && Boolean(usableCardStationIp(hello?.wifi?.stationIp));
 }
 
+// A network that could not be reached is a reason to change Wi-Fi. A
+// superseded choice, a refused selection or a reboot needs another read.
+export function canReuseUsbHello(result) {
+  return result?.ok === true || ['no-address', 'direct-unavailable', 'not-reached'].includes(result?.reason);
+}
+
 export const CHANGE_WIFI_OVER_USB_LABEL = 'Change Wi-Fi over USB';
 
 // What the Wi-Fi setup screen says once the card is verified. A card that holds
@@ -79,22 +141,38 @@ export function usbWifiSetupMessage(hello) {
 // Connect over Wi-Fi to the address the card reported over USB. The Wi-Fi
 // reply must carry the same card id: selectPickerCard probes the address with
 // the USB card id as the expected id and pairs nothing on a mismatch.
-export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, explicitReconnect = false, signal } = {}) {
+export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, explicitReconnect = false, controlsChoice, signal } = {}) {
   const host = usableCardStationIp(hello?.wifi?.stationIp);
   if (!host || !hello?.cardId) return { ok: false, reason: 'no-address', message: '' };
   if (typeof hello.bootId !== 'string' || !hello.bootId.trim()) {
     return { ok: false, reason: 'identity-missing', message: 'Studio could not verify this USB card. Check the cable again.' };
   }
   const result = await select({ id: hello.cardId, host }, {
-    connect: true, expectedBootId: hello.bootId, explicitReconnect, signal,
+    connect: true, expectedBootId: hello.bootId, explicitReconnect, controlsChoice, signal,
   });
-  if (result?.ok && result.connected) return { ok: true, host, card: result.card };
+  if (result?.ok && result.connected) return { ok: true, host, card: result.card, authority: result.authority };
   if (result?.reason === 'wrong-card' || result?.reason === 'identity-missing') {
     return { ok: false, reason: 'wrong-card', host, message: HELLO_WRONG_CARD_MESSAGE };
   }
   if (result?.reason === 'cancelled') return { ok: false, reason: 'cancelled', host, message: '' };
   if (result?.reason === 'boot-changed') {
     return { ok: false, reason: 'boot-changed', message: 'The card restarted while connecting. Check the cable again.' };
+  }
+  // These failures happen after reaching a device or before a probe is safe.
+  // Retrying the IP directly would sidestep the reason selection was refused.
+  const problems = {
+    'storage-unavailable': 'Studio could not save the card in this browser. Check site storage and try again.',
+    'card-busy': 'Finish the current card operation or setup before connecting.',
+    'usb-inspection': 'Finish checking the card over USB before connecting.',
+    'disconnected-by-user': 'The card is disconnected. Choose the card again to reconnect.',
+    'connection-superseded': 'The selected card changed. Check the connection again.',
+    'controls-changed': 'The card or installed project changed. Check the cable again before switching.',
+    'controls-not-ready': 'Studio could not verify that this card is ready. Check the connection again.',
+    'exact-writes-unavailable': 'This card needs a firmware update before Studio can verify controls.',
+    'firmware-incompatible': 'Check the firmware over USB before connecting this card.',
+  };
+  if (Object.hasOwn(problems, result?.reason)) {
+    return { ok: false, reason: result.reason, message: problems[result.reason] };
   }
   return { ok: false, reason: result?.reason || 'not-reached', host,
     message: `Studio could not reach the card at ${host} yet. Check that this device is on the same Wi-Fi.` };

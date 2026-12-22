@@ -35,12 +35,13 @@ import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
 import { helloUsbCard } from '../../lib/usbCardHello.js';
 import { selectEspSerialPort, USB_SOCKET_HINT } from '../../lib/serialPortSelection.js';
-import { CHANGE_WIFI_OVER_USB_LABEL, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello } from '../../lib/usbCardHelloFollowUp.js';
+import { CHANGE_WIFI_OVER_USB_LABEL, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, otherUsbCardChoice, startupUsbCardChoice, switchToUsbCard } from '../../lib/usbCardHelloFollowUp.js';
 import { holdUsbWifiChange, offersWifiChangeOverUsb, usbUnavailableNote, usbWifiChangeHint } from '../../lib/usbWifiChangeEntry.js';
 import { BridgeResumePanel } from './BridgeResumePanel.jsx';
 import { ConnectedBoardSetup } from './ConnectedBoardSetup.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { CardPicker } from './CardPicker.jsx';
+import { OtherUsbCard } from './OtherUsbCard.jsx';
 
 function goToInstall() {
   window.location.hash = 'screen=flash&mode=install';
@@ -57,6 +58,8 @@ function canReceiveFocus(element) {
 
 export function CardConnectionCenter({
   open,
+  startupUsbChoice,
+  clearStartupUsbChoice,
   // Why the panel was opened, when a resolver asked for it (openCardFlow's
   // connect-panel event detail). 'setup-network' pre-selects the working-card
   // flow with setup-network evidence, so the owner lands directly on the
@@ -101,6 +104,7 @@ export function CardConnectionCenter({
   const [usbLocateBusy, setUsbLocateBusy] = useState(false);
   const [usbLocatedHost, setUsbLocatedHost] = useState('');
   const [offerPortChoice, setOfferPortChoice] = useState(false);
+  const [otherUsbCard, setOtherUsbCard] = useState(null);
   const [usbHelloNote, setUsbHelloNote] = useState('');
   // The card the last USB hello identified, with its port, for the quiet
   // "Change Wi-Fi over USB" entry. Only a hello that says usbWifiChange keeps it.
@@ -188,6 +192,7 @@ export function CardConnectionCenter({
     setUsbLocateBusy(false);
     setUsbLocatedHost('');
     setOfferPortChoice(false);
+    setOtherUsbCard(null);
     setUsbHelloNote('');
     setUsbHelloHeld(null);
     const timer = window.setTimeout(() => panelRef.current?.focus(), 0);
@@ -233,6 +238,24 @@ export function CardConnectionCenter({
       }
     };
   }, [open, connectIntent, onClose]);
+
+  useEffect(() => {
+    if (!open || !startupUsbChoice || link.state === 'connecting') return;
+    clearStartupUsbChoice(null);
+    if (connectIntent || connectRun.current || otherUsbCard || !hasKnownCard || !capabilities.canWebSerialInstall
+      || directAttempt || intent || failure || usbHelloNote || offerPortChoice) return;
+    const choice = startupUsbCardChoice(startupUsbChoice);
+    if (!choice) return;
+    setOtherUsbCard(choice);
+    setOfferPortChoice(true);
+  }, [open, startupUsbChoice, clearStartupUsbChoice, connectIntent, otherUsbCard, hasKnownCard, capabilities.canWebSerialInstall,
+    link.state, directAttempt, intent, failure, usbHelloNote, offerPortChoice]);
+
+  useEffect(() => {
+    if (!otherUsbCard || usbLocateBusy || !link.card?.id) return;
+    setOtherUsbCard(null);
+    setOfferPortChoice(false);
+  }, [otherUsbCard, usbLocateBusy, link.card?.id]);
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -328,6 +351,7 @@ export function CardConnectionCenter({
     setFailure('');
     setUsbLocatedHost('');
     setOfferPortChoice(false);
+    setOtherUsbCard(null);
     setUsbHelloNote('');
     setUsbHelloHeld(null);
     setUsbLocateBusy(true);
@@ -348,7 +372,7 @@ export function CardConnectionCenter({
       if (staleChoice()) return;
       const saved = selection.paired;
       if (hello && saved?.id && hello.cardId !== saved.id) {
-        setFailure('A different card answered over USB. Choose the cable for your paired card.');
+        setOtherUsbCard(otherUsbCardChoice({ selection, port, hello }));
         setOfferPortChoice(true);
         return;
       }
@@ -356,7 +380,7 @@ export function CardConnectionCenter({
         const note = [describeUsbHello(hello, firmwareRelease?.buildNumber)];
         const joined = await connectHelloCardOverWifi(hello, { explicitReconnect: selection.disconnected, signal });
         if (signal.aborted || joined.reason === 'cancelled') return;
-        if (offersWifiChangeOverUsb(hello)) setUsbHelloHeld({ hello, port });
+        if (offersWifiChangeOverUsb(hello) && canReuseUsbHello(joined)) setUsbHelloHeld({ hello, port });
         if (joined.ok) setHost(joined.host);
         else {
           if (joined.message) note.push(joined.message);
@@ -384,9 +408,35 @@ export function CardConnectionCenter({
     }
   };
 
+  const switchUsbControls = async choice => {
+    if (connectRun.current || choice !== otherUsbCard) return;
+    const controller = new AbortController();
+    connectRun.current = controller;
+    setUsbLocateBusy(true);
+    setFailure('');
+    try {
+      const joined = await switchToUsbCard(choice, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (joined.ok) {
+        setHost(joined.host);
+        setDirectAttempt(joined.authority);
+        setOfferPortChoice(false);
+      } else setFailure(joined.message || 'Check the cable again to connect.');
+    } catch {
+      if (!controller.signal.aborted) setFailure('Studio could not verify this card. Check the cable again.');
+    } finally {
+      if (connectRun.current === controller) {
+        connectRun.current = null;
+        setOtherUsbCard(null);
+        setUsbLocateBusy(false);
+      }
+    }
+  };
+
   // A deliberate Wi-Fi action can supersede an outstanding native chooser.
   // Its late answer belongs to the cancelled lookup.
   const cancelUsbLookup = () => {
+    setOtherUsbCard(null);
     if (!usbLocateBusy) return;
     connectRun.current?.abort();
     connectRun.current = null;
@@ -658,20 +708,20 @@ export function CardConnectionCenter({
   const firmwareNoteQuestion = action.id === 'needs-card-update'
     || action.id === 'relearn-current-card'
     || action.secondaryAction?.id === 'trust-updated-card';
-  const showDirectConnect = !usbInspection && !firmwareNoteQuestion && (
+  const showDirectConnect = !otherUsbCard && !usbInspection && !firmwareNoteQuestion && (
     directAttempt?.connected
     || firstRunConnect
     || (directBusy && !showSetupSteps)
     || failedDirectRecovery
     || sameWifiFailure
   );
-  const showActionBody = !usbInspection && !bridgeResult && !incompatibleFirmware
+  const showActionBody = !otherUsbCard && !usbInspection && !bridgeResult && !incompatibleFirmware
     && (firmwareNoteQuestion
       || (!firstRunConnect && !directAttempt?.connected && !directBusy && !failedDirectRecovery && !sameWifiFailure));
 
   const isConnected = link.state === 'connected-direct' || link.state === 'connected-bridge';
   const showCardPicker = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
-    && !installerSetup && !setupNetworkRequested && !hasSetupHost && !showSetupSteps
+    && !otherUsbCard && !installerSetup && !setupNetworkRequested && !hasSetupHost && !showSetupSteps
     && !usbInspection && !bridgeResult && !link.handoffCorrelation
     && intent !== 'blank-card' && intent !== 'factory-beacon';
   const pickerDefaultCard = isConnected ? link.card : rememberedCard;
@@ -957,10 +1007,14 @@ export function CardConnectionCenter({
 
       {!usbInspection && hasKnownCard && capabilities.canWebSerialInstall && !directAttempt?.connected && (
         <div className="card-connection-actions">
-          <button type="button" className="btn" onClick={() => locatePairedCardOverUsb()} disabled={usbLocateBusy || directBusy || pairingBusy}>
+          {otherUsbCard ? <OtherUsbCard choice={otherUsbCard} busy={usbLocateBusy || directBusy || pairingBusy} onChoose={switchUsbControls} />
+            : <button type="button" className="btn" onClick={() => locatePairedCardOverUsb()} disabled={usbLocateBusy || directBusy || pairingBusy}>
             {usbLocateBusy ? 'Reading card over USB…' : 'Find this card over USB'}
-          </button>
-          {offerPortChoice && <button type="button" className="btn" disabled={directBusy || pairingBusy} onClick={() => locatePairedCardOverUsb({ choose: true })}>
+          </button>}
+          {otherUsbCard && <button type="button" className="btn" disabled={usbLocateBusy} onClick={() => { setOtherUsbCard(null); setOfferPortChoice(false); }}>
+            Keep paired card
+          </button>}
+          {offerPortChoice && <button type="button" className="btn" disabled={usbLocateBusy || directBusy || pairingBusy} onClick={() => locatePairedCardOverUsb({ choose: true })}>
             Choose another USB port
           </button>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}

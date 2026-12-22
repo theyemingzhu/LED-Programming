@@ -1187,6 +1187,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
   });
   const firstFind = useRef(null);
   const [checkingCable, setCheckingCable] = useState(false);
+  const [firstFindIssue, setFirstFindIssue] = useState(null);
   const [showingFind, setShowingFind] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const cancelFirstFind = () => {
@@ -1204,10 +1205,18 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
     const controller = new AbortController();
     firstFind.current = controller;
     setCheckingCable(true);
-    const outcome = await findFirstCardOverUsb({ choose, signal: controller.signal });
+    let issue = null;
+    const outcome = await findFirstCardOverUsb({
+      choose, signal: controller.signal, chooseAnother: focused && firstFindIssue?.choosePort,
+      onProblem: problem => { issue = problem; },
+    });
     if (firstFind.current !== controller) return;
     firstFind.current = null;
     setCheckingCable(false);
+    if (focused && outcome === 'options') {
+      setFirstFindIssue(issue);
+      if (issue && !issue.showOptions) return;
+    }
     if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
     else if (outcome === 'options') onOpenInstallerConnection?.(focused ? 'first-find' : undefined);
   };
@@ -1290,6 +1299,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
       <div className="card-workspace">
         <main ref={bodyRef} className="card-workspace-body card-first-connection">
           <FirstCardIntro
+            problem={firstFindIssue}
             canUseUsb={!wifiOnly} onFindCard={wifiOnly ? openFirstCardOptions : () => findStarter(true)}
             finding={checkingCable} onCancelFind={cancelFirstFind}
             onShowControls={() => {

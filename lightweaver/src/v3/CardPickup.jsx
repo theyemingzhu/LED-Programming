@@ -12,6 +12,7 @@ import { useProject } from '../state/ProjectContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { getCardLinkState } from '../lib/cardLink.js';
 import { cardPickupKey, projectFromCardParts, recoveredProjectFromCardParts } from '../lib/cardPickup.js';
+import { keepProjectForCardControls } from '../lib/cardPicker.js';
 import { studioFingerprintForCard } from '../lib/cardCapabilityEvidence.js';
 import { createProjectLibraryRecord, saveProjectLibraryRecord } from '../lib/projectStorage.js';
 import { createProjectId } from '../lib/projectModel.js';
@@ -214,7 +215,7 @@ export function CardPickup({ cardLink, active }) {
   const doneRef = useRef('');
   const connected = ['connected-direct', 'connected-bridge'].includes(cardLink?.state);
   const readiness = cardLink?.readiness || {};
-  const key = active ? cardPickupKey({
+  const key = active && !keepProjectForCardControls(cardLink) ? cardPickupKey({
     project: serializeProject(), projectLifecycle, connected, readiness, cardId: cardLink?.card?.id,
   }) : '';
 

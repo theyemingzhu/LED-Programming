@@ -344,6 +344,51 @@ test('a first visit without Web Serial offers Wi-Fi directly without a failed US
   await expect(wifi).toBeFocused();
 });
 
+for (const problem of ['busy', 'denied', 'occupied', 'gone'] as const) {
+  test('first USB ' + problem + ' stays beside Find and lets the maker choose a port directly', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 650 });
+    await page.addInitScript(fault => {
+      const audit = (window as any).__firstVisit = { lists: 0, choices: 0, opens: 0 };
+      const port = {
+        getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+        readable: fault === 'occupied' ? {} : null,
+        open: async () => {
+          audit.opens++;
+          throw new DOMException('Private driver detail', fault === 'gone' ? 'NotFoundError' : 'NetworkError');
+        },
+      };
+      Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+        getPorts: async () => { audit.lists++; return fault === 'denied' ? [] : [port]; },
+        requestPort: async () => {
+          audit.choices++;
+          const deny = fault === 'denied' && audit.choices === 1;
+          throw new DOMException('Private chooser detail', deny ? 'SecurityError' : 'NotFoundError');
+        },
+      } });
+    }, problem);
+    const fixture = await strangerAt(page);
+    await page.getByTestId('front-door-studio').click();
+    const find = page.getByTestId('first-run-card-door');
+    await find.click();
+    const reason = { denied: /permission/, busy: /could not open/, occupied: /in use/, gone: /no longer available/ }[problem];
+    const note = page.getByTestId('first-run-usb-problem');
+    await expect(note).toContainText(reason, { timeout: 4000 });
+    await expect(note).not.toContainText('Private');
+    await expect(note).toBeInViewport({ ratio: 1 });
+    await expect(find).toHaveAccessibleName('Choose USB port');
+    await expect(page.getByRole('button', { name: 'Wi-Fi or firmware' })).toBeInViewport();
+    await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
+    await find.press('Enter');
+    await expect(find).toBeEnabled();
+    await expect(find).toBeFocused();
+    expect(await page.evaluate(() => (window as any).__firstVisit)).toEqual({
+      lists: 1, choices: problem === 'denied' ? 2 : 1, opens: ['occupied', 'denied'].includes(problem) ? 0 : 1,
+    });
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
+
 async function holdFirstPortChoice(page: Page) {
   await page.addInitScript(() => {
     const audit = (window as any).__firstVisit = { choices: 0, opens: 0, finish: () => {} };

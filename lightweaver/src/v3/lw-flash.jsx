@@ -4,8 +4,9 @@ import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
+import { OtherUsbCard } from '../components/card/OtherUsbCard.jsx';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
-import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
+import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, canReuseUsbHello, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, otherUsbCardChoice, switchToUsbCard, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
   FLASH_COMPLETE_RELEASED_LOG,
   FLASH_COMPLETE_RELEASED_STATUS,
@@ -2325,9 +2326,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             throw new Error('The selected card changed while checking USB. Check the connection again.');
           }
           if (hello && pairedId && hello.cardId !== pairedId) {
-            const mismatch = new Error(`USB found ${hello.cardId}. Studio is paired with ${pairedId}. Use Connect Lightweaver to switch cards.`);
-            mismatch.code = 'wrong-usb-card';
-            throw mismatch;
+            const otherCard = otherUsbCardChoice({ selection, port: helloPort, hello });
+            setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherCard });
+            return;
           }
           if (hello) {
             inspectingNewCard = false;
@@ -2339,7 +2340,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               if (!mountedRef.current || signal?.aborted) return;
               if (!joined.ok && joined.message) note.push(joined.message);
               setUsbHelloNote(note.join(' '));
-              setUsbHelloCard(canChangeWifiOverUsb(hello) ? { hello, port: helloPort } : null);
+              setUsbHelloCard(canChangeWifiOverUsb(hello) && canReuseUsbHello(joined) ? { hello, port: helloPort } : null);
               setCardState({ state: 'idle', hardware: null, error: '' });
               return;
             }
@@ -2520,6 +2521,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     };
 
     inspectGranted.current = findCard;
+
+    // A deliberate change of controls never enters firmware inspection,
+    // project replacement or Wi-Fi provisioning for the card that answered.
+    const switchUsbControls = async choice => {
+      if (findingRef.current || installingRef.current || cardState.otherCard !== choice
+        || factoryReset || uncertainUsbRecovery || preservingMode || cardLinkIsConnected) return;
+      const signal = usbSelectionRef.current;
+      findingRef.current = true;
+      setCardState({ state: 'finding', hardware: null, error: '' });
+      try {
+        const joined = await switchToUsbCard(choice, { signal });
+        if (signal.aborted) return;
+        setCardState({ state: joined.ok ? 'idle' : 'unverified', hardware: null, error: '', choosePort: !joined.ok });
+        setUsbHelloNote(joined.ok ? 'Connected to ' + choice.id + '.' : joined.message || 'Check the cable again.');
+      } catch {
+        if (!signal.aborted) {
+          setCardState({ state: 'unverified', hardware: null, error: '', choosePort: true });
+          setUsbHelloNote('Studio could not verify this card. Check the cable again.');
+        }
+      } finally {
+        findingRef.current = false;
+      }
+    };
 
     // Change means a deliberate new selection. A retry after an identity
     // mismatch must not silently pick the same previously granted adapter.
@@ -3563,6 +3587,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               <h2>{cardState.state === 'ready' ? 'This card and its firmware' : 'Find your connected card'}</h2>
               {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT} Select the card’s serial port to check its identity.</p>}
               {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
+              {!cardLinkIsConnected && <OtherUsbCard choice={cardState.otherCard} onChoose={switchUsbControls} />}
               {usbHelloCard && cardState.state !== 'finding' && (
                 <button className="btn" type="button" data-testid="usb-hello-change-wifi" onClick={changeWifiOverUsb}>
                   {CHANGE_WIFI_OVER_USB_LABEL}
@@ -3573,7 +3598,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               onClick={cardState.state === 'ready' || cardState.choosePort
                 ? chooseDifferentCard : () => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })}
               disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
-              {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card' : 'Find connected card'}
+              {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card'
+                : cardState.otherCard ? 'Choose another USB port' : 'Find connected card'}
             </button>
             {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
               <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
