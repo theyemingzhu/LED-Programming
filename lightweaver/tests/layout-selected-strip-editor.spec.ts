@@ -81,6 +81,10 @@ test('selected part opens its own Pattern details and saves speed without changi
   await page.getByTestId('return-to-layout-section').click();
   await expect(row).toBeVisible();
   await expect(edit).toBeFocused();
+  await page.goto('/#screen=pattern');
+  await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  await expect(page.getByTestId('pattern-section-list')).toBeHidden();
+  await page.goto('/#screen=layout');
   await page.reload();
   await expect.poll(() => page.evaluate(id => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.patchBoard?.patches?.find((patch: any) => patch.id === id)?.playback?.speed, targetId)).toBe(3);
   await expect.poll(() => page.evaluate(id => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.patchBoard?.patches?.find((patch: any) => patch.id === id)?.playback?.hueShift, targetId)).toBe(128);
@@ -140,7 +144,15 @@ test('Layout pattern gallery previews and applies successive choices until the s
   expect(targetId).toBeTruthy();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.strips?.length)).toBe(4);
   await page.goto('/#screen=pattern');
-  await expect(page.getByTestId(`section-target-${targetId}`)).toBeVisible();
+  // The normal Patterns route opens the imported output's composition.
+  // Enter the patch editor through the same explicit handoff as a maker.
+  await expect(page.getByTestId('patterns-comps')).toBeVisible();
+  await page.goto('/#screen=layout');
+  await row.click({ position: { x: 8, y: 8 } });
+  await page.getByTestId('connected-section-editor').getByRole('button', { name: /Edit pattern details for/ }).click();
+  const section = page.getByTestId(`section-target-${targetId}`);
+  await expect(section).toBeVisible();
+  await expect(section).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('stack-new').click();
   await page.getByTestId('look-name').fill('Before Layout edit');
   await page.getByTestId('look-save-preset').click();

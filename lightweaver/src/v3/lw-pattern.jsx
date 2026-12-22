@@ -584,7 +584,14 @@ function writeSectionDisplayOrder(projectId, ids) {
     // page keeps its whole-piece behaviour.
     const openArrangement = activeGrouping(arrangements);
     const layerRows = useMemo(() => gridLayerRows(openArrangement), [openArrangement]);
-    const layersMode = layerRows.length > 0;
+    // An explicit Layout section edit owns its patch, even when importing
+    // the artwork also created a layer for the entire output.
+    const [layoutReturnStrip, setLayoutReturnStrip] = useState('');
+    const [layoutReturnTargetId, setLayoutReturnTargetId] = useState('');
+    const editingLayoutSection = layoutReturnStrip && projectSectionTargets.some(
+      target => target.kind === 'section' && target.id === layoutReturnTargetId,
+    );
+    const layersMode = layerRows.length > 0 && !editingLayoutSection;
     const compId = layersMode ? openArrangement.id : null;
     const compFrame = useRef(null);
     const compHoldingLights = useRef(false);
@@ -747,8 +754,6 @@ function writeSectionDisplayOrder(projectId, ids) {
     const [handoffUrl, setHandoffUrl] = useState("");
     const [sameTabPreviewCard, setSameTabPreviewCard] = useState(null);
     const [selectedTargetId, setSelectedTargetId] = useState(ALL_SECTIONS_TARGET_ID);
-    const [layoutReturnStrip, setLayoutReturnStrip] = useState('');
-    const [layoutReturnTargetId, setLayoutReturnTargetId] = useState('');
     const [handoffInvalid, setHandoffInvalid] = useState(false);
     const [bankOriginId, setBankOriginId] = useState('');
     const [draftLooks, setDraftLooks] = useState({});
@@ -2347,8 +2352,9 @@ function writeSectionDisplayOrder(projectId, ids) {
       setLayoutReturnStrip('');
       setLayoutReturnTargetId('');
       setHandoffInvalid(false);
-    }, [projectId, projectLifecycle?.generation]);
+    }, [active, projectId, projectLifecycle?.generation]);
     useEffect(() => {
+      if (!active) return;
       const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
       if (params.get('screen') !== 'pattern' || !params.has('target')) return;
       const requestedId = params.get('target');
@@ -2377,7 +2383,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       params.delete('generation');
       params.delete('returnStrip');
       window.history.replaceState(null, '', `#${params.toString()}`);
-    }, [projectId, projectLifecycle?.generation, sectionTargets]);
+    }, [active, projectId, projectLifecycle?.generation, sectionTargets]);
 
     const choosePatternPreviewTarget = (value) => {
       if (value === 'piece') {
