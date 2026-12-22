@@ -8,6 +8,10 @@ export const CARD_HOST_FALLBACKS = ['lightweaver.local', '192.168.4.1'];
 export const CARD_CONNECTION_MISS_LIMIT = 3;
 export const CARD_HOST_HISTORY_LIMIT = 8;
 export const CARD_SPECIFIC_DISCOVERY_HEAD_START_MS = 180;
+// On Windows the first Layout render can hold a good station reply for
+// several hundred ms. Only give this extra time to an already verified
+// route that is still pending. A refusal always starts fallback at once.
+export const VERIFIED_CARD_HEAD_START_MS = 600;
 export const PRODUCTION_READ_ONLY_PREFLIGHT_FALLBACK_MS = 5_000;
 
 let sessionPreferredCardHost = '';
@@ -327,6 +331,7 @@ export async function discoverCardStatus({
   preferredHost = '',
   expectedCard = readPersistedCardIdentity(),
   activeLink = null,
+  signal,
   timeoutMs = 900,
   persist = true,
   fetchImpl = globalThis.fetch,
@@ -343,13 +348,16 @@ export async function discoverCardStatus({
   const fallbackHosts = hosts.filter(host => !preferredTierHosts.includes(host));
   const controllers = [];
   const priorErrors = [];
+  const cancel = () => controllers.forEach(ctrl => ctrl.abort());
   const probe = host => probeCardStatusHost(host, {
     timeoutMs,
     fetchImpl,
     controllers,
     expectedCard,
   });
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
+    signal?.throwIfAborted();
     let attempts = preferredTierHosts.map(probe);
     if (attempts.length && fallbackHosts.length) {
       let timer;
@@ -357,12 +365,13 @@ export async function discoverCardStatus({
       const headStart = await Promise.race([
         firstTier.then(found => ({ found }), error => ({ error })),
         new Promise(resolve => {
-          timer = setTimeout(() => resolve({ fallback: true }), CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+          const lead = live && !sessionPreferred ? VERIFIED_CARD_HEAD_START_MS : CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
+          timer = setTimeout(() => resolve({ fallback: true }), lead);
         }),
       ]);
       clearTimeout(timer);
+      signal?.throwIfAborted();
       if (headStart.found) {
-        controllers.forEach(ctrl => ctrl.abort());
         return persistSelectedWinner(headStart.found, { persist, expectedCard });
       }
       if (headStart.error) {
@@ -370,7 +379,6 @@ export async function discoverCardStatus({
         if (sessionPreferred) {
           const discoveredMismatch = failures.find(error => error?.discoveredResult)?.discoveredResult;
           if (discoveredMismatch) {
-            controllers.forEach(ctrl => ctrl.abort());
             return discoveredMismatch;
           }
         }
@@ -384,10 +392,9 @@ export async function discoverCardStatus({
       attempts = fallbackHosts.map(probe);
     }
     const found = await Promise.any(attempts);
-    controllers.forEach(ctrl => ctrl.abort());
+    signal?.throwIfAborted();
     return persistSelectedWinner(found, { persist, expectedCard });
   } catch (error) {
-    controllers.forEach(ctrl => ctrl.abort());
     const failures = [
       ...priorErrors,
       ...(Array.isArray(error?.errors) ? error.errors : [error]),
@@ -401,6 +408,9 @@ export async function discoverCardStatus({
       url: cardHostToUrl(hosts[0] || DEFAULT_CARD_HOST),
       error: lastError,
     };
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    cancel();
   }
 }
 
@@ -422,7 +432,7 @@ function matchesDirectRoute(link, expectedCard, host) {
     && link.validatedBootId && link.validatedBootId === status.bootId;
 }
 
-// Only the first background poll after startup can reuse a live check.
+// The first background poll after startup or a host change can reuse a live check.
 // A persisted pairing alone never proves a card is online. A changed route,
 // boot, selection or handoff needs its own read.
 export function restoredCardStatus(link, expectedCard, host, now = Date.now()) {

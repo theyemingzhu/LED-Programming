@@ -314,6 +314,51 @@ test('verified host persistence refuses another card and setup AP address', asyn
   });
 });
 
+test('a verified live route gets time for a busy screen to process its reply', async () => {
+  const host = '192.168.18.50';
+  const card = { id: 'lw-gallery', address: host };
+  const status = { cardId: card.id, bootId: 'live' };
+  const requested = [];
+  const result = await cardConnection.discoverCardStatus({
+    expectedCard: card, preferredHost: host, persist: false,
+    activeLink: { state: 'connected-direct', host, card, expectedCard: card, validatedBootId: 'live', readiness: status },
+    fetchImpl: async url => {
+      requested.push(new URL(url).hostname);
+      if (new URL(url).hostname !== host) throw new TypeError('other route');
+      await new Promise(resolve => setTimeout(resolve, 310));
+      return { ok: true, json: async () => status };
+    },
+  });
+  assert.equal(result.connected, true);
+  assert.deepEqual(requested, [host]);
+});
+
+test('a superseded status request stops the pending read without starting alternate routes', async () => {
+  const host = '192.168.18.50';
+  const controller = new AbortController();
+  const requested = [];
+  let first;
+  const response = cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: { id: 'lw-gallery', address: host }, persist: false,
+    signal: controller.signal, timeoutMs: 250,
+    fetchImpl: async (url, { signal }) => {
+      requested.push(new URL(url).hostname);
+      if (first) throw new TypeError('other route');
+      first = signal;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    },
+  });
+  controller.abort();
+  const result = await response;
+  assert.equal(first.aborted, true);
+  assert.equal(result.connected, false);
+  assert.deepEqual(requested, [host]);
+  assert.equal((await cardConnection.discoverCardStatus({
+    preferredHost: host, signal: controller.signal, fetchImpl: async () => { requested.push('late'); throw new TypeError(); },
+  })).connected, false);
+  assert.deepEqual(requested, [host]);
+});
+
 test('a verified mDNS link polls just the card, with fresh data and immediate fallback on refusal', async () => {
   const browser = fakeBrowser('', 'lightweaver.local');
   await withFakeBrowser(browser, async () => {

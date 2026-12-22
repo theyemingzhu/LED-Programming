@@ -57,6 +57,35 @@ for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-
   });
 }
 
+test('a verified cable replaces the old network search while both setup addresses are still silent', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const original = window.fetch;
+    const counts = (window as any).__setupChecks = { started: 0, cancelled: 0 };
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== '/api/status' || !['192.168.4.1', 'lightweaver.local'].includes(url.hostname)) {
+        return original.call(window, input, init);
+      }
+      counts.started++;
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          counts.cancelled++;
+          reject(new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    };
+  });
+  await firstStart(page, true);
+  const checks = () => page.evaluate(() => (window as any).__setupChecks);
+  await expect.poll(checks).toEqual({ started: 2, cancelled: 0 });
+  await page.getByTestId('first-run-card-door').click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  await expect.poll(checks, { timeout: 1800 }).toEqual({ started: 2, cancelled: 2 });
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+});
+
 test('a restart between USB and Wi-Fi offers recovery without pairing a stale card', async ({ page }) => {
   await firstStart(page, true, 'previous-boot');
   await page.getByTestId('first-run-card-door').click();

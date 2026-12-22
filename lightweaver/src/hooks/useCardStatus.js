@@ -107,11 +107,16 @@ export function useCardStatus({
     let active = true;
     let timer = null;
     let latestState = state;
-    let running = false;
+    let pending = null;
+    const cancelPending = () => {
+      pending?.abort();
+      pending = null;
+    };
 
     const guardedRefresh = async () => {
-      if (!active || running || connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return;
-      running = true;
+      if (!active || pending || connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return;
+      const controller = new AbortController();
+      pending = controller;
       try {
         const generation = ++requestGeneration.current;
         const context = contextKey();
@@ -119,17 +124,18 @@ export function useCardStatus({
           preferredHost: readStoredCardHost(),
           expectedCard: readPersistedCardIdentity(),
           activeLink: getCardLinkState(),
+          signal: controller.signal,
           timeoutMs,
           persist: false,
         });
-        if (!active || generation !== requestGeneration.current || context !== contextKey()) return;
+        if (!active || controller.signal.aborted || generation !== requestGeneration.current || context !== contextKey()) return;
         setState(prev => {
           const next = reduceCardConnectionState(prev, { ...result, allowAdopt: false }, { now: Date.now(), missLimit });
           latestState = next;
           return next;
         });
       } finally {
-        running = false;
+        if (pending === controller) pending = null;
       }
     };
     const schedule = (delayMs) => {
@@ -148,28 +154,44 @@ export function useCardStatus({
       guardedRefresh();
     };
 
-    const restored = firstRestore.current && !connectFlight.current && !lanProbesHeld()
-      && restoredCardStatus(getCardLinkState(), readPersistedCardIdentity(), readStoredCardHost());
-    firstRestore.current = false;
-    if (restored) {
+    const applyVerifiedReply = () => {
+      if (connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return false;
+      const restored = restoredCardStatus(getCardLinkState(), readPersistedCardIdentity(), readStoredCardHost());
+      if (!restored) return false;
       setState(prev => reduceCardConnectionState(prev, restored, { missLimit }));
-    } else {
-      reconnectNow();
-    }
+      return true;
+    };
+    const restored = firstRestore.current && applyVerifiedReply();
+    firstRestore.current = false;
+    if (!restored) reconnectNow();
     schedule(reconnectIntervalMs);
-    const onHostChange = () => { requestGeneration.current += 1; reconnectNow(); };
+    // A cable can establish the new address while the old search is silent.
+    // Release that search before starting the new one, without waiting for
+    // its timeout or letting its cleanup cancel the replacement.
+    const onHostChange = () => {
+      const generation = ++requestGeneration.current;
+      cancelPending();
+      // Activation publishes the address just before the matching status.
+      // Let both finish before deciding whether another read is needed.
+      queueMicrotask(() => {
+        if (active && generation === requestGeneration.current && !applyVerifiedReply()) reconnectNow();
+      });
+    };
     const onOnline = () => reconnectNow();
     const onVisible = () => {
       if (document.visibilityState === 'visible') reconnectNow();
     };
     window.addEventListener?.(CARD_HOST_CHANGED_EVENT, onHostChange);
+    window.addEventListener?.('pagehide', cancelPending);
     window.addEventListener?.('online', onOnline);
     document.addEventListener?.('visibilitychange', onVisible);
     return () => {
       active = false;
+      cancelPending();
       requestGeneration.current += 1;
       clearTimeout(timer);
       window.removeEventListener?.(CARD_HOST_CHANGED_EVENT, onHostChange);
+      window.removeEventListener?.('pagehide', cancelPending);
       window.removeEventListener?.('online', onOnline);
       document.removeEventListener?.('visibilitychange', onVisible);
     };

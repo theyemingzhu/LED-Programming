@@ -40,6 +40,20 @@ test('stale DHCP address heals with one authorized hello and one independent sam
   assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
 });
 
+test('a recent station reply during Layout startup avoids the hotspot and other hostnames', async () => {
+  const { options, paired, calls } = changedAddress();
+  paired.acknowledgedAt = new Date().toISOString();
+  options.candidateHosts = () => [paired.address, 'gallery.local', 'lightweaver.local', '192.168.4.1'];
+  options.probeTransport = async ({ host }) => {
+    calls.push(host);
+    if (host !== paired.address) return { connected: false };
+    await new Promise(resolve => setTimeout(resolve, 310));
+    return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+  };
+  assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+  assert.deepEqual(calls, [paired.address, 'save ' + paired.address]);
+});
+
 test('a recent working address gets through a delayed first reply without opening USB', async () => {
   const { options, paired, calls } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();

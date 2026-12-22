@@ -3,6 +3,7 @@ import {
   canPushDirectlyToCard,
   CARD_HOST_FALLBACKS,
   CARD_SPECIFIC_DISCOVERY_HEAD_START_MS,
+  VERIFIED_CARD_HEAD_START_MS,
   readStoredCardHost,
 } from './cardConnection.js';
 import { cardRequiresExactWrites, normalizeCardIdentity, readPersistedCardIdentity, persistCardIdentity } from './cardIdentity.js';
@@ -73,7 +74,7 @@ async function probeRememberedCard(hosts, options) {
   })]);
   let timer;
   const fallbackProbes = new Promise(resolve => {
-    timer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    timer = setTimeout(resolve, recent ? VERIFIED_CARD_HEAD_START_MS : CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
     preferredProbe.catch(resolve);
   }).then(() => Promise.any(fallbacks.map(probe)));
 
