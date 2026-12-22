@@ -1364,7 +1364,7 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .studio-sign-in .pm-input, .topbar-project-title .pm-input { min-height: var(--lw-tap, 44px); }
 .studio-sign-in form > p { color: var(--text-mid); overflow-wrap: anywhere; }
 .studio-sign-in input { border: 1px solid var(--border); }
-.topbar-project-dialog { display: grid; gap: var(--space-3); }
+.topbar-project-dialog { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .topbar-project-dialog .set-actions { justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
 .project-save-context { display: grid; min-width: 0; gap: 4px; }
 .project-save-context > strong {
