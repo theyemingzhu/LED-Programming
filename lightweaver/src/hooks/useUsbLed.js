@@ -7,6 +7,7 @@ import {
   pixelsToLwUsbFrameHex,
 } from '../lib/usbLedFrame.js';
 import { getUsbLedStatusPollInterval } from '../lib/usbLedStatusPolling.js';
+import { ONLINE_STUDIO_URL } from '../lib/runtimeMode.js';
 import {
   makeUsbLedCalibrationPixels,
   makeUsbLedColorOrderCommand,
@@ -16,6 +17,7 @@ import {
 
 const USB_PUSH_FPS_KEY = 'lw_usb_push_fps';
 const USB_COLOR_ORDER_KEY = 'lw_usb_color_order';
+const PUBLIC_STUDIO_ORIGIN = new URL(ONLINE_STUDIO_URL).origin;
 
 // Marker error thrown when the /api/usb-led/* endpoint does not exist (the dev
 // server route is absent in production). Callers use this to stop polling.
@@ -78,9 +80,10 @@ export function useUsbLed() {
   const lastPushRef = useRef(0);
   const pushInFlightRef = useRef(false);
   const holdUntilRef = useRef(0);
-  // Once the dev-only /api/usb-led endpoint is found missing, stop polling it
-  // for the rest of the session (it never reappears in production).
-  const unavailableRef = useRef(false);
+  // The public site uses browser USB. The optional local LED bridge does
+  // not exist there, and an offline browser would retry it every second.
+  // Keep discovery for local servers, including an already connected bridge.
+  const unavailableRef = useRef(globalThis.location?.origin === PUBLIC_STUDIO_ORIGIN);
 
   const setColorOrder = useCallback((value) => {
     const next = normalizeUsbLedColorOrder(value);

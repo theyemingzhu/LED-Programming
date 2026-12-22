@@ -5,6 +5,8 @@ import { test, expect } from './studioTest';
 import { type Page } from '@playwright/test';
 
 import { LibraryFixture } from './harness/libraryFixture';
+import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { testBaseURL } from './testPort.mjs';
 
 const PLATE = 'AR-ABCD2345';
 
@@ -25,6 +27,32 @@ async function strangerAt(page: Page, hash = '', options: { storage?: Record<str
 }
 
 test.use({ deviceScaleFactor: 2 });
+
+for (const hosted of [true, false]) {
+  test('first visit keeps the local USB LED bridge ' + (hosted ? 'off the public site' : 'available on a local development server'), async ({ page }) => {
+    await page.clock.install();
+    if (hosted) await installHttpsStudio(page, testBaseURL);
+    const fixture = new LibraryFixture(null, 'guest@example.test');
+    fixture.markFrontDoorSeen = false;
+    await fixture.install(page);
+    await page.addInitScript(() => {
+      (window as any).__lwFrontDoor = 'on';
+      Object.defineProperty(navigator, 'serial', { value: undefined });
+    });
+    let checks = 0;
+    await page.route('**/api/usb-led/status', route => {
+      checks++;
+      return route.abort('internetdisconnected');
+    });
+    await page.goto(hosted ? STUDIO_ORIGIN + '/' : '/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Open the Studio' }).click();
+    await expect(page.getByRole('button', { name: 'Connect over Wi-Fi' })).toBeVisible();
+    await page.clock.fastForward(2500);
+    if (hosted) expect(checks).toBe(0);
+    else await expect.poll(() => checks).toBeGreaterThan(0);
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
 
 test('the welcome page survives reload and opens setup without downloading the editor', async ({ page }) => {
   await page.clock.install();
