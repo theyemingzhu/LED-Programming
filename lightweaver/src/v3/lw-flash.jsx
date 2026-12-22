@@ -41,7 +41,7 @@ import {
   writeCardCommissioning,
 } from '../lib/cardCommissioningFlow.js';
 import { takeUsbWifiChange } from '../lib/usbWifiChangeEntry.js';
-import { openUsbWifiSession, usbWifiErrorMessage } from '../lib/usbWifiProvisioning.js';
+import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from '../lib/usbWifiProvisioning.js';
 import {
   cardSupportsSoftwareFirmwareUpdateGrant,
   describeFirmwareUpdate,
@@ -2708,8 +2708,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const preservingUsbWifi = wifiInstallRef.current?.kind === 'preserving-update';
     const checkingWifiUsb = wifiStatus.state === 'connecting';
     const usbSetupBlocked = installState === 'wifi-setup' && !wifiSessionRef.current && !pendingSetupSave;
+    const wifiEntered = Boolean(wifiSsid || wifiPassword || wifiOpenNetwork);
+    const inputIssue = usbWifiInputIssue({ ssid: wifiSsid, password: wifiPassword, openNetwork: wifiOpenNetwork });
+    const invalidBeforeInstall = installState !== 'wifi-setup' && wifiEntered && Boolean(inputIssue);
+    const showIssue = wifiEntered && !wifiBusy && !pendingSetupSave && installState !== 'installing'
+      && (inputIssue === 'ssid' || wifiPassword || (invalidBeforeInstall && eraseConfirmed));
+    const networkIssue = Boolean(showIssue && inputIssue === 'ssid');
+    const passwordIssue = Boolean(showIssue && inputIssue === 'password');
     const canJoinWifi = Boolean(installState === 'wifi-setup' && wifiSessionRef.current && !wifiBusy
-      && !pendingSetupSave && wifiSsid && (wifiOpenNetwork || wifiPassword));
+      && !pendingSetupSave && !inputIssue);
     const submitWifiOnEnter = event => {
       if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat || !canJoinWifi) return;
       event.preventDefault();
@@ -2807,7 +2814,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         <fieldset disabled={wifiBusy || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
           <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
           <div className="usb-wifi-network-row">
-            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)} autoComplete="off" spellCheck={false} maxLength={32} placeholder="2.4 GHz network name" />
+            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
+              aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : undefined}
+              autoComplete="off" spellCheck={false} placeholder="2.4 GHz network name" />
             {installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave && (
               <button type="button" className="btn" onClick={scanWifiUsb}>Scan nearby networks</button>
             )}
@@ -2818,10 +2827,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           }}><option value="">Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
           <label htmlFor="usb-wifi-password">Wi-Fi password</label>
           <div className="usb-wifi-password-row">
-            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword} onChange={event => setWifiPassword(event.target.value)} onKeyDown={submitWifiOnEnter} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={63} disabled={wifiOpenNetwork} />
+            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword}
+              aria-invalid={passwordIssue} aria-describedby={passwordIssue ? 'usb-wifi-input-issue' : undefined}
+              onChange={event => setWifiPassword(event.target.value)} onKeyDown={submitWifiOnEnter} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={wifiOpenNetwork} />
             <button type="button" className="btn usb-wifi-password-toggle" aria-controls="usb-wifi-password" aria-label={`${wifiPasswordVisible ? 'Hide' : 'Show'} Wi-Fi password`} aria-pressed={wifiPasswordVisible} disabled={wifiOpenNetwork} onClick={() => setWifiPasswordVisible(visible => !visible)}>{wifiPasswordVisible ? 'Hide' : 'Show'}</button>
           </div>
           <label className="usb-wifi-open-network"><input type="checkbox" checked={wifiOpenNetwork} onChange={event => { setWifiOpenNetwork(event.target.checked); setWifiPassword(''); setWifiPasswordVisible(false); }} /> This is an open network (no password)</label>
+          {(networkIssue || passwordIssue) && <p id="usb-wifi-input-issue" role="status">
+            {networkIssue ? 'Enter a network name of up to 32 bytes. Some characters take more than one byte.'
+              : 'Enter a password with 8 to 63 printable ASCII characters, or choose an open network.'}
+          </p>}
+          {invalidBeforeInstall && (networkIssue || passwordIssue) && (
+            <button type="button" className="btn" onClick={clearWifiForm}>Set up Wi-Fi later</button>
+          )}
         </fieldset>
         {installState === 'wifi-setup' && <>
           <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
@@ -2857,7 +2875,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
 
     const install = async () => {
-      if (!eraseConfirmed || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
+      if (!eraseConfirmed || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
       installingRef.current = true;
       setWifiPasswordVisible(false);
@@ -3375,7 +3393,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 <span>I understand this will erase everything currently stored on this card.</span>
               </label>
               <div className="install-confirm-action">
-                <button className="btn-lg" type="button" onClick={install} disabled={!eraseConfirmed || installState === 'installing' || installState === 'observing'}>
+                <button className="btn-lg" type="button" onClick={install} disabled={!eraseConfirmed || invalidBeforeInstall || installState === 'installing' || installState === 'observing'}>
                   {installState === 'installing'
                     ? 'Installing…'
                     : installState === 'observing'

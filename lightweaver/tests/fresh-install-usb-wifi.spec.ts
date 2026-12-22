@@ -735,6 +735,51 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   expect(persisted).not.toContain(PASSWORD);
 });
 
+test('invalid Wi-Fi is caught before erasing, with a way to set it up later', async ({ page, request }) => {
+  await openFreshInstaller(page, request);
+  const erase = page.getByRole('button', { name: 'Erase card and install Lightweaver' });
+  const network = page.getByTestId('usb-wifi-ssid');
+  const password = page.getByTestId('usb-wifi-password');
+  await page.getByRole('checkbox', { name: /I understand this will erase/ }).check();
+  await expect(erase).toBeEnabled();
+  await network.fill('é'.repeat(17));
+  await password.fill(PASSWORD);
+  await expect(erase).toBeDisabled({ timeout: 2000 });
+  await expect(network).toHaveAccessibleDescription(/32 bytes/);
+  await network.fill(SSID);
+  await expect(erase).toBeEnabled();
+  for (const value of ['short', 'a'.repeat(64), 'café-1234', '']) {
+    await password.fill(value);
+    await expect(erase).toBeDisabled();
+    await expect(password).toHaveAccessibleDescription(/8 to 63/);
+  }
+  await page.getByRole('checkbox', { name: /open network/ }).check();
+  await expect(erase).toBeEnabled();
+  await page.getByRole('checkbox', { name: /open network/ }).uncheck();
+  await page.getByRole('button', { name: 'Set up Wi-Fi later', exact: true }).click();
+  await expect(network).toHaveValue('');
+  await expect(password).toHaveValue('');
+  await expect(erase).toBeEnabled();
+  expect(await serialCommands(page)).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+});
+
+test('USB Wi-Fi setup keeps a correctable password in the form until it is valid', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'connected', { currentInstalled: true });
+  await page.getByTestId('usb-wifi-ssid').fill(SSID);
+  const password = page.getByTestId('usb-wifi-password');
+  await password.fill('short');
+  await expect(page.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeDisabled({ timeout: 2000 });
+  await password.press('Enter');
+  await expect(password).toHaveValue('short');
+  await expect(password).toHaveAccessibleDescription(/8 to 63/);
+  expect((await serialCommands(page)).map((command: any) => command.command)).toEqual(['hello']);
+  await password.fill(PASSWORD);
+  await password.press('Enter');
+  await expect(page.locator('[data-post-flash="station"]')).toContainText('192.168.18.70');
+  expect((await serialCommands(page)).filter((command: any) => command.command === 'provision')).toHaveLength(1);
+});
+
 test('a deliberate reformat can join Wi-Fi on the first boot without waiting to enter it again', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'connected', { skipFind: true });
   await page.getByRole('button', { name: 'Factory reset and reinstall' }).click();

@@ -2,6 +2,16 @@ import { normalizeWifiHandoffHost } from './cardWifiHandoff.js';
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
 
 export const USB_WIFI_PROTOCOL = 'lightweaver-usb-wifi';
+
+// Use the same byte limits before installing and before sending. Never
+// truncate either field to fit the card, even when pasting into the form.
+export function usbWifiInputIssue({ ssid, password, openNetwork = false }) {
+  const size = new TextEncoder().encode(ssid || '').length;
+  if (size < 1 || size > 32 || /[\u0000-\u001f\u007f]/.test(ssid)) return 'ssid';
+  if (!openNetwork && !/^[\x20-\x7e]{8,63}$/.test(password || '')) return 'password';
+  return '';
+}
+
 const PROTOCOL = USB_WIFI_PROTOCOL;
 const MESSAGES = Object.freeze({
   ssid_not_found: 'The card could not find that Wi-Fi network. Check the network name, range, and 2.4 GHz availability.',
@@ -244,9 +254,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     return reply;
   };
   const provision = async ({ ssid, password, openNetwork = false }, { onAttempt } = {}) => {
-    const size = new TextEncoder().encode(ssid || '').length;
-    if (size < 1 || size > 32 || /[\u0000-\u001f\u007f]/.test(ssid)
-      || (!openNetwork && !/^[\x20-\x7e]{8,63}$/.test(password || ''))) throw failure('invalid_credentials');
+    if (usbWifiInputIssue({ ssid, password, openNetwork })) throw failure('invalid_credentials');
     const { reply, id } = await request('provision', { ssid, password: openNetwork ? '' : password, clearPassword: openNetwork }, { beforeSend: onAttempt });
     if (reply.attemptId !== id || !Number.isSafeInteger(reply.wifi?.handoffGeneration) || reply.wifi.handoffGeneration < 1) throw failure('attempt_mismatch');
     attempt = { id, generation: reply.wifi.handoffGeneration };
