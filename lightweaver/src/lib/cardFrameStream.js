@@ -63,8 +63,9 @@ const WS_CONGESTION_BYTES = 8192;
 export const WS_LIVENESS_PROBE_MS = 1000;
 export const WS_LIVENESS_SILENCE_MS = 2500;
 const DIRECT_FRAME_READ_MS = 6500;
-// A card that just restarted can still take 9.7s to answer. Give its
-// first identity reply room to finish before starting another connection.
+// A card that just restarted can still take 9.7s to answer. Let that first
+// identity reply finish. Once frames have flowed, use the shorter deadline
+// so a lost socket doesn't hide a restart from the lights director.
 const DIRECT_FRAME_OPEN_MS = 10_000;
 export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // Bridge protocol version whose relay forwards the per-segment 'start' offset.
@@ -201,6 +202,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   let ws = null;
   let opening = null;
   let openChecks = null;
+  let hasOpened = false;
   let backoffMs = 0;
   let retryAt = 0;
   let physicalSupportVerified = false;
@@ -256,7 +258,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       fetchImpl: openingSignal
         ? (url, init) => doFetch(url, { ...init, signal: AbortSignal.any([init.signal, openingSignal]) })
         : doFetch,
-      timeoutMs: openingSignal ? DIRECT_FRAME_OPEN_MS : DIRECT_FRAME_READ_MS,
+      timeoutMs: openingSignal && !hasOpened ? DIRECT_FRAME_OPEN_MS : DIRECT_FRAME_READ_MS,
       onVerified: reply => {
         openingSignal?.throwIfAborted();
         if (physicalOrder && reply?.capabilities?.physicalFrameOrder?.version === 1) physicalSupportVerified = true;
@@ -267,12 +269,16 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     return identity;
   }
 
-  async function verifyPhysicalSupport(identity = null) {
+  async function verifyPhysicalSupport(identity = null, signal = null) {
+    const deadline = () => {
+      const timeout = AbortSignal.timeout(DIRECT_FRAME_READ_MS);
+      return signal ? AbortSignal.any([timeout, signal]) : timeout;
+    };
     if (physicalSupportVerified) return;
-    const observed = identity || await verifyTarget(true);
+    const observed = identity || await verifyTarget(true, signal);
     if (physicalSupportVerified) return;
     const response = await doFetch(`${cardHostToUrl(resolvedHost)}/api/status`, {
-      method: 'GET', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
+      method: 'GET', cache: 'no-store', credentials: 'omit', signal: deadline(),
     });
     const status = response?.ok ? await response.json().catch(() => null) : null;
     // The firmware reports this capability on /api/firmware-info only
@@ -282,11 +288,12 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && observed?.id && status?.cardId === observed.id) {
       const infoResponse = await doFetch(`${cardHostToUrl(resolvedHost)}/api/firmware-info`, {
-        method: 'GET', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(DIRECT_FRAME_READ_MS),
+        method: 'GET', cache: 'no-store', credentials: 'omit', signal: deadline(),
       }).catch(() => null);
       const info = infoResponse?.ok ? await infoResponse.json().catch(() => null) : null;
       physical = info?.cardId === observed.id && info?.capabilities?.physicalFrameOrder?.version === 1;
     }
+    signal?.throwIfAborted();
     if (!observed?.id || status?.cardId !== observed.id || !physical) {
       const error = new Error('This card firmware cannot preview exact physical LED order. Update the card before streaming.');
       error.reason = 'physical-frame-unsupported';
@@ -300,6 +307,44 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     retryAt = nowFn() + backoffMs;
   }
 
+  function connectSocket(signal) {
+    return new Promise((resolve, reject) => {
+      const socket = new WS(`ws://${resolvedHost}:81/ws`);
+      let pending = true;
+      const timer = setTimeout(() => fail(), DIRECT_FRAME_READ_MS);
+      const onAbort = () => fail(signal.reason);
+      function finish() {
+        pending = false;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+      }
+      function fail(reason) {
+        if (!pending) return;
+        finish();
+        const error = reason || Object.assign(new Error(`Could not open ws://${resolvedHost}:81/ws`), { reason: 'ws-open-failed' });
+        reject(error);
+        try { socket.close(); } catch { /* closed during handshake */ }
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+      socket.onopen = () => {
+        if (!pending) return;
+        finish();
+        ws = socket;
+        hasOpened = true;
+        backoffMs = 0;
+        retryAt = 0;
+        noteHeard();
+        resolve(socket);
+      };
+      socket.onmessage = () => { if (ws === socket) noteHeard(); };
+      socket.onclose = socket.onerror = () => {
+        if (pending) fail();
+        // A late event from a retired socket must not upset its replacement.
+        if (ws === socket) dropSilentSocket();
+      };
+    });
+  }
+
   async function openSocket(physicalOrder = false) {
     if (ws && ws.readyState === 1) {
       if (physicalOrder) await verifyPhysicalSupport();
@@ -310,63 +355,39 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       if (physicalOrder) await verifyPhysicalSupport();
       return socket;
     }
-    if (!WS) return Promise.reject(new Error('WebSocket is not available here.'));
+    if (!WS) throw new Error('WebSocket is not available here.');
     if (nowFn() < retryAt) {
       const error = new Error(`Waiting to retry ws://${resolvedHost}:81/ws`);
       error.reason = 'ws-backoff';
-      return Promise.reject(error);
+      throw error;
     }
-    openChecks ??= new AbortController();
+    if (ws) dropSilentSocket();
+    openChecks = new AbortController();
     const { signal } = openChecks;
-    const identity = await verifyTarget(physicalOrder, signal);
-    if (physicalOrder) await verifyPhysicalSupport(identity);
-    signal.throwIfAborted();
-    // Another caller may have completed an open while identity was checked.
-    if (ws && ws.readyState === 1) return ws;
-    if (opening) {
-      const socket = await opening;
-      if (physicalOrder) await verifyPhysicalSupport();
-      return socket;
-    }
-    if (nowFn() < retryAt) {
-      // Still inside the backoff window: fail fast without opening a socket.
-      // The pump counts this as an undelivered tick, which feeds the same
-      // health path as a bridge failure.
-      const error = new Error(`Waiting to retry ws://${resolvedHost}:81/ws`);
-      error.reason = 'ws-backoff';
-      return Promise.reject(error);
-    }
-    opening = new Promise((resolve, reject) => {
-      let socket;
+    // Share verification as well as the handshake. A failed constructor,
+    // silence or Stop always settles this attempt and permits a new one.
+    const attempt = (async () => {
+      const identity = await verifyTarget(physicalOrder, signal);
+      if (physicalOrder) await verifyPhysicalSupport(identity, signal);
+      signal.throwIfAborted();
+      requireLegacyFrameTarget();
       try {
-        socket = new WS(`ws://${resolvedHost}:81/ws`);
+        return await connectSocket(signal);
       } catch (error) {
-        opening = null;
-        noteOpenFailure();
-        reject(error);
-        return;
+        if (!signal.aborted) noteOpenFailure();
+        throw error;
       }
-      socket.onopen = () => { ws = socket; opening = null; backoffMs = 0; retryAt = 0; noteHeard(); resolve(socket); };
-      socket.onmessage = () => { if (ws === socket) noteHeard(); };
-      socket.onerror = () => {
-        // Never keep using a socket after an error. Its replacement must pass
-        // the exact-host identity check again before construction.
-        if (ws === socket) ws = null;
-        physicalSupportVerified = false;
-      };
-      socket.onclose = () => {
-        if (ws === socket) ws = null;
-        physicalSupportVerified = false;
-        if (opening) {
-          opening = null;
-          noteOpenFailure();
-          const error = new Error(`Could not open ws://${resolvedHost}:81/ws`);
-          error.reason = 'ws-open-failed';
-          reject(error);
-        }
-      };
-    });
-    return opening;
+    })();
+    opening = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (opening === attempt) {
+        opening = null;
+        openChecks = null;
+        if (!ws) physicalSupportVerified = false;
+      }
+    }
   }
 
   return {
@@ -375,6 +396,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     async sendFrame(pixels, seg, { isCurrent = () => true, physicalOrder = false } = {}) {
       requireLegacyFrameTarget();
       const socket = await openSocket(physicalOrder);
+      if (!socket || socket !== ws || socket.readyState !== 1) throw new Error('The card socket closed before delivery.');
       requireLegacyFrameTarget();
       if (!isCurrent()) return { ok: true, fenced: true };
       if (nowFn() - lastHeardAt > silenceMs) {
@@ -1086,8 +1108,8 @@ export function createCardFrameStream({
         // generation/authority fence prevents later chunks from following it,
         // and this ordering guarantees cancel is the last command to land.
         if (pendingSend) {
-          // Only interrupt the read before opening a direct socket. A write
-          // already on its way still has to drain before the release.
+          // Stop the connection checks and handshake only. A write already
+          // on its way still has to drain before the release.
           wire.cancelPendingOpen?.();
           await pendingSend;
         }

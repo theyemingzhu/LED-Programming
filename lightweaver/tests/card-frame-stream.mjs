@@ -798,6 +798,56 @@ await withCardIdentityWindow(async () => {
   assert.equal(releases, 1);
 });
 
+// Constructor failures and a stalled handshake must not poison every later
+// attempt. Stop must cancel the handshake itself, even if onopen arrives late.
+await withCardIdentityWindow(async () => {
+  let now = 0;
+  let attempts = 0;
+  let reads = 0;
+  const sockets = [];
+  class DelayedSocket {
+    constructor() {
+      if (++attempts === 1) throw new Error('Cannot open');
+      this.readyState = 0;
+      this.bufferedAmount = 0;
+      this.sent = [];
+      sockets.push(this);
+      if (attempts === 3) queueMicrotask(() => this.open());
+    }
+    open() { this.readyState = 1; this.onopen?.(); }
+    send(payload) { this.sent.push(payload); }
+    close() { this.closed = true; this.readyState = 3; }
+  }
+  const wire = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: DelayedSocket,
+    nowImpl: () => now,
+    fetchImpl: async () => {
+      reads += 1;
+      return { ok: true, json: async () => ({ cardId: 'lw-expected' }) };
+    },
+  });
+  const send = () => wire.sendFrame(['010203']);
+  await assert.rejects(send(), /Cannot open/);
+  await assert.rejects(send(), error => error.reason === 'ws-backoff');
+  now += DIRECT_BACKOFF_MIN_MS;
+  const pending = Promise.all([send(), send()]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2, 'concurrent frames share one new identity check');
+  assert.equal(sockets.length, 1);
+  wire.close();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+  assert.equal(sockets[0].closed, true);
+  assert.equal((await send()).ok, true);
+  sockets[0].open();
+  sockets[0].onerror();
+  sockets[0].onclose();
+  assert.equal((await send()).ok, true);
+  assert.equal(sockets[0].sent.length, 0, 'a delayed handshake cannot revive a closed stream');
+  assert.equal(sockets[1].sent.length, 2, 'a late close cannot drop the replacement');
+  assert.equal(reads, 3);
+  wire.close();
+});
+
 // A five-second response should cost one identity read, not repeated
 // reconnects while the colour test is in progress. A card that actually
 // disappears must still lose the stream after a bounded interval.
