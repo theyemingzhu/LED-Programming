@@ -383,6 +383,7 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .ptn-resize::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; transform: translateY(-50%); background: var(--border); }
 .ptn-resize:hover::after, .ptn-resize[data-active]::after { height: 2px; background: var(--accent-hi); }
 .ptn-resize:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.ptn-pace-note { margin: 0 var(--space-2) var(--space-2); padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); color: var(--text-lo); font-size: var(--text-caption); }
 .ptn-preview-fill { width: 100%; height: 100%; background-size: 200% 100%; animation: ptn-scroll linear infinite; }
 @keyframes ptn-scroll { from { background-position: 0 0; } to { background-position: 100% 0; } }
 

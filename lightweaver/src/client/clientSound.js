@@ -1,13 +1,12 @@
 // The phone's Listen: the phone's microphone feeds the piece's lights while the
-// page stays open. Today's card refuses sound levels from the player page (its
-// player allowlist has no 'levels' message and no /api/sound/levels route), so
-// the button waits for a card that says `clientSoundLevels`.
+// page stays open. Older cards refuse sound levels from the player page, so the
+// button waits for a card that says `clientSoundLevels`.
 import { cardHearsSound, cardLevelsSender, createSoundLevelsPump } from '../lib/cardSoundLevels.js';
 
 export const CLIENT_LISTEN_HELP = 'The lights follow the room while this page stays open.';
 
 // The card must take levels at all (soundLevels) and must say it takes them from
-// this page (clientSoundLevels). False for every card today.
+// this page (clientSoundLevels). Cards from firmware 1.6.0 advertise it.
 export function cardTakesPlayerSound(capabilities) {
   return cardHearsSound(capabilities) && Number(capabilities?.clientSoundLevels) >= 1;
 }

@@ -6,6 +6,7 @@ import { PatternBuilder } from './PatternBuilder.jsx';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { ColoursRow } from './ColoursRow.jsx';
 import { SoundRow } from './SoundRow.jsx';
 import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
 import { DeleteQuestion, SwatchWhereLine, deleteWhere } from './SwatchWhere.jsx';
@@ -110,7 +111,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
           <span className="lopt-label">Preview</span>
           <div className="ptn-preview lopt-preview" data-testid="swatch-preview">
             <div className="ptn-preview-fill" aria-hidden="true" style={{
-              background: `linear-gradient(90deg, ${[...pattern.pal, ...pattern.pal].join(', ')})`,
+              background: `linear-gradient(90deg, ${[...(swatch.palette?.stops || pattern.pal), ...(swatch.palette?.stops || pattern.pal)].join(', ')})`,
               animationDuration: `${duration}s`,
               filter: `brightness(${swatch.brightness}) hue-rotate(${degrees}deg)`,
             }}/>
@@ -121,6 +122,7 @@ function CodedSwatchOptions({ groupings, update, swatchId, onSwitch, onClose, on
           <div className="lopt-sliders">
             <LookSliders prefix="lopt" look={swatch} testIds={false}
                          onChange={change => update(current => updateSwatch(current, swatch.id, change))}/>
+            <ColoursRow swatch={swatch} groupings={groupings} ownColours={pattern.pal} update={update}/>
             <FeelRow swatch={swatch} update={update} bare/>
             <SoundRow swatch={swatch} update={update} bare tools/>
             {hasSoundReaction(swatch) && <SoundLinks swatch={swatch} update={update}/>}

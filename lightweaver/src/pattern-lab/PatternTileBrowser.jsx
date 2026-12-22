@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CORE_CARD_PATTERN_BANK } from '../lib/cardPatternBank.js';
 import { PATTERN_LAB_GENERATOR_IDS } from '../lib/patternLabGenerators.js';
+import { matchesSearch, swatchFacets } from '../lib/swatchFilter.js';
 
 // The card's firmware only plays back the ~30 patterns in its native bank
 // (LightweaverPatterns.cpp / cardPatternBank.js CORE list) by patternId +
@@ -30,7 +31,8 @@ const GENERATOR_PREVIEWS = {
 function matchesQuery(pattern, query) {
   if (!query) return true;
   const haystack = `${pattern.name} ${pattern.desc || ''}`.toLowerCase();
-  return haystack.includes(query);
+  // Feel words ("calm", "warm") match too.
+  return haystack.includes(query) || matchesSearch(pattern.name, query, () => swatchFacets({ patternId: pattern.id }));
 }
 
 // `working` is acknowledgement, never a lock. The button keeps its handler, stays

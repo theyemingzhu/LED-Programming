@@ -157,3 +157,16 @@ test('desktop: the remote sits beside the same shell', async ({ page }) => {
   await expect(page.getByTestId(`piece-look-${LOOKS[0]}`)).toHaveAttribute('aria-pressed', 'true', { timeout: 30000 });
   await page.screenshot({ path: test.info().outputPath('wp1-1280x800.png') });
 });
+
+test('Off and On again from the dock leave brightness alone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { card } = await remote(page);
+  const power = page.getByTestId('piece-power');
+  await expect(power).toHaveAttribute('aria-label', 'Turn lights off', { timeout: 30000 });
+  await power.click();
+  await expect(power).toHaveAttribute('aria-label', 'Turn lights on');
+  await expect(page.getByTestId('piece-status')).toContainText('Lights off');
+  await power.click();
+  await expect(power).toHaveAttribute('aria-label', 'Turn lights off');
+  expect(controls(card).map((request: any) => request.body)).toEqual([{ blackout: true }, { blackout: false }]);
+});

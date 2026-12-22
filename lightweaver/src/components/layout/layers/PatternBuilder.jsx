@@ -14,6 +14,7 @@ import { writePatternLabEditHandoff } from '../../../lib/patternEditSession.js';
 import { LookSliders } from './PatternPanel.jsx';
 import { FloatingPanel } from './FloatingPanel.jsx';
 import { FeelRow } from './FeelRow.jsx';
+import { ColoursRow } from './ColoursRow.jsx';
 import { SoundRow } from './SoundRow.jsx';
 import { SoundLinks, hasSoundReaction } from './SoundLinks.jsx';
 import { RECIPE_RECORDING_NOTE, useCardLacks } from './FlowRow.jsx';
@@ -239,7 +240,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
     <FloatingPanel slot={slot} storageId="pattern-options" testId="pattern-builder" title="Swatch options" titleId="pb-title"
                    className="pb" head={<><span className="pb-subtitle" data-testid="builder-subtitle">Built pattern</span>{nameField}</>} closeTestId="builder-close" onClose={onClose}>
       <div className="pb-card">
-        <RecipeStrip recipe={recipe} lights={90} className="pb-hero" testId="builder-preview" label={`${swatch.name}, playing`}/>
+        <RecipeStrip recipe={swatch.palette ? normalizeBuiltPattern({ ...recipe, palette: swatch.palette.stops }) : recipe} lights={90} className="pb-hero" testId="builder-preview" label={`${swatch.name}, playing`}/>
 
         <section className="pb-section" aria-label="Start from">
           <div className="pb-section-head">
@@ -299,6 +300,7 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
                       onClick={() => { change(withPalette(recipe, gradient.palette)); setStop(null); }}/>
             ))}
           </div>
+          <ColoursRow swatch={swatch} groupings={groupings} ownColours={recipe.palette} update={update}/>
         </section>
 
         <section className="pb-section" aria-labelledby="pb-layers">
