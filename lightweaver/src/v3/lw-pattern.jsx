@@ -10,7 +10,8 @@ import React, { useCallback, useEffect, useId, useMemo, useReducer, useRef, useS
 import { saveCardBackupAfterInstall, useOpenCardProject } from './CardPickup.jsx';
 import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../lib/cardLayoutBackup.js';
 import { shouldClearRecoveryGate, shouldRetryAfterTransientFailure, cardChangedSinceSeen, TRANSIENT_RETRY_WINDOW_MS } from '../lib/patternGate.js';
-import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterRestore, previewAfterSave } from '../lib/restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave } from '../lib/restartPatternPreview.js';
+import { cardPickupKey } from '../lib/cardPickup.js';
 import { I, LedRow, PATTERN_CATS, SWATCHES, GEOMETRY } from './lw-shared.jsx';
 import PatternShapeTile from './PatternShapeTile.jsx';
 import { tileShapePoints, tileShapeHash } from '../lib/patternTileShape.js';
@@ -2618,7 +2619,7 @@ function writeSectionDisplayOrder(projectId, ids) {
     useEffect(() => {
       if (!restartPick) return;
       const timer = setTimeout(() => {
-        if (restartPick.checkFirst && restartPick.epoch === restartPickEpoch.current) {
+        if ((restartPick.checkFirst || restartPick.pickup) && restartPick.epoch === restartPickEpoch.current) {
           setStatusKind('err');
           setStatus('Studio could not verify playback. Check the card and select the pattern again.');
         }
@@ -2627,7 +2628,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       return () => clearTimeout(timer);
     }, [restartPick, cancelRestartPick]);
     useEffect(() => {
-      if (!restartPick) return;
+      if (!restartPick || restartPick.pickup) return;
       const decision = () => {
         const editor = previewEditor.current;
         const evaluate = restartPick.restoring ? previewAfterRestore : restartPick.checkFirst ? previewAfterInterruption : previewAfterSave;
@@ -3350,10 +3351,35 @@ function writeSectionDisplayOrder(projectId, ids) {
       <button type="button" className="pl-icon-btn project-stack-new" data-testid="stack-new" aria-label={canResumeNewDraft ? 'Resume new draft' : '+ New look'}
               title={canResumeNewDraft ? 'Resume new draft' : 'New look'} onClick={startNewStack}>{PLUS_ICON}<span className="sr-only">{canResumeNewDraft ? 'Resume new draft' : '+ New look'}</span></button>
     );
+    const openingStarter = link => cardPickupKey({
+      project: currentProject, projectLifecycle, connected: link.state === 'connected-direct',
+      readiness: link.readiness, cardId: link.card?.id,
+    });
     // Select a browse card: pattern -> preview; saved mix -> apply look.
     const selectCard = (p, { preview = true, target = selectedTarget } = {}) => {
       if (handoffInvalid) return;
       cancelRestartPick();
+      if (preview && !p.mix && REAL_PATTERN_BY_ID.has(p.id) && !saveRestarting && !editingSavedLook
+        && active && !document.hidden && !cardBlackedOut && !comp && target?.id === ALL_SECTIONS_TARGET_ID) {
+        const link = getCardLinkState();
+        const live = link.readiness;
+        const paired = readPersistedCardIdentity();
+        if (paired?.id && openingStarter(link) && live.projectId !== projectId && live.cardId === paired.id
+          && link.host === paired.address && link.validatedBootId === live.bootId) {
+          invalidatePendingPreview();
+          setPatternCardGate('');
+          setRestartPick({
+            pickup: true, look: { patternId: p.id }, targetId: target.id, epoch: restartPickEpoch.current,
+            time: Date.now(), plan: {
+              starterId: projectId, generation: projectLifecycle.generation, host: link.host,
+              cardId: paired.id, picker: paired.pickerSelectionId || '', priorBoot: live.bootId,
+              disconnect: link.disconnectGeneration, projectId: live.projectId,
+              projectRevision: live.projectRevision, projectFingerprint: live.projectFingerprint,
+            },
+          });
+          return;
+        }
+      }
       if (p.mix) {
         const realLook = findSavedLook(p.id);
         if (realLook) {
@@ -3425,6 +3451,23 @@ function writeSectionDisplayOrder(projectId, ids) {
       }
       scheduleBrowseLivePreview(nextLook, target);
     };
+    useEffect(() => {
+      if (!restartPick?.pickup) return;
+      const link = getCardLinkState();
+      const decision = previewAfterPickup(restartPick, {
+        link, paired: readPersistedCardIdentity(), projectId, generation: projectLifecycle.generation,
+        untouched: Boolean(openingStarter(link)), ready: currentPatternPreviewAccess() === 'ready',
+        active: active && !document.hidden && !cardBlackedOut && !comp && !lightsHeld()
+          && !handoffInvalid && selectedTarget?.id === restartPick.targetId
+          && restartPick.epoch === restartPickEpoch.current,
+      });
+      if (decision === 'wait') return;
+      // Apply the tile through the normal editor only after its real project
+      // and targets exist. This also leaves the starter's draft untouched.
+      if (decision === 'preview') selectCard({ id: restartPick.look.patternId });
+      else cancelRestartPick();
+    }, [restartPick, cardLink, projectLifecycle, projectId, currentProject, active, cardBlackedOut, comp,
+      handoffInvalid, selectedTarget, currentPatternPreviewAccess, cancelRestartPick]);
     // A click on a tile fills the selected cell of the open comp: the same write
     // as dropping a swatch on that cell in the comps sheet. Anything that cannot
     // be a swatch, or a project with no layers, keeps the whole-piece behaviour.
@@ -3994,7 +4037,9 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>
                 }
                 {restartPick && <div className="lw-setup-banner" data-testid="restart-preview" role="status">
-                  <p>{restartPick.restoring
+                  <p>{restartPick.pickup
+                    ? `Opening the card’s project to preview ${patternNameFor(restartPick.look.patternId)}…`
+                    : restartPick.restoring
                     ? `Connecting to preview ${patternNameFor(restartPick.look.patternId)}…`
                     : restartPick.checkFirst
                     ? `Checking whether the card is playing ${patternNameFor(restartPick.look.patternId)}…`

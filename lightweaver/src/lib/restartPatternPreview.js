@@ -55,6 +55,22 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
   return 'preview';
 }
 
+// A browser with no owner project can open the installed piece automatically.
+// A whole-piece tap must not edit the starter while that read is in flight.
+// Follow only the one replacement by the project this boot actually reported.
+export function previewAfterPickup(pick, state) {
+  const { plan } = pick;
+  const live = state.link?.readiness;
+  const waiting = state.projectId === plan.starterId && state.generation === plan.generation;
+  const expected = waiting
+    ? { ...plan, projectId: plan.starterId }
+    : { ...plan, generation: plan.generation + 1 };
+  if (!live || live.projectId !== plan.projectId || live.projectFingerprint !== plan.projectFingerprint
+    || live.projectRevision !== plan.projectRevision || !plan.priorBoot || plan.host !== state.link.host
+    || previewAfterRestore({ ...pick, plan: expected }, { ...state, restoring: false }) !== 'preview') return 'cancel';
+  return waiting ? (state.untouched ? 'wait' : 'cancel') : 'preview';
+}
+
 function playbackOccupied(live) {
   return live?.blackout || live?.safeMode || live?.streaming || live?.playlist?.playing
     || live?.frameSource === 'artnet' || live?.lwOutput?.sourceClass === 'external' || live?.outputSourceClass === 'external'
