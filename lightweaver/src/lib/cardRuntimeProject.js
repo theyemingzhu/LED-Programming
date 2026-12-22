@@ -6,6 +6,7 @@ import { normalizeCardVisualLook } from './cardVisualLook.js';
 import { getCardPatternById, getCardPatternRuntimeId, orderedCardPatterns, withCardPatternBank } from './cardPatternBank.js';
 import { cardPlaysReactions, indexReactions } from './soundReaction.js';
 import { planCardEvolve } from './evolve.js';
+import { cardPlaysLookPalettes, planCardPalettes } from './lookPalette.js';
 import { arrangementCardZones, arrangementCardZoneSets, CardArrangementError, cardNativeContext, compLookZones, finishNativeZones, retargetKaleidoscopeMappings, zoneLooksFromZones, zonesGeometryKey } from './cardArrangement.js';
 import { normalizeGroupings } from './groupings.js';
 import { applySavedLookToPatchBoard, deriveSectionTargets, findSavedSectionLook, normalizeSavedLooks } from './sectionLookModel.js';
@@ -280,7 +281,9 @@ function buildCardRuntimePackage({
   // A source-only line draws nothing, so its pattern never changes a thing.
   const drawnZones = runtimeZones.filter(zone => zone.sourceOnly !== true);
   const sectionLooks = zoneLooksFromZones(runtimeZones);
-  const appearance = ({ id, label, mirrorOf, mirrorFlip, ...look }) => JSON.stringify(look);
+  // Recoloured zones count only for a card that plays the colours (lib/lookPalette.js).
+  const palettes = cardPlaysLookPalettes(cardCapabilities);
+  const appearance = ({ id, label, mirrorOf, mirrorFlip, palette: own, ...look }) => JSON.stringify([look, palettes ? own : null]);
   const hasIndependentLooks = new Set(sectionLooks.map(appearance)).size > 1;
   const firstPlainPattern = looks[0]?.preset;
   const plainStartupWouldChangeSections = drawnZones.some(zone => (
@@ -292,7 +295,9 @@ function buildCardRuntimePackage({
   let startupPatternId = looks[0]?.id || visualLook.patternId;
   // An arrangement's layer looks are authored too: a plain first look would
   // replace them all at boot.
-  if ((hasIndependentLooks || ((hasAuthoredSectionLook || arrangement) && plainStartupWouldChangeSections))
+  // A plain look carries no colours, so a recoloured zone needs the startup combo too.
+  const recoloured = palettes && drawnZones.some(zone => zone.palette);
+  if ((hasIndependentLooks || recoloured || ((hasAuthoredSectionLook || arrangement) && plainStartupWouldChangeSections))
     && !playlistTiming.enabled && looks[0]?.mode !== 'combo') {
     if (looks.length >= (cardTableLimits?.looks ?? CARD_PLAYLIST_LIMIT)) {
       throw new RangeError('The card has no room for a combined startup look. Remove one timeline look and try again.');
@@ -330,6 +335,9 @@ function buildCardRuntimePackage({
   // Evolve rides the same way: kept only for a card that plays it (lib/evolve.js).
   const evolvePlan = planCardEvolve({ zones: cardZones, looks, capabilities: cardCapabilities });
   const reactionPlan = planCardReactions({ runtimeZones: evolvePlan.zones, looks: evolvePlan.looks, capabilities: cardCapabilities });
+  const palettePlan = planCardPalettes({
+    zones: reactionPlan.zones, looks: reactionPlan.looks, timeline, capabilities: cardCapabilities,
+  });
   const runtimePackage = makeCardRuntimePackage({
     projectId,
     projectName,
@@ -360,9 +368,10 @@ function buildCardRuntimePackage({
     },
     controls: cardSafeControls(standaloneController?.controls, playlist),
     patterns,
-    looks: reactionPlan.looks,
+    looks: palettePlan.looks,
     startupPatternId,
-    zones: reactionPlan.zones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
+    ...(palettePlan.palettes.length ? { palettes: palettePlan.palettes } : {}),
+    zones: palettePlan.zones.map(zone => (isShapePatternId(zone.patternId) ? { ...zone, patternId: DEFAULT_CARD_PATTERN_BANK[0].id } : zone)),
     ...(zoneSetPlan ? { zoneSets: finished ? finished.zoneSets : zoneSetPlan.zoneSets } : {}),
     ...(finished?.flows.length ? { flows: finished.flows } : {}),
     ...(finished?.recipes.length ? { recipes: finished.recipes } : {}),
@@ -372,7 +381,7 @@ function buildCardRuntimePackage({
     syncZones: runtimeZones.length <= 1,
     playlist: playlistConfig,
     ...(timelineCapable ? { timelineCapable: true } : {}),
-    ...(timeline ? { timeline } : {}),
+    ...(palettePlan.timeline ? { timeline: palettePlan.timeline } : {}),
     tableLimits: cardTableLimits,
   });
   const mediaAssets = playlist.filter(item => item.type === 'sequence' && item.enabled !== false)
@@ -663,7 +672,7 @@ export function tuneRuntimeLook(look, item, runtimeZones) {
     if (!sourceZones.length) return look;
     // Keep each zone's mirror: a look zone's mirror replaces the zone's own on
     // the card, so dropping it here would stop a mirrored side copying.
-    zones = zoneLooksFromZones(sourceZones.map(zone => ({ ...zone, patternId: look.preset })));
+    zones = zoneLooksFromZones(sourceZones.map(({ palette: _own, ...zone }) => ({ ...zone, patternId: look.preset })));
     plain = true;
   }
   const hueUnits = Math.round(tuning.hueShift * 256 / 360);

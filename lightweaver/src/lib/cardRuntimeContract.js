@@ -222,7 +222,7 @@ const TIMELINE_ENDS = ['repeat', 'shuffle', 'hold'];
 const TIMELINE_MAX_FADE_MS = 60000;
 const wholeIn = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
-function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limits, reactionCount, tableLimits }) {
+function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limits, reactionCount, paletteCount = 0, tableLimits }) {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) throw new RangeError('The timeline must be an object.');
   if (value.v !== 1) throw new RangeError('This card reads timeline version 1 only.');
@@ -270,7 +270,7 @@ function normalizeTimelineBlock(value, { playlist, looks, zones, zoneSets, limit
     const zone = sanitizeId(item.zone);
     if (!set.some(candidate => candidate.id === zone)) throw new RangeError(`A layer change in "${id}" names the section "${item.zone}", which that Moment's arrangement does not have.`);
     if (!item.look || typeof item.look !== 'object') throw new RangeError(`A layer change in "${id}" needs a look.`);
-    const [clean] = normalizeLookZones([{ ...item.look, id: 'cue' }], limits, reactionCount);
+    const [clean] = normalizeLookZones([{ ...item.look, id: 'cue' }], limits, reactionCount, paletteCount);
     if (!clean) throw new RangeError(`A layer change in "${id}" names a pattern this card does not have.`);
     const { id: _id, label: _label, mirrorOf: _mirrorOf, mirrorFlip: _mirrorFlip, ...look } = clean;
     return { id, at: item.at, zone, fadeMs: item.fadeMs, ...mix, look };
@@ -314,7 +314,8 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
   CARD_HARDWARE_CAPABILITIES.assertSupported({ ...config, led, controls }, tableLimits);
   const totalPixels = led.pixels;
   const reactions = normalizeReactions(config.reactions);
-  const zones = normalizeZones(config.zones, totalPixels, limits, reactions.length);
+  const palettes = normalizePalettes(config.palettes);
+  const zones = normalizeZones(config.zones, totalPixels, limits, reactions.length, palettes.length);
   assertMirrorTargets(zones, 'Live');
   const zoneSets = normalizeZoneSets(config.zoneSets, totalPixels, limits);
   const kaleidoscopeMappings = normalizeCardKaleidoscopeMappings(
@@ -323,7 +324,7 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     zones,
   );
   const patterns = normalizePatterns(config.patterns);
-  const looks = normalizeLooks(config.looks, patterns, totalPixels, limits, reactions.length);
+  const looks = normalizeLooks(config.looks, patterns, totalPixels, limits, reactions.length, palettes.length);
   if (zoneSets.length) {
     if (config.provisional === true || (Array.isArray(config.kaleidoscopeMappings) && config.kaleidoscopeMappings.length)) {
       throw new RangeError('Zone sets cannot be combined with Kaleidoscope reflection points or a provisional project.');
@@ -375,6 +376,10 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
     // `react`. Emitted only for a card that plays them (the project compile
     // decides), so every other config is byte-identical to before.
     ...(reactions.length ? { reactions } : {}),
+    // Other colours for bank patterns: up to 8 sets of 2 to 6 [r, g, b] stops,
+    // zones name one by 1-based `palette`. Only for a card that reports
+    // `lookPalette` (the project compile decides).
+    ...(palettes.length ? { palettes } : {}),
     // Which LED position table shape looks read (uploaded to
     // /positions/<sha>.lwpos first). Emitted only beside a shape look, so every
     // other config is byte-identical to before.
@@ -389,7 +394,7 @@ export function normalizeCardRuntimeConfig(config = {}, { tableLimits = null } =
         if (config.timeline) throw new RangeError('The timeline needs Play on the card to be on.');
         return {};
       }
-      const timeline = normalizeTimelineBlock(config.timeline, { playlist, looks, zones, zoneSets, limits, reactionCount: reactions.length, tableLimits });
+      const timeline = normalizeTimelineBlock(config.timeline, { playlist, looks, zones, zoneSets, limits, reactionCount: reactions.length, paletteCount: palettes.length, tableLimits });
       return { playlist, ...(timeline ? { timeline } : {}) };
     })(),
   };
@@ -567,7 +572,7 @@ export function patchBoardToZones(patchBoard, strips = []) {
   return zones;
 }
 
-function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
+function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0, paletteCount = 0) {
   if (!Array.isArray(zones) || zones.length === 0) return [];
   return zones
     .slice(0, limits.zones)
@@ -584,6 +589,7 @@ function normalizeZones(zones, totalPixels, limits = CARD_LEGACY_TABLE_LIMITS, r
       ...normalizeBreatheSettings(z),
       customDrift: Boolean(z.customDrift),
       ...reactField(z, reactionCount),
+      ...paletteField(z, paletteCount),
       ...(z.evolve === true ? { evolve: true } : {}),
       // `continuous`: the zone's ranges are ONE pattern run in range order.
       // `mirrorOf`/`mirrorFlip`: after rendering, copy the source zone's
@@ -778,6 +784,7 @@ export function buildCardRuntimeConfig({
   flows,
   recipes,
   reactions,
+  palettes,
   shapeMap,
   kaleidoscopeMappings,
   syncZones,
@@ -805,6 +812,7 @@ export function buildCardRuntimeConfig({
     flows,
     recipes,
     reactions,
+    palettes,
     shapeMap,
     kaleidoscopeMappings,
     syncZones,
@@ -952,12 +960,12 @@ function normalizePatternIds(ids = []) {
     .filter(Boolean))];
 }
 
-function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
+function normalizeLooks(looks = [], patterns = normalizePatterns(DEFAULT_CARD_PATTERN_BANK), totalPixels = DEFAULT_CARD_LED.pixels, limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0, paletteCount = 0) {
   const input = Array.isArray(looks) && looks.length ? looks : patterns;
   return input.slice(0, limits.looks).map((look, index) => {
     const preset = sanitizeId(look.preset || look.patternId || look.id || `look-${index + 1}`);
     const id = sanitizeId(look.id || preset || `look-${index + 1}`);
-    const zones = normalizeLookZones(look.zones, limits, reactionCount);
+    const zones = normalizeLookZones(look.zones, limits, reactionCount, paletteCount);
     const pattern = DEFAULT_CARD_PATTERN_BANK.find(item => item.id === preset);
     const requestedMode = String(look.mode || '').trim().toLowerCase();
     const mode = zones.length
@@ -1036,7 +1044,7 @@ function normalizeNativeColorJourney(value, totalPixels) {
   } };
 }
 
-function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0) {
+function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, reactionCount = 0, paletteCount = 0) {
   if (!Array.isArray(zones) || !zones.length) return [];
   return zones.slice(0, limits.zones).map((zone, index) => ({
     id: sanitizeId(zone.id || `zone-${index + 1}`),
@@ -1051,6 +1059,7 @@ function normalizeLookZones(zones = [], limits = CARD_LEGACY_TABLE_LIMITS, react
     ...normalizeBreatheSettings(zone),
     customDrift: Boolean(zone.customDrift),
     ...reactField(zone, reactionCount),
+    ...paletteField(zone, paletteCount),
     ...(zone.evolve === true ? { evolve: true } : {}),
     ...mirrorFields(zone),
   })).filter(zone => zone.id && zone.patternId);
@@ -1063,6 +1072,20 @@ function normalizeReactions(value) {
     .filter(recipe => Array.isArray(recipe) && recipe.length === 11)
     .slice(0, 8)
     .map(recipe => recipe.map((byte, at) => clampInt(byte, 0, 0, at === 1 ? 1 : 255)));
+}
+
+// The root `palettes` table: at most 8 sets of 2 to 6 whole [r, g, b] stops.
+function normalizePalettes(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(stops => Array.isArray(stops) && stops.length >= 2 && stops.every(stop => Array.isArray(stop) && stop.length === 3))
+    .slice(0, 8)
+    .map(stops => stops.slice(0, 6).map(stop => stop.map(byte => clampInt(byte, 0, 0, 255))));
+}
+
+function paletteField(zone, paletteCount) {
+  const index = Number(zone?.palette);
+  return Number.isInteger(index) && index >= 1 && index <= paletteCount ? { palette: index } : {};
 }
 
 // A zone's 1-based reaction index, only when it names a recipe in the table.

@@ -184,7 +184,10 @@ export function LookSliders({ prefix, look, disabled, testIds = true, speedLabel
 export function swatchEntry(groupings, swatchId) {
   const found = swatchOf(groupings, swatchId);
   const pattern = found ? REAL_PATTERN_BY_ID.get(found.patternId) : null;
-  return found && pattern ? { ...found, pattern, label: found.custom ? found.name : pattern.label } : null;
+  if (!found || !pattern) return null;
+  // Other colours show on the tile, the dot strip and the trial too.
+  const shown = found.palette ? { ...pattern, pal: found.palette.stops } : pattern;
+  return { ...found, pattern: shown, label: found.custom ? found.name : pattern.label };
 }
 // What Feel and Sound edit: the selected layer's or strip's swatch, else the one focused while nothing is selected.
 export function editingSwatchOf(groupings, target, focusId) {
