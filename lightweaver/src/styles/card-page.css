@@ -3,8 +3,8 @@
 .app:has(.card-playback) .status-bar :is([data-testid="footer-firmware-status"], .sb-freshness) { display: none; }
 .card-workspace-screen .card-workspace-body.is-page > :is(.card-workspace-header, .card-settings)[hidden] { display: none; }
 .card-workspace-screen .card-workspace-body.is-page > .card-playback {
-  display: grid; place-items: center; min-height: 100%; width: 100%; max-width: none;
-  margin: 0; padding: var(--space-5) var(--space-4);
+  display: grid; place-items: center; min-block-size: 100%; width: 100%; max-width: none;
+  margin: 0; padding: var(--space-4);
 }
 .card-playback-actions {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
@@ -26,7 +26,7 @@
 .card-workspace-screen .card-playback .btn.primary {
   margin-top: var(--space-3); min-height: calc(var(--control-h) + var(--space-6)); font-size: var(--text-section);
 }
-.card-playback .btn svg { width: 1.25em; height: 1.25em; flex: none; }
+.card-playback .btn svg { width: var(--space-4); height: var(--space-4); flex: none; }
 .card-workspace-screen .card-playback .lw-link { justify-self: center; min-height: var(--control-h); }
 
 .card-page-canvas {
