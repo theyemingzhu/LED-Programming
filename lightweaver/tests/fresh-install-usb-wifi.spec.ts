@@ -960,6 +960,11 @@ test('leaving fresh USB recovery ignores a late port choice before opening the a
   await expect(resume).toHaveCount(0);
   await page.evaluate(() => (window as any).__finishResumeChoice());
   expect(await page.evaluate(() => (window as any).__resumeOpens)).toBe(0);
+  // Removing the recovery panel starts the lazy Layout import. Keep the
+  // HTTPS proxy alive until the destination mounts, and check again that
+  // the late choice never opened the port during that transition.
+  await expect(page.locator('.la:not(.la--header)').first()).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__resumeOpens)).toBe(0);
   expect(await serialCommands(page)).toEqual([]);
 });
 
