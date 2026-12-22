@@ -207,7 +207,9 @@ export function editingSwatchOf(groupings, target, focusId) {
 // The placed look (the Overlays panel, below) has its own component, OverlaysPanel.
 //
 // Flow, Feel and Sound live in the Motion panel (MotionPanel.jsx); it edits the swatch this panel focuses.
-export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, onExplore = null, beforeNew = null, focusId: focusIdProp, onFocusId = null }) {
+export function PatternPanel({ groupings, groupingId, target, update, recent = [], onPicked, swatchDrag, onEditSwatch, onSwatchContext = null, swatchActions = null, onExplore = null, beforeNew = null, onGalleryAll = null, focusId: focusIdProp, onFocusId = null }) {
+  // What "Gallery pace for all" did, shown until the next pick.
+  const [paceNote, setPaceNote] = useState('');
   // The dock holds the fold; outside a dock it is remembered under its old key.
   const [collapsed, setCollapsed, barDouble] = useDockFold(COLLAPSED_KEY);
   const [hoverId, setHoverId] = useState(null);
@@ -301,6 +303,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
 
   // The swatch id goes to the layer, or to the strip's own look.
   const choose = swatchId => {
+    setPaceNote('');
     if (!canPick) {
       if (target.kind === 'none') setFocusId(current => (current === swatchId ? null : swatchId));
       return;
@@ -496,6 +499,11 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
   // The panel menu: the three ways to lay the swatches out, as the foot's view button cycles them.
   const viewItems = VIEWS.map(item => ({ key: `view-${item.id}`, label: item.label, current: item.id === view, run: () => { setViewState(item.id); writeView(item.id); } }));
 
+  // Gallery pace for one look sits in its options; for every look it is in this panel's menu.
+  const menuItems = onGalleryAll
+    ? [...viewItems, { key: 'gallery-all', label: 'Gallery pace for all', run: () => { setCollapsed(false); setPaceNote(onGalleryAll()); } }]
+    : viewItems;
+
   return (
     <section className={`ptn${collapsed ? ' is-collapsed' : ''}`} data-testid="pattern-panel" aria-label="Swatches" data-tabbed="">
       <div className="pnl-bar" data-testid="pattern-titlebar" title="Double-click to fold or unfold"
@@ -504,7 +512,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                 aria-label={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'} title={collapsed ? 'Open the Swatches panel' : 'Fold the Swatches panel away'}
                 onClick={() => setCollapsed(!collapsed)} onDoubleClick={event => event.stopPropagation()}>{Icon.chevron}</button>
         <DockTitle title="Swatches"/>
-        <DockBarTools extra={viewItems}/>
+        <DockBarTools extra={menuItems}/>
       </div>
 
       {!collapsed && (
@@ -550,6 +558,7 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
               )}
             </div>
           </div>
+          {paceNote && <p className="ptn-pace-note" role="status" data-testid="gallery-pace-all-note">{paceNote}</p>}
           {/* The tool strip, pinned to the bottom of the body like the foot of Illustrator's Swatches panel. */}
           <div className="ptn-foot" role="toolbar" aria-label="Swatch tools" data-testid="pattern-foot"
 >
