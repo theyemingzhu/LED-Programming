@@ -177,8 +177,10 @@ export function AccountButton({ onOpen }) {
     <button type="button" className={`link-btn top-action top-account${signedIn ? ' is-signed-in' : ''}`}
       aria-label="Account" aria-description={label} title={label} data-tooltip={signedIn ? (name || 'Account') : label}
       data-tooltip-align="end" data-testid="topbar-account" onClick={onOpen}>
-      <span className="top-action-icon top-account-mark" aria-hidden="true">
-        {signedIn && initial ? <span className="top-account-initial">{initial}</span> : (
+      <span className={`top-action-icon top-account-mark${library.sessionCheckFailed ? ' is-warning' : ''}`} aria-hidden="true">
+        {library.sessionCheckFailed ? (
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></svg>
+        ) : signedIn && initial ? <span className="top-account-initial">{initial}</span> : (
           <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6" /></svg>
         )}
       </span>

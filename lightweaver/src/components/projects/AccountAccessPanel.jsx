@@ -403,7 +403,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
 
   if (library.sessionCheckFailed && !methods?.previewOnly) return (
-    <section className="cloud-library-guidance">
+    <section className="cloud-library-guidance session-recovery">
       <strong role="alert">Could not check your sign-in.</strong>
       <p>You can still work locally. Online saving is paused.</p>
       <button type="button" className="btn primary" onClick={() => {

@@ -319,6 +319,27 @@ test('a failed session check in Save leaves local saving available and asks for 
   expect(writes(state)).toEqual([]);
 });
 
+test('Open saved work on a narrow screen keeps its local and retry actions during a session outage', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, null);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
+  await page.goto('/');
+  await expect(page.getByTestId('front-door').getByRole('alert')).toContainText('Could not check your sign-in');
+  await named(page, 'Open the Studio').click();
+  await expect(page.getByTestId('topbar-account').locator('.is-warning')).toBeInViewport();
+  await named(page, 'Open saved work').click();
+  const check = named(page, 'Check sign-in again');
+  await expect(check).toBeInViewport();
+  expect((await check.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(named(page, 'Open file…')).toBeInViewport();
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  await check.click();
+  await expect(named(page, 'Continue with Google')).toBeVisible();
+  await expect(page.getByTestId('topbar-account').locator('.is-warning')).toHaveCount(0);
+  expect(writes(state)).toEqual([]);
+});
+
 test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {
   const state = await browserSession(context, baseURL!, second);
   let release!: () => void;
