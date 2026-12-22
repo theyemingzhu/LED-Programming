@@ -4,6 +4,10 @@ This is the no-code procedure for preparing one sellable Lightweaver card and ar
 
 ## Before each card
 
+**If the card has sockets marked USB and COM, plug the data cable into COM only.**
+Check the label on the board even if a port is already visible on the computer.
+For new artwork without a batch job, use the [regular card setup guide](hardware-setup.md).
+
 Have these ready:
 
 - A desktop or laptop running current Chrome or Edge. Phones, Safari, and Firefox cannot do the USB step.

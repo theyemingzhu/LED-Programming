@@ -4,6 +4,11 @@ This is the current ESP32-S3 card setup path. It requires a computer with a
 supported USB browser, a data-capable USB cable, the final LED power supply, and
 eyes on the physical strip.
 
+**Two sockets marked USB and COM? Use COM only for setup and flashing.**
+Look for **COM** printed on the card next to the socket. The other socket
+can appear in the browser’s port list even when setup cannot finish.
+If the card has a single USB socket, use that socket.
+
 Do not install WLED on a current Lightweaver card. WLED, Raspberry Pi hosting,
 and Madrix commissioning are deferred lanes documented separately in
 [`deferred-wled-hardware-setup.md`](deferred-wled-hardware-setup.md).
@@ -21,12 +26,14 @@ and Madrix commissioning are deferred lanes documented separately in
 
 ## 2. Install signed Lightweaver firmware
 
-1. Open [led.mandalacodes.com](https://led.mandalacodes.com) in a supported
-   desktop browser.
-2. Open **Card**, then **Install or update**.
-3. Connect the exact ESP32-S3 card when the browser asks.
-4. Let Studio inspect the target and signed release.
-5. Confirm the destructive erase only after Studio shows the expected card.
+1. For a new card and your own artwork, open [Install Lightweaver](https://led.mandalacodes.com/#screen=flash&mode=install)
+   in desktop Chrome or Edge. **Workshop** is for making copies of a verified batch job.
+2. Click **Find connected card**. If a port list appears, select this card’s serial port.
+3. Check for **ESP32-S3 card confirmed**, **16 MB** and the expected card ID.
+   If inspection fails before any write, check the socket label and try **Find connected card** again.
+4. Enter the target Wi-Fi details if the installer offers them.
+5. For a new card you intend to erase, tick the confirmation and click
+   **Erase card and install Lightweaver**. This removes all existing card data.
 6. Keep the USB cable connected until write verification and application restart
    complete.
 
@@ -35,14 +42,14 @@ Do not select a local binary or flash the public factory image manually unless
 the supported installer has failed and the deployment checklist explicitly
 directs technician recovery.
 
-## 3. Join the card setup network
+## 3. Finish Wi-Fi setup
 
-After the card restarts:
-
-1. Join the card network named `Lightweaver-XXXX`.
-2. Return to Studio and continue the same setup.
-3. Enter gallery or studio Wi-Fi credentials only on the card-owned page.
-4. Wait for Studio to verify the same card on the local network.
+Leave USB connected after the restart. Follow Studio’s Wi-Fi prompts and
+wait for it to verify the same card on the local network. If Studio asks
+you to finish on the card, join the `Lightweaver-XXXX` network it names,
+select **Open card setup**, and enter the target Wi-Fi details there.
+Return to the target network and the same Studio tab. A verified flash
+does not need to be repeated to finish Wi-Fi setup.
 
 The normal customer path does not require typing `192.168.4.1`,
 `lightweaver.local`, or a numeric LAN address. Manual local addresses belong

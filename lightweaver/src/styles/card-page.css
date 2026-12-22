@@ -54,6 +54,14 @@
   .card-workspace-screen .card-workspace-body.is-page .sh-step[data-current="false"] { display: none; }
   .card-workspace-screen .card-workspace-body.is-page .sh-step > .btn { align-self: stretch; min-height: calc(var(--control-h) + var(--space-1)); }
   .card-workspace-screen .card-workspace-body.is-page .sh-art-wrap { display: none; }
+  /* The socket label matters before the first connection. Keep the action full width. */
+  .card-workspace-screen .card-workspace-body.is-page .sh-steps[data-current="card"] > .sh-step[data-current="true"] {
+    display: grid; grid-template-columns: 4rem minmax(0, 1fr); column-gap: var(--space-2); align-items: center;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .sh-steps[data-current="card"] .sh-art-wrap {
+    display: block; align-self: center;
+  }
+  .card-workspace-screen .card-workspace-body.is-page .sh-steps[data-current="card"] .btn { grid-column: 1 / -1; }
   .card-workspace-screen .card-workspace-body.is-page .first-run-guide { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: var(--space-3); }
 
   /* ── page bar ── */

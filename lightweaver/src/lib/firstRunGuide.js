@@ -72,7 +72,7 @@ export function deriveFirstRunGuide({
     {
       id: 'card', number: 1, art: 'plug', done: connected,
       headline: 'Connect your card',
-      line: 'Use a USB data cable.',
+      line: 'USB data cable. Two sockets? Use COM.',
       door: 'Find my card',
     },
     {

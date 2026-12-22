@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { usbOpenFailure } from './serialPortSelection.js';
 import {
   buildProductionDiagnostic,
   classifyProductionPhysicalFailure,
@@ -16,6 +17,8 @@ const CASES = [
   ['unsupported-card', 'LW-USB-106', 'retry-usb', 'no', 'yes'],
   ['disconnect-phase', 'LW-USB-107', 'release-usb', 'unknown', 'unknown'],
   ['usb-ownership-uncertain', 'LW-USB-108', 'release-usb', 'unknown', 'unknown'],
+  ['usb-inspection-failed', 'LW-USB-109', 'retry-usb', 'no', 'yes'],
+  ['usb-permission', 'LW-USB-110', 'retry-usb', 'no', 'yes'],
   ['wrong-card-reconnect', 'LW-CARD-201', 'reconnect-expected-card', 'no', 'yes'],
   ['card-page-unavailable', 'LW-CARD-202', 'reconnect-expected-card', 'no', 'yes'],
   ['restore-failure', 'LW-LOAD-301', 'verify-restore', 'unknown', 'yes'],
@@ -58,6 +61,37 @@ test('uncertain USB release always outranks later recovery and requires a safe r
     assert.equal(recovery.usbReleased, 'unknown');
     assert.equal(recovery.action.id, 'release-usb');
     assert.match(recovery.action.label, /Release USB/i);
+  }
+});
+
+test('a released, unchanged Workshop USB attempt reports its cause and offers a direct retry', () => {
+  const cases = [
+    [usbOpenFailure({}, new DOMException('private port name', 'NetworkError')), 'port-busy'],
+    [usbOpenFailure({}, new DOMException('private port name', 'NotAllowedError')), 'usb-permission'],
+    [new DOMException('private port name', 'SecurityError'), 'usb-permission'],
+    [usbOpenFailure({}, new DOMException('private port name', 'NotFoundError')), 'disconnect-phase'],
+    [usbOpenFailure({ connected: false }, new DOMException('private port name', 'NetworkError')), 'disconnect-phase'],
+    [new Error('Failed to connect with the device: No serial data received.'), 'usb-inspection-failed'],
+    [new Error('Failed to connect with the device: Timed out waiting for packet header'), 'usb-inspection-failed'],
+    [new Error('private port name'), 'usb-inspection-failed'],
+    [new Error('Device disconnected'), 'disconnect-phase'],
+  ];
+  for (const phase of ['connect-card', 'inspect']) {
+    for (const [error, expected] of cases) {
+      const context = { phase, cardChanged: 'no', usbReleased: 'yes' };
+      const result = inferProductionFailure(error, context);
+      assert.equal(result.kind, expected);
+      assert.equal(result.action.id, 'retry-usb');
+      assert.doesNotMatch(JSON.stringify(result), /private port name|Release USB safely/);
+      for (const usbReleased of ['unknown', 'no']) {
+        const blocked = inferProductionFailure(error, { ...context, usbReleased });
+        assert.equal(blocked.action.id, 'release-usb');
+      }
+    }
+  }
+  for (const phase of ['install', 'restore', 'reconnect']) {
+    const result = inferProductionFailure(new Error('USB disconnected'), { phase, cardChanged: 'unknown', usbReleased: 'yes' });
+    assert.notEqual(result.action.id, 'retry-usb');
   }
 });
 
