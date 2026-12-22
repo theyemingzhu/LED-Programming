@@ -16,10 +16,11 @@ const FINGERPRINT = 'b'.repeat(64);
 // The fixture controls the public signer readiness response. The dev server
 // cannot sign real grants; production uses GET /api/firmware/update-grant.
 async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 'progress', capabilityShape = 'current', { returnHash = '', grantProbe = 'ready' }: { returnHash?: string, grantProbe?: 'ready' | 'blocked' | 'service-unavailable' } = {}) {
-  if (['reload-disconnected', 'in-place-disconnect'].includes(outcome)) {
+  if (['reload-disconnected', 'in-place-disconnect'].includes(outcome) || outcome.startsWith('usb-lan-')) {
     const exactRestartedStatus = {
       app: 'Lightweaver', provisioningContractVersion: 1,
-      cardId: CARD_ID, bootId: 'boot-new', projectHead: HEAD, projectFingerprint: FINGERPRINT,
+      cardId: CARD_ID, bootId: outcome === 'usb-lan-stale' ? 'boot-old' : 'boot-new',
+      projectHead: HEAD, projectFingerprint: outcome === 'usb-lan-changed' ? 'c'.repeat(64) : FINGERPRINT,
       projectId: 'recovered-project', projectRevision: 7,
       firmwareVersion: '1.2.0', buildId: TARGET_BUILD, buildNumber: 1300,
       runtimePhase: 'ready', knownGoodProject: true, commandReady: true,
@@ -37,6 +38,9 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
     if (!restoreInterruptedTransfer) {
       localStorage.clear();
       sessionStorage.clear();
+    }
+    if (outcome === 'paired-usb') {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId }));
     }
     (window as any).__LW_GRANT_PROBE_RESULT_FOR_TEST__ = grantProbe === 'blocked'
       ? { state: 'unavailable', reason: 'no-grant-service' }
@@ -61,6 +65,8 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       ...(mode === 'usb' ? { mode } : {}),
       card: { id: cardId, cardId, firmwareVersion: recovering ? '1.2.0' : '1.1.1', buildId: recovering ? targetBuild : oldBuild, buildNumber: recovering ? 1300 : 1198 },
       readiness: {
+        ...(outcome.startsWith('usb-lan-') ? { host: 'lightweaver.local' } : {}),
+        ...(outcome === 'paired-usb' ? { host: 'lightweaver.local', commandReady: true, buildNumber: 1198 } : {}),
         cardId, bootId: recovering ? 'boot-new' : 'boot-old', projectHead: blankRecovery ? '' : head, projectFingerprint: blankRecovery ? '' : fingerprint,
         firmwareVersion: recovering ? '1.2.0' : '1.1.1', buildId: recovering ? targetBuild : oldBuild,
         firmwareUpdate: { phase: recovering ? 'valid' : 'idle', rollbackReason: '' },
@@ -96,18 +102,28 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       && JSON.parse(restoreInterruptedTransfer)?.phase === 'commit-pending') {
       (window as any).__LW_LOAD_UPDATE_RELEASE_FOR_TEST__ = async () => { throw new Error('Release temporarily unavailable'); };
     }
-    (window as any).__LW_PRESERVING_RECONNECT_TIMEOUT_MS__ = ['reload-disconnected', 'lost-commit-reply', 'rollback', 'in-place-disconnect', 'legacy-full-ack'].includes(outcome) ? 800 : 75;
-    (window as any).__LW_RUN_PRESERVING_USB_BOOTSTRAP_FOR_TEST__ = async ({ onProgress }: any) => {
+    (window as any).__LW_PRESERVING_RECONNECT_TIMEOUT_MS__ = outcome.startsWith('usb-lan-') ? 2500
+      : ['reload-disconnected', 'lost-commit-reply', 'rollback', 'in-place-disconnect', 'legacy-full-ack'].includes(outcome) ? 800 : 75;
+    (window as any).__LW_RUN_PRESERVING_USB_BOOTSTRAP_FOR_TEST__ = async ({ onProgress, beforeWrite }: any) => {
+      if (outcome === 'usb-preflight-refusal') throw new Error('Unsupported partition table. Nothing was written.');
+      await beforeWrite();
       onProgress({ phase: 'updating', progress: 1 });
-      onProgress({ phase: 'verifying', progress: 1 });
-      if (outcome === 'usb-verifying') await new Promise(() => {});
+      onProgress({ phase: 'verifying', progress: 1, readbackBytes: Math.floor(imageBytes.length / 2) });
+      if (outcome === 'usb-verifying' || outcome === 'paired-usb') await new Promise(() => {});
+      if (outcome.startsWith('usb-lan-')) {
+        onProgress({ phase: 'verifying', progress: 1, readbackBytes: imageBytes.length });
+        throw Object.assign(new Error('Reset acknowledgement lost'), {
+          code: 'usb-update-verification-unknown', imageVerified: outcome !== 'usb-lan-unverified',
+        });
+      }
       return { ok: true };
     };
-    if (mode === 'usb') {
+    if (mode === 'usb' || outcome === 'paired-usb') {
       // These update tests still use the real Find connected card transition:
       // the fake card must be explicitly inspected before the write CTA exists.
       (window as any).__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
-        connection: { loader: {}, transport: { device: {}, disconnect: async () => true } },
+        connection: { loader: {}, transport: { device: outcome.startsWith('usb-lan-')
+          ? { getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }) } : {}, disconnect: async () => true } },
         hardware: { cardId, chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024,
           source: 'usb-flash', firmwareVersion: '1.1.1', buildId: oldBuild, buildNumber: 1198 },
       });
@@ -219,7 +235,8 @@ async function openPreservingUsbWifiFixture(page: any, { eligible = true, wrongC
         compatibility: { minimumBootstrapBuild: 1198 }, preservation: { dataPartitionsIncluded: false } },
       ticketBytes: new Uint8Array([1]), ticketSha256: '4'.repeat(64), ticketSignature: new Uint8Array(64), imageBytes: new Uint8Array([0xe9, 1, 2]),
     });
-    (window as any).__LW_RUN_PRESERVING_USB_BOOTSTRAP_FOR_TEST__ = async ({ onProgress }: any) => {
+    (window as any).__LW_RUN_PRESERVING_USB_BOOTSTRAP_FOR_TEST__ = async ({ onProgress, beforeWrite }: any) => {
+      await beforeWrite();
       state.bootstrapRuns += 1;
       if (bootstrapFailure) {
         onProgress({ phase: 'updating', progress: 1 });
@@ -317,7 +334,7 @@ test('[preserving-usb-wifi] a verified preserving USB write continues through fr
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, httpsStudio: true });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   const form = page.getByTestId('usb-wifi-setup');
@@ -376,6 +393,10 @@ test('[preserving-usb-wifi-copy] one Wi-Fi heading keeps help available without 
   await expect(form.getByRole('button', { name: 'Show Wi-Fi password' })).toBeVisible();
   await expect(form.getByRole('checkbox', { name: /open network/ })).toBeVisible();
   await expect(form.getByRole('button', { name: 'Scan nearby networks' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Reconnect USB setup' })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Use card setup page instead' })).toHaveCount(0);
+  await form.getByTestId('usb-wifi-other-options').locator('summary').click();
   await expect(form.getByRole('button', { name: 'Use card setup page instead' })).toBeVisible();
   await page.screenshot({ path: '/tmp/lightweaver-preserving-wifi-copy-2107.png', fullPage: true });
 });
@@ -393,6 +414,7 @@ test('[preserving-usb-wifi-fallback] card-page choice opens Wi-Fi setup and keep
     }) as typeof window.open;
   });
 
+  await page.getByTestId('usb-wifi-other-options').locator('summary').click();
   await page.getByRole('button', { name: 'Use card setup page instead', exact: true }).click();
 
   const opened = await page.evaluate(() => (window as any).__wifiPageOpens as string[]);
@@ -499,8 +521,10 @@ test('[preserving-usb-wifi] same-form attempt check keeps the live USB session a
   await expect(form.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
   await form.getByTestId('usb-wifi-ssid').fill('Gallery network');
   await form.getByTestId('usb-wifi-password').fill('gallerypass123');
-  await form.getByRole('button', { name: 'Join Wi-Fi over USB' }).click();
+  await form.getByTestId('usb-wifi-password').press('Enter');
   await expect(form.getByTestId('usb-wifi-failure-details')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Check current attempt' })).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.provisions)).toBe(1);
   const before = await page.evaluate(() => ({
     opens: (window as any).__preservingUsbWifi.opens,
     closes: (window as any).__preservingUsbWifi.closes,
@@ -587,7 +611,7 @@ test('[usb-unknown-recovery] failed readback automatically verifies the same sel
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, bootstrapFailure: true });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   await expect(panel.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
@@ -607,7 +631,7 @@ test('[usb-unknown-recovery] automatic recovery with a mismatched running build 
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, bootstrapFailure: true, wrongBuild: true });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   await expect(panel).toContainText('USB transfer verification did not finish (Invalid head packet 0x45)');
@@ -623,7 +647,7 @@ test('[usb-unknown-recovery] automatic recovery of a configured card reports the
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, bootstrapFailure: true, eligible: false });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   await expect(panel).toContainText('already has Wi-Fi or a project; reconnect its card page to finish checking setup');
@@ -689,6 +713,16 @@ test('[usb-ch340-recovery] a UART adapter explains the LAN option without resett
   });
 });
 
+test('[usb-ch340-runtime] a responding UART can verify the exact runtime without a ROM reset', async ({ page }) => {
+  await openPreservingUsbWifiFixture(page, { ch340: true, savedPhase: 'restarting' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Resume Wi-Fi setup with USB' }).click();
+  await expect(page.getByTestId('usb-wifi-status')).toContainText('Exact card and firmware verified');
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi)).toMatchObject({
+    romConnects: 0, resets: 0, bootstrapRuns: 0, provisions: 0,
+  });
+});
+
 test('[factory-exact-card] factory recovery only offers erase after selecting the intended card', async ({ page }) => {
   await openPreservingUsbWifiFixture(page, { savedUpdate: false });
   await page.evaluate(() => {
@@ -708,11 +742,16 @@ test('[factory-exact-card] factory recovery only offers erase after selecting th
   await find.click();
   await expect(page.getByRole('alert')).toContainText(/different card|expected.*lw-b0fe81f61b44/i);
   await expect(erase).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(0);
   await find.click();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(1);
   await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
   await expect(erase).toBeDisabled();
   await page.getByRole('checkbox', { name: 'I understand this will erase everything currently stored on this card.' }).check();
   await expect(erase).toBeEnabled();
+  await page.getByRole('button', { name: 'Change connected card' }).click();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.portRequests)).toBe(2);
+  await expect(erase).toBeDisabled();
 });
 
 test('[usb-lan-recovery] Setup verifies an interrupted USB transfer over the card bridge without touching Tree', async ({ page }, testInfo) => {
@@ -881,7 +920,7 @@ test('preserving update: a card without software grants offers preserving USB wi
   await expect(panel.getByRole('checkbox', { name: /physically confirmed/i })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Start secure Wi-Fi update' })).toHaveCount(0);
   await expect(panel).toContainText('cannot authorize a Wi-Fi update');
-  await expect(panel.getByRole('button', { name: 'Use preserving USB update instead' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Continue with USB' })).toHaveClass(/btn-lg/);
   expect(await page.evaluate(() => (window as any).__LW_UPDATER_ARGUMENTS__)).toEqual([]);
 });
 
@@ -911,7 +950,8 @@ test('preserving update: an origin with no grant service gives a software recove
   await expect(blocked).toBeVisible();
   await expect(blocked).toContainText('no firmware update service');
   await expect(blocked).toContainText('Open led.mandalacodes.com');
-  await expect(panel.getByRole('button', { name: 'Use preserving USB update instead' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Continue with USB' })).toHaveClass(/btn-lg/);
+  await expect(panel.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/firmware-update-blocked.png', fullPage: true });
   expect(await page.evaluate(() => (window as any).__LW_UPDATER_ARGUMENTS__)).toEqual([]);
   await expect(blocked).not.toContainText(/sign.in|account/i);
@@ -925,7 +965,7 @@ test('preserving update: unavailable public signer offers retry and USB without 
   await expect(panel.getByRole('button', { name: 'Start secure Wi-Fi update' })).toHaveCount(0);
   await expect(panel).toContainText('cannot reach its firmware update service');
   await expect(panel.getByRole('button', { name: 'Check again' })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Use preserving USB update instead' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Continue with USB' })).toHaveClass(/btn-lg/);
   await expect(panel).not.toContainText(/sign.in|account/i);
   await expect(page.getByRole('dialog', { name: 'Projects' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__LW_UPDATER_ARGUMENTS__)).toEqual([]);
@@ -934,6 +974,7 @@ test('preserving update: unavailable public signer offers retry and USB without 
   }));
   await panel.getByRole('button', { name: 'Check again' }).click();
   await expect(panel.getByRole('button', { name: 'Start secure Wi-Fi update' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Use USB instead' })).not.toHaveClass(/btn-lg/);
   await expect(page.getByRole('dialog', { name: 'Projects' })).toHaveCount(0);
 });
 
@@ -1008,7 +1049,7 @@ test('preserving USB recovery reaches saved project playback on the same card', 
 
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   const form = page.getByTestId('usb-wifi-setup');
@@ -1077,7 +1118,7 @@ test('preserving USB recovery refuses to pair a different card at the joined add
   await openPreservingUsbWifiFixture(page, { savedUpdate: false, httpsStudio: true, reconnectTimeoutMs: 8000 });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   const panel = page.getByTestId('preserving-update-panel');
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   const form = page.getByTestId('usb-wifi-setup');
@@ -1430,10 +1471,14 @@ test('preserving update: older card offers one USB bootstrap and separates facto
   await expect(panel.getByTestId('preserving-usb-inspection-required')).toContainText('Select and verify this exact USB card');
   await expect(panel.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Find connected card' }).click();
-  await expect(panel.getByRole('button', { name: 'Update once over USB' })).toBeVisible();
-  await expect(panel).toContainText('Future updates use Wi-Fi');
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
+  await expect(panel.getByRole('checkbox', { name: /selected USB card/i })).not.toBeChecked();
+  await expect(panel).toContainText('Keep USB connected until the card restarts.');
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
   await expect(panel).not.toContainText(/erase all|flash address|choose.*file/i);
   const recovery = page.getByText('Factory reset and reinstall', { exact: true });
+  await expect(recovery).toBeHidden();
+  await panel.getByText('Other recovery options', { exact: true }).click();
   await expect(recovery).toBeVisible();
   await recovery.click();
   await expect(page.getByText(/permanently removes Wi-Fi, projects, patterns, wiring, and settings/i)).toBeVisible();
@@ -1443,20 +1488,110 @@ test('preserving update: completed USB send visibly acknowledges readback verifi
   await openPreservingFixture(page, 'usb', 'usb-verifying');
   const panel = page.getByTestId('preserving-update-panel');
   await page.getByRole('button', { name: 'Find connected card' }).click();
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await expect(panel).not.toContainText('Briefly press BOOT');
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
-  const phaseStatus = panel.locator('.install-release.ready[role="status"]');
-  await expect(phaseStatus).toHaveText('Upload complete · checking the saved update');
+  const phaseStatus = panel.getByTestId('preserving-readback-progress');
+  await expect(phaseStatus).toContainText('Upload complete · checking the saved update');
+  // The small test image contains three bytes, one of which has arrived.
+  await expect(phaseStatus.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+  await expect(panel.getByTestId('preserving-usb-recovery')).toHaveCount(0);
+  await expect(panel.getByTestId('preserving-usb-wifi-resume')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change connected card' })).toHaveCount(0);
   await expect(phaseStatus).not.toContainText('Sending signed update');
+  await expect(panel).not.toContainText('Checking restarted card');
+  await expect(panel).toContainText('Before update');
+  // A setup step or the Connection Center releasing the inspection used
+  // to reset the chip in the middle of a preserving write.
+  await expect(page.getByRole('button', { name: 'Set up card', exact: true })).toHaveCount(0);
+  const protectedWrite = await page.evaluate(async () => {
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    const { releaseActiveUsbInspection } = await import('/src/lib/usbInspection.js');
+    const attempt = await releaseActiveUsbInspection();
+    return { blocked: leave.defaultPrevented, released: attempt.released };
+  });
+  expect(protectedWrite).toEqual({ blocked: true, released: false });
+  await expect(phaseStatus).toBeVisible();
 });
+
+test('[paired-usb] one named confirmation after the live pair matches the USB inspection', async ({ page }) => {
+  await openPreservingFixture(page, 'wifi', 'paired-usb', 'current', { grantProbe: 'blocked' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Continue with USB' }).click();
+  const update = panel.getByRole('button', { name: 'Update ' + CARD_ID, exact: true });
+  await expect(update).toBeVisible();
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+  await update.click();
+  await expect(panel.getByTestId('preserving-readback-progress')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_firmware_update_session_v1') || 'null')?.previousBootId)).toBe('boot-old');
+});
+
+test('[paired-usb] changing a pair before confirmation blocks the write', async ({ page }) => {
+  await openPreservingFixture(page, 'wifi', 'paired-usb', 'current', { grantProbe: 'blocked' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Continue with USB' }).click();
+  const update = panel.getByRole('button', { name: 'Update ' + CARD_ID, exact: true });
+  await expect(update).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: 'lw-aaaaaaaaaaaa' }));
+    (document.querySelector('[data-testid="confirm-paired-usb-update"]') as HTMLButtonElement).click();
+  });
+  await expect(panel.getByRole('alert')).toContainText('The paired card changed');
+  await expect(panel.getByTestId('preserving-readback-progress')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+});
+
+test('preserving update: USB preflight refusal requires inspection but never leaves a transfer to recover', async ({ page }) => {
+  await openPreservingFixture(page, 'usb', 'usb-preflight-refusal');
+  const panel = page.getByTestId('preserving-update-panel');
+  const find = page.getByRole('button', { name: 'Find connected card' });
+  await find.click();
+  await panel.getByRole('checkbox', { name: /selected USB card/i }).check();
+  await panel.getByRole('button', { name: 'Start preserving update' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Nothing was written');
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  await expect(panel.getByTestId('preserving-usb-recovery')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+  await find.click();
+  await expect(panel.getByRole('checkbox', { name: /selected USB card/i })).not.toBeChecked();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
+});
+
+for (const scenario of ['verified', 'stale', 'changed', 'unverified']) {
+  test(`[usb-lan-recovery] reset acknowledgement lost with ${scenario} evidence`, async ({ page }) => {
+    await openPreservingFixture(page, 'usb', 'usb-lan-' + scenario);
+    const panel = page.getByTestId('preserving-update-panel');
+    const find = page.getByRole('button', { name: 'Find connected card' });
+    await find.click();
+    await panel.getByRole('checkbox', { name: /selected USB card/i }).check();
+    await panel.getByRole('button', { name: 'Start preserving update' }).click();
+    if (scenario === 'verified') {
+      await expect(panel).toContainText('Reconnected');
+      await expect(panel.getByTestId('preserving-update-continue')).toHaveText('Open Patterns');
+      await expect(panel.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
+      await expect(panel.getByTestId('preserving-usb-wifi-resume')).toHaveCount(0);
+      expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+      expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+    } else {
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(panel).not.toContainText('Reconnected');
+      await expect(panel.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
+      const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_firmware_update_session_v1') || 'null'));
+      expect(saved?.phase).toBe(scenario === 'unverified' ? 'verification-unknown' : 'restarting');
+    }
+    await expect(find).toHaveCount(0);
+  });
+}
 
 test('preserving update: USB reset ends with an actionable bounded reconnect failure', async ({ page }) => {
   await openPreservingFixture(page, 'usb', 'usb-timeout');
   const panel = page.getByTestId('preserving-update-panel');
   await page.getByRole('button', { name: 'Find connected card' }).click();
-  await panel.getByRole('button', { name: 'Update once over USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await panel.getByRole('checkbox', { name: /selected USB card.*lw-b0fe81f61b44/i }).check();
   await panel.getByRole('button', { name: 'Start preserving update' }).click();
   await expect(panel.getByRole('alert')).toContainText(/could not verify the restarted card/i);
@@ -1552,7 +1687,7 @@ test('[factory-ota-door] an exact factory AP card ready for firmware update open
   const panel = page.getByTestId('preserving-update-panel');
   await expect(panel).toContainText('no firmware update service');
   await expect(panel.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Use preserving USB update instead' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Continue with USB' })).toBeVisible();
   expect(preflightCalls).toBe(0);
   expect(card.requests.filter(request => request.method === 'GET' && request.path === '/api/status').length)
     .toBeGreaterThanOrEqual(statusReadsBeforeStart);
@@ -1621,6 +1756,9 @@ test('[factory-ota-direct-unavailable] a bridge-proven factory card keeps the pr
   await expect(panel.getByTestId('preserving-usb-inspection-required')).toContainText('Select and verify this exact USB card');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
+  // Cancelling the chooser can leave a local HTTPS fixture fetch in flight.
+  // Finish it before closing the context so a real route error still fails.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('[F34-one-door] a connected, capable card opens straight on the preserving Wi-Fi update panel, never the USB eraser', async ({ page }) => {
@@ -1653,6 +1791,31 @@ test('[F34-one-door] a connected, capable card opens straight on the preserving 
   expect(crashes, 'the screen crashed').toEqual([]);
 });
 
+test('[development-door] a newer development card never invites an accidental downgrade', async ({ page }) => {
+  const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+  const spec = { ...realCardOlderBuildSpec(), buildId: 'dev', buildNumber: 0, firmwareVersion: '9.0.0' };
+  const card = createCardSimulator(spec, { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  await page.addInitScript(releaseManifest => {
+    (window as any).__LW_LOAD_UPDATE_RELEASE_FOR_TEST__ = async () => ({ manifest: releaseManifest });
+  }, manifest);
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await expect(panel.getByRole('heading', { name: 'This card has newer firmware' })).toBeVisible({ timeout: 15000 });
+  await expect(panel.getByTestId('preserving-release-status')).toContainText('development version 9.0.0');
+  await expect(panel).toContainText(`Latest signed release · ${manifest.firmwareVersion}`);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'development-build');
+  await expect(panel.getByRole('button', { name: /Start secure Wi-Fi update|Factory reset/ })).toHaveCount(0);
+  await panel.getByText('Need another way?').click();
+  await expect(panel.getByRole('button', { name: 'Review the older release over USB' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to Card' })).toHaveCount(1);
+  await panel.getByRole('link', { name: 'Open Patterns' }).click();
+  await expect(page).toHaveURL(/screen=pattern/);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path.includes('firmware'))).toEqual([]);
+});
+
 test('[same-build-door] a connected configured card stays safe when the signed release resolves to its installed build', async ({ page }, info) => {
   const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
   const { buildId, buildNumber, firmwareVersion } = manifest;
@@ -1676,8 +1839,9 @@ test('[same-build-door] a connected configured card stays safe when the signed r
   await expect(panel.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
   await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'current');
   await page.screenshot({ path: info.outputPath('firmware-current.png') });
-  await panel.getByRole('link', { name: 'Back to Card' }).click();
-  await expect(page).toHaveURL(/section=overview/);
+  await expect(panel.getByRole('link', { name: 'Open Patterns' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Card' }).click();
+  await expect(page).toHaveURL(/section=(?:setup|overview)/);
   await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`);
   await expect(page.getByRole('heading', { name: 'Firmware is up to date' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Update over Wi-Fi' })).toHaveCount(0);
@@ -1690,6 +1854,7 @@ test('[same-build-door] a connected configured card stays safe when the signed r
   await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Update Lightweaver' })).toBeVisible();
   await expect(page.getByText('Erase card and install Lightweaver')).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('[F35-reach] a card the footer calls Connected is never reported unreachable on the install screen', async ({ page }) => {
@@ -1737,9 +1902,16 @@ test('[F35-reach] a card the footer calls Connected is never reported unreachabl
  * availability never depends on the runner's own Web Serial support. */
 async function stubWebSerialSupport(page: import('@playwright/test').Page) {
   await page.addInitScript(() => {
+    (window as any).__chooserRequests = 0;
     Object.defineProperty(navigator, 'serial', {
       configurable: true,
-      value: { requestPort: async () => ({}) },
+      value: {
+        getPorts: async () => [],
+        requestPort: async () => {
+          (window as any).__chooserRequests += 1;
+          throw new DOMException('Cancelled', 'NotFoundError');
+        },
+      },
     });
   });
 }
@@ -1774,9 +1946,12 @@ test('[F40-usb-door] a card that cannot take a Wi-Fi update yet leads with the o
 
   await primary.click();
   await expect(panel.getByRole('heading', { name: 'On this card' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__chooserRequests)).toBe(1);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(panel.getByTestId('preserving-usb-inspection-required')).toContainText('Select and verify this exact USB card');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Update once over USB' })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('[F40-wifi-ready] a card that CAN take a Wi-Fi update leads with Wi-Fi and still offers the USB door', async ({ page }) => {
@@ -1798,14 +1973,14 @@ test('[F40-wifi-ready] a card that CAN take a Wi-Fi update leads with Wi-Fi and 
     'a card that can take a Wi-Fi update right now must not be told otherwise',
   ).toHaveCount(0);
 
-  // Wi-Fi leads (simpler-journeys C6): its start button, or straight away the
-  // reason it cannot start yet (here: this Studio has no grant service). The
-  // USB door stays beside it as an ordinary button.
-  await expect(panel.getByRole('button', { name: 'Start secure Wi-Fi update' }).or(panel.getByTestId('software-grant-blocked'))).toBeVisible();
+  // The service is unavailable here. Explain why and highlight the one
+  // working route. A card with working grants still leads with Wi-Fi.
+  await expect(panel.getByTestId('software-grant-blocked')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Update over Wi-Fi' })).toHaveCount(0);
-  const usb = panel.getByRole('button', { name: 'Use preserving USB update instead' });
+  const usb = panel.getByRole('button', { name: 'Continue with USB' });
   await expect(usb).toBeVisible();
-  await expect(usb).not.toHaveClass(/btn-lg/);
+  await expect(usb).toHaveClass(/btn-lg/);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('Card Home retains an unchecked saved-look notice after shell-only recovery and reload', async ({ page }, testInfo) => {

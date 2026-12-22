@@ -164,6 +164,21 @@ export function isCardAlreadyCurrent(prepared, status = {}) {
     && status.outputReady === true;
 }
 
+// The project check just read /firmware-info and /status together. Only
+// that specific successful read can serve as the first readiness sample.
+// A later action, another card or boot, and a page relay all read afresh.
+export function canReuseDeploymentRead(prepared, read, link, host, now = Date.now()) {
+  const status = read?.status;
+  const age = now - read?.at;
+  return Boolean(read?.verified && Number.isFinite(age) && age >= 0 && age <= 1000
+    && host && read.host === host && link?.host === host
+    && read.transport === 'direct' && link.transport === 'direct' && link.state === 'connected-direct'
+    && status?.cardId && status.cardId === link.card?.id && status.cardId === link.expectedCard?.id
+    && status.bootId && status.bootId === link.validatedBootId
+    && status.bootId === link.readiness?.bootId && !status.safeMode && !status.wiringProbation?.active
+    && isCardAlreadyCurrent(prepared, status));
+}
+
 // Whether a save is a rewire the card stages for the light test is decided by
 // cardRewire (cardRewireRule.js), which mirrors the firmware for the
 // capabilities the card reports (powerSavesDirectly, directionSavesDirectly,

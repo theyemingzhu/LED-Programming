@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import { generateServiceWorker } from '../scripts/generate-service-worker.mjs';
 
@@ -44,6 +45,36 @@ test('generated public worker is deterministic, offline-first for shell, and nev
     assert.ok(first.precache.includes('/mapper.html'));
     assert.ok(first.precache.includes('/app-icons/icon-512.png'), 'the installed app keeps its icon offline');
     assert.match(worker, /networkFirst\(request, '\/mapper\.html'\)/);
+
+    // During an update the active worker still owns the last complete
+    // shell. The newer HTML cannot be used offline until its assets arrive.
+    const origin = 'https://studio.example';
+    const listeners = {};
+    let online = true;
+    const stored = new Map(first.precache.map(path => [path, 'original ' + path]));
+    const cache = {
+      match: async request => stored.get(request),
+      put: async (request, response) => stored.set(request, response),
+    };
+    const newer = { ok: true, clone() { return this; } };
+    runInNewContext(worker, {
+      self: { location: { origin }, addEventListener(type, cb) { listeners[type] = cb; } },
+      caches: { open: async () => cache },
+      URL,
+      fetch: async () => {
+        if (!online) throw Error('network disconnected during update');
+        return newer;
+      },
+    });
+    const load = request => new Promise(resolve => listeners.fetch({ request, respondWith: resolve }));
+    for (const [url, path] of [['/', '/index.html'], ['/mapper.html', '/mapper.html'], ['/studio-release.json', '/studio-release.json']]) {
+      const request = { url: origin + url, method: 'GET', mode: url.endsWith('.json') ? 'cors' : 'navigate' };
+      online = true;
+      assert.equal(await load(request), newer);
+      online = false;
+      assert.equal(await load(request), 'original ' + path);
+    }
+    assert.equal(stored.size, first.precache.length);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

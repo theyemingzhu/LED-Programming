@@ -10,9 +10,10 @@ import { FirstInstallLightCheck } from './FirstInstallLightCheck.jsx';
 // vanish with it. Mounted once beside the light-check overlay, it is the one
 // owner of the check whatever screen is showing.
 export function FirstInstallCheckSheet({ cardHost = '' }) {
-  const phase = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState).phase;
+  const { phase, cardId: installedId } = useSyncExternalStore(subscribeFirstInstallState, getFirstInstallState, getFirstInstallState);
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   if (phase !== 'checking') return null;
+  const connectedId = cardLink.card?.id || cardLink.readiness?.cardId || '';
   const finish = next => {
     // The card lit the check, so it is no longer blank: nothing to hold.
     resetFirstInstallState();
@@ -29,10 +30,12 @@ export function FirstInstallCheckSheet({ cardHost = '' }) {
         <div className="card-setup-overlay-body first-install-check-body">
           <FirstInstallLightCheck
             host={cardHost || cardLink.host}
+            cardId={!installedId || connectedId === installedId ? connectedId : ''}
             transport={cardLink.transport}
             bootId={cardLink.readiness?.bootId || ''}
             onDone={({ colourFixed }) => finish(colourFixed ? '#screen=card&section=setup' : '#screen=pattern')}
             onOpenLayout={() => finish('#screen=layout&mode=draw')}
+            onClose={() => finish('#screen=card&section=overview')}
           />
         </div>
       </section>

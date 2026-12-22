@@ -119,6 +119,15 @@
   <script type="module">
     if (window.location.protocol !== 'file:') {
       import('/src/main.jsx').catch(() => window.showStudioStartupFailure());
+      // A reload during USB setup already has a destination. Load its
+      // screen alongside Studio so recovery needn't wait for a second
+      // round of module requests. Only the mounted screen touches USB.
+      const route = new URLSearchParams(window.location.hash.slice(1));
+      const screen = route.get('screen');
+      if ((screen === 'flash' && route.get('mode') === 'install')
+        || (screen === 'card' && route.get('section') === 'install')) {
+        import('/src/v3/lw-card.jsx').catch(() => { /* the screen handles import errors */ });
+      }
     }
   </script>
 </body>

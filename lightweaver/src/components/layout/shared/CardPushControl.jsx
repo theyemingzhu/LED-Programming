@@ -1,11 +1,9 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { useOpenCardProject } from '../../../v3/CardPickup.jsx';
+import { saveCardBackupAfterInstall, useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
 import { useArtworkSend } from '../../../state/useArtworkSend.js';
-import { getActiveCardTransportAuthority, reacquireCardTransportAuthority } from '../../../lib/cardTransport.js';
-import { cardConnectionOptionsFor } from '../../../lib/cardConnection.js';
-import { LAYOUT_BACKUP_TOO_BIG_SENTENCE, writeCardLayoutBackup } from '../../../lib/cardLayoutBackup.js';
+import { LAYOUT_BACKUP_TOO_BIG_SENTENCE } from '../../../lib/cardLayoutBackup.js';
 import { StackSectionLinks } from '../../patterns/StackSectionLink.jsx';
 import { cardActionReducer, createCardActionState } from '../../../lib/cardAction.js';
 import {
@@ -30,6 +28,7 @@ import {
   cardStatusAsConfig,
   assertCardDeploymentPreflightIdentity,
   correlateCardDeploymentReadinessEvidence,
+  canReuseDeploymentRead,
   isCardAlreadyCurrent,
   orchestrateCardDeploymentStart,
   waitForCardDeploymentVerification,
@@ -52,7 +51,7 @@ import { withStudioHardwareOperation } from '../../../lib/studioHardwareOperatio
 import { acquireCardWriteLease } from '../../../lib/cardWriteLease.js';
 import { clearCardProject } from '../../../lib/cardClearProject.js';
 import { BENCH_PROJECT_ID } from '../../../lib/benchConfig.js';
-import { setLightTestActivity } from '../../../lib/lightTestActivity.js';
+import { getLightTestActivity, setLightTestActivity } from '../../../lib/lightTestActivity.js';
 import { mergeCardLooksIntoController, readCardLooksController } from '../../../lib/lookLossGuard.js';
 import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
 import { groupingsUseBankColours } from '../../../lib/groupings.js';
@@ -97,11 +96,12 @@ async function readReadyDeploymentEvidence(host, transport = getCardLinkState().
 }
 
 async function waitForReadyDeploymentVerification(prepared, host, { fromBootId, timeoutMs } = {}) {
-  let readiness = null;
+  let sample = null;
   const verification = await waitForCardDeploymentVerification(prepared, {
     readEvidence: async () => {
-      const evidence = await readReadyDeploymentEvidence(host, undefined, timeoutMs);
-      readiness = evidence.readiness;
+      const transport = getCardLinkState().transport;
+      const evidence = await readReadyDeploymentEvidence(host, transport, timeoutMs);
+      sample = { host, transport, status: evidence.readiness, at: Date.now() };
       return evidence;
     },
     requireReady: true,
@@ -113,13 +113,18 @@ async function waitForReadyDeploymentVerification(prepared, host, { fromBootId, 
       intervalMs: 800,
     } : {}),
   });
-  return { verification, readiness };
+  return { verification, sample: { ...sample, verified: verification.ok === true } };
 }
 
-async function publishVerifiedReadiness(prepared, host, timeoutMs) {
-  const transport = getCardLinkState().transport;
+async function publishVerifiedReadiness(prepared, host, timeoutMs, sample) {
+  const link = getCardLinkState();
+  const transport = link.transport;
   if (!['direct', 'bridge'].includes(transport)) return;
-  for (let read = 0; read < 2; read += 1) {
+  // Keep two independently verified samples, always making a fresh
+  // read here. The first can be the check that just confirmed the wiring.
+  const reuse = canReuseDeploymentRead(prepared, sample, link, host);
+  if (reuse) reportCardStatusEnvelope({ host, status: sample.status, transport });
+  for (let read = reuse ? 1 : 0; read < 2; read += 1) {
     const evidence = await readReadyDeploymentEvidence(host, transport, timeoutMs);
     await waitForCardDeploymentVerification(prepared, {
       readEvidence: async () => evidence,
@@ -205,28 +210,12 @@ export function CardPushControl({
   // artwork) goes into the card's own project store so the layout can be
   // reopened with no internet. Nothing here can fail the save; the only thing
   // it may add is one line when the copy was too big.
-  const writeOfflineBackup = async host => {
-    try {
-      // A save restarts the card, which retires the old transport authority:
-      // take a fresh one for this exact card, giving a slow restart a moment.
-      let authority = getActiveCardTransportAuthority(host);
-      const link = getCardLinkState();
-      const expectedCardId = link.card?.id || readPersistedCardIdentity()?.id || '';
-      for (let attempt = 0; !authority && expectedCardId && attempt < 3; attempt += 1) {
-        if (attempt) await new Promise(resolve => setTimeout(resolve, 1500));
-        const fresh = await reacquireCardTransportAuthority({ ...cardConnectionOptionsFor(link, host), expectedCardId }).catch(() => null);
-        if (fresh?.connected) authority = fresh;
-      }
-      if (!authority) return;
-      const signedIn = cloudSession?.status === 'authenticated' && cloudSession.username;
-      const result = await writeCardLayoutBackup({
-        authority,
-        project: serializeProject(),
-        owner: signedIn ? { accountId: cloudSession.username, name: cloudSession.displayName || cloudSession.username } : null,
-        card: getCardLinkState().readiness,
-      });
-      if (!result.ok && result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
-    } catch { /* a backup is never a reason to fail a save */ }
+  const writeOfflineBackup = async attempt => {
+    const result = await saveCardBackupAfterInstall({
+      host: attempt.host, prepared: attempt.prepared, project: attempt.offlineProject,
+      previousStatus: attempt.previousStatus, session: cloudSession, replaceProject: attempt.replaceProjectIntent,
+    });
+    if (result.reason === 'too-big') setPushStatus(LAYOUT_BACKUP_TOO_BIG_SENTENCE);
   };
   // "Check the wall": read what the card's lights hold and compare it with the
   // config this project builds for that card (lib/wallCheck.js). Read-only.
@@ -537,6 +526,8 @@ export function CardPushControl({
           pkg: prepared.runtimePackage,
           mediaProject,
           prepared,
+          previousStatus: status,
+          offlineProject: serializeProject(),
           handoffOnly,
           alreadyCurrent,
           replaceProjectIntent,
@@ -566,7 +557,7 @@ export function CardPushControl({
         recordArtworkVersion({ cardId: attempt.prepared.cardId });
         onInstalled?.();
         // The card may hold the install but no offline copy yet (flashed earlier).
-        writeOfflineBackup(cleanHost);
+        void writeOfflineBackup(attempt);
         return;
       }
       let configPushAttempted = false;
@@ -793,7 +784,7 @@ export function CardPushControl({
         if (attempt.compSentences?.length) showCompSaveNotice(attempt.compSentences);
         recordArtworkVersion({ cardId: verification.cardId });
         onInstalled?.();
-        writeOfflineBackup(cleanHost);
+        void writeOfflineBackup(attempt);
       } catch (postVerifyError) {
         // Exact card readback already succeeded. A later Studio publish or
         // local project change cannot turn that fact into "card missing".
@@ -905,7 +896,7 @@ export function CardPushControl({
       if (pending.compSentences?.length) showCompSaveNotice(pending.compSentences);
       recordArtworkVersion({ cardId: verification.cardId });
       onInstalled?.();
-      writeOfflineBackup(pending.host);
+      void writeOfflineBackup(pending);
     } catch (error) {
       const message = error?.reason === 'project-changed'
         ? `Installed revision ${pending.revision} on the card, but the Studio project changed. Start a new install for the current Studio project.`
@@ -984,10 +975,14 @@ export function CardPushControl({
   const finishWiringTest = async visible => {
     if (!wiringCandidate) return;
     let confirmedAttempt = null;
+    let finishingActivity = null;
+    let confirmedSample = null;
     await withCardWriteOwnership('finish-wiring', wiringCandidate.attempt.host, () => withStudioHardwareOperation('finish-wiring', async () => {
     if (!wiringCandidate) return;
     setWiringTestState(visible ? 'confirming' : 'rolling-back');
+    setPushStatus(visible ? 'Confirming the wiring with the card…' : 'Restoring the last working setup…');
     setLightTestActivity('finishing');
+    finishingActivity = getLightTestActivity();
     try {
       if (visible) {
         assertCurrentAttempt(wiringCandidate.attempt);
@@ -1004,7 +999,7 @@ export function CardPushControl({
           timeoutMs: CARD_SLOW_READ_MS,
         });
         setPushStatus('Verifying the confirmed wiring on the card…');
-        const { verification } = await waitForReadyDeploymentVerification(
+        const { verification, sample } = await waitForReadyDeploymentVerification(
           wiringCandidate.attempt.prepared,
           wiringCandidate.attempt.host,
           { timeoutMs: CARD_SLOW_READ_MS },
@@ -1019,9 +1014,10 @@ export function CardPushControl({
           projectFingerprint: wiringCandidate.attempt.prepared.config.projectFingerprint,
         });
         markCardLookConfirmed({ ...(standaloneController?.defaultLook || {}), syncZones: true });
-        setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup.`);
-        setWiringTestState('confirmed');
+        setPushStatus(`Wiring confirmed. Revision ${wiringCandidate.attempt.revision} is now the card’s working setup. Checking card status…`);
+        setWiringTestState('publishing');
         confirmedAttempt = wiringCandidate.attempt;
+        confirmedSample = sample;
       } else {
         assertCurrentAttempt(wiringCandidate.attempt);
         await rollbackCardWiringCandidate(wiringCandidate.activationId, { host: wiringCandidate.attempt.host, transport: getCardLinkState().transport });
@@ -1037,25 +1033,36 @@ export function CardPushControl({
       setWiringTestState('failed');
       setPushStatus(error.message || 'The card could not finish the wiring test. It will roll back automatically when the timer ends.');
     } finally {
-      setLightTestActivity('');
+      if (!confirmedAttempt && getLightTestActivity() === finishingActivity) setLightTestActivity('');
     }
     }));
     if (!confirmedAttempt) return;
     try {
-      await publishVerifiedReadiness(confirmedAttempt.prepared, confirmedAttempt.host, CARD_SLOW_READ_MS);
+      // The card has confirmed the wiring. Keep the same step on screen
+      // through the final reads, even if a background check still has
+      // the old boot. Don't dismiss a newer operation on the way out.
+      await publishVerifiedReadiness(confirmedAttempt.prepared, confirmedAttempt.host, CARD_SLOW_READ_MS, confirmedSample);
+      setPushStatus(`Wiring confirmed. Revision ${confirmedAttempt.revision} is now the card’s working setup.`);
       const { mediaProject, prepared } = confirmedAttempt;
       const confirmedRunIds = (mediaProject?.compiledWiring?.runs || []).filter(run => run.type === 'strip').map(run => run.id);
       recordInstallerWiringConfirmation({ cardId: prepared.cardId, projectId: confirmedAttempt.projectId, wiring: mediaProject?.wiring, confirmedRunIds });
       recordArtworkVersion({ cardId: prepared.cardId });
       onInstalled?.();
+      void writeOfflineBackup(confirmedAttempt);
     } catch (error) {
       dispatchAction({ type: 'fail', error: 'The confirmed card status did not reach Studio.' });
       setPushStatus(error.message || 'The wiring is confirmed, but Studio could not refresh the card. Read this card again before opening Patterns.');
+    } finally {
+      setWiringTestState('confirmed');
+      if (getLightTestActivity() === finishingActivity) setLightTestActivity('');
     }
   };
 
   const pushing = action.status === 'pending' && wiringTestState === 'idle';
-  const wiringTransactionActive = Boolean(wiringCandidate);
+  // Confirmation clears the candidate before the last independent read.
+  // Keep Save and Check the wall out of the way until that read settles.
+  const finishingWiring = ['confirming', 'rolling-back', 'publishing'].includes(wiringTestState);
+  const wiringTransactionActive = Boolean(wiringCandidate) || finishingWiring;
   useEffect(() => {
     if (!['testing', 'unverified'].includes(wiringTestState) || !wiringCandidate?.expiresAt) return undefined;
     let cancelled = false;
@@ -1218,11 +1225,12 @@ export function CardPushControl({
       {pushStatus && !(installerSetup && wiringTestState === 'testing') && (
         <div
           className={`la-card-push-banner ${action.status === 'confirmed' ? 'is-ok' : action.status === 'failed' ? 'is-err' : 'is-pending'}`}
+          aria-busy={wiringTestState === 'starting' || finishingWiring || undefined}
           {...(installAlreadyCurrent
             ? { 'data-testid': 'card-install-already-current' }
             : installRestarting ? { 'data-testid': 'card-install-restarting' } : {})}
         >
-          {(action.status === 'pending' || pushStatus === 'Checking card…' || clearState === 'busy') && <span className="lw-notice-spinner" aria-hidden="true" />}
+          {(action.status === 'pending' || finishingWiring || pushStatus === 'Checking card…' || clearState === 'busy') && <span className="lw-notice-spinner" aria-hidden="true" />}
           {pushStatus}
           {staleLookIds.length > 0 && <StackSectionLinks lookIds={staleLookIds} looks={standaloneController.looks} />}
           {storageFull && cardHoldsTemporarySetup && (
@@ -1257,7 +1265,7 @@ export function CardPushControl({
           </div>
         </div>
       )}
-      {wiringCandidate && (
+      {wiringCandidate && !finishingWiring && (
         <section className="lw-wiring-candidate" aria-label="Wiring safety check" data-installer-setup={installerSetup || undefined}>
           {/* This is the SECOND time the owner is asked to look at the lights,
               and it is not Studio repeating itself: the card is holding its

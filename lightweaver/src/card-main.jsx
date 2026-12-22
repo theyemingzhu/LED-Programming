@@ -7,7 +7,7 @@ import './styles/v3-layout-extra.css';
 import './styles/v3-layout-modes.css';
 import './styles/v3-settings-extra.css';
 import './styles/v3-patterns-extra.css';
-import App from './v3/app.jsx';
+import App, { prepareInitialScreen } from './v3/app.jsx';
 import { authorizeCardLocalProject, bootstrapCardLocalAuthority, revalidateCardStudioHandoff } from './lib/cardLocalBootstrap.js';
 import { detectRuntimeMode, installCardSecureToolHandback, ONLINE_STUDIO_URL } from './lib/runtimeMode.js';
 import { isCardStudioHandoffEntry } from './lib/cardStudioHandoff.js';
@@ -143,7 +143,7 @@ function CardProjectGate({ authority }) {
 }
 
 async function startCardStudio() {
-  const authority = await bootstrapCardLocalAuthority();
+  const [authority] = await Promise.all([bootstrapCardLocalAuthority(), prepareInitialScreen()]);
   if (!handoff) globalThis.__LW_CARD_AUTHORITY__ = authority;
   createRoot(document.getElementById('root')).render(<CardProjectGate authority={authority} />);
 }

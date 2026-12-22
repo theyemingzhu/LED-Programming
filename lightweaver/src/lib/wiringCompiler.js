@@ -52,6 +52,25 @@ function canCoalesceZoneRanges(previous, next, pixels, runsById, previousPhysica
     && (nextStep == null || nextStep === boundaryStep);
 }
 
+// The controller may report several neighbouring strips as one range. Only
+// reproduce those boundaries while every range is still the exact ordered
+// union of whole compiled runs. An edit must never redirect any pixels.
+function restoredZoneRanges(ranges, saved) {
+  if (!Array.isArray(saved) || !saved.length || saved.length > ranges.length) return ranges;
+  let cursor = 0;
+  for (const range of saved) {
+    if (!Number.isSafeInteger(range?.start) || !Number.isSafeInteger(range?.count) || range.count < 1) return ranges;
+    let start = range.start;
+    while (start < range.start + range.count) {
+      const run = ranges[cursor++];
+      if (!run || run.start !== start || run.count <= 0) return ranges;
+      start += run.count;
+    }
+    if (start !== range.start + range.count) return ranges;
+  }
+  return cursor === ranges.length ? saved.map(({ start, count }) => ({ start, count })) : ranges;
+}
+
 function coalesceZoneRanges(zone, pixels, runsById, previousPhysicalRunById) {
   const ranges = [];
   for (const range of zone.ranges) {
@@ -141,6 +160,7 @@ function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmet
   }
   const stripsById = new Map(strips.map(strip => [strip.id, strip]));
   const zoneByStripId = new Map();
+  const recovered = new Map();
   const requestedSymmetry = normalizeSymmetry(symmetry);
   const groupedStripIds = new Set();
   for (const group of groups || []) {
@@ -162,6 +182,7 @@ function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmet
   for (const group of groups || []) {
     const id = String(group.groupId || group.id || '');
     if (!id) continue;
+    if (Array.isArray(group.cardRanges)) recovered.set(id, group);
     for (const member of group.members || []) {
       const stripId = typeof member === 'string' ? member : member?.stripId;
       if (stripId) zoneByStripId.set(stripId, { id, label: String(group.name || group.label || id) });
@@ -254,9 +275,18 @@ function compileWiringCore({ wiring, strips: allStrips = [], groups = [], symmet
       .sort((x, y) => orderOf(x.range) - orderOf(y.range) || x.index - y.index)
       .map(entry => entry.range);
   }
-  const zones = [...zoneMap.values()].map(zone => (
-    coalesceZoneRanges(zone, pixels, runsById, previousPhysicalRunById)
-  ));
+  const zoneOrder = recovered.size === zoneMap.size && [...zoneMap.keys()].every(id => recovered.has(id))
+    ? [...recovered.keys()].map(id => zoneMap.get(id)) : [...zoneMap.values()];
+  const zones = zoneOrder.map(zone => {
+    const result = coalesceZoneRanges(zone, pixels, runsById, previousPhysicalRunById);
+    if (recovered.has(zone.id) && !sideIds.has(zone.id)) {
+      const group = recovered.get(zone.id);
+      const ranges = restoredZoneRanges(result.ranges, group.cardRanges);
+      if (ranges !== result.ranges && group.cardContinuous === true) result.continuous = true;
+      result.ranges = ranges;
+    }
+    return result;
+  });
   let brokenSymmetry = null;
   for (const side of appliedSymmetry?.sides || []) {
     const zone = zones.find(candidate => candidate.id === side.id);

@@ -105,10 +105,20 @@ function readProject(page: Page) {
 // ---------------------------------------------------------------------------
 test('[J06] a lost /api/config reply after a real install write is not duplicated, and an edit made before it settles is not lost', async ({ page }) => {
   const spec = cardState('installed-match');
-  // Open the installed card copy explicitly before testing a guarded edit.
-  const card = await boot(page, spec, '/', seedKnownCard);
+  // Only an untouched starter opens the card copy automatically. Keep real
+  // browser work here so the explicit choice cannot race automatic pickup.
+  const card = await boot(page, spec, '/', async p => {
+    await seedKnownCard(p);
+    await p.addInitScript(() => localStorage.setItem('lw_autosave_v3', JSON.stringify({
+      version: 3, id: 'lwproj-open-work', name: 'Open work',
+      portRoles: [{ pin: 21, role: 'strip', pixelCount: 60, controlKind: '' }],
+      layout: { starterPending: false, strips: [{ id: 'strip-a', pixels: 60, pin: 21 }] },
+    })));
+  });
   await waitConnectedUnaided(page, 'J06 connect');
   // The owner explicitly opens the card copy; discovery never replaces a draft.
+  await expect(page.getByTestId('installed-project-open')).toBeVisible();
+  expect((await readProject(page)).id).toBe('lwproj-open-work');
   await page.getByTestId('installed-project-open').click();
   await expect.poll(() => page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.id; }

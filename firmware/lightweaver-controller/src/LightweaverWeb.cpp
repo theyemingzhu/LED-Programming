@@ -293,6 +293,10 @@ uint32_t apTeardownDeadlineMs = 0;
 String apTeardownStationIp;
 lightweaver::UsbWifiLineBuffer<1536> usbWifiLine;
 uint32_t usbWifiLastByteMs = 0;
+#if ARDUINO_USB_CDC_ON_BOOT
+lightweaver::UsbWifiLineBuffer<1536> uartWifiLine;
+uint32_t uartWifiLastByteMs = 0;
+#endif
 String usbWifiAttemptId;
 uint32_t usbWifiAttemptGeneration = 0;
 std::atomic<uint16_t> usbWifiDisconnectReason{0};
@@ -4428,11 +4432,12 @@ bool usbWifiIdentityMatches(JsonDocument& request) {
       request["expectedBuildNumber"].as<uint32_t>() == LW_BUILD_NUMBER;
 }
 
-void handleUsbWifiRequest() {
+template <typename Port>
+void handleUsbWifiRequest(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line) {
   JsonDocument request;
   // Mutable input uses ArduinoJson's zero-copy parsing. The receive buffer is
   // scrubbed unconditionally immediately after handling this frame.
-  if (deserializeJson(request, const_cast<char*>(usbWifiLine.data()), usbWifiLine.size()) ||
+  if (deserializeJson(request, const_cast<char*>(line.data()), line.size()) ||
       !request.is<JsonObject>() || request["protocol"].as<String>() != "lightweaver-usb-wifi" ||
       !request["version"].is<unsigned>() || request["version"].as<unsigned>() != 1 ||
       !request["id"].is<const char*>() || !lightweaver::usbWifiRequestIdValid(request["id"]) ||
@@ -4542,9 +4547,23 @@ void handleUsbWifiRequest() {
   writeUsbWifiStatus(response);
   response["handoffGeneration"] = usbWifiAttemptGeneration;
   // No generic response serialization of the request, credentials, or NVS.
-  Serial.println();
-  serializeJson(response, Serial);
-  Serial.println();
+  port.println();
+  serializeJson(response, port);
+  port.println();
+}
+
+// One buffer and timeout per physical connector. A partial request on
+// one cable must never be completed by, or answered on, the other cable.
+template <typename Port>
+void serviceWifiPort(Port& port, lightweaver::UsbWifiLineBuffer<1536>& line, uint32_t& lastByteMs) {
+  if (line.size() && uint32_t(millis() - lastByteMs) > 2000) line.clear();
+  for (size_t budget=0; budget<256 && port.available(); budget++) {
+    lastByteMs = millis();
+    if (line.push(static_cast<char>(port.read()))) {
+      handleUsbWifiRequest(port, line);
+      line.clear();
+    }
+  }
 }
 
 void handleUsbWifi() {
@@ -4584,15 +4603,19 @@ void handleUsbWifi() {
       beginStationJoin(*runtimeConfigPtr, 0);
     }
   }
-  if (usbWifiLine.size() && uint32_t(millis()-usbWifiLastByteMs) > 2000) usbWifiLine.clear();
-  // A hostile or damaged USB sender cannot starve network/LED work.
-  for (size_t budget=0; budget<256 && Serial.available(); budget++) {
-    usbWifiLastByteMs = millis();
-    if (usbWifiLine.push(static_cast<char>(Serial.read()))) {
-      handleUsbWifiRequest();
-      usbWifiLine.clear();
+  serviceWifiPort(Serial, usbWifiLine, usbWifiLastByteMs);
+#if ARDUINO_USB_CDC_ON_BOOT
+  if (Serial0) {
+    // This bridge stays enumerated through reset. Tell Studio when the
+    // parser is actually listening. This hint never replaces a pinned hello.
+    static bool announced = false;
+    if (!announced) {
+      Serial0.println("\nLW_USB_WIFI_READY_1");
+      announced = true;
     }
+    serviceWifiPort(Serial0, uartWifiLine, uartWifiLastByteMs);
   }
+#endif
 }
 
 }

@@ -17,6 +17,23 @@ test('identical wiring matches and says what it matched', () => {
   assert.equal(result.sentence, 'The card matches this wiring: 3 pins, 4 strips, 148 LEDs.');
 });
 
+test('unused wiring rows do not block a saved project, including a spare pin between live outputs', () => {
+  const card = [16, 15, 18, 17].map((pin, i) => out('o' + i, pin, [seg('s' + i, [155, 127, 126, 145][i])]));
+  const spare = { ...out('spare', 21, []), count: 0 };
+  const layout = [...card.slice(0, 3), spare, card[3]];
+  assert.equal(compareCardWiring(card, layout).matches, true);
+  assert.match(compareCardWiring(card, layout).sentence, /4 pins, 4 strips, 553 LEDs/);
+  assert.equal(wiringGuardFor('physical', card, layout).state, 'match');
+  assert.equal(wiringGuardFor('logical', card, layout).state, 'match');
+  assert.equal(wiringGuardFor('physical', card, [spare]).state, 'unknown');
+  for (const output of [{ pin: 21 }, out('spare', 21, [seg('new', 1)]), { ...spare, count: 4 }]) {
+    assert.equal(wiringGuardFor('physical', card, [...card, output]).blocks, true);
+  }
+  const moved = [...layout];
+  moved[1] = out('o1', 15, [seg('s1', 128)]);
+  assert.equal(wiringGuardFor('physical', card, moved).blocks, true);
+});
+
 test('ids are compared in their sanitised form', () => {
   const project = [out('out1', 16, [seg('Strip A', 30)])];
   const card = [out('out1', 16, [seg('strip-a', 30)])];

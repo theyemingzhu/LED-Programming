@@ -3,6 +3,7 @@ import {
   canPushDirectlyToCard,
   CARD_HOST_FALLBACKS,
   CARD_SPECIFIC_DISCOVERY_HEAD_START_MS,
+  VERIFIED_CARD_HEAD_START_MS,
   readStoredCardHost,
 } from './cardConnection.js';
 import { cardRequiresExactWrites, normalizeCardIdentity, readPersistedCardIdentity, persistCardIdentity } from './cardIdentity.js';
@@ -17,32 +18,94 @@ import {
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { readCardStatusEnvelope } from './cardPushClient.js';
 import { activateCardTransport, probeCardTransport } from './cardTransport.js';
+import { usableCardStationIp } from './cardPostFlashNetwork.js';
+import { singleGrantedEspPort } from './serialPortSelection.js';
+import { helloUsbCard } from './usbCardHello.js';
+import { lanProbesHeld } from './usbInspection.js';
 
-async function probeRememberedCard(hosts, { expectedCardId, exactWritesRequired, probeTransport }) {
+const RECENT_CARD_RECHECK_MS = 1200;
+
+// DHCP can change while the browser is closed. Ask an already-authorized
+// running card once for the missing address. No chooser, reset, scan, or
+// pairing here. The same boot must independently answer over the LAN.
+async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired }, signal) {
+  try {
+    if (signal.aborted || !canTry()) return null;
+    const port = await grantedPort();
+    if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
+    const reply = await hello({ port, timeoutMs: 800, signal });
+    if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
+    const host = usableCardStationIp(reply.wifi.stationIp);
+    if (!host) return null;
+    const result = await probeTransport({ host, expectedCardId, pinLocalHandoff: true, timeoutMs: 1800, signal });
+    if (signal.aborted || !canTry() || !result?.connected || result.card?.id !== expectedCardId
+      || result.readiness?.bootId !== reply.bootId
+      || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) return null;
+    return result;
+  } catch { return null; }
+}
+
+async function probeRememberedCard(hosts, options) {
+  const { expectedCardId, exactWritesRequired, probeTransport } = options;
   const [preferred, ...fallbacks] = hosts;
-  if (!preferred) return null;
-
   const controller = new AbortController();
+  if (!preferred) return recoverPairedAddress(options, controller.signal);
   const probe = async host => {
+    controller.signal.throwIfAborted();
     const result = await probeTransport({ host, expectedCardId, signal: controller.signal });
+    controller.signal.throwIfAborted();
     if (!result?.connected || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) {
       throw new Error('Card route unavailable');
     }
     return result;
   };
-  const preferredProbe = probe(preferred);
+  const recent = preferred === options.recentAddress;
+  const first = probe(preferred);
+  // A single lost status connection on Windows can stay pending for several
+  // seconds even though this card just answered. Only then, try one more
+  // read on the same address. A refusal goes straight to the other routes.
+  let retryTimer;
+  const preferredProbe = !recent ? first : Promise.any([first, new Promise((resolve, reject) => {
+    retryTimer = setTimeout(resolve, RECENT_CARD_RECHECK_MS);
+    first.catch(error => { clearTimeout(retryTimer); reject(error); });
+  }).then(() => {
+    if (controller.signal.aborted || !options.canTry()) throw new Error('Connection changed');
+    return probe(preferred);
+  })]);
   let timer;
   const fallbackProbes = new Promise(resolve => {
-    timer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    timer = setTimeout(resolve, recent ? VERIFIED_CARD_HEAD_START_MS : CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
     preferredProbe.catch(resolve);
   }).then(() => Promise.any(fallbacks.map(probe)));
 
+  // A fast reload can arrive while the card is finishing a layout read for
+  // the previous tab. A recently verified address sometimes takes just over
+  // a second to answer on Windows. Give it that time while it is pending.
+  // Old pairings and an explicit refusal still fall back promptly.
+  const lan = Promise.any([preferredProbe, fallbackProbes]);
+  const quick = 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
+  const grace = recent ? RECENT_CARD_RECHECK_MS + quick : quick;
+  let usbTimer, refusalTimer;
+  const usb = new Promise(resolve => {
+    usbTimer = setTimeout(resolve, grace);
+    if (grace > quick) preferredProbe.catch(() => {
+      if (!controller.signal.aborted) refusalTimer = setTimeout(resolve, CARD_SPECIFIC_DISCOVERY_HEAD_START_MS);
+    });
+    lan.catch(resolve);
+  }).then(async () => {
+    const result = await recoverPairedAddress(options, controller.signal);
+    if (!result) throw new Error('No authorized USB route');
+    return result;
+  });
   try {
-    return await Promise.any([preferredProbe, fallbackProbes]);
+    return await Promise.any([lan, usb]);
   } catch {
     return null;
   } finally {
+    clearTimeout(retryTimer);
     clearTimeout(timer);
+    clearTimeout(usbTimer);
+    clearTimeout(refusalTimer);
     controller.abort();
   }
 }
@@ -81,6 +144,9 @@ export async function bootstrapStudioCardConnection({
   unpairedHosts = CARD_HOST_FALLBACKS,
   locationHash = typeof window === 'undefined' ? '' : window.location.hash,
   readUpdateSession = readFirmwareUpdateSession,
+  grantedPort = singleGrantedEspPort,
+  hello = helloUsbCard,
+  probesHeld = lanProbesHeld,
 } = {}) {
   const start = getLinkState();
   const disconnectedSinceStart = current => isCardLinkUserDisconnected(current)
@@ -90,13 +156,16 @@ export async function bootstrapStudioCardConnection({
   if (disconnectedSinceStart(getLinkState())) return getLinkState();
   if (isConnected(bridgeState) || bridgeState?.handoffCorrelation) return bridgeState;
 
-  const expectedCard = readIdentity();
+  // Snapshot the pairing before any asynchronous read, including adapters
+  // that expose a live mutable record.
+  const expectedCard = { ...readIdentity() };
+  const installing = /(?:^|[&#])(?:section=install|screen=flash|mode=install)(?:&|$)/.test(String(locationHash || ''));
   if (!expectedCard?.id) {
     if (!canPushDirect()) return bridgeState;
     // Install / an in-flight preserving update already owns reconnect.
     // A well-known probe here would bind the card mid-update and hide the
     // updater's own recovery.
-    if (/(?:^|[&#])section=install(?:&|$)/.test(String(locationHash || '')) || readUpdateSession()) {
+    if (installing || readUpdateSession()) {
       return bridgeState;
     }
     for (const host of unpairedHosts) {
@@ -114,14 +183,28 @@ export async function bootstrapStudioCardConnection({
     return bridgeState;
   }
 
+  if (probesHeld()) return bridgeState;
+  const generation = getLinkState()?.operationGeneration;
+  const canTry = () => {
+    const current = getLinkState();
+    const live = readIdentity();
+    return canPushDirect() && !installing && !readUpdateSession() && !probesHeld()
+      && globalThis.document?.visibilityState !== 'hidden'
+      && !disconnectedSinceStart(current) && !isConnected(current) && !current?.handoffCorrelation
+      && current?.operationGeneration === generation && live?.id === expectedCard.id
+      && live?.pickerSelectionId === expectedCard.pickerSelectionId;
+  };
   const hosts = candidateHosts(readHost(), expectedCard);
-  const probe = await probeRememberedCard(hosts, {
+  const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
+  const options = {
+    recentAddress: age >= 0 && age < 120000 ? expectedCard.address : '',
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
     probeTransport,
-  });
+  };
+  const probe = await probeRememberedCard(hosts, { ...options, grantedPort, hello, canTry });
   const current = getLinkState();
-  if (disconnectedSinceStart(current) || isConnected(current) || current?.handoffCorrelation) return current;
+  if (disconnectedSinceStart(current) || isConnected(current) || current?.handoffCorrelation || probesHeld()) return current;
   const liveIdentity = readIdentity();
   if (!probe || liveIdentity?.id !== expectedCard.id
     || liveIdentity?.pickerSelectionId !== expectedCard.pickerSelectionId) return bridgeState;

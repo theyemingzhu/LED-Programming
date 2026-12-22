@@ -6,6 +6,72 @@ import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
 
+test('an active card operation keeps checking its verified host until the operation ends', async () => {
+  const host = 'lightweaver.local';
+  const card = { id: 'lw-abc' };
+  const status = { cardId: card.id, bootId: 'boot' };
+  const activeLink = { state: 'connected-direct', host, card, readiness: status, validatedBootId: status.bootId };
+  const calls = [];
+  const check = (reply, options = {}) => cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: card, activeLink, persist: false, pinLiveRoute: true,
+    fetchImpl: async url => {
+      const at = new URL(url).hostname;
+      calls.push(at);
+      if (at === host && !reply) throw Error('slow response');
+      return { ok: true, json: async () => at === host ? reply : status };
+    },
+    ...options,
+  });
+  assert.equal((await check(null)).connected, false);
+  assert.deepEqual(calls.splice(0), [host]);
+  const wifi = { transport: 'station', transition: 'station', transitionPending: false, stationIp: '192.168.1.21' };
+  assert.equal((await check({ ...status, wifi })).host, host);
+  assert.equal((await check({ ...status, cardId: 'lw-other' })).reason, 'wrong-card');
+  assert.equal((await check({ ok: true })).reason, 'identity-missing');
+  assert.equal((await check({ ...status, bootId: 'next' })).status.bootId, 'next');
+  assert.deepEqual(calls.splice(0), [host, host, host, host]);
+  for (const overrides of [{ pinLiveRoute: false }, { activeLink: null }]) {
+    const fallback = await check(null, overrides);
+    assert.equal(fallback.connected, true);
+    assert.notEqual(fallback.host, host);
+  }
+});
+
+test('a truncated status body is a missed read, not evidence of a card or identity change', async () => {
+  for (const expectedCard of [null, { id: 'lw-abc' }]) {
+    const result = await cardConnection.discoverCardStatus({
+      expectedCard, persist: false,
+      fetchImpl: async () => ({ ok: true, json: async () => { throw new SyntaxError('unexpected end'); } }),
+    });
+    assert.equal(result.connected, false);
+    assert.equal(result.reason, undefined);
+    assert.equal(result.detectedStatus, undefined);
+    assert.ok(result.error instanceof SyntaxError);
+  }
+});
+
+test('only a fresh live startup check for this same direct pairing can seed the first poll', () => {
+  const host = '192.168.18.47', now = Date.now();
+  const card = { id: 'lw-abc', pickerSelectionId: 'first' };
+  const status = { cardId: card.id, bootId: 'boot' };
+  const link = {
+    state: 'connected-direct', host, card, expectedCard: card, readiness: status,
+    validatedBootId: status.bootId, acknowledgedAt: new Date(now - 20).toISOString(),
+  };
+  const read = (override, expected = card, route = host) =>
+    cardConnection.restoredCardStatus({ ...link, ...override }, expected, route, now);
+  assert.deepEqual(read({}), { connected: true, host, status });
+  for (const change of [
+    { state: 'revalidating' }, { state: 'connected-bridge' }, { handoffCorrelation: 'active' },
+    { card: null }, { validatedBootId: 'other' }, { readiness: null }, { readiness: { ...status, cardId: 'other' } },
+    { acknowledgedAt: '' }, { acknowledgedAt: new Date(now - 1000).toISOString() },
+    { acknowledgedAt: new Date(now + 1).toISOString() },
+  ]) assert.equal(read(change), null);
+  assert.equal(read({}, null), null);
+  assert.equal(read({}, { ...card, pickerSelectionId: 'next' }), null);
+  assert.equal(read({}, card, 'lightweaver.local'), null);
+});
+
 // ── F36: every card-reaching call must forward the link's transport ────────
 //
 // W1-6 (b6a9bfa9) / F33 (97f71964) / F33b (0598fe44) each fixed ONE site that
@@ -289,6 +355,84 @@ test('verified host persistence refuses another card and setup AP address', asyn
     assert.equal(JSON.parse(browser.window.localStorage.getItem('lw_card_identity_v1')).address, '192.168.18.50');
     assert.equal(cardConnection.rememberVerifiedPairedCardHost('192.168.18.51', 'lw-gallery'), true);
     assert.equal(JSON.parse(browser.window.localStorage.getItem('lw_card_identity_v1')).address, '192.168.18.51');
+  });
+});
+
+test('a verified live route gets time for a busy screen to process its reply', async () => {
+  const host = '192.168.18.50';
+  const card = { id: 'lw-gallery', address: host };
+  const status = { cardId: card.id, bootId: 'live' };
+  const requested = [];
+  const result = await cardConnection.discoverCardStatus({
+    expectedCard: card, preferredHost: host, persist: false,
+    activeLink: { state: 'connected-direct', host, card, expectedCard: card, validatedBootId: 'live', readiness: status },
+    fetchImpl: async url => {
+      requested.push(new URL(url).hostname);
+      if (new URL(url).hostname !== host) throw new TypeError('other route');
+      await new Promise(resolve => setTimeout(resolve, 310));
+      return { ok: true, json: async () => status };
+    },
+  });
+  assert.equal(result.connected, true);
+  assert.deepEqual(requested, [host]);
+});
+
+test('a superseded status request stops the pending read without starting alternate routes', async () => {
+  const host = '192.168.18.50';
+  const controller = new AbortController();
+  const requested = [];
+  let first;
+  const response = cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: { id: 'lw-gallery', address: host }, persist: false,
+    signal: controller.signal, timeoutMs: 250,
+    fetchImpl: async (url, { signal }) => {
+      requested.push(new URL(url).hostname);
+      if (first) throw new TypeError('other route');
+      first = signal;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    },
+  });
+  controller.abort();
+  const result = await response;
+  assert.equal(first.aborted, true);
+  assert.equal(result.connected, false);
+  assert.deepEqual(requested, [host]);
+  assert.equal((await cardConnection.discoverCardStatus({
+    preferredHost: host, signal: controller.signal, fetchImpl: async () => { requested.push('late'); throw new TypeError(); },
+  })).connected, false);
+  assert.deepEqual(requested, [host]);
+});
+
+test('a verified mDNS link polls just the card, with fresh data and immediate fallback on refusal', async () => {
+  const browser = fakeBrowser('', 'lightweaver.local');
+  await withFakeBrowser(browser, async () => {
+    const card = { id: 'lw-gallery', pickerSelectionId: 'one' };
+    const host = 'lightweaver.local';
+    const link = {
+      state: 'connected-direct', host, card, expectedCard: card, validatedBootId: 'boot',
+      readiness: { cardId: card.id, bootId: 'boot' },
+    };
+    const poll = async (activeLink, refuse = false) => {
+      const requested = [];
+      const result = await cardConnection.discoverCardStatus({
+        expectedCard: card, preferredHost: host, activeLink, persist: false,
+        fetchImpl: async url => {
+          const name = new URL(url).hostname;
+          requested.push(name);
+          if (refuse && name === host) throw new TypeError('unreachable');
+          return { ok: true, json: async () => ({ cardId: card.id, bootId: 'new-boot' }) };
+        },
+      });
+      assert.equal(result.status.bootId, 'new-boot');
+      return requested;
+    };
+    assert.deepEqual(await poll(link), [host]);
+    assert.deepEqual(await poll(link, true), [host, '192.168.4.1']);
+    for (const changed of [
+      null, { ...link, state: 'revalidating' }, { ...link, validatedBootId: 'other' },
+      { ...link, handoffCorrelation: 'transfer' }, { ...link, expectedCard: { ...card, id: 'other' } },
+      { ...link, card: { id: 'other' } }, { ...link, expectedCard: { ...card, pickerSelectionId: 'two' } },
+    ]) assert.deepEqual(await poll(changed), [host, '192.168.4.1']);
   });
 });
 

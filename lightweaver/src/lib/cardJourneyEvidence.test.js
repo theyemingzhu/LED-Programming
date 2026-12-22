@@ -26,6 +26,7 @@ globalThis.localStorage = globalThis.window.localStorage;
 const {
   freshJourneyEvidence,
   getCardJourneyEvidence,
+  hasFreshCardJourneyBlackout,
   hasFreshCardJourneyEvidence,
   invalidateCardJourneyEvidence,
   publishCardJourneyEvidence,
@@ -271,6 +272,87 @@ test('omitting openProjectId still preserves whatever the store already knew', a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('Card Home and Patterns share one zones reply without blocking fresh status', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let answer;
+  let zoneReads = 0;
+  const statusReady = new Promise(resolve => {
+    const off = subscribeCardJourneyEvidence(snapshot => {
+      if (snapshot.fullRead) { off(); resolve(); }
+    });
+    t.after(off);
+  });
+  globalThis.fetch = async url => {
+    if (!String(url).includes('/api/zones')) return { ok: false, status: 404 };
+    zoneReads++;
+    return new Promise(resolve => { answer = resolve; });
+  };
+  const options = { cardLink: CARD_LINK, openProjectId: 'lotus-gate' };
+  const home = refreshCardJourneyBlackout(options);
+  const patterns = refreshCardJourneyEvidence(options);
+  await statusReady;
+  assert.equal(zoneReads, 1);
+  assert.equal(hasFreshCardJourneyBlackout(CARD_LINK), false);
+  answer({ ok: true, json: async () => ({ zones: [{ id: 'strip', blackout: true }] }) });
+  await Promise.all([home, patterns]);
+  assert.equal(getCardJourneyEvidence().blackout, true);
+  assert.equal(hasFreshCardJourneyEvidence(CARD_LINK), true);
+  assert.equal(hasFreshCardJourneyBlackout(CARD_LINK), true);
+});
+
+test('late replies from before a light change cannot undo the latest read', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const pending = [];
+  globalThis.fetch = () => new Promise(resolve => pending.push(resolve));
+  const link = { cardLink: CARD_LINK, openProjectId: 'lotus-gate' };
+  const old = refreshCardJourneyEvidence(link);
+  const first = pending.splice(0);
+  invalidateCardJourneyEvidence();
+  const latest = refreshCardJourneyEvidence(link);
+  assert.notEqual(latest, old);
+  const answer = (list, blackout) => {
+    for (const resolve of list) resolve({ ok: true, json: async () => ({
+      ...CARD_LINK.readiness, zones: [{ id: 'strip', blackout }],
+    }) });
+  };
+  answer(pending, true);
+  await latest;
+  assert.equal(getCardJourneyEvidence().blackout, true);
+  const fresh = getCardJourneyEvidence();
+  answer(first, false);
+  await old;
+  assert.equal(getCardJourneyEvidence(), fresh);
+});
+
+test('a failed zones read cannot turn an unknown or invalidated answer into fresh evidence', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  await refreshCardJourneyEvidence({ cardLink: CARD_LINK });
+  assert.equal(hasFreshCardJourneyBlackout(CARD_LINK), false);
+  publishCardJourneyEvidence({ cardLink: CARD_LINK, blackout: true });
+  invalidateCardJourneyEvidence();
+  await refreshCardJourneyEvidence({ cardLink: CARD_LINK });
+  assert.equal(getCardJourneyEvidence().blackout, true);
+  assert.equal(hasFreshCardJourneyBlackout(CARD_LINK), false);
+});
+
+test('a zones reply for the old boot cannot replace the new boot', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let answer;
+  globalThis.fetch = () => new Promise(resolve => { answer = resolve; });
+  const old = refreshCardJourneyBlackout({ cardLink: CARD_LINK });
+  const newer = publishCardJourneyEvidence({
+    cardId: CARD_LINK.card.id, bootId: 'boot-2', projectId: 'lotus-gate', blackout: false,
+  });
+  answer({ ok: true, json: async () => ({ zones: [{ id: 'strip', blackout: true }] }) });
+  await old;
+  assert.equal(getCardJourneyEvidence(), newer);
 });
 
 test('a link with no card id is never read from', async () => {

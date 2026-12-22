@@ -66,7 +66,20 @@ async function seedPiece(page: Page, defs: StripDef[]) {
   }
   await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBe(defs.length);
   await expect.poll(async () => (await saved(page))?.layout?.wiring?.runs?.length).toBe(defs.length);
-  await page.evaluate((stripDefs: StripDef[]) => {
+  const strips = (await saved(page)).layout.strips;
+  const ids = Object.fromEntries(defs.map((def, index) => [def.name, strips[index].id]));
+  // The editor can still flush its four plain strips on pagehide. Install
+  // the fixture once, before the next editor mounts, so that last autosave
+  // cannot race either the geometry or the two layers. Later reloads must
+  // use Studio's own saved copy.
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    const pending = sessionStorage.getItem('test.wings.next');
+    if (!pending) return;
+    sessionStorage.removeItem('test.wings.next');
+    localStorage.setItem('lw_autosave_v3', pending);
+  });
+  await page.evaluate(({ stripDefs, arrangement }: { stripDefs: StripDef[], arrangement: any }) => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     project.layout.strips = project.layout.strips.map((strip: any, index: number) => {
       const def = stripDefs[index];
@@ -74,13 +87,13 @@ async function seedPiece(page: Page, defs: StripDef[]) {
       return { ...rest, name: def.name, pathData: def.d, x: 0, y: 0, reversed: false, sourceLayerId: null, sourcePathId: null };
     });
     project.layout.symmetryOfferDismissed = true;
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  }, defs);
+    project.layout.groupings = arrangement;
+    sessionStorage.setItem('test.wings.next', JSON.stringify(project));
+  }, { stripDefs: defs, arrangement: twoLayers(ids) });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.la-strip-row')).toHaveCount(defs.length);
-  const ids: string[] = await page.evaluate(() => (JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null')?.layout?.strips || [])
-    .map((strip: any) => strip.id));
-  return Object.fromEntries(defs.map((def, index) => [def.name, ids[index]]));
+  await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
+  return ids;
 }
 
 const PIECE: StripDef[] = [
@@ -106,9 +119,15 @@ function twoLayers(ids: Record<string, string>) {
   };
 }
 
-async function blankCardAndWings(page: Page) {
-  const { card } = createPracticeCard({ ...cardState('factory-blank'), lookZoneSets: true, frameReadback: true }, {
+async function blankCardAndWings(page: Page, observePlayback: boolean | 'wifi-gap' = false) {
+  const { card, timing } = createPracticeCard({ ...cardState('factory-blank'), lookZoneSets: true, frameReadback: true }, {
     restartAfterSaveMs: RESTART_AFTER_SAVE_MS,
+    // Isolate one measured outage from the random gaps in the stress run.
+    ...(observePlayback === 'wifi-gap' ? {
+      timing: 'real' as const,
+      overrides: { spontaneousSilence: null, unsettledAfterRestart: null, replyJitter: 0 },
+    } : {}),
+    ...(observePlayback ? { previewPlayback: { syncZones: false, zones: [] } } : {}),
     seed: 11,
   });
   card.state.explicitOutputs = [];
@@ -120,16 +139,11 @@ async function blankCardAndWings(page: Page) {
     localStorage.setItem('lw_chip_card_host', 'lightweaver.local');
   }, { id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId });
   const ids = await seedPiece(page, PIECE);
-  await page.evaluate(({ arrangement }: { arrangement: any }) => {
-    const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
-    project.layout.groupings = arrangement;
-    localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  }, { arrangement: twoLayers(ids) });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.la-strip-row')).toHaveCount(PIECE.length);
   await expect.poll(async () => (await saved(page))?.layout?.groupings?.groupings?.[0]?.layers?.length).toBe(2);
   await expect.poll(() => linkConnected(page), { timeout: SETTLE_MS, message: 'the practice card must be connected before the save' }).toBe(true);
-  return { card, ids };
+  return { card, ids, timing };
 }
 
 const configPosts = (card: { requests: { method: string; path: string; body: unknown }[] }) =>
@@ -225,6 +239,75 @@ test('a comp added in Layout shows in Patterns, follows a change made there, and
   const zones = config.zones as Record<string, any>[];
   expect(look.zones.map((zone: any) => zone.id).sort(), 'the look names the same parts the card holds').toEqual(zones.map(zone => zone.id).sort());
   expect(card.unhandled, 'the journey asked the practice card nothing it does not model').toEqual([]);
+});
+
+test('one click previews the composition from Patterns, follows edits and lets go without saving', async ({ page }) => {
+  const { card } = await blankCardAndWings(page, true);
+  const streaming = async () => (await card.handleBridge('status', {})).response?.streaming;
+  await openArrange(page);
+  await page.getByTestId('layout-check-and-install').click();
+  await page.getByTestId('blank-card-save').click({ timeout: SETTLE_MS });
+  await answerFirstInstallCheck(page, { timeout: SETTLE_MS });
+  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
+  card.outOfBandBlackout(true);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const preview = page.getByTestId('comp-preview-card');
+  await expect(preview).toHaveAttribute('title', /lights are off/, { timeout: 20_000 });
+  await expect(preview).toBeDisabled();
+  card.outOfBandBlackout(false);
+  await expect(preview).toBeEnabled({ timeout: 30_000 });
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(streaming).toBe(false);
+  const initial = card.frames.length;
+  await preview.click();
+  await expect(preview).toHaveAttribute('data-delivered', 'true', { timeout: 10_000 });
+  expect(card.frames.length).toBeGreaterThan(initial);
+  await expect.poll(streaming).toBe(true);
+  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  await page.getByTestId('pattern-tile-aurora').click();
+  await expect(page.getByTestId('comp-tuning-scope')).toContainText('Aurora');
+  const edited = card.frames.length;
+  await expect.poll(() => card.frames.length).toBeGreaterThan(edited);
+  await expect(page.getByText(/verify that this exact Studio project is still installed/)).toBeHidden();
+  await expect(preview).toHaveAttribute('data-delivered', 'true');
+  await preview.click();
+  await expect.poll(streaming).toBe(false);
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  await expect.poll(streaming).toBe(true);
+  await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
+  await expect.poll(streaming).toBe(false);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  await expect(preview).toHaveAttribute('aria-pressed', 'false', { timeout: SETTLE_MS });
+  expect(configPosts(card), 'only the initial install wrote a project').toHaveLength(1);
+});
+
+test('a Wi-Fi gap during composition preview recovers without a second click or save', async ({ page }) => {
+  const { card, timing } = await blankCardAndWings(page, 'wifi-gap');
+  await openArrange(page);
+  await page.getByTestId('layout-check-and-install').click();
+  await page.getByTestId('blank-card-save').click({ timeout: SETTLE_MS });
+  await answerFirstInstallCheck(page, { timeout: SETTLE_MS });
+  await expect(page.getByText('Installed on card', { exact: true })).toBeVisible({ timeout: SETTLE_MS });
+  card.outOfBandBlackout(false);
+  await page.goto('/#screen=pattern', { waitUntil: 'domcontentloaded' });
+  const preview = page.getByTestId('comp-preview-card');
+  await expect(preview).toBeEnabled({ timeout: SETTLE_MS });
+  await preview.click();
+  await expect(preview).toHaveAttribute('data-delivered', 'true', { timeout: 10_000 });
+  await expect.poll(() => card.frames.length).toBeGreaterThan(3);
+
+  // Status disappears and any existing socket drops. No new frame can
+  // reach the practice card until the same device answers again.
+  timing.wifiDrop(14_200);
+  await expect(page.getByText(/Reconnecting to the card/).first()).toBeVisible({ timeout: 12_000 });
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  const received = card.frames.length;
+  await expect.poll(() => card.frames.length, { timeout: 40_000 }).toBeGreaterThan(received + 3);
+  await expect(preview).toHaveAttribute('data-delivered', 'true');
+  await preview.click();
+  await expect.poll(async () => (await card.handleBridge('status', {})).response?.streaming).toBe(false);
+  expect(configPosts(card)).toHaveLength(1);
 });
 
 test('taking the comp out in Layout, or deleting its arrangement, leaves no entry behind', async ({ page }) => {

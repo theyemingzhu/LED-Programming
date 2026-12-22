@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
 import { FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
+import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
@@ -89,11 +90,14 @@ const SUPPORT_GROUPS = [
   ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
-function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard }) {
+function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind }) {
   return (
     <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
-      <button type="button" className="lw-worker-start-path btn primary" data-testid="setup-connect-card" onClick={onSetUpCard}>
-        <strong>Set up this card</strong>
+      {/* Disabling the focused button during the USB check moves focus to
+          the document, so Escape from the options panel loses its opener. */}
+      <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card"
+        aria-disabled={checking || undefined} onClick={checking ? undefined : onSetUpCard}>
+        <strong>{checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
       </button>
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         <strong>Start a layout</strong>
@@ -810,6 +814,8 @@ function CardHomePanels({
             // A card mid-restart (a save restarts it on purpose) or being
             // re-read right after one is not a card to recover. Interruption
             // test D3, todo/plans/practice-card-interruptions.md.
+            : ['wiring-test', 'wiring-test-restart'].includes(lifecycleState)
+            ? ''
             : !ready && !wiringTestActive && cardRestartingOrRereading(cardLink, lifecycleState)
             ? 'The card is restarting to apply the change. Studio is re-reading it; checks are ready once it answers.'
             : !ready && !wiringTestActive
@@ -1099,11 +1105,43 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     journeyTaskId: sharedJourney.taskId,
     rememberedCard: Boolean(readPersistedCardIdentity()?.id || cardLink?.expectedCard?.id),
   });
+  const firstFind = useRef(null);
+  const [checkingCable, setCheckingCable] = useState(false);
+  const [showingFind, setShowingFind] = useState(false);
+  const cancelFirstFind = () => {
+    firstFind.current?.abort();
+    firstFind.current = null;
+    setCheckingCable(false);
+  };
+  useEffect(() => {
+    if (!home || !freshWorkspace || pairingInDialog) cancelFirstFind();
+    return () => { firstFind.current?.abort(); firstFind.current = null; };
+  }, [home, freshWorkspace, pairingInDialog]);
+  const findStarter = async choose => {
+    if (firstFind.current) return;
+    if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
+    const controller = new AbortController();
+    firstFind.current = controller;
+    setCheckingCable(true);
+    const outcome = await findFirstCardOverUsb({ choose, signal: controller.signal });
+    if (firstFind.current !== controller) return;
+    firstFind.current = null;
+    setCheckingCable(false);
+    if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
+    else if (outcome === 'options') onOpenInstallerConnection?.();
+  };
   const cardRoute = typeof window !== 'undefined'
     ? new URLSearchParams(window.location.hash.slice(1))
     : new URLSearchParams();
   const installIntentOpen = cardRoute.get('next') === 'patterns';
   const installTaskOpen = cardRoute.get('task') === 'install-project';
+  // The welcome guide owns Find on an untouched workspace. When we already
+  // found a card, or need an update or Wi-Fi, the actual setup step takes
+  // its place. Entering setup from a blank card's guide must also advance.
+  const showWelcome = showPublicWorkerStart || (
+    observedCard && cardRoute.get('section') !== 'setup' && !installIntentOpen
+    && !['pair-card', 'update-firmware', 'configure-wifi'].includes(sharedJourney.taskId)
+  );
   const editInstallWiring = () => {
     window.location.hash = `#screen=layout&mode=draw${cardRoute.get('installer') === '1' ? '&installer=1' : ''}&panel=specs`;
   };
@@ -1142,9 +1180,9 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
           )}
         </div>
       )}
-      <FirstRunGuide onFindCard={onOpenInstallerConnection || onOpenConnectionCenter || null} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />
       <SetupScreen
         {...cardProps}
+        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         healthFirmwareStatus={firmwareStatus}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
@@ -1153,7 +1191,9 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
           <PublicWorkerStart
             onStartLayout={() => go('layout')}
             onOpenProjects={onOpenProjects}
-            onSetUpCard={onOpenInstallerConnection}
+            onSetUpCard={() => findStarter(false)}
+            checking={checkingCable}
+            showingFind={showingFind}
           />
         ) : null}
         onOpenConnectionCenter={onOpenConnectionCenter}

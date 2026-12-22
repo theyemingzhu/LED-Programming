@@ -14,7 +14,12 @@ const SLICE_MS = 8;
 function pump(deadline) {
   scheduled = false;
   const started = performance.now();
-  const timeLeft = () => (deadline?.timeRemaining ? deadline.timeRemaining() : SLICE_MS - (performance.now() - started));
+  // A card streaming live can keep the page busy through every idle timeout.
+  // Timed-out callbacks have zero remaining time. Give them the same short
+  // slice as the timer fallback so the preview queue still advances.
+  const timeLeft = () => (deadline?.timeRemaining && !deadline.didTimeout
+    ? deadline.timeRemaining()
+    : SLICE_MS - (performance.now() - started));
   while (queue.length && timeLeft() > 1) {
     const job = queue.shift();
     if (!job.cancelled) job.done(motionPrint(job.input));

@@ -8,6 +8,7 @@ import {
   LIGHTWEAVER_OTA_SELECTION_RANGE,
   inspectPreservingBootstrapEvidence,
   inspectUsbOtaSelection,
+  matchesPairedUsbSource,
   parseUsbOtaSelection,
   planPreservingBootstrap,
   runPreservingUsbBootstrap,
@@ -16,6 +17,23 @@ import {
 const CARD_ID = 'lw-b0fe81f61b44';
 const SOURCE_BUILD = '1'.repeat(40);
 const TARGET_BUILD = '2'.repeat(40);
+
+test('named USB confirmation requires two matching sources and never applies to a downgrade', () => {
+  const source = { cardId: CARD_ID, firmwareVersion: '1.7.0', buildId: SOURCE_BUILD, buildNumber: 3403 };
+  const live = { ...source, bootId: 'boot-before', projectHead: 'a'.repeat(64), projectFingerprint: 'b'.repeat(64) };
+  const usb = { ...source, source: 'usb-flash' };
+  const target = { firmwareVersion: '1.8.0', buildId: TARGET_BUILD, buildNumber: 3406 };
+  const evidence = { pairedId: CARD_ID, live, usb, target };
+  assert.equal(matchesPairedUsbSource(evidence), true);
+  assert.equal(matchesPairedUsbSource({ ...evidence, target: source }), true);
+  for (const change of [
+    { pairedId: 'lw-000000000000' }, { live: null }, { live: { ...live, bootId: '' } },
+    { live: { ...live, projectHead: '' } }, { live: { ...live, projectFingerprint: '' } },
+    { usb: null }, { usb: { ...usb, source: 'usb-app0-image' } }, { usb: { ...usb, buildId: TARGET_BUILD } },
+    { usb: { ...usb, cardId: 'lw-000000000000' } }, { usb: { ...usb, buildNumber: 0 } },
+    { target: { ...target, buildNumber: 3403 } }, { target: { ...target, buildNumber: 3402 } },
+  ]) assert.equal(matchesPairedUsbSource({ ...evidence, ...change }), false);
+});
 const TABLE = new Uint8Array(4096).fill(0xff);
 TABLE.set([0xaa, 0x50, 0x01, 0x02], 0);
 const TABLE_SHA = createHash('sha256').update(TABLE).digest('hex');
@@ -103,32 +121,53 @@ test('USB inspection hashes exactly raw [0x8000,0x9000) bytes and never reads NV
 
 test('bootstrap writes app0 without erase, verifies exact SHA-256 readback, resets, and releases USB', async () => {
   const events = [];
+  const received = [];
   const loader = {
     FLASH_READ_TIMEOUT: 100_000,
-    async readFlash(address, size) {
+    async readFlash(address, size, progress) {
       assert.equal(this.FLASH_READ_TIMEOUT, 5_000);
       events.push(['read', address, size]);
+      if (address === 0x10000) {
+        for (const n of [Math.floor(size / 2), 0, Math.floor(size / 2), size + 1, size]) progress(null, n, size);
+      }
       return address === 0x8000 ? TABLE : address === 0xe000 ? OTA : IMAGE.slice(0, size);
     },
   };
   const result = await runPreservingUsbBootstrap({
     loader, transport: {}, evidence: evidence(), release: release(),
+    beforeWrite: () => events.push(['recovery']),
     writeApplication: async (_loader, bytes, address, eraseAll, onProgress) => {
       events.push(['write', address, eraseAll, bytes.byteLength]); onProgress?.(1);
     },
     resetIntoApp: async () => events.push(['reset']),
     disconnect: async () => events.push(['disconnect']),
+    onProgress: event => { if (event.phase === 'verifying') received.push(event.readbackBytes); },
   });
   assert.equal(result.ok, true);
+  assert.deepEqual(received, [0, Math.floor(IMAGE.byteLength / 2), IMAGE.byteLength]);
   assert.equal(loader.FLASH_READ_TIMEOUT, 100_000);
   assert.deepEqual(events, [
     ['read', 0x8000, 0x1000],
     ['read', 0xe000, 0x2000],
     ['read', 0xe000, 0x2000],
+    ['recovery'],
     ['write', 0x10000, false, IMAGE.byteLength],
     ['read', 0x10000, IMAGE.byteLength],
     ['reset'], ['disconnect'],
   ]);
+});
+
+test('recovery storage refusal stops the write and releases the inspected USB port', async () => {
+  const events = [];
+  await assert.rejects(runPreservingUsbBootstrap({
+    loader: { readFlash: async address => address === 0x8000 ? TABLE : OTA },
+    transport: {}, evidence: evidence(), release: release(),
+    beforeWrite: async () => { throw new Error('No recovery storage'); },
+    writeApplication: async () => events.push('write'),
+    resetIntoApp: async () => events.push('reset'),
+    disconnect: async () => events.push('disconnect'),
+  }), /No recovery storage/);
+  assert.deepEqual(events, ['disconnect']);
 });
 
 test('bootstrap announces readback verification as soon as the full USB write is acknowledged', async () => {
@@ -209,6 +248,18 @@ test('readback failure retains the original error even if recovery reset also fa
   assert.deepEqual(events, ['write', 'reset', 'disconnect']);
 });
 
+test('an unacknowledged reset after a complete readback retains image proof without claiming a boot', async () => {
+  let resets = 0;
+  await assert.rejects(runPreservingUsbBootstrap({
+    loader: { readFlash: async address => address === 0x8000 ? TABLE : address === 0xe000 ? OTA : IMAGE.slice() },
+    transport: {}, evidence: evidence(), release: release(),
+    writeApplication: async () => {},
+    resetIntoApp: async () => { resets++; throw new Error('no response'); },
+    disconnect: async () => {},
+  }), { code: 'usb-update-verification-unknown', imageVerified: true });
+  assert.equal(resets, 1);
+});
+
 test('pre-write refusal keeps its no-write error and does not attempt a reset', async () => {
   const events = [];
   await assert.rejects(() => runPreservingUsbBootstrap({
@@ -282,6 +333,7 @@ test('changed OTA selector after preflight stops before any preserving write', a
   newer.set([0x11, 0x50, 0x4a, 0xed], 0x1000 + 28);
   let otaReads = 0;
   let writes = 0;
+  let recoveryMarkers = 0;
   await assert.rejects(() => runPreservingUsbBootstrap({
     loader: {
       async readFlash(address) {
@@ -291,9 +343,11 @@ test('changed OTA selector after preflight stops before any preserving write', a
       },
     },
     evidence: evidence(), release: release(),
+    beforeWrite: () => { recoveryMarkers += 1; },
     writeApplication: async () => { writes += 1; },
   }), /selector changed/i);
   assert.equal(writes, 0);
+  assert.equal(recoveryMarkers, 0);
 });
 
 test('app1, pending, malformed and unreadable OTA selectors never reach a preserving write', async () => {

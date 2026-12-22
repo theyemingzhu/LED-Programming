@@ -52,7 +52,7 @@ export const SERIAL_WRITE_PACE_MS = 20;
 // No HTTP, browser storage, logging, or event bus participates in this channel.
 // Only this explicitly selected, freshly verified USB port receives secrets.
 export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_000, requestTimeoutMs = 3_000,
-  helloReadyTimeoutMs = 0 } = {}) {
+  helloReadyTimeoutMs = 0, waitForUartBoot = false } = {}) {
   if (!port?.open || !expected?.cardId || !expected?.buildId || !expected?.firmwareVersion
     || !Number.isSafeInteger(expected?.buildNumber)) throw failure('identity_mismatch');
   const cleanupState = serialPortCleanupState(port);
@@ -86,6 +86,13 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     await delay(Math.min(400, Math.max(0, deadline - Date.now())));
   }
   let reader, writer, closed = false, pending = null, buffer = '', identity = null, attempt = null;
+  let helloAttempts = 0;
+  // A USB-UART bridge can be opened while its ESP is still resetting. Only
+  // after a known reset, listen for the one-shot parser-ready line first.
+  // Older firmware and a port opened late still get a bounded hello probe.
+  let signalReady;
+  const bootReady = waitForUartBoot && helloDeadline
+    ? new Promise(resolve => { signalReady = resolve; }) : null;
   const rejectPending = code => { if (pending) { const p = pending; pending = null; clearTimeout(p.timer); p.reject(failure(code)); } };
   const close = async () => {
     if (closed) return;
@@ -128,6 +135,10 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
           let end;
           while ((end = buffer.indexOf('\n')) >= 0) {
             const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+            if (signalReady && line.trim() === 'LW_USB_WIFI_READY_1') {
+              signalReady(true);
+              continue;
+            }
             let reply;
             try { reply = JSON.parse(line); } catch { continue; }
             if (!reply || typeof reply !== 'object' || !pending || reply.protocol !== PROTOCOL || reply.version !== 1
@@ -136,6 +147,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
           }
         }
       } catch { /* Do not expose arbitrary serial data or exceptions. */ }
+      signalReady?.(false);
       rejectPending('disconnected');
     })();
   } catch { await close(); throw failure('disconnected'); }
@@ -187,10 +199,19 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   };
   try {
     let reply;
+    if (bootReady) {
+      const waitMs = Math.max(0, Math.min(5_000, helloDeadline - Date.now() - requestTimeoutMs));
+      let timer;
+      const ready = await Promise.race([bootReady,
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); }),
+      ]).finally(() => { clearTimeout(timer); signalReady = null; });
+      if (ready === false) throw failure('disconnected');
+    }
     while (true) {
       const remainingMs = helloDeadline - Date.now();
       if (helloDeadline && remainingMs <= 0) throw failure('timeout');
       try {
+        helloAttempts++;
         ({ reply } = await request('hello', {}, {
           timeoutMs: helloDeadline ? Math.min(requestTimeoutMs, remainingMs) : requestTimeoutMs,
           keepOpenOnTimeout: Boolean(helloDeadline),
@@ -261,7 +282,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     throw failure('disconnected');
   };
   return {
-    identity, close, provision, status,
+    identity, close, provision, status, helloAttempts,
     async resumeAttempt(saved, options = {}) {
       if (!saved || typeof saved.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(saved.id)
         || saved.bootId !== identity.bootId

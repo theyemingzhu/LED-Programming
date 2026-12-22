@@ -187,6 +187,32 @@
   .card-setup-overlay-foot > .btn { justify-self: end; }
 }
 
+/* Keep the actual numbers and the copy control inside the status line.
+   A long label may still elide, but the button must remain reachable. */
+@media (max-width: 480px) {
+  .status-bar, .status-bar:has(.sb-offline) {
+    column-gap: var(--space-1);
+    padding-inline-end: 0;
+  }
+  .status-bar .card-status-name,
+  .status-bar .sb-spring,
+  .status-bar .sb-firmware.is-disconnected .sb-fw-unpaired { display: none; }
+  /* A wider system font can push the last digits past the copy button
+     at 320px. Keep the release together on its own line when needed. */
+  .status-bar .sb-firmware.is-disconnected:has(.sb-fw-latest) {
+    white-space: normal;
+    line-height: normal;
+    text-align: center;
+  }
+  .status-bar .sb-firmware .sb-fw-latest { white-space: nowrap; }
+  .status-bar .sb-freshness { flex-shrink: 0; gap: var(--space-1); }
+  .status-bar .card-status-control { min-width: max-content; }
+}
+
+@media (max-width: 350px) {
+  .status-bar .sb-freshness .sb-dot { display: none; }
+}
+
 /* ============================================================
    Phone density (≤ 640px)
    ============================================================

@@ -47,13 +47,13 @@ async function cacheFirst(request) {
 }
 
 async function networkFirst(request, fallbackPath) {
-  const cache = await caches.open(CACHE_NAME);
   try {
-    const response = await fetch(request, { cache: 'no-store' });
-    if (response.ok) await cache.put(request, response.clone());
-    return response;
+    // The server can already be on a newer build. Keep the last complete
+    // shell together until the next worker has all of its hashed assets.
+    return await fetch(request, { cache: 'no-store' });
   } catch (error) {
-    const fallback = await cache.match(request) || await cache.match(fallbackPath);
+    const cache = await caches.open(CACHE_NAME);
+    const fallback = await cache.match(fallbackPath);
     if (fallback) return fallback;
     throw error;
   }

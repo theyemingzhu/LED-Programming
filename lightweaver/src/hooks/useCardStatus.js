@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CARD_HOST_CHANGED_EVENT,
   CARD_CONNECTION_MISS_LIMIT,
@@ -6,22 +6,32 @@ import {
   discoverCardStatus,
   readStoredCardHost,
   reduceCardConnectionState,
+  restoredCardStatus,
 } from '../lib/cardConnection.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
+import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
+
+// Layout can mount the timeline, wiring and live controls at once. In the
+// local Studio they all watch the same card as the status bar. Keep one
+// poller and one set of network/visibility listeners for that window.
+export const StudioCardStatus = createContext(null);
 
 export function useCardStatus({
   enabled: allowDirect = true,
+  restoring = false,
   intervalMs = 5000,
   reconnectIntervalMs = 2500,
   timeoutMs = 12000,
   missLimit = CARD_CONNECTION_MISS_LIMIT,
 } = {}) {
   const paused = useSyncExternalStore(subscribeCardLink, isCardLinkUserDisconnected, () => false);
-  const enabled = allowDirect && !paused;
+  const shared = useContext(StudioCardStatus);
+  const enabled = allowDirect && !paused && !shared;
   const requestGeneration = useRef(0);
   const connectFlight = useRef(0);
+  const firstRestore = useRef(restoring);
   const contextKey = () => `${getCardLinkState().disconnectGeneration}:${readStoredCardHost()}:${readPersistedCardIdentity()?.id || ''}`;
   const [state, setState] = useState({
     checking: Boolean(enabled),
@@ -47,6 +57,7 @@ export function useCardStatus({
     const result = await discoverCardStatus({
       preferredHost: readStoredCardHost(),
       expectedCard: readPersistedCardIdentity(),
+      activeLink: getCardLinkState(),
       timeoutMs,
       persist: false,
     });
@@ -91,31 +102,48 @@ export function useCardStatus({
       }));
       return undefined;
     }
+    // The app already probes a remembered card during restoration. Let its
+    // verified result seed this poll without delaying an explicit Connect.
+    if (restoring) return undefined;
     let active = true;
     let timer = null;
     let latestState = state;
-    let running = false;
+    let pending = null;
+    const cancelPending = () => {
+      pending?.abort();
+      pending = null;
+    };
 
     const guardedRefresh = async () => {
-      if (!active || running || connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return;
-      running = true;
+      if (!active || pending || connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return;
+      const controller = new AbortController();
+      pending = controller;
       try {
         const generation = ++requestGeneration.current;
         const context = contextKey();
         const result = await discoverCardStatus({
           preferredHost: readStoredCardHost(),
           expectedCard: readPersistedCardIdentity(),
+          activeLink: getCardLinkState(),
+          pinLiveRoute: hasStudioHardwareOperation(),
+          signal: controller.signal,
           timeoutMs,
           persist: false,
         });
-        if (!active || generation !== requestGeneration.current || context !== contextKey()) return;
+        if (!active || controller.signal.aborted || generation !== requestGeneration.current || context !== contextKey()) return;
+        // An operation can start while an older background search is in
+        // flight. Don't switch the very same boot to its other address.
+        const live = getCardLinkState();
+        if (result.connected && hasStudioHardwareOperation() && live.state === 'connected-direct'
+          && live.host !== result.host && live.card?.id && live.card.id === result.status?.cardId
+          && live.validatedBootId && live.validatedBootId === result.status?.bootId) return;
         setState(prev => {
           const next = reduceCardConnectionState(prev, { ...result, allowAdopt: false }, { now: Date.now(), missLimit });
           latestState = next;
           return next;
         });
       } finally {
-        running = false;
+        if (pending === controller) pending = null;
       }
     };
     const schedule = (delayMs) => {
@@ -134,29 +162,53 @@ export function useCardStatus({
       guardedRefresh();
     };
 
-    reconnectNow();
+    const applyVerifiedReply = () => {
+      if (connectFlight.current || lanProbesHeld() || isCardLinkUserDisconnected()) return false;
+      const restored = restoredCardStatus(getCardLinkState(), readPersistedCardIdentity(), readStoredCardHost());
+      if (!restored) return false;
+      setState(prev => reduceCardConnectionState(prev, restored, { missLimit }));
+      return true;
+    };
+    const restored = firstRestore.current && applyVerifiedReply();
+    firstRestore.current = false;
+    if (!restored) reconnectNow();
     schedule(reconnectIntervalMs);
-    const onHostChange = () => { requestGeneration.current += 1; reconnectNow(); };
+    // A cable can establish the new address while the old search is silent.
+    // Release that search before starting the new one, without waiting for
+    // its timeout or letting its cleanup cancel the replacement.
+    const onHostChange = () => {
+      const generation = ++requestGeneration.current;
+      cancelPending();
+      // Activation publishes the address just before the matching status.
+      // Let both finish before deciding whether another read is needed.
+      queueMicrotask(() => {
+        if (active && generation === requestGeneration.current && !applyVerifiedReply()) reconnectNow();
+      });
+    };
     const onOnline = () => reconnectNow();
     const onVisible = () => {
       if (document.visibilityState === 'visible') reconnectNow();
     };
     window.addEventListener?.(CARD_HOST_CHANGED_EVENT, onHostChange);
+    window.addEventListener?.('pagehide', cancelPending);
     window.addEventListener?.('online', onOnline);
     document.addEventListener?.('visibilitychange', onVisible);
     return () => {
       active = false;
+      cancelPending();
       requestGeneration.current += 1;
       clearTimeout(timer);
       window.removeEventListener?.(CARD_HOST_CHANGED_EVENT, onHostChange);
+      window.removeEventListener?.('pagehide', cancelPending);
       window.removeEventListener?.('online', onOnline);
       document.removeEventListener?.('visibilitychange', onVisible);
     };
-  }, [enabled, intervalMs, missLimit, reconnectIntervalMs, timeoutMs]);
+  }, [enabled, restoring, intervalMs, missLimit, reconnectIntervalMs, timeoutMs]);
 
-  return {
+  const local = useMemo(() => ({
     ...state,
     ...(paused ? { connected: false, checking: false, reconnecting: false, status: null, detectedStatus: null } : {}),
     refresh, connect,
-  };
+  }), [state, paused, refresh, connect]);
+  return allowDirect && !paused && shared ? shared : local;
 }

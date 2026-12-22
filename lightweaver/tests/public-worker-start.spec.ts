@@ -35,8 +35,11 @@ for (const viewport of [
       const labels = ['Set up this card', 'Start a layout', 'Open saved work'];
       await expect(page.getByRole('heading', { name: 'Start Lightweaver' })).toBeVisible();
       await expect(actions).toHaveText(labels);
-      await expect(actions.first()).toHaveClass(/\bprimary\b/);
-      await expect(start.locator('.primary')).toHaveCount(1);
+      const firstStep = page.getByTestId('first-run-card-door');
+      await expect(firstStep).toHaveClass(/\bprimary\b/);
+      await expect(firstStep).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.card-workspace-body .btn.primary:visible')).toHaveCount(1);
+      await expect(start.locator('.primary')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Set up this card', exact: true })).toHaveCount(1);
       await expect(page.getByRole('button', { name: 'Board Manager', exact: true })).toBeVisible();
       for (const label of labels) {
@@ -82,9 +85,13 @@ for (const viewport of [
 
       await page.getByRole('button', { name: 'Card', exact: true }).click();
       await press('Open saved work');
-      await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
-      await expect(page.getByText('On this device', { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Online library', exact: true })).toBeVisible();
+      const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+      await expect(projects).toBeVisible();
+      for (const name of ['On this device', 'Online library']) {
+        const destination = projects.getByRole('button', { name, exact: true });
+        await expect(destination).toBeVisible();
+        await expect(destination).toBeEnabled();
+      }
     });
   });
 }

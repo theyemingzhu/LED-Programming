@@ -4,11 +4,36 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-
+import { resolveBenchUsbPort, writeBenchRequest } from './bench-rig.mjs';
 import {
   PHYSICAL_TEST_CARD, assertBodySafe, buildPlan, checkCardAllowed, compareBackups,
-  limitsOf, parseArgs, reconstructConfigBody, renderReport, runRig, validateOptions,
+  limitsOf, parseArgs, reconstructConfigBody, renderReport, runRig, takeBackup, validateOptions,
 } from './bench-rig-lib.mjs';
+
+test('a single enumerated CH340 releases the Windows control lines, without choosing between cards', () => {
+  const uart = { path: 'COM7', vendorId: '1A86', productId: '7523' };
+  const native = { path: 'COM8', vendorId: '303a', productId: '1001' };
+  const other = { path: 'COM3' };
+  assert.deepEqual(resolveBenchUsbPort([other, uart], '', 'win32'), { path: 'COM7', releaseLines: true });
+  assert.deepEqual(resolveBenchUsbPort([native, uart], 'com8', 'win32'), { path: 'COM8', releaseLines: false });
+  assert.deepEqual(resolveBenchUsbPort([], '/dev/bench', 'linux'), { path: '/dev/bench', releaseLines: false });
+  assert.throws(() => resolveBenchUsbPort([uart, native], '', 'win32'), /Multiple/);
+  assert.throws(() => resolveBenchUsbPort([other], '', 'win32'), /No matching/);
+  assert.throws(() => resolveBenchUsbPort([uart], 'COM8', 'win32'), /No matching/);
+});
+
+test('paced serial frames preserve multibyte names exactly and stop after timeout', async () => {
+  const request = { command: 'provision', id: 'a'.repeat(26), ssid: '星光', expectedCardId: 'lw-0123456789ab', expectedBuildId: '1'.repeat(40) };
+  const chunks = [], waits = [];
+  await writeBenchRequest(request, bytes => chunks.push(bytes), () => true, ms => waits.push(ms));
+  assert.ok(chunks.length > 2 && chunks.every(b => b.length <= 64));
+  assert.equal(Buffer.concat(chunks).toString('utf8'), `\n${JSON.stringify(request)}\n`);
+  assert.deepEqual(waits, Array(chunks.length - 1).fill(20));
+  chunks.length = 0;
+  let active = true;
+  await writeBenchRequest(request, bytes => chunks.push(bytes), () => active, () => { active = false; });
+  assert.equal(chunks.length, 1);
+});
 
 const CARD = 'lw-0123456789ab';
 const opts = (extra = []) => parseArgs(['--card', CARD, '--host', 'fake', ...extra], {});
@@ -28,7 +53,7 @@ function fakeCard({ failSaveReadback = false, neverReboots = false, noRollback =
     '/api/wiring/status': () => ({ outputs: [{ pin: 18, pixels: 41 }] }),
     '/api/patterns': () => ({ patterns: [{ id: 'aurora', brightness: state.brightness }] }),
     '/api/zones': () => ({ zones: [{ id: 'all', brightness: 0.4 }] }),
-    '/api/client-pattern': () => ({}),
+    '/api/client-pattern?patternId=aurora': () => ({ cardId: CARD, patternId: 'aurora', tuning: {} }),
     '/api/client-playlist': () => ({ playlist: [] }),
     '/api/update/status': () => ({ state: 'idle' }),
   };
@@ -219,6 +244,28 @@ test('reconstruction keeps segments, directions, controls, brightness limit and 
   assert.deepEqual(body.playlist, { enabled: false, fadeMs: 1500, entries: [] });
   // The knob's pin number is not a light level, so the guard still passes.
   assert.equal(assertBodySafe(body, realShapeBackup()), true);
+  assert.throws(() => assertBodySafe({led:{brightnessLimit:0.46}}, realShapeBackup()), /brightness limit 0.46, above/);
+  assert.throws(() => assertBodySafe({led:{brightnessLimit:0.1}}, {endpoints:{}}), /holds none/);
+});
+
+test('backup reads each distinct pattern by ID and detects lost tuning or a wrong reply', async () => {
+  const calls = [];
+  let tuning = 0.3;
+  const http = { async get(host, path) {
+    calls.push(path);
+    if (path === '/api/status') return {cardId: CARD};
+    if (path === '/api/patterns') return { patterns: [{id: 'a&b'}, {id: 'blue'}, {id: 'a&b'}] };
+    if (path.endsWith('=a%26b')) return {cardId: CARD, patternId: 'a&b', tuning};
+    if (path.endsWith('=blue')) return {cardId: 'lw-000000000000', patternId: 'blue'};
+    return {};
+  } };
+  const before = await takeBackup(http, 'fake');
+  assert.deepEqual(calls.filter(p => p.startsWith('/api/client-pattern')), [
+    '/api/client-pattern?patternId=a%26b', '/api/client-pattern?patternId=blue',
+  ]);
+  assert.equal(before.endpoints['/api/client-pattern?patternId=blue'].ok, false);
+  tuning = 0.7;
+  assert.deepEqual(compareBackups(before, await takeBackup(http, 'fake')), ['/api/client-pattern?patternId=a%26b tuning']);
 });
 
 test('--backup writes nothing; --restore posts the backup, refuses another card, and compares', async () => {
@@ -256,6 +303,33 @@ test('comparison ignores revision hashes the card mints on every write, not numb
   assert.deepEqual(compareBackups(a, b), []);
   b.endpoints['/api/status'].body.projectRevision = 6;
   assert.deepEqual(compareBackups(a, b), ['/api/status projectRevision']);
+});
+
+test('changing the measured LED show time alone is not a failed restore', () => {
+  const backup = (us, gamma = 1) => ({endpoints:{'/api/status':{ok:true,body:{
+    lwOutput:{timing:{showMaxUs:us},gammaValue:gamma},
+  }}}});
+  assert.deepEqual(compareBackups(backup(14144), backup(15000)), []);
+  assert.deepEqual(compareBackups(backup(14144), backup(15000, 2)), ['/api/status lwOutput.gammaValue']);
+});
+
+test('Wi-Fi elapsed times can change across boots, saved network settings cannot', () => {
+  const backup = (ms, ssid) => ({ endpoints: { '/api/status': { ok: true, body: {
+    wifi: {lastAttemptMs:ms, lastBindingAttemptMs:ms, phaseStartedMs:ms, ssid},
+  } } } });
+  assert.deepEqual(compareBackups(backup(1,'bench'), backup(2,'bench')), []);
+  assert.deepEqual(compareBackups(backup(1,'bench'), backup(2,'other')), ['/api/status wifi.ssid']);
+});
+
+test('only a proven reboot may reset control counters and the live tuning session', () => {
+  const b = (bootId, n, pin=8) => ({ endpoints:{
+    '/api/status':{ok:true,body:{bootId}},
+    '/api/firmware-info':{ok:true,body:{controls:{eventCounts:{next:n},next:pin,lastEventAtMs:n,lastEvent:n?'next':'none'}}},
+    '/api/zones':{ok:true,body:{lookTuning:{session:n}}},
+  }});
+  assert.equal(compareBackups(b('a',1),b('a',0)).length,4);
+  assert.deepEqual(compareBackups(b('a',1),b('b',0)),[]);
+  assert.deepEqual(compareBackups(b('a',1),b('b',0,9)),['/api/firmware-info controls.next']);
 });
 
 test('compareBackups ignores live memory, frame rate and stream readings', () => {

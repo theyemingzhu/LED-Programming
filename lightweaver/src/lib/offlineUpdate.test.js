@@ -149,6 +149,46 @@ test('a waiting offline copy takes over silently when the open page is already t
   assert.equal(reloads, 0);
 });
 
+for (const when of ['during registration', 'after the previous worker was ready']) {
+  test(`an offline copy installed ${when} replaces the old cache without a second refresh`, async () => {
+    const messages = [];
+    const worker = Object.assign(new EventTarget(), {
+      state: 'installing',
+      postMessage(message) { messages.push(message); },
+    });
+    const registration = Object.assign(new EventTarget(), {
+      active: {}, waiting: null, installing: when === 'during registration' ? worker : null,
+    });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      register: async () => registration, ready: Promise.resolve(registration),
+    });
+    let reloads = 0;
+    const controller = createOfflineUpdateController({
+      runtimeMode: { kind: 'public-https' }, serviceWorker,
+      pageIsNewest: async () => true,
+      reloadImpl: () => { reloads += 1; },
+    });
+    await controller.register();
+    if (!registration.installing) {
+      assert.equal(controller.getState().status, 'ready');
+      registration.installing = worker;
+      registration.dispatchEvent(new Event('updatefound'));
+    }
+    assert.equal(controller.getState().status, 'installing');
+    registration.waiting = worker;
+    registration.installing = null;
+    worker.state = 'installed';
+    worker.dispatchEvent(new Event('statechange'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(messages, [{ type: 'SKIP_WAITING' }]);
+    registration.active = worker;
+    registration.waiting = null;
+    serviceWorker.dispatchEvent(new Event('controllerchange'));
+    assert.equal(controller.getState().status, 'ready');
+    assert.equal(reloads, 0);
+  });
+}
+
 test('a waiting offline copy still asks for a reload when the open page is an older build, or the check fails', async () => {
   for (const pageIsNewest of [async () => false, async () => { throw new Error('offline'); }]) {
     const messages = [];

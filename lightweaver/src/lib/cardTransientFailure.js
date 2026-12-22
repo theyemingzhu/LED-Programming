@@ -45,6 +45,9 @@ export function isTransientCardFailure(error) {
   if (!error) return false;
   if (error.name === 'AbortError') return true;
   if (TRANSIENT_STATUS.has(Number(error.status))) return true;
+  // A definite refusal wins over incidental words like "network" or
+  // "not ready" in its detail. Retrying the same command cannot fix it.
+  if ([400, 401, 403, 404, 405, 413, 422].includes(Number(error.status))) return false;
   if (TRANSIENT_REASONS.has(String(error.reason || ''))) return true;
   // A string `code` is one of ours; a DOMException carries a numeric one
   // (AbortError is 20), and reading that as a refusal turned every "the card is
@@ -88,6 +91,8 @@ export function isUncertainCardWriteFailure(error) {
  * result is the acknowledgement (the card was read and already holds the
  * intent) and is returned instead of trying again. A falsy result, or a
  * read that itself fails, falls through to the ordinary retry.
+ * A caller that needs fresh evidence before attempting any further
+ * requests can return false from canRetry and handle that error itself.
  */
 export async function retryWhileTransient(attempt, {
   attempts = 3,
@@ -95,6 +100,7 @@ export async function retryWhileTransient(attempt, {
   maxDelayMs = 2000,
   onRetry = null,
   readBack = null,
+  canRetry = null,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   let lastError = null;
@@ -103,7 +109,8 @@ export async function retryWhileTransient(attempt, {
       return await attempt(index);
     } catch (error) {
       lastError = error;
-      const worthRetrying = index < attempts - 1 && isTransientCardFailure(error);
+      const worthRetrying = index < attempts - 1 && isTransientCardFailure(error)
+        && (!canRetry || canRetry(error));
       if (!worthRetrying) break;
       if (typeof readBack === 'function') {
         let settled = null;

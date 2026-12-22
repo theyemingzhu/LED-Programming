@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 const root = resolve(import.meta.dirname, '..');
 const json = join(root, '.pio/libdeps/esp32-s3-n16r8/ArduinoJson/src');
 assert.ok(existsSync(join(json, 'ArduinoJson.h')), 'run pio build first to install pinned ArduinoJson');
-const web = readFileSync(join(root, 'src/LightweaverWeb.cpp'), 'utf8');
+const web = readFileSync(join(root, 'src/LightweaverWeb.cpp'), 'utf8').replace(/\r\n/g, '\n');
 const association = web.slice(web.indexOf('void noteUsbWifiJoinTimedOut('), web.indexOf('\n}\n\nclass WebConnectivityHardwareAdapter', web.indexOf('void applyStationAssociation(')) + 2);
 assert.ok(association.includes('void applyStationAssociation('));
 const body = web.slice(web.indexOf('void writeUsbWifiStatus('), web.indexOf('\n}\n\n// The control endpoints', web.indexOf('void writeUsbWifiStatus(')));
@@ -88,6 +88,14 @@ struct SerialSink {
  void print(const String&){}void println(const String&){}void println(){output+='\\n';}int available(){return input.size();}
  int read(){int c=input[0];input.erase(0,1);return c;}
 }Serial;
+#define ARDUINO_USB_CDC_ON_BOOT 1
+struct UartSink : SerialSink {
+ using SerialSink::println;
+ void println(const String& line){output+=line+"\\n";}
+ explicit operator bool() const {return true;}
+} Serial0;
+lightweaver::UsbWifiLineBuffer<1536> uartWifiLine;
+uint32_t uartWifiLastByteMs=0;
 String sanitizeHostname(const String& value){return value;}
 void announceMdns(const String&){}
 ${association}
@@ -99,11 +107,23 @@ String request(const String& cmd,const String& id="request1"){
 JsonDocument send(String line){
  Serial.output.clear();usbWifiLine.clear();
  for(char c:line) assert(!usbWifiLine.push(c));
- assert(usbWifiLine.push('\\n'));handleUsbWifiRequest();usbWifiLine.clear();
+ assert(usbWifiLine.push('\\n'));handleUsbWifiRequest(Serial,usbWifiLine);usbWifiLine.clear();
  assert(Serial.output.find("test-secret")==String::npos);
  JsonDocument result; assert(!deserializeJson(result,Serial.output));return result;
 }
 int main(){
+ const String native=request("hello","native")+"}\\n";
+ const String uart=request("hello","ch340")+"}\\n";
+ Serial.input=native.substr(0,32);
+ Serial0.input=uart;
+ while(!Serial0.input.empty()) handleUsbWifi();
+ assert(Serial.output.empty() && usbWifiLine.size()==32);
+ assert(Serial0.output.find("ch340")!=String::npos && uartWifiLine.size()==0);
+ Serial.input=native.substr(32);
+ while(!Serial.input.empty()) handleUsbWifi();
+ assert(Serial.output.find("native")!=String::npos && Serial0.output.find("native")==String::npos);
+ assert(Serial0.output.find("\\nLW_USB_WIFI_READY_1\\n")==0);
+ assert(Serial0.output.find("LW_USB_WIFI_READY_1",2)==String::npos);
  auto hello=send(request("hello")+"}");assert(hello["ok"]==true);assert(hello["usbWifiProvisioning"]==true);
  auto altered=request("provision");altered.replace(altered.find("boot-a"),6,"boot-b");
  auto denied=send(altered+R"(,"ssid":"Gallery","password":"test-secret","clearPassword":false})");

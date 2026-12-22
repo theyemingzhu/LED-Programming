@@ -86,7 +86,11 @@ test('Save pressed again during the first save\'s restart wait, after an edit: S
   expect.soft(quiet.gapMs, `longest wait with nothing on screen began at: ${quiet.gapText}`).toBeLessThan(QUIET_LIMIT_MS);
 });
 
-test('a look tapped during a save\'s normal restart wait: Studio says the card is restarting, not that it needs recovery', async ({ page }) => {
+for (const [action, title] of [
+  ['wait', 'a look tapped during a save restart previews once after verification and remains unsaved'],
+  ['cancel', 'cancelling a preview during a save restart keeps the pick in Studio'],
+  ['hide', 'hiding Studio during a save restart cancels the preview even if the tab comes back'],
+] as const) test(title, async ({ page }) => {
   practice = realPracticeCard(cardState('playing'));
   const button = await openPatternsWithEdit(page, practice);
   await startNotTakenWatch(page, ['recover and verify', 'not ready for pattern commands']);
@@ -95,8 +99,39 @@ test('a look tapped during a save\'s normal restart wait: Studio says the card i
   await write;
   await expect(page.getByText(/Restarting (the )?card/).first()).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(4_000);
+  const { card } = practice;
+  const held = lastSent(card);
+  const controls = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/control');
+  const sent = controls().length;
+  await page.locator('[data-pattern-id="ocean"]').first().click();
   await page.locator('[data-pattern-id="plasma"]').first().click();
+  const waiting = page.getByTestId('restart-preview');
+  await expect(waiting).toContainText('Plasma');
+  await expect(waiting).toContainText(/restart/i);
+  if (action === 'cancel') await waiting.getByRole('button', { name: 'Cancel preview' }).click();
+  if (action === 'hide') {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Reflect.deleteProperty(document, 'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  }
+  if (action !== 'wait') await expect(waiting).toHaveCount(0);
   await page.waitForTimeout(3_000);
-  expect.soft(await notTakenSeen(page), 'recovery advice during a normal restart').toEqual([]);
-  await expect(button).toHaveText(/Saved/, { timeout: REAL_RESTART_MS + 40_000 });
+  expect(controls()).toHaveLength(sent);
+  await expect(button).toBeEnabled({ timeout: REAL_RESTART_MS + 40_000 });
+  await expect(waiting).toHaveCount(0);
+  if (action === 'wait') {
+    await expect.poll(() => card.state.currentId, { timeout: 9000 }).toBe('plasma');
+    await expect(page.getByTestId('physical-preview-status')).toContainText(/sent to card|playing on the card/i);
+  }
+  await page.waitForTimeout(1600);
+  expect(controls()).toHaveLength(sent + (action === 'wait' ? 1 : 0));
+  expect(await notTakenSeen(page), 'recovery advice during a normal restart').toEqual([]);
+  expect(configWrites(card)).toHaveLength(1);
+  expect(holds(card).projectFingerprint).toBe(held.projectFingerprint);
+  // The save finished, but it did not include the new selection.
+  await expect(button).toHaveText('Save project to card');
+  await expect(page.getByText('Unsaved changes', { exact: true }).first()).toBeVisible();
 });

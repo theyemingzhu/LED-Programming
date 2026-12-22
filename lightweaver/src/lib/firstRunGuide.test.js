@@ -19,6 +19,14 @@ test('three steps in order, and only the first not-done one is current', () => {
   assert.equal(opened.currentId, 'lights');
 });
 
+test('a connected card that can already play skips the optional library step', () => {
+  const input = { starterPending: true, cardAnswering: true, projectState: 'other', projectDoor: 'open' };
+  assert.equal(deriveFirstRunGuide({ ...input, canPlay: true }).currentId, 'lights');
+  assert.equal(deriveFirstRunGuide({ ...input, canPlay: false }).currentId, 'project');
+  assert.equal(deriveFirstRunGuide({ ...input, projectState: 'blank', canPlay: true }).currentId, 'project');
+  assert.equal(deriveFirstRunGuide({ ...input, cardAnswering: false, canPlay: true }).currentId, 'card');
+});
+
 test('sign-in is a quiet row, never a numbered step, and only while signed out', () => {
   assert.equal(deriveFirstRunGuide({ starterPending: true }).steps.some(step => step.id === 'sign-in'), false);
   assert.equal(deriveFirstRunGuide({ starterPending: true, signedIn: false }).showSignIn, true);

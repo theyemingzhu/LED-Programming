@@ -18,6 +18,7 @@ export function cardProjectFingerprint(project, capabilities = undefined) {
         ? normalizePatchBoard(project.layout.patchBoard, strips)
         : null,
       wiring: project?.layout?.wiring || null,
+      layerGroups: project?.layout?.layerGroups || [],
       symmetry: project?.layout?.symmetry || null,
       sidesMirrored: project?.pattern?.sidesMirrored !== false,
       groupings: project?.layout?.groupings || null,

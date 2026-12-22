@@ -435,6 +435,24 @@ test('ESP32-S3 app restart uses the watchdog without toggling USB boot control l
   ]);
 });
 
+test('ESP32-S3 on a CH340 releases RTS before DTR so all four reset commands reach the loader', async () => {
+  const calls = [];
+  let held = true;
+  const transport = {
+    device: { getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }) },
+    async setRTS(value) { held = value; calls.push(['rts', value]); },
+    async setDTR(value) { assert.equal(held, false); calls.push(['dtr', value]); },
+  };
+  await resetEspIntoApp(transport, {
+    chip: { CHIP_NAME: 'ESP32-S3' },
+    async writeReg(address) { calls.push(['reg', address]); },
+  });
+  assert.deepEqual(calls, [
+    ['rts', false], ['dtr', false], ['reg', 0x600080b0], ['reg', 0x6000809c],
+    ['reg', 0x60008098], ['reg', 0x600080b0],
+  ]);
+});
+
 test('a stalled reset handoff times out without disconnecting over its pending write', async () => {
   const port = {};
   let finishReset;

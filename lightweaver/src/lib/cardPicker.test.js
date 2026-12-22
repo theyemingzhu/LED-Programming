@@ -69,6 +69,17 @@ function routeStatuses(routes, requests) {
   };
 }
 
+test('a USB handoff cannot pair a different boot of the same card', async t => {
+  storageFixture(t);
+  const requests = [];
+  const result = await selectPickerCard({ id: cardA, host: hostA }, {
+    connect: true, expectedBootId: 'boot-from-usb', fetchImpl: routeStatuses({ [hostA]: status(cardA) }, requests),
+  });
+  assert.equal(result.reason, 'boot-changed');
+  assert.equal(requests.length, 1);
+  assert.ok(!readPersistedCardIdentity());
+});
+
 test('reads the single-card pairing and keeps duplicate labels with their original hardware through a project and address change', t => {
   storageFixture(t);
   persistCardIdentity({ id: cardA, address: hostA, name: 'Existing label' });

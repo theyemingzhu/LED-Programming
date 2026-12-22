@@ -104,6 +104,20 @@ function compareStableSemver(left, right) {
   return 0;
 }
 
+// Development images use a non-release identity. A strictly newer version
+// can warn about going backwards, never prove that an image is signed or
+// equal to a release. Numbered and unversioned cards keep their own rules.
+export function developmentFirmwareAheadOfRelease(installed, available) {
+  if (typeof installed?.buildId !== 'string' || buildIdOf(installed) !== 'dev'
+    || (installed.buildNumber != null && installed.buildNumber !== 0)
+    || typeof available?.buildId !== 'string' || !/^[0-9a-f]{40}$/.test(available.buildId)
+    || !Number.isSafeInteger(available.buildNumber) || available.buildNumber < 1
+    || typeof installed.firmwareVersion !== 'string' || typeof available.firmwareVersion !== 'string') return false;
+  const running = stableSemverOf(installed);
+  const published = stableSemverOf(available);
+  return Boolean(running && published && compareStableSemver(running, published) > 0);
+}
+
 /**
  * A short label for one firmware: "Build 1092", or the short revision when the
  * build predates numbered builds, or '' when nothing is known.
@@ -175,7 +189,8 @@ export function describeFirmwareUpdate({ installed = null, available = null } = 
       caution,
     };
   }
-  const installedSemver = installed?.source === 'usb-flash' ? stableSemverOf(installed) : null;
+  const installedSemver = (installed?.source === 'usb-flash' || developmentFirmwareAheadOfRelease(installed, available))
+    ? stableSemverOf(installed) : null;
   const availableSemver = stableSemverOf(available);
   const semverDirection = installedSemver && availableSemver
     ? compareStableSemver(installedSemver, availableSemver)

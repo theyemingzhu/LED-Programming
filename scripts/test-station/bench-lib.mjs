@@ -8,7 +8,7 @@
 //   3. proofs, one at a time. A proof whose needs are not met is SKIPPED with the reason, never failed.
 //   4. cleanup, always (also on Ctrl-C / SIGTERM): stop any stream, put the project back if a proof
 //      wrote one, read the card again and compare with the backup, confirm the limits are unchanged.
-import { BACKUP_ENDPOINTS, assertBodySafe, compareBackups, reconstructConfigBody, takeBackup, waitForCardToSettle } from '../bench-rig-lib.mjs';
+import { assertBodySafe, compareBackups, reconstructConfigBody, takeBackup, waitForCardToSettle } from '../bench-rig-lib.mjs';
 import { BENCH_CARD_ID } from './station-lib.mjs';
 
 export const DEFAULT_BENCH_IP = '192.168.18.70'; // CLAUDE.md: the physical test card's address
@@ -57,11 +57,11 @@ export function resolveHost({ flag = '', env = {}, benchJson = null, approvalJso
 const BRIGHTNESS_KEY = /^(brightness|lookBrightness|brightnessLimit|brightnessScale|manualBrightness)$/;
 const CAP_KEY = /^maxMilliamps$/;
 
-export function readLimits(status) {
+export function readLimits(status, info) {
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   return {
-    brightnessLimit: num(status?.led?.brightnessLimit) ?? num(status?.brightnessLimit),
-    maxMilliamps: num(status?.led?.maxMilliamps) ?? num(status?.maxMilliamps),
+    brightnessLimit: num(status?.led?.brightnessLimit) ?? num(status?.brightnessLimit) ?? num(info?.led?.brightnessLimit),
+    maxMilliamps: num(status?.led?.maxMilliamps) ?? num(status?.maxMilliamps) ?? num(info?.maxMilliamps),
   };
 }
 
@@ -149,6 +149,9 @@ export async function runBench(options, deps) {
   let status;
   try { status = await deps.http.get('/api/status'); } catch (e) { return stop(`GET /api/status failed (${e.message}). Nothing was changed.`); }
   report.cardId = status.cardId || null;
+  if (station['bench-lan'].cardId && station['bench-lan'].cardId !== report.cardId) {
+    return stop('The card changed between station check and status. Nothing was changed.');
+  }
   const approved = station['bench-approved'].cards || [];
   if (!report.cardId || !approved.includes(report.cardId)) {
     return stop(`The card at ${options.host} is ${report.cardId || 'unnamed'}, which is not named in approval.json (${approved.join(', ') || 'none'}). Nothing was changed.`);
@@ -156,17 +159,21 @@ export async function runBench(options, deps) {
   if (report.cardId === BENCH_CARD_ID && !options.holdsTestCard) {
     return stop(`${report.cardId} is the shared physical test card. Say in the session that you hold it, then pass --i-hold-the-test-card. Nothing was changed.`);
   }
-  const limits = readLimits(status);
-  report.limits = { before: limits, after: null };
-  const guard = createGuard(limits);
   const rigHttp = { get: (_host, path) => deps.http.get(path) };
   const settleDeps = { http: rigHttp, now: deps.now, sleep: deps.sleep };
   const backup = await takeBackup(rigHttp, options.host);
   backup.takenAt = t0; backup.cardId = report.cardId;
   const readable = Object.values(backup.endpoints).filter(e => e.ok).length;
   if (!backup.endpoints['/api/status']?.ok || readable < 2) return stop('The backup could not be taken (status or most endpoints unreadable). Nothing was changed.');
+  const info = backup.endpoints['/api/firmware-info']?.body;
+  if (backup.endpoints['/api/status'].body?.cardId !== report.cardId || (info?.cardId && info.cardId !== report.cardId)) {
+    return stop('The card changed while backing up. Nothing was changed.');
+  }
+  const limits = readLimits(status, info);
+  report.limits = { before: limits, after: null };
+  const guard = createGuard(limits);
   report.backupFile = deps.writeBackup(backup);
-  log(`backup: ${readable} of ${BACKUP_ENDPOINTS.length} endpoints, ${report.backupFile}`);
+  log(`backup: ${readable} of ${Object.keys(backup.endpoints).length} endpoints, ${report.backupFile}`);
 
   // guarded http: every write passes the limits guard and is recorded
   const state = { projectWritten: false, touched: false, aborted: false };
@@ -210,7 +217,7 @@ export async function runBench(options, deps) {
         }
         const final = await takeBackup(rigHttp, options.host);
         const diff = compareBackups(backup, final);
-        const after = readLimits(final.endpoints['/api/status']?.body);
+        const after = readLimits(final.endpoints['/api/status']?.body, final.endpoints['/api/firmware-info']?.body);
         report.limits.after = after;
         const limitDiff = ['brightnessLimit', 'maxMilliamps'].filter(k => after[k] !== limits[k]).map(k => `${k} ${limits[k]} -> ${after[k]}`);
         const problems = [...diff.map(d => `differs: ${d}`), ...limitDiff.map(d => `limit changed: ${d}`)];

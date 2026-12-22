@@ -68,6 +68,8 @@ import { cardPartialOrigin } from './projectCopyLabel.js';
 import { colorJourneyLayoutKey, normalizeStoredNativeColorJourney, patternLabRecipeFromNativeColorJourney } from './colorJourneyNative.js';
 import { applyLookToPatchBoard, deriveSectionTargets } from './sectionLookModel.js';
 import { compileWiring } from './wiringCompiler.js';
+import { stripGroupMember } from './layoutGeometry.js';
+import { getCardPatternById } from './cardPatternBank.js';
 import { CARD_READ_RETRY, withCardReadRetry } from './cardPushClient.js';
 import { noteCardLooksReadWhole, noteCardLooksUnreadable } from './cardLookReadState.js';
 
@@ -164,6 +166,58 @@ function cardSectionLooks(patternZones = [], installedZones = [], targets = [], 
   return Object.fromEntries(assignments);
 }
 
+// A card can run one zone across several strips, with a separate zone
+// between its ranges. Recover those live addresses only if the report
+// partitions every physical strip exactly once, with no guesses or splits.
+function groupsFromInstalledZones(skeleton, installedZones) {
+  if (!installedZones.length || !skeleton?.strips?.length || !skeleton.wiring
+    || skeleton.layerGroups?.length || installedZones.length > skeleton.strips.length
+    || !installedZones.every(zone => /^(layer|own)-[a-z0-9-]+$/.test(zone?.id) && zone.id.length <= 40)
+    || new Set(installedZones.map(zone => zone.id)).size !== installedZones.length) return null;
+  const compiled = compileWiring({ wiring: skeleton.wiring, strips: skeleton.strips });
+  if (!compiled.ok || compiled.zones.length !== skeleton.strips.length) return null;
+  const strips = new Map(skeleton.strips.map(strip => [strip.id, strip]));
+  const byStart = new Map();
+  for (const zone of compiled.zones) {
+    if (zone.ranges.length !== 1 || !strips.has(zone.id)) return null;
+    const { start, count } = zone.ranges[0];
+    byStart.set(start, { count, strip: strips.get(zone.id) });
+  }
+  const groups = [];
+  for (const zone of installedZones) {
+    if (!Array.isArray(zone.ranges) || !zone.ranges.length || zone.ranges.length > byStart.size) return null;
+    const members = [];
+    const cardRanges = [];
+    for (const range of zone.ranges) {
+      const { start, count } = range || {};
+      if (!Number.isInteger(start) || start < 0 || !Number.isInteger(count) || count <= 0
+        || start + count > compiled.totalPixels) return null;
+      let cursor = start;
+      while (cursor < start + count) {
+        const run = byStart.get(cursor);
+        if (!run || run.count <= 0 || cursor + run.count > start + count) return null;
+        byStart.delete(cursor);
+        members.push(stripGroupMember(run.strip));
+        cursor += run.count;
+      }
+      cardRanges.push({ start, count });
+    }
+    groups.push({
+      groupId: zone.id, type: 'strip', name: String(zone.label || zone.id),
+      _hidden: false, _expanded: true, members, cardRanges,
+      ...(zone.continuous === true ? { cardContinuous: true } : {}),
+    });
+  }
+  if (byStart.size) return null;
+  const result = compileWiring({ wiring: skeleton.wiring, strips: skeleton.strips, groups });
+  if (!result.ok || result.zones.length !== groups.length || groups.some(group => {
+    const zone = result.zones.find(value => value.id === group.groupId);
+    return !zone || JSON.stringify(zone.ranges) !== JSON.stringify(group.cardRanges)
+      || Boolean(zone.continuous) !== Boolean(group.cardContinuous);
+  })) return null;
+  return { groups, compiled: result };
+}
+
 // Status reports the physical segment IDs, while /api/zones reports the IDs
 // accepted by live section commands. A segment can keep an older name (for
 // example bench-18-full) even though its installed zone is strip-1. Match the
@@ -252,10 +306,14 @@ export function reconstructInstalledCardState({ skeleton = {}, patterns = null, 
   const cardControlPins = controlPinsFromCardReport(firmwareInfo?.controls);
   const installedPatterns = Array.isArray(patterns?.patterns) ? patterns.patterns : [];
   const installedZones = Array.isArray(zones?.zones) ? zones.zones : [];
-  const alignedSkeleton = alignSkeletonToInstalledZones(skeleton, installedZones);
-  const startupPatternId = String(zones?.startupPatternId || installedZones[0]?.patternId || installedPatterns[0]?.id || 'aurora');
+  const recovered = groupsFromInstalledZones(skeleton, installedZones);
+  const alignedSkeleton = recovered ? { ...skeleton, layerGroups: recovered.groups } : alignSkeletonToInstalledZones(skeleton, installedZones);
+  const startupPatternId = String(zones?.startupPatternId || patterns?.startupPatternId || installedZones[0]?.patternId || installedPatterns[0]?.id || 'aurora');
   const startupZone = installedZones.find(zone => zone?.patternId === startupPatternId) || installedZones[0] || {};
-  const sectionTargets = deriveSectionTargets({ strips: alignedSkeleton.strips, patchBoard: alignedSkeleton.patchBoard, wiring: alignedSkeleton.wiring });
+  const sectionTargets = deriveSectionTargets({
+    strips: alignedSkeleton.strips, patchBoard: alignedSkeleton.patchBoard, wiring: alignedSkeleton.wiring,
+    compiledWiring: recovered?.compiled,
+  });
   let currentPatchBoard = alignedSkeleton.patchBoard;
   for (const target of sectionTargets) {
     if (target.kind !== 'section') continue;
@@ -299,16 +357,26 @@ export function reconstructInstalledCardState({ skeleton = {}, patterns = null, 
       updatedAt: 0,
     });
   });
-  const playlist = installedPatterns.map((pattern, index) => ({
-    id: pattern.id,
-    type: 'combo',
-    lookId: lookIdByPatternId.get(pattern.id),
-    label: pattern.label || pattern.id,
-    enabled: true,
-    createdAt: index,
-  }));
+  const playlist = installedPatterns.map((pattern, index) => {
+    const plain = ['procedural', 'preset'].includes(pattern.mode) && !pattern.zones?.length
+      && pattern.id === pattern.preset && getCardPatternById(pattern.id);
+    return {
+      id: pattern.id,
+      ...(plain ? { type: 'pattern', patternId: pattern.id } : { type: 'combo', lookId: lookIdByPatternId.get(pattern.id) }),
+      label: pattern.label || pattern.id,
+      enabled: true,
+      createdAt: index,
+    };
+  });
+  // A saved section layout can start the lights while the dial still
+  // starts with a plain pattern. Keep both choices without reordering it.
+  const savedStartup = installedPatterns.find(pattern => pattern.id === patterns?.startupPatternId
+    && pattern.mode === 'combo' && pattern.zones?.length);
   return {
     ...alignedSkeleton,
+    ...(Number.isFinite(firmwareInfo?.led?.brightnessLimit) && firmwareInfo.led.brightnessLimit >= 0
+      && firmwareInfo.led.brightnessLimit <= 1 && (!firmwareInfo.cardId || firmwareInfo.cardId === cardId)
+      ? { led: { ...alignedSkeleton.led, brightnessLimit: firmwareInfo.led.brightnessLimit } } : {}),
     patchBoard: currentPatchBoard,
     // Defect C1b: this reconstruction is real evidence of what the card is
     // currently playing, but it is NOT an editable copy of the artwork that
@@ -324,6 +392,8 @@ export function reconstructInstalledCardState({ skeleton = {}, patterns = null, 
       standaloneController: {
         defaultLook: visualLookFromZone(startupZone, startupPatternId),
         activeLookId: lookIdByPatternId.get(patterns?.currentId || startupPatternId) || '',
+        ...(savedStartup && savedStartup.id !== playlist[0]?.id && !patterns?.playlist?.enabled
+          ? { recoveredStartup: { firstId: playlist[0].id, patternId: savedStartup.id } } : {}),
         looks,
         playlist,
         controls: {

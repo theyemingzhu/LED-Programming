@@ -553,6 +553,34 @@ test('readiness evidence must carry its own exact card build and project identit
   }
 });
 
+test('only the immediately verified deployment on the same live boot can count as the first readiness sample', async () => {
+  const { prepareCardDeployment, canReuseDeploymentRead } = await deploymentApi();
+  const cardId = 'lw-aabbccddeeff', host = 'art.local';
+  const prepared = prepareCardDeployment(projectFixture(), { cardId, buildId: 'build-1123' });
+  const status = {
+    cardId, bootId: 'after', buildId: prepared.buildId, projectRevision: prepared.config.projectRevision,
+    projectFingerprint: prepared.config.projectFingerprint, knownGoodProject: true,
+    commandReady: true, runtimePhase: 'ready', playbackReady: true, outputReady: true,
+  };
+  const read = { verified: true, host, status, at: 1000, transport: 'direct' };
+  const link = { host, transport: 'direct', state: 'connected-direct', validatedBootId: 'after',
+    card: { id: cardId }, expectedCard: { id: cardId }, readiness: status };
+  const accepts = (sample = {}, state = {}) => canReuseDeploymentRead(prepared,
+    { ...read, ...sample }, { ...link, ...state }, host, 1050);
+  assert.equal(accepts(), true);
+  for (const sample of [{ verified: false }, { host: 'other.local' }, { transport: 'bridge' }, { at: 0 }, { at: 2000 }]) {
+    assert.equal(accepts(sample), false);
+  }
+  for (const state of [{ host: 'other.local' }, { state: 'disconnected' }, { validatedBootId: 'before' },
+    { expectedCard: { id: 'lw-other' } }, { card: null }, { transport: 'bridge' }, { readiness: null }]) {
+    assert.equal(accepts({}, state), false);
+  }
+  for (const patch of [{ projectRevision: -1 }, { buildId: 'older' }, { safeMode: true },
+    { wiringProbation: { active: true } }, { playbackReady: false }, { bootId: 'next' }]) {
+    assert.equal(accepts({ status: { ...status, ...patch } }), false);
+  }
+});
+
 test('isCardAlreadyCurrent recognizes an exact ready match and refuses every mismatch or not-ready flag', async () => {
   const { prepareCardDeployment, isCardAlreadyCurrent } = await deploymentApi();
   const prepared = prepareCardDeployment(projectFixture(), { cardId: 'lw-aabbccddeeff', buildId: 'build-1123' });

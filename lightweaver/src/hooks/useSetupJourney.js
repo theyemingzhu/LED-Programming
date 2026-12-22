@@ -109,14 +109,11 @@ export function useSetupJourney({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, exact, cardId, bootId, openProjectId, evidence]);
 
-  // F16: a `refresh: false` caller (Card Home's Setup screen does its own
-  // richer status+wiring read and publishes it directly) still has no other
-  // way to learn whether the card's zones are blacked out — nothing else
-  // reads /api/zones for it. Gated on `!refresh` so a `refresh: true` caller
-  // never pays for two reads of the same fact: its own full refresh above
-  // already includes the zones read.
+  // Card Home can publish status and wiring without zones. If it leaves
+  // mid-read, the next screen still needs that answer. Any overlapping
+  // refreshes join the same zones request.
   useEffect(() => {
-    if (refresh || !exact) return;
+    if (!exact || (refresh && !hasFreshCardJourneyEvidence(cardLink, evidence))) return;
     if (hasFreshCardJourneyBlackout(cardLink, evidence)) return;
     void refreshCardJourneyBlackout({ cardLink, openProjectId, reason: 'setup-journey-blackout' });
     // eslint-disable-next-line react-hooks/exhaustive-deps

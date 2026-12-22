@@ -1,4 +1,4 @@
-import { playbackSlotsInStripFrame } from './wiringCompiler.js';
+import { pixelsInPlaybackOrder, playbackSlotsInStripFrame } from './wiringCompiler.js';
 import { ledIntensity, ledRgb } from './previewVisuals.js';
 
 // What the Layout artwork shows, as one frame for the card's live stream: hex
@@ -18,6 +18,36 @@ function ledHex(led) {
   if (!led || typeof led !== 'object' || ledIntensity(led) <= OFF_BELOW) return OFF;
   const { r, g, b } = ledRgb(led);
   return hex2(r) + hex2(g) + hex2(b);
+}
+
+// Patterns paints layers in composition order. Index the drawing once by
+// strip and source LED, then read each rendered frame in physical order.
+// Never send a partial, ambiguous or stale mapping to the controller.
+export function compFrameReader(segments, compiled) {
+  if (!compiled?.ok || !compiled.pixels?.length || !Array.isArray(segments)) return null;
+  const positions = new Map();
+  let length = 0;
+  for (const segment of segments) {
+    if (!Array.isArray(segment?.pixels)) return null;
+    for (const pixel of segment.pixels) {
+      if (!pixel?.stripId || !Number.isInteger(pixel.sourceLed) || pixel.sourceLed < 0) return null;
+      const key = `${pixel.stripId}:${pixel.sourceLed}`;
+      if (positions.has(key)) return null;
+      positions.set(key, length++);
+    }
+  }
+  if (!length) return null;
+  const slots = [];
+  for (const pixel of pixelsInPlaybackOrder(compiled)) {
+    if (pixel.inactive) { slots.push(-1); continue; }
+    const key = `${pixel.stripId}:${pixel.sourceLed}`;
+    if (!positions.has(key)) return null;
+    slots.push(positions.get(key));
+    positions.delete(key);
+  }
+  if (positions.size) return null;
+  return pixels => Array.isArray(pixels) && pixels.length === length
+    ? slots.map(index => index < 0 ? OFF : ledHex(pixels[index])) : null;
 }
 
 export function layoutPhysicalFrame(frameByStrip, strips = [], compiledWiring = null) {

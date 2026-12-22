@@ -149,6 +149,7 @@ export function journeyEvidenceSnapshot({
 }
 
 let current = EMPTY;
+let reads = null;
 const listeners = new Set();
 
 function notify() {
@@ -178,6 +179,7 @@ export function getCardJourneyEvidence() {
 
 export function publishCardJourneyEvidence(input = {}) {
   current = journeyEvidenceSnapshot(input);
+  if (reads && (reads.cardId !== current.cardId.toLowerCase() || reads.bootId !== current.bootId)) reads = null;
   notify();
   return current;
 }
@@ -186,13 +188,17 @@ export function publishCardJourneyEvidence(input = {}) {
 // the best account anyone has until the re-read lands — but say so, so the
 // hook knows to read again.
 export function invalidateCardJourneyEvidence() {
-  if (!current.read || current.stale) return current;
-  current = Object.freeze({ ...current, stale: true });
+  if (!reads?.full && !reads?.zones && (!current.read || current.stale)) return current;
+  // Even a first read can predate the change. A late reply must not
+  // publish its old value over a newer read or mark it fresh again.
+  reads = null;
+  current = Object.freeze({ ...current, stale: true, blackoutKnown: false });
   notify();
   return current;
 }
 
 export function resetCardJourneyEvidence() {
+  reads = null;
   current = EMPTY;
   notify();
   return current;
@@ -232,7 +238,16 @@ export function hasFreshCardJourneyBlackout(cardLink, snapshot = current) {
 // microcontroller on somebody's shelf, and the 45-resolutions-per-second
 // handoff loop (THINKING.md, 2026-08-07) is what happens when that is not
 // enforced.
-const inFlight = new Map();
+// The store follows one card. Share requests on its current route only.
+// Switching address, boot or card retires any outstanding publications.
+function readsFor(key, transport) {
+  const cardId = key.cardId.toLowerCase();
+  if (!reads || reads.cardId !== cardId || reads.bootId !== key.bootId
+      || reads.host !== key.host || reads.transport !== transport) {
+    reads = { cardId, bootId: key.bootId, host: key.host, transport, full: null, zones: null };
+  }
+  return reads;
+}
 
 // A minimal, best-effort zones read, mirroring readCardStatusEnvelope's own
 // transport handling (cardPushClient.js) rather than reusing
@@ -242,7 +257,9 @@ const inFlight = new Map();
 // on every journey refresh. Failure here must never surface as an error: a
 // screen asking "what does the journey look like" is not an operation the
 // owner can be shown a failure about (see the allSettled call below).
-async function readCardZonesEnvelope({ host, timeoutMs = 3000, transport } = {}) {
+// The measured post-restart tail reaches 9.7 s. This passive read can
+// finish independently of status and wiring, without delaying either.
+async function readCardZonesEnvelope({ host, timeoutMs = 10_000, transport } = {}) {
   if (transport === 'bridge') {
     return sendCardBridgeRequest('zones', {}, { host, timeoutMs, retryOnTimeout: false });
   }
@@ -304,20 +321,20 @@ function blackoutFromZonesEnvelope(envelope) {
 export function refreshCardJourneyEvidence({ cardLink, reason = '', openProjectId } = {}) {
   const key = journeyEvidenceKey(cardLink);
   if (!key.cardId) return Promise.resolve(current);
-  const flightKey = `${key.cardId}:${key.bootId}`;
-  const running = inFlight.get(flightKey);
-  if (running) return running;
-  const flight = (async () => {
+  const group = readsFor(key, cardLink?.transport);
+  if (group.full) return group.full;
+  group.full = (async () => {
     const host = key.host;
     const transport = cardLink?.transport;
-    const [statusResult, wiringResult, zonesResult] = await Promise.allSettled([
+    const facts = Promise.allSettled([
       readCardStatusEnvelope({ host, transport }),
       getCardWiringStatus({ host, transport }),
-      readCardZonesEnvelope({ host, transport }),
     ]);
+    const zones = refreshCardJourneyBlackout({ cardLink, openProjectId, reason });
+    const [statusResult, wiringResult] = await facts;
+    if (group !== reads) return current;
     const status = statusResult.status === 'fulfilled' ? statusResult.value : null;
     const wiringStatus = wiringResult.status === 'fulfilled' ? wiringResult.value : null;
-    const zonesEnvelope = zonesResult.status === 'fulfilled' ? zonesResult.value : null;
     // The MATCH question (matchesOpenProject / resolutionKind) is still
     // preserved from whatever Card Home last resolved: this refresh cannot
     // redo that work. The project TAG itself is not — a caller that knows
@@ -326,7 +343,7 @@ export function refreshCardJourneyEvidence({ cardLink, reason = '', openProjectI
     // published yet.
     const previous = freshJourneyEvidence(current, cardLink);
     const bench = status ? isBenchProjectEvidence(status) : false;
-    return publishCardJourneyEvidence({
+    publishCardJourneyEvidence({
       cardLink,
       projectId: openProjectId !== undefined ? openProjectId : previous.projectId,
       status,
@@ -334,18 +351,16 @@ export function refreshCardJourneyEvidence({ cardLink, reason = '', openProjectI
       evidence: previous.evidence,
       resolutionKind: bench ? 'bench' : previous.resolutionKind,
       matchesOpenProject: previous.matchesOpenProject,
-      // A failed zones read (dropped request, older firmware) keeps whatever
-      // the last successful read said, same posture as every other fact here
-      // — never asserted false off a read that never happened.
-      blackout: zonesEnvelope ? blackoutFromZonesEnvelope(zonesEnvelope) : previous.blackout,
-      ...(zonesEnvelope ? { zones: zonesFromZonesEnvelope(zonesEnvelope) } : {}),
       reason,
     });
+    // Each result publishes as soon as it lands. Awaiting the whole
+    // refresh still includes zones, even when Card Home started that read.
+    await zones;
+    return current;
   })()
     .catch(() => current)
-    .finally(() => { inFlight.delete(flightKey); });
-  inFlight.set(flightKey, flight);
-  return flight;
+    .finally(() => { group.full = null; });
+  return group.full;
 }
 
 // A single-fact refresh, for a caller that already does its OWN richer
@@ -354,10 +369,8 @@ export function refreshCardJourneyEvidence({ cardLink, reason = '', openProjectI
 // to avoid a second full conversation with the card. That caller still has no
 // way to learn whether the card's zones are blacked out (F16) — nothing else
 // reads /api/zones for it — so this is the one additional lightweight read
-// `useSetupJourney` runs for a `refresh: false` caller. Kept on its own flight
-// map, separate from `inFlight` above: the two kinds of caller must never wait
-// on each other's request.
-const blackoutInFlight = new Map();
+// `useSetupJourney` runs for a `refresh: false` caller. Share just this read
+// with a full refresh. It never waits for a separate status or wiring read.
 
 // F22c: same `openProjectId` tag as `refreshCardJourneyEvidence` above — a
 // `refresh: false` caller's own richer publish (SetupScreen) usually lands
@@ -367,11 +380,11 @@ const blackoutInFlight = new Map();
 export function refreshCardJourneyBlackout({ cardLink, reason = '', openProjectId } = {}) {
   const key = journeyEvidenceKey(cardLink);
   if (!key.cardId) return Promise.resolve(current);
-  const flightKey = `${key.cardId}:${key.bootId}`;
-  const running = blackoutInFlight.get(flightKey);
-  if (running) return running;
-  const flight = readCardZonesEnvelope({ host: key.host, transport: cardLink?.transport })
+  const group = readsFor(key, cardLink?.transport);
+  if (group.zones) return group.zones;
+  group.zones = readCardZonesEnvelope({ host: key.host, transport: cardLink?.transport })
     .then(envelope => {
+      if (group !== reads || !Array.isArray(envelope?.zones)) return current;
       const previous = freshJourneyEvidence(current, cardLink);
       return publishCardJourneyEvidence({
         cardLink,
@@ -383,14 +396,13 @@ export function refreshCardJourneyBlackout({ cardLink, reason = '', openProjectI
         matchesOpenProject: previous.matchesOpenProject,
         blackout: blackoutFromZonesEnvelope(envelope),
         zones: zonesFromZonesEnvelope(envelope),
-        fullRead: previous.fullRead === true,
+        fullRead: previous.fullRead === true && !previous.stale,
         reason,
       });
     })
     .catch(() => current)
-    .finally(() => { blackoutInFlight.delete(flightKey); });
-  blackoutInFlight.set(flightKey, flight);
-  return flight;
+    .finally(() => { group.zones = null; });
+  return group.zones;
 }
 
 // A hardware operation just ended — a wiring light test confirmed or restored,

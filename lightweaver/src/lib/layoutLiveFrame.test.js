@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { layoutPhysicalFrame } from './layoutLiveFrame.js';
+import { compFrameReader, layoutPhysicalFrame } from './layoutLiveFrame.js';
 import { ledRgb } from './previewVisuals.js';
 
 const strip = (id, count) => ({ id, pixels: Array.from({ length: count }, (_, x) => ({ x, y: 0 })) });
@@ -17,6 +17,26 @@ const straight = wiring([
 
 test('colours follow the wiring order', () => {
   assert.deepEqual(layoutPhysicalFrame(frame, [A, B], straight), ['0a00c8', '1400c8', '1e00c8', '0a0000', '140000']);
+});
+
+test('Patterns reads a composition in physical order across split layers, a reversed run and a spacer', () => {
+  const pixels = [...straight.pixels, { inactive: true }];
+  const compiled = { ...straight, pixels, runs: [{ start: 0, count: 3, reversed: true }] };
+  const segments = [{ pixels: [pixels[3], pixels[1], pixels[4]] }, { pixels: [pixels[0], pixels[2]] }];
+  const read = compFrameReader(segments, compiled);
+  const drawn = segments.flatMap(segment => segment.pixels.map(p => frame.get(p.stripId).leds[p.sourceLed]));
+  assert.deepEqual(read(drawn), ['1e00c8', '1400c8', '0a00c8', '0a0000', '140000', '000000']);
+  assert.deepEqual(read(drawn), layoutPhysicalFrame(frame, [A, B], compiled));
+  assert.equal(read(drawn.slice(1)), null);
+  assert.equal(read(null), null);
+});
+
+test('Patterns refuses an incomplete or ambiguous drawing before starting a stream', () => {
+  const p = straight.pixels;
+  for (const pixels of [[], p.slice(1), [...p, p[0]], [...p.slice(1), {}], [...p, { stripId: 'other', sourceLed: 1 }]]) {
+    assert.equal(compFrameReader([{ pixels }], straight), null);
+  }
+  assert.equal(compFrameReader([{ pixels: p }], { ...straight, ok: false }), null);
 });
 
 test('a strip wired backwards, or split across runs, lands on the right lights', () => {

@@ -1,4 +1,4 @@
-import { quarantineSerialPort, releaseEspTransport, serialPortCleanupMessage } from './flash-connection.js';
+import { isCh340Port, quarantineSerialPort, releaseEspTransport, serialPortCleanupMessage } from './flash-connection.js';
 
 export const FLASH_COMPLETE_RELEASED_STATUS = '● Flash complete, USB released';
 export const FLASH_COMPLETE_RELEASED_LOG = 'Flash complete. USB released. Join the Lightweaver-XXXX WiFi network, then open http://192.168.4.1 if setup does not appear.';
@@ -22,6 +22,11 @@ async function performResetEspIntoApp(transport, loader) {
     // real S3 hardware, a serial hard-reset sequence can briefly start the app
     // and then sample GPIO0 low again, leaving the ROM downloader active. The
     // RTC watchdog resets the chip without touching the USB boot straps.
+    // The Windows CH340 can leave RTS asserted after reopening at the
+    // flash baud. Releasing DTR first then holds EN low, so even a verified
+    // read fails on the first watchdog command. Release EN first on this
+    // adapter only. Never pulse the native USB reset line.
+    if (isCh340Port(transport?.device)) await transport.setRTS(false);
     // Release GPIO0 before arming the watchdog so the ensuing hardware reset
     // cannot sample the download strap from whichever connect strategy won.
     await transport?.setDTR?.(false);

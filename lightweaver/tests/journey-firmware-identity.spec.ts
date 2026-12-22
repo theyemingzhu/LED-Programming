@@ -124,12 +124,15 @@ test('[F13] a card that came back on a newer signed build reconnects without re-
     .poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS, intervals: [250] })
     .toMatch(CONNECTED);
 
-  // B. Recognize the preserved installation without replacing the untouched
-  // browser draft or asking the owner to pair the updated card again.
+  // B. A browser with only the untouched starter can open the preserved
+  // installation unaided. No separate Open or pairing step is necessary.
   await expect(page.getByTestId('card-installed-home')).toContainText(spec.projectName);
   await expect(page.getByTestId('installed-control-open')).toBeEnabled();
-  await expect(page.getByTestId('installed-project-open')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id))
+    .toBe(spec.projectId);
+  await expect(page.getByTestId('installed-project-open')).toHaveCount(0);
   await expect(page.getByTestId('setup-identity-row')).toContainText('Installed project');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(0);
 
   // C. The footer reports the build the card is ACTUALLY on. This is the number
   // Adrian reads to answer "am I running the newest code?".
@@ -160,6 +163,27 @@ test('[F13] a card that came back on a newer signed build reconnects without re-
   const target = MATRIX_PATTERNS.find(pattern => pattern.id !== spec.currentId) || MATRIX_PATTERNS[0];
   await patternTile(page, target.id).click();
   await card.waitForPlaying(target.id, 5000);
+});
+
+test('[F13] reconnecting after an update offers the preserved project without replacing open work', async ({ page }) => {
+  const spec = cardState('installed-match');
+  const card = createCardSimulator(spec);
+  applyFirmwareUpdate(card);
+  await card.install(page);
+  await seedCardKnownOnOldFirmware(page);
+  await page.addInitScript(() => localStorage.setItem('lw_autosave_v3', JSON.stringify({
+    version: 3, id: 'lwproj-open-work', name: 'Open work',
+    portRoles: [{ pin: 21, role: 'strip', pixelCount: 60, controlKind: '' }],
+    layout: { starterPending: false, strips: [{ id: 'strip-a', pixels: 60, pin: 21 }] },
+  })));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => linkState(page), { timeout: CONNECT_BUDGET_MS }).toMatch(CONNECTED);
+  await expect(page.getByTestId('card-installed-home')).toContainText(spec.projectName);
+  await expect(page.getByTestId('installed-project-open')).toBeVisible();
+  await expect(page.getByTestId('installed-project-open')).toBeEnabled();
+  await expect.poll(async () => (await persistedIdentity(page))?.buildId).toBe(UPDATED_BUILD_ID);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe('lwproj-open-work');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/config')).toHaveLength(0);
 });
 
 // ---------------------------------------------------------------------------

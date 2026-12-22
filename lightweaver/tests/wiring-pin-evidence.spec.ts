@@ -15,7 +15,7 @@ async function capture(page: Page, name: string, node: Locator) {
   await node.screenshot({ path: resolve(evidenceDirectory, `${name}.png`), scale: 'css' });
 }
 
-type FixtureOptions = { incomplete?: boolean, designCounts?: number[], outputOrder?: number[], differentProject?: boolean, cardCopy?: boolean };
+type FixtureOptions = { incomplete?: boolean, designCounts?: number[], outputOrder?: number[], differentProject?: boolean, cardCopy?: boolean, sparePin?: number };
 
 async function boot(page: Page, planned: number[], counted: number[], configured: number[], options: FixtureOptions = {}) {
   const counts = [31, 37, 43, 49];
@@ -39,7 +39,7 @@ async function boot(page: Page, planned: number[], counted: number[], configured
   const identity = {
     id: card.state.cardId, firmwareVersion: card.state.firmwareVersion, buildId: card.state.buildId,
   };
-  await page.addInitScript(({ planned, counted, counts, designCounts, spec, identity, differentProject, cardCopy }) => {
+  await page.addInitScript(({ planned, counted, counts, designCounts, spec, identity, differentProject, cardCopy, sparePin }) => {
     const strips = planned.map((_, index) => ({
       id: `strip-${index + 1}`, name: `Strip ${index + 1}`,
       pathData: `M 20 ${20 + index * 50} L 200 ${20 + index * 50}`,
@@ -56,9 +56,10 @@ async function boot(page: Page, planned: number[], counted: number[], configured
         starterPending: false, symmetryOfferDismissed: true, strips, viewBox: '0 0 240 240',
         wiring: {
           version: 1, locked: false, verified: cardCopy === true,
-          outputs: planned.map((pin, index) => ({
-            id: `out${index + 1}`, name: `Output ${index + 1}`, pin, runIds: [`run-${index + 1}`],
-          })),
+          outputs: planned.flatMap((pin, index) => [
+            ...(index === 3 && sparePin != null ? [{ id: 'spare', name: 'Spare', pin: sparePin, runIds: [] }] : []),
+            { id: `out${index + 1}`, name: `Output ${index + 1}`, pin, runIds: [`run-${index + 1}`] },
+          ]),
           runs: strips.map((strip, index) => ({
             id: `run-${index + 1}`, type: 'strip',
             source: { stripId: strip.id, from: 0, to: strip.pixelCount - 1 },
@@ -67,7 +68,7 @@ async function boot(page: Page, planned: number[], counted: number[], configured
       },
       devices: { standaloneController: { led: { colorOrder: 'GRB', psuAmps: 2, milliampsPerPixel: 60 } } },
     }));
-  }, { planned, counted, counts, designCounts: options.designCounts || [38, 37, 43, 49], spec, identity, differentProject: options.differentProject, cardCopy: options.cardCopy });
+  }, { planned, counted, counts, designCounts: options.designCounts || [38, 37, 43, 49], spec, identity, differentProject: options.differentProject, cardCopy: options.cardCopy, sparePin: options.sparePin });
   const statusResponse = page.waitForResponse(response =>
     response.ok() && new URL(response.url()).hostname === 'lightweaver.local'
     && new URL(response.url()).pathname === '/api/status');
@@ -119,6 +120,17 @@ async function expectPins(scope: ReturnType<Page['getByTestId']>, planned: strin
   await expect(scope.getByTestId('last-counted-pins')).toHaveText(counted);
   await expect(scope.getByTestId('card-configured-pins')).toHaveText(live);
 }
+
+test('a spare row between wired outputs never asks for a pin retest on Card Home', async ({ page }) => {
+  const wired = [16, 15, 18, 17];
+  const card = await boot(page, wired, wired, wired, { designCounts: [31, 37, 43, 49], sparePin: 21, cardCopy: true });
+  const facts = page.getByTestId('fact-outputs');
+  await expect(facts.locator('details.lw-outputs')).toHaveJSProperty('open', false, { timeout: 2200 });
+  await expect(facts.locator('summary')).toContainText('4 outputs');
+  await expectPins(facts, 'GPIO 16, 15, 18, 17', 'Unknown', 'GPIO 16, 15, 18, 17');
+  await expect(facts.getByRole('list', { name: 'Outputs to re-test' })).toHaveCount(0);
+  expect(card.requests.filter(request => !['GET', 'HEAD', 'OPTIONS'].includes(request.method))).toEqual([]);
+});
 
 test('four moved outputs retain separate evidence and open the installer from Card Home and Wire', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -554,10 +554,8 @@ void setup() {
   // fail, then start this start-up's own breadcrumb.
   lightweaverCrashRecorderBoot();
   Serial.begin(115200);
-  uint32_t serialWaitStart = millis();
-  while (!Serial && millis() - serialWaitStart < 2000) {
-    delay(10);
-  }
+  // A standalone card or one on the CH340 cable may never open native CDC.
+  // Logging already checks Serial, so it need not delay either startup path.
   delay(200);
   pinMode(DEFAULT_STATUS_LED_PIN, OUTPUT);
   digitalWrite(DEFAULT_STATUS_LED_PIN, LOW);
@@ -619,6 +617,14 @@ void setup() {
   safeDiscoveryMode = wiringSafety.discoveryActive;
   safeDiscoveryBatchIndex = wiringSafety.discoveryBatchIndex;
   setupLightweaverControls(controls, controlState);
+#if ARDUINO_USB_CDC_ON_BOOT
+  // On dual-connector S3 boards the CH340 is wired to UART0. Keep native
+  // USB active and leave any legacy controls on these pins undisturbed.
+  if (discoveryPinAvailable(43) && discoveryPinAvailable(44)) {
+    Serial0.setRxBufferSize(2048);
+    Serial0.begin(115200, SERIAL_8N1, 44, 43);
+  }
+#endif
   String projectRepositoryMessage;
   const bool projectRepositoryReady = lightweaverProjectRepository().begin(
       projectRepositoryMessage, firmwareBootProbation);

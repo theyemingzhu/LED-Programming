@@ -9,7 +9,7 @@ import { classifyCardReadiness, installedProjectIdFromCardStatus } from '../lib/
 import { useProject } from '../state/ProjectContext.jsx';
 import { useCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
-import { readCardBackupOnce, useOpenCardProject } from './CardPickup.jsx';
+import { EMPTY_CARD_BACKUP, readCardBackupResult, useOpenCardProject } from './CardPickup.jsx';
 import { deriveCardProjectLink } from '../lib/cardProjectLink.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { forgetCardProject, readCardProjectMemory, rememberCardProject } from '../lib/cardProjectMemory.js';
@@ -75,7 +75,7 @@ export function useCardProjectLink() {
     const now = studioFingerprintsForCard(serializeProject(), cardLink).map(value => String(value || '').toLowerCase());
     return !now.includes(recorded);
   }, [connected, projectId, installation, readiness?.projectFingerprint, cardId, serializeProject, cardLink]);
-  const bootKey = `${cardId}:${readiness?.bootId || ''}`;
+  const bootKey = JSON.stringify([cardId, readiness?.bootId, readiness?.projectHead, cardLink?.disconnectGeneration]);
   // The offline layout copy, read once per card boot while connected.
   useEffect(() => {
     let live = true;
@@ -84,8 +84,8 @@ export function useCardProjectLink() {
     // The card's transport can still be settling right after connect, so a
     // miss is asked again a few times before the row settles on no backup.
     const attempt = tries => {
-      readCardBackupOnce(getCardLinkState()).then(found => {
-        if (!live) return;
+      readCardBackupResult(getCardLinkState()).then(found => {
+        if (!live || found === EMPTY_CARD_BACKUP) return;
         if (found) { setBackup(found); return; }
         if (tries > 1) timer = setTimeout(() => attempt(tries - 1), 1500);
       });

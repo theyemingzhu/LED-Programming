@@ -150,6 +150,14 @@ test('with an older build and a differing project, the project gets the primary 
   await expect(page.getByTestId('card-summary-project-primary')).toHaveClass(/primary/);
   await expect(page.getByTestId('card-summary-update')).not.toHaveClass(/primary/);
   await expect(summary(page).locator('button.primary')).toHaveCount(1);
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.poll(() => summary(page).evaluate(el => {
+      const canvas = document.querySelector('.card-page-canvas')?.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return Boolean(canvas && box.left >= canvas.left && box.right <= canvas.right && el.scrollWidth <= el.clientWidth);
+    }), 'the automatic summary must leave the project and connection controls uncovered').toBe(true);
+  }
 });
 
 test('Card Home carries one health line: project, firmware and online, with nothing stacked above it', async ({ page }) => {

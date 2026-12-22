@@ -47,11 +47,19 @@ function requestTimeout() {
   return BEACON_REQUEST_TIMEOUT_MS;
 }
 
-async function directBeacon(host, { method = 'GET', body = null } = {}) {
+async function directBeacon(host, { method = 'GET', body = null, signal } = {}) {
   // A probe lights real LEDs, so it carries the same identity guard as any other
   // direct card mutation: a mis-targeted probe would light a stranger's piece.
   const binding = method === 'GET' ? null : captureCardMutation(host);
-  if (binding) await guardDirectCardMutation(host);
+  // The identity read comes before the port request. Give it the same
+  // allowance, or a healthy slow card never reaches the port request.
+  if (binding) await guardDirectCardMutation(host, {
+    timeoutMs: requestTimeout(),
+    fetchImpl: (url, init) => fetch(url, signal ? { ...init, signal: AbortSignal.any([init.signal, signal]) } : init),
+  });
+  // An old sweep or renewal can finish verifying after the user selects
+  // another port or leaves setup. Never issue its delayed light command.
+  signal?.throwIfAborted();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), requestTimeout());
   try {
@@ -59,7 +67,7 @@ async function directBeacon(host, { method = 'GET', body = null } = {}) {
     const init = {
       method,
       cache: 'no-store',
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     };
     const response = binding ? await fetchCardMutation(url, init, globalThis.fetch, binding) : await fetch(url, init);
@@ -101,13 +109,15 @@ export async function readBeaconPorts(host, { bridgeVersion = 0 } = {}) {
  * card cannot drive that GPIO, which is a real answer worth showing (the port is
  * claimed by a control), not an error to retry.
  */
-export async function pinBeaconPort(host, gpio, { bridgeVersion = 0 } = {}) {
+export async function pinBeaconPort(host, gpio, { bridgeVersion = 0, signal } = {}) {
+  signal?.throwIfAborted();
   const payload = { gpio };
   const response = canPushDirectlyToCard()
-    ? await directBeacon(host, { method: 'POST', body: payload })
+    ? await directBeacon(host, { method: 'POST', body: payload, signal })
     : bridgeVersion < 4
       ? { ok: false }
       : await sendCardBridgeRequest('beacon-port', payload, { host, timeoutMs: requestTimeout() });
+  signal?.throwIfAborted();
   return Object.freeze({
     ok: response?.ok === true && response?.pinned === true,
     litPixels: Number.isSafeInteger(response?.litPixels) ? response.litPixels : 0,

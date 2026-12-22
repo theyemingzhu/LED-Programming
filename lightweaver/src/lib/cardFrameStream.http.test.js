@@ -1,11 +1,220 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHttpFrameTransport } from './cardFrameStream.js';
+import { createCardFrameStream, createHttpFrameTransport } from './cardFrameStream.js';
 
 function jsonResponse(body) {
   return { ok: true, status: 200, json: async () => body };
 }
+
+function exactStream(request, options = {}) {
+  return createHttpFrameTransport('card.local', {
+    authority: {
+      transport: 'direct-lna', host: 'card.local', cardId: 'lw-tree', bootId: 'boot-1',
+      ownerSessionId: 'studio', operationGeneration: 1, exactWritesRequired: true,
+      ownerCapability: 'cap', ownerCapabilityExpectedHead: 'head', request,
+    },
+    ...options,
+  });
+}
+
+test('a delayed colour reply cannot count as delivery of the next strip-end frame', async () => {
+  let pump;
+  let accept;
+  const delivered = [];
+  const stream = createCardFrameStream({
+    transport: {
+      sendFrame: () => new Promise(resolve => { accept = resolve; }),
+      sendCancel: async () => ({ ok: true }),
+    },
+    ownershipCoordinator: null,
+    setIntervalImpl: callback => { pump = callback; return 1; },
+    clearIntervalImpl: () => {},
+    onHealth: health => { if (health.delivered) delivered.push(health.frameTag); },
+  });
+  stream.start();
+  stream.push(['010000'], 'colour');
+  const first = pump();
+  stream.push(['010001'], 'ends');
+  accept({ ok: true });
+  await first;
+  assert.deepEqual(delivered, ['colour']);
+  const second = pump();
+  accept({ ok: true });
+  await second;
+  assert.deepEqual(delivered, ['colour', 'ends']);
+  await stream.stop();
+});
+
+test('every HTTP preview stage has a deadline and an ambiguous timeout never repeats the post', async () => {
+  for (const exact of [true, false]) {
+    for (const stalled of ['/api/status', '/api/firmware-info', '/api/stream/lease', '/api/stream/frame', '/api/stream/stop']) {
+      let attempts = 0;
+      const respond = async (path, { signal }) => {
+        assert.ok(signal instanceof AbortSignal);
+        if (path === stalled) {
+          attempts++;
+          return new Promise((_, reject) => {
+            const deadline = setTimeout(() => reject(new Error('Request did not abort')), 1500);
+            signal.addEventListener('abort', () => {
+              clearTimeout(deadline);
+              reject(signal.reason);
+            }, { once: true });
+          });
+        }
+        if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1' };
+        if (path === '/api/firmware-info') return {
+          cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } },
+        };
+        if (path === '/api/stream/lease') return { leaseId: 'one', expiresInMs: 6000, nextSequence: 1 };
+        return { ok: true };
+      };
+      const options = { requestTimeoutMs: 30 };
+      const transport = exact ? exactStream(respond, options) : createHttpFrameTransport('card.local', {
+        ...options,
+        authority: {
+          transport: 'direct-lna', host: 'card.local', cardId: 'lw-tree', bootId: 'boot-1',
+          ownerSessionId: 'studio', operationGeneration: 1, ownerCapability: 'cap',
+        },
+        fetchImpl: async (url, init) => ({ ok: true, json: () => respond(new URL(url).pathname, init) }),
+      });
+      await assert.rejects(async () => {
+        await transport.sendFrame(['040101'], undefined, { physicalOrder: true });
+        await transport.sendCancel();
+      }, { name: 'TimeoutError' });
+      assert.equal(attempts, 1, stalled);
+    }
+  }
+});
+
+test('a slow opening read can finish, but Stop and a changed target both prevent a late lease', async () => {
+  for (const outcome of ['stop', 'changed', 'live']) {
+    const calls = [];
+    let current = true;
+    let release;
+    let reading;
+    const started = new Promise(resolve => { reading = resolve; });
+    const transport = exactStream(async (path, { signal }) => {
+      calls.push(path);
+      if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1' };
+      if (path === '/api/firmware-info') {
+        const reply = new Promise((resolve, reject) => {
+          release = () => resolve({ cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } });
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+        reading();
+        return reply;
+      }
+      if (path === '/api/stream/lease') return { leaseId: 'one', expiresInMs: 6000, nextSequence: 1 };
+      return { ok: true };
+    }, { requestTimeoutMs: 20, openingTimeoutMs: 1500 });
+    const sent = transport.sendFrame(['011001'], undefined, { physicalOrder: true, isCurrent: () => current });
+    await started;
+    if (outcome === 'stop') {
+      transport.cancelPendingOpen();
+      await assert.rejects(sent, { name: 'AbortError' });
+      release();
+    } else {
+      current = outcome === 'live';
+      await new Promise(resolve => setTimeout(resolve, 45));
+      release();
+      assert.equal(Boolean((await sent).fenced), !current);
+    }
+    await transport.sendCancel();
+    assert.deepEqual(calls.slice(2), outcome === 'live' ? ['/api/stream/lease', '/api/stream/frame', '/api/stream/stop'] : []);
+  }
+});
+
+test('a 553 LED composition fits the firmware HTTP limit on every chunk', async () => {
+  for (const maxChunkPixels of [undefined, 416, 1000]) {
+    const chunks = [];
+    const transport = exactStream(async (path, { body } = {}) => {
+      if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } };
+      if (path === '/api/stream/lease') return { leaseId: 'lease', expiresInMs: 6000, nextSequence: 1 };
+      assert.equal(path, '/api/stream/frame');
+      assert.ok(body.pixels.length <= 320 && JSON.stringify(body).length <= 4096);
+      chunks.push([body.sequence, body.start, body.pixels.length, body.lwPhysical]);
+      return { ok: true, nextSequence: body.sequence + 1 };
+    }, { maxChunkPixels });
+    await transport.sendFrame(Array(553).fill('010206'), undefined, { physicalOrder: true });
+    assert.deepEqual(chunks, [[1, 0, 320, 1], [2, 320, 233, 1]]);
+  }
+});
+
+test('on an advertising lease, all 553 physical pixels arrive in one ordered RGB request', async () => {
+  const posts = [];
+  const transport = exactStream(async (path, { body }) => {
+    if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } };
+    if (path === '/api/stream/lease') return { leaseId: 'one', nextSequence: 1, expiresInMs: 6000, maxRgbBase64Pixels: 640 };
+    assert.equal(path, '/api/stream/frame');
+    posts.push(body);
+    return { ok: true, nextSequence: body.sequence + 1 };
+  });
+  const pixels = Array.from({ length: 553 }, (_, i) => ((i * 65539) & 0xffffff).toString(16).padStart(6, '0'));
+  await transport.sendFrame(pixels, undefined, { physicalOrder: true });
+  assert.equal(posts.length, 1);
+  const [frame] = posts;
+  assert.equal(frame.leaseId, 'one');
+  assert.equal(frame.sequence, 1);
+  assert.equal(frame.lwPhysical, 1);
+  assert.equal(frame.start, 0);
+  assert.equal(frame.pixels, undefined);
+  assert.equal(frame.rgbBase64.length, 553 * 4);
+  assert.equal(Buffer.from(frame.rgbBase64, 'base64').toString('hex'), pixels.join(''));
+  assert.ok(Buffer.byteLength(JSON.stringify(frame)) < 4096);
+});
+
+test('packed frames respect the smaller limit and a replacement lease can require legacy chunks', async () => {
+  for (const [reported, limit] of [[500, 500], [100000, 640]]) {
+    const posts = [];
+    let now = 0;
+    const transport = exactStream(async (path, { body }) => {
+      if (path === '/api/stream/lease') return { leaseId: now ? 'old' : 'new', nextSequence: 1, expiresInMs: 6000,
+        ...(!now ? { maxRgbBase64Pixels: reported } : {}) };
+      posts.push([body.leaseId, body.sequence, body.start, body.rgbBase64?.length / 4 || 0, body.pixels?.length || 0]);
+      return { ok: true, nextSequence: body.sequence + 1 };
+    }, { nowImpl: () => now });
+    await transport.sendFrame(Array(800).fill('0AA015'));
+    now = 7000;
+    await transport.sendFrame(Array(553).fill('0AA015'));
+    assert.deepEqual(posts, [
+      ['new', 1, 0, limit, 0], ['new', 2, limit, 800 - limit, 0],
+      ['old', 1, 0, 0, 320], ['old', 2, 320, 0, 233],
+    ]);
+  }
+});
+
+test('packed RGB requires six hexadecimal digits for every pixel before posting', async () => {
+  let writes = 0;
+  const transport = exactStream(async path => {
+    if (path === '/api/stream/lease') return { leaseId: 'one', nextSequence: 1, expiresInMs: 6000, maxRgbBase64Pixels: 640 };
+    writes++;
+    return { ok: true };
+  });
+  for (const bad of ['XX0000', '00', '000000ff', '#001040', 123456, null]) {
+    await assert.rejects(transport.sendFrame(['010204', bad]), /RRGGBB/);
+  }
+  assert.equal(writes, 0);
+});
+
+test('exact HTTP frames renew a lost lease once, and never replay refused or wrong-card frames', async () => {
+  for (const [status, reason] of [[409, 'http'], [403, 'http'], [413, 'http'], [409, 'wrong-card'], [409, 'card-restarted']]) {
+    let leases = 0;
+    const transport = exactStream(async path => {
+      if (path === '/api/stream/lease') return { leaseId: String(++leases), expiresInMs: 6000, nextSequence: 1 };
+      if (leases === 1) throw Object.assign(new Error('refusal'), { reason, status });
+      return { ok: true, nextSequence: 2 };
+    });
+    const sent = transport.sendFrame(['080404']);
+    if (status === 409 && reason === 'http') {
+      assert.equal((await sent).ok, true);
+      assert.equal(leases, 2);
+    } else {
+      await assert.rejects(sent, e => e.status === status && e.reason === (reason === 'http' ? 'http-frame-failed' : reason));
+      assert.equal(leases, 1);
+    }
+  }
+});
 
 test('HTTP frames acquire a lease, carry bounded monotonic chunks, and Stop revokes it', async () => {
   const calls = [];

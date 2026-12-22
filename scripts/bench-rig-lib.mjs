@@ -168,8 +168,19 @@ export function backupLimits(backup) {
 export function assertBodySafe(body, backup) {
   const allowed = backupLimits(backup);
   const wanted = limitsOf(body);
-  for (const [key, label] of [['brightness', 'brightness'], ['maxMilliamps', 'power cap']]) {
-    if (wanted[key] === null) continue;
+  // A look can legitimately be at 1.0 while the global output limit is
+  // 0.45. Never use a look's level as permission to raise that limit.
+  const requested = numbers(body, key => key === 'brightnessLimit');
+  if (requested.length) {
+    wanted.brightnessLimit = Math.max(...requested);
+    const reported = ['/api/status', '/api/firmware-info'].flatMap(name => {
+      const report = endpointBody(backup, name);
+      return [report?.led?.brightnessLimit, report?.brightnessLimit].filter(Number.isFinite);
+    });
+    allowed.brightnessLimit = reported.length ? Math.min(...reported) : null;
+  }
+  for (const [key, label] of [['brightness', 'brightness'], ['maxMilliamps', 'power cap'], ['brightnessLimit', 'brightness limit']]) {
+    if (wanted[key] == null) continue;
     if (allowed[key] === null) {
       throw new Error(`Refused: the body sets a ${label} (${wanted[key]}) but the backup holds none to compare with.`);
     }
@@ -282,13 +293,17 @@ export function reconstructConfigBody(backup) {
 const REVISION_HASH_KEY = /(^r|R)evision$/;
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{16,}$/.test(value);
 
-export function stripVolatile(value) {
-  if (Array.isArray(value)) return value.map(stripVolatile);
+export function stripVolatile(value, parent = '') {
+  if (Array.isArray(value)) return value.map(item => stripVolatile(item, parent));
   if (value && typeof value === 'object') {
     const out = {};
     for (const key of Object.keys(value).sort()) {
       if (REVISION_HASH_KEY.test(key) && isHash(value[key])) continue;
-      if (!VOLATILE_KEY.test(key)) out[key] = stripVolatile(value[key]);
+      // Measured driver latency varies even between two read-only calls.
+      // Keep output calibration and any user-defined timing settings.
+      if (parent === 'lwOutput.timing' && key === 'showMaxUs') continue;
+      if (parent === 'wifi' && ['lastAttemptMs', 'lastBindingAttemptMs', 'phaseStartedMs'].includes(key)) continue;
+      if (!VOLATILE_KEY.test(key)) out[key] = stripVolatile(value[key], parent ? parent + '.' + key : key);
     }
     return out;
   }
@@ -314,6 +329,8 @@ export function diffValues(left, right, path = '', out = []) {
 const BUILD_IDENTITY = /^(firmwareVersion|build|buildId|buildNumber|capabilities|recipeCapabilities|firmwareUpdate|limits|crash|lastCrash)(\.|$)/;
 export function compareBackups(before, after) {
   const names = new Set([...Object.keys(before.endpoints || {}), ...Object.keys(after.endpoints || {})]);
+  const boot = backup => endpointBody(backup, '/api/status')?.bootId;
+  const rebooted = boot(before) && boot(after) && boot(before) !== boot(after);
   const differences = [];
   for (const name of [...names].sort()) {
     const a = before.endpoints?.[name];
@@ -322,6 +339,11 @@ export function compareBackups(before, after) {
     if (!a?.ok || !b?.ok) { differences.push(`${name} (${a?.ok ? 'readable' : 'unreadable'} before, ${b?.ok ? 'readable' : 'unreadable'} after)`); continue; }
     for (const path of diffValues(stripVolatile(a.body), stripVolatile(b.body))) {
       if (BUILD_IDENTITY.test(path)) continue;
+      // Boot-local counters reset on restart. A live change during the
+      // same boot is still reported, as are all control mappings and looks.
+      if (rebooted && name === '/api/firmware-info'
+          && /^controls\.(eventCounts(\.|$)|lastEvent(AtMs)?$)/.test(path)) continue;
+      if (rebooted && name === '/api/zones' && path === 'lookTuning.session') continue;
       differences.push(`${name} ${path}`);
     }
   }
@@ -332,7 +354,7 @@ export function compareBackups(before, after) {
 
 export const BACKUP_ENDPOINTS = Object.freeze([
   '/api/status', '/api/firmware-info', '/api/wiring/status', '/api/patterns',
-  '/api/zones', '/api/client-pattern', '/api/client-playlist', '/api/update/status',
+  '/api/zones', '/api/client-playlist', '/api/update/status',
 ]);
 
 // After a write the card restarts or reloads its project; a read in that
@@ -356,11 +378,28 @@ export async function waitForCardToSettle(deps, host, { timeoutMs = 25000 } = {}
 
 export async function takeBackup(http, host) {
   const endpoints = {};
-  for (const path of BACKUP_ENDPOINTS) {
+  async function read(path) {
     try {
       endpoints[path] = { ok: true, body: await http.get(host, path) };
     } catch (error) {
       endpoints[path] = { ok: false, error: String(error?.message || error) };
+    }
+  }
+  for (const path of BACKUP_ENDPOINTS) await read(path);
+  // A bare GET /api/client-pattern returns 400. Read the saved tuning
+  // for each listed look, sequentially to avoid overloading the card.
+  const list = endpoints['/api/patterns']?.body;
+  const looks = Array.isArray(list) ? list : list?.patterns ?? list?.looks;
+  if (Array.isArray(looks)) {
+    for (const id of new Set(looks.map(look => look?.id))) {
+      if (typeof id !== 'string' || !id) continue;
+      const path = '/api/client-pattern?patternId=' + encodeURIComponent(id);
+      await read(path);
+      const result = endpoints[path];
+      const cardId = endpoints['/api/status']?.body?.cardId;
+      if (result.ok && (result.body?.patternId !== id || (cardId && result.body?.cardId !== cardId))) {
+        endpoints[path] = { ok: false, error: 'Pattern reply did not match the requested card and pattern.' };
+      }
     }
   }
   return { takenAt: null, host, endpoints };
@@ -398,7 +437,7 @@ export async function runRig(options, deps) {
   const readable = Object.values(backup.endpoints).filter(e => e.ok).length;
   const backupFile = deps.writeBackup(backup);
   result.backupFile = backupFile;
-  record('backup', true, `${readable} of ${BACKUP_ENDPOINTS.length} endpoints readable, saved to ${backupFile}`);
+  record('backup', true, `${readable} of ${Object.keys(backup.endpoints).length} endpoints readable, saved to ${backupFile}`);
   if (options.backupOnly) { result.finishedAt = deps.now(); return result; }
   if (options.restoreFrom) return restoreFromBackup(options, deps, result, record, hello);
 

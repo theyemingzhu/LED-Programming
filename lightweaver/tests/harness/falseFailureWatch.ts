@@ -49,7 +49,7 @@ export async function startFalseFailureWatch(page: Page, wording = FALSE_FAILURE
     const check = () => {
       const text = (document.body?.innerText || '').toLowerCase();
       for (const phrase of list) {
-        const at = text.indexOf(phrase);
+        const at = text.indexOf(phrase.toLowerCase());
         if (at >= 0) {
           const context = text.slice(Math.max(0, at - 60), at + phrase.length + 60).replace(/\s+/g, ' ');
           if (!hits.includes(context)) hits.push(context);

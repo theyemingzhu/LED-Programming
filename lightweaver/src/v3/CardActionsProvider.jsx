@@ -162,7 +162,7 @@ export function CardActionsProvider({ deps, children }) {
   // current work is saved first (the project-switch barrier). A record whose
   // fingerprint differs from the card (edited since it was saved) still opens;
   // the existing save-to-card state then shows the edits as pending.
-  const openLibraryProject = useCallback(async ({ cloudId = '' } = {}) => {
+  const openLibraryProject = useCallback(async ({ cloudId = '', starterCurrent } = {}) => {
     const app = depsRef.current;
     const link = getCardLinkState();
     const readiness = link?.readiness || {};
@@ -182,10 +182,14 @@ export function CardActionsProvider({ deps, children }) {
       } catch { /* offline or signed out: the list in hand stands */ }
     }
     if (!meta || !app.openLibraryProject) return { ok: false, reason: 'not-in-library' };
-    let saved;
-    try { saved = await app.saveBeforeCardProjectSwitch?.(); } catch { saved = { ok: false, reason: 'authoritative-save-failed' }; }
-    if (!saved?.ok) return { ok: false, reason: saved?.reason || 'save-failed' };
-    const result = await app.openLibraryProject(meta.id, { force: true });
+    if (starterCurrent) {
+      if (!starterCurrent()) return { ok: false, reason: 'cancelled' };
+    } else {
+      let saved;
+      try { saved = await app.saveBeforeCardProjectSwitch?.(); } catch { saved = { ok: false, reason: 'authoritative-save-failed' }; }
+      if (!saved?.ok) return { ok: false, reason: saved?.reason || 'save-failed' };
+    }
+    const result = await app.openLibraryProject(meta.id, { force: true, canApply: starterCurrent });
     if (!result?.ok) return { ok: false, reason: result?.reason || 'open-failed' };
     const document = result.project?.document;
     const cardId = String(link?.card?.id || readiness.cardId || '').trim();

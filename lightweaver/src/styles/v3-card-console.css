@@ -357,11 +357,14 @@
 .card-workspace-screen .lw-mod-todo .lw-setup-phase-body > p { margin: var(--space-1) 0 0; font-size: var(--text-small); line-height: 1.5; color: var(--text-lo); max-width: 62ch; }
 .card-workspace-screen .lw-mod-todo .lw-setup-task { padding-left: 0; }
 
+/* The installer has already started the light test. Give the decision and
+   its restore button the narrow column on desktop as well as on phones.
+   Another Save or a draft comparison here pushes both choices off screen. */
+.card-workspace-screen .lw-mod-status:has(.lw-wiring-candidate[data-installer-setup]) > :not(.lw-mod-todo),
+.card-workspace-screen .lw-draftdiff:has(.lw-wiring-candidate[data-installer-setup]) > :not(.la-card-push) {
+  display: none;
+}
 @media (max-width: 600px) {
-  /* The to-do strip lives inside Status now: hide Status's other parts, never
-     the module itself, or the light test inside it goes with it. */
-  .card-workspace-screen .lw-mod-status:has(.lw-wiring-candidate[data-installer-setup]) > :not(.lw-mod-todo),
-  .card-workspace-screen .lw-draftdiff:has(.lw-wiring-candidate[data-installer-setup]) > :not(.la-card-push),
   .card-workspace-screen .lw-mod-todo:has(.lw-wiring-candidate[data-installer-setup]) > :is(.lw-mod-head, .lw-todo-count),
   .card-workspace-screen .lw-setup-phase:has(.lw-wiring-candidate[data-installer-setup]) .lw-setup-phase-marker,
   .card-workspace-screen .lw-setup-phase-body:has(.lw-wiring-candidate[data-installer-setup]) > :is(h2, .lw-setup-task) {
