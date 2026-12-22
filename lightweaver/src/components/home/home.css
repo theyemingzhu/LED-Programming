@@ -359,3 +359,38 @@
     transform: rotate(45deg);
   }
 }
+
+/* Keep Account readable when the other actions collapse to icons. */
+@media (max-width: 1500px) {
+  .topbar .top-account { width: auto; min-width: 54px; padding: 0 var(--space-1); }
+  .topbar .top-account .top-action-label { display: inline; font-size: var(--text-caption); }
+}
+@media (max-width: 1100px) {
+  .topbar .top-account .top-account-mark { display: none; }
+}
+
+.home[data-page="account"] .home-open-now { display: none; }
+.home-account { min-width: 0; overflow-wrap: anywhere; }
+.home-account .studio-sign-in { max-width: 460px; padding: var(--space-4); gap: var(--space-3); }
+.home-account .studio-sign-in form { gap: var(--space-2); }
+.home-account .cloud-account-admin { min-width: 0; gap: var(--space-3); }
+.home-account-filters { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.home-account-filters button[aria-pressed="true"] {
+  background: var(--control-selected);
+  border-color: var(--control-selected-edge);
+  color: var(--control-selected-ink);
+}
+.home-account .cloud-account-table td:first-child { overflow-wrap: anywhere; }
+@media (max-width: 940px) {
+  .home .home-account .cloud-account-create { grid-template-columns: minmax(0, 1fr); }
+  .home-account .cloud-account-table, .home-account .cloud-account-table tbody { display: block; }
+  .home-account .cloud-account-table thead { display: none; }
+  .home-account .cloud-account-table tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--border-soft);
+  }
+  .home-account .cloud-account-table td { padding: 0; border: 0; min-width: 0; }
+  .home-account .cloud-account-table td:first-child, .home-account .cloud-account-table td:last-child { grid-column: 1 / -1; }
+  .home-account .cloud-account-table select { max-width: 100%; }
+  .home-account .cloud-account-session { flex-wrap: wrap; }
+}

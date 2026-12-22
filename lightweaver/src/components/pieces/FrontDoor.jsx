@@ -26,7 +26,11 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
     <main className="screen open-lights" data-testid="front-door" aria-label="Lightweaver">
       <section className="open-lights-card">
         <h1 id="front-door-title" tabIndex={-1}>Lightweaver</h1>
-        <p>Light for artworks. Sign in to open the lights of a piece you hold, or open the Studio to build one.</p>
+        <p>Start designing without signing in. Sign in later to save online.</p>
+        <button type="button" className="btn primary" data-testid="front-door-studio" onClick={onOpenStudio}>
+          Open the Studio
+        </button>
+        <p>Sign in to open your saved projects or control your artwork.</p>
         {ready ? (
           <PasswordlessSignIn methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} />
         ) : methodsError || (methods && !ready) ? (
@@ -37,9 +41,6 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
         ) : (
           <p className="open-lights-loading" role="status">Checking sign-in…</p>
         )}
-        <button type="button" className="btn" data-testid="front-door-studio" onClick={onOpenStudio}>
-          Open the Studio
-        </button>
         <OwnerHelpLine />
         <PrivacyHelpLink />
       </section>

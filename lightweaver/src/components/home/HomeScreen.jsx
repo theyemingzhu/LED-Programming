@@ -36,6 +36,7 @@ const TITLES = {
   artworks: 'Artworks and places',
   cards: 'Cards',
   people: 'People and access',
+  account: 'Account',
   archived: 'Archived',
 };
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -374,6 +375,27 @@ export function HomeScreen({
         onFindCards={() => { setFindKey(value => value + 1); onChangePage('artworks'); }}
       />
     );
+  } else if (page === 'account') {
+    body = (
+      <section className="home-page home-account" data-testid="home-account-page">
+        {!signedIn && (
+          <div className="home-section">
+            <h3>Start designing without signing in</h3>
+            <p>Your draft stays in this browser. To sign in later, choose Projects → Save project → Save online.</p>
+            <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
+          </div>
+        )}
+        {signedIn && library.session.role !== 'customer' && !library.activeRemoteProject && onSave && (
+          <div className="home-card-row">
+            <p>Save “{projectName || 'Untitled'}” online to open it on another computer.</p>
+            <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>
+          </div>
+        )}
+        <h3>{signedIn ? 'My account' : 'Sign in'}</h3>
+        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
+          retryMethods={retryMethods} part="account" />
+      </section>
+    );
   } else if (page === 'people') {
     body = isOwner ? (
       <HomePeoplePage googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
@@ -414,7 +436,7 @@ export function HomeScreen({
             {openingFile ? 'Opening file…' : 'Open file…'}
           </button>
         </div>
-        <HomeNav page={page} onChange={onChangePage} showPeople={isOwner} showArchived={showArchived} />
+        <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} />
         <HomeStatus onOpenCards={() => onChangePage('cards')} />
       </aside>
 
