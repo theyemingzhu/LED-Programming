@@ -206,7 +206,10 @@ test('[FA-plugged-loaded] a plugged-in loaded card pairs explicitly, then opens 
     .toBe(spec.projectName);
   const after = await captureStep(page, 'fa-plugged-loaded-connected');
   expect(after.firstHeading).not.toMatch(/newer card release|update/i);
-  expectOneFirstAction(after, /^Continue Matrix piece/, 'paired loaded card');
+  // This visit explicitly opened Setup. Keep its installed controls in place
+  // after pairing instead of jumping away to the project chooser.
+  await expect(page).toHaveURL(/section=setup/);
+  expectOneFirstAction(after, /^Control installed project$/, 'paired loaded card in Setup');
 
   await expectInstalledPlayback(page, card);
   await page.getByTestId('setup-identity-lights').click();
@@ -222,6 +225,13 @@ test('[FA-plugged-loaded] a plugged-in loaded card pairs explicitly, then opens 
   const installer = page.getByRole('dialog', { name: 'Connect Lightweaver' });
   await expect(installer.getByTestId('installer-setup-progress')).toBeVisible();
   await expect(page.getByRole('dialog', { name: / controls$/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(installer).toBeHidden();
+  // The same project on the Card overview starts with Continue.
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('button', { name: /^Continue Matrix piece/ })).toBeVisible();
+  const overview = await captureStep(page, 'fa-plugged-loaded-overview');
+  expectOneFirstAction(overview, /^Continue Matrix piece/, 'paired loaded card in overview');
 });
 
 test('[FA-outdated] an outdated card puts Update first', async ({ page }) => {
@@ -335,13 +345,19 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
 
 test('[FA-remembered] a remembered complete install still opens lights as a door, not as the next step', async ({ page }) => {
   const card = await bootSetUp(page);
-  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitConnectedUnaided(page, 'FA-remembered connect');
+  await expect(page).toHaveURL(/section=overview/);
   await expect(page.getByTestId('setup-journey')).toHaveAttribute('data-journey-complete', 'true');
   const report = await captureStep(page, 'fa-remembered-complete');
   expect(report.heading).toMatch(/matrix piece|your lightweaver|lightweaver card/i);
   expect(report.firstHeading).not.toMatch(/newer card release|update/i);
   expectOneFirstAction(report, /^Continue Matrix piece/, 'remembered complete install');
+  await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('button', { name: /^Continue Matrix piece/ })).toHaveCount(0);
+  await expect(page.getByTestId('setup-journey')).toHaveAttribute('data-journey-complete', 'true');
+  const setup = await captureStep(page, 'fa-remembered-setup');
+  expectOneFirstAction(setup, /^Control installed project$/, 'remembered card with Setup requested');
   await expectInstalledPlayback(page, card);
 });
 

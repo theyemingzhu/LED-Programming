@@ -64,7 +64,7 @@ export const SERIAL_WRITE_PACE_MS = 20;
 // No HTTP, browser storage, logging, or event bus participates in this channel.
 // Only this explicitly selected, freshly verified USB port receives secrets.
 export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_000, requestTimeoutMs = 3_000,
-  helloReadyTimeoutMs = 0, waitForUartBoot = false } = {}) {
+  helloReadyTimeoutMs = 0, waitForUartBoot = false, signal } = {}) {
   if (!port?.open || !expected?.cardId || !expected?.buildId || !expected?.firmwareVersion
     || !Number.isSafeInteger(expected?.buildNumber)) throw failure('identity_mismatch');
   const startedAt = Date.now();
@@ -73,6 +73,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   // handler reaches its main loop. Share the existing open budget with hello.
   const helloDeadline = helloReadyTimeoutMs > 0 ? startedAt + Math.min(openTimeoutMs, helloReadyTimeoutMs) : 0;
   while (true) {
+    if (signal?.aborted) throw failure('disconnected');
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) throw failure('disconnected');
     const held = serialPortCleanupState(port);
@@ -80,22 +81,27 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
     // Native serial open can stay pending after a USB re-enumeration. Bound the
     // promise itself, not just retries after a rejected open.
     const opening = (async () => port.open({ baudRate: 115200 }))();
-    let timer;
+    let timer, cancelOpen;
     const outcome = await Promise.race([
       opening.then(() => 'opened', error => usbPermissionDenied(error) ? 'denied' : 'retry'),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), remainingMs); }),
+      new Promise(resolve => {
+        cancelOpen = () => resolve('cancelled');
+        timer = setTimeout(() => resolve('timed-out'), remainingMs);
+        if (signal?.aborted) cancelOpen();
+        else signal?.addEventListener('abort', cancelOpen, { once: true });
+      }),
     ]);
     clearTimeout(timer);
-    if (outcome === 'opened') break;
-    if (outcome === 'denied') throw failure('port_denied');
-    if (outcome === 'timed-out') {
-      // If the platform eventually opens the timed-out port, release it so a
-      // later software retry can select the same card again. Until then, a
-      // second session must not race this late close on the same port.
+    signal?.removeEventListener('abort', cancelOpen);
+    if (outcome === 'timed-out' || signal?.aborted) {
+      // Native open cannot be cancelled. Block reuse until a late handle
+      // closes, including when the person has already left the installer.
       quarantineSerialPort(port, opening.then(() => port.close?.(), () => undefined),
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       throw failure('disconnected');
     }
+    if (outcome === 'opened') break;
+    if (outcome === 'denied') throw failure('port_denied');
     await delay(Math.min(400, Math.max(0, deadline - Date.now())));
   }
   let reader, writer, closed = false, pending = null, buffer = '', identity = null, attempt = null;
@@ -210,7 +216,16 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       if (Object.hasOwn(message, 'password')) message.password = '';
     }
   };
+  // The optional signal belongs only to the initial connection. After
+  // verification the caller owns the session and its writes independently.
+  let cancelling;
+  const cancelHello = () => {
+    signalReady?.(false);
+    cancelling = close();
+  };
+  signal?.addEventListener('abort', cancelHello, { once: true });
   try {
+    if (signal?.aborted) throw failure('disconnected');
     let reply;
     if (bootReady) {
       const waitMs = Math.max(0, Math.min(5_000, helloDeadline - Date.now() - requestTimeoutMs));
@@ -234,6 +249,7 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
         if (error?.code !== 'timeout' || !helloDeadline || Date.now() >= helloDeadline) throw error;
       }
     }
+    if (signal?.aborted) throw failure('disconnected');
     const wifi = reply.wifi;
     const localAddress = wifi?.networkBindingsPending !== true && wifi?.joinFailed !== true
       ? normalizeWifiHandoffHost(wifi?.stationIp) : '';
@@ -251,7 +267,8 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
       // network if the new one does not join.
       usbWifiChange: reply.usbWifiChange === true,
       stationIp, handoffStationIp });
-  } catch (error) { await close(); throw error; }
+  } catch (error) { await (cancelling || close()); throw error; }
+  finally { signal?.removeEventListener('abort', cancelHello); }
   const correlate = reply => {
     if (!attempt || reply.attemptId !== attempt.id || reply.wifi?.handoffGeneration !== attempt.generation) throw failure('attempt_mismatch');
     return reply;

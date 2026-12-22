@@ -6,6 +6,11 @@ import {
   parseProductionJobPackage,
 } from '../../lib/productionJobPackage.js';
 
+function practiceJobNote({ jobId }) {
+  if (jobId !== 'bench-fixture-44') return null;
+  return <small className="prod-practice-note">This practice job writes to a real card.</small>;
+}
+
 export function ProductionJobPicker({ selectedJob, onSelect, disabled = false, requestedCode = '' }) {
   const [index, setIndex] = useState({ state: 'loading', jobs: [], error: '' });
   const [code, setCode] = useState('');
@@ -86,7 +91,7 @@ export function ProductionJobPicker({ selectedJob, onSelect, disabled = false, r
         <div>
           <span className="prod-kicker">Verified production job</span>
           <h2 id="prod-selected-job">{selectedJob.label}</h2>
-          <p>{selectedJob.artwork} · batch {selectedJob.batch}</p>
+          {practiceJobNote(selectedJob) ?? <p>{selectedJob.artwork} · batch {selectedJob.batch}</p>}
         </div>
         <dl>
           <div><dt>Job</dt><dd>{selectedJob.jobId}</dd></div>
@@ -106,7 +111,13 @@ export function ProductionJobPicker({ selectedJob, onSelect, disabled = false, r
       {index.state === 'loading' && <p role="status">Loading workshop jobs…</p>}
       {index.state === 'ready' && index.jobs.length > 0 && (
         <div className="prod-job-grid">
-          {index.jobs.map(entry => <button className="prod-job-option" type="button" disabled={disabled || busy} key={entry.digest} onClick={() => selectEntry(entry)}><strong>{entry.label}</strong><span>{entry.jobId}</span></button>)}
+          {index.jobs.map(entry => (
+            <button className="prod-job-option" type="button" disabled={disabled || busy} key={entry.digest} onClick={() => selectEntry(entry)}>
+              <strong>{entry.label}</strong>
+              <span>{entry.jobId}</span>
+              {practiceJobNote(entry)}
+            </button>
+          ))}
         </div>
       )}
       {index.state === 'ready' && index.jobs.length === 0 && <p>No workshop jobs are published yet. Use a signed job file below.</p>}

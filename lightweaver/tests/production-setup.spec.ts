@@ -899,6 +899,44 @@ test('Workshop can retry a failed USB inspection directly without releasing an i
   ])).toEqual(['2', null, null, null]);
 });
 
+test('Workshop offers new artwork without selecting a job', async ({ page }) => {
+  await page.goto('/#screen=card&section=workshop');
+  const ownCard = page.getByRole('link', { name: 'Set up a new card for your own artwork' });
+  await expect(ownCard).toHaveAccessibleDescription('No job needed');
+  await ownCard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible();
+  await expect(page).not.toHaveURL(/job=/);
+});
+
+test('Workshop warns before and after choosing the 44 LED practice job on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/#screen=card&section=workshop');
+  const note = /practice job.*writes.*real card/i;
+  const option = page.getByRole('button', { name: /Bench fixture · 44 LEDs/ });
+  await expect(option).toHaveAccessibleName(note);
+  await expect(option.getByText(note)).toBeInViewport();
+  await expect(page.getByRole('link', { name: /new card for your own artwork/ })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await option.press('Enter');
+  const selected = page.getByRole('region', { name: 'Bench fixture · 44 LEDs' });
+  await expect(selected.getByText(note)).toBeVisible();
+  await expect(selected).not.toContainText('batch rehearsal');
+  await expect(page.getByRole('button', { name: 'Connect one USB card' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Workshop keeps an ordinary batch job free of the practice warning', async ({ page }) => {
+  await serveJob(page);
+  await page.goto('/#screen=card&section=workshop');
+  const option = page.getByRole('button', { name: /Moon · batch 7/ });
+  await expect(option).toBeVisible();
+  await expect(page.getByText(/practice job/i)).toHaveCount(0);
+  await option.click();
+  await expect(page.getByRole('heading', { name: 'Moon · batch 7' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Moon · batch 7' }).locator('p')).toHaveText('Moon · batch 7');
+  await expect(page.getByText(/practice job/i)).toHaveCount(0);
+});
+
 test('Workshop offers the regular installer for new artwork before choosing a job and after a released USB error', async ({ page }) => {
   await serveJob(page);
   await installDriver(page, { connectErrorOnce: 'Failed to connect with the device' });

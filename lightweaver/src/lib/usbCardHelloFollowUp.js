@@ -1,7 +1,28 @@
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { selectPickerCard } from './cardPicker.js';
+import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdentity.js';
+import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
 
 export const HELLO_WRONG_CARD_MESSAGE = 'A different card answered at that address.';
+
+// Remember the choice at the user's click, before a native chooser or USB
+// handshake. A later Disconnect or selection supersedes even the same ID.
+export function captureUsbSelection() {
+  const started = Date.now();
+  const paired = readPersistedCardIdentity();
+  const link = getCardLinkState();
+  const disconnected = isCardLinkUserDisconnected(link);
+  return {
+    paired, disconnected,
+    current() {
+      const saved = readPersistedCardIdentity();
+      const now = getCardLinkState();
+      return saved?.id === paired?.id && saved?.pickerSelectionId === paired?.pickerSelectionId
+        && now.disconnectGeneration === link.disconnectGeneration
+        && isCardLinkUserDisconnected(now) === disconnected && !cardIdentityForgotAfter(started);
+    },
+  };
+}
 
 // Plain sentences for the card the USB hello just identified. No em dashes.
 export function describeUsbHello(hello, releaseBuildNumber = null) {
@@ -58,10 +79,15 @@ export function usbWifiSetupMessage(hello) {
 // Connect over Wi-Fi to the address the card reported over USB. The Wi-Fi
 // reply must carry the same card id: selectPickerCard probes the address with
 // the USB card id as the expected id and pairs nothing on a mismatch.
-export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, signal } = {}) {
+export async function connectHelloCardOverWifi(hello, { select = selectPickerCard, explicitReconnect = false, signal } = {}) {
   const host = usableCardStationIp(hello?.wifi?.stationIp);
   if (!host || !hello?.cardId) return { ok: false, reason: 'no-address', message: '' };
-  const result = await select({ id: hello.cardId, host }, { connect: true, expectedBootId: hello.bootId, signal });
+  if (typeof hello.bootId !== 'string' || !hello.bootId.trim()) {
+    return { ok: false, reason: 'identity-missing', message: 'Studio could not verify this USB card. Check the cable again.' };
+  }
+  const result = await select({ id: hello.cardId, host }, {
+    connect: true, expectedBootId: hello.bootId, explicitReconnect, signal,
+  });
   if (result?.ok && result.connected) return { ok: true, host, card: result.card };
   if (result?.reason === 'wrong-card' || result?.reason === 'identity-missing') {
     return { ok: false, reason: 'wrong-card', host, message: HELLO_WRONG_CARD_MESSAGE };

@@ -119,6 +119,36 @@ function Step({ step, children }) {
   );
 }
 
+// Before a card or a project exists, only the first step needs to mount.
+export function FirstCardIntro({ canUseUsb, onFindCard, finding, onCancelFind, onShowControls, children }) {
+  const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
+  const firstButton = useRef(null);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) firstButton.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <section className="sh-intro" data-testid="first-run-guide" aria-labelledby="first-card-title"
+      onKeyDown={event => {
+        if (finding && event.key === 'Escape') { event.stopPropagation(); onCancelFind?.(); }
+      }}>
+      <div className="sh-intro-plug" data-testid="first-run-card" data-current="true">
+        <StartHereArt id={step.art} />
+        <div>
+          <h1 id="first-card-title">{step.headline}</h1>
+          <p id="first-card-socket">{canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
+        </div>
+      </div>
+      <button type="button" className="btn primary" ref={firstButton} data-testid="first-run-card-door"
+        aria-describedby="first-card-socket" aria-disabled={finding || undefined} aria-busy={finding || undefined}
+        onClick={finding ? undefined : onFindCard}>{finding ? 'Checking the card…' : canUseUsb ? step.door : 'Connect over Wi-Fi'}</button>
+      {children}
+      <button type="button" className="sh-intro-more" onClick={finding ? onCancelFind : onShowControls}>
+        {finding ? 'Stop looking' : 'Show all card controls'}
+      </button>
+    </section>
+  );
+}
+
 function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;

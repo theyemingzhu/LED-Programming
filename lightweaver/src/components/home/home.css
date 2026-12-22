@@ -294,6 +294,34 @@
 .home-hint { margin: 0; color: var(--text-lo); font-size: var(--text-small); }
 .home-online, .home-artworks { display: grid; gap: var(--space-4); max-width: 1100px; }
 .home-signed-out { max-width: 520px; }
+.home.home-first-open {
+  grid-template: auto / minmax(0, 1fr); align-content: safe center; justify-items: center;
+  padding: var(--space-3); overflow-y: auto; background: var(--bg-canvas);
+}
+.home-first-panel {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
+  box-sizing: border-box; width: min(100%, calc(var(--space-12) * 10)); padding: var(--space-6);
+  background: var(--bg-panel); border: 1px solid var(--border-soft); border-radius: var(--r-lg);
+}
+.home-first-panel .home-back { justify-self: start; grid-column: auto; min-height: var(--control-h-touch); }
+.home-first-panel .studio-sign-in {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
+  padding: 0; border: none; background: none;
+}
+.home-first-actions {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2);
+  padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-soft);
+}
+.home-first-actions .btn,
+.home-first-open .studio-sign-in .btn,
+.home-first-open .studio-sign-in input { min-height: var(--control-h-touch); font-size: var(--text-body); }
+.home-first-open .studio-sign-in > .btn { justify-self: stretch; width: 100%; }
+.home-first-open .studio-sign-in form { gap: var(--space-2); }
+@media (max-width: 520px) {
+  .home-first-panel { padding: var(--space-4); }
+  .home-first-open .studio-sign-in-row { grid-template-columns: minmax(0, 1fr); }
+  .home-first-open .studio-sign-in input { font-size: 1rem; }
+}
 .home-signed-out .cloud-sign-in-prompt { padding: var(--space-6); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
 .home-panel { padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
 .home-online-footer { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border-soft); justify-items: start; }

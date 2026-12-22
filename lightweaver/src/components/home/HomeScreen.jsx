@@ -15,6 +15,7 @@ import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { ArtworksList } from '../projects/ArtworksList.jsx';
 import { requestSignIn } from '../projects/SignInDialog.jsx';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
+import { PasswordlessSignIn } from '../projects/PasswordlessSignIn.jsx';
 import { HomePeoplePage } from './HomePeoplePage.jsx';
 import { HomeCardsPage } from './HomeCardsPage.jsx';
 import { HomeNav } from './HomeNav.jsx';
@@ -69,6 +70,7 @@ function ListIcon() {
 
 export function HomeScreen({
   page,
+  openingSavedWork = false,
   onChangePage,
   onClose,
   backLabel = 'Studio',
@@ -196,6 +198,15 @@ export function HomeScreen({
     ? records.find(record => record.id === activeRecordId && record.project?.id === project.id) || null
     : null;
   const fileEntry = files.find(entry => entry.projectId === project.id) || null;
+  // Only the first Card screen asks for this shortcut. Leave Recent intact
+  // whenever it has work to open, a draft, or a recovery warning to show.
+  const emptyStart = openingSavedWork && page === 'recent' && !items.length
+    && project?.layout?.starterPending === true && projectLifecycleLabel === 'New project' && !projectHasUnsavedChanges
+    && !partialCardCopy && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id)
+    && !storageLimited && !autosaveStatus?.quarantine
+    && (!autosaveStatus?.restoredFrom || autosaveStatus.restoredFrom === 'autosave')
+    && library.session.status === 'unauthenticated';
+  const inlineSignIn = emptyStart && methods?.enabled && !methodsError && (methods.google || methods.email);
 
   const isActive = item => {
     if (item.source === 'online') return library.activeRemoteProject?.id === item.id;
@@ -330,6 +341,43 @@ export function HomeScreen({
     </div>
   );
 
+  const dialogProps = {
+    ref: rootRef, role: 'dialog', 'aria-modal': true, 'aria-label': 'Projects',
+    'data-testid': 'projects-panel', 'data-page': page, style: top === null ? undefined : { top }, onKeyDown,
+  };
+  const back = (
+    <button ref={backRef} type="button" className="home-back" aria-label="Close Projects" onClick={onClose}>
+      <span aria-hidden="true">‹</span> Back to {backLabel}
+    </button>
+  );
+  const openFile = (
+    <button type="button" className="btn" disabled={openingFile} onClick={onOpenFile}>
+      {openingFile ? 'Opening file…' : 'Open file…'}
+    </button>
+  );
+  if (emptyStart) {
+    return (
+      <section {...dialogProps} className="home home-first-open">
+        <div className="home-first-panel">
+          {back}
+          <h2 className="home-title">Open saved work</h2>
+          <div className="home-first-actions">
+            {openFile}
+            <button type="button" className="btn" onClick={() => {
+              onChangePage('recent');
+              requestAnimationFrame(() => searchRef.current?.focus());
+            }}>All projects</button>
+          </div>
+          {inlineSignIn ? (
+            <PasswordlessSignIn variant="saved" methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} />
+          ) : (
+            <HomeSignedOut library={library} googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
+          )}
+        </div>
+      </section>
+    );
+  }
+
   let body;
   if (page === 'online') {
     body = (
@@ -415,26 +463,12 @@ export function HomeScreen({
   }
 
   return (
-    <section
-      ref={rootRef}
-      className="home"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Projects"
-      data-testid="projects-panel"
-      data-page={page}
-      style={top === null ? undefined : { top }}
-      onKeyDown={onKeyDown}
-    >
+    <section {...dialogProps} className="home">
       <aside className="home-side">
-        <button ref={backRef} type="button" className="home-back" aria-label="Close Projects" onClick={onClose}>
-          <span aria-hidden="true">‹</span> Back to {backLabel}
-        </button>
+        {back}
         <div className="home-side-actions">
           {onNew && <button type="button" className="btn primary" onClick={() => void onNew()}>New project</button>}
-          <button type="button" className="btn" disabled={openingFile} onClick={onOpenFile}>
-            {openingFile ? 'Opening file…' : 'Open file…'}
-          </button>
+          {openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} />
         <HomeStatus onOpenCards={() => onChangePage('cards')} />

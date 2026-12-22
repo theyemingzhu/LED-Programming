@@ -26,12 +26,12 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
     <main className="screen open-lights" data-testid="front-door" aria-label="Lightweaver">
       <section className="open-lights-card">
         <h1 id="front-door-title" tabIndex={-1}>Lightweaver</h1>
-        <p>Start designing without signing in. Sign in later to save online.</p>
+        <p>Connect a card or design without signing in.</p>
         <button type="button" className="btn primary" data-testid="front-door-studio" disabled={opening}
           onClick={() => checkingAccount ? setOpening(true) : onOpenStudio()}>
           {opening ? 'Opening Studio…' : 'Open the Studio'}
         </button>
-        <p>Sign in to open your saved projects or control your artwork.</p>
+        <p className="open-lights-account">Sign in to save online or control your artwork.</p>
         {checkingAccount ? (
           <p className="open-lights-loading" role="status">Checking sign-in…</p>
         ) : sessionFailed ? (
@@ -40,7 +40,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
             <button type="button" className="btn" onClick={() => { if (!ready) retryMethods(); void library.retrySession(); }}>Check sign-in again</button>
           </div>
         ) : ready ? (
-          <PasswordlessSignIn methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} />
+          <PasswordlessSignIn variant="welcome" methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} />
         ) : methodsError || (methods && !ready) ? (
           <div className="open-lights-retry">
             <p role="alert">Sign-in isn’t available right now.</p>
@@ -49,8 +49,10 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
         ) : (
           <p className="open-lights-loading" role="status">Checking sign-in…</p>
         )}
-        <OwnerHelpLine />
-        <PrivacyHelpLink />
+        <div className="open-lights-help">
+          <OwnerHelpLine />
+          <PrivacyHelpLink />
+        </div>
       </section>
     </main>
   );

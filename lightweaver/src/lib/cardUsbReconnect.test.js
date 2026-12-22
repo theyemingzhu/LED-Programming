@@ -51,6 +51,30 @@ test('USB reconnect closes a late session without storing its address after canc
   } finally { globalThis.window = priorWindow; }
 });
 
+test('late USB address cannot replace the newer selection of the same card', async () => {
+  const priorWindow = globalThis.window;
+  const values = new Map();
+  globalThis.window = { localStorage: {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+  } };
+  try {
+    persistCardIdentity(paired);
+    let closed = 0;
+    let current = true;
+    const find = findPairedCardUsbAddress({ port: {}, pairedCard: paired, selectionCurrent: () => current,
+      openSession: async ({ expected }) => {
+        persistCardIdentity({ ...paired, address: '192.168.18.77', pickerSelectionId: 'newer' });
+        current = false;
+        return { identity: { ...expected, stationIp: '192.168.18.50' }, close: async () => { closed++; } };
+      },
+    });
+    await assert.rejects(find, /saved card changed/);
+    assert.equal(readPersistedCardIdentity().address, '192.168.18.77');
+    assert.equal(closed, 1);
+  } finally { globalThis.window = priorWindow; }
+});
+
 test('USB reconnect refuses an unpaired card and a missing station address', async () => {
   const priorWindow = globalThis.window;
   const values = new Map();

@@ -1266,8 +1266,13 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
             <div>
               <span className="prod-kicker">Workshop · browser USB</span>
               <ProductionHeading ref={primaryRef} tabIndex={-1}>Production setup</ProductionHeading>
-              <p>Make another copy of a verified artwork using a batch job.</p>
-              {canStartOwnArtwork && <a className="btn" href="#screen=flash&mode=install">Set up a new card for your own artwork</a>}
+              <p>Use a batch job to copy existing artwork.</p>
+              {canStartOwnArtwork && (
+                <div className="prod-own-artwork">
+                  <a className="btn" href="#screen=flash&mode=install" aria-describedby="prod-no-job">Set up a new card for your own artwork</a>
+                  <small id="prod-no-job">No job needed</small>
+                </div>
+              )}
             </div>
             <div className="prod-safety"><span aria-hidden="true">●</span> Chrome/Edge · secure USB · verified local card link</div>
           </header>

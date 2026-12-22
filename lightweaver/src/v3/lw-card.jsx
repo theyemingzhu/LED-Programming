@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
-import { FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
+import { FirstCardIntro, FirstRunGuide } from '../components/card/FirstRunGuide.jsx';
+import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
+import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
@@ -95,19 +97,19 @@ const SUPPORT_GROUPS = [
   ['Maker tools', ['json', 'deployment', 'workshop']],
 ];
 
-function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind }) {
+function PublicWorkerStart({ onStartLayout, onOpenProjects, onSetUpCard, checking, showingFind, focused = false }) {
   return (
     <div className="lw-worker-start" data-testid="public-worker-start" role="group" aria-label="Start">
       {/* Disabling the focused button during the USB check moves focus to
           the document, so Escape from the options panel loses its opener. */}
-      <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card"
+      {onSetUpCard && <button type="button" className={`lw-worker-start-path${showingFind ? '' : ' btn primary'}`} data-testid="setup-connect-card"
         aria-disabled={checking || undefined} onClick={checking ? undefined : onSetUpCard}>
-        <strong>{checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
-      </button>
+        <strong>{focused ? 'Wi-Fi or firmware' : checking && !showingFind ? 'Checking the card…' : 'Set up this card'}</strong>
+      </button>}
       <button type="button" className="lw-worker-start-path" onClick={onStartLayout}>
         <strong>Start a layout</strong>
       </button>
-      <button type="button" className="lw-worker-start-path" onClick={onOpenProjects}>
+      <button type="button" className="lw-worker-start-path" onClick={focused ? () => onOpenProjects('first-card') : onOpenProjects}>
         <strong>Open saved work</strong>
       </button>
     </div>
@@ -1026,9 +1028,9 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   const dialog = useRef(null);
   return (
     <div className="card-reset-review">
+      <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
       <button type="button" className="lw-link" aria-haspopup="dialog" aria-describedby="card-reset-warning"
         onClick={() => dialog.current.showModal()}>Flash card and start fresh</button>
-      <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
       <dialog ref={dialog} aria-labelledby="card-reset-title" aria-describedby="card-reset-details">
         <h2 id="card-reset-title">Flash card and start fresh</h2>
         <div id="card-reset-details">
@@ -1045,7 +1047,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   );
 }
 
-function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const homeName = useCardHomeName(cardLink);
   // Where the header's connection chip mounts: SetupScreen owns the connection
@@ -1170,17 +1172,18 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   const firstFind = useRef(null);
   const [checkingCable, setCheckingCable] = useState(false);
   const [showingFind, setShowingFind] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const cancelFirstFind = () => {
     firstFind.current?.abort();
     firstFind.current = null;
     setCheckingCable(false);
   };
   useEffect(() => {
-    if (!home || !freshWorkspace || pairingInDialog) cancelFirstFind();
+    if (!firstFindAvailable || !home || !freshWorkspace || pairingInDialog) cancelFirstFind();
     return () => { firstFind.current?.abort(); firstFind.current = null; };
-  }, [home, freshWorkspace, pairingInDialog]);
+  }, [firstFindAvailable, home, freshWorkspace, pairingInDialog]);
   const findStarter = async choose => {
-    if (firstFind.current) return;
+    if (!firstFindAvailable || firstFind.current) return;
     if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
     const controller = new AbortController();
     firstFind.current = controller;
@@ -1190,7 +1193,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     firstFind.current = null;
     setCheckingCable(false);
     if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
-    else if (outcome === 'options') onOpenInstallerConnection?.();
+    else if (outcome === 'options') onOpenInstallerConnection?.(focused ? 'first-find' : undefined);
   };
   const cardRoute = typeof window !== 'undefined'
     ? new URLSearchParams(window.location.hash.slice(1))
@@ -1221,6 +1224,54 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     projectHeading.current?.focus({ preventScroll: true });
   };
+  // The welcome choice hands off to this same Card page. Until the first
+  // connection there is no live color, power or wiring to adjust. An explicit
+  // task, saved work, pairing or recovery always keeps its existing controls.
+  const focused = enteredFromWelcome && route.section === 'setup' && showPublicWorkerStart
+    && !showAll && !readFirstRunGuideDone() && !cardRoute.has('task') && !cardRoute.has('next')
+    && !cardRoute.has('intent') && !commissioningFlow && !pendingInstallationVerification
+    && !cardBlackedOut && !cardLink?.handoffCorrelation && !cardLink?.discoveredCard?.id
+    && !activeCloudProjects?.length && !browserProjects?.length;
+  const wifiOnly = focused && !currentPlatformCapabilities().canWebSerialInstall;
+  const openFirstCardOptions = () => onOpenInstallerConnection?.('first-card');
+  const startActions = showPublicWorkerStart ? (
+    <PublicWorkerStart
+      onStartLayout={() => { cancelFirstFind(); go('layout'); }}
+      onOpenProjects={source => { cancelFirstFind(); onOpenProjects(source); }}
+      onSetUpCard={wifiOnly ? null : focused ? openFirstCardOptions : () => findStarter(false)}
+      checking={checkingCable}
+      showingFind={focused || showingFind}
+      focused={focused}
+    />
+  ) : null;
+  if (focused) return (
+    <div className="screen card-workspace-screen">
+      <div className="card-workspace">
+        <main ref={bodyRef} className="card-workspace-body card-first-connection">
+          <FirstCardIntro
+            canUseUsb={!wifiOnly} onFindCard={wifiOnly ? openFirstCardOptions : () => findStarter(true)}
+            finding={checkingCable} onCancelFind={cancelFirstFind}
+            onShowControls={() => {
+              cancelFirstFind();
+              setShowAll(true);
+              requestAnimationFrame(() => {
+                const body = bodyRef.current;
+                const facts = body?.querySelector('.card-settings .lw-facts');
+                if (!facts) return headingRef.current?.focus({ preventScroll: true });
+                facts.focus({ preventScroll: true });
+                // On narrow screens the full guide alone fills the first view.
+                // Land at the requested settings while keeping the guide above.
+                const offset = facts.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                if (offset > body.clientHeight / 2) body.scrollTop += offset;
+              });
+            }}
+          >
+            {startActions}
+          </FirstCardIntro>
+        </main>
+      </div>
+    </div>
+  );
   // The welcome guide owns Find on an untouched workspace. When we already
   // found a card, or need an update or Wi-Fi, the actual setup step takes
   // its place. Entering setup from a blank card's guide must also advance.
@@ -1274,15 +1325,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}
-        startActions={showPublicWorkerStart ? (
-          <PublicWorkerStart
-            onStartLayout={() => go('layout')}
-            onOpenProjects={onOpenProjects}
-            onSetUpCard={() => findStarter(false)}
-            checking={checkingCable}
-            showingFind={showingFind}
-          />
-        ) : null}
+        startActions={startActions}
         onOpenConnectionCenter={onOpenConnectionCenter}
         onOpenInstallerConnection={onOpenInstallerConnection}
         onRenameProject={onRenameProject}

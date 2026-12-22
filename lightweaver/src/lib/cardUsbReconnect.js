@@ -5,7 +5,7 @@ import { openUsbWifiSession } from './usbWifiProvisioning.js';
 // A previously installed card can reveal its current DHCP address over the
 // already authenticated USB hello. This never sends Wi-Fi credentials or a
 // firmware command. The caller opens the card page in a separate user click.
-export async function findPairedCardUsbAddress({ port, pairedCard, signal, openSession = openUsbWifiSession } = {}) {
+export async function findPairedCardUsbAddress({ port, pairedCard, signal, selectionCurrent, openSession = openUsbWifiSession } = {}) {
   signal?.throwIfAborted();
   if (!pairedCard?.id || !pairedCard.firmwareVersion || !pairedCard.buildId
     || !Number.isSafeInteger(pairedCard.buildNumber) || pairedCard.buildNumber <= 0) {
@@ -28,7 +28,7 @@ export async function findPairedCardUsbAddress({ port, pairedCard, signal, openS
     if (!usableCardStationIp(address)) {
       throw new Error('The exact card answered over USB but has no home Wi-Fi address yet. Check its Wi-Fi connection and try again.');
     }
-    if (!rememberVerifiedPairedCardHost(address, identity.cardId)) {
+    if ((selectionCurrent && !selectionCurrent()) || !rememberVerifiedPairedCardHost(address, identity.cardId)) {
       throw new Error('The saved card changed while USB was connecting. Select the exact card again.');
     }
     return address;

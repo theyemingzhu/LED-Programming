@@ -21,7 +21,7 @@ import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
 import FrontDoor from '../components/pieces/FrontDoor.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
-import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
+import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
@@ -328,6 +328,9 @@ class ScreenErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('Lightweaver screen failed safely', error, info);
+    // A previous tab can finish loading in the background. Its failure must
+    // neither reload the active tab nor attribute the failure to that tab.
+    if (!this.props.active) return;
     if (shouldRecoverScreenAutomatically()) {
       if (this.props.onBeforeReload?.() === false) {
         const failure = rememberScreenFailure({ error, route: window.location.hash, phase: 'save-blocked' });
@@ -380,7 +383,9 @@ class ScreenErrorBoundary extends Component {
           <h1>Let’s get you back to your work</h1>
           <p>{this.state.saveBlocked
             ? 'Your project is still open here. Lightweaver did not reload because it could not make a safety copy.'
-            : 'Your project is safe. Lightweaver tried reopening this section and needs you to choose what happens next.'}</p>
+            : this.state.failure
+              ? 'Your project is safe. Lightweaver tried reopening this section and needs you to choose what happens next.'
+              : 'This screen could not open in the background. You can try again or open Layout.'}</p>
           <div className="screen-recovery-actions">
             <button type="button" className="btn primary" onClick={this.retryScreen}>Try this screen again</button>
             <button type="button" className="btn" onClick={this.openLayout}>Open Layout</button>
@@ -390,7 +395,7 @@ class ScreenErrorBoundary extends Component {
               Support code {this.state.failure.code} · {this.state.failure.route || 'unknown screen'} · {this.state.failure.errorName}
             </p>
           )}
-          <p className="screen-recovery-help">If this keeps happening, open Layout first and review the item you last changed. Share the support code if you contact support.</p>
+          {this.state.failure && <p className="screen-recovery-help">If this keeps happening, open Layout first and review the item you last changed. Share the support code if you contact support.</p>}
         </div>
       </div>
     );
@@ -471,6 +476,9 @@ const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.loca
 // visit must keep the bare URL until the visitor actually enters Studio.
 const firstVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
+// Keep the same simple start when a new maker refreshes before connecting.
+const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+  && (firstVisit || frontDoorSeen(safeLocalStorage()));
 
 // A saved layout and its menus must mount with the project. Suspending
 // only the canvas leaves a blank editor active during project restore.
@@ -1062,11 +1070,24 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
 
 // The Lightweaver mark, its two strokes lighting in turn. Same drawing as the
 // page's own startup loader in index.html, so opening reads as one moment.
-function StudioLoader({ label }) {
+function PendingScreen({ onReload }) {
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setMessage('This screen is taking longer to open. You can wait or reload.'), 12_000);
+    return () => clearTimeout(timer);
+  }, []);
   return (
-    <div className="lw-loader" role="status" aria-live="polite">
-      <svg viewBox="96 112 320 256" aria-hidden="true"><path d="M104 360 214 120h62L166 360z" /><path d="M266 360 352 172h56l-86 188z" /></svg>
-      <span className="lw-loader-label">{label}</span>
+    <div className="screen route-loading">
+      <div className="route-loading-content">
+        <div className="lw-loader" role="status">
+          <svg viewBox="96 112 320 256" aria-hidden="true"><path d="M104 360 214 120h62L166 360z" /><path d="M266 360 352 172h56l-86 188z" /></svg>
+          <span className={message ? 'route-loading-message' : 'lw-loader-label'}>{message || 'Loading Studio screen…'}</span>
+        </div>
+        {message && <button type="button" className="btn primary" onClick={() => {
+          const refusal = onReload();
+          if (refusal) setMessage(refusal);
+        }}>Reload Studio</button>}
+      </div>
     </div>
   );
 }
@@ -1211,6 +1232,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const {
     projectName, setProjectName, serializeProject, flushProjectAutosave, flushProjectAutosaveForNavigation, prepareOnlineCardHandoff, replaceProject, replaceWithNewProject, requestReplacementConfirmation,
     projectLifecycle, projectLifecycleLabel, markProjectPersisted, markProjectEdited, markProjectInstalled, isProjectLifecycleMarkerCurrent,
+    saveBeforeStudioReload,
     projectHasUnsavedChanges, reverifyProjectInstallation, setExpressionScenes, readProjectLifecycle,
     compiledWiring, sectionTargets, starterPending, setStandaloneController, commitProjectStateWithoutEdit,
   } = useProject();
@@ -1245,8 +1267,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     `${freshness.buildId}:${freshness.buildNumber}`,
   );
   const freshnessMonitorRef = useRef(null);
-  const flushProjectAutosaveRef = useRef(flushProjectAutosave);
-  flushProjectAutosaveRef.current = flushProjectAutosave;
+  const saveBeforeReloadRef = useRef(saveBeforeStudioReload);
+  saveBeforeReloadRef.current = saveBeforeStudioReload;
   // F39: the freshness monitor's isEditIdle() reads these — a snapshot
   // changing is "an edit just happened", and STUDIO_FRESHNESS_EDIT_IDLE_MS
   // (5s) has to pass with no further change before a superseded tab reloads.
@@ -1430,7 +1452,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const monitor = createStudioFreshnessMonitor({
       release: runningStudioReleaseRef.current,
       fetchImpl: window.fetch.bind(window),
-      flushAutosave: () => flushProjectAutosaveRef.current(),
+      flushAutosave: () => saveBeforeReloadRef.current(),
       hasOpenDialog,
       isEditIdle,
       reload: () => {
@@ -2043,10 +2065,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     setConnectPanelIntent('');
     setConnectionCenterOpen(true);
   }, []);
-  const openInstallerConnection = useCallback(() => {
+  const openInstallerConnection = useCallback(source => {
     connectCloseArmedRef.current = false;
     setCardControlOpen(false);
-    setConnectPanelIntent('installer');
+    setConnectPanelIntent(source === 'first-card' || source === 'first-find' ? source : 'installer');
     setConnectionCenterOpen(true);
   }, []);
   const closeConnectionCenter = useCallback(() => {
@@ -2432,6 +2454,22 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const handoffNavigationBusy = () => installActiveRef.current || hardwareOperationActiveRef.current
     || commissioningActiveRef.current || cardSaveRef.current || expressionPreviewRef.current || getActiveUsbInspection()
     || Boolean(projectNameInputRef.current);
+
+  // A slow screen is still loading. Never queue a reload that could run after
+  // the screen opens or the worker moves elsewhere. Only this click can reload.
+  const reloadPendingScreen = () => {
+    if (routeStore.read() !== routeHash) return;
+    if (handoffNavigationBusy() || returningOnlineRef.current || projectFileOpeningRef.current
+      || cloudLibrary.restoringOnlineProject || cloudLibrary.syncState.status === 'saving'
+      || cloudLibrary.workspaceAssets?.status === 'saving'
+      || (__LIGHTWEAVER_BUILD_TARGET__ === 'card-local' && projectHasUnsavedChanges)) {
+      return 'Finish the current edit, save or card operation before reloading Studio.';
+    }
+    if (saveBeforeStudioReload() !== true) {
+      return 'Studio could not save a safety copy. Keep this tab open. Check for a newer draft in another tab or free up browser storage.';
+    }
+    window.location.reload();
+  };
 
   const openLocalHandoff = candidate => {
     const selected = readPersistedCardIdentity();
@@ -3114,7 +3152,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // back, and closing because a project opened just removes the param.
   const homePage = customerHome ? '' : homePageFromHash(routeHash);
   const homePushedRef = useRef(false);
-  useEffect(() => { if (!homePage) homePushedRef.current = false; }, [homePage]);
+  const [openingSavedWork, setOpeningSavedWork] = useState(false);
+  useEffect(() => {
+    if (!homePage) homePushedRef.current = false;
+    if (homePage !== 'recent') setOpeningSavedWork(false);
+  }, [homePage]);
   const openHome = useCallback((page = 'recent') => {
     if (customerHomeRef.current) return;
     const current = routeStore.read();
@@ -3134,10 +3176,14 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     if (homePageFromHash(current)) routeStore.replace(withoutHome(current));
   }, [routeStore]);
   const setHomePage = useCallback(page => {
+    setOpeningSavedWork(false);
     routeStore.replace(withHomePage(routeStore.read(), page));
   }, [routeStore]);
   const onDownload = useCallback(() => saveCopyToComputer(), [saveCopyToComputer]);
-  const onLoad = useCallback(() => openHome('recent'), [openHome]);
+  const onLoad = useCallback(source => {
+    setOpeningSavedWork(source === 'first-card');
+    openHome('recent');
+  }, [openHome]);
   const openOnlineProjects = useCallback(() => openHome('online'), [openHome]);
   useEffect(() => {
     const open = event => setSignIn({ from: event.detail?.from === 'projects' ? 'projects' : 'studio', outcome: null });
@@ -3414,6 +3460,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       : { room: roomKey, views: current.room === roomKey ? [...current.views, underlyingView] : [underlyingView] }));
   }, [roomKey, underlyingView]);
   const screenProps = {
+    // A rename or an edited look can leave the starter layout in place.
+    // Keep the draft and its controls visible on the next visit.
+    enteredFromWelcome: enteredFromWelcome && projectLifecycleLabel === 'New project' && !projectHasUnsavedChanges,
+    firstFindAvailable: view === 'card' && !homePage && !connectionCenterOpen && !cardSetupOpen && !cardControlOpen,
     connected: connected,
     // Patterns can wait for the same verified return on a tab left open.
     // Keep the link's own status polling active during address recovery.
@@ -3660,8 +3710,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           {(paneView, active) => {
             const PaneScreen = SCREEN_BY_ID[paneView];
             return (
-              <ScreenErrorBoundary key={paneView} onBeforeReload={flushProjectAutosave} onRecover={() => navigateStudio('layout')}>
-                <Suspense fallback={<div className="screen route-loading"><StudioLoader label="Loading Studio screen…" /></div>}>
+              <ScreenErrorBoundary key={paneView} active={active} onBeforeReload={saveBeforeStudioReload} onRecover={() => navigateStudio('layout')}>
+                <Suspense fallback={active && <PendingScreen key={routeHash} onReload={reloadPendingScreen} />}>
                   {PaneScreen ? <>
                     <PaneScreen
                       {...screenProps}
@@ -3843,6 +3893,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {homePage && !customerHome && (
         <HomeScreen
           page={homePage}
+          openingSavedWork={openingSavedWork}
           onChangePage={setHomePage}
           onClose={closeHome}
           backLabel={roomForView(underlyingView)?.label || 'Studio'}

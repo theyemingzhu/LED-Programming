@@ -1,12 +1,22 @@
 /* The Studio loader: the same mark the page shows while Studio opens, so a screen
    that is still loading looks like the same moment, not a second flash. It waits
    before appearing, so a screen that loads quickly shows nothing at all. */
-.route-loading {
+.screen.route-loading {
   display: grid;
   place-items: center;
   min-height: 0;
+  min-width: 0;
+  overflow: auto;
   flex: 1;
 }
+.route-loading-content {
+  max-width: min(100%, 42ch);
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-hi);
+}
+.route-loading-message { margin: var(--space-3) 0 var(--space-4); line-height: 1.5; }
+.route-loading-content .btn:focus-visible { outline: 2px solid var(--text-hi); outline-offset: 3px; }
 .lw-loader { display: grid; place-items: center; animation: lw-loader-in 360ms ease-out 280ms both; }
 .lw-loader svg { width: 64px; height: 64px; overflow: visible; }
 .lw-loader path { fill: var(--accent-hi); opacity: 0.22; animation: lw-loader-glow 1.5s ease-in-out infinite; }
