@@ -1,0 +1,95 @@
+/* The first page a stranger sees. Colours and sizes are the --front-* tokens in
+   v3-styles.css: this page is always dark, because light needs the dark. */
+.front-door {
+  position: relative; display: block; height: 100dvh; overflow: hidden auto;
+  background: var(--front-bg); color: var(--front-ink); font-family: var(--font-ui);
+}
+/* The inner page is as tall as its content, so the piece stays in view to the end. */
+.front-page { position: relative; }
+.front-piece { position: sticky; top: 0; display: block; width: 100%; height: 100dvh; margin-bottom: -100dvh; }
+.front-top, .front-stage, .front-ways { position: relative; z-index: 1; }
+.front-top {
+  position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  padding: var(--space-6) var(--front-gutter);
+}
+.front-top b { font-size: var(--front-body); font-weight: 600; }
+.front-door .front-top .btn, .front-door .front-stage .btn, .front-door .front-still {
+  min-height: var(--control-h-touch); padding: 0 var(--space-4); border: 1px solid var(--front-edge); border-radius: var(--r-lg);
+  background: var(--front-glass); color: var(--front-ink); font-size: var(--front-control); font-weight: 500;
+  transition: border-color var(--dur-in) var(--ease-out), background var(--dur-in) var(--ease-out);
+}
+.front-door .front-top .btn:hover, .front-door .front-stage .btn:hover, .front-door .front-still:hover { border-color: var(--front-edge-hi); }
+.front-door .front-stage .btn.primary { border-color: var(--front-action-edge); background: var(--front-action); color: var(--front-action-ink); }
+.front-door .front-stage .btn.primary:hover { background: var(--front-action-hi); }
+
+.front-stage { min-height: 100dvh; padding: 0 var(--front-gutter); }
+.front-stage.is-long { height: 210dvh; }
+.front-stage:focus { outline: none; }
+.front-text { position: sticky; top: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: min(var(--front-text-w), 38vw); min-height: 100dvh; padding: calc(var(--space-12) * 2) 0; }
+.front-text h1, .front-text h2 { margin: 0; font-weight: 500; text-wrap: balance; }
+.front-text h1 { width: min(var(--front-display-w), 46vw); font-size: var(--front-display); line-height: var(--front-lead-display); letter-spacing: -0.028em; }
+.front-text h1:focus { outline: none; }
+.front-text h2 { font-size: var(--front-title); line-height: var(--front-lead-title); letter-spacing: -0.02em; }
+.front-text p { margin: var(--space-4) 0 0; color: var(--front-soft); font-size: var(--front-body); line-height: var(--leading-body); text-wrap: pretty; }
+.front-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
+.front-door .front-actions .btn { padding: 0 var(--space-6); }
+.front-more {
+  min-height: var(--control-h-touch); margin-top: var(--space-4); padding: 0; border: 0; background: none; color: var(--front-soft);
+  font: inherit; font-size: var(--front-control); text-decoration: underline; text-decoration-color: var(--front-edge-hi); text-underline-offset: 5px; cursor: pointer;
+}
+.front-more:hover { color: var(--front-ink); }
+.front-door .front-count { margin-top: var(--space-6); color: var(--front-ink); font-variant-numeric: tabular-nums; }
+.front-count b { font-size: var(--front-title); font-weight: 500; }
+
+.front-stage[data-stage="color"] { cursor: pointer; }
+.front-stage[data-stage="color"] .front-text { cursor: auto; }
+.front-parts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-6); }
+.front-door .front-parts .btn { padding: 0 var(--space-3); }
+.front-door .front-parts .btn[aria-pressed="true"] { border-color: var(--front-action-edge); background: var(--front-action); color: var(--front-action-ink); }
+.front-looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); width: 100%; margin-top: var(--space-3); }
+.front-door .front-looks .btn { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); padding: var(--space-2); }
+.front-looks i { flex: none; width: var(--space-12); height: var(--space-8); border-radius: var(--r-md); }
+.front-door .front-looks .btn[aria-pressed="true"] { border-color: var(--front-live); }
+.front-level { display: grid; gap: var(--space-2); width: min(100%, 320px); margin-top: var(--space-8); font-size: var(--front-control); }
+.front-level input { width: 100%; min-height: var(--control-h-touch); margin: 0; accent-color: var(--front-live); cursor: pointer; }
+
+.front-ways {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); align-items: stretch;
+  padding: calc(var(--space-12) * 1.5) var(--front-gutter) var(--space-6); border-top: 1px solid var(--border);
+  /* A hair of transparency: some Chromium builds drop part of a canvas behind a fully solid layer. */
+  background: color-mix(in oklab, var(--bg-app) 99.6%, transparent);
+}
+.front-ways > .open-lights-card { width: 100%; align-content: start; padding: var(--space-8); scroll-margin-top: var(--space-12); }
+.front-ways > .open-lights-card:focus { outline: none; }
+.front-ways > .open-lights-card h2 { margin: 0; color: var(--text-hi); font-size: var(--front-card-title); font-weight: 500; line-height: var(--front-lead-title); }
+.front-ways > .open-lights-card p, .front-ways > .open-lights-card .btn { font-size: var(--front-control); }
+.front-maker a { color: var(--text-hi); text-underline-offset: 4px; }
+.front-ways .open-lights-retry { display: grid; justify-items: start; gap: var(--space-3); }
+.front-maker > .btn { justify-self: start; padding-inline: var(--space-6); }
+.front-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6); padding: var(--space-6) 0 calc(var(--space-12) + var(--space-6)); color: var(--text-mid); font-size: var(--front-control); }
+.front-foot b { margin-right: auto; color: var(--text-hi); font-weight: 600; }
+.front-door .front-still { position: fixed; right: var(--space-6); bottom: var(--space-4); z-index: 3; min-height: var(--control-h); color: var(--front-soft); }
+.front-door button:focus-visible, .front-level input:focus-visible { outline: 2px solid var(--front-focus); outline-offset: 3px; }
+
+/* A browser that cannot draw the piece gets a picture of it instead. */
+.front-door.is-picture .front-piece { visibility: hidden; }
+.front-door.is-picture { background: var(--front-bg) url('/front/lit-piece.jpg') right center / auto 100% no-repeat; }
+
+/* The same query as STACKED in litPiece.js. */
+@media (max-width: 560px), (max-width: 1000px) and (orientation: portrait) {
+  .front-top { padding: var(--space-3) var(--front-gutter); }
+  .front-text { justify-content: flex-end; width: 100%; padding: 0 0 calc(var(--space-12) + var(--space-6)); }
+  .front-text h1 { width: 100%; }
+  .front-text p { margin-top: var(--space-3); }
+  .front-actions { width: 100%; margin-top: var(--space-6); }
+  .front-door .front-actions .btn { flex: 1 1 auto; }
+  .front-more { margin-top: var(--space-1); }
+  .front-parts { margin-top: var(--space-4); }
+  .front-door .front-parts .btn { padding: 0 var(--space-2); }
+  .front-level { width: 100%; margin-top: var(--space-4); }
+  .front-ways { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-8); }
+  .front-ways > .open-lights-card { padding: var(--space-6) var(--space-4); }
+  .front-door .front-still { right: var(--front-gutter); }
+  .front-door.is-picture { background-position: 72% top; background-size: auto 60%; }
+}
+.front-nowrap { white-space: nowrap; }

@@ -1096,3 +1096,24 @@ nothing loops. Capability `patternBank: 2`; a card without it gets the old alias
 here) and not timed on a card. Callers of the config builder that pass no
 capabilities resolve the names the old way, so a bank 2 card may read back as
 "differs" from those paths (the same gap the 2026-12-01 entry names).
+
+## 2026-12-22 - What a stranger sees first
+
+**Topic:** The bare address showed a sign-in card. A stranger could not tell what
+Lightweaver is. Adrian saw three drafts and asked for the first one to be built.
+
+**Decision:** The first page is one lit piece, drawn live, that is taken apart as
+the reader scrolls: the cut lines, each light in its place, the patterns, then the
+wall. It is for two people: makers by invitation, and people who own a piece. It
+ends in those two doors. It is always dark, whatever the Studio theme, because it
+shows light. Only a first visit gets it, and it is not in the card's own bundle.
+
+**Rejected, with reasons:**
+- **The Studio screenshot as the lead.** It speaks to any maker, and the Studio is
+  not open to any maker yet.
+- **Only a quieter sign-in card.** It still does not say what this is.
+- **A name or a link to Adrian's other sites.** His 2026-12-12 rule: the sites are
+  joined behind the scenes, not in front of the public.
+
+**Open:** the piece is a drawing. A photo or film of a real one should replace it.
+The marketing look stops at this page; the Studio keeps its own rules.

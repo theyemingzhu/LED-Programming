@@ -197,7 +197,7 @@ for (const choose of [true, false]) {
 test('a first visit to the bare address shows the door, and the Studio is one button away', async ({ page }) => {
   await strangerAt(page);
   const door = page.getByTestId('front-door');
-  await expect(door.getByRole('heading', { name: 'Lightweaver' })).toBeVisible();
+  await expect(door.getByRole('heading', { name: 'Light an artwork from within.' })).toBeVisible();
   await expect(door).toContainText('Connect a card or design without signing in.');
   await expect(door).toContainText('Sign in to save online or control your artwork.');
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
@@ -468,6 +468,68 @@ test('Escape while finding a first card cancels a pending chooser without a seco
     const { choices, opens } = (window as any).__firstVisit;
     return { choices, opens };
   })).toEqual({ choices: 1, opens: 0 });
+});
+
+// The page behind the door: one piece, five parts, two ways in. Reduced motion
+// keeps the software renderer from drawing every frame while a test reads.
+test.describe('the introduction page', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  const stageTop = (page: Page, stage: string, extra = 0) => page.evaluate(([name, screens]) => {
+    const door = document.querySelector('.front-door') as HTMLElement;
+    door.scrollTop = (door.querySelector(`[data-stage="${name}"]`) as HTMLElement).offsetTop + Number(screens) * door.clientHeight;
+  }, [stage, extra] as const);
+
+  for (const [width, height] of [[1280, 800], [768, 1024], [390, 844], [320, 568]]) {
+    test(`every part is readable without sideways scrolling at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await strangerAt(page);
+      const door = page.getByTestId('front-door');
+      await expect(door.getByTestId('front-door-studio')).toBeInViewport({ ratio: 1 });
+      await expect(door.getByRole('button', { name: 'I have a piece' })).toBeInViewport({ ratio: 1 });
+      expect(await door.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      for (const [stage, title] of [
+        ['draw', 'It starts as the drawing you cut from.'],
+        ['place', 'Put every light where it really sits.'],
+        ['color', 'Choose how it moves.'],
+        ['wall', 'Hang it, and let it play.'],
+      ]) {
+        await stageTop(page, stage);
+        await expect(door.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 });
+      }
+      await expect(page).toHaveURL(/\/$/);
+    });
+  }
+
+  test('Sign in and I have a piece both lead to the sign-in panel', async ({ page }) => {
+    await strangerAt(page);
+    const door = page.getByTestId('front-door');
+    const google = door.getByRole('button', { name: 'Continue with Google' });
+    await expect(google).toBeVisible();
+    await expect(google).not.toBeInViewport();
+    await door.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(google).toBeInViewport({ ratio: 1 });
+    await door.evaluate(el => { el.scrollTop = 0; });
+    await door.getByRole('button', { name: 'I have a piece' }).click();
+    await expect(google).toBeInViewport({ ratio: 1 });
+  });
+
+  test('a browser that cannot draw the piece still gets the whole page', async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext as any;
+      (HTMLCanvasElement.prototype as any).getContext = function (kind: string, ...rest: any[]) {
+        return kind === 'webgl2' ? null : real.call(this, kind, ...rest);
+      };
+    });
+    await strangerAt(page);
+    const door = page.getByTestId('front-door');
+    await expect(door).toHaveClass(/is-picture/);
+    await expect(door.getByRole('button', { name: 'Hold still' })).toHaveCount(0);
+    await expect(door.getByRole('group', { name: 'Pattern' })).toHaveCount(0);
+    expect((await page.request.get('/front/lit-piece.jpg')).headers()['content-type']).toContain('image/jpeg');
+    await door.getByRole('button', { name: 'Open the Studio' }).click();
+    await expect(page.getByTestId('room-switch')).toBeVisible();
+  });
 });
 
 test('a browser that already has Studio data never sees the door', async ({ page }) => {

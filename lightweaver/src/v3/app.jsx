@@ -19,7 +19,6 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
-import FrontDoor from '../components/pieces/FrontDoor.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
 import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
@@ -478,6 +477,8 @@ const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.loca
 // visit must keep the bare URL until the visitor actually enters Studio.
 const firstVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
+// Only a first visit needs the welcome page, so only a first visit downloads it.
+let FrontDoor = null;
 // Keep the same simple start when a new maker refreshes before connecting.
 const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && (firstVisit || frontDoorSeen(safeLocalStorage()));
@@ -487,7 +488,10 @@ const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
 // A new visitor has no project to restore. Let the editor load on demand.
 export async function prepareInitialScreen() {
   const hash = originalStudioEntryHash;
-  if (firstVisit) return;
+  if (__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' && firstVisit) {
+    FrontDoor = (await import('../components/pieces/FrontDoor.jsx')).default;
+    return;
+  }
   const directInstall = studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
     && cardRouteFromHash(hash).section === 'install';
   if (!directInstall) SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
