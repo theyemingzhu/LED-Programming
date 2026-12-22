@@ -417,7 +417,7 @@ export function resolveTimelineTargets(playhead, clips, strips = []) {
   return { globalClip, byStripId };
 }
 
-export function ProjectProvider({ children, repository = null, initialProjectEnvelope = null, cardDraft = null, restoreOnlineCardHandoff = false }) {
+export function ProjectProvider({ children, repository = null, initialProjectEnvelope = null, cardDraft = null, restoreOnlineCardHandoff = false, autosaveEnabled = true }) {
   const defaults = createDefaultProject();
   const projectSnapshotContributorsRef = useRef(new Set());
   const repositoryHeadRef = useRef(null);
@@ -1214,7 +1214,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       lifecycleRecordWriteReadyRef.current = true;
       return;
     }
-    if (onlineHandoffRef.current || cardDraft?.cardId) return;
+    if (!autosaveEnabled || onlineHandoffRef.current || cardDraft?.cardId) return;
     // The current structural fingerprint is supplied lazily: it is what lets a
     // verified installation record survive look edits into the persisted
     // record (structurallyInstalledRecord's condition), and it is only
@@ -1223,7 +1223,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       projectLifecycle,
       () => studioFingerprintsForCard(serializeProject()),
     ));
-  }, [cardDraft, projectLifecycle, serializeProject]);
+  }, [autosaveEnabled, cardDraft, projectLifecycle, serializeProject]);
 
   const saveBrowserRecovery = useCallback(expectedCopies => {
     const project = serializeProject();
@@ -1297,6 +1297,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   }, [cardDraft, stageProjectAutosave]);
 
   useEffect(() => {
+    if (!autosaveEnabled) return undefined;
     // A saved library copy recovered over an unreadable primary must not
     // immediately erase the old primary and backup merely by being opened.
     if (deferAutosaveForSavedLibraryRestore(restoredFromLibraryRef.current, projectLifecycle)) return undefined;
@@ -1323,7 +1324,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     };
-  }, [flushProjectAutosave, projectLifecycle, saveBrowserRecovery]);
+  }, [autosaveEnabled, flushProjectAutosave, projectLifecycle, saveBrowserRecovery]);
 
   const loadProject = useCallback((data) => {
     return applyProject(data);

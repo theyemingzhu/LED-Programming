@@ -187,23 +187,53 @@ test('a single lost Studio runtime download recovers on the same setup page with
   await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('a failed Studio runtime load offers a working reload', async ({ page, baseURL }) => {
-  let failLoad = true;
-  let attempts = 0;
+for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
+  test('a failed Studio runtime load offers a working reload for ' + module, async ({ page, baseURL }) => {
+    let failLoad = true;
+    let attempts = 0;
+    await blockUnmodelledLan(page);
+    await startStudio(page, baseURL!, false, '', async () => {
+      await page.route('**/src/' + module + '*', route => {
+        attempts++;
+        return failLoad && attempts <= 3 ? route.abort('failed') : route.fallback();
+      });
+    });
+    await expect(page.getByRole('alert')).toHaveText(/Studio could not open/, { timeout: 12000 });
+    expect(attempts).toBe(2);
+    failLoad = false;
+    await page.getByRole('button', { name: 'Reload Studio' }).click();
+    await expect(page.getByTestId('card-link-status')).toBeVisible();
+    await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
+    expect(attempts).toBe(3);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lw_startup_retry_v1'))).toBeNull();
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
+test('a stalled download offers a manual reload and can still finish on its own', async ({ page, baseURL }) => {
   await blockUnmodelledLan(page);
+  await page.clock.install();
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
   await startStudio(page, baseURL!, false, '', async () => {
-    await page.route('**/src/main.jsx*', route => {
+    await page.route('**/src/main.jsx*', async route => {
       attempts++;
-      return failLoad ? route.abort('failed') : route.fallback();
+      await slow;
+      await route.fallback();
     });
   });
-  await expect(page.getByRole('alert')).toHaveText(/Studio could not open/);
-  expect(attempts).toBe(2);
-  failLoad = false;
-  await page.getByRole('button', { name: 'Reload Studio' }).click();
-  await expect(page.getByTestId('card-link-status')).toBeVisible();
-  await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
-  expect(attempts).toBe(3);
+  const reload = page.getByRole('button', { name: 'Reload Studio' });
+  try {
+    await expect.poll(() => attempts).toBe(1);
+    await expect(reload).toBeHidden();
+    await page.clock.fastForward(12_000);
+    await expect(page.getByRole('alert')).toHaveText(/taking longer/);
+    await expect(reload).toBeEnabled();
+  } finally { release(); }
+  await expect(page.getByTestId('setup-connect-card')).toBeVisible();
+  await expect(reload).toHaveCount(0);
+  expect(attempts).toBe(1);
   await page.unrouteAll({ behavior: 'wait' });
 });
 
@@ -369,13 +399,18 @@ test.describe('phone', () => {
 });
 
 test('a different card at the remembered address cannot replace the paired card', async ({ page, baseURL }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await blockUnmodelledLan(page);
   const wrongId = 'lw-000000000099';
   const { card } = realCard('playing', wrongId);
   card.goOffline();
   await card.install(page);
-  const bridge = await installPracticeCardPopup(page, card, { hosts: CARD_HOSTS });
-  await startStudio(page, baseURL!, true);
+  const address = '192.168.18.70';
+  for (const host of CARD_HOSTS.filter(value => value !== address)) {
+    await page.route(`http://${host}/api/status`, route => route.abort('connectionrefused'));
+  }
+  const bridge = await installPracticeCardPopup(page, card, { hosts: [address] });
+  await startStudio(page, baseURL!, true, address);
   const find = page.getByTestId('setup-connect-card');
   await expect(find).toHaveAccessibleName(/Find my card|Reconnect this card/i);
   await page.clock.install();
@@ -384,6 +419,15 @@ test('a different card at the remembered address cannot replace the paired card'
     card.goOnline();
     const wrong = page.getByTestId('setup-pair-failure').filter({ hasText: /Wrong card: expected .*but found/i });
     await expect.poll(() => card.requests.some(request => request.method === 'GET')).toBe(true);
+    await advanceSearchClock(page, 5_000);
+    const progress = page.getByTestId('setup-active-task').locator('.lw-setup-progress');
+    await expect(progress).toContainText(wrongId);
+    await expect(progress).toContainText(address);
+    await expect(progress).toContainText(MATRIX_CARD_ID);
+    await expect(progress).toHaveCSS('text-transform', 'none');
+    await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath('still-looking-narrow.png') });
     for (let tick = 0; tick < 17 && !(await wrong.isVisible()); tick++) {
       await advanceSearchClock(page, 15_000);
     }
@@ -483,6 +527,13 @@ test('a remembered address stays in the same search through a late Wi-Fi handoff
   try {
     await find.click();
     await expect.poll(() => wrongReplies.some(at => at >= start)).toBe(true);
+    const progress = page.getByTestId('setup-active-task').locator('.lw-setup-progress');
+    await expect(progress).toContainText(wrongId, { timeout: 2_000 });
+    await expect(progress).toContainText(MATRIX_CARD_ID);
+    await expect(progress).toContainText(/still looking/i);
+    await expect(page.getByTestId('setup-pair-failure')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('still-looking.png') });
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     for (let elapsed = 0; elapsed < lateHandoffMs; elapsed += 5_000) {
       await advanceSearchClock(page, 5_000);
@@ -500,10 +551,137 @@ test('a remembered address stays in the same search through a late Wi-Fi handoff
     expect(Date.parse(connectionEvidence(after)!.at)).toBeGreaterThanOrEqual(cardAvailableAt);
     expect(after.clicks).toHaveLength(1);
     expect(after.identity?.id).toBe(MATRIX_CARD_ID);
+    await expect(progress.filter({ hasText: wrongId })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toHaveCount(0);
     expect(card.requests.filter(request => request.method !== 'GET' && request.method !== 'OPTIONS')).toEqual([]);
   } finally {
     await saveEvidence(page, info, { clock: 'controlled', lateHandoffMs, bridgeNavigations: bridge.navigations, cardAvailableAt, wrongId, wrongReplies: wrongReplies.length });
   }
+});
+
+async function savedBeforeReconnect(page: Page) {
+  // The first autosave may finish after the Find button becomes available.
+  await expect.poll(() => savedProjectAndPairing(page)).toMatchObject({
+    id: expect.any(String), cardId: MATRIX_CARD_ID, strips: expect.any(Array),
+  });
+  return savedProjectAndPairing(page);
+}
+
+test('a saved IP search can stop immediately for connection options and ignores a late reply', async ({ page, baseURL }, info) => {
+  await blockUnmodelledLan(page);
+  const { card } = realCard('playing');
+  const direct = await refuseDirect(page);
+  const bridge = await installPracticeCardPopup(page, card, { hosts: CARD_HOSTS, shouldServe: () => false });
+  await startStudio(page, baseURL!, true, '192.168.18.70');
+  const find = page.getByTestId('setup-connect-card');
+  const stop = page.getByRole('button', { name: 'Stop and open connection options' });
+  await expect(find).toBeEnabled();
+  await expect(stop).toHaveCount(0);
+  const saved = await savedBeforeReconnect(page);
+  await page.clock.install();
+  // Only the explicit find's request gets a delayed matching reply.
+  let answer!: () => void;
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  let waiting = false;
+  await page.route('http://192.168.18.70/api/status', async route => {
+    if (waiting || route.request().method() !== 'GET') return route.fallback();
+    waiting = true;
+    const relay = await card.relayBridge('status', {});
+    await held;
+    await route.fulfill({ json: relay.response, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  try {
+    const opened = page.waitForEvent('popup');
+    await find.press('Enter');
+    const popup = await opened;
+    await expect.poll(() => waiting).toBe(true);
+    await expect(stop).toBeVisible({ timeout: 1_000 });
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(connectPanel(page)).toBeVisible();
+    await expect(connectPanel(page).getByRole('button', { name: 'Inspect card over USB', exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('options.png') });
+    await expect.poll(() => popup.isClosed()).toBe(true);
+    await expect(find).toBeEnabled();
+    await expect(page.locator('.lw-setup-progress .lw-notice-spinner')).toHaveCount(0);
+    answer();
+    await expect(connectPanel(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(connectPanel(page)).toHaveCount(0);
+    await expect(find).toBeFocused();
+    await advanceSearchClock(page, 245_000);
+    await expect(stop).toHaveCount(0);
+    await expect(page.getByTestId('setup-pair-failure')).toHaveCount(0);
+    expect(connectionEvidence(await evidence(page))).toBeUndefined();
+    expect(await savedProjectAndPairing(page)).toEqual(saved);
+    expect(bridge.navigations).toEqual([]);
+    expect([...direct, ...card.requests].filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
+  } finally {
+    answer();
+  }
+});
+
+test('an incomplete reply stays anonymous and a newer selection cancels the old search', async ({ page, baseURL }) => {
+  await blockUnmodelledLan(page);
+  const direct = await refuseDirect(page);
+  await startStudio(page, baseURL!, true, '192.168.18.70');
+  const find = page.getByTestId('setup-connect-card');
+  await expect(find).toBeEnabled();
+  const saved = await savedBeforeReconnect(page);
+  await page.evaluate(() => { window.open = () => null; });
+  await page.clock.install();
+  const unverifiedId = 'lw-000000000077';
+  let reads = 0;
+  await page.route('http://192.168.18.70/api/status', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    reads++;
+    return route.fulfill({ json: { cardId: unverifiedId }, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await find.click();
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await advanceSearchClock(page, 5_000);
+  await expect(page.locator('.lw-setup-progress')).not.toContainText(unverifiedId);
+  await expect(find).toBeDisabled();
+  // Even reselecting the same ID invalidates the old search's authority.
+  await page.evaluate(() => {
+    const current = JSON.parse(localStorage.getItem('lw_card_identity_v1')!);
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ ...current, pickerSelectionId: 'new-selection' }));
+  });
+  await advanceSearchClock(page, 7_000);
+  await expect(find).toBeEnabled();
+  await expect(page.getByTestId('setup-pair-failure')).toHaveCount(0);
+  await expect(page.locator('.lw-setup-progress .lw-notice-spinner')).toHaveCount(0);
+  expect((await evidence(page)).identity).toMatchObject({ id: MATRIX_CARD_ID, pickerSelectionId: 'new-selection' });
+  expect(await savedProjectAndPairing(page)).toEqual(saved);
+  expect(direct.filter(request => !['GET', 'OPTIONS'].includes(request.method))).toEqual([]);
+});
+
+test('a rejected reconnect leaves a retry and connection options instead of a stuck search', async ({ page, baseURL }) => {
+  await blockUnmodelledLan(page);
+  await refuseDirect(page);
+  await startStudio(page, baseURL!, true, '192.168.18.70');
+  const find = page.getByTestId('setup-connect-card');
+  await expect(find).toBeEnabled();
+  const saved = await savedBeforeReconnect(page);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.evaluate(() => {
+    // A restricted browsing context can reject access to the popup API.
+    Object.defineProperty(window, 'open', { configurable: true, get() {
+      Object.defineProperty(window, 'open', { configurable: true, value: () => null });
+      throw new Error('popup access denied');
+    } });
+  });
+  await find.click();
+  await expect(page.getByTestId('setup-pair-failure')).toContainText(/try again/i, { timeout: 2_000 });
+  await expect(find).toBeEnabled();
+  await expect(page.getByTestId('setup-connect-manual')).toBeEnabled();
+  await expect(page.locator('.lw-setup-progress .lw-notice-spinner')).toHaveCount(0);
+  expect(errors).toEqual([]);
+  expect(await savedProjectAndPairing(page)).toEqual(saved);
+  await find.click();
+  await expect(page.getByRole('button', { name: 'Stop and open connection options' })).toBeVisible();
 });
 
 async function installFindCardHarness(page: Page) {
@@ -559,7 +737,7 @@ async function installFindCardHarness(page: Page) {
 //
 // What must NOT come back: launching a card-page window uninvited while a
 // direct route is still available. That stays asserted below.
-test('Find my card searches the remembered subnet before showing connection options', async ({ page }) => {
+test('Find my card searches the remembered subnet before falling back to connection options', async ({ page }) => {
   await installFindCardHarness(page);
   await page.clock.install();
   const find = page.getByTestId('setup-connect-card');

@@ -33,8 +33,9 @@ class StudioFlashTransport extends Transport {
   }
 }
 
-export async function connectESP({ port: suppliedPort = null, onAttempt, onLog } = {}) {
-  const port = await selectEspSerialPort({ suppliedPort });
+export async function connectESP({ port: suppliedPort = null, onAttempt, onLog, signal } = {}) {
+  const port = await selectEspSerialPort({ suppliedPort, signal });
+  signal?.throwIfAborted();
   return connectEspWithResetSequence({
     port,
     onAttempt,

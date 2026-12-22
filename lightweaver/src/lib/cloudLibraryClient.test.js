@@ -441,6 +441,8 @@ test('uses native account endpoints with same-origin credentials and validates s
     ['/api/account/logout', 'POST'],
   ]);
   assert.ok(requests.every(request => request.options.credentials === 'same-origin'));
+  assert.ok(requests[1].options.signal instanceof AbortSignal);
+  assert.ok(requests.filter(request => request.options.method === 'POST').every(request => !request.options.signal));
   assert.deepEqual(JSON.parse(requests[0].options.body), { username: 'studio-owner', password: 'temporary-password' });
   assert.deepEqual(JSON.parse(requests[2].options.body), { password: 'a-personal-password' });
   assert.deepEqual(JSON.parse(requests[3].options.body), {});

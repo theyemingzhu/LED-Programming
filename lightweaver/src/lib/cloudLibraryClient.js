@@ -341,6 +341,9 @@ export function createCloudLibraryClient({
     try {
       response = await fetchImpl(apiUrl(requestBaseUrl, path, searchParams), {
         method,
+        // A lost read must not keep startup in "loading" indefinitely.
+        // Writes and project downloads have their own lifecycle.
+        ...(path === 'session' && method === 'GET' ? { signal: AbortSignal.timeout(6_000) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',

@@ -986,7 +986,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     let nativeIdentity = null;
     if (mountedRef.current) {
       setRestoringOnlineProject(Boolean(readActiveRemoteAssociation()));
-      const loading = { ...sessionRef.current, status: 'loading', error: null };
+      const loading = { ...sessionRef.current, status: 'loading', signedOutConfirmed: false, error: null };
       sessionRef.current = loading;
       setSession(loading);
     }
@@ -1003,6 +1003,14 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         const normalizedAccountError = normalizeError(accountError);
         if (!isAuthenticationError(normalizedAccountError)) throw normalizedAccountError;
         if (!suppliedClient && typeof client.getAccountSession === 'function') {
+          // A signed-out worker can start a local design while sign-in options
+          // load. Do not expose an editable guest draft to an unresolved
+          // account that might later adopt it for automatic online saving.
+          if (normalizedAccountError.status === 401 && !sessionRef.current.username) {
+            const checkingMethods = { ...sessionRef.current, signedOutConfirmed: true };
+            sessionRef.current = checkingMethods;
+            setSession(checkingMethods);
+          }
           const methods = await readStudioPasswordlessMethods();
           if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
           if (methods.enabled) throw normalizedAccountError;

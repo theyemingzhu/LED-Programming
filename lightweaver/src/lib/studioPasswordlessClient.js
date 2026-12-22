@@ -5,6 +5,7 @@ const LEGACY_SIGN_IN = Object.freeze({ enabled: false, google: false, email: fal
 const PREVIEW_WITHOUT_LIBRARY = Object.freeze({ enabled: false, google: false, email: false, previewOnly: true });
 const GOOGLE_RETURN_KEY = 'lw_studio_google_return_v1';
 let methodsInFlight = null;
+let recentMethods = null;
 
 async function accountRequest(path, body) {
   const response = await fetch(`/api/account/${path}`, {
@@ -19,7 +20,10 @@ async function accountRequest(path, body) {
 }
 
 export function readStudioPasswordlessMethods() {
-  // Session loading and Projects can ask at the same time.
+  // The public welcome screen and the session fallback can finish in either
+  // order. Share the three public flags for one request window only. Never
+  // retain the user's session, a code, or an unavailable sign-in result.
+  if (recentMethods && Date.now() < recentMethods.until) return Promise.resolve(recentMethods.value);
   methodsInFlight ||= accountRequest('methods').then(async response => {
     const contentType = response.headers.get('content-type') || '';
     if (response.ok && contentType.startsWith('text/html') && import.meta.env?.DEV) {
@@ -31,7 +35,10 @@ export function readStudioPasswordlessMethods() {
     if (typeof methods?.enabled !== 'boolean' || typeof methods.google !== 'boolean' || typeof methods.email !== 'boolean') {
       throw new Error('Invalid sign-in options.');
     }
-    return methods.enabled ? { enabled: true, google: methods.google, email: methods.email } : LEGACY_SIGN_IN;
+    if (!methods.enabled) return LEGACY_SIGN_IN;
+    const value = { enabled: true, google: methods.google, email: methods.email };
+    if (value.google || value.email) recentMethods = { value: Object.freeze(value), until: Date.now() + 12_000 };
+    return value;
   }).finally(() => { methodsInFlight = null; });
   return methodsInFlight;
 }

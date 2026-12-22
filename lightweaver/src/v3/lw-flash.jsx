@@ -125,9 +125,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return disconnectESP(loader, transport);
   }
 
-  function openInspectionPort(port) {
+  function openInspectionPort(port, signal) {
+    signal?.throwIfAborted();
     const testConnect = import.meta.env.DEV && window.__LW_CONNECT_ESP_FOR_TEST__;
-    return typeof testConnect === 'function' ? testConnect({ port }) : connectESP({ port });
+    return typeof testConnect === 'function' ? testConnect({ port }) : connectESP({ port, signal });
   }
 
   function TechnicianFlashScreen({ embedded = false } = {}) {
@@ -1889,6 +1890,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const inspectionRef = useRef(null);
     const mountedRef = useRef(true);
     const findingRef = useRef(false);
+    const usbSelectionRef = useRef(null);
     const installingRef = useRef(false);
     const firmwareReadRef = useRef({ token: 0, done: Promise.resolve() });
     const inspectionInvalidRef = useRef(false);
@@ -2110,8 +2112,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     useEffect(() => {
       mountedRef.current = true;
+      // The browser can finish a port choice after this installer is gone.
+      // Cancel pending selections only, never a firmware write in progress.
+      const controller = new AbortController();
+      usbSelectionRef.current = controller.signal;
       return () => {
         mountedRef.current = false;
+        controller.abort();
         void wifiSessionRef.current?.close();
         if (!installingRef.current) void releaseHeldInspection({ clearRegistry: true });
       };
@@ -2267,6 +2274,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       pendingInspection.current?.cancel();
       pendingInspection.current = null;
       findingRef.current = true;
+      const signal = usbSelectionRef.current;
       // A new selection cannot inherit Wi-Fi details entered for a
       // previous card. Keep them if the chooser was simply dismissed.
       if (suppliedPort || factoryReset || inspectionInvalidRef.current) clearWifiForm();
@@ -2281,6 +2289,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         if (inspectionInvalidRef.current && loaderRef.current) {
           await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
         }
+        signal.throwIfAborted();
         const previous = transportRef.current
           ? { loader: loaderRef.current, transport: transportRef.current }
           : null;
@@ -2300,10 +2309,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const pairedId = readPersistedCardIdentity()?.id;
         if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
-          helloPort = await selectEspSerialPort({ suppliedPort });
+          helloPort = await selectEspSerialPort({ suppliedPort, signal });
           if (!mountedRef.current) return;
           inspectingNewCard = true;
-          const hello = await helloUsbCard({ port: helloPort, requireOpen: true });
+          const hello = await helloUsbCard({ port: helloPort, requireOpen: true, signal });
           if (!mountedRef.current) return;
           if (readPersistedCardIdentity()?.id !== pairedId) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
@@ -2341,7 +2350,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
-          connect: () => openInspectionPort(port),
+          connect: () => openInspectionPort(port, signal),
           verify: async candidate => {
             const inspected = await inspectConnectedESP(candidate.loader, candidate.chip);
             return { ...inspected, ...validateInstallHardware(inspected) };
@@ -2484,6 +2493,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         inspectionRef.current = null;
         loaderRef.current = null;
         transportRef.current = null;
+        if (signal.aborted) return;
         if (error?.name === 'NotFoundError') {
           // Dismissing the browser chooser is safe. Leave the USB action
           // available without reporting a broken connection or firmware.
@@ -2576,18 +2586,24 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const connectWifiUsb = async ({ choosePort = false } = {}) => {
       const context = wifiInstallRef.current;
-      if (!context) return null;
+      const current = () => mountedRef.current && wifiInstallRef.current === context;
+      if (!context || !current()) return null;
       const previousStatus = wifiStatus;
       setWifiStatus({ state: 'connecting', message: 'Verifying this card and its installed firmware over USB…' });
       await wifiSessionRef.current?.close();
+      if (!current()) return null;
       wifiSessionRef.current = null;
       try {
-        if (choosePort) context.port = await navigator.serial.requestPort();
+        if (choosePort) {
+          const port = await navigator.serial.requestPort();
+          if (!current()) return null;
+          context.port = port;
+        }
         const waitForUartBoot = context.justReset && isCh340Port(context.port);
         context.justReset = false;
         const session = await openUsbWifiSession({ port: context.port, expected: context.expected,
           helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0, waitForUartBoot });
-        if (!mountedRef.current) { await session.close(); return null; }
+        if (!current()) { await session.close(); return null; }
         reportInstallFirmwareEvidence({ ...session.identity, id: session.identity.cardId, source: 'usb-runtime' });
         if (context.kind === 'preserving-update') {
           preservingUsbRuntimeVerifiedRef.current = true;
@@ -2650,6 +2666,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         setWifiStatus({ state: 'ready', message: usbWifiSetupMessage(session.identity) });
         return session;
       } catch (error) {
+        if (!current()) return null;
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
           await wifiSessionRef.current?.close();
           wifiSessionRef.current = null;
@@ -2703,6 +2720,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     };
 
     const resumePreservingUsbWifi = async ({ port = null } = {}) => {
+      const signal = usbSelectionRef.current;
+      if (signal.aborted) return false;
       setPreservingUsbStationHost('');
       const saved = readFirmwareUpdateSession();
       const target = updateReleaseState.state === 'ready' ? updateReleaseState.release.manifest : null;
@@ -2721,12 +2740,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setPreservingUsbRuntimeVerified(false);
       let selectedPort = port;
       if (!selectedPort) {
-        try { selectedPort = await selectEspSerialPort(); }
+        try { selectedPort = await selectEspSerialPort({ signal }); }
         catch (error) {
-          if (error?.name === 'NotFoundError') return false;
+          if (signal.aborted || error?.name === 'NotFoundError') return false;
           throw new Error('Could not select the updated USB card. Retry with the same card.');
         }
       }
+      if (signal.aborted) return false;
       // CH340 identifies the adapter, not the running firmware. Ask for an
       // exact runtime reply without forcing a working UART into the ROM.
       const uart = isCh340Port(selectedPort);
@@ -2735,7 +2755,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // retained port (or manual recovery's newly selected port) gets the
         // exact MAC check before the existing software reset; this path never
         // writes firmware or Wi-Fi credentials.
-        const connection = await openInspectionPort(selectedPort);
+        const connection = await openInspectionPort(selectedPort, signal);
         selectedPort = connection.transport?.device;
         let exactHardware = false;
         try {
@@ -2755,6 +2775,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           else await disconnectESP(connection.loader, connection.transport);
         }
       }
+      if (signal.aborted) return false;
       wifiInstallRef.current = {
         kind: 'preserving-update', port: selectedPort, attempt: saved.usbWifiAttempt || null,
         justReset: Boolean(port && !resultUnknown),
@@ -2765,6 +2786,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       };
       setWifiStatus({ state: 'connecting', message: 'Checking the updated card over USB…' });
       await connectWifiUsb();
+      if (signal.aborted) return false;
       if (!preservingUsbRuntimeVerifiedRef.current) {
         throw new Error('Studio could not verify the exact updated firmware and new boot over USB. The update result remains unknown; no data was sent.');
       }
@@ -2815,11 +2837,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       } finally { credentials.password = ''; wifiBusyRef.current = false; }
     };
 
-    const scanWifiUsb = async () => {
+    const scanWifiUsb = async event => {
       const session = wifiSessionRef.current;
       if (!session || wifiBusyRef.current) return;
+      const scanButton = event.currentTarget;
       wifiBusyRef.current = true;
-      setWifiStatus({ state: 'scanning', message: 'Scanning for nearby 2.4 GHz networks…' });
+      const scanning = { state: 'scanning', message: 'Scanning… You can type the network name while you wait.' };
+      setWifiStatus(scanning);
       try {
         const testDeadlineMs = import.meta.env.DEV && window.__LW_USB_WIFI_SCAN_DEADLINE_MS_FOR_TEST__;
         const deadline = Date.now() + (Number.isFinite(testDeadlineMs) ? Math.max(100, testDeadlineMs) : 20_000);
@@ -2835,14 +2859,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             result = await session.scan({ refresh });
             if (!currentSession()) return;
             refresh = false;
-            if (waitingForBusy && result.scanning) setWifiStatus({ state: 'scanning', message: 'Scanning for nearby 2.4 GHz networks…' });
+            if (waitingForBusy && result.scanning) setWifiStatus(scanning);
             waitingForBusy = false;
             if (!result.scanning) break;
           } catch (error) {
             if (!currentSession()) return;
             if (error?.code !== 'busy') throw error;
             waitingForBusy = true;
-            setWifiStatus({ state: 'scanning', message: 'Card is busy. Waiting to scan nearby networks…' });
+            setWifiStatus({ state: 'scanning', message: 'Card is busy. You can type the network name while you wait.' });
           }
           if (Date.now() >= deadline) break;
           await new Promise(resolve => setTimeout(resolve, refresh ? 1_000 : 600));
@@ -2853,7 +2877,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           return;
         }
         setWifiNetworks(result.networks);
-        setWifiStatus({ state: 'ready', message: result.scanning ? 'Scan is still running. Enter the network name or scan again.' : result.networks.length ? 'Choose a network below, or enter a hidden network name.' : 'No networks found. Enter the network name or try scanning again.' });
+        setWifiStatus({ state: 'ready', message: result.scanning ? 'Scan is still running. Type the network name or scan again.'
+          : result.networks.length ? 'Choose a network below or type its name.'
+            : 'No networks found. Type the network name below or scan again.' });
+        // Only move on for someone still waiting on Scan. They may already
+        // have started typing in another field while the card was looking.
+        if (!result.scanning && !result.networks.length && document.activeElement === scanButton) {
+          document.getElementById('usb-wifi-ssid')?.focus();
+        }
       } catch (error) {
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
           await session.close();
@@ -2965,6 +2996,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {wifiPageError && <p role="alert">{wifiPageError}</p>}
       </section>
     );
+    const scanningWifi = wifiStatus.state === 'scanning';
+    const showScan = installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave;
+    const showNetworkStatus = showScan && ['ready', 'scanning', 'error'].includes(wifiStatus.state);
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
@@ -2972,33 +3006,36 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
             : factoryReset && installState !== 'wifi-setup'
               ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
-              : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
+              : installState !== 'wifi-setup'
+                ? 'Type your home or gallery 2.4 GHz Wi-Fi name and password now, or leave both fields blank to scan after installation. Keep USB connected.'
+                : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
             <div>
               <p>Keep this computer on its normal network.</p>
               <p>Choose your home or gallery network, not the Lightweaver setup hotspot.</p>
-              <p>If you do not know the network name, leave the fields blank and scan nearby networks from this card after installation.</p>
-              <p>Wi-Fi names can use up to 32 bytes. Some non-English characters use more than one byte.</p>
+              {installState !== 'wifi-setup' && <p>If you do not know the network name, leave the fields blank and scan nearby networks from this card after installation.</p>}
+              <p>You can type a hidden network’s name here. Wi-Fi names can use up to 32 bytes. Some non-English characters use more than one byte.</p>
               <p>Wi-Fi details go only to this verified card over USB. Studio never saves them.</p>
               <p>You can set up Wi-Fi later on the card setup page.</p>
             </div>
           </details>
         </div>
-        <fieldset disabled={wifiBusy || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
-          <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
-          <div className="usb-wifi-network-row">
-            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
-              aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : undefined}
-              autoComplete="off" spellCheck={false} placeholder="2.4 GHz network name" />
-            {installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave && (
-              <button type="button" className="btn" onClick={scanWifiUsb}>Scan nearby networks</button>
-            )}
-          </div>
-          {wifiNetworks.length > 0 && <select aria-label="Nearby Wi-Fi networks" value="" onChange={event => {
+        <fieldset disabled={(wifiBusy && !scanningWifi) || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
+          {showScan && (
+            <div className="usb-wifi-network-row">
+              <button type="button" className="btn" aria-disabled={scanningWifi} onClick={scanningWifi ? undefined : scanWifiUsb}>Scan nearby networks</button>
+              {showNetworkStatus && <p id="usb-wifi-network-status" role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p>}
+            </div>
+          )}
+          {wifiNetworks.length > 0 && <select aria-label="Nearby Wi-Fi networks" disabled={scanningWifi} value="" onChange={event => {
             const network = wifiNetworks[Number(event.target.value)];
             if (network) { setWifiSsid(network.ssid); setWifiOpenNetwork(!network.secure); setWifiPassword(''); setWifiPasswordVisible(false); }
-          }}><option value="">Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
+          }}><option value="" disabled>Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
+          <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
+          <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
+            aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : showNetworkStatus ? 'usb-wifi-network-status' : undefined}
+            autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="Type the network name here" />
           <label htmlFor="usb-wifi-password">Wi-Fi password</label>
           <div className="usb-wifi-password-row">
             <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword}
@@ -3016,7 +3053,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
         </fieldset>
         {installState === 'wifi-setup' && <>
-          <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
+          {!showNetworkStatus && <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>}
           {wifiStatus.state === 'failed' && wifiStatus.diagnostics && <details className="usb-wifi-help" data-testid="usb-wifi-failure-details">
             <summary>Connection details</summary>
             <p>Stage: {wifiStatus.diagnostics.stage || 'not reported'}</p>
@@ -3244,9 +3281,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             setWifiStatus({ state: 'error', message: 'The signed release has changed since this card was installed. Use its local setup page to finish Wi-Fi.' });
             return;
           }
+          const signal = usbSelectionRef.current;
           let port;
-          try { port = await selectEspSerialPort(); }
-          catch (error) { if (error?.name !== 'NotFoundError') setWifiStatus({ state: 'error', message: 'Could not select the installed USB card. Retry or use its local setup page.' }); return; }
+          try { port = await selectEspSerialPort({ signal }); }
+          catch (error) {
+            if (!signal.aborted && error?.name !== 'NotFoundError') setWifiStatus({ state: 'error', message: 'Could not select the installed USB card. Retry or use its local setup page.' });
+            return;
+          }
+          if (signal.aborted) return;
           wifiInstallRef.current = {
             flow: interruptedUsbFlow, port,
             expected: { cardId: target.id, firmwareVersion: target.firmwareVersion,

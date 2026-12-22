@@ -11,7 +11,7 @@ import {
 import { cardIdentityForgotAfter, cardRequiresExactWrites, normalizeCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardBridgeState, sendCardBridgeRequest, startCardBridgeSearch } from './cardBridge.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
-import { classifyCardReadiness } from './cardReadiness.js';
+import { classifyCardReadiness, isDifferentCardMismatch } from './cardReadiness.js';
 import { getCardLinkState, getSharedCardLink, isCardLinkConnected, reportCardStatusEnvelope, reportDirectCardStatus, resumeCardLink } from './cardLink.js';
 import { activateCardTransport, probeCardTransport } from './cardTransport.js';
 import { pairDiscoveredCard } from './cardPairing.js';
@@ -157,8 +157,18 @@ export async function findAndConnectCard({
   let observedFailure;
   let winner;
   let bridgeSearch;
-  const saveFailure = result => {
+  let reportedMismatch = false;
+  const saveFailure = (result, status = result?.readiness) => {
     if (!current() || !['wrong-card', 'firmware-incompatible'].includes(result?.reason)) return;
+    // A different card on one route is useful progress, not the verdict.
+    // An arbitrary JSON id or an old firmware note is not a confirmed reply.
+    if (!reportedMismatch && result.reason === 'wrong-card') {
+      const reply = classifyCardReadiness(status || {}, { expectedCardId });
+      if (isDifferentCardMismatch(reply)) {
+        reportedMismatch = true;
+        onProgress(`Another card (${reply.cardId}) answered at ${result.host}.\nStill looking for ${expectedCardId}.`);
+      }
+    }
     if (!observedFailure || result.reason === 'wrong-card') observedFailure = result;
   };
   const finish = (result, keepPage = false) => {
@@ -253,7 +263,7 @@ export async function findAndConnectCard({
         if (bridge.host !== candidate) break;
         const card = normalizeCardIdentity(status || {}, candidate);
         if (card.id && expectedCardId && card.id !== expectedCardId) {
-          saveFailure({ reason: 'wrong-card', expectedCardId, observedCardId: card.id, host: candidate });
+          saveFailure({ reason: 'wrong-card', expectedCardId, observedCardId: card.id, host: candidate }, status);
           break;
         }
         const readiness = classifyCardReadiness(status || {}, { expectedCard: expectedCardId ? { id: expectedCardId } : null });
@@ -280,30 +290,30 @@ export async function findAndConnectCard({
     // Connection Center sees the same result and dismisses itself.
     finishVerifiedBridge(getCardLinkState());
   });
-  // The direct permission prompt and popup reservation both start in the
-  // initiating click. A blocked popup leaves the direct search untouched.
-  allowLanProbes();
-  onProgress('Looking for your card. Allow local network access if asked.');
-  const directWork = direct();
-  if (!exactWritesRequired && !link.handoffCorrelation && !getCardBridgeState().handoffCorrelation) {
-    bridgeSearch = startCardBridgeSearch();
-  }
-  const bridgeWork = runBridge();
-  const sweepWork = (canPushDirectlyToCard() && persistedCard?.id && !exactHost
-    ? (async () => {
-      await pauseForCard(DIRECT_PROBE_MS, stopped);
-      if (!current()) return;
-      const swept = await sweepKnownSubnetsForCard({
-        expectedCard, knownHosts: [readStoredCardHost(), ...readStoredCardHostHistory()],
-        signal: stopped, persist: false,
-      }).catch(() => null);
-      if (swept && current()) await testDirect([swept.host]);
-    })() : Promise.resolve());
-  const finished = new Promise(resolve => {
-    if (stopped.aborted) resolve();
-    else stopped.addEventListener('abort', resolve, { once: true });
-  });
   try {
+    // Both operations start in the initiating click. Clean up the direct
+    // probes and listeners even if reserving the card page throws.
+    allowLanProbes();
+    onProgress('Looking for your card. Allow local network access if asked.');
+    const directWork = direct();
+    if (!exactWritesRequired && !link.handoffCorrelation && !getCardBridgeState().handoffCorrelation) {
+      bridgeSearch = startCardBridgeSearch();
+    }
+    const bridgeWork = runBridge();
+    const sweepWork = (canPushDirectlyToCard() && persistedCard?.id && !exactHost
+      ? (async () => {
+        await pauseForCard(DIRECT_PROBE_MS, stopped);
+        if (!current()) return;
+        const swept = await sweepKnownSubnetsForCard({
+          expectedCard, knownHosts: [readStoredCardHost(), ...readStoredCardHostHistory()],
+          signal: stopped, persist: false,
+        }).catch(() => null);
+        if (swept && current()) await testDirect([swept.host]);
+      })() : Promise.resolve());
+    const finished = new Promise(resolve => {
+      if (stopped.aborted) resolve();
+      else stopped.addEventListener('abort', resolve, { once: true });
+    });
     await Promise.race([finished, Promise.all([directWork, bridgeWork, sweepWork])]);
     if (winner) return winner;
     if (signal?.aborted || activeSearch !== search || !selectionStillCurrent()) {
