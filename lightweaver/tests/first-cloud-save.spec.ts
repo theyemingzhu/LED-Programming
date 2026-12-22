@@ -237,3 +237,182 @@ test('first save rejection keeps specific backup advice and never creates an onl
   await expect(page.getByTestId('project-online-status')).toHaveCount(0);
   expect(fixture.projects.size).toBe(0);
 });
+
+function projectWrites(fixture: LibraryFixture) {
+  return fixture.requestLog.filter(request => /^(POST|PUT) \/projects(?:\/|$)/.test(request));
+}
+
+// Use the Account panel's session recheck with an already-authenticated
+// fixture. No credential forms, redirects or verification codes.
+async function switchWorker(page: Page, next: LibraryFixture) {
+  await page.route('**/api/account/methods', route => json(route, { enabled: true, google: false, email: false }));
+  await page.getByTestId('topbar-account').click();
+  const account = page.getByTestId('home-account-page');
+  await account.getByRole('button', { name: 'Sign out' }).click();
+  const recheck = account.getByRole('button', { name: 'Try again' });
+  await expect(recheck).toBeVisible({ timeout: 4000 });
+  await next.install(page);
+  const settled = page.waitForResponse('**/api/library/projects?state=archived');
+  await recheck.click();
+  await settled;
+  await expect(account.getByText(next.email, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close Projects' }).click();
+  await expect(account).toHaveCount(0);
+}
+
+test('worker switch after a failed first save requires an explicit copy, even after reload and more edits', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.route('**/api/library/projects', route => route.abort(), { times: 1 });
+  await page.clock.runFor(2200);
+  await expect(page.getByTestId('workspace-notice')).toContainText('Online save unconfirmed');
+  await switchWorker(page, second);
+  await page.clock.runFor(4000);
+  expect(projectWrites(second)).toEqual([]);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await rename(page, 'Lantern local edits');
+  await page.clock.runFor(4000);
+  expect(projectWrites(second)).toEqual([]);
+  await projectAction(page, 'Save project');
+  const save = page.getByRole('dialog', { name: 'Save project' });
+  await expect(save).toContainText('Save online to create a copy with your account.');
+  await save.getByLabel('Project title').fill('Intentional copy');
+  await save.getByRole('button', { name: 'Save online', exact: true }).click();
+  await page.clock.runFor(120);
+  await expect(save).toHaveCount(0);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(second)).toEqual(['POST /projects']);
+  expect([...second.projects.values()].map(project => project.document.name)).toEqual(['Intentional copy']);
+});
+
+test('worker switch during first save ignores a late response and permits a separate new project', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  first.holdNextCreate();
+  await start(page, first);
+  await page.clock.runFor(2000);
+  await first.delayedCreateStarted;
+  await switchWorker(page, second);
+  await page.clock.runFor(2500);
+  first.releaseCreate();
+  await expect.poll(() => first.projects.size).toBe(1);
+  await page.clock.runFor(3000);
+  expect(projectWrites(second)).toEqual([]);
+  await expect(page.getByTestId('project-online-status')).toHaveCount(0);
+  await projectAction(page, 'New project');
+  await page.getByRole('button', { name: 'Replace project' }).click();
+  await rename(page, 'Independent model');
+  await page.clock.runFor(2400);
+  await expect.poll(() => [...second.projects.values()].map(project => project.document.name)).toEqual(['Independent model']);
+  expect([...second.projects.values()][0].document.id).not.toBe([...first.projects.values()][0].document.id);
+});
+
+test('worker switch preserves the original link for the same worker after another session', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.clock.runFor(2000);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  // A shared library naturally prevents a second create. It does not imply
+  // consent to bind an open browser draft to another session.
+  second.projects = first.projects;
+  await switchWorker(page, second);
+  await page.clock.runFor(3500);
+  expect(projectWrites(second)).toEqual([]);
+  await expect(page.getByTestId('project-online-status')).toHaveCount(0);
+  const returning = new LibraryFixture('worker', first.email);
+  returning.projects = first.projects;
+  await switchWorker(page, returning);
+  await page.clock.runFor(2400);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online', { timeout: 3000 });
+  await rename(page, 'Original revision');
+  await page.clock.runFor(2500);
+  await expect.poll(() => [...returning.projects.values()][0]?.document.name).toBe('Original revision');
+  expect(projectWrites(returning)).toEqual(['PUT /projects/remote-1']);
+});
+
+test('worker switch on reload does not auto-link a matching shared project or edit it', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.clock.runFor(2300);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  second.projects = first.projects;
+  await second.install(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(2000);
+  await rename(page, 'Changed locally');
+  await page.clock.runFor(3000);
+  expect(projectWrites(second)).toEqual([]);
+  await expect(page.getByTestId('project-online-status')).toHaveCount(0);
+  expect([...first.projects.values()][0].document.name).toBe('Paper Lantern');
+});
+
+test('worker switch with an empty list keeps later local edits out of both libraries until review', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.clock.runFor(2400);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  await switchWorker(page, second);
+  await rename(page, 'Local changes while away');
+  await page.clock.runFor(3000);
+  expect(projectWrites(second)).toEqual([]);
+  const returning = new LibraryFixture('worker', first.email);
+  returning.projects = first.projects;
+  await switchWorker(page, returning);
+  await page.clock.runFor(3000);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Online conflict');
+  expect(projectWrites(returning)).toEqual([]);
+  expect([...returning.projects.values()][0].document.name).toBe('Paper Lantern');
+});
+
+test('worker switch before the timer leaves an edited draft local', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await switchWorker(page, second);
+  await page.clock.runFor(3500);
+  expect(projectWrites(first)).toEqual([]);
+  expect(projectWrites(second)).toEqual([]);
+  const projects = await openProjectsPanel(page);
+  await expect(projects.getByTestId('projects-association')).toContainText('Automatic online saving is off.');
+});
+
+test('worker switch after an expired first save session protects the recovered draft', async ({ page }) => {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.route('**/api/library/projects', route => json(route, {
+    error: { code: 'unauthenticated', message: 'Session expired.' },
+  }, 401), { times: 1 });
+  await page.clock.runFor(2300);
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Sign in');
+  await second.install(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(3500);
+  expect(projectWrites(second)).toEqual([]);
+});
+
+test('a guest draft with no previous worker still saves for the first worker', async ({ page }) => {
+  const guest = new LibraryFixture(null);
+  const first = new LibraryFixture('worker', 'first@example.test');
+  await start(page, guest);
+  await page.clock.runFor(2000);
+  expect(projectWrites(guest)).toEqual([]);
+  await first.install(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+  await page.clock.runFor(3000);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(first)).toEqual(['POST /projects']);
+  expect([...first.projects.values()][0].document.name).toBe('Paper Lantern');
+});

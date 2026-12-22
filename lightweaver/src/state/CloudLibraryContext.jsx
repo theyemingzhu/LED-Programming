@@ -67,7 +67,7 @@ function readActiveRemoteAssociation() {
     if (!raw) return null;
     try {
       const value = JSON.parse(raw);
-      if (value && typeof value.id === 'string' && value.id) {
+      if (value && typeof value.id === 'string' && (value.id || (value.draftOnly && value.projectId && value.principal))) {
         return {
           id: value.id,
           signedOut: value.signedOut === true,
@@ -102,14 +102,13 @@ function writeActiveRemoteAssociation(project, syncedDocument = project?.documen
       const principal = session?.status === 'authenticated' ? authenticatedPrincipal(session) : '';
       const previous = readActiveRemoteAssociation();
       const knownProjectId = previous?.id === project.id && previous.principal === principal ? previous.projectId : '';
-      const projectId = syncedDocument?.id || project.document?.id || knownProjectId;
+      const projectId = syncedDocument?.id || project.document?.id || project.embeddedProjectId || knownProjectId;
       if (tabOnly && (!principal || !projectId)) {
         storage.removeItem(key);
         return;
       }
-      const sameScope = previous?.id === project.id && (!tabOnly || (
-        previous.principal === principal && previous.projectId === projectId
-      ));
+      const sameScope = previous?.id === project.id
+        && previous.principal === principal && previous.projectId === projectId;
       const known = sameScope ? previous.syncedDigests : [];
       const digest = syncedDocument ? documentDigest(syncedDocument) : null;
       const syncedDigests = digest
@@ -118,7 +117,7 @@ function writeActiveRemoteAssociation(project, syncedDocument = project?.documen
       storage.setItem(key, JSON.stringify({
         id: project.id,
         revision: project.revision,
-        ...(tabOnly ? { projectId, principal } : {}),
+        projectId, principal,
         ...(syncedDigests.length ? { syncedDigests } : {}),
       }));
     }
@@ -128,14 +127,13 @@ function writeActiveRemoteAssociation(project, syncedDocument = project?.documen
   }
 }
 
-// Sign-out keeps the link to the open online project, marked as signed out,
-// so the same account picks it up again on sign-in. It holds no project data:
-// a different account never lists this id, and a different draft never
-// matches projectId, so either drops it.
+// Workers may share a library. Listing the same artwork does not authorize
+// attaching this browser's draft to another worker's session.
 function keepActiveRemoteAssociationSignedOut(projectId, remoteId, principal) {
   try {
     const previous = readActiveRemoteAssociation();
     const [storage, key] = activeAssociationStorage();
+    if (!remoteId && key === ACTIVE_REMOTE_KEY && previous?.principal && previous.projectId === projectId) return;
     if (!previous?.id || previous.id !== remoteId || !projectId
       || (key === HANDOFF_REMOTE_KEY && (
         !principal || previous.principal !== principal || previous.projectId !== projectId
@@ -431,6 +429,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   } = useAccountCards({ client, session });
   const [projectsByState, setProjectsByState] = useState({ active: [], archived: [] });
   const [activeRemoteProject, setActiveRemoteProject] = useState(null);
+  const [draftAccount, setDraftAccount] = useState(readActiveRemoteAssociation);
   const [restoringOnlineProject, setRestoringOnlineProject] = useState(false);
   // True once the signed-in library list and any remembered project have
   // loaded, so automatic online saving can tell new work from existing work.
@@ -582,12 +581,23 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setConflict(next);
   }, []);
 
+  // Expiration and explicit sign-out both end active sync. Neither transfers
+  // this draft to whoever uses the browser next.
+  const releaseSessionProject = useCallback(() => {
+    const remoteId = activeRemoteRef.current?.id || '';
+    const session = sessionRef.current;
+    const principal = session.status === 'authenticated' ? authenticatedPrincipal(session) : '';
+    setActiveRemote(null, null, undefined, { keepStored: true });
+    keepActiveRemoteAssociationSignedOut(documentRef.current?.id, remoteId, principal);
+  }, [setActiveRemote]);
+
   const demoteSession = useCallback(error => {
     beginAuthTransition();
     clearTimeout(saveTimerRef.current);
     clearTimeout(retryRef.current);
     pendingSaveOperationRef.current = null;
     queuedRef.current = false;
+    releaseSessionProject();
     const next = error?.status === 401 || error?.state === 'sign-in'
       ? { status: 'unauthenticated', username: '', displayName: '', role: null, error }
       : { status: 'error', username: '', displayName: '', role: null, error };
@@ -595,8 +605,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     if (!mountedRef.current) return;
     setSession(next);
     setProjectsByState({ active: [], archived: [] });
-    setActiveRemote(null);
-  }, [beginAuthTransition, setActiveRemote]);
+  }, [beginAuthTransition, releaseSessionProject]);
 
   const handleLibraryError = useCallback(rawError => {
     const error = normalizeError(rawError);
@@ -1056,6 +1065,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         return;
       }
       const authenticated = { status: 'authenticated', ...identity, error: null };
+      if (activeRemoteRef.current && authenticatedPrincipal(sessionRef.current) !== authenticatedPrincipal(authenticated)) {
+        setActiveRemote(null, null, undefined, { keepStored: true });
+        setCurrentConflict(null);
+        setSyncStatus('idle');
+      }
       sessionRef.current = authenticated;
       setSession(authenticated);
       const assetResult = identity.role === 'customer'
@@ -1087,8 +1101,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         || (rememberedAssociation.projectId && rememberedAssociation.projectId !== projectId)
         || (rememberedAssociation.principal && rememberedAssociation.principal !== principal)
       )) {
-        // A saved link can only be restored for its original draft and account.
-        writeActiveRemoteAssociation(null);
+        // Leave a different worker's link intact for their return to this draft.
+        if (tabOnly || rememberedAssociation.projectId !== projectId) writeActiveRemoteAssociation(null);
         rememberedAssociation = null;
       }
       const remembered = [...lists.active, ...lists.archived].find(project => project.id === rememberedAssociation?.id);
@@ -1455,7 +1469,27 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (!autoCreateHolds.current && mountedRef.current) setAutoCreatePaused(false);
     };
   }, []);
-  const createScope = `${authenticatedPrincipal(session)}:${projectLifecycle.generation}:${documentRef.current?.id || ''}`;
+  const draftId = documentRef.current?.id || '';
+  const principal = authenticatedPrincipal(session);
+  const createScope = `${principal}:${projectLifecycle.generation}:${draftId}`;
+  const differentDraftAccount = canUseWorkspaceAssets(session) && !activeRemoteProject
+    && Boolean(draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal);
+  // Remember attribution before the first timer or network response. A local
+  // draft has no remote id and cannot confer a saved status. An explicit
+  // create or Open establishes a new association through setActiveRemote.
+  useEffect(() => {
+    if (!draftId || !canUseWorkspaceAssets(session) || hasOnlineCardHandoffDraft() || differentDraftAccount) return;
+    if (!activeRemoteProject && !projectLifecycle.editedRevision && !projectLifecycle.restored) return;
+    if (draftAccount?.projectId === draftId && draftAccount.principal === principal) return;
+    const account = { projectId: draftId, principal };
+    setDraftAccount(account);
+    if (!activeRemoteProject && !readActiveRemoteAssociation()?.id) {
+      try {
+        localStorage.setItem(ACTIVE_REMOTE_KEY, JSON.stringify({ ...account, id: '', draftOnly: true }));
+      } catch { /* The in-memory guard still protects this tab. */ }
+    }
+  }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, principal, projectLifecycle.editedRevision,
+    projectLifecycle.restored, session]);
   const firstSaveRef = useRef(null);
   const [firstSaveState, setFirstSaveState] = useState(null);
   const firstSave = !activeRemoteProject && session.status === 'authenticated' && firstSaveState?.scope === createScope
@@ -1474,19 +1508,22 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     // An untouched new project has nothing worth keeping yet.
     if (!(projectLifecycle.editedRevision > 0 || projectLifecycle.restored)) return undefined;
     const projectId = documentRef.current?.id || '';
-    if (autoCreatePaused || firstSaveRef.current?.scope === createScope) return undefined;
+    if (differentDraftAccount || autoCreatePaused || firstSaveRef.current?.scope === createScope) return undefined;
     // This project is already in the library (opened elsewhere): never make a
     // second copy of it. The owner opens that one instead.
     const listed = [...projectsByStateRef.current.active, ...projectsByStateRef.current.archived];
     if (projectId && listed.some(project => project.embeddedProjectId === projectId)) return undefined;
+    const auth = captureAuthenticatedSession();
     const timer = setTimeout(() => {
-      if (!mountedRef.current || activeRemoteRef.current || conflictRef.current || hasOnlineCardHandoffDraft()) return;
+      if (!authenticatedSessionIsCurrent(auth) || documentRef.current?.id !== projectId
+        || activeRemoteRef.current || conflictRef.current || hasOnlineCardHandoffDraft()) return;
       if (autoCreateHolds.current || firstSaveRef.current?.scope === createScope) return;
       const title = String(documentRef.current?.name || '').trim() || 'Untitled Project';
       void createProjectRef.current?.(title);
     }, CLOUD_AUTO_CREATE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [activeRemoteProject, autoCreatePaused, conflict, createScope, librarySettled, online, projectLifecycle.editedRevision, projectLifecycle.generation,
+  }, [activeRemoteProject, authenticatedSessionIsCurrent, autoCreatePaused, captureAuthenticatedSession, conflict, createScope, differentDraftAccount,
+    librarySettled, online, projectLifecycle.editedRevision, projectLifecycle.generation,
     projectLifecycle.restored, restoringOnlineProject, session.email, session.mustChangePassword, session.role, session.status, session.username]);
 
   const associateOpenedProject = useCallback(async (remote, { force = false, canApply } = {}) => {
@@ -2206,12 +2243,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setCurrentConflict(null);
     setSyncError(null);
     setSyncStatus('idle');
-    const linkedRemoteId = activeRemoteRef.current?.id || '';
-    const linkedProjectId = linkedRemoteId ? documentRef.current?.id : '';
-    const session = sessionRef.current;
-    const principal = session.status === 'authenticated' ? authenticatedPrincipal(session) : '';
-    setActiveRemote(null, null, undefined, { keepStored: true });
-    keepActiveRemoteAssociationSignedOut(linkedProjectId, linkedRemoteId, principal);
+    releaseSessionProject();
     setProjectsByState({ active: [], archived: [] });
     const signedOut = { status: 'unauthenticated', username: '', displayName: '', role: null, error: null };
     sessionRef.current = signedOut;
@@ -2225,7 +2257,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       generation: current.generation + 1,
     }));
     return { ok: true };
-  }, [authEpochIsCurrent, beginAuthTransition, client, setActiveRemote, setCurrentConflict]);
+  }, [authEpochIsCurrent, beginAuthTransition, client, releaseSessionProject, setCurrentConflict]);
 
   const accountAction = useCallback(async action => {
     const authToken = captureAuthenticatedSession();
@@ -2344,6 +2376,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     librarySettled,
     activeRemoteProject,
     restoringOnlineProject,
+    differentDraftAccount,
     firstSave,
     pauseAutoCreate,
     syncState,
@@ -2402,7 +2435,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
-    firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,
+    differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,
     session, setAccountRole, setAccountStatus, signIn, stageOnlineHandoffAssociation, syncState, unarchiveProject, unassignProject, workspaceAssets,
   ]);
 

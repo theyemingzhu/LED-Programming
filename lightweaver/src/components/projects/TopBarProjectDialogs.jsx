@@ -72,6 +72,7 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
             <strong title={projectName}>{projectName || 'Untitled project'}</strong>
             {!awaitingCreate && !saveError && <p ref={helpRef} tabIndex={-1}>{checkingOnlineProject ? 'Checking where this project is saved.'
               : onlineProject ? 'Edits sync automatically. Save online to sync now.'
+                : library.differentDraftAccount ? 'This draft was used with another account. Save online to create a copy with your account.'
                 : 'Save online to continue this project on another computer.'}</p>}
           </div>
           {saveError && <p ref={helpRef} tabIndex={-1} className="cloud-library-notice project-save-error" role="alert">{saveError}</p>}
