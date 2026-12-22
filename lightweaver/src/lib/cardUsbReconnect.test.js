@@ -28,6 +28,29 @@ test('USB reconnect remembers only the exact card station IP and closes the read
   } finally { globalThis.window = priorWindow; }
 });
 
+test('USB reconnect closes a late session without storing its address after cancellation', async () => {
+  const priorWindow = globalThis.window;
+  const values = new Map();
+  globalThis.window = { localStorage: {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+  } };
+  try {
+    persistCardIdentity(paired);
+    const controller = new AbortController();
+    let closed = 0;
+    const find = findPairedCardUsbAddress({ port: {}, pairedCard: paired, signal: controller.signal,
+      openSession: async ({ expected }) => {
+        controller.abort();
+        return { identity: { ...expected, stationIp: '192.168.18.50' }, close: async () => { closed++; } };
+      },
+    });
+    await assert.rejects(find, { name: 'AbortError' });
+    assert.equal(readPersistedCardIdentity().address, '');
+    assert.equal(closed, 1);
+  } finally { globalThis.window = priorWindow; }
+});
+
 test('USB reconnect refuses an unpaired card and a missing station address', async () => {
   const priorWindow = globalThis.window;
   const values = new Map();

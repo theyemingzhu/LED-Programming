@@ -144,6 +144,7 @@ function actionRegion(page) {
 // card is new or needs firmware". That is the route these installation
 // journeys take now, so it is the route the fixtures take.
 async function seedRememberedCard(page) {
+  await page.route('http://gallery-card.local/**', route => route.abort());
   await page.evaluate(() => {
     localStorage.setItem('lw_chip_card_host', '192.168.18.70');
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
@@ -198,6 +199,65 @@ test('paired USB lookup reuses one grant and stops at a wrong card without a sec
   await dialog.getByRole('button', { name: 'Choose another USB port' }).click();
   await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);
   expect(await page.evaluate(() => (window as any).__portCalls)).toEqual({ requests: 1, hello: 2, opens: initial });
+});
+
+test('closing Connect cancels a pending USB search without a late chooser or card check', async ({ page }) => {
+  await page.addInitScript(hello => {
+    const trace = (window as any).__closedLookup = { pending: false, prompts: 0, reads: 0 };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: () => new Promise(resolve => {
+        trace.pending = true;
+        trace.release = () => resolve([]);
+      }),
+      requestPort: async () => { trace.prompts++; return {}; },
+    } });
+    (window as any).__LW_HELLO_USB_CARD_FOR_TEST__ = async () => { trace.reads++; return hello; };
+  }, USB_HELLO);
+  await seedRememberedCard(page);
+  const connect = page.getByRole('button', { name: 'Connect Lightweaver' });
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  await connect.click();
+  const find = dialog.getByRole('button', { name: 'Find this card over USB' });
+  await find.click();
+  await expect(dialog.getByRole('button', { name: /Reading card over USB/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.evaluate(() => (window as any).__closedLookup.release());
+  await connect.click();
+  await expect(find).toBeEnabled();
+  expect(await page.evaluate(() => {
+    const { prompts, reads } = (window as any).__closedLookup;
+    return { prompts, reads };
+  })).toEqual({ prompts: 0, reads: 0 });
+});
+
+test('a late cable choice after Escape cannot take over a reopened Connect panel', async ({ page }) => {
+  await page.addInitScript(hello => {
+    const trace = (window as any).__lateSelection = { prompts: 0, reads: [] };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      requestPort: async () => ++trace.prompts === 1
+        ? new Promise(resolve => { trace.release = () => resolve({ label: 'old' }); })
+        : { label: 'current' },
+    } });
+    (window as any).__LW_HELLO_USB_CARD_FOR_TEST__ = async ({ port }) => {
+      trace.reads.push(port.label);
+      return hello;
+    };
+  }, USB_HELLO);
+  await seedRememberedCard(page);
+  const connect = page.getByRole('button', { name: 'Connect Lightweaver' });
+  const dialog = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  const find = dialog.getByRole('button', { name: 'Find this card over USB' });
+  await connect.click();
+  await find.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__lateSelection.prompts)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await connect.click();
+  await find.click();
+  await expect(dialog.getByTestId('usb-hello-result')).toContainText(USB_HELLO.cardId);
+  await page.evaluate(() => (window as any).__lateSelection.release());
+  expect(await page.evaluate(() => (window as any).__lateSelection.reads)).toEqual(['current']);
 });
 
 async function openWithFakeHello(page, hello) {

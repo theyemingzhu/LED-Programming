@@ -93,7 +93,12 @@ export async function singleGrantedEspPort(serial = globalThis.navigator?.serial
   return null;
 }
 
-export async function selectEspSerialPort({ suppliedPort = null, serial = globalThis.navigator?.serial } = {}) {
+export async function selectEspSerialPort({ suppliedPort = null, serial = globalThis.navigator?.serial, signal } = {}) {
+  signal?.throwIfAborted();
   if (suppliedPort) return suppliedPort;
-  return await singleGrantedEspPort(serial) || serial.requestPort();
+  const granted = await singleGrantedEspPort(serial, { signal });
+  // A cancelled lookup also returns null. Only an active user gesture may
+  // fall through to the chooser when no single grant is available.
+  signal?.throwIfAborted();
+  return granted || serial.requestPort();
 }
