@@ -4,6 +4,7 @@ import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
+import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
   FLASH_COMPLETE_RELEASED_LOG,
@@ -2337,8 +2338,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // and let the owner start that update. The current-build runtime hello
         // below is an install-only shortcut: it starts commissioning and
         // redirects a configured card to Wi-Fi setup without writing firmware.
-        if (!factoryReset && !preservingTarget && preservingMode !== 'usb' && (!testFindCard || found.probeCurrentRuntime === true)
-          && connection.transport?.device && releaseState.state === 'ready') {
+        const checkRuntime = !factoryReset && !preservingTarget && preservingMode !== 'usb'
+          && (!testFindCard || found.probeCurrentRuntime === true)
+          && connection.transport?.device && releaseState.state === 'ready';
+        const erased = checkRuntime && await hasErasedBootArea(connection.loader, hardware, () => !mountedRef.current);
+        if (!mountedRef.current) {
+          await releaseInspectedConnection(connection.loader, connection.transport);
+          return;
+        }
+        if (checkRuntime && !erased) {
           const port = connection.transport.device;
           if (!await releaseInspectedConnection(connection.loader, connection.transport)) {
             throw new Error('USB inspection could not release this card. Close and reopen Studio, then retry Find connected card. Nothing was written.');
@@ -2420,7 +2428,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         });
         setCardState({ state: 'ready', hardware, error: '' });
         setSelectedStage(previous => previous === 'connect-card' ? 'install-safely' : previous);
-        startFirmwareRead(connection.loader, hardware);
+        if (erased) setUsbFirmwareRead({ state: 'unavailable', progress: 0, bytesRead: 0, totalBytes: 0 });
+        else startFirmwareRead(connection.loader, hardware);
       } catch (error) {
         if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
         inspectionRef.current = null;
