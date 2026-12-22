@@ -49,6 +49,7 @@ import { findAndConnectCard } from '../lib/cardFind.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { CardProjectLinkRow } from './CardProjectLinkRow.jsx';
 import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './CardPickup.jsx';
+import { keepProjectForCardControls } from '../lib/cardPicker.js';
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
@@ -1010,7 +1011,7 @@ export function SetupScreen({
   // is the proof that there is no owner work to replace.
   const untouchedStarter = currentProject?.layout?.starterPending === true
     && lifecycleLabel(readProjectLifecycle?.() || projectLifecycle || {}) === 'New project';
-  const autoPickupKey = installedHome && untouchedStarter && session.capabilities.installedControl
+  const autoPickupKey = installedHome && untouchedStarter && !keepProjectForCardControls(cardLink) && session.capabilities.installedControl
     && session.draft.relationship === 'none'
     // Only a card that proves exactly what it holds: a legacy card (no
     // fingerprint) or a production job card still asks the owner first.

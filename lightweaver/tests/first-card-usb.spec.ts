@@ -13,14 +13,14 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
   await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
-  await page.addInitScript(({ cardId, host, granted, bootId, fault, firmwareVersion, buildId, buildNumber }) => {
+  await page.addInitScript(({ cardId, host, granted, bootId, fault, firmwareVersion, buildId, buildNumber, project }) => {
     const log = (window as any).__firstUsb = { chooser: 0, opens: 0, closes: 0, commands: [] as string[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     const port: any = {
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
       open: async () => {
         log.opens++;
-        if (fault === 'setup-open' && log.opens === 2) {
+        if ((fault === 'setup-open' || (window as any).__holdSwitchOpen) && log.opens === 2) {
           await new Promise<void>(resolve => { (window as any).__finishSetupOpen = resolve; });
         }
         if (fault === 'busy' && log.opens === 1) throw new DOMException('Still releasing', 'NetworkError');
@@ -45,7 +45,8 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
           }
           if (request.command === 'hello') sink.enqueue(new TextEncoder().encode(JSON.stringify({
             ...request, ok: true, cardId, bootId, buildId, buildNumber, firmwareVersion,
-            wifi: { transition: 'station', stationIp: host }, hasProject: true,
+            wifi: { transition: 'station', stationIp: host }, hasProject: true, ...project,
+            ...((window as any).__replaceUsbHello || {}),
           }) + '\n'));
         } });
       },
@@ -63,7 +64,9 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
         return port;
       },
     } });
-  }, { cardId, host, granted, bootId, fault, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber });
+  }, { cardId, host, granted, bootId, fault, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber,
+    project: { projectId: spec.projectId, projectName: spec.projectName,
+      projectFingerprint: spec.projectFingerprint, projectRevision: spec.projectRevision } });
   return card;
 }
 
@@ -365,6 +368,46 @@ test('a verified cable replaces the old network search while both setup addresse
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
 
+for (const problem of ['unavailable port', 'restarted card'] as const) {
+  test('the welcome screen recovers from ' + (problem === 'unavailable port' ? 'an ' : 'a ') + problem + ' in place and opens playback', async ({ page }) => {
+    const card = await installCable(page, true);
+    await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('front-door-studio').click();
+    const find = page.getByTestId('first-run-card-door');
+    await expect(find).toBeFocused();
+    const portLost = problem === 'unavailable port';
+    await page.evaluate(lost => {
+      if (lost) {
+        const unavailable = {
+          getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+          open: async () => { throw new DOMException('Not attached', 'NotFoundError'); },
+        };
+        (navigator as any).serial.getPorts = async () => [unavailable];
+      } else {
+        (window as any).__replaceUsbHello = { bootId: 'old-boot' };
+      }
+    }, portLost);
+    await find.press('Enter');
+    await expect(page.getByTestId('first-run-usb-problem')).toContainText(portLost ? /no longer available/ : /restarted/);
+    await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
+    await expect(find).toBeFocused();
+    await expect(find).toHaveAccessibleName(portLost ? 'Choose USB port' : 'Find my card');
+    expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    await page.evaluate(() => { (window as any).__replaceUsbHello = null; });
+    await find.press('Enter');
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+    await expect(page.getByTestId('play-patterns')).toBeVisible();
+    await expect(page.getByTestId('first-run-usb-problem')).toHaveCount(0);
+    const count = portLost ? 1 : 2;
+    expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({
+      chooser: portLost ? 1 : 0, opens: count, closes: count, commands: Array(count).fill('hello'),
+    });
+    expect(card.requests.filter(r => r.method !== 'GET' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('a new card can switch to the COM socket after the remembered port will not open', async ({ page }) => {
   const card = await installCable(page, true);
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
@@ -420,6 +463,114 @@ for (const matches of [true, false]) {
     await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
     expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
     expect(await log()).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    await finishHostedCheck(page, card);
+  });
+}
+
+const rememberedId = 'lw-aabbccddeeff';
+async function mismatchedCable(page: Page, surface: 'installer' | 'connect' = 'installer', granted = true) {
+  const card = await installCable(page, granted);
+  await page.addInitScript(id => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id, pickerSelectionId: 'original', exactWritesRequired: true,
+    }));
+  }, rememberedId);
+  await page.goto(surface === 'installer' ? '/#screen=flash&mode=install' : '/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  if (surface === 'installer') {
+    await page.getByRole('button', { name: 'Find connected card' }).click();
+  } else {
+    await page.getByTestId('card-link-status').click();
+    if (!granted) await page.getByRole('button', { name: 'Find this card over USB' }).click();
+  }
+  const offer = page.getByTestId('usb-other-card');
+  await expect(offer).toContainText(rememberedId);
+  await expect(page.getByText(/Join Lightweaver-EEFF/i)).toHaveCount(0);
+  await expect(offer).toContainText(cardId);
+  await expect(offer).toContainText('Matrix piece');
+  const use = offer.getByRole('button', { name: 'Use ' + cardId + ' for controls' });
+  await expect(use).toBeEnabled();
+  expect(card.requests).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: granted ? 0 : 1, opens: 1, closes: 1, commands: ['hello'] });
+  return { card, use };
+}
+
+async function expectOriginalPairing(page: Page) {
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
+  expect(saved).toMatchObject({ id: rememberedId, pickerSelectionId: 'original' });
+  expect(saved.address || '').toBe('');
+}
+
+test('another USB card can be declined after choosing a port with no saved permission', async ({ page }) => {
+  const { card } = await mismatchedCable(page, 'connect', false);
+  await page.getByRole('button', { name: 'Keep paired card' }).click();
+  await expect(page.getByTestId('usb-other-card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Find this card over USB' })).toBeEnabled();
+  await expectOriginalPairing(page);
+  expect(card.requests).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  await finishHostedCheck(page, card);
+});
+
+test('closing Connect during the second USB open discards the offer and releases the port', async ({ page }) => {
+  const { card, use } = await mismatchedCable(page, 'connect');
+  await page.evaluate(() => { (window as any).__holdSwitchOpen = true; });
+  await use.click();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__finishSetupOpen)).toBe('function');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('usb-other-card')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__finishSetupOpen());
+  await expect.poll(() => page.evaluate(() => (window as any).__firstUsb)).toEqual({
+    chooser: 0, opens: 2, closes: 2, commands: ['hello'],
+  });
+  await expectOriginalPairing(page);
+  expect(card.requests).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
+for (const change of ['project removed', 'boot changed', 'recovery pending', 'project changed on Wi-Fi', 'recovery during Wi-Fi'] as const) {
+  test('a USB controls choice stops with the original pairing intact if ' + change, async ({ page }) => {
+    const { card, use } = await mismatchedCable(page);
+    const startRecovery = (id: string) => page.evaluate(id => {
+      localStorage.setItem('lw_usb_firmware_recovery_v1:' + id + ':pending', '{}');
+    }, id);
+    if (change === 'recovery pending') await startRecovery(rememberedId);
+    if (change === 'boot changed' || change === 'project removed') {
+      await page.evaluate(override => { (window as any).__replaceUsbHello = override; },
+        change === 'boot changed' ? { bootId: 'different-boot' } : { hasProject: false });
+    }
+    if (change.includes('Wi-Fi')) {
+      await page.route('http://' + host + '/api/status*', async route => {
+        if (change === 'project changed on Wi-Fi') card.state.projectRevision++;
+        else await startRecovery(cardId);
+        await route.fallback();
+      }, { times: 1 });
+    }
+    await use.click();
+    await expect(page.getByTestId('usb-hello-result')).toContainText(/changed|finish|check the connection/i, { timeout: 6000 });
+    await expectOriginalPairing(page);
+    const count = change === 'recovery pending' ? 1 : 2;
+    expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({
+      chooser: 0, opens: count, closes: count, commands: Array(count).fill('hello'),
+    });
+    expect(card.requests.map(r => r.method + ' ' + r.path)).toEqual(change.includes('Wi-Fi') ? ['GET /api/status'] : []);
+    await finishHostedCheck(page, card);
+  });
+}
+
+for (const surface of ['installer', 'connect'] as const) {
+  test('another USB card can be selected explicitly after a fresh identity check in ' + surface, async ({ page }) => {
+    const { card, use } = await mismatchedCable(page, surface);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
+    expect(await saved()).toMatchObject({ id: rememberedId, pickerSelectionId: 'original' });
+    await use.click();
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+    expect(await saved()).toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 0, opens: 2, closes: 2, commands: ['hello', 'hello'] });
+    expect(card.requests.filter(r => r.method !== 'GET' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(card.requests.filter(r => /project.*(backup|source)|pattern.*play/.test(r.path))).toEqual([]);
+    await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
     await finishHostedCheck(page, card);
   });
 }
@@ -592,6 +743,18 @@ for (const fault of ['setup-open', 'setup-hello', 'setup-ready'] as const) {
     expect(await registry()).toBe(before);
   });
 }
+
+test('a restart between USB and Wi-Fi cannot offer a network change for a stale boot', async ({ page }) => {
+  const card = await installCable(page, true, 'previous-boot');
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => { (window as any).__replaceUsbHello = { usbWifiChange: true }; });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await expect(page.getByTestId('usb-hello-result')).toContainText(/restarted/);
+  await expect(page.getByRole('button', { name: 'Change Wi-Fi over USB' })).toHaveCount(0, { timeout: 1500 });
+  expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+  expect(card.requests.map(r => r.method + ' ' + r.path)).toEqual(['GET /api/status']);
+  await finishHostedCheck(page, card);
+});
 
 test('a restart between USB and Wi-Fi offers recovery without pairing a stale card', async ({ page }) => {
   await firstStart(page, true, 'previous-boot');

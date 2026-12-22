@@ -51,6 +51,28 @@ test('closing the chooser stops and an occupied cable stays untouched', async ()
   assert.deepEqual(calls, []);
 });
 
+test('an explicit retry can replace a bad grant without reusing it or losing permission focus', async () => {
+  const { setup, port, calls } = bench();
+  const issues = [];
+  setup.hello = async ({ requireOpen }) => {
+    assert.equal(requireOpen, true);
+    return null;
+  };
+  assert.equal(await findFirstCardOverUsb({ ...setup, choose: true, onProblem: issue => issues.push(issue) }), 'options');
+  assert.deepEqual(issues.map(issue => [issue.choosePort, issue.showOptions]), [[true, true]]);
+  setup.serial.getPorts = () => assert.fail('a deliberate change must not reuse a grant');
+  setup.hello = async ({ port: chosen }) => {
+    assert.equal(port, chosen);
+    return { cardId: 'lw-001122aa4455', bootId: 'b', wifi: { stationIp: '192.168.10.20', transition: 'station' } };
+  };
+  setup.connect = async () => ({ ok: false, reason: 'boot-changed', message: 'Card restarted.' });
+  assert.equal(await findFirstCardOverUsb({
+    ...setup, choose: true, chooseAnother: true, onProblem: issue => issues.push(issue),
+  }), 'options');
+  assert.deepEqual(calls, ['choose']);
+  assert.deepEqual(issues[1], { message: 'Card restarted.', choosePort: false, showOptions: false });
+});
+
 test('an unconfigured card hands its exact port to Wi-Fi setup without another inspection', async () => {
   const { setup, card, calls } = bench();
   card.wifi.stationIp = '';

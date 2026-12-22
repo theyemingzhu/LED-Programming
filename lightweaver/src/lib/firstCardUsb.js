@@ -1,7 +1,8 @@
 import { readFirmwareUpdateSession } from './cardFirmwareUpdater.js';
 import { cardIdentityForgotAfter, readPersistedCardIdentity } from './cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected } from './cardLink.js';
-import { singleGrantedEspPort } from './serialPortSelection.js';
+import { singleGrantedEspPort, usbPermissionDenied, USB_PERMISSION_MESSAGE } from './serialPortSelection.js';
+import { serialPortCleanupState } from './flashConnection.js';
 import { helloUsbCard } from './usbCardHello.js';
 import { connectHelloCardOverWifi, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 import { lanProbesHeld } from './usbInspection.js';
@@ -11,7 +12,7 @@ import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 // the cable. The picker then checks the LAN id and boot before it can pair.
 // A silent or unknown device never triggers a bootloader reset or an install.
 export async function findFirstCardOverUsb({
-  choose = false, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
+  choose = false, chooseAnother = false, onProblem, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
   readPair = readPersistedCardIdentity, forgot = cardIdentityForgotAfter, held = lanProbesHeld,
   readUpdate = readFirmwareUpdateSession, hello = helloUsbCard,
   connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange,
@@ -24,9 +25,16 @@ export async function findFirstCardOverUsb({
       && !link?.handoffCorrelation && !link?.expectedCard?.id && !link?.card?.id
       && !isCardLinkUserDisconnected(link) && link?.disconnectGeneration === generation;
   };
+  const explain = (message, choosePort = false, showOptions = false) => {
+    if (!eligible()) return 'cancelled';
+    onProblem?.({ message, choosePort, showOptions });
+    return 'options';
+  };
   try {
     if (!serial || !eligible()) return 'options';
-    let port = await singleGrantedEspPort(serial, { signal });
+    // A previously approved port can be busy or unplugged. Only a new
+    // explicit click may bypass that grant and request a different port.
+    let port = choose && chooseAnother ? null : await singleGrantedEspPort(serial, { signal });
     if (!eligible()) return 'cancelled';
     if (!port && choose && serial.requestPort) {
       // Only the guide's explicit USB button can ask for permission.
@@ -36,16 +44,24 @@ export async function findFirstCardOverUsb({
       ] });
     }
     if (!eligible()) return 'cancelled';
-    if (!port || port.readable || port.writable) return 'options';
-    const reply = await hello({ port, replyTimeoutMs: 1600, signal });
+    if (!port) return 'options';
+    if (port.readable || port.writable) return explain('This USB port is in use. Close its other connection or choose another port.', true);
+    const reply = await hello({ port, replyTimeoutMs: 1600, requireOpen: true, signal });
     if (!eligible()) return 'cancelled';
-    if (!reply?.cardId || !reply.bootId) return 'options';
+    if (!reply?.cardId || !reply.bootId) {
+      if (serialPortCleanupState(port)) return explain('The previous USB connection is still closing. Wait a moment or choose another port.', true);
+      return explain('No answer over USB. Check the cable or choose another port.', true, true);
+    }
     if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';
     if (reply.wifi?.transition !== 'station') return 'options';
     const result = await connect(reply, { signal });
     if (result?.ok) return 'connected';
+    if (result?.message) return explain(result.message, result.reason === 'wrong-card');
     return !eligible() || result?.reason === 'cancelled' ? 'cancelled' : 'options';
   } catch (error) {
-    return signal?.aborted || error?.name === 'NotFoundError' ? 'cancelled' : 'options';
+    if (signal?.aborted || error?.name === 'NotFoundError') return 'cancelled';
+    if (usbPermissionDenied(error)) return explain(USB_PERMISSION_MESSAGE, true);
+    if (error?.code === 'usb-open-failed') return explain(error.message, true);
+    return 'options';
   }
 }

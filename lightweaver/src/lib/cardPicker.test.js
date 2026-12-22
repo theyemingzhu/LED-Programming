@@ -25,6 +25,7 @@ import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
 import { PROJECT_LIBRARY_STORAGE_KEY } from './projectStorage.js';
+import { captureUsbSelection, otherUsbCardChoice, switchToUsbCard } from './usbCardHelloFollowUp.js';
 
 const cardA = 'lw-11111111a123';
 const cardB = 'lw-22222222b123';
@@ -497,6 +498,104 @@ test('opening refuses a different card, a blocked popup and a bridge that never 
     timeoutMs: 0,
   });
   assert.equal((await silent.verified).reason, 'bridge-timeout');
+});
+
+test('a controls switch requires unchanged USB and Wi-Fi evidence before changing the saved card', async t => {
+  const storage = storageFixture(t);
+  globalThis.window.sessionStorage = storage;
+  revokeActiveCardTransportAuthority();
+  disconnectCardLink();
+  resumeCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); disconnectCardLink(); resumeCardLink(); });
+  const previous = { id: cardA, address: hostA, exactWritesRequired: true, pickerSelectionId: 'original' };
+  assert.equal(persistCardIdentity(previous), true);
+  writeStoredCardHost(hostA);
+  const saved = readPersistedCardIdentity();
+  const first = {
+    cardId: cardB, bootId: 'boot-1', firmwareVersion: '1.2.15', buildId: 'test-build', buildNumber: 2000,
+    wifi: { transition: 'station', stationIp: hostB }, hasProject: true, projectName: 'Device nickname',
+    projectId: 'evening-loop', projectRevision: 3, projectFingerprint: 'a'.repeat(32),
+  };
+  const link = getSharedCardLink().getState();
+  const verify = async (usb, wifi) => {
+    const requests = [];
+    const port = {};
+    const choice = otherUsbCardChoice({ port, selection: captureUsbSelection(), hello: first });
+    assert.equal(choice.canSwitch, true);
+    const card = status(cardB, { buildNumber: 2000, projectRevision: 3, projectFingerprint: first.projectFingerprint,
+      capabilities: { exactWrites: { version: 1 } }, ...wifi });
+    const result = await switchToUsbCard(choice, {
+      read: async options => {
+        assert.equal(options.port, port);
+        assert.equal(options.requireOpen, true);
+        return { ...first, ...usb };
+      },
+      select: (record, options) => selectPickerCard(record, {
+        ...options, fetchImpl: routeStatuses({ [hostB]: card }, requests),
+      }),
+    });
+    const change = JSON.stringify({ usb, wifi }, (_, value) => value === undefined ? 'missing' : value);
+    assert.equal(result.ok, false, change);
+    assert.equal(requests.length, usb ? 0 : 1, change);
+    assert.deepEqual(readPersistedCardIdentity(), saved, change);
+    assert.equal(readStoredCardHost(), hostA, change);
+    assert.deepEqual(getSharedCardLink().getState(), link, change);
+    assert.equal(getActiveCardTransportAuthority(), null, change);
+  };
+  const changed = [
+    { cardId: cardC }, { bootId: 'boot-2' }, { buildId: 'changed' }, { buildNumber: 2100 },
+    { firmwareVersion: '1.3.0' }, { projectId: 'daylight' }, { projectRevision: 4 },
+    { projectFingerprint: 'b'.repeat(32) }, { projectFingerprint: undefined },
+  ];
+  for (const usb of [...changed, { hasProject: false }, { projectName: 'New title' },
+    { wifi: { transition: 'station', stationIp: hostC } }]) await verify(usb, null);
+  for (const wifi of [...changed, { knownGoodProject: false }, { knownGoodProject: undefined },
+    { commandReady: undefined }, { outputReady: undefined }, { projectRevision: undefined },
+    { piece: { name: 'New title' } }, { safeMode: true }]) await verify(null, wifi);
+  for (const phase of ['preflight', 'sending', 'verifying', 'restarting', 'probation', 'recovering']) {
+    await verify(null, { firmwareUpdate: { phase } });
+  }
+});
+
+test('the original pairing reconnecting during either read retires a USB controls choice', async t => {
+  const storage = storageFixture(t);
+  globalThis.window.sessionStorage = storage;
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); disconnectCardLink(); resumeCardLink(); });
+  for (const stage of ['USB', 'Wi-Fi']) {
+    revokeActiveCardTransportAuthority();
+    disconnectCardLink();
+    resumeCardLink();
+    const original = { id: cardA, address: hostA, exactWritesRequired: true, pickerSelectionId: 'original' };
+    assert.equal(persistCardIdentity(original), true);
+    link.dispatch({ type: 'picker-identity-selected', expectedCard: original, host: hostA });
+    const selection = captureUsbSelection();
+    const hello = { cardId: cardB, firmwareVersion: '1.2.15', bootId: 'boot-1', buildId: 'test-build', buildNumber: 2000,
+      wifi: { transition: 'station', stationIp: hostB } };
+    const choice = otherUsbCardChoice({ port: {}, hello, selection });
+    assert.equal(choice.canSwitch, true);
+    const healthy = { buildNumber: 2000, capabilities: { exactWrites: { version: 1 } } };
+    const foundOriginal = () => {
+      link.dispatch({ type: 'direct-status', connected: true, expectedCard: original, card: original,
+        readiness: status(cardA, healthy), host: hostA });
+    };
+    const requests = [];
+    const result = await switchToUsbCard(choice, {
+      read: async () => { if (stage === 'USB') foundOriginal(); return hello; },
+      select: (record, options) => selectPickerCard(record, {
+        ...options, fetchImpl: async (...args) => {
+          foundOriginal();
+          return routeStatuses({ [hostB]: status(cardB, healthy) }, requests)(...args);
+        },
+      }),
+    });
+    assert.equal(link.getState().state, 'connected-direct', stage);
+    assert.equal(link.getState().operationGeneration, selection.operationGeneration, stage);
+    assert.equal(link.getState().card.id, cardA, stage);
+    assert.equal(result.ok, false, stage);
+    assert.equal(requests.length, stage === 'USB' ? 0 : 1);
+    assert.equal(readPersistedCardIdentity().id, cardA);
+  }
 });
 
 test('after Disconnect only an explicit verified choice can move the stored card and controls together', async t => {

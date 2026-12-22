@@ -213,9 +213,16 @@ export function cardFooterNeedsSave(lifecycle) {
   return lifecycle?.label === 'Save to card';
 }
 
+export function activeCardUpdateState(update) {
+  if (['preflight', 'sending', 'verifying'].includes(update?.phase)) return 'updating';
+  if (['restarting', 'probation', 'recovering'].includes(update?.phase)) return 'update-recovering';
+  return '';
+}
+
 export function deriveCardLifecycle({ link = {}, update = null, project = null, lightTestPhase = '' } = {}) {
   const readiness = link.readiness || {};
   const updateEvidence = update || readiness.firmwareUpdate || null;
+  const activeUpdate = activeCardUpdateState(updateEvidence);
   const observedId = normalized(link.card?.id || readiness.cardId);
   const expectedId = normalized(link.expectedCard?.id);
   const exactCard = Boolean(observedId) && (!expectedId || observedId === expectedId);
@@ -292,8 +299,7 @@ export function deriveCardLifecycle({ link = {}, update = null, project = null, 
 
   let state = 'disconnected';
   if (updateEvidence?.phase === 'rolled-back' && !pastUpdateRolledBack) state = 'update-rolled-back';
-  else if (['preflight', 'sending', 'verifying'].includes(updateEvidence?.phase)) state = 'updating';
-  else if (['restarting', 'probation', 'recovering'].includes(updateEvidence?.phase)) state = 'update-recovering';
+  else if (activeUpdate) state = activeUpdate;
   else if (updateEvidence?.phase === 'blocked' && updateEvidence?.reason === 'wrong-card') state = 'wrong-card';
   else if (updateEvidence?.phase === 'blocked' && updateEvidence?.reason === 'target-mismatch') state = 'target-mismatch';
   else if (updateEvidence?.phase === 'blocked' && updateEvidence?.reason === 'project-changed') state = 'project-changed';

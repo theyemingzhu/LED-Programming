@@ -39,13 +39,20 @@ function onHostedStudio() {
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
 // pairing here. The same boot must independently answer over the LAN.
-async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost }, signal) {
+async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost, onOtherUsbCard }, signal) {
   try {
     if (signal.aborted || !canTry()) return null;
     const port = await grantedPort({ signal });
     if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
     const reply = await hello({ port, replyTimeoutMs: 800, signal });
-    if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
+    if (signal.aborted || !canTry() || !reply?.cardId || !reply.bootId) return null;
+    if (reply.cardId !== expectedCardId) {
+      // The paired card is still the only permitted target for restoration.
+      // Connect may show what the cable answered without opening it again.
+      onOtherUsbCard?.({ port, hello: reply });
+      return null;
+    }
+    if (reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
     if (!host || host === droppedHost) return null;
     const result = await probeKnownStation({ host, expectedCardId, signal }, canTry, probeTransport);
@@ -172,6 +179,7 @@ export async function bootstrapStudioCardConnection({
   readUpdateSession = readFirmwareUpdateSession,
   grantedPort = options => singleGrantedEspPort(undefined, options),
   hello = helloUsbCard,
+  onOtherUsbCard,
   probesHeld = lanProbesHeld,
   reconnectSignal,
 } = {}) {
@@ -232,6 +240,7 @@ export async function bootstrapStudioCardConnection({
   // so no background check may open that port on this screen.
   const canTry = () => !installing && canReadAgain();
   const age = Date.now() - Date.parse(expectedCard.acknowledgedAt || '');
+  let otherCard;
   const options = {
     pairedAddress: expectedCard.address,
     canReadAgain,
@@ -239,6 +248,7 @@ export async function bootstrapStudioCardConnection({
     expectedCardId: expectedCard.id,
     exactWritesRequired: expectedCard.exactWritesRequired === true || cardRequiresExactWrites(expectedCard.id),
     probeTransport, grantedPort, hello, canTry, droppedHost,
+    onOtherUsbCard: observation => { otherCard = observation; },
   };
   const probe = reconnectSignal
     ? await recoverPairedAddress(options, reconnectSignal)
@@ -247,6 +257,7 @@ export async function bootstrapStudioCardConnection({
   if (reconnectSignal && (!canTry() || (probe && probe.readiness.bootId === current.retiredBootId))) return current;
   if (disconnectedSinceStart(current) || isConnected(current) || current?.handoffCorrelation || probesHeld()) return current;
   const liveIdentity = readIdentity();
+  if (!probe && otherCard && canTry()) onOtherUsbCard?.(otherCard);
   if (!probe || liveIdentity?.id !== expectedCard.id
     || liveIdentity?.pickerSelectionId !== expectedCard.pickerSelectionId) return bridgeState;
   const authority = activateTransport(probe, {
