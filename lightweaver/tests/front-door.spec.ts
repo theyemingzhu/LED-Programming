@@ -25,6 +25,68 @@ async function strangerAt(page: Page, hash = '', options: { storage?: Record<str
 
 test.use({ deviceScaleFactor: 2 });
 
+// Exercise the public entry at / before any local draft, login, card or
+// permission has been prepared. These are browser checks, not card trials.
+async function delayedEntry(page: Page, endpoint: 'session' | 'methods', customer = false) {
+  const fixture = new LibraryFixture(customer ? 'customer' : null, 'guest@example.test');
+  fixture.markFrontDoorSeen = false;
+  if (!customer) {
+    fixture.addAccount('client', 'customer', { displayName: 'client@example.test', mustChangePassword: false });
+    fixture.googleSignInAs = 'client';
+    fixture.emailSignInAs = 'client';
+  }
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const counts = { session: 0, methods: 0 };
+  await page.route('**/api/account/{session,methods}', async route => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-1) as 'session' | 'methods';
+    counts[name]++;
+    if (name === endpoint) await wait;
+    await route.fallback();
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => counts[endpoint]).toBeGreaterThan(0);
+  return { release, counts, fixture };
+}
+
+for (const endpoint of ['session', 'methods'] as const) {
+  test('fresh start can enter Studio while the ' + endpoint + ' check is still pending', async ({ page }) => {
+    const { release, fixture } = await delayedEntry(page, endpoint);
+    try {
+      const open = page.getByRole('button', { name: 'Open the Studio' });
+      await expect(open).toBeEnabled({ timeout: 3000 });
+      await open.click();
+      await expect(page.getByTestId('room-switch')).toBeVisible();
+    } finally { release(); }
+    await expect(page.getByTestId('front-door')).toHaveCount(0);
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
+
+test('a clean visit makes one methods request and stops at the empty email form', async ({ page }) => {
+  const { release, counts, fixture } = await delayedEntry(page, 'methods');
+  release();
+  const door = page.getByTestId('front-door');
+  await door.getByRole('button', { name: 'Use email instead' }).click();
+  const email = door.getByRole('textbox', { name: 'Email address' });
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue('');
+  await expect(door.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+  expect(counts.methods).toBe(1);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('a late Art Owner session still lands on Your pieces without a maker choice', async ({ page }) => {
+  const { release } = await delayedEntry(page, 'session', true);
+  try { await expect(page.getByTestId('room-switch')).toHaveCount(0); }
+  finally { release(); }
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await expect(page.getByTestId('front-door')).toHaveCount(0);
+  await expect(page.getByTestId('room-switch')).toHaveCount(0);
+});
+
 test('a first visit to the bare address shows the door, and the Studio is one button away', async ({ page }) => {
   await strangerAt(page);
   const door = page.getByTestId('front-door');

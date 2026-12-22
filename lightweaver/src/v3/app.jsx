@@ -19,7 +19,7 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
-import FrontDoor, { FrontDoorLoading } from '../components/pieces/FrontDoor.jsx';
+import FrontDoor from '../components/pieces/FrontDoor.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
 import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
@@ -3906,7 +3906,11 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
   const wantsDoor = !returnToOnlineStudio && firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
     && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
   const status = library.session.status;
-  const showDoor = wantsDoor && status === 'unauthenticated';
+  // Opening a local design does not depend on a cloud round trip. On the
+  // bare first visit, load sign-in choices alongside the account check.
+  // Signed-in roles and invitation links still follow their own routes.
+  const showDoor = wantsDoor && (status === 'loading' || status === 'unauthenticated'
+    || (status === 'error' && window.location.origin === new URL(ONLINE_STUDIO_URL).origin));
   // Privacy and help is open to everyone, signed in or not, and needs no Studio.
   if (namesAbout(hash)) {
     return <PrivacyHelp onBack={() => {
@@ -3914,7 +3918,6 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
       else window.location.assign(`${window.location.pathname}${window.location.search}`);
     }} />;
   }
-  if (wantsDoor && status === 'loading') return <FrontDoorLoading />;
   if (showDoor) {
     return (
       <FrontDoor googleOutcome={googleOutcome} onOpenStudio={() => {

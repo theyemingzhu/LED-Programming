@@ -9,14 +9,6 @@ import { PrivacyHelpLink } from './PrivacyHelpLink.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import './open-your-lights.css';
 
-export function FrontDoorLoading() {
-  return (
-    <main className="screen open-lights" data-testid="front-door-loading" aria-label="Lightweaver">
-      <p className="open-lights-loading" role="status">Lightweaver…</p>
-    </main>
-  );
-}
-
 export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   const library = useCloudLibrary();
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);

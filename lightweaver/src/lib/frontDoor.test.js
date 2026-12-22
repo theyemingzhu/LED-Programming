@@ -43,7 +43,7 @@ test('every kind of existing Studio data counts as having used the Studio', () =
   assert.equal(hasUsedStudio(memory({ unrelated: '1' })), false);
 });
 
-test('an automated browser skips the door unless the test asks for it', () => {
+test('a development browser can isolate a screen or exercise the full welcome path', () => {
   assert.equal(wantsFrontDoor({ entryHash: '', storage: memory(), win: { navigator: { webdriver: true } } }), false);
   assert.equal(wantsFrontDoor({ entryHash: '', storage: memory(), win: { navigator: { webdriver: true }, __lwFrontDoor: 'on' } }), true);
 });
