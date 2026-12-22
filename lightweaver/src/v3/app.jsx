@@ -2382,7 +2382,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const savedUpdate = readFirmwareUpdateSession();
   const rememberedCardId = cardLink.expectedCard?.id || readPersistedCardIdentity()?.id;
   const observedCardId = cardLink.readiness?.cardId || cardLink.card?.id;
-  const atFirmwareVerification = Boolean(verificationRegion) && view === 'card' && cardRoute.section === 'install';
+  const onInstallScreen = view === 'card' && cardRoute.section === 'install';
+  const atFirmwareVerification = Boolean(verificationRegion) && onInstallScreen;
   const recoveryAllowed = !installActive && !['wrong-card', 'target-mismatch', 'update-rolled-back'].includes(cardLifecycle.state)
     && cardLink.reason !== 'wrong-card';
   // An unreadable cross-window record has no session to subscribe to. Watch
@@ -2407,9 +2408,17 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           : 'Card firmware · Verification pending',
       // Offer a single way back to review. Keep the card control available
       // when the saved record cannot authorize a recovery.
-      actionable: !verifyFirmware && !atFirmwareVerification && !(view === 'card' && cardRoute.section === 'install'),
+      actionable: !verifyFirmware && !onInstallScreen,
     }
     : firmwareStatus;
+  // USB identification and the Wi-Fi control link are independent. Leave
+  // recovery, updates and confirmed versions alone. The installer itself
+  // reports what the USB inspection found, including an empty boot area.
+  const footerLifecycle = onInstallScreen && cardLifecycle.state === 'disconnected' && cardLifecycle.label === 'Not connected'
+    ? { ...cardLifecycle, label: 'No Wi-Fi link' } : cardLifecycle;
+  const footerFirmware = onInstallScreen && pendingFirmwareStatus.state === 'disconnected'
+    && !pendingFirmwareStatus.actionable && pendingFirmwareStatus.releaseBuildNumber
+    ? { ...pendingFirmwareStatus, label: `Latest firmware ${pendingFirmwareStatus.releaseBuildNumber}` } : pendingFirmwareStatus;
   let footerSurface = cardSurfaceForLifecycle(cardLifecycle);
   if (verifyFirmware) footerSurface = 'verify-firmware';
   else if (ownEditPending) footerSurface = cardLifecycle.state === 'length-mismatch' ? 'length-save' : 'content-save';
@@ -3893,11 +3902,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         restoringCardConnection={restoringCardConnection}
         ownEditPending={ownEditPending}
         link={cardLink}
-        lifecycle={cardLifecycle}
+        lifecycle={footerLifecycle}
         connectionCenterOpen={connectionCenterOpen}
         cardControlOpen={cardControlOpen}
         onOpenCardControl={openCardControl}
-        firmwareStatus={pendingFirmwareStatus}
+        firmwareStatus={footerFirmware}
         firmwareRelease={firmwareReleaseIdentity.manifest}
         firmwareReleaseError={firmwareReleaseIdentity.error}
         onOpenFirmwareUpdate={() => {

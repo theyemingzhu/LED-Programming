@@ -1068,6 +1068,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
 
 function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
+  const [installTitle, setInstallTitle] = useState('');
   const homeName = useCardHomeName(cardLink);
   // Where the header's connection chip mounts: SetupScreen owns the connection
   // facts, the header owns the place, so the chip is portalled into this slot.
@@ -1491,6 +1492,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
   else if (route.section === 'install') content = (
     <AutomaticInstallScreen
       key={verificationEntry}
+      onTitle={setInstallTitle}
       onVerificationRegion={onVerificationRegion}
       embedded
       updateIntent={cardRoute.get('intent') === 'update-card'}
@@ -1528,7 +1530,8 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
   const cardName = homeName.title || cardLink?.card?.name || cardLink?.readiness?.cardId || cardLink?.host || cardHost || '';
   const heading = home
     ? (showPublicWorkerStart ? 'Start Lightweaver' : (cardName || 'Lightweaver card'))
-    : SUPPORT_TOOLS.find(([id]) => id === route.supportTool)?.[1] || SECTION_HEADINGS[route.section];
+    : route.section === 'install' && installTitle ? installTitle
+      : SUPPORT_TOOLS.find(([id]) => id === route.supportTool)?.[1] || SECTION_HEADINGS[route.section];
   const fromHash = window.history.state?.cardToolFrom;
   const fromRoute = fromHash ? cardRouteFromHash(fromHash) : null;
   const backToSupport = fromRoute?.section === 'support'

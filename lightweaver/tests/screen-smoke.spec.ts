@@ -382,7 +382,7 @@ test('opening with old firmware renders the card update directly', async ({ page
   await dispatchCardLinkEvents(page, [{ type: 'bridge-lost', reason: 'firmware-too-old', host: 'lightweaver.local' }]);
   await page.getByRole('button', { name: 'Open card setup · Needs attention', exact: true }).click();
   await expect(page).toHaveURL(/#screen=card&section=install&intent=update-card$/);
-  await expect(page.getByRole('heading', { name: 'Install or update', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Find connected card', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
 });
