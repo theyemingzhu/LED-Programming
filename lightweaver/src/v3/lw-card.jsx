@@ -1135,6 +1135,13 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     : new URLSearchParams();
   const installIntentOpen = cardRoute.get('next') === 'patterns';
   const installTaskOpen = cardRoute.get('task') === 'install-project';
+  // The welcome guide owns Find on an untouched workspace. When we already
+  // found a card, or need an update or Wi-Fi, the actual setup step takes
+  // its place. Entering setup from a blank card's guide must also advance.
+  const showWelcome = showPublicWorkerStart || (
+    observedCard && cardRoute.get('section') !== 'setup' && !installIntentOpen
+    && !['pair-card', 'update-firmware', 'configure-wifi'].includes(sharedJourney.taskId)
+  );
   const editInstallWiring = () => {
     window.location.hash = `#screen=layout&mode=draw${cardRoute.get('installer') === '1' ? '&installer=1' : ''}&panel=specs`;
   };
@@ -1175,7 +1182,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
       )}
       <SetupScreen
         {...cardProps}
-        firstRunGuide={<FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
+        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         healthFirmwareStatus={firmwareStatus}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}

@@ -12,6 +12,11 @@ describe('cardDisplayName', () => {
     assert.equal(cardDisplayName('lw-b0fe81f64f7c', store({})), 'Card 4f7c');
     assert.equal(shortCardName('lw-b0fe81f64f7c'), 'Card 4f7c');
   });
+  it('keeps descriptive card ids distinct when they share the same generic suffix', () => {
+    assert.equal(shortCardName('lw-north-card'), 'Lightweaver card · north');
+    assert.equal(shortCardName('lw-south-card'), 'Lightweaver card · south');
+    assert.equal(shortCardName('card'), 'Lightweaver card');
+  });
   it('ignores a label saved for another card or an empty one', () => {
     assert.equal(cardDisplayName('lw-b0fe81f64f7c', store({
       'lw_card_picker_label_v1:lw-other': 'Other',
