@@ -48,6 +48,33 @@ test('Studio rejects identity or byte drift even after the shared loader returns
   );
 });
 
+test('reuse only the exact signed application range and still verify the separate update ticket', async () => {
+  const url = '/firmware/application.bin';
+  const app = fixture().imageBytes;
+  const bytes = new Uint8Array(ticket.partition.app0Offset + app.length + 16).fill(0xff);
+  bytes.set(app, ticket.partition.app0Offset);
+  const factoryRelease = { manifest: { update: { image: { ...ticket.image, url } } }, bytes };
+  const requests = [];
+  const load = (path, changes) => loadVerifiedFirmwareUpdateRelease({
+    factoryRelease,
+    async loadRelease(fetch) {
+      const result = await fetch(path);
+      return fixture({ imageBytes: new Uint8Array(await result.arrayBuffer()), ...changes });
+    },
+    fetchImpl(path) {
+      requests.push(path);
+      return new Response(app);
+    },
+  });
+  assert.deepEqual((await load(url)).imageBytes, app);
+  await assert.rejects(load(url, { ticketBytes: new Uint8Array([0]) }), /ticket SHA-256/);
+  assert.deepEqual(requests, []);
+  await load('/firmware/next-application.bin');
+  bytes[ticket.partition.app0Offset] ^= 1;
+  await load(url);
+  assert.deepEqual(requests, ['/firmware/next-application.bin', url]);
+});
+
 test('leaving the installer cancels a pending application read without reporting a timeout', async () => {
   const controller = new AbortController();
   const loading = loadVerifiedFirmwareUpdateRelease({

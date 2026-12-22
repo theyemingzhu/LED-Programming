@@ -1920,6 +1920,72 @@ test('[same-build-door] checking the installed build needs only the signed manif
   await page.unrouteAll({ behavior: 'wait' });
 });
 
+for (const choice of ['reset', 'reinstall', 'close'] as const) {
+  test('[same-build-door] an approved cable waits for the actual choice before downloading for ' + choice, async ({ page }) => {
+    const { buildId, buildNumber, firmwareVersion } = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+    const card = createCardSimulator({ ...realCardOlderBuildSpec(), buildId, buildNumber, firmwareVersion }, { cardId: CARD_ID });
+    await card.install(page);
+    await installHttpsStudio(page, testBaseURL);
+    await seedKnownRealCard(page);
+    await page.addInitScript(() => {
+      const log = (window as any).__ports = { opened: 0, chooser: 0 };
+      const port = {
+        getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+        open: async () => { log.opened++; throw new DOMException('Disconnected', 'NotFoundError'); },
+      };
+      Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+        getPorts: async () => [port],
+        requestPort: async () => { log.chooser++; throw new DOMException('Cancelled', 'NotFoundError'); },
+      } });
+    });
+    let resume!: () => void;
+    const held = new Promise<void>(resolve => { resume = resolve; });
+    const images: string[] = [];
+    await page.route('**/*.bin', async route => {
+      const app = route.request().url().endsWith('-app.bin');
+      images.push(app ? 'application' : 'factory');
+      if (app) await held;
+      await route.fallback();
+    });
+    try {
+      await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+      const panel = page.getByTestId('preserving-update-panel');
+      await expect(panel.getByRole('heading', { name: 'Firmware is up to date' })).toBeVisible({ timeout: 15000 });
+      const summary = panel.getByText('Need another way?');
+      await summary.click();
+      const reinstall = panel.getByRole('button', { name: 'Reinstall this build over USB while keeping card data' });
+      await expect(reinstall).toBeEnabled({ timeout: 5000 });
+      expect(images).toEqual([]);
+      const ports = () => page.evaluate(() => (window as any).__ports);
+      if (choice === 'reset') {
+        await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+        await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+        expect(images).toEqual(['factory']);
+        expect(await ports()).toEqual({ opened: 0, chooser: 0 });
+      } else {
+        await reinstall.click();
+        await expect.poll(() => images).toEqual(['application']);
+        expect(await ports()).toEqual({ opened: 0, chooser: 0 });
+        if (choice === 'close') await summary.click();
+        resume();
+        if (choice === 'close') {
+          await summary.click();
+          await expect(reinstall).toBeEnabled();
+          expect(await ports()).toEqual({ opened: 0, chooser: 0 });
+        } else {
+          await expect.poll(async () => (await ports()).opened).toBeGreaterThan(0);
+          expect((await ports()).chooser).toBe(0);
+        }
+        expect(images).toEqual(['application']);
+      }
+      await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+    } finally {
+      resume();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+  });
+}
+
 test('[same-build-door] a fast card waits for the pending signed status check without racing a second download', async ({ page }) => {
   const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
   const { buildId, buildNumber, firmwareVersion } = manifest;
