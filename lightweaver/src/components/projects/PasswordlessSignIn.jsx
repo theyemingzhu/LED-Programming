@@ -28,7 +28,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
   const inDialog = variant === 'dialog';
   const welcome = variant === 'welcome';
   const simplified = welcome || variant === 'saved' || variant === 'inline' || variant === 'another';
-  const { flushProjectAutosave } = useProject();
+  const { saveBeforeStudioReload } = useProject();
   const { savedAccounts } = useCloudLibrary();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -79,7 +79,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
       setBusy(false);
       if (!ready) return;
     }
-    if (!beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { from: origin, add: Boolean(beforeSignIn) })) {
+    if (!beginStudioGoogleSignIn(saveBeforeStudioReload, saveProjectId, { from: origin, add: Boolean(beforeSignIn) })) {
       setNotice('Download a backup of your project before signing in. This browser couldn’t save your draft.');
     }
   }

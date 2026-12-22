@@ -1293,7 +1293,14 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   const flushProjectAutosave = useCallback(() => stageProjectAutosave().saved, [stageProjectAutosave]);
   // A stalled screen can outlive a newer draft in a different tab. Compare
   // both recovery copies, cancel the pending timer and refuse a stale reload.
-  const saveBeforeStudioReload = useCallback(() => stageProjectAutosave({ protectRecovery: true }).saved, [stageProjectAutosave]);
+  const saveBeforeStudioReload = useCallback(() => {
+    // The first welcome screen has no editor. Saving its placeholder before
+    // Google redirects would turn a first visit into an unsaved draft and
+    // could replace a project opened since then in another tab.
+    if (!autosaveEnabled && !cardDraft?.cardId && !onlineHandoffRef.current
+      && !initialProjectEnvelope && !autosaveRestoredFrom && !hasUnsavedChanges(projectLifecycleRef.current)) return true;
+    return stageProjectAutosave({ protectRecovery: true }).saved;
+  }, [autosaveEnabled, autosaveRestoredFrom, cardDraft, initialProjectEnvelope, stageProjectAutosave]);
   const flushProjectAutosaveForNavigation = useCallback(async () => {
     const fingerprint = projectFingerprintRef.current;
     const { saved, repositorySave, pendingCardEdit } = stageProjectAutosave({ forNavigation: true });
