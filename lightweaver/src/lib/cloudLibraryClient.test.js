@@ -91,6 +91,31 @@ test('saved accounts use the current login for the request and only a public use
   ]);
 });
 
+test('project lists and workspace reads have deadlines without cutting off project transfers or writes', async () => {
+  const calls = [];
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, { method, signal }) {
+      calls.push([method, url.split('/api/library/').at(-1), signal instanceof AbortSignal]);
+      return Response.json({ error: { code: 'unavailable' } }, { status: 503 });
+    },
+  });
+  const unavailable = error => error.code === 'unavailable';
+  await assert.rejects(client.listProjects(), unavailable);
+  await assert.rejects(client.listProjects({ state: 'archived' }), unavailable);
+  await assert.rejects(client.readAsset('custom-patterns'), unavailable);
+  await assert.rejects(client.readProject('remote-one'), unavailable);
+  await assert.rejects(client.writeAsset('custom-patterns', { baseRevision: 1, value: [] }), unavailable);
+  await assert.rejects(client.createProject({ title: 'Sky', project: { id: 'artwork', name: 'Sky', version: 3 } }), unavailable);
+  assert.deepEqual(calls, [
+    ['GET', 'projects?state=active', true],
+    ['GET', 'projects?state=archived', true],
+    ['GET', 'assets/custom-patterns', true],
+    ['GET', 'projects/remote-one', false],
+    ['PUT', 'assets/custom-patterns', false],
+    ['POST', 'projects', false],
+  ]);
+});
+
 test('a stale tab cannot send a write as a different account or accept a different switch target', async () => {
   const changes = [];
   const client = createCloudLibraryClient({

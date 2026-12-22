@@ -257,6 +257,103 @@ test('a saved account read from before sign-out cannot interrupt a successful si
   }
 });
 
+test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, second);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/library/projects?state=active', async route => {
+    await pending;
+    await route.fulfill({ json: { projects: [] } });
+  }, { times: 1 });
+  const list = page.waitForRequest('**/api/library/projects?state=active');
+  await launch(page, second);
+  await list;
+  await openAccounts(page);
+  await named(page, 'Online library').click();
+  const library = page.getByTestId('project-library-panel');
+  const empty = 'Projects you save online will appear here.';
+  try {
+    await expect(identity(page)).toContainText(second.displayName);
+    await expect(library.getByText(empty)).toHaveCount(0, { timeout: 1000 });
+    await expect(library.getByText('Loading online projects…')).toBeVisible();
+    await named(page, 'Archived').click();
+    await expect(page.getByText('No archived projects.')).toHaveCount(0);
+    await expect(page.getByText('Loading online projects…')).toBeVisible();
+    await named(page, 'Online library').click();
+  } finally {
+    release();
+  }
+  await expect(library.getByText(empty)).toBeVisible();
+  await expect(library.getByText('Loading online projects…')).toHaveCount(0);
+  expect(writes(state)).toEqual([]);
+});
+
+for (const outage of ['unavailable', 'incomplete', 'stalled'] as const) {
+  test('a verified switch keeps its identity and a retry when the project list is ' + outage, async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, [second]);
+    await launch(page);
+    const panel = await openAccounts(page);
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    await page.route('**/api/library/projects?state=active', route => {
+      if (outage === 'stalled') return;
+      if (outage === 'incomplete') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"projects":[' });
+      return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Try later.' } } });
+    }, { times: 1 });
+    const list = page.waitForRequest('**/api/library/projects?state=active');
+    await named(page, 'Switch to Woven Light').click();
+    await list;
+    const retry = panel.getByRole('button', { name: 'Try again', exact: true });
+    await expect(retry).toBeVisible({ timeout: outage === 'stalled' ? 16500 : 3000 });
+    await expect(identity(page)).toContainText(second.displayName);
+    await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Account: Woven Light');
+    await expect(page.getByTestId('home-status')).toContainText('Library unavailable');
+    await expect(named(page, 'Continue with Google')).toHaveCount(0);
+    await expect(named(page, 'Sign out')).toBeEnabled();
+    await expect(named(page, 'Switch to Paper Moon')).toBeVisible();
+    if (outage === 'stalled') {
+      await named(page, 'Sign out').click();
+      await expect(named(page, 'Continue with Google')).toBeVisible();
+      expect(state.current).toBeNull();
+      expect(writes(state)).toEqual(['/api/account/switch', '/api/account/logout']);
+    } else {
+      await named(page, 'Online library').click();
+      const library = page.getByTestId('project-library-panel');
+      await expect(library).toContainText('You’re still signed in.');
+      await expect(library.getByRole('searchbox')).toHaveCount(0);
+      await named(page, 'Archived').click();
+      await expect(page.getByText('No archived projects.', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('The online library is unavailable', { exact: true })).toBeVisible();
+      const restored = page.waitForResponse('**/api/library/projects?state=active');
+      await named(page, 'Try again').click();
+      expect((await restored).ok()).toBe(true);
+      await expect(named(page, 'Try again')).toBeHidden();
+      await expect(identity(page)).toContainText(second.displayName);
+      await expect(page.getByText('No archived projects.', { exact: true })).toBeVisible();
+      expect(writes(state)).toEqual(['/api/account/switch']);
+    }
+  });
+}
+
+for (const status of [401, 403]) {
+  test('a rejected library read after a switch cannot retain signed-in controls for HTTP ' + status, async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, [second]);
+    await launch(page);
+    await openAccounts(page);
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    await page.route('**/api/library/projects?state=active', route => route.fulfill({
+      status, json: { error: { code: status === 401 ? 'unauthenticated' : 'forbidden' } },
+    }), { times: 1 });
+    const list = page.waitForResponse('**/api/library/projects?state=active');
+    await named(page, 'Switch to Woven Light').click();
+    expect((await list).status()).toBe(status);
+    await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Sign in');
+    await expect(identity(page)).toHaveCount(0);
+    await expect(named(page, 'Sign out')).toHaveCount(0);
+    await expect(page.getByText('You’re still signed in.', { exact: false })).toHaveCount(0);
+    expect(writes(state)).toEqual(['/api/account/switch']);
+  });
+}
+
 test('switching in another tab pauses the old tab until its worker checks the account', async ({ page, context, baseURL }) => {
   const state = await browserSession(context, baseURL!, first, [second]);
   await launch(page);

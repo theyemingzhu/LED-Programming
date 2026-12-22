@@ -1229,7 +1229,24 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       if (!authEpochIsCurrent(authEpoch) || isAuthenticationError(assetResult?.error)) return { ok: false, reason: 'stale-session' };
       sessionRef.current = authenticated;
       setSession(authenticated);
-      const lists = await refreshProjects();
+      let lists;
+      try {
+        lists = await refreshProjects();
+      } catch (rawError) {
+        const error = normalizeError(rawError);
+        // A confirmed account is still signed in if the project index is
+        // temporarily unreachable. Do not treat this as an empty library,
+        // start a first upload, or apply the result to a different account.
+        if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
+        const unavailableList = isTransientError(error) || [408, 429].includes(error.status)
+          || (error.code === 'invalid_response' && error.status >= 200 && error.status < 300);
+        if (!nativeIdentity || !unavailableList || isAuthenticationError(error)
+          || error.code === 'access_required' || error.code === 'account_changed') throw error;
+        const unavailable = { ...authenticated, projectListUnavailable: true };
+        sessionRef.current = unavailable;
+        setSession(unavailable);
+        return { ok: false, reason: 'projects-unavailable', error };
+      }
       if (!authEpochIsCurrent(authEpoch) || lists.stale) return { ok: false, reason: 'stale-session' };
       if (lists.superseded) {
         setLibrarySettled(true);

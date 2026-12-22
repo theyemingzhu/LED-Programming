@@ -360,7 +360,10 @@ export function createCloudLibraryClient({
     const accountChange = method === 'POST' && (accountRequest
       ? ['remember', 'forget', 'switch', 'logout'].includes(path)
       : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path));
-    const timeoutMs = accountRead ? 6_000 : accountChange ? 12_000 : 0;
+    // These reads are awaited during sign-in. Keep project transfers and
+    // saves independent of the deadline for listing what is available.
+    const startupRead = method === 'GET' && (path === 'projects' || path.startsWith('assets/'));
+    const timeoutMs = accountRead ? 6_000 : (accountChange || startupRead) ? 12_000 : 0;
     let response;
     try {
       response = await fetchImpl(apiUrl(requestBaseUrl, path, searchParams), {

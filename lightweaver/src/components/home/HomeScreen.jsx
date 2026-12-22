@@ -257,6 +257,10 @@ export function HomeScreen({
         : 'No files are remembered in this browser.';
     }
     if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet.';
+    if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
+      && !library.projects.length && (page === 'online' || page === 'archived')) {
+      return <span role="status">Loading online projects…</span>;
+    }
     if (page === 'archived') return 'No archived projects.';
     if (page === 'online') {
       if (narrowed) return 'No projects match this search.';
@@ -406,11 +410,15 @@ export function HomeScreen({
         ) : (
           <>
             <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
-            <HomeSyncNotices library={library} actions={actions} showSync />
-            {toolbar}
-            {gallery}
-            {notices}
-            <HomeOnlineFooter library={library} actions={actions} />
+            {!library.session.projectListUnavailable && (
+              <>
+                <HomeSyncNotices library={library} actions={actions} showSync />
+                {toolbar}
+                {gallery}
+                {notices}
+                <HomeOnlineFooter library={library} actions={actions} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -419,9 +427,7 @@ export function HomeScreen({
     body = (
       <>
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
-        {toolbar}
-        {gallery}
-        {notices}
+        {showArchived && !library.session.projectListUnavailable && <>{toolbar}{gallery}{notices}</>}
       </>
     );
   } else if (page === 'artworks') {
@@ -451,7 +457,7 @@ export function HomeScreen({
       <section className="home-page home-account" data-testid="home-account-page">
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
           retryMethods={retryMethods} part="account" />
-        {signedIn && library.session.role !== 'customer' && !library.activeRemoteProject && onSave
+        {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject && onSave
           && (projectLifecycle?.editedRevision > 0 || projectLifecycle?.restored) && (
           <div className="home-card-row">
             <p>{library.differentDraftAccount

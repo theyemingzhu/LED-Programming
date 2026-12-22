@@ -484,11 +484,20 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
       {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>
   );
-  if (part === 'identity') return identity;
+  const projectNotice = library.session.projectListUnavailable && (
+    <section className="cloud-library-guidance" role="status">
+      <strong>The online library is unavailable</strong>
+      <p>You’re still signed in. Try loading your projects again or work in this browser.</p>
+      <button type="button" className="btn" disabled={accountPending}
+        onClick={() => void library.retrySession({ expectedUsername: library.session.username })}>Try again</button>
+    </section>
+  );
+  if (part === 'identity') return <>{identity}{projectNotice}</>;
   if (part === 'admin') return admin;
   return (
     <>
       {identity}
+      {projectNotice}
       {(part === 'account' || part === 'personal') && (
         <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome}
           onPending={setAccountPending} origin={part === 'personal' ? 'personal' : 'account'} />
