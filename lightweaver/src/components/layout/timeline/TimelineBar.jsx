@@ -190,8 +190,8 @@ export function TimelineBar({ state }) {
   const onRecord = () => { if (perform.phase === 'idle') armTake(); else if (perform.phase === 'armed') cancelTake(); else stopTake(); };
   const tlState = useMemo(() => (engaged && hasMoments ? timelineStateAt(moments, clock.tMs, { end: end === 'hold' ? 'hold' : 'repeat' }) : null), [engaged, hasMoments, moments, clock.tMs, end]);
   const plan = useMemo(() => timelinePreviewPlan(moments, tlState, clock.tMs), [moments, tlState, clock.tMs]);
-  const frame = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder });
-  useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame }); }, [engaged, hasMoments, frame]);
+  const { frame, error, retry } = useTimelineFrame({ plan, buildInputs: state.buildFrameInputsFor, groupings: arrangements, enabled: engaged && hasMoments, wiringOrder });
+  useEffect(() => { publishTimelineFrame({ engaged: engaged && hasMoments, frame, error, retry }); }, [engaged, hasMoments, frame, error, retry]);
   useEffect(() => () => publishTimelineFrame({ engaged: false, frame: null }), []);
   // The Layers panel follows the Moment under the playhead.
   const playingMoment = tlState ? moments[tlState.index] : null;

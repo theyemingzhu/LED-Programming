@@ -7,6 +7,15 @@ import type { Page } from '@playwright/test';
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null'));
 const playlist = async (page: Page) => (await saved(page))?.devices?.standaloneController?.playlist || [];
 
+// The starter already has strips in storage, even though the canvas is
+// empty. Wait for the maker's geometry to be saved before editing the copy.
+async function waitForSavedDrawing(page: Page) {
+  await expect.poll(async () => {
+    const layout = (await saved(page))?.layout;
+    return layout?.starterPending === false ? layout.strips?.length : 0;
+  }).toBeGreaterThan(0);
+}
+
 // A project with strips, four layers in the first comp, and two more comps.
 async function seed(page: Page) {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
@@ -16,7 +25,7 @@ async function seed(page: Page) {
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
   await expect(page.getByTestId('mode-arrange')).toBeVisible();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedDrawing(page);
   await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
@@ -277,7 +286,7 @@ test('scrubbing to a time shows the same lights from wherever the playhead came'
   const picker = page.getByTestId('layout-primitive-picker');
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
+  await waitForSavedDrawing(page);
   await page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
@@ -319,7 +328,7 @@ test('scrubbing to a time shows the same lights from wherever the playhead came'
 // A Looks Moment (a pattern from the Patterns library) is drawn as its own
 // pattern. It used to be drawn as the open comp, so scrubbing from Fire to
 // Ocean left the canvas on Fire.
-test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({ page }) => {
+async function openLookMoments(page: Page, blendFromOcean = false) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -327,8 +336,8 @@ test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({
   const picker = page.getByTestId('layout-primitive-picker');
   await picker.getByRole('button', { name: 'Rings', exact: true }).click();
   await picker.getByRole('button', { name: /Create/ }).click();
-  await expect.poll(async () => (await saved(page))?.layout?.strips?.length).toBeGreaterThan(0);
-  await page.evaluate(() => {
+  await waitForSavedDrawing(page);
+  await page.evaluate(blendFromOcean => {
     const project = JSON.parse(localStorage.getItem('lw_autosave_v3') || 'null');
     const ids: string[] = project.layout.strips.map((strip: any) => strip.id);
     const layer = (n: number) => ({ id: `l${n}`, name: `Layer ${n}`, mirrorOf: null, look: { swatchId: 'fire' }, children: ids.filter((_, i) => i % 2 === n - 1).map(stripId => ({ stripId })) });
@@ -340,8 +349,12 @@ test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({
       { id: 'fire', type: 'pattern', patternId: 'fire', groupingId: 'g1', label: 'Fire', dwellSeconds: 10, enabled: true, fade: cut },
       { id: 'ocean', type: 'pattern', patternId: 'ocean', groupingId: 'g1', label: 'Ocean', dwellSeconds: 10, enabled: true, fade: cut },
     ] };
+    if (blendFromOcean) {
+      const moments = project.devices.standaloneController.playlist.reverse();
+      moments[1].fade = { ms: 4000, kind: 'blend' };
+    }
     localStorage.setItem('lw_autosave_v3', JSON.stringify(project));
-  });
+  }, blendFromOcean);
   await page.goto('/#screen=layout&time=open', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('timeline-ruler')).toBeVisible();
@@ -355,12 +368,66 @@ test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({
     await page.mouse.click(ruler.x + ruler.width * (seconds / 20), ruler.y + ruler.height / 2);
     await expect(page.getByTestId('timeline-time')).toHaveText(clock);
   };
+  return { tint, scrubTo };
+}
+
+test('scrubbing across Looks Moments shows each Moment\'s own pattern', async ({ page }) => {
+  const { tint, scrubTo } = await openLookMoments(page);
   await scrubTo(4, '0:04 / 0:20');
   await expect.poll(tint).toBeGreaterThan(0);
   await scrubTo(15, '0:15 / 0:20');
   await expect.poll(tint).toBeLessThan(0);
   await scrubTo(5, '0:05 / 0:20');
   await expect.poll(tint).toBeGreaterThan(0);
+});
+
+// Fail just Ocean inside the real isolated renderer. The ordinary Layout
+// preview still has a healthy Fire pattern and must not own this Retry.
+async function failOcean(page: Page) {
+  return page.evaluate(async () => {
+    const { getPatternById } = await import('/src/lib/patternRegistry.js');
+    const ocean = getPatternById('ocean');
+    const saved = ocean.code;
+    ocean.code = 'return [;';
+    return saved;
+  });
+}
+
+test('a stopped Moment reports the failure and Retry draws the selected pattern in place', async ({ page }) => {
+  const { tint, scrubTo } = await openLookMoments(page);
+  await scrubTo(4, '0:04 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+  const original = await failOcean(page);
+  await scrubTo(15, '0:15 / 0:20');
+  const status = page.getByTestId('layout-preview-error');
+  await expect(status).toContainText('Light preview stopped', { timeout: 5000 });
+  await expect.poll(tint).toBeGreaterThan(0);
+  // Don't publish a source change event. Only the button can resume the frame.
+  await page.evaluate(async code => {
+    const { getPatternById } = await import('/src/lib/patternRegistry.js');
+    getPatternById('ocean').code = code;
+  }, original);
+  await status.getByRole('button', { name: 'Retry' }).click();
+  await expect(status).toHaveCount(0);
+  await expect(page.getByTestId('timeline-time')).toHaveText('0:15 / 0:20');
+  await expect.poll(tint).toBeLessThan(0);
+});
+
+test('an outgoing pattern failure is visible only while its blend is on screen', async ({ page }) => {
+  const { tint, scrubTo } = await openLookMoments(page, true);
+  await scrubTo(15, '0:15 / 0:20');
+  await expect.poll(tint).toBeGreaterThan(0);
+  await failOcean(page);
+  const status = page.getByTestId('layout-preview-error');
+  await scrubTo(11, '0:11 / 0:20');
+  await expect(status).toContainText('Light preview stopped');
+  await scrubTo(16, '0:16 / 0:20');
+  await expect(status).toHaveCount(0);
+  await expect.poll(tint).toBeGreaterThan(0);
+  await scrubTo(11, '0:11 / 0:20');
+  await expect(status).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(status).toHaveCount(0);
 });
 
 test('a join is an object: new Moments arrive with a 6 s blend, its mark chooses the kind, its edge the length, and the loop seam edits the first Moment', async ({ page }) => {

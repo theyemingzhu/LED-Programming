@@ -5,13 +5,15 @@ import { useSyncExternalStore } from 'react';
 // preview frame (which also is what the Live button sends to the wall).
 // One small store, because the bar and the canvas are siblings.
 
-let current = { engaged: false, frame: null };
+const idle = { engaged: false, frame: null, error: null, retry: null };
+let current = idle;
 const listeners = new Set();
 const emit = () => listeners.forEach(listener => listener());
 
-export function publishTimelineFrame(patch) {
-  const next = { ...current, ...patch };
-  if (next.engaged === current.engaged && next.frame === current.frame) return;
+export function publishTimelineFrame(view) {
+  const next = view.engaged ? view : idle;
+  if (next.engaged === current.engaged && next.frame === current.frame &&
+      next.error === current.error && next.retry === current.retry) return;
   current = next;
   emit();
 }

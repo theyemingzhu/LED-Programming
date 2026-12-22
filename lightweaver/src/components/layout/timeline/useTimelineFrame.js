@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useIsolatedLayoutFrame } from '../hooks/useIsolatedLayoutFrame.js';
 import { lightLines, mixFrames, planSourcesKey, resolvedGroupingForSource, stripLayerMap } from '../../../lib/timelinePreview.js';
 
@@ -6,7 +6,7 @@ const sourceKey = source => (source ? JSON.stringify(source) : '');
 
 // The picture at the playhead: up to two arrangements rendered by the same
 // isolated renderer the canvas uses, then mixed (lib/timelinePreview.js).
-// Returns the frame (a Map of strip id -> { leds }) or null until it exists.
+// Keep the failed renderer with the picture so the canvas can retry it in place.
 export function useTimelineFrame({ plan, buildInputs, groupings, enabled, wiringOrder = null }) {
   const keyA = sourceKey(plan?.a);
   const keyB = sourceKey(plan?.b);
@@ -21,10 +21,19 @@ export function useTimelineFrame({ plan, buildInputs, groupings, enabled, wiring
   const a = useIsolatedLayoutFrame(builtA?.inputs || null, plan?.tA ?? 0, plan?.tA ?? 0);
   const layerOfStrip = useMemo(() => (built?.resolved ? stripLayerMap(built.resolved) : new Map()), [built]);
   const lights = useMemo(() => (built?.resolved ? lightLines(built.resolved, wiringOrder) : null), [built, wiringOrder]);
-  return useMemo(() => {
+  const frame = useMemo(() => {
     if (!enabled || !plan || !built || !b.frame?.size) return null;
     return mixFrames(builtA ? a.frame : null, b.frame, plan, layerOfStrip, lights);
   }, [enabled, plan, built, builtA, a.frame, b.frame, layerOfStrip, lights]);
+  // A second source is active only inside a transition. Never restart a
+  // hidden source or disturb the healthy half of a blend on Retry.
+  const errorA = builtA && a.error;
+  const errorB = built && b.error;
+  const retryA = errorA && a.retry;
+  const retryB = errorB && b.retry;
+  const retry = useCallback(() => { retryA?.(); retryB?.(); }, [retryA, retryB]);
+  const error = errorB || errorA;
+  return { frame, error, retry: error ? retry : null };
 }
 
 export { planSourcesKey };
