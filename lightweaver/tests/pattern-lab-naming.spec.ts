@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/#screen=pattern-lab', { waitUntil: 'domcontentloaded' });
 });
 
-test('a design can be named, and the name is what reaches private storage', async ({ page }) => {
+test('a design can be named, and the name is what reaches draft storage', async ({ page }) => {
   await choosePattern(page, 'aurora');
   // The name field is on the design, above the artwork — not behind a save
   // dialog — so it is reachable the moment a pattern is chosen.
@@ -49,7 +49,7 @@ test('a design can be named, and the name is what reaches private storage', asyn
   await expect(nameField(page)).toHaveValue('Hallway at dusk');
 
   await openControls(page);
-  await page.getByRole('button', { name: 'Save private draft' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByTestId('pattern-lab-save-status')).toContainText('Hallway at dusk');
   expect((await storedDrafts(page)).map(draft => draft.name)).toEqual(['Hallway at dusk']);
 
@@ -69,7 +69,7 @@ test('saving a tweaked design again keeps both versions instead of overwriting t
   // The Speed slider is a percentage on screen (25-200) and a multiplier in
   // the recipe (0.25-2), so 50 here is playback.speed 0.5 in storage.
   await page.getByRole('slider', { name: 'Speed', exact: true }).fill('50');
-  await page.getByRole('button', { name: 'Save private draft' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByTestId('pattern-lab-save-status')).toContainText('Rainbow Flow');
 
   const first = await storedDrafts(page);
@@ -78,7 +78,7 @@ test('saving a tweaked design again keeps both versions instead of overwriting t
   // Once a design is saved, the primary action stops being a plain "save":
   // it becomes an explicitly additive one, and overwriting moves to a button
   // that names what it would overwrite.
-  const primary = page.getByRole('button', { name: 'Save new private draft' });
+  const primary = page.getByRole('button', { name: 'Save new draft' });
   await expect(primary).toBeVisible();
   const replace = page.getByTestId('pattern-lab-replace-draft');
   await expect(replace).toContainText('Rainbow Flow');
@@ -110,7 +110,7 @@ test('deleting a saved design is undoable, and the undo puts it back', async ({ 
   await choosePattern(page, 'aurora');
   await rename(page, 'Keep me');
   await openControls(page);
-  await page.getByRole('button', { name: 'Save private draft' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect.poll(async () => (await storedDrafts(page)).length).toBe(1);
 
   await page.getByRole('button', { name: 'Delete Keep me' }).click();

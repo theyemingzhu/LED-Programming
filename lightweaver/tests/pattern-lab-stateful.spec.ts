@@ -61,7 +61,7 @@ test('chooses and sculpts a living simulation through the simple Pattern Lab con
   await expect(page.getByTestId('pattern-lab-export').locator('.plab-export-status'))
     .toHaveAttribute('data-classification', 'bake-to-card');
 
-  await page.getByRole('button', { name: 'Save private draft' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await page.reload({ waitUntil: 'domcontentloaded' });
   // The private-drafts list ("Open Particle Drift") lives inside the same
   // drawer the tile grid and sliders do (PatternLabScreen.jsx renders it in

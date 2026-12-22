@@ -63,7 +63,7 @@ export function readPatternLabDraftState(options = {}) {
       return { status: 'restored', drafts: normalizeEnvelope(JSON.parse(raw)) };
     } catch {
       recoveryFailed = true;
-      // The other private copy may still contain the user's drafts.
+      // The other local copy may still contain the user's drafts.
     }
   }
   return { status: recoveryFailed ? 'unrecoverable' : 'empty', drafts: [] };
@@ -107,14 +107,14 @@ export function savePatternLabDraft(draft, options = {}) {
   assertPatternLabJsonSafe(normalized);
   const state = readPatternLabDraftState(options);
   if (state.status === 'unavailable') {
-    throw new Error('Pattern Lab private storage is unavailable');
+    throw new Error('Pattern Lab draft storage is unavailable');
   }
   if (state.status === 'unrecoverable') {
     throw new Error('Cannot save Pattern Lab draft because existing drafts could not be recovered');
   }
   const current = state.drafts;
   const written = writePatternLabDrafts([normalized, ...current.filter(item => item.id !== normalized.id)], options);
-  if (written === false) throw new Error('Pattern Lab private storage is unavailable');
+  if (written === false) throw new Error('Pattern Lab draft storage is unavailable');
   return normalized;
 }
 
