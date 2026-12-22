@@ -176,6 +176,8 @@ export function serializeSessionCookieRemoval() {
 
 const CHOICE = '__Host-lightweaver_choice';
 const ACTIVE = '__Host-lightweaver_active_';
+const ADDED = '__Host-lightweaver_added_';
+const GUARD_SECONDS = 2 * SESSION_MAX_AGE_SECONDS;
 const SLOT = '__Host-lightweaver_saved_';
 export const SAVED_ACCOUNT_LIMIT = 3;
 export const ACCOUNT_HEADER = 'X-Lightweaver-Account';
@@ -207,16 +209,22 @@ function activeName(choice) {
   return /^[a-f0-9]{32}$/.test(choice || '') ? ACTIVE + choice : null;
 }
 
+function selectedName(jar) {
+  const choice = jar.get(CHOICE);
+  if (!activeName(choice)) return null;
+  return activeName(jar.get(ADDED + choice) ?? choice);
+}
+
 export function readSessionCookie(source) {
   const jar = cookies(source);
-  if (jar.has(CHOICE)) return credential(jar.get(activeName(jar.get(CHOICE))));
+  if (jar.has(CHOICE)) return credential(jar.get(selectedName(jar)));
   const token = credential(jar.get(SESSION_COOKIE_NAME));
   // A missing guard must not turn a conflicting delayed response into a login.
   return scopedNames(jar).every(name => jar.get(name) === token) ? token : null;
 }
 
-function scopedNames(jar) {
-  return [...jar.keys()].filter(name => name.startsWith(ACTIVE) && activeName(name.slice(ACTIVE.length)));
+function scopedNames(jar, prefix = ACTIVE) {
+  return [...jar.keys()].filter(name => name.startsWith(prefix) && activeName(name.slice(prefix.length)));
 }
 
 export function hasSessionSelection(request) {
@@ -228,8 +236,11 @@ export function obsoleteSessionCookies(request) {
   // A Google callback may receive no Strict cookies. The first same-origin
   // session check then retires the previous selection. Never reuse a name.
   const jar = cookies(request);
-  const keep = activeName(jar.get(CHOICE));
-  return scopedNames(jar).filter(name => name !== keep).map(name => cookie(name, '', 0));
+  const keep = selectedName(jar);
+  return [
+    ...scopedNames(jar).filter(name => name !== keep),
+    ...scopedNames(jar, ADDED).filter(name => name !== ADDED + jar.get(CHOICE)),
+  ].map(name => cookie(name, '', 0));
 }
 
 export function savedSessionTokens(request) {
@@ -247,6 +258,29 @@ export function savedSessionCookie(index, session) {
   return cookie(SLOT + index, session?.token || '', session?.remainingSeconds || 0);
 }
 
+// A fresh selection from POST remember binds this Add to its originating
+// account. A later switch, another Add or a logout makes the binding obsolete.
+export function rememberedSelection(request) {
+  const jar = cookies(request);
+  const choice = jar.get(CHOICE);
+  const token = readSessionCookie(request);
+  return token && activeName(choice) && !jar.has(ADDED + choice) && savedSessionTokens(request).includes(token)
+    ? choice : null;
+}
+
+// A successful Add may only choose a session within the original selection.
+// Never overwrite the global selection or compatibility cookie here. A late
+// response after a switch can only write names Studio no longer reads.
+export function addSession(parent, token, seconds = SESSION_MAX_AGE_SECONDS) {
+  if (!activeName(parent) || !credential(token)) throw new TypeError('Invalid account selection.');
+  const child = crypto.randomUUID().replaceAll('-', '');
+  return [
+    cookie(ADDED + parent, child, GUARD_SECONDS),
+    cookie(ACTIVE + child, token, seconds),
+    cookie(ACTIVE + parent, '', 0),
+  ];
+}
+
 export function accountChanged(request, identity, required = false) {
   const expected = request.headers.get(ACCOUNT_HEADER);
   return expected === null ? required : expected !== (identity?.username || '-');
@@ -260,15 +294,16 @@ export function selectSession(request, token, seconds = SESSION_MAX_AGE_SECONDS)
   const choice = token ? crypto.randomUUID().replaceAll('-', '') : 'off';
   const changes = [
     token ? serializeSessionCookie(token, { maxAgeSeconds: seconds }) : serializeSessionCookieRemoval(),
-    cookie(CHOICE, choice, 2 * SESSION_MAX_AGE_SECONDS),
+    cookie(CHOICE, choice, GUARD_SECONDS),
   ];
   if (token) changes.push(cookie(ACTIVE + choice, token, seconds));
-  for (const name of scopedNames(cookies(request))) changes.push(cookie(name, '', 0));
+  const jar = cookies(request);
+  for (const name of [...scopedNames(jar), ...scopedNames(jar, ADDED)]) changes.push(cookie(name, '', 0));
   return changes;
 }
 
 export function renewSessionCookies(request, token, seconds = SESSION_MAX_AGE_SECONDS) {
-  const selected = activeName(cookies(request).get(CHOICE));
+  const selected = selectedName(cookies(request));
   const changes = [serializeSessionCookie(token, { maxAgeSeconds: seconds })];
   if (selected) changes.push(cookie(selected, token, seconds));
   return changes;

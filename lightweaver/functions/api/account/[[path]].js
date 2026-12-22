@@ -2,10 +2,12 @@ import {
   ACCOUNT_HEADER,
   SAVED_ACCOUNT_LIMIT,
   accountChanged,
+  addSession,
   browserSessionTokens,
   hasSessionSelection,
   obsoleteSessionCookies,
   readSessionCookie,
+  rememberedSelection,
   renewSessionCookies,
   savedSessionCookie,
   savedSessionTokens,
@@ -14,7 +16,7 @@ import {
   serializeSessionCookieRemoval,
 } from '../library/_shared/accountAuth.js';
 import { createD1AccountStore } from '../library/_shared/accountStore.js';
-import { handleStudioPasswordless, studioPasswordlessEnabled } from '../library/_shared/passwordlessAuth.js';
+import { cancelOAuth, handleStudioPasswordless, studioPasswordlessEnabled } from '../library/_shared/passwordlessAuth.js';
 
 const NO_STORE_HEADERS = {
   'cache-control': 'no-store',
@@ -225,20 +227,24 @@ async function manageAccounts(path, request, store, enabled) {
       }
     });
     for (const value of revoke) await store.revokeSession(value);
-    return jsonResponse({ loggedOut: true }, 200, changes);
+    return jsonResponse({ loggedOut: true }, 200, [...changes, ...cancelOAuth(request)]);
   }
 
   const active = current ? { token, remainingSeconds: current.remainingSeconds } : null;
   if (path === 'remember') {
     const index = slots.find(sameUser)?.index ?? slots.indexOf(null);
     if (index < 0) return errorResponse(409, 'account_limit', 'Remove a saved account before adding another.');
-    return jsonResponse({ remembered: true }, 200, [savedSessionCookie(index, active)]);
+    return jsonResponse({ remembered: true }, 200, [
+      ...selectSession(request, token, current.remainingSeconds),
+      savedSessionCookie(index, active),
+      ...cancelOAuth(request),
+    ]);
   }
   const matches = others.filter(slot => slot.identity.username === body.username);
   if (!matches.length) return unavailableAccount();
   if (path === 'forget') {
     for (const slot of matches) await store.revokeSession(slot.token);
-    return jsonResponse({ removed: true }, 200, matches.map(slot => savedSessionCookie(slot.index, null)));
+    return jsonResponse({ removed: true }, 200, [...matches.map(slot => savedSessionCookie(slot.index, null)), ...cancelOAuth(request)]);
   }
 
   // Swap into the selected slot so even a full list cannot evict a third user.
@@ -248,7 +254,7 @@ async function manageAccounts(path, request, store, enabled) {
   for (const slot of [...duplicates, ...slots.filter(sameUser)]) {
     changes.push(savedSessionCookie(slot.index, null));
   }
-  return jsonResponse({ session: publicSession(target.identity) }, 200, changes);
+  return jsonResponse({ session: publicSession(target.identity) }, 200, [...changes, ...cancelOAuth(request)]);
 }
 
 async function handleAccountRequest(context, accountStore, options) {
@@ -262,14 +268,26 @@ async function handleAccountRequest(context, accountStore, options) {
   }
   const passwordless = await handleStudioPasswordless({
     context, options, segments, readJson, jsonResponse, errorResponse,
-    async openSession(challenge, email) {
+    async addSelection() {
+      const selection = rememberedSelection(request);
+      if (!selection) return null;
+      const session = await accountStore.authenticateSession(readSessionCookie(request), { sessionDetails: true });
+      return session?.passwordless ? selection : null;
+    },
+    async openSession(challenge, email, googleSelection) {
       const session = await accountStore.createSession(challenge.account_id, {
         expectedGeneration: challenge.account_generation,
         passwordlessEmail: email,
       });
       const identity = await accountStore.authenticateSession(session.token);
       if (!identity) throw new Error('The new sign-in session could not be read.');
-      return { cookies: selectSession(request, session.token, accountStore.sessionTtlSeconds), session: publicSession(identity) };
+      const selection = request.method === 'POST' && request.headers.has(ACCOUNT_HEADER)
+        ? rememberedSelection(request) : googleSelection;
+      const cookies = selection
+        ? addSession(selection, session.token, accountStore.sessionTtlSeconds)
+        : selectSession(request, session.token, accountStore.sessionTtlSeconds);
+      if (request.method === 'POST') cookies.push(...cancelOAuth(request));
+      return { cookies, session: publicSession(identity) };
     },
   });
   if (passwordless) return passwordless;
@@ -296,9 +314,10 @@ async function handleAccountRequest(context, accountStore, options) {
     const session = await accountStore.createSession(verified.identity.accountId, {
       expectedGeneration: verified.observedGeneration,
     });
-    return jsonResponse({ session: publicSession(verified.identity) }, 200, enabled || hasSessionSelection(request)
+    const cookies = enabled || hasSessionSelection(request)
       ? selectSession(request, session.token, accountStore.sessionTtlSeconds)
-      : [serializeSessionCookie(session.token)]);
+      : [serializeSessionCookie(session.token)];
+    return jsonResponse({ session: publicSession(verified.identity) }, 200, [...cookies, ...cancelOAuth(request)]);
   }
 
   if (segments.length === 1 && segments[0] === 'session') {
@@ -347,9 +366,10 @@ async function handleAccountRequest(context, accountStore, options) {
     const replacement = await accountStore.createSession(changed.account.id, {
       expectedGeneration: changed.observedGeneration,
     });
-    return jsonResponse({ session: publicSession(changed.account) }, 200, enabled || hasSessionSelection(request)
+    const cookies = enabled || hasSessionSelection(request)
       ? selectSession(request, replacement.token, accountStore.sessionTtlSeconds)
-      : [serializeSessionCookie(replacement.token)]);
+      : [serializeSessionCookie(replacement.token)];
+    return jsonResponse({ session: publicSession(changed.account) }, 200, [...cookies, ...cancelOAuth(request)]);
   }
 
   return errorResponse(404, 'not_found', 'The requested account route was not found.');

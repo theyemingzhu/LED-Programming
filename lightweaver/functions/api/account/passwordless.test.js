@@ -414,6 +414,124 @@ test('saved account switch checks revocation after listing and never falls back 
   assert.equal(await f.current(), b);
 });
 
+async function addingThird(t) {
+  const f = await savedFixture(t);
+  const c = (await f.login()).username;
+  await f.call('remember', c, { trusted: true });
+  const a = (await f.login('alex@example.test')).username;
+  const email = 'beth@example.test';
+  const b = (await f.accountStore.createPasswordlessAccount({ email, displayName: 'Beth', role: 'worker' })).username;
+  await f.call('remember', a, { trusted: true });
+  return { f, a, b, c, email };
+}
+
+test('delayed Add email verification cannot choose B after A switched to C', async t => {
+  const { f, a, b, c, email } = await addingThird(t);
+  async function verify() {
+    await f.call('email/start', a, { email });
+    return f.request('email/verify', {
+      headers: { cookie: f.cookie(), ...expected(a) },
+      body: { email, code: codeFrom(f.mail.at(-1)) },
+    });
+  }
+  const delayed = await verify();
+  assert.equal((await delayed.json()).session.username, b);
+  assert.equal((await f.call('switch', a, { username: c })).status, 200);
+  f.apply(delayed);
+  assert.equal(await f.current(), c);
+  assert.deepEqual(await f.list(c), [a]);
+  await failure(await f.call('email/verify', a, { email, code: '000000' }), 409, 'account_changed');
+
+  await f.call('switch', c, { username: a });
+  await f.call('remember', a, { trusted: true });
+  f.advance(2 * DAY);
+  const oldRenewal = await f.request('session', { headers: { cookie: f.cookie() } });
+  f.apply(await verify());
+  f.apply(oldRenewal);
+  assert.equal(await f.current(), b);
+  assert.deepEqual((await f.list(b)).sort(), [c, a].sort());
+  for (const days of [89, 89]) {
+    f.advance(days * DAY);
+    assert.equal(await f.current(), b);
+  }
+  f.advance(4 * DAY);
+  f.jar.delete('__Host-lightweaver_choice');
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), []);
+});
+
+test('delayed Add Google callback with no Strict cookies cannot choose B after A switched to C or signed out', async t => {
+  const { f, a, b, c, email } = await addingThird(t);
+  const add = () => googleVisitor(f, { email, hd: 'example.test', subject: 'fixture-beth', addFrom: f.cookie() });
+  const delayed = await add();
+  assert.equal(delayed.headers.get('location'), '/?lwSignIn=success');
+  assert.equal((await f.call('switch', a, { username: c })).status, 200);
+  f.apply(delayed);
+  assert.equal(await f.current(), c);
+  assert.deepEqual(await f.list(c), [a]);
+  await f.call('logout', c, {});
+  f.apply(delayed);
+  f.jar.delete('__Host-lightweaver_choice');
+  assert.equal(await f.current(), '-');
+  await f.call('switch', '-', { username: a });
+  await f.call('remember', a, { trusted: true });
+  f.apply(await add());
+  assert.equal(await f.current(), b);
+  assert.deepEqual(await f.list(b), [a]);
+});
+
+test('Add Google requires the trusted account and binds its selection to the challenge without leaking it to Google', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  const start = () => f.request('google/start?add=1', { headers: { cookie: f.cookie() } });
+  assert.equal((await start()).headers.get('location'), '/?lwSignIn=error');
+  await f.call('remember', a, { trusted: true });
+  const started = await start();
+  const url = new URL(started.headers.get('location'));
+  const state = url.searchParams.get('state');
+  const cookie = started.headers.getSetCookie()[0].split(';')[0];
+  const choice = f.jar.get('__Host-lightweaver_choice');
+  assert.equal(cookie, '__Host-lightweaver_oauth=' + state + '.' + choice);
+  assert.equal(url.href.includes(choice), false);
+  let exchanges = 0;
+  f.setExchange(async () => { exchanges++; return new Response(null, { status: 400 }); });
+  for (const invalid of [cookie.split('.')[0], cookie + '.extra', cookie + '; ' + cookie]) {
+    const response = await f.request('google/callback?state=' + state + '&code=fixture', { headers: { cookie: invalid } });
+    assert.equal(response.headers.get('location'), '/?lwSignIn=error');
+  }
+  assert.equal(exchanges, 0);
+  const failed = f.apply(await f.request('google/callback?state=' + state + '&error=access_denied', { headers: { cookie } }));
+  assert.equal(failed.headers.get('location'), '/?lwSignIn=error');
+  assert.equal(await f.current(), a);
+  assert.deepEqual(await f.list(a), []);
+  f.advance(90 * DAY);
+  assert.equal(await f.current(), '-');
+  assert.deepEqual(await f.list('-'), []);
+  await failure(await f.call('switch', '-', { username: a }), 401, 'account_unavailable');
+});
+
+test('Add uses native revocation on role change, disable and password reset without choosing a saved fallback', async t => {
+  const f = await savedFixture(t);
+  const a = (await f.login()).username;
+  for (const [name, revoke] of [
+    ['role', id => f.accountStore.setAccountRole({ id, role: 'customer' })],
+    ['disable', id => f.accountStore.setAccountStatus({ id, status: 'disabled' })],
+    ['reset', id => f.accountStore.resetPassword({ id, temporaryPassword: 'test-only-new-password' })],
+  ]) {
+    const email = name + '@example.test';
+    const account = await f.accountStore.createPasswordlessAccount({ email, displayName: name, role: 'worker' });
+    await f.call('remember', a, { trusted: true });
+    await f.call('email/start', a, { email });
+    const response = await f.call('email/verify', a, { email, code: codeFrom(f.mail.at(-1)) });
+    assert.equal(response.status, 200);
+    assert.equal(await f.current(), account.username);
+    await revoke(account.id);
+    assert.equal(await f.current(), '-');
+    assert.deepEqual(await f.list('-'), [a]);
+    assert.equal((await f.call('switch', '-', { username: a })).status, 200);
+  }
+});
+
 test('passwordless readiness fails closed until D1 migration and an approved owner exist', async t => {
   const f = await fixture(t);
   const pending = await f.request('methods');
@@ -752,11 +870,13 @@ async function shareFixture(t, { mandala = false } = {}) {
   return { f, owner, official, share, token };
 }
 
-async function googleVisitor(f, { email, subject, share, hd, options = {} }) {
+async function googleVisitor(f, { email, subject, share, hd, addFrom, options = {} }) {
   const keys = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
-  const started = await f.request(`google/start${share ? `?share=${share}` : ''}`);
+  const started = addFrom
+    ? await f.request('google/start?add=1', { headers: { cookie: addFrom } })
+    : await f.request(`google/start${share ? `?share=${share}` : ''}`);
   assert.equal(started.status, 302);
   const authorization = new URL(started.headers.get('location'));
   assert.equal(authorization.searchParams.has('share'), false, 'the share token never goes to Google');
