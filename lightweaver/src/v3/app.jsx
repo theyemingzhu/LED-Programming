@@ -52,6 +52,7 @@ import {
 import { downloadJsonFile } from '../lib/downloadFile.js';
 import { projectSummary } from '../lib/projectSummary.js';
 import { clearStudioGoogleSignInReturn, studioGoogleSignInFrom, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { BEFORE_ACCOUNT_CHANGE } from '../lib/studioAccountEvents.js';
 import { AccountButton, OPEN_SIGN_IN_EVENT, SignInDialog } from '../components/projects/SignInDialog.jsx';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
@@ -1302,14 +1303,14 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
   // The centred sign-in window. A Google return that did not sign in reopens
   // it with the reason, so the next try is one press away.
-  const [signIn, setSignIn] = useState(() => googleReturnsHere && googleOutcome !== 'success'
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && googleFrom !== 'account' && googleOutcome !== 'success'
     ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
     const returnHash = clearStudioGoogleSignInReturn();
     resumeUserNavigated.current = true;
-    // A sign-in begun from Projects comes back to Home's Online library.
-    routeStore.replace(googleReturnsHere && googleFrom === 'projects' ? withHomePage(returnHash, 'online') : withoutHome(returnHash));
+    const backTo = googleFrom === 'account' ? 'account' : googleFrom === 'projects' ? 'online' : null;
+    routeStore.replace(googleReturnsHere && backTo ? withHomePage(returnHash, backTo) : withoutHome(returnHash));
   }, [googleOutcome, routeStore]); // eslint-disable-line react-hooks/exhaustive-deps
   const [saveDialogMode, setSaveDialogMode] = useState(() => googleSaveProjectId ? 'google-return' : null);
   const [projectAssociationSaveBlocked, setProjectAssociationSaveBlockedState] = useState(isProjectLibrarySaveBlocked);
@@ -2494,6 +2495,14 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     || commissioningActiveRef.current || cardSaveRef.current || expressionPreviewRef.current || getActiveUsbInspection()
     || Boolean(projectNameInputRef.current);
 
+  useEffect(() => {
+    const beforeChange = event => {
+      if (handoffNavigationBusy() || returningOnlineRef.current || projectFileOpeningRef.current) event.preventDefault();
+    };
+    window.addEventListener(BEFORE_ACCOUNT_CHANGE, beforeChange);
+    return () => window.removeEventListener(BEFORE_ACCOUNT_CHANGE, beforeChange);
+  }, []);
+
   // A slow screen is still loading. Never queue a reload that could run after
   // the screen opens or the worker moves elsewhere. Only this click can reload.
   const reloadPendingScreen = () => {
@@ -3563,7 +3572,19 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     onOpenCardControl: openCardControl,
   };
   let persistentNotice = null;
-  if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {
+  if (cloudLibrary.session.error?.code === 'account_changed') {
+    persistentNotice = {
+      key: 'account-changed',
+      kind: 'offline',
+      source: 'account-changed',
+      message: cloudLibrary.session.error.reason === 'sign-out'
+        ? 'Couldn’t confirm sign out. Check before leaving this browser.'
+        : cloudLibrary.session.error.reason === 'switch'
+          ? 'Couldn’t confirm the switch. Online saving is paused.'
+          : 'Account changed. Online saving is paused. Your draft is still here.',
+      persistent: true,
+    };
+  } else if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {
     persistentNotice = {
       key: `conflict:${cloudLibrary.activeRemoteProject.id}:${cloudLibrary.syncState.conflict.error?.requestId || 'active'}`,
       kind: 'conflict',
@@ -3654,7 +3675,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       // Kept verbatim: specs assert on this text with toContainText.
       title: visibleWorkspaceNotice.message,
       source: visibleWorkspaceNotice.source || 'workspace',
-      action: visibleWorkspaceNotice.review
+      action: visibleWorkspaceNotice.source === 'account-changed'
+        ? { label: 'Check account', onSelect: () => openHome('account') }
+        : visibleWorkspaceNotice.review
         ? { label: 'Review', onSelect: visibleWorkspaceNotice.source?.startsWith('cloud-') ? openOnlineProjects : () => openCardSection('preferences') }
         : null,
       onDismiss: () => {
@@ -3670,6 +3693,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     visibleWorkspaceNotice?.review,
     visibleWorkspaceNotice?.source,
     visiblePersistentNotice?.key,
+    openHome,
     openOnlineProjects,
     openCardSection,
   ]);

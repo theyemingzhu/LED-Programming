@@ -2,6 +2,7 @@ import { withoutHome } from '../lib/homeRoute.js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createCloudLibraryClient, CloudLibraryError } from '../lib/cloudLibraryClient.js';
+import { announceAccountChange, BEFORE_ACCOUNT_CHANGE, watchAccountChanges } from '../lib/studioAccountEvents.js';
 import { canonicalLibraryBackupFileName, isLibraryBackup } from '../lib/libraryBackup.js';
 import { downloadJsonFile, downloadTextFile } from '../lib/downloadFile.js';
 import { canonicalProjectFileName } from '../lib/projectFiles.js';
@@ -423,7 +424,12 @@ function isAuthenticationError(error) {
 }
 
 export function CloudLibraryProvider({ children, client: suppliedClient }) {
-  const client = useMemo(() => suppliedClient || createCloudLibraryClient(), [suppliedClient]);
+  const sessionRef = useRef(null);
+  const mismatchRef = useRef(null);
+  const client = useMemo(() => suppliedClient || createCloudLibraryClient({
+    currentUsername: () => sessionRef.current?.username,
+    onAccountChanged: name => mismatchRef.current?.(name),
+  }), [suppliedClient]);
   const {
     projectLifecycle,
     projectName,
@@ -433,6 +439,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     requestReplacementConfirmation,
     markProjectPersisted,
     flushProjectAutosave,
+    saveBeforeStudioReload,
     origin: openOrigin,
   } = useProject();
   const openOriginRef = useRef(openOrigin);
@@ -486,7 +493,6 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const lifecycleRef = useRef(projectLifecycle);
   const documentRef = useRef(null);
   const activeRemoteRef = useRef(activeRemoteProject);
-  const sessionRef = useRef(session);
   const authEpochRef = useRef(0);
   const conflictRef = useRef(conflict);
   const saveTimerRef = useRef(null);
@@ -609,21 +615,51 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     keepActiveRemoteAssociationSignedOut(documentRef.current?.id, remoteId, principal);
   }, [setActiveRemote]);
 
-  const demoteSession = useCallback(error => {
-    beginAuthTransition();
+  const stopAccountSync = useCallback(() => {
+    openOperationRef.current += 1;
+    workspaceAssetLoadOperationRef.current += 1;
     clearTimeout(saveTimerRef.current);
     clearTimeout(retryRef.current);
+    clearTimeout(workspaceAssetTimerRef.current);
+    clearTimeout(workspaceAssetRetryRef.current);
     pendingSaveOperationRef.current = null;
+    pendingWorkspaceAssetOperationsRef.current = null;
     queuedRef.current = false;
+    workspaceAssetQueuedRef.current = false;
+    workspaceAssetsLoadedRef.current = false;
+    workspaceAssetConflictsRef.current.clear();
+    setCurrentConflict(null);
+    setSyncError(null);
+    setSyncStatus('idle');
+    setRestoringOnlineProject(false);
     releaseSessionProject();
+    setProjectsByState({ active: [], archived: [] });
+    setWorkspaceAssets(current => ({
+      ...current, status: 'local', ready: true, conflict: null, error: null,
+      generation: current.generation + 1,
+    }));
+  }, [releaseSessionProject, setCurrentConflict]);
+
+  const demoteSession = useCallback(error => {
+    beginAuthTransition();
+    stopAccountSync();
     const next = error?.status === 401 || error?.state === 'sign-in'
       ? { status: 'unauthenticated', username: '', displayName: '', role: null, error }
       : { status: 'error', username: '', displayName: '', role: null, error };
     sessionRef.current = next;
     if (!mountedRef.current) return;
     setSession(next);
-    setProjectsByState({ active: [], archived: [] });
-  }, [beginAuthTransition, releaseSessionProject]);
+  }, [beginAuthTransition, stopAccountSync]);
+
+  // The other tab has the new cookie. Never adopt its account for this
+  // document automatically, even when both accounts can open the same work.
+  const pauseChangedAccount = useCallback((username, reason) => {
+    if (!mountedRef.current || sessionRef.current?.username !== username) return;
+    demoteSession(new CloudLibraryError('account_changed',
+      'The signed-in account changed. Your draft is still here. Check Account before saving online.',
+      { state: 'sign-in', reason }));
+  }, [demoteSession]);
+  mismatchRef.current = pauseChangedAccount;
 
   const handleLibraryError = useCallback(rawError => {
     const error = normalizeError(rawError);
@@ -1022,7 +1058,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return { active, archived };
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, setActiveRemote, setCurrentConflict]);
 
-  const loadSession = useCallback(async () => {
+  const loadSession = useCallback(async ({ expectedUsername } = {}) => {
     const authEpoch = beginAuthTransition();
     let nativeIdentity = null;
     if (mountedRef.current) {
@@ -1081,6 +1117,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         throw normalizedAccountError;
       }
       if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
+      // A second tab may have chosen a different account while the first
+      // sign-in or switch was returning. Check before opening any library.
+      if (expectedUsername && identity.username !== expectedUsername) {
+        pauseChangedAccount(sessionRef.current.username);
+        return { ok: false, reason: 'stale-session' };
+      }
       if (identity.mustChangePassword) {
         const forced = { status: 'password-change', ...identity, error: null };
         sessionRef.current = forced;
@@ -1240,7 +1282,39 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     } finally {
       if (authEpochIsCurrent(authEpoch)) setRestoringOnlineProject(false);
     }
-  }, [authEpochIsCurrent, beginAuthTransition, client, handleLibraryError, loadWorkspaceAssets, markProjectPersisted, refreshProjects, setActiveRemote, setCurrentConflict, suppliedClient]);
+  }, [authEpochIsCurrent, beginAuthTransition, client, handleLibraryError, loadWorkspaceAssets, markProjectPersisted, pauseChangedAccount, refreshProjects, setActiveRemote, setCurrentConflict, suppliedClient]);
+
+  useEffect(() => {
+    if (session.status !== 'authenticated' || !session.username || typeof client.getAccountSession !== 'function') return undefined;
+    let stopped = false;
+    let checking = false;
+    const recheck = async () => {
+      if (checking || stopped) return;
+      const auth = captureAuthenticatedSession();
+      if (!auth) return;
+      checking = true;
+      try {
+        const current = await client.getAccountSession();
+        if (!stopped && authenticatedSessionIsCurrent(auth) && authenticatedPrincipal(current) !== auth.principal) {
+          pauseChangedAccount(session.username);
+        }
+      } catch (error) {
+        if (!stopped && authenticatedSessionIsCurrent(auth) && isAuthenticationError(error)) {
+          pauseChangedAccount(session.username);
+        }
+      } finally {
+        checking = false;
+      }
+    };
+    const unwatch = watchAccountChanges(recheck);
+    const onVisible = () => { if (document.visibilityState === 'visible') void recheck(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      unwatch();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, pauseChangedAccount, session.status, session.username]);
 
   // Coming back to this tab: ask once whether another browser saved the open
   // project meanwhile, so the screen never says "Saved online" about an old
@@ -2283,45 +2357,71 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }
   }, [authEpochIsCurrent, beginAuthTransition, client, demoteSession, loadSession]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async ({ all = false } = {}) => {
     const logoutEpoch = beginAuthTransition();
     try {
-      await client.logout();
+      await client.logout({ all });
     } catch (error) {
       if (!authEpochIsCurrent(logoutEpoch)) return { ok: false, reason: 'stale-session' };
       const normalized = normalizeError(error);
-      if (!isAuthenticationError(normalized)) return { ok: false, error: normalized };
+      if (normalized.status !== 401) {
+        pauseChangedAccount(sessionRef.current.username, 'sign-out');
+        announceAccountChange();
+        return { ok: false, error: normalized };
+      }
     }
     if (!authEpochIsCurrent(logoutEpoch)) return { ok: false, reason: 'stale-session' };
-    openOperationRef.current += 1;
-    workspaceAssetLoadOperationRef.current += 1;
-    clearTimeout(saveTimerRef.current);
-    clearTimeout(retryRef.current);
-    clearTimeout(workspaceAssetTimerRef.current);
-    clearTimeout(workspaceAssetRetryRef.current);
-    pendingSaveOperationRef.current = null;
-    pendingWorkspaceAssetOperationsRef.current = null;
-    queuedRef.current = false;
-    workspaceAssetQueuedRef.current = false;
-    workspaceAssetsLoadedRef.current = false;
-    setCurrentConflict(null);
-    setSyncError(null);
-    setSyncStatus('idle');
-    releaseSessionProject();
-    setProjectsByState({ active: [], archived: [] });
+    stopAccountSync();
     const signedOut = { status: 'unauthenticated', username: '', displayName: '', role: null, error: null };
     sessionRef.current = signedOut;
     setSession(signedOut);
-    setWorkspaceAssets(current => ({
-      ...current,
-      status: 'local',
-      ready: true,
-      conflict: null,
-      error: null,
-      generation: current.generation + 1,
-    }));
+    announceAccountChange();
     return { ok: true };
-  }, [authEpochIsCurrent, beginAuthTransition, client, releaseSessionProject, setCurrentConflict]);
+  }, [authEpochIsCurrent, beginAuthTransition, client, pauseChangedAccount, stopAccountSync]);
+
+  const prepareAccountChange = useCallback(() => {
+    if (restoringOnlineProject || inFlightRef.current || firstSaveRef.current?.pending
+      || workspaceAssetInFlightRef.current || !window.dispatchEvent(new Event(BEFORE_ACCOUNT_CHANGE, { cancelable: true }))) {
+      throw new CloudLibraryError('unsafe_to_switch', 'Finish the current save or card operation before switching accounts.');
+    }
+    if (saveBeforeStudioReload() !== true) {
+      throw new CloudLibraryError('unsafe_to_switch', 'Studio could not save a safety copy. Keep this tab open and check for a newer draft or full browser storage.');
+    }
+  }, [restoringOnlineProject, saveBeforeStudioReload]);
+
+  const savedAccounts = useMemo(() => ({
+    list: () => client.listSavedAccounts(),
+    forget: username => client.forgetSavedAccount(username),
+    async remember() {
+      prepareAccountChange();
+      await client.rememberAccount();
+    },
+    async activate(username) {
+      prepareAccountChange();
+      const epoch = beginAuthTransition();
+      try {
+        await client.switchAccount(username);
+      } catch (error) {
+        if (authEpochIsCurrent(epoch)) {
+          // An interrupted switch might have set the cookie before the
+          // connection failed. Pause until the operator checks the account.
+          if (error.code === 'network_error' || error.code === 'invalid_response' || error.status >= 500) {
+            pauseChangedAccount(sessionRef.current.username, 'switch');
+            announceAccountChange();
+          } else setLibrarySettled(true);
+        }
+        throw error;
+      }
+      if (!authEpochIsCurrent(epoch)) return;
+      stopAccountSync();
+      announceAccountChange();
+      await loadSession({ expectedUsername: username });
+    },
+    async afterSignIn(result) {
+      stopAccountSync();
+      await loadSession(result);
+    },
+  }), [authEpochIsCurrent, beginAuthTransition, client, loadSession, pauseChangedAccount, prepareAccountChange, stopAccountSync]);
 
   const accountAction = useCallback(async action => {
     const authToken = captureAuthenticatedSession();
@@ -2453,6 +2553,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     renameCard: renameAccountCard,
     login,
     logout,
+    savedAccounts,
     bootstrapOwner,
     changePassword,
     listAccounts,
@@ -2496,7 +2597,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }), [
     accountAction, accountCardList, activeRemoteProject, artworkState, archiveProject, assignProject, bootstrapOwner, browserProjects,
     changePassword, claimBrowserProjects, createAccount, createProject, deleteProject, duplicateProject,
-    exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout,
+    exportMaster, exportProject, importProject, listAccounts, listAssignments, listHistory, listProjectDrafts, login, logout, savedAccounts,
     detachProject, loadSession, openMatchingCardProject, openProject, projectsByState, readCardProjectCandidate, refreshProjects, renameProject, resolveConflict,
     promoteDraft, createProjectShare, revokeProjectShare, redeemShare, resetAccountPassword, resolveWorkspaceAssetConflict, restoreHistory, restoreMaster,
     differentDraftAccount, firstSave, pauseAutoCreate, librarySettled, restoringOnlineProject, saveNow, settleOnlineSave, openArtworkReadOnly, saveAccountCard, forgetAccountCard, renameAccountCard,

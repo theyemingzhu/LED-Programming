@@ -317,6 +317,8 @@ function scenesPath(placeId, sceneId) {
 export function createCloudLibraryClient({
   fetchImpl = fetch,
   baseUrl = '/api/library',
+  currentUsername = () => '',
+  onAccountChanged,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
 
@@ -336,6 +338,13 @@ export function createCloudLibraryClient({
     artworkWrite = false,
   } = {}) {
     const headers = { accept: 'application/json' };
+    // Cookies follow the browser. An older tab must still be speaking for
+    // the account on its own screen. A session check discovers who is active.
+    const accountRequest = requestBaseUrl === '/api/account';
+    const username = currentUsername();
+    if (accountRequest ? !['session', 'login'].includes(path) : username) {
+      headers['x-lightweaver-account'] = username || '-';
+    }
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
       headers['x-lightweaver-request'] = mutationRequestId || requestId();
@@ -347,7 +356,7 @@ export function createCloudLibraryClient({
         method,
         // A lost read must not keep startup in "loading" indefinitely.
         // Writes and project downloads have their own lifecycle.
-        ...(path === 'session' && method === 'GET' ? { signal: AbortSignal.timeout(6_000) } : {}),
+        ...(method === 'GET' && (path === 'session' || accountRequest) ? { signal: AbortSignal.timeout(6_000) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',
@@ -375,7 +384,11 @@ export function createCloudLibraryClient({
       });
     }
 
-    if (!response.ok) throw await errorFromResponse(response, { artworkWrite });
+    if (!response.ok) {
+      const error = await errorFromResponse(response, { artworkWrite });
+      if (error.code === 'account_changed') onAccountChanged?.(username);
+      throw error;
+    }
     if (!jsonContentType(response)) {
       throw invalidResponse(response.status);
     }
@@ -418,10 +431,38 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'session', isNativeSession, result.status);
     },
 
-    async logout() {
+    async listSavedAccounts() {
+      const { payload, status } = await send('saved', { requestBaseUrl: '/api/account' });
+      if (!Number.isInteger(payload?.limit) || payload.limit < 1 || !Array.isArray(payload.accounts)
+        || payload.accounts.length > payload.limit || !payload.accounts.every(isNativeSession)) throw invalidResponse(status);
+      return { accounts: payload.accounts, limit: payload.limit };
+    },
+
+    async rememberAccount() {
+      const { payload, status } = await send('remember', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { trusted: true },
+      });
+      if (payload?.remembered !== true) throw invalidResponse(status);
+    },
+
+    async switchAccount(username) {
+      const { payload, status } = await send('switch', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { username },
+      });
+      return resultField(payload, 'session', value => isNativeSession(value) && value.username === username, status);
+    },
+
+    async forgetSavedAccount(username) {
+      const { payload, status } = await send('forget', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { username },
+      });
+      if (payload?.removed !== true) throw invalidResponse(status);
+    },
+
+    async logout({ all = false } = {}) {
       const result = await send('logout', {
         method: 'POST',
-        body: {},
+        body: all ? { all: true } : {},
         requestBaseUrl: '/api/account',
       });
       if (!isRecord(result.payload) || result.payload.loggedOut !== true) throw invalidResponse(result.status);

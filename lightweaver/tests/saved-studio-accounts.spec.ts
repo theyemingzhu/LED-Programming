@@ -1,0 +1,267 @@
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './studioTest';
+
+// Deliberately synthetic. No external request, card, personal browser,
+// credentials, mail, Google or real account is involved in these tests.
+const first = { username: 'paper', displayName: 'Paper Moon', role: 'owner', mustChangePassword: false };
+const second = { username: 'woven', displayName: 'Woven Light', role: 'worker', mustChangePassword: false };
+type Account = typeof first;
+
+async function browserSession(context: BrowserContext, baseURL: string, active: Account | null = first, other: Account[] = []) {
+  const state = {
+    current: active,
+    saved: [...other],
+    google: 'success',
+    loseReply: false,
+    newerChoice: null as Account | null,
+    loseLogout: false,
+    refuseRemember: false,
+    calls: [] as { path: string, expected?: string, method: string, query: string }[],
+  };
+  const save = (account: Account | null) => {
+    if (account && !state.saved.some(item => item.username === account.username)) state.saved.push(account);
+  };
+  await context.routeWebSocket(url => url.host !== new URL(baseURL).host, socket => socket.close());
+  await context.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== baseURL) return route.abort();
+    const path = url.pathname;
+    if (!path.startsWith('/api/')) return route.continue();
+    const json = (data: unknown, status = 200) => route.fulfill({ status, json: data });
+    const error = (code: string, status: number) => json({ error: { code } }, status);
+    const expected = request.headers()['x-lightweaver-account'];
+    const method = request.method();
+    const body = request.postData() && request.postDataJSON();
+    state.calls.push({ path, expected, method, query: url.search });
+    if (path === '/api/account/methods') return json({ enabled: true, google: true, email: true });
+    if (path === '/api/account/session') return state.current ? json({ session: state.current }) : error('unauthenticated', 401);
+    if (path === '/api/account/google/start') {
+      if (state.google === 'success') state.current = second;
+      return route.fulfill({ status: 302, headers: { location: '/?lwSignIn=' + state.google } });
+    }
+    if (expected !== (state.current?.username || '-') && (method !== 'GET' || expected)) return error('account_changed', 409);
+    if (path === '/api/account/saved') return json({ accounts: state.saved.filter(item => item.username !== state.current?.username), limit: 3 });
+    if (path === '/api/account/remember') {
+      if (state.refuseRemember) return error('account_limit', 409);
+      if (!state.current || body.trusted !== true) return error('invalid_request', 400);
+      save(state.current);
+      return json({ remembered: true });
+    }
+    if (path === '/api/account/email/start') return json({ accepted: true });
+    if (path === '/api/account/email/verify') {
+      if (body.code !== '123456') return error('invalid_code', 401);
+      state.current = state.newerChoice || second;
+      return json({ session: second });
+    }
+    if (path === '/api/account/switch' || path === '/api/account/forget') {
+      const target = state.saved.find(item => item.username === body.username);
+      if (!target) return error('account_unavailable', 401);
+      state.saved = state.saved.filter(item => item !== target);
+      if (path === '/api/account/forget') return json({ removed: true });
+      save(state.current);
+      state.current = state.newerChoice || target;
+      if (state.loseReply) return route.abort();
+      return json({ session: target });
+    }
+    if (path === '/api/account/logout') {
+      state.saved = body?.all ? [] : state.saved.filter(item => item.username !== state.current?.username);
+      state.current = null;
+      if (state.loseLogout) return route.abort();
+      return json({ loggedOut: true });
+    }
+    if (path === '/api/library/projects' && method === 'GET') return json({ projects: [] });
+    if (path === '/api/library/accounts' && method === 'GET') return json({ accounts: [] });
+    if (path === '/api/library/cards' && method === 'GET') return json({ cards: [] });
+    if (path === '/api/library/artworks' && method === 'GET') return json({ artworks: [] });
+    return error('not_found', 404);
+  });
+  return state;
+}
+
+async function launch(page: Page, account: Account | null = first) {
+  await page.goto('/#screen=layout');
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', account ? 'Account: ' + account.displayName : 'Sign in');
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
+}
+
+async function openAccounts(page: Page) {
+  await page.getByTestId('topbar-account').click();
+  const panel = page.getByTestId('home-account-page');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const identity = (page: Page) => page.getByTestId('cloud-account-session');
+const saved = (page: Page) => page.getByRole('region', { name: 'Accounts on this browser' });
+const writes = (state: Awaited<ReturnType<typeof browserSession>>) => state.calls.filter(call => call.method === 'POST').map(call => call.path);
+
+test('a trusted browser can add by Google, switch back and reopen without another login', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!);
+  await launch(page);
+  expect(state.calls.some(call => call.path === '/api/account/saved')).toBe(false);
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Lantern at dusk');
+  await page.getByTestId('project-name-input').press('Enter');
+  await openAccounts(page);
+  await expect(identity(page)).toContainText(first.displayName);
+  await named(page, 'Use another account').click();
+  await expect(saved(page)).toContainText('trusted browser');
+  expect(writes(state)).toEqual([]);
+  await named(page, 'Continue with Google').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  await expect(page.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+  expect(state.calls.find(call => call.path.endsWith('/google/start'))?.query).toBe('?add=1');
+  await named(page, 'Switch to Paper Moon').click();
+  await expect(identity(page)).toContainText(first.displayName);
+  await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
+  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+  await page.reload();
+  await expect(identity(page)).toContainText(first.displayName);
+  await named(page, 'Switch to Woven Light').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Lantern at dusk');
+  expect(writes(state)).toEqual(['/api/account/remember', '/api/account/switch', '/api/account/switch']);
+  expect(state.calls.filter(c => c.path.endsWith('/switch')).map(c => c.expected)).toEqual(['woven', 'paper']);
+  expect(state.calls.filter(c => c.path.startsWith('/api/library/') && c.method !== 'GET')).toEqual([]);
+});
+
+test('cancelled Google returns to Account with the previous identity and draft intact', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!);
+  state.google = 'error';
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Use another account').click();
+  await named(page, 'Continue with Google').click();
+  await expect(saved(page)).toContainText('Google sign-in didn’t complete');
+  await expect(identity(page)).toContainText(first.displayName);
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  expect(writes(state)).toEqual(['/api/account/remember']);
+});
+
+test('email verification is explicit and a rejected remember cannot replace the active account', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!);
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Use another account').click();
+  await saved(page).getByLabel('Email address').fill('woven@example.test');
+  await named(page, 'Email me a code').click();
+  await saved(page).locator('input[autocomplete=one-time-code]').fill('123456');
+  expect(writes(state)).toEqual(['/api/account/email/start']);
+  state.refuseRemember = true;
+  await named(page, 'Verify code').click();
+  await expect(saved(page)).toContainText('Sign out of a saved account');
+  await expect(identity(page)).toContainText(first.displayName);
+  expect(writes(state)).toEqual(['/api/account/email/start', '/api/account/remember']);
+  state.refuseRemember = false;
+  await named(page, 'Verify code').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  await expect(named(page, 'Switch to Paper Moon')).toBeVisible();
+  expect(state.calls.filter(c => c.method !== 'GET').map(c => c.expected)).toEqual(['paper', 'paper', 'paper', 'paper']);
+});
+
+test('sign out does not silently resume another session, and ending all sessions removes saved access', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await launch(page);
+  await openAccounts(page);
+  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+  await named(page, 'Sign out').click();
+  await expect(identity(page)).toHaveCount(0);
+  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+  expect(state.current).toBeNull();
+  page.once('dialog', dialog => dialog.accept());
+  await named(page, 'End all sessions here').click();
+  await expect(saved(page)).toHaveCount(0);
+  expect(state.saved).toEqual([]);
+  await page.reload();
+  await expect(named(page, 'Continue with Google')).toBeVisible();
+  await expect(named(page, 'Switch to Woven Light')).toHaveCount(0);
+  expect(writes(state)).toEqual(['/api/account/logout', '/api/account/logout']);
+});
+
+test('switching in another tab pauses the old tab until its worker checks the account', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  await launch(page);
+  const other = await context.newPage();
+  await launch(other);
+  await openAccounts(other);
+  await named(other, 'Switch to Woven Light').click();
+  await expect(identity(other)).toContainText(second.displayName);
+  const notice = page.getByTestId('workspace-notice');
+  await expect(notice).toContainText('Account changed');
+  await notice.getByRole('button', { name: 'Check account' }).click();
+  await expect(page.getByTestId('home-account-page')).toContainText('Online saving is paused');
+  await named(page, 'Check current account').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  expect(writes(state)).toEqual(['/api/account/switch']);
+  await other.close();
+});
+
+test('lost switch response requires a read before any retry', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  state.loseReply = true;
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Switch to Woven Light').click();
+  await expect(named(page, 'Check current account')).toBeVisible();
+  expect(state.current).toEqual(second);
+  await named(page, 'Check current account').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  expect(writes(state)).toEqual(['/api/account/switch']);
+});
+
+for (const route of ['switch', 'email']) {
+  test(`a late ${route} reply cannot open the library of a newer selection`, async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, route === 'switch' ? [second] : []);
+    state.newerChoice = { ...first, username: 'other', displayName: 'Someone Else' };
+    await launch(page);
+    await openAccounts(page);
+    if (route === 'switch') {
+      await named(page, 'Switch to Woven Light').click();
+    } else {
+      await named(page, 'Use another account').click();
+      await saved(page).getByLabel('Email address').fill('woven@example.test');
+      await named(page, 'Email me a code').click();
+      await saved(page).locator('input[autocomplete=one-time-code]').fill('123456');
+      await named(page, 'Verify code').click();
+    }
+    await expect(named(page, 'Check current account')).toBeVisible();
+    expect(state.calls.filter(c => c.expected === 'other' && c.path.startsWith('/api/library/'))).toEqual([]);
+    await named(page, 'Check current account').click();
+    await expect(identity(page)).toContainText('Someone Else');
+  });
+}
+
+test('an interrupted sign out does not leave a false signed-in indicator', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!);
+  state.loseLogout = true;
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Sign out').click();
+  await expect(named(page, 'Check current account')).toBeVisible();
+  await named(page, 'Check current account').click();
+  await expect(named(page, 'Continue with Google')).toBeVisible();
+  expect(writes(state)).toEqual(['/api/account/logout']);
+});
+
+test('a narrow screen distinguishes identical names and only removes the chosen saved account', async ({ page, context, baseURL }) => {
+  const twin = { ...second, username: 'light' };
+  const state = await browserSession(context, baseURL!, first, [second, twin]);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await launch(page);
+  await openAccounts(page);
+  await expect(named(page, 'Switch to Woven Light @woven')).toBeVisible();
+  await expect(named(page, 'Switch to Woven Light @light')).toBeVisible();
+  await expect.poll(() => saved(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  page.once('dialog', dialog => dialog.dismiss());
+  await named(page, 'Remove Woven Light @light from this browser').click();
+  expect(writes(state)).toEqual([]);
+  page.once('dialog', dialog => dialog.accept());
+  await named(page, 'Remove Woven Light @light from this browser').click();
+  await expect(named(page, 'Switch to Woven Light @light')).toHaveCount(0);
+  expect(state.saved).toEqual([second]);
+  expect(writes(state)).toEqual(['/api/account/forget']);
+});

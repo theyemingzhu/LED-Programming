@@ -1,0 +1,44 @@
+.saved-accounts {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 560px;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.saved-account, .saved-accounts-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.saved-accounts-actions {
+  flex-wrap: wrap;
+  color: var(--text-mid);
+  font-size: var(--text-caption);
+}
+.saved-account {
+  padding-inline-end: var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+}
+.saved-account-switch {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-hi);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.saved-account-switch:is(:hover, :focus-visible) { background: var(--bg-elev); }
+.saved-account-switch span { font-size: var(--text-caption); color: var(--text-mid); }
+.saved-account-switch:disabled { opacity: .6; cursor: wait; }
+.saved-accounts-actions .btn { max-width: 100%; white-space: normal; }
+.saved-accounts .studio-sign-in { min-width: 0; }

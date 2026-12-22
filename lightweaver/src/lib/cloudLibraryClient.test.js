@@ -45,6 +45,67 @@ function nativeSession(overrides = {}) {
   };
 }
 
+test('saved accounts use the current login for the request and only a public username as the target', async () => {
+  let current = 'studio-owner';
+  const next = nativeSession({ username: 'studio-worker', displayName: 'Studio Worker', role: 'worker' });
+  const requests = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => current,
+    async fetchImpl(url, { headers, method, body, credentials, cache, redirect }) {
+      assert.equal(credentials, 'same-origin');
+      assert.equal(cache, 'no-store');
+      assert.equal(redirect, 'manual');
+      const path = url.split('/').at(-1);
+      requests.push([path, method, headers['x-lightweaver-account'], body && JSON.parse(body)]);
+      if (path === 'saved') return Response.json({ accounts: [next], limit: 3 });
+      if (path === 'remember') return Response.json({ remembered: true });
+      if (path === 'switch') return Response.json({ session: next });
+      if (path === 'forget') return Response.json({ removed: true });
+      if (path === 'logout') return Response.json({ loggedOut: true });
+      if (path === 'session') return Response.json({ session: next });
+      return Response.json({ accounts: [] });
+    },
+  });
+  assert.deepEqual(await client.listSavedAccounts(), { accounts: [next], limit: 3 });
+  await client.rememberAccount();
+  assert.deepEqual(await client.switchAccount(next.username), next);
+  current = next.username;
+  await client.getAccountSession();
+  await client.listAccounts();
+  await client.forgetSavedAccount('studio-owner');
+  await client.logout();
+  current = '';
+  await client.switchAccount(next.username);
+  await client.logout({ all: true });
+  assert.deepEqual(requests, [
+    ['saved', 'GET', 'studio-owner', undefined],
+    ['remember', 'POST', 'studio-owner', { trusted: true }],
+    ['switch', 'POST', 'studio-owner', { username: next.username }],
+    ['session', 'GET', undefined, undefined],
+    ['accounts', 'GET', next.username, undefined],
+    ['forget', 'POST', next.username, { username: 'studio-owner' }],
+    ['logout', 'POST', next.username, {}],
+    ['switch', 'POST', '-', { username: next.username }],
+    ['logout', 'POST', '-', { all: true }],
+  ]);
+});
+
+test('a stale tab cannot send a write as a different account or accept a different switch target', async () => {
+  const changes = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => 'studio-owner',
+    onAccountChanged: name => changes.push(name),
+    async fetchImpl(url, { headers }) {
+      assert.equal(headers['x-lightweaver-account'], 'studio-owner');
+      if (url.endsWith('/switch')) return Response.json({ session: nativeSession() });
+      return Response.json({ error: { code: 'account_changed', message: 'Please review Account.' } }, { status: 409 });
+    },
+  });
+  await assert.rejects(client.setAccountRole('account-two', 'worker'), error => error.code === 'account_changed');
+  assert.deepEqual(changes, ['studio-owner']);
+  await assert.rejects(client.switchAccount('studio-worker'), CloudLibraryError);
+});
+
 function account(overrides = {}) {
   return {
     id: 'account-one',

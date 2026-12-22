@@ -23,10 +23,10 @@ function GoogleMark() {
 
 // `variant="dialog"` is the centred sign-in window: it brings its own heading,
 // and shows the email box beside Google instead of behind a link.
-export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, saveProjectId, variant = 'inline', origin = 'projects' }) {
+export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeSignIn, expectedAccount, saveProjectId, variant = 'inline', origin = 'projects' }) {
   const inDialog = variant === 'dialog';
   const welcome = variant === 'welcome';
-  const simplified = welcome || variant === 'saved' || variant === 'inline';
+  const simplified = welcome || variant === 'saved' || variant === 'inline' || variant === 'another';
   const { flushProjectAutosave } = useProject();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -37,14 +37,41 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
   const codeField = useRef(null);
   const emailField = useRef(null);
+  const active = useRef(false);
   const baseId = useId();
+
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   useEffect(() => {
     if (recipient) codeField.current?.focus();
   }, [recipient]);
 
-  function startGoogle() {
-    if (!beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { from: origin })) {
+  // Keep the current session only after an explicit choice on a trusted
+  // browser. Opening the form or requesting an email code changes nothing.
+  async function prepare() {
+    try {
+      await beforeSignIn();
+      return active.current;
+    } catch (error) {
+      setNotice(error.code === 'account_limit' ? 'Sign out of a saved account before adding another.'
+        : error.code === 'unsafe_to_switch' ? error.message
+          : 'Couldn’t keep this account signed in. Check your connection and try again.');
+      return false;
+    }
+  }
+
+  async function startGoogle() {
+    if (beforeSignIn) {
+      setBusy(true);
+      setNotice('');
+      const ready = await prepare();
+      setBusy(false);
+      if (!ready) return;
+    }
+    if (!beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { from: origin, add: Boolean(beforeSignIn) })) {
       setNotice('Download a backup of your project before signing in. This browser couldn’t save your draft.');
     }
   }
@@ -53,12 +80,13 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
     setBusy(true);
     setNotice('');
     try {
-      const result = await requestStudioEmailCode(address);
+      const result = await requestStudioEmailCode(address, expectedAccount || '-');
       if (result.ok) {
         setRecipient(address);
         setCode('');
       } else {
-        setNotice(result.reason === 'rate-limited'
+        setNotice(result.reason === 'account-changed' ? 'Account changed. Check the current account before trying again.'
+          : result.reason === 'rate-limited'
           ? 'Wait a moment before requesting another code.'
           : 'Couldn’t send a sign-in code. Try again.');
       }
@@ -78,8 +106,10 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
     setBusy(true);
     setNotice('');
     try {
-      const result = await verifyStudioEmailCode(recipient, code.trim());
-      if (result.ok) await onSignedIn();
+      if (beforeSignIn && !(await prepare())) return;
+      const result = await verifyStudioEmailCode(recipient, code.trim(), expectedAccount || '-');
+      if (result.ok) await onSignedIn({ expectedUsername: result.username });
+      else if (result.reason === 'account-changed') setNotice('Account changed. Check the current account before trying again.');
       else if (result.reason === 'invalid-code') setNotice('That code didn’t work. Try again or request a new code.');
       else if (result.reason === 'rate-limited') setNotice('Too many attempts. Wait a moment and request a new code.');
       else setNotice('Couldn’t verify the code. Try again.');
@@ -100,7 +130,9 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   return (
     <section className={inDialog ? 'studio-sign-in studio-sign-in-dialog' : 'cloud-library-guidance studio-sign-in'}
       aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
-      {!inDialog && <strong id={`${baseId}-title`}>{saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
+      {!inDialog && <strong id={`${baseId}-title`}>{variant === 'another' ? 'Sign in to another account'
+        : saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
+      {variant === 'another' && <p>Only on a trusted browser. Anyone using this browser profile can switch between your accounts and see local drafts.</p>}
       {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
       {!welcome && googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
       {methods.google && !recipient && (

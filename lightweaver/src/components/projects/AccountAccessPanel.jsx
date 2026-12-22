@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
+import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 
 function messageFor(error, fallback) {
   if (error?.code === 'last_owner_required') return 'At least one active owner is required.';
@@ -387,6 +388,15 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     else setBootstrap({ username: '', displayName: '', temporaryPassword: '' });
   };
 
+  if (library.session.error?.code === 'account_changed') return (
+    <section className="cloud-library-guidance">
+      <strong>{library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
+        : library.session.error.reason === 'switch' ? 'Couldn’t confirm the switch' : 'Account changed'}</strong>
+      <p>Online saving is paused. Your draft is still here.</p>
+      <button className="btn primary" type="button" onClick={library.retrySession}>Check current account</button>
+    </section>
+  );
+
   if (!authenticated && (methodsError || (methods?.enabled && (
     library.session.status === 'access-required' || (!methods.google && !methods.email)
   )))) return (
@@ -406,7 +416,12 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
   if ((!methods && !methodsError) || library.session.status === 'loading') return <p role="status">Checking online library access…</p>;
   if (methods?.enabled && !authenticated) {
-    return <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />;
+    return (
+      <>
+        {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
+        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'account' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+      </>
+    );
   }
   if (library.session.status === 'password-change') return <PasswordChange key={sessionBoundary} library={library} />;
   if (library.session.status === 'access-required') return (
@@ -465,5 +480,11 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
   if (part === 'identity') return identity;
   if (part === 'admin') return admin;
-  return <>{identity}{admin}</>;
+  return (
+    <>
+      {identity}
+      {(part === 'account' || part === 'personal') && <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome} />}
+      {part !== 'personal' && admin}
+    </>
+  );
 }
