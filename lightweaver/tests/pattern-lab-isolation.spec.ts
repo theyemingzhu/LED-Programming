@@ -137,7 +137,7 @@ test('Pattern Lab toolbar keeps labeled workflow steps in one row from workspace
     expect(toolbarBox).not.toBeNull();
     expect(toolbarBox!.height).toBeLessThanOrEqual(56);
     await expect(workflow.locator('.plab-workflow-label')).toHaveCount(4);
-    await expect(toolbar.getByRole('status', { name: /private workspace/i })).toBeVisible();
+    await expect(toolbar.getByRole('status', { name: /preview workspace/i })).toBeVisible();
     await expect(toolbar.getByText(/your project and lights stay unchanged/i)).toHaveCount(0);
 
     for (const name of ['Choose', 'Edit', 'Evolve', 'Add to Looks']) {
@@ -225,15 +225,15 @@ test('icon-only actions expose immediate styled tooltips on hover and keyboard f
       : { opacity: '0', visibility: 'hidden' },
   );
 
-  const privateStatus = page.getByRole('status', { name: /private workspace/i });
+  const privateStatus = page.getByRole('status', { name: /preview workspace/i });
   await expect(privateStatus).toHaveAttribute(
     'data-tooltip',
-    'Private workspace: Live preview controls the lights only when enabled',
+    'Preview workspace. Only Live preview controls your lights.',
   );
   await privateStatus.hover();
   await expect.poll(() => tooltipState(privateStatus)).toMatchObject(
     hoverCapable
-      ? { content: '"Private workspace: Live preview controls the lights only when enabled"', opacity: '1', visibility: 'visible' }
+      ? { content: '"Preview workspace. Only Live preview controls your lights."', opacity: '1', visibility: 'visible' }
       : { opacity: '0', visibility: 'hidden' },
   );
 });

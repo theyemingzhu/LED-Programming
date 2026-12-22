@@ -160,7 +160,7 @@ test('removing the selected section preserves the draft and requires an explicit
   const useInProject = page.getByTestId('pattern-lab-use-in-project-promoted').getByRole('button', { name: /Add to Looks|Update in Looks/i });
   await expect(useInProject).toBeVisible();
   await expect(useInProject).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Save private draft', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
   await area.selectOption(PETALS);
   await expect(area).toHaveValue(PETALS);
   await expect(page.getByRole('alert').filter({ hasText: /no longer exists/i })).toHaveCount(0);

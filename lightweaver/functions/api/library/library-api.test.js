@@ -356,6 +356,7 @@ async function call(store, {
   role = 'worker',
   email = 'worker@example.test',
   identity,
+  expectedAccount,
   method = 'GET',
   path = '/projects',
   body,
@@ -368,6 +369,7 @@ async function call(store, {
 } = {}) {
   const hasBody = body !== undefined;
   const headers = new Headers({ 'x-lightweaver-request': requestId });
+  if (expectedAccount) headers.set('X-Lightweaver-Account', expectedAccount);
   if (hasBody) headers.set('content-type', 'application/json');
   if (origin !== null) headers.set('origin', origin);
   const response = await handleLibraryRequest({
@@ -789,6 +791,16 @@ test('rejects unauthenticated requests with a bounded content-free error', async
   assert.equal(payload.error.code, 'unauthenticated');
   assert.equal(typeof payload.error.requestId, 'string');
   assert.doesNotMatch(JSON.stringify(payload), /not-secret|layout|pattern/i);
+});
+
+test('a native tab cannot silently fall through to legacy Access for reads or writes', async () => {
+  for (const route of [{ path: '/session' }, { path: '/projects', method: 'POST', body: {} }]) {
+    const { response, payload } = await call(createMemoryLibraryStore(), {
+      role: 'owner', expectedAccount: 'previous-worker', ...route,
+    });
+    assert.equal(response.status, 409);
+    assert.equal(payload.error.code, 'account_changed');
+  }
 });
 
 test('returns the authenticated owner or worker session', async () => {

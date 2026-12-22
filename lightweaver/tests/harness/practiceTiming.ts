@@ -316,8 +316,8 @@ export function createPracticeCard(
   let wasSilent = false;
   timing.onChange = () => {
     previousChange?.();
-    const silent = timing.state().silent;
-    if (silent && !wasSilent) card.dropFrameSockets();
+    const { silent, silenceReason } = timing.state();
+    if (silent && !wasSilent) card.dropFrameSockets(silenceReason === 'restart');
     wasSilent = silent;
   };
 

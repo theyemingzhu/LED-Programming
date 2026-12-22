@@ -23,6 +23,7 @@ import {
 import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
 import { HELP_BODY_MAX, validateHelpBody } from './darkReports.js';
 import { AccountStoreError } from './accountStore.js';
+import { accountChanged, savedSessionTokens } from './accountAuth.js';
 import { isShareToken } from './projectShares.js';
 import { validateCheckId, validateCheckResult, validateOwnCheckBody, validateOwnCheckId } from './pieceChecks.js';
 import { heldPlateCodes, keptPlateCodes } from './registryKeepers.js';
@@ -113,6 +114,10 @@ function requestIdentifier(request) {
   return supplied && /^[a-zA-Z0-9_-]{1,128}$/.test(supplied)
     ? supplied
     : crypto.randomUUID();
+}
+
+export function librarySessionUnavailable(request) {
+  return errorResponse(503, 'library_unavailable', 'Studio could not check access to the online library. Try again.', requestIdentifier(request));
 }
 
 async function readJson(request, maxBytes) {
@@ -217,6 +222,12 @@ export async function handleLibraryRequest({
     const segments = parsePath(request);
     if (!segments) return errorResponse(404, 'not_found', 'The requested library route was not found.', requestId);
     const { method } = request;
+    const requireAccount = passwordlessAccounts && isNativeIdentity(identity)
+      && method !== 'GET' && method !== 'HEAD' && savedSessionTokens(request).some(Boolean);
+    // A stale native request must not fall through to another person's Access session.
+    if (accountChanged(request, identity, requireAccount)) {
+      return errorResponse(409, 'account_changed', 'The signed-in account changed. Check your account and try again.', requestId);
+    }
 
     if (segments.length === 1 && segments[0] === 'session') {
       if (method !== 'GET') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);

@@ -301,7 +301,7 @@ export type CardSimulator = {
    * it unset, so the socket always accepts.
    */
   frameSocketGate: (() => boolean) | null;
-  dropFrameSockets(): void;
+  dropFrameSockets(restarted?: boolean): void;
   /** Stress knobs (all inert when unset): delay every reply by `ms`. */
   setReplyDelay(ms: number): void;
   /** Answer the next `times` requests to `path` with a cut-off JSON body. */
@@ -2235,7 +2235,13 @@ export function createCardSimulator(
       httpLease = { id: `lease-${++httpLeaseCount}`, windowId, screen };
       httpStreaming = true;
     },
-    dropFrameSockets() {
+    dropFrameSockets(restarted = false) {
+      // A reboot also discards the in-memory HTTP lease. A late frame from
+      // before the restart cannot count as the new stream coming back.
+      if (restarted) {
+        httpLease = null;
+        httpStreaming = false;
+      }
       if (previewPlayback) previewPlayback.streaming = false;
       for (const socket of [...openFrameSockets]) { try { void socket.close({ code: 1006, reason: 'card restarted' }); } catch { /* already closed */ } }
       openFrameSockets.clear();

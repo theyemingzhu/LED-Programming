@@ -182,6 +182,7 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   await page.getByTestId('topbar-projects').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
+  await library.getByText('Manage accounts', { exact: true }).click();
   await library.getByRole('button', { name: 'Art Owners', exact: true }).click();
   await expect(library.getByLabel('New account email')).toBeVisible();
   await library.getByLabel('New account email').fill('buyer@example.test');
@@ -201,6 +202,7 @@ async function ownerPage(page: Page) {
   await page.getByTestId('topbar-account').click();
   const panel = page.getByTestId('home-account-page');
   await expect(panel.getByRole('heading', { name: 'Manage accounts' })).toBeVisible();
+  await panel.getByText('Manage accounts', { exact: true }).click();
   return panel;
 }
 
@@ -237,6 +239,7 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   }]);
   await page.reload();
   await page.getByTestId('topbar-account').click();
+  await panel.getByText('Manage accounts', { exact: true }).click();
   await expect(row.getByRole('combobox')).toHaveValue('owner');
 });
 
@@ -314,22 +317,38 @@ test('an existing address stays in its own role when a filtered add is rejected'
   expect(calls.filter(call => call.body)).toHaveLength(0);
 });
 
-test('an account change without a reply offers a refresh before any second write', async ({ page }) => {
-  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
-  const panel = await ownerPage(page);
-  let writes = 0;
-  await page.route('**/api/library/accounts/account-hand/role', route => {
-    writes++;
-    return route.abort();
+for (const failure of ['network', 'broken response', 'stalled'] as const) {
+  test(`an account change offers a refresh before any second write after ${failure}`, async ({ page }) => {
+    const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+    const panel = await ownerPage(page);
+    let writes = 0;
+    await page.route('**/api/library/accounts/account-hand/role', route => {
+      writes++;
+      if (failure === 'stalled') return;
+      if (failure === 'broken response') return json(route, { account: {} });
+      return route.abort();
+    });
+    const select = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox');
+    await select.selectOption('customer');
+    await expect(panel).toContainText('could not confirm', { timeout: failure === 'stalled' ? 16000 : 3000 });
+    await expect(select).toBeDisabled();
+    await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue('worker');
+    expect(writes).toBe(1);
+    expect(calls.filter(call => call.body)).toHaveLength(0);
   });
-  const select = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox');
-  await select.selectOption('customer');
-  await expect(panel).toContainText('could not confirm', { timeout: 3000 });
-  await expect(select).toBeDisabled();
-  await panel.getByRole('button', { name: 'Refresh accounts' }).click();
-  await expect(select).toBeEnabled();
-  await expect(select).toHaveValue('worker');
-  expect(writes).toBe(1);
+}
+
+test('a stalled account directory offers a read-only refresh before enabling changes', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+  await page.route('**/api/library/accounts', () => {}, { times: 1 });
+  const panel = await ownerPage(page);
+  const refresh = panel.getByRole('button', { name: 'Refresh accounts' });
+  await expect(refresh).toBeEnabled({ timeout: 10000 });
+  await expect(panel.getByRole('button', { name: 'Add account' })).toBeDisabled();
+  await refresh.click();
+  await expect(panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox')).toBeEnabled();
   expect(calls.filter(call => call.body)).toHaveLength(0);
 });
 
@@ -339,6 +358,7 @@ test('an account that came from the staff list says so and points removal to the
   await page.getByTestId('topbar-projects').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
+  await library.getByText('Manage accounts', { exact: true }).click();
   await library.getByRole('button', { name: 'Workers', exact: true }).click();
   await expect(library.getByLabel('New account role')).toHaveValue('worker');
   await page.setViewportSize({ width: 390, height: 844 });

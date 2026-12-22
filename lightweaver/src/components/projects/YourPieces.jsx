@@ -41,7 +41,7 @@ export default function YourPieces() {
       <p className="open-lights-loading" role="status">Checking sign-in…</p>
     </main>
   );
-  if (session.status === 'error') return (
+  if (session.status === 'error' || session.error?.code === 'account_changed') return (
     <main className="screen open-lights" data-testid="pieces-session-problem">
       <section className="open-lights-card">
         <h1>Your pieces</h1>

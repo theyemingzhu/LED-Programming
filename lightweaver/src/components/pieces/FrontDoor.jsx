@@ -13,7 +13,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   const library = useCloudLibrary();
   const [opening, setOpening] = useState(false);
   const checkingAccount = library.session.status === 'loading' && !library.session.signedOutConfirmed;
-  const sessionFailed = library.session.status === 'error';
+  const sessionFailed = library.session.status === 'error' || library.session.error?.code === 'account_changed';
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
   const ready = Boolean(methods?.enabled) && (methods.google || methods.email);
   useEffect(() => { document.getElementById('front-door-title')?.focus?.(); }, []);

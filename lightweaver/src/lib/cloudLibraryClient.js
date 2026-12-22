@@ -317,6 +317,9 @@ function scenesPath(placeId, sceneId) {
 export function createCloudLibraryClient({
   fetchImpl = fetch,
   baseUrl = '/api/library',
+  currentUsername = () => '',
+  currentAuthEpoch = () => 0,
+  onAccountChanged,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
 
@@ -336,18 +339,36 @@ export function createCloudLibraryClient({
     artworkWrite = false,
   } = {}) {
     const headers = { accept: 'application/json' };
+    // Cookies follow the browser. An older tab must still be speaking for
+    // the account on its own screen. A session check discovers who is active.
+    const accountRequest = requestBaseUrl === '/api/account';
+    const username = currentUsername();
+    const authEpoch = currentAuthEpoch();
+    if (accountRequest ? !['session', 'login'].includes(path) : username) {
+      headers['x-lightweaver-account'] = username || '-';
+    }
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
       headers['x-lightweaver-request'] = mutationRequestId || requestId();
     }
 
+    // A stalled account read must not lock startup or the Owner form.
+    // A timed-out change is uncertain. Its caller verifies who is active or
+    // asks for a fresh directory read before another change, without retries.
+    const accountRead = method === 'GET' && (accountRequest || path === 'session'
+      || path === 'accounts' || path.startsWith('accounts/'));
+    const accountChange = method === 'POST' && (accountRequest
+      ? ['remember', 'forget', 'switch', 'logout'].includes(path)
+      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path));
+    // These reads are awaited during sign-in. Keep project transfers and
+    // saves independent of the deadline for listing what is available.
+    const startupRead = method === 'GET' && (path === 'projects' || path.startsWith('assets/'));
+    const timeoutMs = accountRead ? 6_000 : (accountChange || startupRead) ? 12_000 : 0;
     let response;
     try {
       response = await fetchImpl(apiUrl(requestBaseUrl, path, searchParams), {
         method,
-        // A lost read must not keep startup in "loading" indefinitely.
-        // Writes and project downloads have their own lifecycle.
-        ...(path === 'session' && method === 'GET' ? { signal: AbortSignal.timeout(6_000) } : {}),
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',
@@ -375,7 +396,13 @@ export function createCloudLibraryClient({
       });
     }
 
-    if (!response.ok) throw await errorFromResponse(response, { artworkWrite });
+    if (!response.ok) {
+      const error = await errorFromResponse(response, { artworkWrite });
+      // The server may reject a read from just before this tab changed
+      // sessions. Reject the request but never cancel the newer transition.
+      if (error.code === 'account_changed' && currentAuthEpoch() === authEpoch) onAccountChanged?.(username);
+      throw error;
+    }
     if (!jsonContentType(response)) {
       throw invalidResponse(response.status);
     }
@@ -418,10 +445,38 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'session', isNativeSession, result.status);
     },
 
-    async logout() {
+    async listSavedAccounts() {
+      const { payload, status } = await send('saved', { requestBaseUrl: '/api/account' });
+      if (!Number.isInteger(payload?.limit) || payload.limit < 1 || !Array.isArray(payload.accounts)
+        || payload.accounts.length > payload.limit || !payload.accounts.every(isNativeSession)) throw invalidResponse(status);
+      return { accounts: payload.accounts, limit: payload.limit };
+    },
+
+    async rememberAccount() {
+      const { payload, status } = await send('remember', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { trusted: true },
+      });
+      if (payload?.remembered !== true) throw invalidResponse(status);
+    },
+
+    async switchAccount(username) {
+      const { payload, status } = await send('switch', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { username },
+      });
+      return resultField(payload, 'session', value => isNativeSession(value) && value.username === username, status);
+    },
+
+    async forgetSavedAccount(username) {
+      const { payload, status } = await send('forget', {
+        requestBaseUrl: '/api/account', method: 'POST', body: { username },
+      });
+      if (payload?.removed !== true) throw invalidResponse(status);
+    },
+
+    async logout({ all = false } = {}) {
       const result = await send('logout', {
         method: 'POST',
-        body: {},
+        body: all ? { all: true } : {},
         requestBaseUrl: '/api/account',
       });
       if (!isRecord(result.payload) || result.payload.loggedOut !== true) throw invalidResponse(result.status);

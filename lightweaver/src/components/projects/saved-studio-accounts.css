@@ -1,0 +1,70 @@
+.saved-accounts {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 560px;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.saved-account, .saved-accounts-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.saved-accounts-actions {
+  flex-wrap: wrap;
+  color: var(--text-mid);
+  font-size: var(--text-caption);
+}
+.saved-account {
+  padding-inline-end: var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+}
+.saved-account-switch {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-hi);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.saved-account-switch:is(:hover, :focus-visible) { background: var(--bg-elev); }
+.saved-account-name { display: grid; gap: 2px; }
+.saved-account-name > span { font-size: var(--text-caption); color: var(--text-mid); }
+.saved-account-action { font-weight: 600; color: var(--accent); }
+.saved-accounts .saved-account > .btn.ghost-sm { background: transparent; border-color: transparent; color: var(--text-mid); }
+.saved-accounts .saved-account > .btn.ghost-sm:hover { color: var(--text-hi); background: var(--bg-elev); }
+.saved-account-switch:disabled { opacity: .6; cursor: wait; }
+.saved-accounts-actions .btn { max-width: 100%; white-space: normal; }
+.saved-accounts .studio-sign-in { min-width: 0; }
+.home-account .cloud-account-session, .home-account .cloud-account-admin:not([open]) { max-width: 560px; }
+.home-account details.cloud-account-admin:not([open]) { display: block; padding-block: var(--space-3); }
+/* Don't show two email forms at once. Leave an unsent Owner form mounted so
+   cancelling the second sign-in restores the fields exactly as they were. */
+.saved-accounts[data-adding] ~ details.cloud-account-admin { display: none; }
+.home-account .cloud-identity { justify-items: start; gap: 2px; }
+.home-account .cloud-identity > strong { font-size: var(--text-body); }
+.home-account .cloud-identity > span { color: var(--text-mid); }
+.home-account .cloud-identity > span:last-child {
+  font: inherit;
+  font-size: var(--text-caption);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.home-account .cloud-account-session { padding: var(--space-3); }
+.home-account .cloud-account-admin[open] > summary { margin-block-end: var(--space-3); }
+.home-account .cloud-account-admin .home-account-filters { margin-block-end: var(--space-2); }
+.home-account .cloud-account-admin h3 { margin-block: var(--space-3) var(--space-1); }
+.home-account .cloud-account-admin .cloud-account-create { margin-block-start: var(--space-2); }
+.home-account .cloud-account-admin .cloud-account-table-wrap { margin-block-start: var(--space-3); }

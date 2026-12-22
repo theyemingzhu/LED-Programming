@@ -1,3 +1,5 @@
+import { announceAccountChange } from './studioAccountEvents.js';
+
 const LEGACY_SIGN_IN = Object.freeze({ enabled: false, google: false, email: false });
 // A local preview (plain `vite`) has no server, so there is no online library
 // to sign in to. The browser test server keeps the older username form, which
@@ -7,13 +9,17 @@ const GOOGLE_RETURN_KEY = 'lw_studio_google_return_v1';
 let methodsInFlight = null;
 let recentMethods = null;
 
-async function accountRequest(path, body) {
+async function accountRequest(path, body, expectedAccount) {
   const response = await fetch(`/api/account/${path}`, {
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(12_000),
-    headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+    headers: {
+      accept: 'application/json',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(expectedAccount ? { 'x-lightweaver-account': expectedAccount } : {}),
+    },
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
   });
   return response;
@@ -43,37 +49,42 @@ export function readStudioPasswordlessMethods() {
   return methodsInFlight;
 }
 
-export async function requestStudioEmailCode(email) {
-  const response = await accountRequest('email/start', { email });
+export async function requestStudioEmailCode(email, expectedAccount) {
+  const response = await accountRequest('email/start', { email }, expectedAccount);
+  if (response.status === 409) return { ok: false, reason: 'account-changed' };
   if (response.status === 429) return { ok: false, reason: 'rate-limited' };
   if (!response.ok || (await response.json()).accepted !== true) return { ok: false };
   return { ok: true };
 }
 
-export async function verifyStudioEmailCode(email, code) {
-  const response = await accountRequest('email/verify', { email, code });
+export async function verifyStudioEmailCode(email, code, expectedAccount) {
+  const response = await accountRequest('email/verify', { email, code }, expectedAccount);
+  if (response.status === 409) return { ok: false, reason: 'account-changed' };
   if ([400, 401, 403, 410].includes(response.status)) return { ok: false, reason: 'invalid-code' };
   if (response.status === 429) return { ok: false, reason: 'rate-limited' };
-  if (!response.ok || !(await response.json()).session?.username) return { ok: false };
-  return { ok: true };
+  if (!response.ok) return { ok: false };
+  const username = (await response.json()).session?.username;
+  if (typeof username !== 'string' || !username) return { ok: false };
+  announceAccountChange();
+  return { ok: true, username };
 }
 
-export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { shareToken = '', from = 'projects' } = {}) {
+export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { shareToken = '', from = 'projects', add = false } = {}) {
   if (!flushProjectAutosave()) return false;
   try {
     window.sessionStorage.setItem(GOOGLE_RETURN_KEY, JSON.stringify({
       hash: window.location.hash,
       saveProjectId,
-      // Where sign-in started, so the return lands there: the Projects panel
-      // reopens for a sign-in begun from it, anything else just carries on.
-      from: from === 'projects' ? 'projects' : 'studio',
+      from: ['projects', 'account', 'personal'].includes(from) ? from : 'studio',
     }));
   } catch {
     // The draft is already safe in the browser. The screen and save choice may reset.
   }
   // A share link lets this Google sign-in start the visitor's own account.
-  const query = /^[A-Za-z0-9_-]{43}$/.test(shareToken) ? `?share=${shareToken}` : '';
-  window.location.assign(`/api/account/google/start${query}`);
+  const query = new URLSearchParams();
+  if (/^[A-Za-z0-9_-]{43}$/.test(shareToken)) query.set('share', shareToken);
+  if (add) query.set('add', '1');
+  window.location.assign(`/api/account/google/start${query.size ? '?' + query : ''}`);
   return true;
 }
 
@@ -99,7 +110,8 @@ export function studioGoogleSignInReturnHash() {
 }
 
 export function studioGoogleSignInFrom() {
-  return googleReturnState().from === 'studio' ? 'studio' : 'projects';
+  const { from } = googleReturnState();
+  return ['account', 'personal', 'studio'].includes(from) ? from : 'projects';
 }
 
 export function studioGoogleSignInSaveProject() {
@@ -107,6 +119,7 @@ export function studioGoogleSignInSaveProject() {
 }
 
 export function clearStudioGoogleSignInReturn() {
+  if (studioGoogleSignInOutcome() === 'success') announceAccountChange();
   const { hash = '' } = googleReturnState();
   try {
     window.sessionStorage.removeItem(GOOGLE_RETURN_KEY);

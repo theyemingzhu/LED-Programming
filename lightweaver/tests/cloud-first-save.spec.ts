@@ -335,6 +335,98 @@ test('worker switch preserves the original link for the same worker after anothe
   expect(projectWrites(returning)).toEqual(['PUT /projects/remote-1']);
 });
 
+async function pausedProject(page: Page, variation = '') {
+  const first = new LibraryFixture('worker', 'first@example.test');
+  const second = new LibraryFixture('worker', 'second@example.test');
+  await start(page, first);
+  await page.clock.runFor(2300);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  const saved = structuredClone([...first.projects.values()][0]);
+  if (variation === 'another record') saved.id = 'remote-2';
+  if (variation === 'another layout') saved.document.id = 'different-layout';
+  if (variation === 'archived') saved.archived = true;
+  if (variation === 'newer revision') saved.revision += 1;
+  second.projects.set(saved.id, saved);
+  await switchWorker(page, second);
+  if (variation === 'unsaved edit') await rename(page, 'Local change');
+  await page.clock.runFor(2300);
+  await page.getByTestId('topbar-account').click();
+  const account = page.getByTestId('home-account-page');
+  await expect(account.getByText(/Automatic online saving is off\./)).toBeVisible({ timeout: 3000 });
+  expect(projectWrites(second)).toEqual([]);
+  return { account, second, open: account.getByRole('button', { name: 'Open shared project', exact: true }) };
+}
+
+test('reopening identical work in Online library keeps the very first edit', async ({ page }) => {
+  const { second } = await pausedProject(page);
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Paper Lantern', exact: true }).click();
+  await expect(page.getByTestId('projects-panel')).toBeHidden();
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  await page.clock.runFor(1250);
+  expect(projectWrites(second)).toEqual([]);
+  await rename(page, 'First change after reopening');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Waiting to save online', { timeout: 3000 });
+  await page.clock.runFor(2500);
+  await expect.poll(() => second.projects.get('remote-1')?.document.name).toBe('First change after reopening');
+  expect(projectWrites(second)).toEqual(['PUT /projects/remote-1']);
+});
+
+test('a worker can explicitly open the same shared project straight from Account', async ({ page }) => {
+  const { account, second, open } = await pausedProject(page);
+  await expect(open).toBeVisible({ timeout: 2000 });
+  await expect(account.getByRole('button', { name: 'Save project', exact: true })).toHaveCount(0);
+  await open.click();
+  await expect(account).toHaveCount(0);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(second)).toEqual([]);
+  await rename(page, 'Handed over');
+  await expect(page.getByTestId('project-online-status')).toHaveText('Waiting to save online', { timeout: 3000 });
+  await page.clock.runFor(2500);
+  await expect.poll(() => second.projects.get('remote-1')?.document.name).toBe('Handed over');
+  expect(projectWrites(second)).toEqual(['PUT /projects/remote-1']);
+});
+
+test('a failed shared open stays beside the action and retry keeps the draft', async ({ page }) => {
+  const { account, second, open } = await pausedProject(page);
+  await page.route('**/api/library/projects/remote-1', route => json(route, {
+    error: { code: 'library_unavailable', message: 'Could not open this project.' },
+  }, 503), { times: 1 });
+  await open.click();
+  await expect(account.getByRole('alert')).toBeVisible({ timeout: 3000 });
+  await expect(open).toBeEnabled();
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
+  expect(projectWrites(second)).toEqual([]);
+  await open.click();
+  await expect(account).toHaveCount(0);
+  await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
+  expect(projectWrites(second)).toEqual([]);
+});
+
+test('a paused shared project offers one save path in Online library and keeps the copy dialog', async ({ page }) => {
+  const { second } = await pausedProject(page);
+  await page.getByRole('button', { name: 'Online library', exact: true }).click();
+  const panel = page.getByTestId('projects-panel');
+  await expect(panel.getByRole('button', { name: 'Open Paper Lantern' })).toBeVisible();
+  await expect(panel.getByLabel('Online project title')).toHaveCount(0, { timeout: 2000 });
+  const save = panel.getByRole('button', { name: 'Save project', exact: true });
+  await expect(save).toHaveCount(1);
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await expect(dialog.getByLabel('Project title')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save online', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save in browser', exact: true })).toBeVisible();
+  expect(projectWrites(second)).toEqual([]);
+});
+
+for (const reason of ['another record', 'another layout', 'archived', 'newer revision', 'unsaved edit']) {
+  test('no shared shortcut for ' + reason + ' after switching', async ({ page }) => {
+    const { open, second } = await pausedProject(page, reason);
+    await expect(open).toHaveCount(0);
+    expect(projectWrites(second)).toEqual([]);
+  });
+}
+
 test('worker switch on reload does not auto-link a matching shared project or edit it', async ({ page }) => {
   const first = new LibraryFixture('worker', 'first@example.test');
   const second = new LibraryFixture('worker', 'second@example.test');
@@ -347,6 +439,14 @@ test('worker switch on reload does not auto-link a matching shared project or ed
   await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
   await page.clock.runFor(2000);
+  await page.getByTestId('topbar-account').click();
+  const account = page.getByTestId('home-account-page');
+  await expect(account).toContainText(second.email);
+  await expect(account.getByText(/Automatic online saving is off\./)).toBeVisible({ timeout: 3000 });
+  await expect(account.getByText(/Automatic online saving is off\./)).toContainText('Paper Lantern');
+  await expect(account.getByRole('button', { name: 'Save project', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close Projects' }).click();
+  await expect(account).toHaveCount(0);
   await rename(page, 'Changed locally');
   await page.clock.runFor(3000);
   expect(projectWrites(second)).toEqual([]);

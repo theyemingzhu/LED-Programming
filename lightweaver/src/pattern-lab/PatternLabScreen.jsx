@@ -1732,7 +1732,7 @@ export default function PatternLabScreen({
       setActiveWorkflowStep(3);
       return saved;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not save this private draft.');
+      setMessage(error instanceof Error ? error.message : 'Could not save this draft.');
       return null;
     }
   }
@@ -1756,7 +1756,7 @@ export default function PatternLabScreen({
     }
     const named = { ...draft, name: uniqueDraftName(sanitizeDraftName(draft.name, sourceRecipe?.name || 'Untitled design'), drafts, { exceptId: draft.id }) };
     setUndoEntry(null);
-    persistDraft(named, saved => `Saved privately — ${saved.name}`);
+    persistDraft(named, saved => `Draft saved — ${saved.name}`);
   }
 
   function replaceSavedDraft() {
@@ -1824,7 +1824,7 @@ export default function PatternLabScreen({
       });
       void remaining;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not delete this private draft.');
+      setMessage(error instanceof Error ? error.message : 'Could not delete this draft.');
     }
   }
 
@@ -2035,7 +2035,7 @@ export default function PatternLabScreen({
       setDraft(cloneRecipe(normalized));
       setPreviewTime(0);
       setImportErrors([]);
-      setMessage(`Imported ${normalized.name}. Save when you want to keep it privately.`);
+      setMessage(`Imported ${normalized.name}. Save a draft to keep it.`);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'The file is not a valid Pattern Lab recipe.';
       setImportErrors([detail].slice(0, 4));
@@ -2071,15 +2071,15 @@ export default function PatternLabScreen({
               <path d="M7.8 15h8.4"/>
             </svg>
             {/* The room tabs and the breadcrumb already say where this is, so
-                the title stands alone; the private-workspace dot beside it
+                the title stands alone; the preview dot beside it
                 says the one thing that makes it safe to experiment in. */}
             <h1>Pattern Lab</h1>
             <span
               className="plab-private-status"
               role="status"
-              aria-label="Private workspace. Live preview controls the lights only when enabled."
-              title="Private workspace: Live preview controls the lights only when enabled"
-              data-tooltip="Private workspace: Live preview controls the lights only when enabled"
+              aria-label="Preview workspace. Only Live preview controls your lights."
+              title="Preview workspace. Only Live preview controls your lights."
+              data-tooltip="Preview workspace. Only Live preview controls your lights."
               data-tooltip-align="start"
             >
               <span aria-hidden="true" />
@@ -2262,7 +2262,7 @@ export default function PatternLabScreen({
                     <span className="plab-empty-rule" aria-hidden="true" />
                     <h2>{previewBaseSupport.supported ? 'Begin with a pattern' : 'Layer preview unavailable'}</h2>
                     <p>{previewBaseSupport.supported
-                      ? 'Choose a built-in look in the inspector. Pattern Lab makes a private copy you can stretch into a longer, less repetitive experience.'
+                      ? 'Choose a built-in look. Try changes on a copy before adding it to your project.'
                       : previewBaseSupport.message}</p>
                     <button type="button" className="btn primary" onClick={() => {
                       setActiveWorkflowStep(0);
@@ -2378,7 +2378,7 @@ export default function PatternLabScreen({
             )}
             <div className="plab-control-heading">
               <span>Pattern inspector</span>
-              <span>{draft ? 'Private draft' : 'Choose below'}</span>
+              <span>{draft ? 'Draft' : 'Choose below'}</span>
               <button
                 ref={drawerCloseRef}
                 type="button"
@@ -2521,13 +2521,14 @@ export default function PatternLabScreen({
 
             <section className="plab-private-library" aria-labelledby="plab-private-heading">
               <div className="plab-library-heading">
-                <div><span className="plab-section-index">Saved</span><h2 id="plab-private-heading">Private drafts</h2></div>
+                <div><span className="plab-section-index">Pattern Lab</span><h2 id="plab-private-heading">Saved drafts</h2></div>
                 <span>{drafts.length}</span>
               </div>
-              {draftState === 'loading' && <p>Loading private drafts…</p>}
-              {draftState === 'unavailable' && <p role="alert">Private draft storage is unavailable in this browser.</p>}
-              {draftState === 'unrecoverable' && <p role="alert">Private drafts could not be recovered. Existing data was left untouched.</p>}
-              {draftState === 'ready' && drafts.length === 0 && <p>No saved drafts yet. Your first save will be kept in your private workspace.</p>}
+              <p id="plab-draft-visibility">Owners and Workers can see synced drafts.</p>
+              {draftState === 'loading' && <p>Loading drafts…</p>}
+              {draftState === 'unavailable' && <p role="alert">Draft storage is unavailable in this browser.</p>}
+              {draftState === 'unrecoverable' && <p role="alert">Drafts could not be recovered. Existing data was left untouched.</p>}
+              {draftState === 'ready' && drafts.length === 0 && <p>No saved drafts yet.</p>}
               {drafts.length > 0 && (
                 <ul>
                   {drafts.map((saved, index) => (
@@ -2609,21 +2610,24 @@ export default function PatternLabScreen({
               {draft && <div className="plab-actions">
                 <button
                   id="plab-save-private"
+                  aria-describedby="plab-draft-visibility"
+                  title="Owners and Workers can see synced drafts."
                   type="button"
                   className="btn"
                   disabled={!draft || sectionState?.supported === false || !layerTargetValidation.valid}
                   onClick={draft.base?.kind === 'color-journey' ? keepCreativeLook : saveDraft}
                 >{draft.base?.kind === 'color-journey' && creativeSavedVersion
-                    ? 'Update private draft'
-                    : saveOptions?.canReplace ? 'Save new private draft' : 'Save private draft'}</button>
+                    ? 'Update draft'
+                    : saveOptions?.canReplace ? 'Save new draft' : 'Save draft'}</button>
                 {(draft.base?.kind === 'color-journey' ? Boolean(creativeSavedVersion) : saveOptions?.canReplace) && (
                   <button
                     type="button"
                     className="btn"
                     data-testid="pattern-lab-replace-draft"
+                    aria-describedby="plab-draft-visibility"
                     disabled={sectionState?.supported === false || !layerTargetValidation.valid}
                     onClick={draft.base?.kind === 'color-journey' ? saveCreativeCopy : replaceSavedDraft}
-                  >{draft.base?.kind === 'color-journey' ? 'Save new private draft' : saveOptions.replaceLabel}</button>
+                  >{draft.base?.kind === 'color-journey' ? 'Save new draft' : saveOptions.replaceLabel}</button>
                 )}
                 {/* File in/out is library housekeeping, not playing. It is
                     hidden at the peek and half detents (CSS) so the play

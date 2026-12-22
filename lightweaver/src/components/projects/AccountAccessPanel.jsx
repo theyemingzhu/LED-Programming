@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
+import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 
 function messageFor(error, fallback) {
   if (error?.code === 'last_owner_required') return 'At least one active owner is required.';
@@ -135,6 +136,7 @@ function grantOwnerAccess(name) {
 }
 
 function OwnerAccounts({ library, passwordless = false, expanded = false }) {
+  const [visited, setVisited] = useState(!passwordless);
   const [filter, setFilter] = useState('');
   const [accounts, setAccounts] = useState([]);
   const [assignments, setAssignments] = useState({});
@@ -183,9 +185,10 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   };
 
   useEffect(() => {
+    if (!visited && passwordless) return;
     void load();
     return () => { readNumber.current += 1; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visited, passwordless]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (key, action, success, check) => {
     if (locked) return false;
@@ -196,7 +199,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
       if (result.error?.code === 'email_taken') {
         setFilter('');
         await load(null, 'That email already has an account. Check its role in All accounts.');
-      } else if (result.error?.code === 'network_error' || result.error?.status >= 500) {
+      } else if (['network_error', 'invalid_response'].includes(result.error?.code) || result.error?.status >= 500) {
         setReadFailed(true);
         setFilter('');
         setBusy('');
@@ -266,7 +269,8 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   return (
     // Managing who can sign in is occasional owner work, so it stays folded
     // under the library instead of filling the panel every time it opens.
-    <details className="cloud-account-admin" open={expanded || !passwordless}>
+    <details className="cloud-account-admin" open={!passwordless}
+      onToggle={event => { if (event.currentTarget.open) setVisited(true); }}>
       <summary>
         <h4 id="cloud-account-admin-title">Manage accounts</h4>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
@@ -354,6 +358,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [accountPending, setAccountPending] = useState(false);
   const authenticated = library.session.status === 'authenticated';
   const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${library.session.role || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
   const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username);
@@ -387,10 +392,21 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     else setBootstrap({ username: '', displayName: '', temporaryPassword: '' });
   };
 
+  if (library.session.error?.code === 'account_changed') return (
+    <section className="cloud-library-guidance">
+      <strong>{library.session.error.reason === 'sign-in' ? 'Couldn’t confirm sign in'
+        : library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
+        : library.session.error.reason === 'switch' ? 'Couldn’t confirm the switch' : 'Account changed'}</strong>
+      <p>Online saving is paused. Your draft is still here.</p>
+      <button className="btn primary" type="button" onClick={library.retrySession}>Check current account</button>
+    </section>
+  );
+
   if (!authenticated && (methodsError || (methods?.enabled && (
     library.session.status === 'access-required' || (!methods.google && !methods.email)
   )))) return (
     <section className="cloud-library-guidance">
+      {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
       <strong>The online library is unavailable</strong>
       <p>You can still open and save projects in this browser.</p>
       <button type="button" className="btn" onClick={() => {
@@ -406,7 +422,12 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
   if ((!methods && !methodsError) || library.session.status === 'loading') return <p role="status">Checking online library access…</p>;
   if (methods?.enabled && !authenticated) {
-    return <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />;
+    return (
+      <>
+        {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
+        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+      </>
+    );
   }
   if (library.session.status === 'password-change') return <PasswordChange key={sessionBoundary} library={library} />;
   if (library.session.status === 'access-required') return (
@@ -441,7 +462,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
 
   const identity = (
     <div className="cloud-account-session" data-testid="cloud-account-session">
-        <div className="cloud-identity">
+        <div className="cloud-identity" aria-live="polite" aria-atomic="true">
           <span className="cloud-identity-kicker">Signed in as</span>
           <strong title={library.session.displayName}>{library.session.displayName}</strong>
           {/* Passwordless accounts never type a username, so it means nothing to them. */}
@@ -453,7 +474,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
         </div>
         <div className="cloud-account-session-actions">
           {methods?.enabled === false && <button type="button" className="btn ghost-sm" onClick={() => setChangingPassword(true)}>Change password</button>}
-          <button type="button" className="btn ghost-sm" onClick={library.logout}>Sign out</button>
+          <button type="button" className="btn ghost-sm" disabled={accountPending} onClick={() => void library.logout()}>Sign out</button>
         </div>
     </div>
   );
@@ -463,7 +484,25 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
       {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>
   );
-  if (part === 'identity') return identity;
+  const projectNotice = library.session.projectListUnavailable && (
+    <section className="cloud-library-guidance" role="status">
+      <strong>The online library is unavailable</strong>
+      <p>You’re still signed in. Try loading your projects again or work in this browser.</p>
+      <button type="button" className="btn" disabled={accountPending}
+        onClick={() => void library.retrySession({ expectedUsername: library.session.username })}>Try again</button>
+    </section>
+  );
+  if (part === 'identity') return <>{identity}{projectNotice}</>;
   if (part === 'admin') return admin;
-  return <>{identity}{admin}</>;
+  return (
+    <>
+      {identity}
+      {projectNotice}
+      {(part === 'account' || part === 'personal') && (
+        <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome}
+          onPending={setAccountPending} origin={part === 'personal' ? 'personal' : 'account'} />
+      )}
+      {part !== 'personal' && admin}
+    </>
+  );
 }

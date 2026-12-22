@@ -28,7 +28,7 @@ export function useOnline() {
 
 // The quiet corner, like "Connected" in a design app: who is signed in,
 // whether the network is there, and which card is on the line.
-export function HomeStatus({ onOpenCards, showSignIn = true }) {
+export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const online = useOnline();
@@ -36,7 +36,11 @@ export function HomeStatus({ onOpenCards, showSignIn = true }) {
   const { session } = library;
   const signedIn = session.status === 'authenticated';
   const role = session.role ? `${session.role[0].toUpperCase()}${session.role.slice(1)}` : '';
-  const syncLabel = signedIn && library.activeRemoteProject ? library.syncState?.label : '';
+  const libraryUnavailable = signedIn && session.projectListUnavailable;
+  const syncLabel = signedIn && !libraryUnavailable && library.activeRemoteProject ? library.syncState?.label : '';
+  const networkLabel = signedIn
+    ? (!online ? 'Offline' : libraryUnavailable ? 'Library unavailable' : 'Online')
+    : (online ? 'Browser online' : 'Browser offline');
 
   return (
     <div className="home-status" data-testid="home-status">
@@ -44,7 +48,7 @@ export function HomeStatus({ onOpenCards, showSignIn = true }) {
         {signedIn ? (
           <>
             <span className="home-status-dot is-on" aria-hidden="true" />
-            <span className="home-status-text">{projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
+            <span className="home-status-text">{(compactName && session.displayName) || projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
           </>
         ) : (
           <>
@@ -55,8 +59,8 @@ export function HomeStatus({ onOpenCards, showSignIn = true }) {
         )}
       </p>
       <p className="home-status-line" data-kind="network">
-        <span className={`home-status-dot${online ? ' is-on' : ''}`} aria-hidden="true" />
-        <span className="home-status-text">{signedIn ? (online ? 'Online' : 'Offline') : (online ? 'Browser online' : 'Browser offline')}{syncLabel ? ` · ${syncLabel}` : ''}</span>
+        <span className={`home-status-dot${online && !libraryUnavailable ? ' is-on' : ''}`} aria-hidden="true" />
+        <span className="home-status-text">{networkLabel}{syncLabel ? ` · ${syncLabel}` : ''}</span>
       </p>
       <p className="home-status-line" data-kind="card">
         <span className={`home-status-dot${card ? ' is-on' : ''}`} aria-hidden="true" />

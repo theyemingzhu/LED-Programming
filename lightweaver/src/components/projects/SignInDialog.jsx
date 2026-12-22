@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { AccountAccessPanel } from './AccountAccessPanel.jsx';
+import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
 import { useStudioSignInMethods } from './useStudioSignInMethods.js';
@@ -93,7 +94,7 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
   const dialogRef = useRef(null);
   const focusRef = useRef(null);
   const authenticated = library.session.status === 'authenticated';
-  const startedSignedOut = useRef(!authenticated);
+  const startedSignedOut = useRef(!authenticated && from !== 'personal');
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
 
   useEffect(() => {
@@ -103,7 +104,7 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
     onClose();
   }, [authenticated, library.session, onClose, onSignedIn]);
 
-  const passwordless = methods?.enabled && !authenticated && library.session.status !== 'loading'
+  const passwordless = methods?.enabled && !authenticated && library.session.error?.code !== 'account_changed' && library.session.status !== 'loading'
     && library.session.status !== 'access-required' && (methods.google || methods.email);
 
   return (
@@ -133,10 +134,13 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
             </header>
             <div className="sign-in-body">
               {passwordless ? (
-                <PasswordlessSignIn methods={methods} googleOutcome={googleOutcome} variant="dialog" origin={from}
-                  onSignedIn={library.retrySession} />
+                <>
+                  <SavedStudioAccounts methods={methods} />
+                  <PasswordlessSignIn methods={methods} googleOutcome={googleOutcome} variant="dialog" origin={from}
+                    onSignedIn={library.retrySession} />
+                </>
               ) : authenticated ? (
-                <AccountAccessPanel {...{ googleOutcome, methods, methodsError, retryMethods }} part="identity" />
+                <AccountAccessPanel {...{ googleOutcome, methods, methodsError, retryMethods }} part="personal" />
               ) : (
                 <AccountAccessPanel {...{ googleOutcome, methods, methodsError, retryMethods }} />
               )}
