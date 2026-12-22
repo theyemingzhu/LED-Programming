@@ -1769,7 +1769,7 @@ test('customer login always returns to assigned active drafts after an owner vie
   await page.getByLabel('Username', { exact: true }).fill('client');
   await page.getByLabel('Password', { exact: true }).fill('client-password-123');
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('Customer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Art Owner', { exact: true })).toBeVisible();
   await expect(page.getByText('Assigned after owner', { exact: true })).toBeVisible();
 });
 
