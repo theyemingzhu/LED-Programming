@@ -1220,6 +1220,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // event detail). '' for every other way in — footer chip, bridge results —
   // so the panel only pre-selects a flow when a resolver actually asked for it.
   const [connectPanelIntent, setConnectPanelIntent] = useState('');
+  // A constraint on inspection, never permission to start one. The status
+  // bar and the setup screen must respect the very same port selection.
+  const [firstFindPort, setFirstFindPort] = useState(undefined);
   const [cardControlOpen, setCardControlOpen] = useState(false);
   // Every navigation in the shell goes through here: it moves the URL, and the
   // screen follows because it is derived from the URL. Nothing sets the screen
@@ -3500,6 +3503,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // Keep the draft and its controls visible on the next visit.
     enteredFromWelcome: enteredFromWelcome && projectLifecycleLabel === 'New project' && !projectHasUnsavedChanges,
     firstFindAvailable: view === 'card' && !homePage && !connectionCenterOpen && !cardSetupOpen && !cardControlOpen,
+    onFirstFindSelection: setFirstFindPort,
     connected: connected,
     // Patterns can wait for the same verified return on a tab left open.
     // Keep the link's own status polling active during address recovery.
@@ -3862,6 +3866,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         startupUsbChoice={startupUsbChoice}
         clearStartupUsbChoice={setStartupUsbChoice}
         connectIntent={connectPanelIntent}
+        selectedPort={firstFindPort}
         link={cardLink}
         lifecycle={cardLifecycle}
         onOpenSetup={() => {
