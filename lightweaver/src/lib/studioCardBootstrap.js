@@ -22,8 +22,18 @@ import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { singleGrantedEspPort } from './serialPortSelection.js';
 import { helloUsbCard } from './usbCardHello.js';
 import { lanProbesHeld } from './usbInspection.js';
+import { ONLINE_STUDIO_URL } from './runtimeMode.js';
 
 const RECENT_CARD_RECHECK_MS = 1200;
+
+// A paired website session can already read its card over the local network.
+// The local HTTP discovery switch is separate from permission to reuse a
+// cable the owner previously chose for this exact Studio origin.
+function onHostedStudio() {
+  const page = globalThis.window;
+  return page?.isSecureContext === true && page === page.top
+    && page.location?.origin === new URL(ONLINE_STUDIO_URL).origin;
+}
 
 // DHCP can change while the browser is closed. Ask an already-authorized
 // running card once for the missing address. No chooser, reset, scan, or
@@ -126,8 +136,8 @@ function persistAuthority(persistIdentity, expectedCard, authority) {
 // A first visit with no remembered card still probes the two well-known
 // addresses a just-plugged-in card answers on — only when this page can talk
 // to the LAN. That probe only reports the card as found; the owner's explicit
-// Connect action performs the pairing. Public HTTPS cannot probe, and we never
-// sweep the subnet.
+// Connect action performs the pairing. Public HTTPS does no unpaired
+// discovery, and we never sweep the subnet.
 export async function bootstrapStudioCardConnection({
   bootstrapLink = bootstrapCardLink,
   probeTransport = probeCardTransport,
@@ -188,7 +198,7 @@ export async function bootstrapStudioCardConnection({
   const canTry = () => {
     const current = getLinkState();
     const live = readIdentity();
-    return canPushDirect() && !installing && !readUpdateSession() && !probesHeld()
+    return (canPushDirect() || onHostedStudio()) && !installing && !readUpdateSession() && !probesHeld()
       && globalThis.document?.visibilityState !== 'hidden'
       && !disconnectedSinceStart(current) && !isConnected(current) && !current?.handoffCorrelation
       && current?.operationGeneration === generation && live?.id === expectedCard.id

@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';
 import { cardState } from './harness/cardStates';
+import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
+import { testBaseURL } from './testPort.mjs';
 
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1') {
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
@@ -38,10 +40,50 @@ async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1'
       requestPort: async () => { log.chooser++; return port; },
     } });
   }, { cardId, host, granted, bootId, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber });
+  return card;
+}
+
+async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1') {
+  const card = await installCable(page, granted, bootId);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled({ timeout: 20000 });
   expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
   return card;
+}
+
+for (const sameBoot of [true, false]) {
+  test('the website checks a paired cable after an address change ' + (sameBoot ? 'and remembers the new address' : 'but refuses another boot'), async ({ page }) => {
+    const old = '192.168.18.68';
+    const card = await installCable(page, true, sameBoot ? 'boot-matrix-1' : 'previous-boot');
+    await installHttpsStudio(page, testBaseURL);
+    await page.route(`http://${old}/**`, route => route.abort());
+    await page.addInitScript(({ cardId, old }) => {
+      if (localStorage.getItem('lw_card_identity_v1')) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+        version: 1, id: cardId, address: old, exactWritesRequired: true, pickerSelectionId: 'first',
+      }));
+      localStorage.setItem('lw_card_host', old);
+      localStorage.setItem('lw_chip_card_host', old);
+    }, { cardId, old });
+    await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+    const audit = () => page.evaluate(() => (window as any).__firstUsb);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
+    await expect.poll(() => card.requests.some(r => r.path === '/api/status')).toBe(true);
+    await expect.poll(audit).toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+    const link = page.getByTestId('card-link-status');
+    if (sameBoot) {
+      await expect(link).toHaveAttribute('aria-label', /· Connected/i);
+      expect(await saved()).toMatchObject({ id: cardId, address: host, exactWritesRequired: true, pickerSelectionId: 'first' });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(link).toHaveAttribute('aria-label', /· Connected/i);
+      expect(await audit()).toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+    } else {
+      await expect(page.getByRole('button', { name: 'Find my card', exact: true })).toBeEnabled();
+      await expect(link).toHaveAttribute('aria-label', /· Not connected/i);
+      expect(await saved()).toMatchObject({ id: cardId, address: old, pickerSelectionId: 'first' });
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  });
 }
 
 for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-card', true], ['first-run-card-door', false]] as const) {

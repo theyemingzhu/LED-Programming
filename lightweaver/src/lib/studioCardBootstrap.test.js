@@ -40,6 +40,38 @@ test('stale DHCP address heals with one authorized hello and one independent sam
   assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
 });
 
+test('only a top-level secure Studio tab can reuse its website USB grant for a paired card', async t => {
+  const previous = globalThis.window;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  for (const scenario of ['hosted', 'other origin', 'different port', 'insecure', 'embedded', 'unpaired', 'install', 'unavailable']) {
+    const origin = scenario === 'other origin' ? 'https://example.org'
+      : scenario === 'different port' ? 'https://led.mandalacodes.com:8443' : 'https://led.mandalacodes.com';
+    const page = { isSecureContext: scenario !== 'insecure', location: { origin, hash: '' } };
+    page.top = scenario === 'embedded' ? {} : page;
+    globalThis.window = page;
+    const { calls, options, paired, next } = changedAddress({ canPushDirect: () => false });
+    paired.exactWritesRequired = true;
+    const probe = options.probeTransport;
+    options.probeTransport = async args => {
+      const result = await probe(args);
+      if (result.connected) result.readiness.capabilities = { exactWrites: { version: 1 } };
+      return result;
+    };
+    if (scenario === 'unpaired') options.readIdentity = () => null;
+    if (scenario === 'install') options.locationHash = '#screen=flash&mode=install';
+    if (scenario === 'unavailable') options.grantedPort = async () => null;
+    await bootstrapStudioCardConnection(options);
+    if (scenario === 'hosted') {
+      assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
+    } else {
+      assert.deepEqual(calls, scenario === 'unpaired' ? [] : [paired.address], scenario);
+    }
+  }
+});
+
 test('a recent station reply during Layout startup avoids the hotspot and other hostnames', async () => {
   const { options, paired, calls } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();
