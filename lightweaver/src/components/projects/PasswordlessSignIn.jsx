@@ -26,7 +26,7 @@ function GoogleMark() {
 export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, saveProjectId, variant = 'inline', origin = 'projects' }) {
   const inDialog = variant === 'dialog';
   const welcome = variant === 'welcome';
-  const simplified = welcome || variant === 'saved';
+  const simplified = welcome || variant === 'saved' || variant === 'inline';
   const { flushProjectAutosave } = useProject();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -35,8 +35,6 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
-  // The welcome screen, account and sign-in dialog expose email immediately.
-  const [emailOpen, setEmailOpen] = useState(() => inDialog || simplified || variant === 'account' || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
   const codeField = useRef(null);
   const emailField = useRef(null);
   const baseId = useId();
@@ -102,7 +100,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   return (
     <section className={inDialog ? 'studio-sign-in studio-sign-in-dialog' : 'cloud-library-guidance studio-sign-in'}
       aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
-      {!inDialog && <strong id={`${baseId}-title`}>Sign in to open your projects on any computer</strong>}
+      {!inDialog && <strong id={`${baseId}-title`}>{saveProjectId ? 'Sign in to save online' : 'Sign in to open your projects on any computer'}</strong>}
       {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
       {!welcome && googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
       {methods.google && !recipient && (
@@ -113,13 +111,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
       {inDialog && methods.google && methods.email && !recipient && (
         <div className="studio-sign-in-or" aria-hidden="true"><span>or</span></div>
       )}
-      {methods.google && methods.email && !recipient && !emailOpen && (
-        <button type="button" className="studio-sign-in-email-link" onClick={() => {
-          setEmailOpen(true);
-          requestAnimationFrame(() => emailField.current?.focus());
-        }}>Use email instead</button>
-      )}
-      {methods.email && emailOpen && (
+      {methods.email && (
         <form onSubmit={submit}>
           {recipient ? (
             <>
@@ -153,6 +145,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
         </form>
       )}
       {notice && !googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
+      {variant === 'inline' && !recipient && <p>This computer stays signed in while you use it.</p>}
     </section>
   );
 }

@@ -1715,12 +1715,6 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .cloud-library-fold[open] > summary::after { content: '▾'; }
 .cloud-library-fold .cloud-library-tools { gap: 4px; padding: 0 0 var(--pp-gap); }
 
-/* Signed out: no box, one Google button, email behind a link. */
-.studio-sign-in-email-link {
-  justify-self: start; padding: 2px 0; border: 0; background: none;
-  color: var(--text-lo); font: inherit; font-size: var(--text-caption); text-decoration: underline; cursor: pointer;
-}
-.studio-sign-in-email-link:hover { color: var(--text-hi); }
 .cloud-preview-note { margin: 0; color: var(--text-lo); font-size: var(--text-caption); line-height: 1.5; }
 .cloud-preview-note a { color: var(--accent); }
 
