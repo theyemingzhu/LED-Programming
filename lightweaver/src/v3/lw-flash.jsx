@@ -2004,9 +2004,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       && Number.isSafeInteger(summaryManifest.buildNumber) && summaryManifest.buildNumber > 0
       && updateReadiness.buildNumber === summaryManifest.buildNumber;
     const waitingForSummary = firmwareReleasePending && runningCardReady;
-    const deferUpdateDownload = Boolean(!verifiedUpdateRelease && !reinstallRequested && !releaseAttempt
-      && !recoverySession && !interruptedInstallFlowId
-      && (awaitingRememberedCardLink || waitingForSummary || verifiedCurrent || aheadOfRelease));
+    const checkingStatusOnly = !verifiedUpdateRelease && !reinstallRequested && !releaseAttempt
+      && (awaitingRememberedCardLink || waitingForSummary || verifiedCurrent || aheadOfRelease);
+    const deferUpdateDownload = Boolean(!recoverySession && !interruptedInstallFlowId
+      && (factoryReset || checkingStatusOnly));
     useEffect(() => {
       if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
@@ -2028,13 +2029,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     useEffect(() => {
       if (deferUpdateDownload) return undefined;
       let active = true;
+      const controller = new AbortController();
       setUpdateReleaseState({ state: 'loading', release: null, error: '' });
       const testLoader = import.meta.env.DEV && window.__LW_LOAD_UPDATE_RELEASE_FOR_TEST__;
-      const loading = testLoader ? testLoader() : loadVerifiedFirmwareUpdateRelease();
+      const loading = testLoader ? testLoader() : loadVerifiedFirmwareUpdateRelease({ signal: controller.signal });
       Promise.resolve(loading)
         .then(release => { if (active) setUpdateReleaseState({ state: 'ready', release, error: '' }); })
         .catch(error => { if (active) setUpdateReleaseState({ state: 'error', release: null, error: error?.message || String(error) }); });
-      return () => { active = false; };
+      return () => { active = false; controller.abort(); };
     }, [deferUpdateDownload, releaseAttempt]);
 
     useEffect(() => {
