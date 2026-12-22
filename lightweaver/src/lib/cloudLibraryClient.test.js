@@ -45,6 +45,41 @@ function nativeSession(overrides = {}) {
   };
 }
 
+test('only a startup session GET can repeat once on a temporary gateway failure with the original deadline', async () => {
+  for (const status of [502, 503, 504]) {
+    const reads = [];
+    const client = createCloudLibraryClient({
+      async fetchImpl(url, init) {
+        reads.push([url, init.method, init.signal]);
+        if (reads.length === 1) return new Response(null, { status });
+        return Response.json({ session: nativeSession() });
+      },
+    });
+    assert.deepEqual(await client.getAccountSession({ startup: true }), nativeSession());
+    assert.deepEqual(reads.map(([url, method]) => [url, method]), Array(2).fill(['/api/account/session', 'GET']));
+    assert.ok(reads[0][2] instanceof AbortSignal);
+    assert.equal(reads[0][2], reads[1][2]);
+  }
+});
+
+test('no repeat after a denial, backoff request, different account generation or user action', async () => {
+  for (const [status, reason] of [[401], [403], [429], [503, 'backoff'], [503, 'changed'], [503, 'manual'], [503, 'switch']]) {
+    let reads = 0, epoch = 0;
+    const client = createCloudLibraryClient({
+      currentAuthEpoch: () => epoch,
+      async fetchImpl() {
+        reads++;
+        if (reason === 'changed') epoch++;
+        const headers = reason === 'backoff' ? { 'Retry-After': '2' } : {};
+        return new Response(null, { status, headers });
+      },
+    });
+    const result = reason === 'switch' ? client.switchAccount('person') : client.getAccountSession({ startup: reason !== 'manual' });
+    await assert.rejects(result, error => error.status === status);
+    assert.equal(reads, 1, reason || String(status));
+  }
+});
+
 test('saved accounts use the current login for the request and only a public username as the target', async () => {
   let current = 'studio-owner';
   const next = nativeSession({ username: 'studio-worker', displayName: 'Studio Worker', role: 'worker' });

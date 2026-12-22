@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './studioTest';
+import { projectAction } from './harness/projectActions';
 
 // Deliberately synthetic. No external request, card, personal browser,
 // credentials, mail, Google or real account is involved in these tests.
@@ -255,6 +256,67 @@ test('a saved account read from before sign-out cannot interrupt a successful si
     releaseRead();
     releaseLogout();
   }
+});
+
+test('returning to Studio recovers from one unavailable session check without signing in again', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, second, [first]);
+  await page.route('**/api/account/session', route => route.fulfill({
+    status: 503, json: { error: { code: 'unavailable' } },
+  }), { times: 1 });
+  await launch(page, second);
+  await openAccounts(page);
+  await expect(identity(page)).toContainText(second.displayName);
+  await expect(named(page, 'Switch to ' + first.displayName)).toBeVisible();
+  expect(writes(state)).toEqual([]);
+  expect(state.calls.filter(call => call.path === '/api/account/session')).toHaveLength(1);
+});
+
+test('an unavailable session offers one check in Account and Online library without declaring a logout', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  let attempts = 0;
+  let down = true;
+  await page.route('**/api/account/session', route => {
+    attempts += 1;
+    return down ? route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }) : route.fallback();
+  });
+  await page.goto('/#screen=layout');
+  const panel = await openAccounts(page);
+  const check = named(page, 'Check sign-in again');
+  await expect(check).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('Could not check your sign-in');
+  await expect(page.getByTestId('home-status')).not.toContainText('Not signed in');
+  await expect(page.getByTestId('topbar-account')).not.toHaveAttribute('title', 'Sign in');
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  await expect(named(page, 'Email me a code')).toHaveCount(0);
+  await expect(identity(page)).toHaveCount(0);
+  await expect(saved(page)).toHaveCount(0);
+  await named(page, 'Online library').click();
+  await expect(check).toBeVisible();
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  expect(attempts).toBe(2);
+  down = false;
+  await check.click();
+  await expect(identity(page)).toContainText(first.displayName);
+  await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(named(page, 'Switch to ' + second.displayName)).toBeVisible();
+  expect(attempts).toBe(3);
+  expect(writes(state)).toEqual([]);
+});
+
+test('a failed session check in Save leaves local saving available and asks for sign-in only after a denial', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, null);
+  await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
+  await page.goto('/#screen=layout');
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Could not check your sign-in');
+  await projectAction(page, 'Save project');
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await expect(save.getByRole('button', { name: 'Save in browser' })).toBeEnabled();
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  await named(page, 'Check sign-in again').click();
+  await expect(named(page, 'Continue with Google')).toBeVisible();
+  await expect(named(page, 'Email me a code')).toBeVisible();
+  await expect(named(page, 'Check sign-in again')).toHaveCount(0);
+  expect(writes(state)).toEqual([]);
 });
 
 test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {

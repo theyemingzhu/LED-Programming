@@ -225,8 +225,8 @@ export function HomeScreen({
     && !partialCardCopy && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id)
     && !storageLimited && !autosaveStatus?.quarantine
     && (!autosaveStatus?.restoredFrom || autosaveStatus.restoredFrom === 'autosave')
-    && library.session.status === 'unauthenticated';
-  const inlineSignIn = emptyStart && methods?.enabled && !methodsError && (methods.google || methods.email);
+    && (library.session.status === 'unauthenticated' || library.sessionCheckFailed);
+  const inlineSignIn = emptyStart && !library.sessionCheckFailed && methods?.enabled && !methodsError && (methods.google || methods.email);
 
   const isActive = item => {
     if (item.source === 'online') return library.activeRemoteProject?.id === item.id;
@@ -442,6 +442,8 @@ export function HomeScreen({
         <ArtworksList key={findKey} startForm={findKey ? 'find' : null} onProjectOpened={onOpenOnlineProject}
           onOpenPiece={onOpenPiece} firmwareRelease={firmwareRelease} />
       </div>
+    ) : library.sessionCheckFailed ? (
+      <AccountAccessPanel {...{ googleOutcome, methods, methodsError, retryMethods }} />
     ) : (
       <div className="home-empty">
         <p>Sign in to see your artworks and places.</p>
@@ -514,7 +516,7 @@ export function HomeScreen({
           {openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={page !== 'online' && page !== 'account'} compactName={methods?.enabled} />
+        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
       </aside>
 
       <div className="home-main">

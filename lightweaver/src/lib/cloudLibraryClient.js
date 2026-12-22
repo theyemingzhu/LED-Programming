@@ -337,6 +337,7 @@ export function createCloudLibraryClient({
     responseType = 'json',
     requestBaseUrl = baseUrl,
     artworkWrite = false,
+    startupSession = false,
   } = {}) {
     const headers = { accept: 'application/json' };
     // Cookies follow the browser. An older tab must still be speaking for
@@ -366,7 +367,8 @@ export function createCloudLibraryClient({
     const timeoutMs = accountRead ? 6_000 : (accountChange || startupRead) ? 12_000 : 0;
     let response;
     try {
-      response = await fetchImpl(apiUrl(requestBaseUrl, path, searchParams), {
+      const url = apiUrl(requestBaseUrl, path, searchParams);
+      const init = {
         method,
         ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
         credentials: 'same-origin',
@@ -374,7 +376,18 @@ export function createCloudLibraryClient({
         redirect: 'manual',
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-      });
+      };
+      const started = Date.now();
+      response = await fetchImpl(url, init);
+      // The first session lookup can hit a brief gateway outage. Share the
+      // existing deadline and never replay sign-in, a switch or any write.
+      if (startupSession && accountRequest && method === 'GET' && path === 'session' && Date.now() - started < timeoutMs / 2
+        && [502, 503, 504].includes(response.status) && !response.headers.has('retry-after')) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (currentAuthEpoch() === authEpoch && !init.signal.aborted && globalThis.navigator?.onLine !== false) {
+          response = await fetchImpl(url, init);
+        }
+      }
     } catch (cause) {
       throw new CloudLibraryError('network_error', 'The project library could not be reached.', {
         state: 'offline',
@@ -431,8 +444,8 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'session', isNativeSession, result.status);
     },
 
-    async getAccountSession() {
-      const result = await send('session', { requestBaseUrl: '/api/account' });
+    async getAccountSession({ startup = false } = {}) {
+      const result = await send('session', { requestBaseUrl: '/api/account', startupSession: startup });
       return resultField(result.payload, 'session', isNativeSession, result.status);
     },
 

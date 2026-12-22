@@ -104,7 +104,8 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
     onClose();
   }, [authenticated, library.session, onClose, onSignedIn]);
 
-  const passwordless = methods?.enabled && !authenticated && library.session.error?.code !== 'account_changed' && library.session.status !== 'loading'
+  const passwordless = methods?.enabled && !authenticated && !library.sessionCheckFailed
+    && library.session.error?.code !== 'account_changed' && library.session.status !== 'loading'
     && library.session.status !== 'access-required' && (methods.google || methods.email);
 
   return (
@@ -124,7 +125,7 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
           <div className="sign-in-side">
             <header className="sign-in-head">
               <h2 id="sign-in-window-title" ref={focusRef} tabIndex={-1}>
-                {authenticated ? 'Your account' : 'Sign in'}
+                {authenticated ? 'Your account' : library.sessionCheckFailed ? 'Account' : 'Sign in'}
               </h2>
               <p id="sign-in-window-lede">
                 {authenticated
@@ -146,7 +147,7 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
               )}
             </div>
             <footer className="sign-in-foot">
-              {!authenticated && (
+              {!authenticated && !library.sessionCheckFailed && (
                 <p className="sign-in-stay">
                   <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7" /><rect x="3" y="7" width="10" height="7" rx="1.6" /></svg>
                   Sign in once. This computer stays signed in while you use it.
@@ -171,10 +172,10 @@ export function AccountButton({ onOpen }) {
   const signedIn = session.status === 'authenticated';
   const name = session.displayName || session.email || session.username || '';
   const initial = name.trim().charAt(0).toUpperCase();
-  const label = signedIn ? `Account: ${name || 'signed in'}` : 'Sign in';
+  const label = signedIn ? `Account: ${name || 'signed in'}` : library.sessionCheckFailed ? 'Could not check your sign-in' : 'Sign in';
   return (
     <button type="button" className={`link-btn top-action top-account${signedIn ? ' is-signed-in' : ''}`}
-      aria-label="Account" aria-description={label} title={label} data-tooltip={signedIn ? (name || 'Account') : 'Sign in'}
+      aria-label="Account" aria-description={label} title={label} data-tooltip={signedIn ? (name || 'Account') : label}
       data-tooltip-align="end" data-testid="topbar-account" onClick={onOpen}>
       <span className="top-action-icon top-account-mark" aria-hidden="true">
         {signedIn && initial ? <span className="top-account-initial">{initial}</span> : (
