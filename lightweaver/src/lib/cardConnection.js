@@ -273,16 +273,20 @@ export function isFactoryCardStatus(status = {}) {
     || status.source === 'defaults';
 }
 
-async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard }) {
+async function probeCardStatusHost(host, { timeoutMs, fetchImpl, controllers, expectedCard, keepHost }) {
   const ctrl = new AbortController();
   controllers.push(ctrl);
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const response = await fetchImpl(`${cardHostToUrl(host)}/api/status`, { signal: ctrl.signal });
     if (!response?.ok) throw new Error(`status ${response?.status || 'failed'}`);
-    const status = await response.json().catch(() => ({ ok: true }));
+    // A timed-out or truncated body is a missed read, never a successful
+    // reply from an unidentified card. A complete reply still needs its ID.
+    const status = await response.json();
+    ctrl.signal.throwIfAborted();
+    if (!status || typeof status !== 'object' || Array.isArray(status)) throw new Error('Invalid card status');
     if (status?.ok === false) throw new Error(status.error || 'card not ok');
-    const connectedHost = hostFromStatus(status, host);
+    const connectedHost = keepHost ? host : hostFromStatus(status, host);
     const reportedId = statusCardId(status);
     if (expectedCard?.id && reportedId !== expectedCard.id) {
       const error = new Error(reportedId
@@ -331,6 +335,7 @@ export async function discoverCardStatus({
   preferredHost = '',
   expectedCard = readPersistedCardIdentity(),
   activeLink = null,
+  pinLiveRoute = false,
   signal,
   timeoutMs = 900,
   persist = true,
@@ -343,13 +348,18 @@ export async function discoverCardStatus({
   // polling the setup hotspot on every tick. Refusal and the normal bounded
   // fallback still apply. Never turn an unverified host into a probe target.
   const live = hosts.includes(preferredHost) && matchesDirectRoute(activeLink, expectedCard, preferredHost);
-  const firstHost = sessionPreferred || (live ? preferredHost : '');
+  // A live operation holds permission for one host. A background race to
+  // the setup hotspot must not invalidate that permission on a slow reply.
+  // Continue checking the actual route, including identity and boot.
+  const pinned = pinLiveRoute && live;
+  const firstHost = pinned ? preferredHost : sessionPreferred || (live ? preferredHost : '');
   const preferredTierHosts = firstHost ? [firstHost] : cardSpecificHosts(expectedCard);
-  const fallbackHosts = hosts.filter(host => !preferredTierHosts.includes(host));
+  const fallbackHosts = pinned ? [] : hosts.filter(host => !preferredTierHosts.includes(host));
   const controllers = [];
   const priorErrors = [];
   const cancel = () => controllers.forEach(ctrl => ctrl.abort());
   const probe = host => probeCardStatusHost(host, {
+    keepHost: pinned,
     timeoutMs,
     fetchImpl,
     controllers,

@@ -6,6 +6,50 @@ import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
 
+test('an active card operation keeps checking its verified host until the operation ends', async () => {
+  const host = 'lightweaver.local';
+  const card = { id: 'lw-abc' };
+  const status = { cardId: card.id, bootId: 'boot' };
+  const activeLink = { state: 'connected-direct', host, card, readiness: status, validatedBootId: status.bootId };
+  const calls = [];
+  const check = (reply, options = {}) => cardConnection.discoverCardStatus({
+    preferredHost: host, expectedCard: card, activeLink, persist: false, pinLiveRoute: true,
+    fetchImpl: async url => {
+      const at = new URL(url).hostname;
+      calls.push(at);
+      if (at === host && !reply) throw Error('slow response');
+      return { ok: true, json: async () => at === host ? reply : status };
+    },
+    ...options,
+  });
+  assert.equal((await check(null)).connected, false);
+  assert.deepEqual(calls.splice(0), [host]);
+  const wifi = { transport: 'station', transition: 'station', transitionPending: false, stationIp: '192.168.1.21' };
+  assert.equal((await check({ ...status, wifi })).host, host);
+  assert.equal((await check({ ...status, cardId: 'lw-other' })).reason, 'wrong-card');
+  assert.equal((await check({ ok: true })).reason, 'identity-missing');
+  assert.equal((await check({ ...status, bootId: 'next' })).status.bootId, 'next');
+  assert.deepEqual(calls.splice(0), [host, host, host, host]);
+  for (const overrides of [{ pinLiveRoute: false }, { activeLink: null }]) {
+    const fallback = await check(null, overrides);
+    assert.equal(fallback.connected, true);
+    assert.notEqual(fallback.host, host);
+  }
+});
+
+test('a truncated status body is a missed read, not evidence of a card or identity change', async () => {
+  for (const expectedCard of [null, { id: 'lw-abc' }]) {
+    const result = await cardConnection.discoverCardStatus({
+      expectedCard, persist: false,
+      fetchImpl: async () => ({ ok: true, json: async () => { throw new SyntaxError('unexpected end'); } }),
+    });
+    assert.equal(result.connected, false);
+    assert.equal(result.reason, undefined);
+    assert.equal(result.detectedStatus, undefined);
+    assert.ok(result.error instanceof SyntaxError);
+  }
+});
+
 test('only a fresh live startup check for this same direct pairing can seed the first poll', () => {
   const host = '192.168.18.47', now = Date.now();
   const card = { id: 'lw-abc', pickerSelectionId: 'first' };

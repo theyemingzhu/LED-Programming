@@ -11,6 +11,7 @@ import {
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
+import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
 
 // Layout can mount the timeline, wiring and live controls at once. In the
 // local Studio they all watch the same card as the status bar. Keep one
@@ -124,11 +125,18 @@ export function useCardStatus({
           preferredHost: readStoredCardHost(),
           expectedCard: readPersistedCardIdentity(),
           activeLink: getCardLinkState(),
+          pinLiveRoute: hasStudioHardwareOperation(),
           signal: controller.signal,
           timeoutMs,
           persist: false,
         });
         if (!active || controller.signal.aborted || generation !== requestGeneration.current || context !== contextKey()) return;
+        // An operation can start while an older background search is in
+        // flight. Don't switch the very same boot to its other address.
+        const live = getCardLinkState();
+        if (result.connected && hasStudioHardwareOperation() && live.state === 'connected-direct'
+          && live.host !== result.host && live.card?.id && live.card.id === result.status?.cardId
+          && live.validatedBootId && live.validatedBootId === result.status?.bootId) return;
         setState(prev => {
           const next = reduceCardConnectionState(prev, { ...result, allowAdopt: false }, { now: Date.now(), missLimit });
           latestState = next;
