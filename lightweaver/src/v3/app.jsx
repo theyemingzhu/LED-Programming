@@ -3638,7 +3638,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onOpenSwitcherItem={openHomeItem}
         onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
-        onAccount={() => setSignIn({ from: 'studio', outcome: null })}
+        onAccount={() => customerHome || inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
         onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
         returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}

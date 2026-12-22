@@ -35,7 +35,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
   // Google is the one way most owners sign in, so the email form waits behind
   // a link unless Google is unavailable or just failed.
-  const [emailOpen, setEmailOpen] = useState(() => inDialog || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
+  const [emailOpen, setEmailOpen] = useState(() => inDialog || variant === 'account' || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
   const codeField = useRef(null);
   const emailField = useRef(null);
   const baseId = useId();
@@ -122,7 +122,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
         <form onSubmit={submit}>
           {recipient ? (
             <>
-              <p role="status">If <b>{recipient}</b> has access, a code will arrive by email.</p>
+              <p role="status">Enter the code if you receive one at <b>{recipient}</b>.</p>
+              <p>No code? Check spam and ask the Studio owner to confirm this exact address is active. Wait 60 seconds between requests.</p>
               <label htmlFor={`${baseId}-code`}>Sign-in code</label>
               <div className="studio-sign-in-row">
                 <input id={`${baseId}-code`} ref={codeField} className="pm-input" inputMode="numeric"
@@ -137,6 +138,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
             </>
           ) : (
             <>
+              <p>Only approved email addresses can receive codes. Use the address on the staff list or your artwork account, or ask the Studio owner to add you.</p>
               <label htmlFor={`${baseId}-email`}>Email address</label>
               <div className="studio-sign-in-row">
                 <input id={`${baseId}-email`} ref={emailField} className="pm-input" type="email" autoComplete="email"
