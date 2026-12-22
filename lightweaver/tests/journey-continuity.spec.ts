@@ -464,6 +464,18 @@ test('[J08] rapid clicks on the same pattern tile reach the card exactly once', 
   ).toBe(1);
 
   expect(await visibleAlerts(page), 'a double click on the same tile must not raise an alert').toEqual([]);
+
+  // A later, deliberate replay must still go through. Let this response
+  // take longer than a double click and tap again just as it arrives.
+  card.answerAfter('/api/control', 650);
+  const posts = () => card.requests.filter(entry => entry.method === 'POST' && entry.path === '/api/control'
+    && (entry.body as Record<string, unknown> | null)?.patternId === target.id).length;
+  await tile.click();
+  await expect.poll(posts).toBe(2);
+  await expect(page.getByTestId('physical-preview-status')).toHaveText('Preview sent to card');
+  await tile.dispatchEvent('click');
+  await page.waitForTimeout(1000);
+  expect(posts(), 'a repeat at acknowledgement must not resend a slow command').toBe(2);
 });
 
 // ---------------------------------------------------------------------------

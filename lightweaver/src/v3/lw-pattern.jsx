@@ -1736,14 +1736,15 @@ function writeSectionDisplayOrder(projectId, ids) {
       const zone = target?.kind === 'section' ? target.zoneId || target.id : '';
       const signature = JSON.stringify({ look: nextLook, zone, ranges: zone ? target.ranges : null, patch: expectedControlPatch });
       const previous = latestPreviewDelivery.current;
-      const startedAt = performance.now();
-      // A fast acknowledgment can land between the two clicks on a tile.
-      // Fold the repeat into that delivery while allowing a later replay.
+      // While sending, identical requests share a delivery. Measure the
+      // repeat-click window from the acknowledgement so a slow response
+      // can't turn a second tap at confirmation into another command.
       if (previous?.sequence === livePreviewSeq.current && previous.signature === signature
-        && (!previous.confirmed || (browseClick && previous.browseClick && startedAt - previous.startedAt < BROWSE_REPEAT_CLICK_MS))) return;
+        && (previous.confirmedAt === null
+          || (browseClick && previous.browseClick && performance.now() - previous.confirmedAt < BROWSE_REPEAT_CLICK_MS))) return;
       if (livePreviewTimer.current) clearTimeout(livePreviewTimer.current);
       const sequence = ++livePreviewSeq.current;
-      const delivery = { signature, sequence, startedAt, browseClick, confirmed: false };
+      const delivery = { signature, sequence, browseClick, confirmedAt: null };
       latestPreviewDelivery.current = delivery;
       const epoch = restartPickEpoch.current;
       const issuedAt = Date.now();
@@ -1841,7 +1842,7 @@ function writeSectionDisplayOrder(projectId, ids) {
             },
           );
           await restore.pending;
-          delivery.confirmed = true;
+          delivery.confirmedAt = performance.now();
           if (sequence === livePreviewSeq.current && hasCurrentAuthority()) {
             dispatchPreviewAction({ type: 'confirm', revision: sequence });
             setPreviewFailure(null);
