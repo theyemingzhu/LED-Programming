@@ -2837,11 +2837,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       } finally { credentials.password = ''; wifiBusyRef.current = false; }
     };
 
-    const scanWifiUsb = async () => {
+    const scanWifiUsb = async event => {
       const session = wifiSessionRef.current;
       if (!session || wifiBusyRef.current) return;
+      const scanButton = event.currentTarget;
       wifiBusyRef.current = true;
-      setWifiStatus({ state: 'scanning', message: 'Scanning for nearby 2.4 GHz networks…' });
+      const scanning = { state: 'scanning', message: 'Scanning… You can type the network name while you wait.' };
+      setWifiStatus(scanning);
       try {
         const testDeadlineMs = import.meta.env.DEV && window.__LW_USB_WIFI_SCAN_DEADLINE_MS_FOR_TEST__;
         const deadline = Date.now() + (Number.isFinite(testDeadlineMs) ? Math.max(100, testDeadlineMs) : 20_000);
@@ -2857,14 +2859,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             result = await session.scan({ refresh });
             if (!currentSession()) return;
             refresh = false;
-            if (waitingForBusy && result.scanning) setWifiStatus({ state: 'scanning', message: 'Scanning for nearby 2.4 GHz networks…' });
+            if (waitingForBusy && result.scanning) setWifiStatus(scanning);
             waitingForBusy = false;
             if (!result.scanning) break;
           } catch (error) {
             if (!currentSession()) return;
             if (error?.code !== 'busy') throw error;
             waitingForBusy = true;
-            setWifiStatus({ state: 'scanning', message: 'Card is busy. Waiting to scan nearby networks…' });
+            setWifiStatus({ state: 'scanning', message: 'Card is busy. You can type the network name while you wait.' });
           }
           if (Date.now() >= deadline) break;
           await new Promise(resolve => setTimeout(resolve, refresh ? 1_000 : 600));
@@ -2875,7 +2877,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           return;
         }
         setWifiNetworks(result.networks);
-        setWifiStatus({ state: 'ready', message: result.scanning ? 'Scan is still running. Enter the network name or scan again.' : result.networks.length ? 'Choose a network below, or enter a hidden network name.' : 'No networks found. Enter the network name or try scanning again.' });
+        setWifiStatus({ state: 'ready', message: result.scanning ? 'Scan is still running. Type the network name or scan again.'
+          : result.networks.length ? 'Choose a network below or type its name.'
+            : 'No networks found. Type the network name below or scan again.' });
+        // Only move on for someone still waiting on Scan. They may already
+        // have started typing in another field while the card was looking.
+        if (!result.scanning && !result.networks.length && document.activeElement === scanButton) {
+          document.getElementById('usb-wifi-ssid')?.focus();
+        }
       } catch (error) {
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
           await session.close();
@@ -2987,6 +2996,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {wifiPageError && <p role="alert">{wifiPageError}</p>}
       </section>
     );
+    const scanningWifi = wifiStatus.state === 'scanning';
+    const showScan = installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave;
+    const showNetworkStatus = showScan && ['ready', 'scanning', 'error'].includes(wifiStatus.state);
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
@@ -2994,33 +3006,36 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
             : factoryReset && installState !== 'wifi-setup'
               ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
-              : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
+              : installState !== 'wifi-setup'
+                ? 'Type your home or gallery 2.4 GHz Wi-Fi name and password now, or leave both fields blank to scan after installation. Keep USB connected.'
+                : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
             <div>
               <p>Keep this computer on its normal network.</p>
               <p>Choose your home or gallery network, not the Lightweaver setup hotspot.</p>
-              <p>If you do not know the network name, leave the fields blank and scan nearby networks from this card after installation.</p>
-              <p>Wi-Fi names can use up to 32 bytes. Some non-English characters use more than one byte.</p>
+              {installState !== 'wifi-setup' && <p>If you do not know the network name, leave the fields blank and scan nearby networks from this card after installation.</p>}
+              <p>You can type a hidden network’s name here. Wi-Fi names can use up to 32 bytes. Some non-English characters use more than one byte.</p>
               <p>Wi-Fi details go only to this verified card over USB. Studio never saves them.</p>
               <p>You can set up Wi-Fi later on the card setup page.</p>
             </div>
           </details>
         </div>
-        <fieldset disabled={wifiBusy || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
-          <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
-          <div className="usb-wifi-network-row">
-            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
-              aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : undefined}
-              autoComplete="off" spellCheck={false} placeholder="2.4 GHz network name" />
-            {installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave && (
-              <button type="button" className="btn" onClick={scanWifiUsb}>Scan nearby networks</button>
-            )}
-          </div>
-          {wifiNetworks.length > 0 && <select aria-label="Nearby Wi-Fi networks" value="" onChange={event => {
+        <fieldset disabled={(wifiBusy && !scanningWifi) || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
+          {showScan && (
+            <div className="usb-wifi-network-row">
+              <button type="button" className="btn" aria-disabled={scanningWifi} onClick={scanningWifi ? undefined : scanWifiUsb}>Scan nearby networks</button>
+              {showNetworkStatus && <p id="usb-wifi-network-status" role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p>}
+            </div>
+          )}
+          {wifiNetworks.length > 0 && <select aria-label="Nearby Wi-Fi networks" disabled={scanningWifi} value="" onChange={event => {
             const network = wifiNetworks[Number(event.target.value)];
             if (network) { setWifiSsid(network.ssid); setWifiOpenNetwork(!network.secure); setWifiPassword(''); setWifiPasswordVisible(false); }
-          }}><option value="">Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
+          }}><option value="" disabled>Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
+          <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
+          <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
+            aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : showNetworkStatus ? 'usb-wifi-network-status' : undefined}
+            autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="Type the network name here" />
           <label htmlFor="usb-wifi-password">Wi-Fi password</label>
           <div className="usb-wifi-password-row">
             <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword}
@@ -3038,7 +3053,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
         </fieldset>
         {installState === 'wifi-setup' && <>
-          <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
+          {!showNetworkStatus && <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>}
           {wifiStatus.state === 'failed' && wifiStatus.diagnostics && <details className="usb-wifi-help" data-testid="usb-wifi-failure-details">
             <summary>Connection details</summary>
             <p>Stage: {wifiStatus.diagnostics.stage || 'not reported'}</p>
