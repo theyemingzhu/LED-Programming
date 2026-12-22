@@ -3,6 +3,7 @@ import { readSessionCookie } from './_shared/accountAuth.js';
 import { createD1AccountStore } from './_shared/accountStore.js';
 import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.js';
 import { handleLibraryRequest } from './_shared/router.js';
+import { createDarkReports } from './_shared/darkReports.js';
 import { createD1R2LibraryStore } from './_shared/store.js';
 import { registryKeeperReader } from './_shared/registryKeepers.js';
 import { registryPlateReader } from './_shared/registryPlates.js';
@@ -70,6 +71,7 @@ export async function handleLibraryPagesRequest(context, options = {}) {
     registryKeepers: registryKeeperReader(context.env, injectedKeepers),
     registryLight: pieceLightWriter(context.env, injectedLight),
     registryPlates: registryPlateReader(context.env, injectedPlates),
+    reports: createDarkReports(context.env, { waitUntil: context.waitUntil?.bind(context) }),
     maxBytes,
     store,
   });

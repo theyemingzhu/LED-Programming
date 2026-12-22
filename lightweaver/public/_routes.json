@@ -9,6 +9,8 @@
     "/api/handoff/*",
     "/api/piece",
     "/api/piece/*",
+    "/api/help",
+    "/api/help/*",
     "/api/firmware/update-grant",
     "/api/owner/studio"
   ],

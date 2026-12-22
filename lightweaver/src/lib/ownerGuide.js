@@ -12,6 +12,8 @@
 // directProbingBlocked, components/pieces/PieceRemote.jsx).
 // A card's headline and line together stay under MAX_CARD_WORDS words.
 
+import { helpWords } from './darkPiece.js';
+
 export const MAX_CARD_WORDS = 16;
 
 // The drawings that exist (components/pieces/guideArt.jsx draws exactly these).
@@ -56,11 +58,11 @@ export const GUIDE_FIND = {
   button: 'Find my piece',
 };
 
-// When the piece did not answer: the one thing worth checking next.
+// The browser was told no. A piece that simply does not answer gets the dark
+// piece path instead (lib/darkPiece.js, components/pieces/DarkHelp.jsx).
 export const GUIDE_SAME_WIFI = {
   art: 'same-wifi',
   headline: 'Same Wi-Fi as your piece?',
-  line: 'Join it, then try again.',
   lineDenied: 'Allow it in site settings, then try again.',
   button: 'Try again',
   quiet: 'New Wi-Fi',
@@ -130,7 +132,7 @@ export function guideTiles({ pieces = [], blocked = false } = {}) {
 export function allGuideCards() {
   return [
     GUIDE_WELCOME, GUIDE_COMPUTER, ...GUIDE_WIFI_STEPS,
-    GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
+    ...Object.values(helpWords('Lotus')), GUIDE_SIGN_IN, GUIDE_CODE, GUIDE_FIND, { ...GUIDE_SAME_WIFI, line: GUIDE_SAME_WIFI.lineDenied },
     { headline: GUIDE_FIRST_LIGHT.button, line: '' }, { headline: GUIDE_MORE.button, line: '' }, ...GUIDE_TILES.map(tile => ({ headline: tile.label, line: '' })),
   ];
 }
