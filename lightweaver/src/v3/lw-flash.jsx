@@ -1891,7 +1891,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setUsbFirmwareRead({ state: 'reading', progress: 0, bytesRead: 0, totalBytes: 0 });
       firmwareReadRef.current.done = readConnectedEspFirmwareIdentity(loader, hardware, {
         verifiedRelease: updateReleaseState.state === 'ready' ? updateReleaseState.release : null,
-        shouldStop: () => !live() || installingRef.current,
+        shouldStop: () => !live(),
+        yieldToInstall: () => installingRef.current,
         onReadFailure: invalidate,
         onProgress: ({ bytesRead, totalBytes }) => {
           if (live()) {
@@ -2886,28 +2887,28 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const install = async () => {
       if (!eraseConfirmed || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
-      if (!holdsUsbCard(cardState.hardware.cardId)) {
-        setEraseConfirmed(false);
-        clearWifiForm();
-        setCardState({ state: 'error', hardware: null, error: 'Check this USB card again. Nothing was erased.' });
-        return;
-      }
       installingRef.current = true;
       setWifiPasswordVisible(false);
-      if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
-      inspectionRef.current = null;
-      await stopFirmwareRead();
-      if (inspectionInvalidRef.current) {
+      setInstallState('installing');
+      setProgress(0);
+      // Stop at the boundary of the current version read. Cancelling
+      // mid-packet would require a second USB inspection even on success.
+      await firmwareReadRef.current.done;
+      if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
         installingRef.current = false;
         await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
+        if (!mountedRef.current) return;
+        setInstallState('idle');
+        setEraseConfirmed(false);
+        clearWifiForm();
         setCardState({ state: 'error', hardware: null,
           error: 'USB firmware inspection failed. Select this exact USB card again before installing. Nothing was written.' });
         return;
       }
+      clearActiveUsbInspection(inspectionRef.current);
+      inspectionRef.current = null;
       const { manifest, bytes } = releaseState.release;
       const file = new File([bytes], `lightweaver-${manifest.firmwareVersion}.bin`, { type: 'application/octet-stream' });
-      setInstallState('installing');
-      setProgress(0);
       let handedToFlashWorkflow = false;
       try {
         const record = await persistProject();
@@ -3405,13 +3406,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 <p>Installing Lightweaver erases the card's current firmware, Wi-Fi details, patterns, and settings. Your Studio project stays here.</p>
               </div>
               <label>
-                <input type="checkbox" checked={eraseConfirmed} onChange={(event) => setEraseConfirmed(event.target.checked)} />
+                <input type="checkbox" checked={eraseConfirmed} disabled={installState === 'installing'} onChange={(event) => setEraseConfirmed(event.target.checked)} />
                 <span>I understand this will erase everything currently stored on this card.</span>
               </label>
               <div className="install-confirm-action">
                 <button className="btn-lg" type="button" onClick={install} disabled={!eraseConfirmed || invalidBeforeInstall || installState === 'installing' || installState === 'observing'}>
                   {installState === 'installing'
-                    ? 'Installing…'
+                    ? usbFirmwareRead.state === 'reading' ? 'Finishing USB check…' : 'Installing…'
                     : installState === 'observing'
                       ? 'Checking how the card restarted…'
                       : 'Erase card and install Lightweaver'}

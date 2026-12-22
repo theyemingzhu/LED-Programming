@@ -316,6 +316,34 @@ test('an exploratory deadline after a complete flash packet keeps the USB card u
   assert.equal(loader.FLASH_READ_TIMEOUT, 100_000);
 });
 
+test('a confirmed install can take the loader after exactly one complete pending packet', async () => {
+  for (const packet of [1, 2, 3]) {
+    for (const outcome of ['ok', 'short', 'failed', 'cancelled']) {
+      let reads = 0;
+      const failures = [];
+      const loader = {
+        FLASH_READ_TIMEOUT: 100_000,
+        async readFlash(_address, size) {
+          ++reads;
+          if (reads === packet && outcome === 'failed') throw new Error('serial error');
+          return new Uint8Array(size - Number(reads === packet && outcome === 'short')).fill(0x41);
+        },
+      };
+      const identity = await readLightweaverFirmwareIdentity(loader, {
+        yieldToInstall: () => reads >= packet,
+        shouldStop: () => reads >= packet && outcome === 'cancelled',
+        onReadFailure: failure => failures.push(failure.reason),
+      });
+      assert.equal(identity, null);
+      assert.equal(reads, packet);
+      assert.equal(loader.FLASH_READ_TIMEOUT, 100_000);
+      assert.deepEqual(failures, {
+        ok: [], short: ['incomplete-flash-read'], failed: ['flash-read-failed'], cancelled: ['cancelled-during-read'],
+      }[outcome]);
+    }
+  }
+});
+
 test('a late cancellation or OTA selector read failure invalidates the held loader', async () => {
   const flash = await signed2070Flash();
   let cancelled = false;

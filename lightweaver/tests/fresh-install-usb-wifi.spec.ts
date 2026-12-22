@@ -735,6 +735,49 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   expect(persisted).not.toContain(PASSWORD);
 });
 
+for (const packet of ['complete', 'short', 'failed'] as const) {
+  test(`install pressed during a firmware read waits for a ${packet} packet without repeating the write`, async ({ page, request }) => {
+    await openFreshInstaller(page, request, 'connected', { skipFind: true });
+    await page.evaluate(packet => {
+      const w = window as any;
+      const find = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        const result = await find();
+        const fixture = w.__usbWifiFixture;
+        fixture.reads = 0;
+        result.connection.loader.readFlash = async (_address: number, length: number) => {
+          fixture.reads++;
+          await new Promise<void>(resolve => { w.__finishRead = resolve; });
+          if (packet === 'failed') throw new Error('read stopped');
+          return new Uint8Array(packet === 'short' ? length - 1 : length).fill(0xff);
+        };
+        return result;
+      };
+    }, packet);
+    await page.getByRole('button', { name: 'Find connected card' }).click();
+    await page.waitForFunction(() => !!(window as any).__finishRead);
+    await install(page);
+    await expect(page.getByRole('button', { name: 'Finishing USB check…' })).toBeDisabled({ timeout: 1500 });
+    await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).toBeDisabled();
+    await expect(page.getByTestId('usb-wifi-password')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Change connected card' })).toBeDisabled();
+    const audit = () => page.evaluate(() => {
+      const { reads, flashWrites } = (window as any).__usbWifiFixture;
+      return { reads, flashWrites };
+    });
+    expect(await audit()).toEqual({ reads: 1, flashWrites: [] });
+    await page.evaluate(() => (window as any).__finishRead());
+    if (packet === 'complete') {
+      await expect.poll(audit, { timeout: 4000 }).toEqual({ reads: 1, flashWrites: [{ eraseAll: true, addresses: [0] }] });
+      await expect(page.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeVisible();
+    } else {
+      await expect(page.getByRole('alert')).toContainText('Nothing was written');
+      await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+      expect(await audit()).toEqual({ reads: 1, flashWrites: [] });
+    }
+  });
+}
+
 test('invalid Wi-Fi is caught before erasing, with a way to set it up later', async ({ page, request }) => {
   await openFreshInstaller(page, request);
   const erase = page.getByRole('button', { name: 'Erase card and install Lightweaver' });
