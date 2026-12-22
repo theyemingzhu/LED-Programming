@@ -68,7 +68,7 @@ import './styles/lw-phone.css';
 import './styles/installed-app.css';
 // Fit and finish: one focus ring, eased hovers, field feel (steps, scrub, Enter and Escape).
 import './polish.js';
-import App from './v3/app.jsx';
+import App, { prepareInitialScreen } from './v3/app.jsx';
 import { createOfflineUpdateController } from './lib/offlineUpdate.js';
 import { startInstallApp } from './lib/installApp.js';
 import { detectRuntimeMode } from './lib/runtimeMode.js';
@@ -109,4 +109,6 @@ try {
 globalThis.__LW_RUNTIME_MODE__ = runtimeMode;
 globalThis.__LW_OFFLINE_UPDATE__ = offlineUpdate;
 
-root.render(<App projectRepository={projectRepository} offlineUpdateController={offlineUpdate} />);
+void prepareInitialScreen().then(() => {
+  root.render(<App projectRepository={projectRepository} offlineUpdateController={offlineUpdate} />);
+}).catch(() => window.showStudioStartupFailure());

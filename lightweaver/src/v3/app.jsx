@@ -469,6 +469,16 @@ if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
 bootstrapFirstRunSetupRoute();
 
+// A saved layout and its menus must mount with the project. Suspending
+// only the canvas leaves a blank editor active during project restore.
+// Only a direct USB install can skip the editor at startup.
+export async function prepareInitialScreen() {
+  const hash = originalStudioEntryHash;
+  if (studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
+    && cardRouteFromHash(hash).section === 'install') return;
+  SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+}
+
 /* ---------- tiny icon set (stroked, 1.6) ---------- */
 const I = {
   setup: <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="11" cy="18" r="2.2"/></svg>,
