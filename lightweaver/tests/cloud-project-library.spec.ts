@@ -23,8 +23,8 @@ async function openLibrary(page: Page) {
 
 // Account management is its own page on Home, for owners.
 async function openPeople(page: Page) {
-  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'People and access', exact: true }).click();
-  await expect(page.getByTestId('home-people-page')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(page.getByTestId('home-account-page')).toBeVisible();
 }
 
 async function waitForAuthenticatedAssets(page: Page) {
@@ -1769,7 +1769,7 @@ test('customer login always returns to assigned active drafts after an owner vie
   await page.getByLabel('Username', { exact: true }).fill('client');
   await page.getByLabel('Password', { exact: true }).fill('client-password-123');
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('Customer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Art Owner', { exact: true })).toBeVisible();
   await expect(page.getByText('Assigned after owner', { exact: true })).toBeVisible();
 });
 

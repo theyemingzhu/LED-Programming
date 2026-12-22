@@ -124,7 +124,8 @@ function ArtworkAccess({ library, account }) {
 
 const EMPTY_ACCOUNT = { username: '', email: '', displayName: '', role: 'worker', temporaryPassword: '' };
 
-function OwnerAccounts({ library, passwordless = false }) {
+function OwnerAccounts({ library, passwordless = false, expanded = false }) {
+  const [filter, setFilter] = useState('');
   const [accounts, setAccounts] = useState([]);
   const [assignments, setAssignments] = useState({});
   const [form, setForm] = useState(EMPTY_ACCOUNT);
@@ -169,8 +170,11 @@ function OwnerAccounts({ library, passwordless = false }) {
     const email = form.email.trim();
     const input = passwordless ? { email, displayName, role } : { username, displayName, role, temporaryPassword };
     const succeeded = await run('create', () => library.createAccount(input),
-      passwordless ? `Added ${email}.` : `Created @${username}.`);
-    if (succeeded) setForm(EMPTY_ACCOUNT);
+      passwordless ? `Added ${email}. They can now request a sign-in code with this email.` : `Created @${username}.`);
+    if (succeeded) {
+      setForm({ ...EMPTY_ACCOUNT, role });
+      if (filter) setFilter(role);
+    }
   };
 
   const reset = async account => {
@@ -188,11 +192,27 @@ function OwnerAccounts({ library, passwordless = false }) {
   return (
     // Managing who can sign in is occasional owner work, so it stays folded
     // under the library instead of filling the panel every time it opens.
-    <details className="cloud-account-admin" open={!passwordless}>
+    <details className="cloud-account-admin" open={expanded || !passwordless}>
       <summary>
         <h4 id="cloud-account-admin-title">Manage accounts</h4>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
       </summary>
+      {expanded && (
+        <>
+          <div className="home-account-filters" role="group" aria-label="Filter accounts">
+            {[['', 'All accounts'], ['worker', 'Workers'], ['customer', 'Art Owners']].map(([role, label]) => (
+              <button key={role} type="button" className="btn" aria-pressed={filter === role} disabled={busy === 'create'}
+                onClick={() => {
+                  setFilter(role);
+                  if (role) setForm(current => ({ ...current, role }));
+                }}>{label}</button>
+            ))}
+          </div>
+          <p>Workers can edit Studio projects. Art owners get access to the projects, artworks and places you assign.</p>
+          <h3>Create account</h3>
+          {passwordless && <p>Add the exact email they’ll use to sign in. They request their own code from Account.</p>}
+        </>
+      )}
       <form className={`cloud-account-create${passwordless ? ' is-passwordless' : ''}`} onSubmit={create}>
         {passwordless
           ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" required maxLength={254}
@@ -202,15 +222,16 @@ function OwnerAccounts({ library, passwordless = false }) {
         <input className="pm-input" aria-label="New account display name" placeholder="Display name" required maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
         <select className="pm-input" aria-label="New account role" value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
           <option value="worker">Worker</option>
-          <option value="customer">Customer</option>
+          <option value="customer">Art Owner</option>
         </select>
         {!passwordless && <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" placeholder="Temporary password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />}
         <button type="submit" className="btn primary" disabled={busy === 'create'}>{passwordless ? 'Add account' : 'Create account'}</button>
       </form>
+      {expanded && notice && <p className="cloud-library-notice" role="status">{notice}</p>}
       <div className="cloud-account-table-wrap">
         <table className="cloud-account-table">
           <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Access</th></tr></thead>
-          <tbody>{accounts.map(account => {
+          <tbody>{accounts.filter(account => !filter || account.role === filter).map(account => {
             const isSelf = account.username === library.session.username;
             const accountAssignments = assignments[account.id] || [];
             const assignedIds = new Set(accountAssignments.map(assignment => assignment.projectId));
@@ -220,7 +241,7 @@ function OwnerAccounts({ library, passwordless = false }) {
                 <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span>{account.fromStaffList && <span className="cloud-account-staff-note">From the staff list</span>}</td>
                 <td>
                   <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || busy === `role-${account.id}`} value={account.role} onChange={event => run(`role-${account.id}`, () => library.setAccountRole(account.id, event.target.value), `Updated @${account.username}’s role.`)}>
-                    <option value="owner">Owner</option><option value="worker">Worker</option><option value="customer">Customer</option>
+                    <option value="owner">Owner</option><option value="worker">Worker</option><option value="customer">Art Owner</option>
                   </select>
                 </td>
                 <td><span className={`cloud-account-status is-${account.status}`}>{account.status}</span></td>
@@ -246,7 +267,7 @@ function OwnerAccounts({ library, passwordless = false }) {
           })}</tbody>
         </table>
       </div>
-      {notice && <p className="cloud-library-notice" role="status">{notice}</p>}
+      {!expanded && notice && <p className="cloud-library-notice" role="status">{notice}</p>}
     </details>
   );
 }
@@ -261,7 +282,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const authenticated = library.session.status === 'authenticated';
   const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${library.session.role || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
   const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username);
-  const roleLabel = useMemo(() => library.session.role ? `${library.session.role[0].toUpperCase()}${library.session.role.slice(1)}` : '', [library.session.role]);
+  const roleLabel = useMemo(() => library.session.role === 'customer' ? 'Art Owner' : library.session.role ? `${library.session.role[0].toUpperCase()}${library.session.role.slice(1)}` : '', [library.session.role]);
 
   useEffect(() => {
     setLogin({ username: '', password: '' });
@@ -310,7 +331,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
   if ((!methods && !methodsError) || library.session.status === 'loading') return <p role="status">Checking online library access…</p>;
   if (methods?.enabled && !authenticated) {
-    return <PasswordlessSignIn methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />;
+    return <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />;
   }
   if (library.session.status === 'password-change') return <PasswordChange key={sessionBoundary} library={library} />;
   if (library.session.status === 'access-required') return (
@@ -364,7 +385,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const admin = (
     <>
       {methods?.enabled === false && changingPassword && <PasswordChange key={`personal:${sessionBoundary}`} library={library} onCancel={() => setChangingPassword(false)} onDone={() => setChangingPassword(false)} />}
-      {nativeOwner && methods && <OwnerAccounts key={sessionBoundary} library={library} passwordless={methods.enabled} />}
+      {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>
   );
   if (part === 'identity') return identity;
