@@ -29,7 +29,7 @@
   .open-lights { padding: var(--space-3); }
   .open-lights-card { padding: var(--space-4); min-width: 0; }
   .open-lights-card .studio-sign-in-row { grid-template-columns: minmax(0, 1fr); }
-  .open-lights-card .studio-sign-in input { font-size: 1rem; }
+  .open-lights-card .studio-sign-in input { font-size: var(--text-touch-input); }
 }
 .open-lights-loading { color: var(--text-lo); font-size: var(--text-small); }
 .open-lights-maker {

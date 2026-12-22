@@ -15,7 +15,7 @@
   text-align: center;
   color: var(--text-hi);
 }
-.route-loading-message { margin: var(--space-3) 0 var(--space-4); line-height: 1.5; }
+.route-loading-message { margin: var(--space-3) 0 var(--space-4); line-height: var(--leading-body); }
 .route-loading-content .btn:focus-visible { outline: 2px solid var(--text-hi); outline-offset: 3px; }
 .lw-loader { display: grid; place-items: center; animation: lw-loader-in 360ms ease-out 280ms both; }
 .lw-loader svg { width: 64px; height: 64px; overflow: visible; }
