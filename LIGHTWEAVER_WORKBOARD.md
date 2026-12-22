@@ -7,6 +7,17 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Card project choice — 2026-12-22
+
+Studio release candidate on codex/ship-card-chooser from build 3433. Continue
+the current draft, start new, or load saved work. Sign-in opens online projects.
+Card settings follow the project choices. Flash opens a separate reset review.
+Practice card only. No physical writes or firmware changes. Focused Chromium
+tests covered desktop and phone layout, draft preservation, browser saves,
+account sign-in and sign-out, blank and installed cards, blackout recovery,
+and reaching the factory reset screen without a login or USB prompt.
+The Linux checkpoint passed 5,342 tests and the Studio build.
+
 ## Current Sprint — Studio sign-in and artwork bundles — 2026-11-17
 Owner: primary. State: verified locally on `codex/project-backup-restore`,
 based on `a73e56e1`. Google and email-code sign-in share an approved Studio
