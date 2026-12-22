@@ -36,6 +36,7 @@ import { useTimelineStore } from './useTimelineStore.js';
 import { useTimelineClock } from './useTimelineClock.js';
 import { useTimelineFrame } from './useTimelineFrame.js';
 import { publishTimelineFrame } from './timelineEngagement.js';
+import { pieceShape } from '../../../lib/pieceShape.js';
 import { momentName, momentColourStops } from './timelineColours.js';
 import { layerChips } from './layerChips.js';
 import { trackPointer } from './trackPointer.js';
@@ -382,6 +383,14 @@ export function TimelineBar({ state }) {
   const layersSentence = selected ? noLayersSentence(selected, arrangements) : '';
   const hasLayerRows = display.some(moment => moment.type === 'comp' && moment.layers.length > 0);
 
+  // The piece as the clips draw it, and the Moment under the playhead (its picture moves).
+  const piece = useMemo(() => {
+    const shown = strips.filter(strip => !strip.twinOf);
+    return { strips: shown, viewBox: state.viewBox, round: pieceShape(shown, state.viewBox) === 'round' };
+  }, [strips, state.viewBox]);
+  const nowMoment = moments.find(item => shownMs >= item.startMs && shownMs < item.startMs + item.lengthMs) || null;
+  const nowSeconds = nowMoment ? Math.round((shownMs - nowMoment.startMs) / 125) / 8 : 0;
+
   const bodyHeightVar = open ? { '--tl-h': `${height}px` } : undefined;
   return (
     <section ref={rootRef} className={`tl${open ? ' is-open' : ''}${narrow ? ' is-narrow' : ''}`} style={bodyHeightVar} data-testid="timeline"
@@ -401,7 +410,7 @@ export function TimelineBar({ state }) {
         moments={moments} arrangements={arrangements} cardLabel={cardLabel} cardWaits={cardSentences.length} hasMoments={hasMoments}
         onCardMenu={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ kind: 'card', x: box.left - 120, y: box.bottom }); }}
         onMake={() => setMaking(value => !value)} makeOpen={making}
-        onOpen={() => setOpen(true)}
+        onOpen={() => setOpen(true)} nowId={nowMoment?.id || null}
         perform={{
           phase: perform.phase, onRecord, fadeMs: timing.fadeMs, onFade: () => store.setFadeMs(nextTakeFadeMs(timing.fadeMs)),
           countLabel: takeCountLabel(recording && perform.counts ? perform.counts : takeCounts(store.playlist)), full: Boolean(perform.sentence),
@@ -433,6 +442,7 @@ export function TimelineBar({ state }) {
                 <div className="tl-gutter"><span className="tl-gutter-name tl-strong">Moments</span></div>
                 <div className="tl-track">
                   <MomentsRow moments={moments} display={display} pxPerSecond={pxPerSecond} selectedId={selectedId} arrangements={arrangements}
+                              piece={piece} nowId={nowMoment?.id || null} nowSeconds={nowSeconds}
                               trackRef={momentsTrackRef} actions={actions} onSelect={select} dropIndex={dropIndex} onDropHover={setDropIndex}
                               onMenu={(id, x, y) => setMenu({ kind: 'moment', id, x, y })} renamingId={renamingId} onRenameDone={() => setRenamingId(null)}
                               draft={draft} setDraft={setDraft} end={end} joinId={joinId}

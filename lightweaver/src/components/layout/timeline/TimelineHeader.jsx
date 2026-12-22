@@ -1,5 +1,5 @@
 import { formatClock, formatSeconds } from '../../../lib/timelineLayout.js';
-import { momentColourStops } from './timelineColours.js';
+import { momentColourStops, momentName } from './timelineColours.js';
 import { LwIcon } from '../../icons/lwIcons.jsx';
 import { SectionCueButton } from './SectionCueButton.jsx';
 import { takeFadeLabel } from '../../../lib/performTake.js';
@@ -26,15 +26,18 @@ export const END_STATES = {
 };
 export const nextEnd = end => ({ repeat: 'shuffle', shuffle: 'hold', hold: 'repeat' }[end] || 'shuffle');
 
-function MiniStrip({ moments, arrangements, onOpen }) {
+function MiniStrip({ moments, arrangements, onOpen, nowId, share }) {
   if (!moments.length) return <span className="tl-mini is-empty" aria-hidden="true"/>;
   return (
     <button type="button" className="tl-mini" data-testid="timeline-mini" onClick={onOpen} aria-label="Open the Timeline" tabIndex={-1}>
       {moments.map(moment => {
         const stops = momentColourStops(moment, arrangements);
-        return <span key={moment.id} className="tl-mini-cell" title={`${moment.label || moment.id} ${formatSeconds(moment.seconds)}`}
-                     style={{ flexGrow: moment.lengthMs, background: stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : stops[0] || undefined }}/>;
+        return <span key={moment.id} className="tl-mini-cell" data-now={moment.id === nowId ? 'true' : undefined} title={`${moment.label || moment.id} ${formatSeconds(moment.seconds)}`}
+                     style={{ flexGrow: moment.lengthMs, background: stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : stops[0] || undefined }}>
+          <i className="tl-mini-name">{momentName(moment, arrangements)}</i>
+        </span>;
       })}
+      <span className="tl-mini-head" aria-hidden="true" style={{ left: `${share * 100}%` }}/>
     </button>
   );
 }
@@ -43,7 +46,7 @@ function MiniStrip({ moments, arrangements, onOpen }) {
 export function TimelineHeader({
   open, onToggle, engaged, onLeave, playing, onPlay, onPrev, onNext, displayMs, totalMs, loopOne, onLoop, end, onEnd,
   onAdd, onMake, makeOpen, zoom, onZoom, moments, arrangements, cardLabel, cardWaits = 0, onCardMenu, hasMoments, onOpen,
-  perform = null,
+  perform = null, nowId = null,
 }) {
   const phase = perform?.phase || 'idle';
   const recording = phase === 'recording';
@@ -53,10 +56,12 @@ export function TimelineHeader({
     <div className="pnl-bar tl-bar" data-testid="timeline-bar" data-engaged={engaged ? '' : undefined} data-recording={recording ? '' : undefined}>
       {button({ 'aria-expanded': open, 'aria-controls': 'timeline-body', 'aria-label': open ? 'Close the Timeline' : 'Open the Timeline', title: open ? 'Close the Timeline' : 'Open the Timeline', 'data-testid': 'timeline-toggle', onClick: onToggle, className: `tl-btn tl-disclose${open ? ' is-open' : ''}` }, Icon.chevron)}
       <span className="pnl-title tl-title">Timeline</span>
+      <span className="tl-group">
       {button({ 'aria-label': 'Previous Moment', title: 'Previous Moment', 'data-testid': 'timeline-prev', onClick: onPrev, disabled: !hasMoments }, Icon.prev)}
       {button({ 'aria-label': playing ? 'Pause' : 'Play', title: playing ? 'Pause (Space)' : 'Play (Space)', 'data-testid': 'timeline-play', 'aria-pressed': playing, onClick: onPlay, disabled: !hasMoments }, playing ? Icon.pause : Icon.play)}
       {button({ 'aria-label': 'Next Moment', title: 'Next Moment', 'data-testid': 'timeline-next', onClick: onNext, disabled: !hasMoments }, Icon.next)}
-      {perform && <>
+      </span>
+      {perform && <span className="tl-group">
         {button({
           'aria-label': recording || armed ? 'Stop recording' : 'Record', title: recording ? 'Stop recording' : armed ? 'Armed: the first click starts the clock. Press to cancel.' : 'Record the comps you click',
           'aria-pressed': recording || armed, 'data-testid': 'timeline-record', 'data-phase': phase, onClick: perform.onRecord,
@@ -69,20 +74,25 @@ export function TimelineHeader({
         </button>
         {perform.canTidy && !recording && button({ 'aria-label': 'Tidy the take', title: 'Snap the take to 5 seconds', 'data-testid': 'timeline-tidy', onClick: perform.onTidy }, Icon.magnet)}
         {perform.canUndo && !recording && button({ 'aria-label': 'Undo the take', title: 'Undo the last take step', 'data-testid': 'timeline-take-undo', onClick: perform.onUndo }, <LwIcon name="undo" size={14}/>)}
-      </>}
+      </span>}
       <span className="tl-time" data-testid="timeline-time" aria-label="Playhead time">{formatClock(displayMs)} / {formatClock(totalMs)}</span>
+      <span className="tl-group">
       {button({ 'aria-label': 'Make a timeline for me', title: 'Make a timeline for me', 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(makeOpen), 'data-testid': 'timeline-make', onClick: onMake, disabled: recording }, Icon.sparkle)}
       {open && <>
         {button({ 'aria-label': 'Loop this Moment', title: loopOne ? 'Looping the selected Moment. Press to play on through.' : 'Loop the selected Moment', 'aria-pressed': loopOne, 'data-testid': 'timeline-loop', onClick: onLoop, className: `tl-btn${loopOne ? ' is-on' : ''}` }, Icon.loop)}
         {button({ 'aria-label': `At the end: ${END_STATES[end].label}`, title: `${END_STATES[end].hint}. Press to change.`, 'data-testid': 'timeline-end', 'data-end': end, onClick: onEnd }, Icon.end)}
         {button({ 'aria-label': 'Add a Moment', title: 'Add a Moment', 'aria-haspopup': 'menu', 'data-testid': 'timeline-add', onClick: onAdd, disabled: recording }, Icon.plus)}
         <SectionCueButton/>
+      </>}
+      </span>
+      {open && <>
         <label className="tl-zoom" title="Zoom">
           <input type="range" min="0" max="100" step="1" value={zoom} aria-label="Zoom the Timeline" data-testid="timeline-zoom" onChange={event => onZoom(Number(event.target.value))}/>
           <span>{zoom === 0 ? 'fit' : ''}</span>
         </label>
       </>}
-      {!open && <MiniStrip moments={moments} arrangements={arrangements} onOpen={onOpen}/>}
+      {!open && <MiniStrip moments={moments} arrangements={arrangements} onOpen={onOpen}
+                             nowId={nowId} share={totalMs > 0 ? Math.min(1, displayMs / totalMs) : 0}/>}
       {open && <span className="pnl-fill tl-fill"/>}
       {engaged && (
         <button type="button" className="tl-btn tl-eye is-on" aria-pressed="true" aria-label="Showing on the canvas. Stop showing the Timeline" data-testid="timeline-engaged"

@@ -57,6 +57,7 @@ export function layoutMenus(c) {
       { id: 'view-actual', label: 'Actual size', run: c.actual },
       { id: 'view-selection', label: 'Zoom to selection', disabled: !some, run: c.zoomSelection },
       { sep: true },
+      ...(c.onToggleWallView ? [{ id: 'view-wall', label: 'Wall view', checked: c.wallView, run: c.onToggleWallView }] : []),
       { id: 'view-light', label: 'Light', checked: c.showLight, run: c.toggleLight },
       { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
       { sep: true },

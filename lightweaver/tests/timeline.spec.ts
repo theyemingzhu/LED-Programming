@@ -148,6 +148,19 @@ test('the closed Timeline is one row; open, it holds Moments, fades, layer chang
   await expect(page.locator('[data-testid^="timeline-moment-comp-"]')).toHaveCount(2);
 });
 
+test('a wide clip carries a picture of the piece, the clip under the playhead is marked, and the closed bar names its clips', async ({ page }) => {
+  await seed(page);
+  await page.getByTestId('timeline-toggle').click();
+  await page.getByTestId('timeline-empty-add').click();
+  const clip = page.locator('.tl-moment').first();
+  await expect(clip.locator('.tl-moment-pic canvas')).toBeVisible();
+  await expect(clip).toHaveAttribute('data-now', 'true');
+  for (const id of ['prev', 'play', 'next', 'record', 'fade-chip', 'make']) await expect(page.getByTestId(`timeline-${id}`)).toBeVisible();
+  await page.getByTestId('timeline-toggle').click();
+  await expect(page.locator('.tl-mini-cell[data-now] .tl-mini-name')).toBeVisible();
+  await expect(page.getByTestId('timeline-record')).toBeVisible();
+});
+
 test('Make a timeline for me: pick Slow drift, use it, and the Moments with changes survive a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seed(page);

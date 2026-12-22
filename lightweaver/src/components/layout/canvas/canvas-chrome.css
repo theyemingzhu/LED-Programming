@@ -135,3 +135,21 @@
 .la-canvas-empty-frame { fill: none; stroke: var(--border-soft); stroke-dasharray: 6 4; }
 .la-canvas-empty-title { fill: var(--text-lo); font-family: var(--font-ui, sans-serif); }
 .la-canvas-empty-note { fill: var(--text-faint); font-family: var(--font-ui, sans-serif); }
+
+/* ── Wall view ───────────────────────────────────────────────────────── */
+/* A picture under the canvas: the strips stay there to select, drag and drop on. */
+.la .lw-wall-view { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; }
+.la .is-wall-view .lw-viewport > svg { position: relative; }
+.la .is-wall-view [data-strip-identity]:not([data-selected]),
+.la .is-wall-view .lw-strip-dot { opacity: 0; }
+
+/* While the piece is lit, the drawn strip line steps back so the LEDs on it are what you see. */
+.la .body.is-lit:not(.is-wall-view) [data-strip-identity]:not([data-selected]) { opacity: 0.32; }
+
+/* The top bar is one set of tools: bare icons of one weight, a quiet fill under the pointer,
+   and an edge only on the one that is switched on. Sizes and places stay as they were. */
+header.topbar :is(.tb-btn, .btn.la-icon-btn):not([aria-pressed="true"], .on, .is-on, [aria-expanded="true"]) { border-color: transparent; }
+header.topbar :is(.tb-btn, .btn.la-icon-btn, .top-action):is(:hover, :focus-visible):not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); color: var(--text-hi); }
+header.topbar .room-switch { border-color: transparent; }
+header.topbar .la-zoom, header.topbar .la-zoom :is(button, .lw-zoom-readout) { background: transparent; border-color: transparent; }
+header.topbar .la-zoom button:hover:not(:disabled) { background: color-mix(in oklch, var(--text-hi) 9%, transparent); }

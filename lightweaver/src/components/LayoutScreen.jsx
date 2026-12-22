@@ -1,3 +1,4 @@
+import { readWallView, writeWallView } from '../lib/wallView.js';
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
@@ -837,7 +838,18 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const lightsDown = useLightsDown({ playing: Boolean(previewPlaying) });
   // Desktop canvas chrome: Control bar, rulers and status bar (canvas-chrome.css).
   const canvasChrome = !phone && !installerSetup;
+  // Wall view (Arrange only): the piece as it hangs. Wiring keeps its numbered chips.
+  const [wallView, setWallView] = useState(readWallView);
+  const wallAvailable = Boolean(canvasChrome) && layersMode !== 'wiring';
+  const wallOn = wallAvailable && wallView && strips.length > 0;
+  const wallLit = useRef(false);
+  useEffect(() => {
+    // It opens lit: a dark wall shows nothing. Turning Light off afterwards is respected.
+    if (wallOn && !wallLit.current && !showLight) toggleShowLight();
+    wallLit.current = wallOn;
+  }, [wallOn, showLight, toggleShowLight]);
   const viewOptions = {
+    wallView, onToggleWallView: wallAvailable ? () => setWallView(writeWallView(!wallView)) : null,
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
     showSelection, onToggleShowSelection: () => setShowSelection(!showSelection),
@@ -904,6 +916,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     chrome: canvasChrome ? {
       controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
       rulers, pxPerMm: state.pxPerMm, projectId,
+      wallView: wallOn, theme: `${theme}-${shade}`,
     } : null,
     liveFrameRef,
     wireMarks: layersMode === 'wiring' && wireNumbersShown,

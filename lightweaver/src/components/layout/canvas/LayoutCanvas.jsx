@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReflectLine, ReflectPopover } from './ReflectPopover.jsx';
 import { CanvasRulers } from './CanvasRulers.jsx';
+import { WallView } from './WallView.jsx';
 import './canvas-chrome.css';
 import { isTwin, physicalStrips, withTwinFrames } from '../../../lib/stripTwins.js';
 import { canvasStripLabel } from '../../../lib/stripLabels.js';
@@ -335,6 +336,9 @@ export function LayoutCanvas({
     }
   }
   const { mode, drawMode, waypoints, ghostPt, ghostD } = draw;
+  // Wall view steps aside while drawing, picking an LED or looking at every comp: those need the chips.
+  const wallView = Boolean(chrome?.wallView) && mode === 'draw' && !drawMode && !firstLedPicker && !kaleidoscopeEditor
+    && !addStrip?.open && compsView !== 'all';
   const showSvgWiring = mode === 'draw' && !drawMode && !litActive && !firstLedPicker && !kaleidoscopeEditor;
   const selectedSvgPort = svgWireGeometry?.ports.get(selStripId);
   const selectedHasSvgPorts = showSvgWiring && selectedSvgPort && [...svgWireGeometry.ports.values()].some(port =>
@@ -677,7 +681,7 @@ export function LayoutCanvas({
     onFirstLedPick(strip.id, nearest.index);
   };
   return (
-        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${chrome && !artboardShown ? ' no-artboard' : ''}${lightShown ? ' is-lit' : ''}`} data-led-level={ledLevel}>
+        <main className={`body${chrome?.controlBar ? ' has-control-bar' : ''}${chrome?.rulers ? ' has-rulers' : ''}${chrome ? ' has-status-bar' : ''}${chrome && !artboardShown ? ' no-artboard' : ''}${lightShown ? ' is-lit' : ''}${wallView ? ' is-wall-view' : ''}`} data-led-level={ledLevel}>
         {chrome?.controlBar && <div className="lw-control-slot" data-testid="control-bar-slot" ref={chrome.onControlSlot}>{paintOn && <PaintLiveBar strips={paintStrips}/>}</div>}
         {chrome?.rulers && <CanvasRulers svgRef={svgRef} stageRef={stageRef} viewBox={viewBox} pxPerMm={chrome.pxPerMm} projectId={chrome.projectId}/>}
         <div className="dotgrid"/>
@@ -720,6 +724,8 @@ export function LayoutCanvas({
               <span style={{ color: 'var(--accent)', fontSize: 'var(--fs-md)', fontWeight: 500 }}>Drop SVG here</span>
             </div>
           )}
+          {wallView && <WallView svgRef={svgRef} camera={computedViewBox} size={viewportSize} layers={layers} strips={strips} hidden={hidden}
+                                 frame={effectiveShowLight ? layoutPatternFrame : null} pxPerMm={chrome.pxPerMm} theme={chrome.theme}/>}
           <svg
             ref={svgRef}
             viewBox={computedViewBox}
@@ -774,7 +780,7 @@ export function LayoutCanvas({
             )}
 
             {/* ── The artboard: the piece's own rectangle, lifted off the darker pasteboard ── */}
-            {chrome && artboardShown && (() => {
+            {chrome && artboardShown && !wallView && (() => {
               const vb = parsedVb(viewBox);
               if (!(vb.w > 0 && vb.h > 0)) return null;
               const mm = Number(chrome.pxPerMm) > 0 ? Number(chrome.pxPerMm) : 0;
@@ -806,7 +812,7 @@ export function LayoutCanvas({
             {/* ── Artwork background ── */}
             {artworkHTML && (
               <g ref={artworkRef}
-                 style={{ pointerEvents: 'none', filter: 'saturate(3) brightness(1.4)', mixBlendMode: 'screen',
+                 style={{ pointerEvents: 'none', visibility: wallView ? 'hidden' : undefined, filter: 'saturate(3) brightness(1.4)', mixBlendMode: 'screen',
                           opacity: effectiveShowLight ? 0.18 : 1, transition: isEditingGesture ? 'none' : 'opacity 0.2s' }}
                  dangerouslySetInnerHTML={{ __html: artworkHTML }}/>
             )}
@@ -920,12 +926,12 @@ export function LayoutCanvas({
 
             {/* ── Placed look: the picture the lights are looking at, faint ── */}
             {placedActive && <PlacedLookPicture look={placedLook} time={placedTime}/>}
-            {overlayActive && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
+            {overlayActive && !wallView && overlayCanvas.showing.filter(overlay => overlay.picture.mode !== 'take').map(overlay => (
               <PlacedLookPicture key={overlay.id} look={overlay.picture} time={placedTime * (overlay.effects?.slow ?? 1)}/>
             ))}
 
             {/* ── Light visualization ── */}
-            {effectiveShowLight && !litActive && !directedGlow && (
+            {effectiveShowLight && !litActive && !directedGlow && !wallView && (
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
@@ -933,7 +939,7 @@ export function LayoutCanvas({
                 }))}
               </g>
             )}
-            {effectiveShowLight && !litActive && (
+            {effectiveShowLight && !litActive && !wallView && (
               <g filter={directedGlow ? undefined : 'url(#lw-light-glow)'} style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
                 {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
@@ -1327,7 +1333,7 @@ export function LayoutCanvas({
               )
             ))}
 
-            {ledStyle && showLedDots && strips.filter(s => !hidden[s.id]).map(s => (
+            {ledStyle && showLedDots && !wallView && strips.filter(s => !hidden[s.id]).map(s => (
               <LedStyleStrip key={s.id + '-style'} style={ledStyle} pixels={s.pixels} scale={annotationScale}
                              tint={restingColor(s.id, 0)} selected={selectedStripIdSet.has(s.id)}
                              stripId={s.id} marker={wiringMarker?.get(s.id) || null} numbers={wireMarks}
