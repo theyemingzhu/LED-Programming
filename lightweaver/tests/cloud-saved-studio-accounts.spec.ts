@@ -354,6 +354,32 @@ for (const status of [401, 403]) {
   });
 }
 
+for (const active of ['unavailable', 'stalled'] as const) {
+  test('the archived list denial takes priority when the active list is ' + active + ' after a switch', async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, [second]);
+    await launch(page);
+    await openAccounts(page);
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    const outage = active === 'unavailable' ? page.waitForResponse('**/api/library/projects?state=active') : null;
+    await page.route('**/api/library/projects?state=*', async route => {
+      if (route.request().url().endsWith('state=active')) {
+        if (active === 'stalled') return;
+        return route.fulfill({ status: 503, json: { error: { code: 'library_unavailable' } } });
+      }
+      if (outage) await (await outage).finished();
+      await route.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } });
+    });
+    const denied = page.waitForResponse('**/api/library/projects?state=archived');
+    await named(page, 'Switch to Woven Light').click();
+    if (outage) expect((await outage).status()).toBe(503);
+    expect((await denied).status()).toBe(401);
+    await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Sign in', { timeout: 4000 });
+    await expect(identity(page)).toHaveCount(0);
+    await expect(named(page, 'Sign out')).toHaveCount(0);
+    expect(writes(state)).toEqual(['/api/account/switch']);
+  });
+}
+
 test('switching in another tab pauses the old tab until its worker checks the account', async ({ page, context, baseURL }) => {
   const state = await browserSession(context, baseURL!, first, [second]);
   await launch(page);

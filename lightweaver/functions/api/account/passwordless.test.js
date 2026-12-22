@@ -208,6 +208,33 @@ test('saved accounts require trusted consent, keep Google callback state separat
   assert.deepEqual(await f.list(b), []);
 });
 
+test('a library session lookup outage refuses reads and writes without reporting an invalid login', async t => {
+  const f = await savedFixture(t);
+  const user = (await f.login()).username;
+  const cookie = f.cookie();
+  const interrupted = { accountStore: { async authenticateSession() { throw new Error('private test outage'); } } };
+  for (const [path, method, body] of [
+    ['projects?state=active', 'GET'],
+    ['projects', 'POST', { title: 'Never sent' }],
+  ]) {
+    const response = await f.library(path, cookie, body, method, interrupted, expected(user));
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(await response.clone().text(), /private test outage/);
+    await failure(response, 503, 'library_unavailable');
+  }
+  const withoutStore = await handleLibraryPagesRequest({
+    env: credentials,
+    request: new Request(ROOT + '/api/library/projects', { headers: { cookie } }),
+  });
+  await failure(withoutStore, 503, 'library_unavailable');
+  const again = await f.library('projects?state=active', cookie);
+  assert.equal(again.status, 200);
+  assert.deepEqual((await again.json()).projects, []);
+  assert.equal(await f.current(), user);
+  await f.call('logout', user, {});
+  await failure(await f.library('projects?state=active', cookie), 401, 'unauthenticated');
+});
+
 test('saved account changes reject stale identities, cross-origin reads, unsafe bodies and mismatched project writes before mutation', async t => {
   const f = await savedFixture(t);
   await failure(await f.call('remember', '-', { trusted: true }), 401, 'unauthenticated');

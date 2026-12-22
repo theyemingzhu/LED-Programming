@@ -2,7 +2,7 @@ import { authenticateAccessRequest } from './_shared/auth.js';
 import { readSessionCookie } from './_shared/accountAuth.js';
 import { createD1AccountStore } from './_shared/accountStore.js';
 import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.js';
-import { handleLibraryRequest } from './_shared/router.js';
+import { handleLibraryRequest, librarySessionUnavailable } from './_shared/router.js';
 import { createDarkReports } from './_shared/darkReports.js';
 import { createD1R2LibraryStore } from './_shared/store.js';
 import { registryHeldReader, registryKeeperReader } from './_shared/registryKeepers.js';
@@ -28,11 +28,14 @@ export async function handleLibraryPagesRequest(context, options = {}) {
   const passwordlessAccounts = studioPasswordlessEnabled(context.env);
   let identity = null;
   const token = readSessionCookie(context.request);
+  if (token && passwordlessAccounts && !accountStore) return librarySessionUnavailable(context.request);
   if (accountStore && token) {
     try {
       identity = await accountStore.authenticateSession(token);
     } catch {
-      identity = null;
+      // A failed lookup says nothing about the current login. Refuse this
+      // request without signing the browser out or trying another identity.
+      return librarySessionUnavailable(context.request);
     }
   }
   if (!identity && !passwordlessAccounts) {

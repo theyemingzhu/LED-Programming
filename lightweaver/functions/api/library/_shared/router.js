@@ -116,6 +116,10 @@ function requestIdentifier(request) {
     : crypto.randomUUID();
 }
 
+export function librarySessionUnavailable(request) {
+  return errorResponse(503, 'library_unavailable', 'Studio could not check access to the online library. Try again.', requestIdentifier(request));
+}
+
 async function readJson(request, maxBytes) {
   const contentType = request.headers.get('content-type') || '';
   if (!contentType.toLowerCase().startsWith('application/json')) {
