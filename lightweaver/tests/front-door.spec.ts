@@ -54,6 +54,35 @@ for (const hosted of [true, false]) {
   });
 }
 
+test('a new visitor can edit and open Account on HTTPS without looking for a local card', async ({ page }) => {
+  await page.clock.install();
+  await installHttpsStudio(page, testBaseURL);
+  const fixture = new LibraryFixture(null, 'guest@example.test');
+  fixture.markFrontDoorSeen = false;
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  const probes: string[] = [];
+  await page.route(url => url.protocol === 'http:' && url.pathname === '/api/status', route => {
+    probes.push(new URL(route.request().url()).hostname);
+    return route.abort('connectionrefused');
+  });
+  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByRole('button', { name: 'Start a layout' }).click();
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await page.getByTestId('topbar-account').click();
+  await expect(page.getByTestId('home-account-page')).toBeVisible();
+  // Let a disconnected status poll and a visibility change both run.
+  await page.clock.fastForward(5000);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('projects-panel')).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.clock.fastForward(5000);
+  await expect(page.getByTestId('project-name-edit')).toBeVisible();
+  expect(probes).toEqual([]);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
 test('the welcome page survives reload and opens setup without downloading the editor', async ({ page }) => {
   await page.clock.install();
   let editorDownloads = 0;

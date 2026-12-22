@@ -1722,6 +1722,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const directCardControl = typeof window === 'undefined' ? false : canPushDirectlyToCard(window.location.protocol);
   const cardStatus = useCardStatus({ enabled: directCardControl, restoring: restoringCardConnection });
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  // Without a provider, each editor panel starts its own discovery loop.
+  // On the public site give an unpaired visitor the idle status instead.
+  // Connect and startup restoration still own device selection. Once they
+  // have a card identity, the public editor can use its usual status reads.
+  const shareCardStatus = directCardControl || !(cardLink.card?.id || cardLink.expectedCard?.id);
   const [firmwareRecoveryState, setFirmwareRecoveryState] = useState(() => firmwareRecoveryStateFromSession(readFirmwareUpdateSession()));
   useEffect(() => subscribeToUsbFirmwareRecovery(() => {
     const session = readFirmwareUpdateSession();
@@ -3733,7 +3738,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // history — THINKING.md 2026-08-07). Its `deps` object is rebuilt per
     // render, but the provider reads it through a ref, so the context VALUE
     // identity stays stable too.
-    <StudioCardStatus.Provider value={directCardControl ? cardStatus : null}>
+    <StudioCardStatus.Provider value={shareCardStatus ? cardStatus : null}>
     <CardActionsProvider
       deps={{
         cardLink,
