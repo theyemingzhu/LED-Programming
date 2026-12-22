@@ -226,6 +226,11 @@ test('USB flash identity outranks remembered firmware and clearly recommends a p
 test('a USB version stamp keeps an unavailable update on the preserving path through retry', async ({ page }) => {
   await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
   let tickets = 0;
+  const images: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('.bin')) images.push(path);
+  });
   await page.route('**/firmware-update-ticket.sig', route => {
     tickets += 1;
     return tickets === 1 ? route.fulfill({ status: 503, body: 'Try later' }) : route.continue();
@@ -261,6 +266,7 @@ test('a USB version stamp keeps an unavailable update on the preserving path thr
   await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
   await expect(panel.getByRole('checkbox', { name: /selected USB card/i })).not.toBeChecked();
   expect(tickets).toBe(2);
+  expect(images).toEqual([expect.stringMatching(/-factory\.bin$/)]);
   expect(await page.evaluate(() => (window as any).__findCalls)).toBe(1);
 });
 

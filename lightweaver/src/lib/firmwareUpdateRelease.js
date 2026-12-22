@@ -27,6 +27,7 @@ function signaturePresent(value) {
 export async function loadVerifiedFirmwareUpdateRelease({
   loadRelease = firmwareReleaseCore.loadProductionFirmwareUpdateRelease,
   fetchImpl = globalThis.fetch,
+  factoryRelease = null,
   signal,
 } = {}) {
   if (typeof loadRelease !== 'function') {
@@ -36,7 +37,23 @@ export async function loadVerifiedFirmwareUpdateRelease({
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   let loaded;
   try {
-    loaded = await loadRelease((url, init) => fetchImpl(url, { ...init, signal: requestSignal }));
+    loaded = await loadRelease(async (url, init) => {
+      // The installer may already hold the signed factory image. Offer only
+      // the identical app bytes to the normal verifier. The new manifest,
+      // update ticket, signature and all size/digest checks still apply.
+      const image = factoryRelease?.manifest?.update?.image;
+      if (image && image.url === url && factoryRelease.bytes instanceof Uint8Array) {
+        const { app0Offset, slotSize } = firmwareReleaseCore.LIGHTWEAVER_PARTITION_LAYOUT;
+        if (Number.isSafeInteger(image.size) && image.size > 0 && image.size <= slotSize
+          && app0Offset + image.size <= factoryRelease.bytes.byteLength) {
+          const app = factoryRelease.bytes.subarray(app0Offset, app0Offset + image.size);
+          const matches = await sha256Hex(app) === image.sha256;
+          requestSignal.throwIfAborted();
+          if (matches) return new Response(app);
+        }
+      }
+      return fetchImpl(url, { ...init, signal: requestSignal });
+    });
   } catch (cause) {
     if (!deadline.aborted || signal?.aborted) throw cause;
     throw new Error('The signed firmware download timed out. Check the connection and retry.', { cause });

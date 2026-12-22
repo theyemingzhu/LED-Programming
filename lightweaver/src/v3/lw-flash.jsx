@@ -2008,8 +2008,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const waitingForSummary = firmwareReleasePending && runningCardReady;
     const checkingStatusOnly = !verifiedUpdateRelease && !reinstallRequested && !releaseAttempt
       && (awaitingRememberedCardLink || waitingForSummary || verifiedCurrent || aheadOfRelease);
+    // A first installation needs the verified factory image before Find.
+    // It already contains the application, so avoid a parallel copy.
+    const waitingForFactory = !preservingMode && needsFactoryImage && capabilities.canWebSerialInstall
+      && releaseState.state !== 'ready';
     const deferUpdateDownload = Boolean(!recoverySession && !interruptedInstallFlowId
-      && (factoryReset || checkingStatusOnly));
+      && (factoryReset || checkingStatusOnly || waitingForFactory));
     useEffect(() => {
       if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
@@ -2034,7 +2038,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       const controller = new AbortController();
       setUpdateReleaseState({ state: 'loading', release: null, error: '' });
       const testLoader = import.meta.env.DEV && window.__LW_LOAD_UPDATE_RELEASE_FOR_TEST__;
-      const loading = testLoader ? testLoader() : loadVerifiedFirmwareUpdateRelease({ signal: controller.signal });
+      const loading = testLoader ? testLoader() : loadVerifiedFirmwareUpdateRelease({
+        signal: controller.signal,
+        factoryRelease: releaseState.state === 'ready' ? releaseState.release : null,
+      });
       Promise.resolve(loading)
         .then(release => { if (active) setUpdateReleaseState({ state: 'ready', release, error: '' }); })
         .catch(error => { if (active) setUpdateReleaseState({ state: 'error', release: null, error: error?.message || String(error) }); });
