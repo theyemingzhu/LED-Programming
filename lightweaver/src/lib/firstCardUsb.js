@@ -26,7 +26,7 @@ export async function findFirstCardOverUsb({
   };
   try {
     if (!serial || !eligible()) return 'options';
-    let port = await singleGrantedEspPort(serial);
+    let port = await singleGrantedEspPort(serial, { signal });
     if (!eligible()) return 'cancelled';
     if (!port && choose && serial.requestPort) {
       // Only the guide's explicit USB button can ask for permission.

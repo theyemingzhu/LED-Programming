@@ -42,7 +42,7 @@ function onHostedStudio() {
 async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId, probeTransport, exactWritesRequired, droppedHost }, signal) {
   try {
     if (signal.aborted || !canTry()) return null;
-    const port = await grantedPort();
+    const port = await grantedPort({ signal });
     if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
     const reply = await hello({ port, replyTimeoutMs: 800, signal });
     if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
@@ -170,7 +170,7 @@ export async function bootstrapStudioCardConnection({
   unpairedHosts = CARD_HOST_FALLBACKS,
   locationHash = typeof window === 'undefined' ? '' : window.location.hash,
   readUpdateSession = readFirmwareUpdateSession,
-  grantedPort = singleGrantedEspPort,
+  grantedPort = options => singleGrantedEspPort(undefined, options),
   hello = helloUsbCard,
   probesHeld = lanProbesHeld,
   reconnectSignal,

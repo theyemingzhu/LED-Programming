@@ -7,7 +7,7 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' = '') {
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
@@ -38,8 +38,16 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       close: async () => { log.closes++; port.readable = port.writable = null; },
     };
     Object.defineProperty(navigator, 'serial', { configurable: true, value: {
-      getPorts: async () => granted ? [port] : [],
-      requestPort: async () => { log.chooser++; return port; },
+      getPorts: async () => {
+        if (fault === 'list') await new Promise(resolve => setTimeout(resolve, 2050));
+        if (fault === 'stalled-list') return new Promise(() => {});
+        return granted ? [port] : [];
+      },
+      requestPort: async () => {
+        (window as any).__activeChoice = navigator.userActivation.isActive;
+        log.chooser++;
+        return port;
+      },
     } });
   }, { cardId, host, granted, bootId, fault, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber });
   return card;
@@ -86,9 +94,22 @@ for (const entry of ['Wi-Fi only', 'authorized USB cable', 'installer']) {
   });
 }
 
-for (const fault of ['lost', 'slow'] as const) {
+test('a stalled port list still allows the chooser on the original Find click', async ({ page }) => {
+  const card = await installCable(page, false, 'boot-matrix-1', 'stalled-list');
+  await installHttpsStudio(page, testBaseURL);
+  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('first-run-card-door').click();
+  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 12000 });
+  expect(await page.evaluate(() => (window as any).__activeChoice)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  await finishHostedCheck(page, card);
+});
+
+for (const fault of ['lost', 'slow', 'list'] as const) {
   for (const paired of [true, false]) {
-    test('one cable session handles a ' + (fault === 'lost' ? 'lost USB reply' : 'slow Windows port open')
+    const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list' }[fault];
+    test('one cable session handles a ' + symptom
       + (paired ? ' after the paired card moved' : ' on the first Find'), async ({ page }) => {
       const old = '192.168.18.68';
       const card = await installCable(page, true, 'boot-matrix-1', fault);
