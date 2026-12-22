@@ -60,9 +60,9 @@ function readIdentity(reply, ids) {
  * or one in the bootloader stays silent, and the caller falls back to the
  * slower flash-read inspection. The port is closed on every path.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
+export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal } = {}) {
   if (signal?.aborted || !port?.open || serialPortCleanupState(port)) return null;
-  const deadline = Date.now() + timeoutMs;
+  const openDeadline = Date.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
   const ids = new Set();
   let settle;
@@ -97,7 +97,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
       // Before a reader exists only cancellation can settle the result.
       // A native open cannot be aborted, so its late handle must stay reserved.
       result.then(() => 'cancelled'),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, deadline - Date.now())); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - Date.now())); }),
     ]);
     clearTimeout(timer);
     if (outcome === 'timed-out' || outcome === 'cancelled') {
@@ -109,6 +109,10 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
     if (outcome !== 'opened') { closed = true; return null; }
     opened = true;
     if (signal?.aborted) return null;
+    // A Windows driver can need two seconds to open the port. Keep the
+    // overall cap and start the short silence check only once it is open.
+    const deadline = Math.min(openDeadline, Date.now() + replyTimeoutMs);
+    if (Date.now() >= deadline) return null;
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     const decoder = new TextDecoder();

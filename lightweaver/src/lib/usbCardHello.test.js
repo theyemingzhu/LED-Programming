@@ -80,6 +80,17 @@ test('cancelling a pending native open returns control and closes its eventual h
   assert.equal(port.writes.length, 0);
 });
 
+test('a silent port that opens promptly keeps the short response deadline', async () => {
+  const port = fakePort(() => []);
+  const result = await Promise.race([
+    helloUsbCard({ port, replyTimeoutMs: 240 }),
+    new Promise(resolve => setTimeout(() => resolve('still waiting'), 1000)),
+  ]);
+  assert.equal(result, null);
+  assert.equal(port.closed, 1);
+  assert.equal(port.writes.length, 1);
+});
+
 test('valid reply resolves a frozen identity and closes the port', async () => {
   const port = fakePort(r => [ok(r)]);
   const hello = await helloUsbCard({ port, timeoutMs: 1500 });

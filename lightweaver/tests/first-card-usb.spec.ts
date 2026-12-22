@@ -7,18 +7,19 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1') {
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
   await page.route(/^https?:\/\/(lightweaver\.local|192\.168\.4\.1)\//, route => route.abort());
-  await page.addInitScript(({ cardId, host, granted, bootId, firmwareVersion, buildId, buildNumber }) => {
+  await page.addInitScript(({ cardId, host, granted, bootId, fault, firmwareVersion, buildId, buildNumber }) => {
     const log = (window as any).__firstUsb = { chooser: 0, opens: 0, closes: 0, commands: [] as string[] };
     let sink: ReadableStreamDefaultController<Uint8Array>;
     const port: any = {
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
       open: async () => {
         log.opens++;
+        if (fault === 'slow') await new Promise(resolve => setTimeout(resolve, 2050));
         let partial = '';
         port.readable = new ReadableStream({ start(controller) { sink = controller; } });
         port.writable = new WritableStream({ write(bytes) {
@@ -27,6 +28,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
           const request = JSON.parse(partial);
           partial = '';
           log.commands.push(request.command);
+          if (fault === 'lost' && log.commands.length === 1) return;
           if (request.command === 'hello') sink.enqueue(new TextEncoder().encode(JSON.stringify({
             ...request, ok: true, cardId, bootId, buildId, buildNumber, firmwareVersion,
             wifi: { transition: 'station', stationIp: host }, hasProject: true,
@@ -39,7 +41,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       getPorts: async () => granted ? [port] : [],
       requestPort: async () => { log.chooser++; return port; },
     } });
-  }, { cardId, host, granted, bootId, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber });
+  }, { cardId, host, granted, bootId, fault, firmwareVersion: spec.firmwareVersion, buildId: spec.buildId, buildNumber: spec.buildNumber });
   return card;
 }
 
@@ -56,6 +58,42 @@ async function finishHostedCheck(page: Page) {
   // other screens. Let the local HTTPS fixture finish those requests.
   await page.goto('about:blank');
   await page.unrouteAll({ behavior: 'wait' });
+}
+
+for (const fault of ['lost', 'slow'] as const) {
+  for (const paired of [true, false]) {
+    test('one cable session handles a ' + (fault === 'lost' ? 'lost USB reply' : 'slow Windows port open')
+      + (paired ? ' after the paired card moved' : ' on the first Find'), async ({ page }) => {
+      const old = '192.168.18.68';
+      const card = await installCable(page, true, 'boot-matrix-1', fault);
+      await installHttpsStudio(page, testBaseURL);
+      if (paired) {
+        await page.route('http://' + old + '/**', route => route.abort());
+        await page.addInitScript(({ cardId, old }) => {
+          if (localStorage.getItem('lw_card_identity_v1')) return;
+          localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId, address: old, exactWritesRequired: true }));
+          localStorage.setItem('lw_chip_card_host', old);
+        }, { cardId, old });
+      }
+      await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+      if (!paired) await page.getByTestId('first-run-card-door').click();
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
+      expect(await page.evaluate(() => (window as any).__firstUsb))
+        .toEqual({ chooser: 0, opens: 1, closes: 1, commands: fault === 'lost' ? ['hello', 'hello'] : ['hello'] });
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}')))
+        .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
+      // Wait for the connected screen to use this route. The footer can
+      // change while the card is still returning the first project reads.
+      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+      await expect(page.getByTestId('card-installed-home')).toBeVisible();
+      expect(await page.evaluate(() => (window as any).__firstUsb))
+        .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+      expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+      await finishHostedCheck(page);
+    });
+  }
 }
 
 for (const sameBoot of [true, false]) {
