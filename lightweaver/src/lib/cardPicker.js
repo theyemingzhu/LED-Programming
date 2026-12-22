@@ -14,7 +14,7 @@ import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { resolveCardProject } from './cardProjectResolver.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness } from './cardReadiness.js';
-import { activateCardTransport, probeCardTransport, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { activateCardTransport, probeCardTransport, probeUsbStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -440,7 +440,15 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   const startedAt = Date.now();
   if (connect && pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
 
-  const probe = await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
+  const selectionUnchanged = () => {
+    const current = readPersistedCardIdentity();
+    return current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
+      && link.getState().operationGeneration === previousGeneration && !cardIdentityForgotAfter(startedAt);
+  };
+  const probe = connect && expectedBootId
+    ? await probeUsbStation({ host, expectedCardId: id, fetchImpl, signal },
+      () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
+    : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   if (!probe.connected) return { ok: false, reason: probe.reason };
@@ -450,12 +458,8 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (!connect) return { ok: true, card };
   if (!card.exactWrites) return { ok: false, reason: 'exact-writes-unavailable', card };
 
-  const currentPairing = readPersistedCardIdentity();
-  if (currentPairing?.id !== previousPairing?.id
-    || currentPairing?.pickerSelectionId !== previousPairing?.pickerSelectionId
-    || link.getState().operationGeneration !== previousGeneration
-    || cardIdentityForgotAfter(startedAt)) return { ok: false, reason: 'connection-superseded' };
-  if (pickerSwitchBusy(link, currentPairing?.id, id)) return { ok: false, reason: 'card-busy' };
+  if (!selectionUnchanged()) return { ok: false, reason: 'connection-superseded' };
+  if (pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
 
   const expectedCard = {
     ...probe.card,

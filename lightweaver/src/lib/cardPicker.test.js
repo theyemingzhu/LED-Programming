@@ -69,6 +69,36 @@ function routeStatuses(routes, requests) {
   };
 }
 
+test('USB status recovery is limited to one lost reply on the selected cable', async t => {
+  storageFixture(t);
+  for (const scenario of ['silent', 'refusal', 'abort', 'invalid JSON', 'redirect', 'different boot', 'different card', 'ordinary search']) {
+    const requests = [];
+    const controller = new AbortController();
+    const result = await selectPickerCard({ id: cardA, host: hostA }, {
+      connect: true, signal: controller.signal, expectedBootId: scenario === 'ordinary search' ? '' : 'boot-1',
+      fetchImpl: async (url, init) => {
+        requests.push({ url, init });
+        if (scenario === 'invalid JSON') return { ok: true, json: async () => JSON.parse('{') };
+        if (scenario === 'redirect') return { ok: true, redirected: true, json: async () => status(cardA) };
+        if (scenario === 'refusal') return { ok: false, status: 403, json: async () => ({}) };
+        if (scenario === 'abort') controller.abort();
+        if (requests.length === 1 || scenario === 'silent') throw new TypeError('connection reset');
+        return { ok: true, json: async () => scenario === 'different boot' ? status(cardA, { bootId: 'new' }) : status(cardB) };
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(requests.length, ['silent', 'different boot', 'different card'].includes(scenario) ? 2 : 1, scenario);
+    for (const { url, init } of requests) {
+      assert.equal(url, 'http://' + hostA + '/api/status');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.redirect, 'error');
+    }
+    if (scenario === 'different boot') assert.equal(result.reason, 'boot-changed');
+    if (scenario === 'different card') assert.equal(result.reason, 'wrong-card');
+    assert.ok(!readPersistedCardIdentity());
+  }
+});
+
 test('a USB handoff cannot pair a different boot of the same card', async t => {
   storageFixture(t);
   const requests = [];

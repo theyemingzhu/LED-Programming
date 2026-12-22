@@ -3,6 +3,7 @@ import { CONNECTED_CARD_LINK_STATES } from '../lib/setupJourney.js';
 import { CARD_COMMISSIONING_CHANGED_EVENT, inspectCardCommissioning } from '../lib/cardCommissioningFlow.js';
 import { assembleSetupJourney } from '../lib/setupJourneyInputs.js';
 import {
+  freshJourneyEvidence,
   getCardJourneyEvidence,
   hasFreshCardJourneyBlackout,
   hasFreshCardJourneyEvidence,
@@ -111,13 +112,15 @@ export function useSetupJourney({
 
   // Card Home can publish status and wiring without zones. If it leaves
   // mid-read, the next screen still needs that answer. Any overlapping
-  // refreshes join the same zones request.
+  // refreshes join the same zones request. A failed read publishes nothing,
+  // so let the next successful link check retry just this missing fact.
+  const acknowledgedAt = cardLink?.acknowledgedAt;
   useEffect(() => {
     if (!exact || (refresh && !hasFreshCardJourneyEvidence(cardLink, evidence))) return;
     if (hasFreshCardJourneyBlackout(cardLink, evidence)) return;
     void refreshCardJourneyBlackout({ cardLink, openProjectId, reason: 'setup-journey-blackout' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, exact, cardId, bootId, openProjectId, evidence]);
+  }, [refresh, exact, cardId, bootId, openProjectId, evidence, acknowledgedAt]);
 
   // F30 (bench 2026-09-08): a blackout switched on FROM THE CARD'S OWN PAGE —
   // no Studio request involved at all — is invisible to both effects above.
@@ -161,6 +164,24 @@ export function useSetupJourney({
     }
     lastObservedCardOutputRef.current = { key, requested: requestedBrightnessByte, actual: actualBrightnessByte };
   }, [exact, cardId, bootId, lwOutput, requestedBrightnessByte, actualBrightnessByte]);
+
+  // Direct links on the public site can idle 20 seconds between checks.
+  // If output has come back but zones still say dark, allow a short gap
+  // for the in-flight read, then recheck zones once for this status. A
+  // healthy answer, disconnect or change of route cancels the check.
+  const host = cardLink?.host;
+  const transport = cardLink?.transport;
+  const outputConflict = exact && (requestedBrightnessByte > 0 || actualBrightnessByte > 0)
+    && freshJourneyEvidence(evidence, cardLink).blackout;
+  useEffect(() => {
+    if (!outputConflict) return undefined;
+    const retry = setTimeout(() => {
+      if (!freshJourneyEvidence(getCardJourneyEvidence(), cardLink).blackout) return;
+      void refreshCardJourneyBlackout({ cardLink, openProjectId, reason: 'setup-journey-output' });
+    }, 1600);
+    return () => clearTimeout(retry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputConflict, cardId, bootId, host, transport, openProjectId, acknowledgedAt]);
 
   const journey = useMemo(
     () => assembleSetupJourney({

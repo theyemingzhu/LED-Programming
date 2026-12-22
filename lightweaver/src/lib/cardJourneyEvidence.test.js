@@ -328,6 +328,26 @@ test('late replies from before a light change cannot undo the latest read', asyn
   assert.equal(getCardJourneyEvidence(), fresh);
 });
 
+test('journey blackout follows the global switch or all zones, never just the first strip', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  for (const [global, flags, expected] of [
+    [true, [false, false], true],
+    [false, [true, false], false],
+    [false, [false, true], false],
+    [false, [true, true], true],
+    [undefined, [true], true],
+    [undefined, [true, false], false],
+    [false, [], false],
+  ]) {
+    const zones = flags.map((blackout, index) => ({ id: String(index), blackout }));
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ blackout: global, zones }) });
+    const observed = await refreshCardJourneyBlackout({ cardLink: CARD_LINK });
+    assert.equal(observed.blackout, expected, JSON.stringify({ global, flags }));
+    assert.deepEqual(observed.zones.map(zone => zone.blackout), flags);
+  }
+});
+
 test('a failed zones read cannot turn an unknown or invalidated answer into fresh evidence', async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
