@@ -3088,7 +3088,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             : factoryReset && installState !== 'wifi-setup'
               ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
               : installState !== 'wifi-setup'
-                ? 'Use 2.4 GHz Wi-Fi or leave both fields blank to scan after installation. Keep USB connected.'
+                ? 'Use your home or gallery 2.4 GHz Wi-Fi, or leave both fields blank to scan after installation. Keep USB connected.'
                 : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
