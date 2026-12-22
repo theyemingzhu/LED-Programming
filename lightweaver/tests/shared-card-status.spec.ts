@@ -54,3 +54,50 @@ test('the Layout controls and status bar share a single live check when the netw
   await expect(page.getByTestId('wire-live')).toBeEnabled();
   expect(card.frames).toHaveLength(0);
 });
+
+test('hovering and focusing a motion swatch with Live off leaves the card alone', async ({ page }) => {
+  // A live session can keep every idle callback busy until its timeout.
+  // Reproduce the browser's zero remaining time even on a fast machine.
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const schedule = window.requestIdleCallback.bind(window);
+    window.requestIdleCallback = (callback, options) => schedule(
+      () => callback({ didTimeout: true, timeRemaining: () => 0 }), options,
+    );
+  });
+  const card = createCardSimulator(cardState('playing'), { previewPlayback: {
+    syncZones: false,
+    zones: [{ id: 'all', patternId: 'aurora' }],
+    installedLook: { id: 'aurora', brightness: 1 },
+  } });
+  await card.install(page);
+  await seedKnownCard(page);
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await waitForCardProject(page);
+  await page.getByTestId('mode-arrange').click();
+  const live = page.getByTestId('arrange-live');
+  await expect(live).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => card.frames.length).toBeGreaterThan(0);
+  await live.click();
+  const status = async () => (await card.handleBridge('status', {})).response;
+  await expect.poll(async () => (await status()).streaming).toBe(false);
+  await page.locator('.lyr-scroll .lyr-row').first().click();
+  const tile = page.getByTestId('pattern-swatch-scanner');
+  const motion = tile.getByTestId('swatch-print');
+  await expect(motion).toBeVisible();
+  const writes = () => card.requests.filter(r => r.method === 'POST' && r.path !== '/api/exact/v1/owner/capability').length;
+  const before = { writes: writes(), frames: card.frames.length, look: (await status()).currentLookId };
+  await tile.hover();
+  await expect(motion).toHaveAttribute('data-playing', 'true');
+  await expect.poll(() => motion.evaluate((node: HTMLCanvasElement) => node.height)).toBe(1);
+  await page.mouse.move(0, 0);
+  await expect(motion).not.toHaveAttribute('data-playing', 'true');
+  await tile.focus();
+  await expect(motion).toHaveAttribute('data-playing', 'true');
+  await page.keyboard.press('Tab');
+  await expect(motion).not.toHaveAttribute('data-playing', 'true');
+  await expect(live).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => motion.evaluate((node: HTMLCanvasElement) => node.height)).toBeGreaterThan(1);
+  expect({ writes: writes(), frames: card.frames.length, look: (await status()).currentLookId }).toEqual(before);
+  expect((await status()).streaming).toBe(false);
+});
