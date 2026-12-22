@@ -2177,7 +2177,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     useEffect(() => {
       const handoff = takeUsbWifiChange();
       const request = takeGrantedInspection();
-      if (request && !handoff) pendingInspection.current = request;
+      if (request && !handoff) {
+        pendingInspection.current = request;
+        // While checking the grant a manual click must ask for a port too.
+        // Only a confirmed match may proceed without another chooser.
+        if (request.fromFind) setCardState(previous => previous.state === 'idle'
+          ? { ...previous, choosePort: true, fromFind: true } : previous);
+      }
       if (handoff) { setUsbHelloCard(handoff); setHandoffRun(true); }
     }, []);
     // A plain installer visit still waits for Find. An explicit inspection
@@ -2204,6 +2210,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const proceed = port && !request.signal.aborted && !readPersistedCardIdentity()?.id;
         request.cancel();
         if (proceed) void inspectGranted.current?.({ suppliedPort: port });
+        else if (request.fromFind) setUsbHelloNote('Studio could not confirm the same USB port. Choose the card’s port again.');
       });
       return () => { active = false; };
     }, [canContinueInspection, releaseState.state]);
@@ -3076,12 +3083,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
-          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation'}</h2>}
+          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation (optional)'}</h2>}
           <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
             : factoryReset && installState !== 'wifi-setup'
               ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
               : installState !== 'wifi-setup'
-                ? 'Type your home or gallery 2.4 GHz Wi-Fi name and password now, or leave both fields blank to scan after installation. Keep USB connected.'
+                ? 'Use 2.4 GHz Wi-Fi or leave both fields blank to scan after installation. Keep USB connected.'
                 : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
@@ -3497,6 +3504,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // "Connect card": the screen below is the install step, so the stepper
     // says so instead of asking the owner to connect a card that answers.
     const stepperStage = selectedStage === 'connect-card' && preservingMode ? 'install-safely' : selectedStage;
+    const resetOption = !preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
+      <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
+    );
     // The recovery disclosure owns the inspection. Keep it mounted through
     // the chooser so progress, cancellation and the next action stay in place.
     const inspectionPanel = preservingMode !== 'wifi' && !retryOpenHere && !(preservingMode === 'usb'
@@ -3512,7 +3522,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         </div>}
         <div className="install-action-copy">
           <h2>{cardState.state === 'ready' ? 'This card and its firmware' : 'Find your connected card'}</h2>
-          {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT} Select the card’s serial port to check its identity.</p>}
+          {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
           {!cardLinkIsConnected && <OtherUsbCard choice={cardState.otherCard} onChoose={switchUsbControls} />}
@@ -3522,16 +3532,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             </button>
           )}
         </div>
-        <button className="btn-lg" type="button"
+        <button className={cardState.state === 'ready' ? 'btn' : 'btn-lg'} type="button"
           onClick={cardState.state === 'ready' || cardState.choosePort
             ? chooseDifferentCard : () => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })}
           disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
           {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card'
-            : cardState.otherCard ? 'Choose another USB port' : 'Find connected card'}
+            : cardState.fromFind ? 'Choose USB port' : cardState.otherCard ? 'Choose another USB port' : 'Find connected card'}
         </button>
-        {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
-          <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
-        )}
+        {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">
             <strong>ESP32-S3 card confirmed</strong>
@@ -3573,9 +3581,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         )}
       </section>
     );
+    const reviewInstall = !preservingMode && !factoryReset && releaseReady && cardState.state === 'ready';
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
-        <div className="install-task">
+        <div className={reviewInstall ? 'install-task install-review' : 'install-task'}>
           {!configuredUpdate && <CardCommissioningSteps
             stage={stepperStage}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
@@ -3678,7 +3687,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
           {!recoveryOptions && inspectionPanel}
 
-          {!preservingMode && releaseReady && (!factoryReset || cardState.state === 'ready') && wifiForm}
+          {cardState.fromFind && resetOption && (
+            <details className="usb-wifi-help install-early-wifi">
+              <summary>Other recovery options</summary>
+              <p>A factory reset erases projects, Wi-Fi and settings. You can choose a USB port without resetting the card.</p>
+              {resetOption}
+            </details>
+          )}
+          {!preservingMode && releaseReady && (cardState.state === 'ready' ? wifiForm : !factoryReset && !cardState.choosePort && (
+            <details className="usb-wifi-help install-early-wifi">
+              <summary>Enter Wi-Fi now (optional)</summary>
+              {wifiForm}
+            </details>
+          ))}
 
           {cardState.state === 'ready' && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">

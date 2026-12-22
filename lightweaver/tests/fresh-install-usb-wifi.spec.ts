@@ -484,6 +484,43 @@ test('current-card USB setup resumes a saved attempt after reload without anothe
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
+test('a new card keeps identification, optional Wi-Fi and the erase warning together on a laptop', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await openFreshInstaller(page, request, 'connected', { skipFind: true });
+  const find = page.getByRole('button', { name: 'Find connected card', exact: true });
+  await expect(find).toBeEnabled();
+  const ssid = page.getByTestId('usb-wifi-ssid');
+  await expect(ssid).toBeHidden();
+  const earlyWifi = page.locator('summary').filter({ hasText: 'Enter Wi-Fi now' });
+  await earlyWifi.press('Enter');
+  await ssid.fill(SSID);
+  await page.getByRole('checkbox', { name: /This is an open network/ }).check();
+  await find.click();
+  const identity = page.getByTestId('install-card-identity');
+  await expect(identity).toContainText(CARD_ID);
+  await expect(ssid).toHaveValue(SSID);
+  await expect(page.getByRole('button', { name: 'Change connected card' })).not.toHaveClass(/btn-lg/);
+  await expect(page.getByRole('heading', { name: /Wi-Fi after installation.*optional/ })).toBeVisible();
+  const consent = page.getByRole('checkbox', { name: /I understand this will erase/ });
+  const erase = page.getByRole('button', { name: 'Erase card and install Lightweaver' });
+  await expect(consent).not.toBeChecked();
+  await expect(erase).toBeDisabled();
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: width === 1024 ? 720 : 800 });
+    for (const part of [identity, ssid, page.getByRole('heading', { name: 'Confirm the reset' }), consent, erase]) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+      expect(await part.evaluate(element => element.getBoundingClientRect().bottom < innerHeight - 28)).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 650 });
+  await expect(ssid).toHaveValue(SSID);
+  await expect(erase).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  expect(await page.locator('.install-task').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+  expect(await serialCommands(page)).toEqual([]);
+});
+
 test('fresh installer accepts Wi-Fi locally before any erase and keeps the setup-page fallback', async ({ page, request }) => {
   await openFreshInstaller(page, request);
   await expect(page.getByTestId('usb-wifi-setup')).toBeVisible();

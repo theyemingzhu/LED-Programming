@@ -5,6 +5,9 @@ import { FirstCardIntro, FirstRunGuide } from '../components/card/FirstRunGuide.
 import { currentPlatformCapabilities } from '../lib/platformCapabilities.js';
 import { readFirstRunGuideDone } from '../lib/firstRunGuide.js';
 import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
+import { deriveCardAction } from '../lib/cardActionAuthority.js';
+import { rememberCardReturnIntent } from '../lib/cardReturnIntent.js';
+import { requestGrantedInspection } from '../lib/usbInspection.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
@@ -1063,7 +1066,7 @@ function CardResetReview({ cardId, onOpenInstaller }) {
   );
 }
 
-function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
+function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirstFindSelection, connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const homeName = useCardHomeName(cardLink);
   // Where the header's connection chip mounts: SetupScreen owns the connection
@@ -1188,6 +1191,9 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
   const firstFind = useRef(null);
   const [checkingCable, setCheckingCable] = useState(false);
   const [firstFindIssue, setFirstFindIssue] = useState(null);
+  // Closing a dialog must not let a different cable stand in for this
+  // one. Leave the selection behind when leaving the first-card task.
+  useEffect(() => () => onFirstFindSelection?.(undefined), [onFirstFindSelection, home, showPublicWorkerStart]);
   const [showingFind, setShowingFind] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const cancelFirstFind = () => {
@@ -1196,9 +1202,33 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
     setCheckingCable(false);
   };
   useEffect(() => {
-    if (!firstFindAvailable || !home || !freshWorkspace || pairingInDialog) cancelFirstFind();
+    if (!firstFindAvailable || !home || !freshWorkspace || pairingInDialog) {
+      cancelFirstFind();
+      setFirstFindIssue(null);
+    }
     return () => { firstFind.current?.abort(); firstFind.current = null; };
   }, [firstFindAvailable, home, freshWorkspace, pairingInDialog]);
+  const canInspectHere = issue => {
+    if (!firstFindAvailable || !focused || wifiOnly || !issue?.canInspect?.()) return false;
+    const link = getCardLinkState();
+    if (link.discoveredCard?.id || [readStoredCardHost(), link.host, cardHost].includes('192.168.4.1')) return false;
+    if (link.state !== 'disconnected' && !(link.state === 'connecting' && link.transport !== 'bridge')) return false;
+    // Preserve the connection panel's specific recovery and setup verdicts.
+    return deriveCardAction({
+      lifecycle: cardLifecycle, link, capabilities: currentPlatformCapabilities(),
+      evidence: { firmwareRelease: firmwareReleaseManifest },
+    }).actionId === 'recoverable-failure';
+  };
+  const inspectFirstPort = () => {
+    if (!firstFindAvailable || firstFind.current) return;
+    const selectedPort = firstFindIssue?.selectedPort;
+    if (!selectedPort || !canInspectHere(firstFindIssue)) {
+      return onOpenInstallerConnection?.('first-find');
+    }
+    requestGrantedInspection({ selectedPort });
+    rememberCardReturnIntent({ hash: window.location.hash });
+    window.location.hash = 'screen=flash&mode=install';
+  };
   const findStarter = async choose => {
     if (!firstFindAvailable || firstFind.current) return;
     if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
@@ -1206,16 +1236,20 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
     firstFind.current = controller;
     setCheckingCable(true);
     let issue = null;
+    let selectedPort = null;
+    onFirstFindSelection?.(null);
     const outcome = await findFirstCardOverUsb({
       choose, signal: controller.signal, chooseAnother: focused && firstFindIssue?.choosePort,
+      onSelectedPort: port => { selectedPort = port; onFirstFindSelection?.(port); },
       onProblem: problem => { issue = problem; },
     });
     if (firstFind.current !== controller) return;
     firstFind.current = null;
     setCheckingCable(false);
     if (focused && outcome === 'options') {
-      setFirstFindIssue(issue);
-      if (issue && !issue.showOptions) return;
+      const inlineInspection = selectedPort && canInspectHere(issue);
+      setFirstFindIssue(inlineInspection ? { ...issue, selectedPort } : issue);
+      if (issue && (!issue.showOptions || inlineInspection)) return;
     }
     if (outcome === 'wifi') window.location.hash = 'screen=flash&mode=install';
     else if (outcome === 'options') onOpenInstallerConnection?.(focused ? 'first-find' : undefined);
@@ -1300,6 +1334,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
         <main ref={bodyRef} className="card-workspace-body card-first-connection">
           <FirstCardIntro
             problem={firstFindIssue}
+            onInspect={!wifiOnly && firstFindIssue?.selectedPort ? inspectFirstPort : null}
             canUseUsb={!wifiOnly} onFindCard={wifiOnly ? openFirstCardOptions : () => findStarter(true)}
             finding={checkingCable} onCancelFind={cancelFirstFind}
             onShowControls={() => {

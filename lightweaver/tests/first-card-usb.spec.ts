@@ -33,6 +33,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
           const request = JSON.parse(partial);
           partial = '';
           log.commands.push(request.command);
+          if ((window as any).__silentFirstCable && log.opens === 1) return;
           if (fault === 'lost' && log.commands.length === 1) return;
           if (fault === 'setup-hello' && log.opens === 2) return;
           if (fault.startsWith('setup-') && request.command === 'hello') {
@@ -658,6 +659,103 @@ test('leaving Find before Windows finishes listing ports cancels the pending cho
     .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
   await finishHostedCheck(page, card);
 });
+
+for (const change of ['same', 'replaced', 'missing', 'two ports', 'already granted replaced', 'via Wi-Fi or firmware', 'via status bar'] as const) {
+  test('the first USB selection stays bound until Inspect, ' + change, async ({ page }) => {
+    const granted = change === 'already granted replaced';
+    const card = await installCable(page, granted);
+    await page.addInitScript(() => {
+      (window as any).__lwFrontDoor = 'on';
+      (window as any).__silentFirstCable = true;
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Open the Studio' }).click();
+    await page.evaluate(async () => {
+      const usb = (navigator as any).serial;
+      const choose = usb.requestPort;
+      const [existing] = await usb.getPorts();
+      usb.selected = existing;
+      usb.requestPort = async () => { usb.selected = await choose(); return usb.selected; };
+    });
+    const log = () => page.evaluate(() => (window as any).__firstUsb);
+    const find = page.getByRole('button', { name: 'Find my card' });
+    if (change === 'same') {
+      await find.focus();
+      await page.keyboard.down('Enter');
+    } else await find.click();
+    const intro = page.getByTestId('first-run-guide');
+    const inspect = intro.getByRole('button', { name: 'Inspect card over USB' });
+    await expect(inspect).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(intro.getByTestId('first-run-usb-problem')).toContainText('New cards');
+    await expect(intro.getByRole('button', { name: 'Choose USB port' })).toBeEnabled();
+    await expect(intro.locator('button.primary')).toHaveCount(1);
+    await expect(inspect).toHaveClass(/primary/);
+    if (change === 'same') {
+      await expect(intro.getByTestId('first-run-usb-problem')).toBeFocused();
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      await page.keyboard.press('Tab');
+      await expect(inspect).toBeFocused();
+    }
+    const first = await log();
+    expect(first.opens).toBe(1);
+    expect(first.closes).toBe(1);
+    expect(first.chooser).toBe(granted ? 0 : 1);
+    await page.evaluate(change => {
+      const usb = (navigator as any).serial;
+      const port = usb.selected;
+      const other = { ...port, open: async () => {
+        usb.otherOpens++;
+        throw new DOMException('Different USB fixture', 'NetworkError');
+      } };
+      usb.otherOpens = 0;
+      usb.getPorts = async () => change === 'same' ? [port] : change === 'two ports' ? [port, other]
+        : change === 'missing' ? [] : [other];
+    }, change);
+    if (change === 'via Wi-Fi or firmware' || change === 'via status bar') {
+      if (change === 'via status bar') await page.getByTestId('card-link-status').click();
+      else await intro.getByRole('button', { name: 'Wi-Fi or firmware' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Inspect card over USB' }).click();
+    } else if (change === 'same') await inspect.press('Enter');
+    else await inspect.click();
+    await expect(page).toHaveURL(/#screen=flash&mode=install$/);
+    if (change !== 'same') {
+      const choose = page.getByRole('button', { name: 'Choose USB port', exact: true });
+      await expect(choose).toBeEnabled({ timeout: 6500 });
+      await expect(page.getByTestId('usb-hello-result')).toContainText('same USB port');
+      expect(await log()).toEqual(first);
+      expect(await page.evaluate(() => (navigator as any).serial.otherOpens)).toBe(0);
+      await expect(page.getByRole('button', { name: 'Factory reset and reinstall' })).toBeHidden();
+      await expect(page.getByTestId('usb-wifi-ssid')).toBeHidden();
+      const recovery = page.locator('summary').filter({ hasText: 'Other recovery options' });
+      await recovery.press('Enter');
+      await expect(page.getByRole('button', { name: 'Factory reset and reinstall' })).toBeVisible();
+      await recovery.press('Enter');
+      expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+      await page.evaluate(() => {
+        const usb = (navigator as any).serial;
+        const choose = usb.requestPort;
+        usb.requestPort = async () => {
+          usb.requestPort = choose;
+          usb.cancelled = true;
+          throw new DOMException('No selection', 'NotFoundError');
+        };
+      });
+      await choose.click();
+      await page.waitForFunction(() => (navigator as any).serial.cancelled);
+      await expect(choose).toBeEnabled();
+      expect(await log()).toEqual(first);
+      await choose.click();
+    }
+    await expect(page.getByTestId('preserving-update-panel')).toBeVisible({ timeout: 8500 });
+    expect((await log()).opens).toBe(2);
+    expect((await log()).chooser).toBe(first.chooser + (change === 'same' ? 0 : 1));
+    expect(await page.evaluate(() => (navigator as any).serial.otherOpens)).toBe(0);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
 
 for (const scenario of ['same', 'changed', 'multiple', 'unapproved', 'leave', 'hide']) {
   test('Inspect over USB uses the explicit click after verification, ' + scenario, async ({ page }) => {

@@ -6,7 +6,7 @@ import { singleGrantedEspPort } from './serialPortSelection.js';
 const INSTALL_ROUTE = '#screen=flash&mode=install';
 let requested = null;
 
-export function requestGrantedInspection() {
+export function requestGrantedInspection({ selectedPort } = {}) {
   requested?.cancel();
   if (document.hidden || lanProbesHeld()) return;
   const controller = new AbortController();
@@ -25,9 +25,12 @@ export function requestGrantedInspection() {
   window.addEventListener('hashchange', () => {
     if (window.location.hash !== INSTALL_ROUTE) cancel();
   }, { signal });
-  requested = { signal, cancel, async port() {
+  // undefined means Inspect was the first action. A Find attempt carries
+  // the actual Web Serial object or null if there was no usable selection.
+  const fromFind = selectedPort !== undefined;
+  requested = { signal, cancel, fromFind, async port() {
     const port = await first;
-    if (!port || signal.aborted) return null;
+    if (!port || signal.aborted || (fromFind && port !== selectedPort)) return null;
     const current = await singleGrantedEspPort(navigator.serial, { signal });
     return port === current && !signal.aborted && !document.hidden && window.location.hash === INSTALL_ROUTE
       && !lanProbesHeld() && !port.readable && !port.writable ? port : null;
