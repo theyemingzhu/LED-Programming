@@ -5,7 +5,7 @@
 // website is not involved. Contract: docs/artwork-refresh.md, section 2.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { IconClose, IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
+import { IconClose, IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
 import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js';
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCHING_SENTENCE, SEARCH_BUTTON_LABEL, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
@@ -211,14 +211,17 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
 
   const choices = useMemo(() => (pieces ? lookChoices(pieces) : []), [pieces]);
   const reachable = pieces ? pieces.filter(piece => piece.reachable) : [];
+  // Off while anything is lit; On only when every piece reached is dark.
+  const allOff = reachable.length > 0 && reachable.every(piece => piece.blackout === true);
 
   // What a piece shows once the card confirmed one write, without reading it again.
   const applied = (piece, action) => {
     if (action.kind === 'look') {
       const wanted = piece.looks.find(look => look.name.trim().toLowerCase() === action.name.trim().toLowerCase());
-      return wanted ? { ...piece, currentLookId: wanted.id } : piece;
+      return wanted ? { ...piece, currentLookId: wanted.id, blackout: false } : piece;
     }
-    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId };
+    if (action.kind === 'look-id') return { ...piece, currentLookId: action.lookId, blackout: false };
+    if (action.kind === 'power') return { ...piece, blackout: !action.on };
     if (action.kind === 'brightness') return { ...piece, brightness: piece.ceiling === null ? action.value : Math.min(action.value, piece.ceiling) };
     if (action.kind === 'playlist') return { ...piece, playing: action.verb === 'play' };
     return piece;
@@ -260,8 +263,8 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
     if (sending || searching || !piecesRef.current) return;
     setSending(true);
     setSentence('');
-    // Brightness is dragged, so it always goes out at once.
-    const { results, spreadMs } = ripplingRef.current && action.kind !== 'brightness'
+    // Brightness is dragged, and Off should not travel, so both go out at once.
+    const { results, spreadMs } = ripplingRef.current && action.kind !== 'brightness' && action.kind !== 'power'
       ? await sendRipple(piecesRef.current, () => action, { startArtworkId: startRef.current, signal: stopRef.current?.signal, ...optionsRef.current })
       : await sendToAll(piecesRef.current, action, optionsRef.current);
     if (!live.current) return;
@@ -392,6 +395,8 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 value={slider === null ? 0 : percent(slider)}
                 onChange={event => setSlider(Number(event.target.value) / 100)} />
               <span className="place-transport">
+                <button type="button" className="btn ghost-sm" data-testid="place-power" aria-pressed={allOff} disabled={sending}
+                  onClick={() => void sendAll({ kind: 'power', on: allOff })}><IconPower size={16} /> {allOff ? 'All on' : 'All off'}</button>
                 <button type="button" className="btn ghost-sm place-icon" aria-label="Play all" title="Play all"
                 disabled={sending} onClick={() => void sendAll({ kind: 'playlist', verb: 'play' })}><IconPlay size={16} /></button>
                 <button type="button" className="btn ghost-sm place-icon" aria-label="Pause all" title="Pause all"

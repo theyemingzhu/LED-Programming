@@ -99,6 +99,8 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
   border-radius: 6px;
   background-color: #241f1a;
 }
+.cl-swatch[data-picture] { position: relative; flex-basis: var(--cl-tile); height: var(--cl-icon); background: var(--cl-ground); }
+.cl-swatch svg { flex: 1; min-width: 0; align-self: stretch; }
 .cl-pattern-name { flex: 1; min-width: 0; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cl-pattern:hover:not(:disabled) { border-color: #a0a67f; }
 .cl-pattern:active:not(:disabled) { background: #3a3025; }
@@ -256,6 +258,7 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
   .cl-pattern-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cl-pattern { flex-direction: column; align-items: stretch; gap: 0; min-height: var(--cl-tile); padding: 0; overflow: hidden; }
   .cl-swatch { position: relative; flex: 0 0 34px; width: 100%; height: var(--cl-band); border: 0; border-radius: 0; border-bottom: 1px solid #ffffff26; }
+  .cl-swatch[data-picture] { flex-basis: auto; height: calc(var(--cl-tile) * .75); }
   .cl-pattern-name { flex: 1; padding: var(--cl-pad) 10px; font-size: var(--cl-name); line-height: 1.2; -webkit-line-clamp: 2; }
   .cl-dock { margin-inline: -14px; padding-inline: 14px; }
 }

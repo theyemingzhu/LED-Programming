@@ -730,3 +730,18 @@ test.describe('scene screenshots', () => {
     });
   }
 });
+
+test('All off and All on reach every piece and leave brightness alone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { cards } = await placeFixture(page, 'customer');
+  await page.goto('/#screen=pieces', { waitUntil: 'domcontentloaded' });
+  const panel = await openPanelFromYourPieces(page);
+  await expect(panel.locator('[data-testid="place-row"][data-found="yes"]')).toHaveCount(3, { timeout: 30000 });
+  await panel.getByRole('button', { name: 'All off' }).click();
+  await expect(page.getByTestId('place-sentence')).toHaveText('Changed on 3 of 3.');
+  for (const card of cards) expect(controls(card).at(-1)!.body).toEqual({ blackout: true });
+  await panel.getByRole('button', { name: 'All on' }).click();
+  await expect(panel.getByRole('button', { name: 'All off' })).toBeVisible();
+  for (const card of cards) expect(controls(card).map(request => request.body)).toEqual([{ blackout: true }, { blackout: false }]);
+  await page.screenshot({ path: test.info().outputPath('place-power.png') });
+});
