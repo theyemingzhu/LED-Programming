@@ -98,8 +98,8 @@ async function openPreservingFixture(page: any, mode: 'wifi' | 'usb', outcome = 
       },
       ticketBytes: new Uint8Array([1]), ticketSha256: '4'.repeat(64), ticketSignature: new Uint8Array(64), imageBytes,
     });
-    if (outcome === 'lost-commit-reply' && restoreInterruptedTransfer
-      && JSON.parse(restoreInterruptedTransfer)?.phase === 'commit-pending') {
+    if (outcome === 'missing-update' || (outcome === 'lost-commit-reply' && restoreInterruptedTransfer
+      && JSON.parse(restoreInterruptedTransfer)?.phase === 'commit-pending')) {
       (window as any).__LW_LOAD_UPDATE_RELEASE_FOR_TEST__ = async () => { throw new Error('Release temporarily unavailable'); };
     }
     (window as any).__LW_PRESERVING_RECONNECT_TIMEOUT_MS__ = outcome.startsWith('usb-lan-') ? 2500
@@ -1476,12 +1476,39 @@ test('preserving update: older card offers one USB bootstrap and separates facto
   await expect(panel).toContainText('Keep USB connected until the card restarts.');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
   await expect(panel).not.toContainText(/erase all|flash address|choose.*file/i);
+  await panel.getByRole('checkbox', { name: /selected USB card/i }).check();
   const recovery = page.getByText('Factory reset and reinstall', { exact: true });
   await expect(recovery).toBeHidden();
   await panel.getByText('Other recovery options', { exact: true }).click();
   await expect(recovery).toBeVisible();
   await recovery.click();
   await expect(page.getByText(/permanently removes Wi-Fi, projects, patterns, wiring, and settings/i)).toBeVisible();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID, { timeout: 3000 });
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toBeDisabled();
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+});
+
+test('a removed cable cannot carry an old USB inspection into an erase', async ({ page }) => {
+  await openPreservingFixture(page, 'usb');
+  await page.evaluate(() => {
+    const w = window as any;
+    const inspect = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+      const result = await inspect();
+      w.__inspectedCable = result.connection.transport.device;
+      return result;
+    };
+  });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByText('Other recovery options', { exact: true }).click();
+  await page.evaluate(() => { (window as any).__inspectedCable.connected = false; });
+  await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  await expect(page.getByTestId('usb-wifi-password')).toHaveCount(0);
 });
 
 test('preserving update: completed USB send visibly acknowledges readback verification', async ({ page }) => {
@@ -1514,6 +1541,40 @@ test('preserving update: completed USB send visibly acknowledges readback verifi
   });
   expect(protectedWrite).toEqual({ blocked: true, released: false });
   await expect(phaseStatus).toBeVisible();
+});
+
+test('[paired-usb] the factory image cannot substitute for an unverified preserving application', async ({ page }) => {
+  await openPreservingFixture(page, 'usb', 'missing-update');
+  const panel = page.getByTestId('preserving-update-panel');
+  await expect(panel.getByTestId('preserving-release-status')).toContainText('Signed preserving update could not be verified');
+  await expect(page.getByRole('button', { name: 'Retry official firmware' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+});
+
+test('[paired-usb] a verified preserving update never waits for the factory download', async ({ page }) => {
+  let factoryRequests = 0;
+  await page.route('**/*-factory.bin', route => {
+    factoryRequests++;
+    return route.abort('connectionreset');
+  });
+  await openPreservingFixture(page, 'wifi', 'paired-usb', 'current', { grantProbe: 'blocked' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByRole('button', { name: 'Continue with USB' }).click();
+  await expect(panel.getByRole('button', { name: 'Update ' + CARD_ID, exact: true })).toBeEnabled({ timeout: 4000 });
+  expect(factoryRequests).toBe(0);
+  await panel.getByText('Other recovery options', { exact: true }).click();
+  await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+  await expect(page.getByText(/Official firmware could not be verified/)).toBeVisible();
+  expect(factoryRequests).toBe(1);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+  await page.unroute('**/*-factory.bin');
+  await page.getByRole('button', { name: 'Retry official firmware' }).click();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toBeDisabled();
 });
 
 test('[paired-usb] one named confirmation after the live pair matches the USB inspection', async ({ page }) => {
@@ -1884,6 +1945,11 @@ test('[F35-reach] a card the footer calls Connected is never reported unreachabl
       timeout: 15000,
     })
     .toBe(true);
+  // The signed application can finish after the card answers. Check that
+  // the connection survives that transition before closing the test page.
+  await expect(page.getByTestId('preserving-release-status')).toHaveText('Verified official update');
+  await expect(page.getByTestId('install-remembered-card-unreachable')).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 // ---------------------------------------------------------------------------
@@ -1915,6 +1981,39 @@ async function stubWebSerialSupport(page: import('@playwright/test').Page) {
     });
   });
 }
+
+test('[paired-usb] the first USB action waits for the signed application and opens the chooser once', async ({ page }) => {
+  await stubWebSerialSupport(page);
+  const card = createCardSimulator(realCardOlderBuildSpec(), { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  let unblock!: () => void;
+  const pause = new Promise<void>(resolve => { unblock = resolve; });
+  let fetching = false;
+  await page.route('**/*-app.bin', async route => {
+    fetching = true;
+    await pause;
+    await route.fallback();
+  });
+  const panel = page.getByTestId('preserving-update-panel');
+  const button = panel.getByRole('button', { name: 'Continue with USB' });
+  try {
+    await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => fetching).toBe(true);
+    await expect(panel).toBeVisible();
+    await expect(button).toHaveCount(0, { timeout: 2000 });
+    await expect(panel).toContainText('Verifying signed release');
+    expect(await page.evaluate(() => (window as any).__chooserRequests)).toBe(0);
+  } finally {
+    unblock();
+  }
+  await button.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__chooserRequests)).toBe(1);
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+  await page.goto('about:blank');
+  await page.unrouteAll({ behavior: 'wait' });
+});
 
 test('[F40-usb-door] a card that cannot take a Wi-Fi update yet leads with the one-time USB door', async ({ page }) => {
   await stubWebSerialSupport(page);

@@ -161,10 +161,10 @@ assert.match(flashSource, /writeVerifiedFlash/);
 
 {
   const screen = readFileSync(resolve(import.meta.dirname, '../src/v3/lw-flash.jsx'), 'utf8');
-  const technicianScreen = screen.slice(
-    screen.indexOf('function TechnicianFlashScreen'),
-    screen.indexOf('function UnsupportedInstallScreen'),
-  );
+  const technicianStart = screen.indexOf('function TechnicianFlashScreen(');
+  const technicianEnd = screen.indexOf('function detectInstallerCapabilities(', technicianStart);
+  assert.ok(technicianStart >= 0 && technicianEnd > technicianStart, 'expected the technician firmware tools');
+  const technicianScreen = screen.slice(technicianStart, technicianEnd);
 
   assert.match(
     screen,
@@ -192,16 +192,19 @@ assert.match(flashSource, /writeVerifiedFlash/);
     /startFirmwareRead\(connection\.loader, hardware\)/,
     'the stored-version read must start after the card is already reported found',
   );
-  for (const takeover of [
-    screen.slice(screen.indexOf('const install = async ()'), screen.indexOf('const install = async ()') + 900),
-    screen.slice(screen.indexOf('const releaseHeldInspection'), screen.indexOf('const persistProject')),
-  ]) {
-    assert.match(
-      takeover,
-      /await stopFirmwareRead\(\)/,
-      'a read and a write cannot share the serial line, so taking the card back must wait for the read to stop',
-    );
-  }
+  const release = screen.slice(screen.indexOf('const releaseHeldInspection'), screen.indexOf('const persistProject'));
+  assert.match(release, /await stopFirmwareRead\(\)/, 'leaving inspection cancels and drains the active read');
+  const start = screen.indexOf('const install = async ()');
+  const firstWrite = screen.indexOf('await flashFirmwareAndRelease(', start);
+  assert.ok(start >= 0 && firstWrite > start, 'expected an install path with a flash write');
+  const beforeWrite = screen.slice(start, firstWrite);
+  assert.match(screen, /yieldToInstall: \(\) => installingRef\.current/, 'an install must stop the scan between packets');
+  assert.match(
+    beforeWrite,
+    /installingRef\.current = true;[\s\S]*await firmwareReadRef\.current\.done;[\s\S]*!holdsUsbCard\(cardState\.hardware\.cardId\)[\s\S]*return;/,
+    'lock the line, drain the current packet and reject a lost inspection before writing',
+  );
+  assert.doesNotMatch(beforeWrite, /await stopFirmwareRead\(\)/, 'an install must not cancel a valid packet in flight');
   assert.match(screen, /beforeunload/, 'active erase/write should guard accidental page unload');
   assert.match(screen, /resetEspIntoApp/, 'leaving USB inspection must restart the card application before releasing USB');
   assert.match(screen, /releaseInspectedConnection/, 'every non-flashing USB inspection exit must use the restart release path');
@@ -214,6 +217,13 @@ assert.match(flashSource, /writeVerifiedFlash/);
     technicianScreen,
     /LIGHTWEAVER_FIRMWARE_URL|fetch\(/,
     'technician firmware selection must not bypass the signed release with a mutable alias',
+  );
+  const automatic = screen.slice(screen.indexOf('function AutomaticInstallScreen('));
+  assert.doesNotMatch(automatic, /LIGHTWEAVER_FIRMWARE_URL/);
+  assert.match(
+    automatic,
+    /loadProductionFirmwareRelease\(\(url, init\) => fetch\(url, \{ \.\.\.init, signal: controller\.signal \}\)\)[\s\S]*?validateProductionInstallRelease\(release\)/,
+    'an automatic install must keep the signed loader and validate its release when adding cancellation',
   );
 }
 

@@ -41,7 +41,7 @@ import {
   writeCardCommissioning,
 } from '../lib/cardCommissioningFlow.js';
 import { takeUsbWifiChange } from '../lib/usbWifiChangeEntry.js';
-import { openUsbWifiSession, usbWifiErrorMessage } from '../lib/usbWifiProvisioning.js';
+import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from '../lib/usbWifiProvisioning.js';
 import {
   cardSupportsSoftwareFirmwareUpdateGrant,
   describeFirmwareUpdate,
@@ -94,6 +94,7 @@ import {
   allowLanProbes,
   cardRestartedAfterUsbInspection,
   clearActiveUsbInspection,
+  getActiveUsbInspection,
   recordUsbHardwareEvidence,
   registerActiveUsbInspection,
   releaseActiveUsbInspection,
@@ -1373,7 +1374,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {wifiUpdateActive && !wifiReadbackRequired && phase === 'idle' && (
           <p role="status">The Wi-Fi update is still in progress.</p>
         )}
-        {!recoveryOnly && !usbResultUnknown && !usbRecoveryBlocksStart && !wifiWritesBlocked && !showConfirm && phase === 'idle' && (
+        {!recoveryOnly && !usbResultUnknown && !usbRecoveryBlocksStart && !wifiWritesBlocked
+          && !showConfirm && phase === 'idle' && (mode === 'usb' || release) && (
           <div className="preserving-update-choice">
             {mode === 'usb' && !usbInspectionReady ? (
               <p className="preserving-update-notice" role={usbInspectionError ? 'alert' : 'status'} data-testid="preserving-usb-inspection-required">
@@ -1890,7 +1892,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setUsbFirmwareRead({ state: 'reading', progress: 0, bytesRead: 0, totalBytes: 0 });
       firmwareReadRef.current.done = readConnectedEspFirmwareIdentity(loader, hardware, {
         verifiedRelease: updateReleaseState.state === 'ready' ? updateReleaseState.release : null,
-        shouldStop: () => !live() || installingRef.current,
+        shouldStop: () => !live(),
+        yieldToInstall: () => installingRef.current,
         onReadFailure: invalidate,
         onProgress: ({ bytesRead, totalBytes }) => {
           if (live()) {
@@ -1979,20 +1982,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       return result.record;
     };
 
+    // The preserving release authenticates its own application and ticket.
+    // Download the separate erase image only for install or recovery. A
+    // paired card may still be reconnecting when the screen first opens.
+    const preservingDiscovery = Boolean(preservingMode && !uncertainUsbRecovery);
+    const needsFactoryImage = Boolean(factoryReset || interruptedInstallFlowId
+      || (!preservingDiscovery && !awaitingRememberedCardLink));
     useEffect(() => {
-      if (!capabilities.canWebSerialInstall) return undefined;
+      if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45_000);
       setReleaseState({ state: 'loading', release: null, error: '' });
-      loadProductionFirmwareRelease()
+      loadProductionFirmwareRelease((url, init) => fetch(url, { ...init, signal: controller.signal }))
         .then((release) => {
           validateProductionInstallRelease(release);
           if (active) setReleaseState({ state: 'ready', release, error: '' });
         })
         .catch((error) => {
-          if (active) setReleaseState({ state: 'error', release: null, error: error?.message || String(error) });
-        });
-      return () => { active = false; };
-    }, [capabilities.canWebSerialInstall, releaseAttempt]);
+          if (active) setReleaseState({ state: 'error', release: null, error: controller.signal.aborted
+            ? 'The firmware download timed out. Check the connection and retry.' : error?.message || String(error) });
+        }).finally(() => clearTimeout(timer));
+      return () => { active = false; clearTimeout(timer); controller.abort(); };
+    }, [capabilities.canWebSerialInstall, needsFactoryImage, releaseAttempt]);
 
     useEffect(() => {
       let active = true;
@@ -2120,9 +2132,20 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     changeWifiHandoffRef.current = changeWifiOverUsb;
 
+    const clearWifiForm = () => {
+      setWifiSsid('');
+      setWifiPassword('');
+      setWifiPasswordVisible(false);
+      setWifiOpenNetwork(false);
+      setWifiNetworks([]);
+    };
+
     const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
       findingRef.current = true;
+      // A new selection cannot inherit Wi-Fi details entered for a
+      // previous card. Keep them if the chooser was simply dismissed.
+      if (suppliedPort || factoryReset || inspectionInvalidRef.current) clearWifiForm();
       setPreservingUsbStationHost('');
       setCardState({ state: 'finding', hardware: null, error: '' });
       setUsbFirmwareRead({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
@@ -2341,10 +2364,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (!context) return;
       await wifiSessionRef.current?.close();
       wifiSessionRef.current = null;
-      setWifiPassword('');
-      setWifiPasswordVisible(false);
-      setWifiSsid('');
-      setWifiNetworks([]);
+      clearWifiForm();
       if (context.kind === 'preserving-update') {
         wifiInstallRef.current = null;
         if (!mountedRef.current) return;
@@ -2700,8 +2720,15 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const preservingUsbWifi = wifiInstallRef.current?.kind === 'preserving-update';
     const checkingWifiUsb = wifiStatus.state === 'connecting';
     const usbSetupBlocked = installState === 'wifi-setup' && !wifiSessionRef.current && !pendingSetupSave;
+    const wifiEntered = Boolean(wifiSsid || wifiPassword || wifiOpenNetwork);
+    const inputIssue = usbWifiInputIssue({ ssid: wifiSsid, password: wifiPassword, openNetwork: wifiOpenNetwork });
+    const invalidBeforeInstall = installState !== 'wifi-setup' && wifiEntered && Boolean(inputIssue);
+    const showIssue = wifiEntered && !wifiBusy && !pendingSetupSave && installState !== 'installing'
+      && (inputIssue === 'ssid' || wifiPassword || (invalidBeforeInstall && eraseConfirmed));
+    const networkIssue = Boolean(showIssue && inputIssue === 'ssid');
+    const passwordIssue = Boolean(showIssue && inputIssue === 'password');
     const canJoinWifi = Boolean(installState === 'wifi-setup' && wifiSessionRef.current && !wifiBusy
-      && !pendingSetupSave && wifiSsid && (wifiOpenNetwork || wifiPassword));
+      && !pendingSetupSave && !inputIssue);
     const submitWifiOnEnter = event => {
       if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat || !canJoinWifi) return;
       event.preventDefault();
@@ -2725,19 +2752,24 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         storedHost: readStoredCardHost(), history: readStoredCardHostHistory(),
       }));
     };
+    const holdsUsbCard = (id) => Boolean(id && inspectionRef.current?.cardId === id
+      && getActiveUsbInspection() === inspectionRef.current && !inspectionReleaseRef.current
+      && !inspectionInvalidRef.current && loaderRef.current && transportRef.current
+      && transportRef.current.device?.connected !== false);
     const startFactoryReset = (expectedCardId = '') => {
-      if (resumeUsbBusyRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
+      if (findingRef.current || installingRef.current || resumeUsbBusyRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
+      // Changing from update to reset can keep the exact inspection still
+      // held here. Consent and Wi-Fi details never carry over with it.
+      const keepInspection = preservingMode === 'usb' && usbInspectionReady
+        && expectedCardId === cardState.hardware.cardId && holdsUsbCard(expectedCardId);
       setFactoryResetTarget(expectedCardId);
       setEraseConfirmed(false);
-      setCardState({ state: 'idle', hardware: null, error: '' });
+      if (!keepInspection) setCardState({ state: 'idle', hardware: null, error: '' });
       wifiInstallRef.current = null;
-      setWifiSsid('');
-      setWifiPassword('');
-      setWifiPasswordVisible(false);
-      setWifiOpenNetwork(false);
+      clearWifiForm();
       setWifiStatus({ state: 'idle', message: '' });
       setInstallState('idle');
-      setSelectedStage('connect-card');
+      setSelectedStage(keepInspection ? 'install-safely' : 'connect-card');
     };
     const usbSetupRecovery = needsCardSetupPage ? (
       <section className="card install-action-card usb-wifi-form">
@@ -2782,8 +2814,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
-          {installState !== 'wifi-setup' && <h2>Wi-Fi after installation</h2>}
-          <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.' : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
+          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation'}</h2>}
+          <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
+            : factoryReset && installState !== 'wifi-setup'
+              ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
+              : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
             <div>
@@ -2799,7 +2834,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         <fieldset disabled={wifiBusy || pendingSetupSave || installState === 'installing' || (preservingUsbWifi && !preservingUsbRuntimeVerified)}>
           <label htmlFor="usb-wifi-ssid">Wi-Fi network name</label>
           <div className="usb-wifi-network-row">
-            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)} autoComplete="off" spellCheck={false} maxLength={32} placeholder="2.4 GHz network name" />
+            <input id="usb-wifi-ssid" data-testid="usb-wifi-ssid" value={wifiSsid} onChange={event => setWifiSsid(event.target.value)}
+              aria-invalid={networkIssue} aria-describedby={networkIssue ? 'usb-wifi-input-issue' : undefined}
+              autoComplete="off" spellCheck={false} placeholder="2.4 GHz network name" />
             {installState === 'wifi-setup' && wifiSessionRef.current && !pendingSetupSave && (
               <button type="button" className="btn" onClick={scanWifiUsb}>Scan nearby networks</button>
             )}
@@ -2810,10 +2847,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           }}><option value="">Choose a nearby network</option>{wifiNetworks.map((network, index) => <option key={`${network.ssid}-${index}`} value={index}>{network.ssid}{network.secure ? '' : ' (open)'}</option>)}</select>}
           <label htmlFor="usb-wifi-password">Wi-Fi password</label>
           <div className="usb-wifi-password-row">
-            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword} onChange={event => setWifiPassword(event.target.value)} onKeyDown={submitWifiOnEnter} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={63} disabled={wifiOpenNetwork} />
+            <input id="usb-wifi-password" data-testid="usb-wifi-password" type={wifiPasswordVisible ? 'text' : 'password'} value={wifiPassword}
+              aria-invalid={passwordIssue} aria-describedby={passwordIssue ? 'usb-wifi-input-issue' : undefined}
+              onChange={event => setWifiPassword(event.target.value)} onKeyDown={submitWifiOnEnter} autoComplete="new-password" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={wifiOpenNetwork} />
             <button type="button" className="btn usb-wifi-password-toggle" aria-controls="usb-wifi-password" aria-label={`${wifiPasswordVisible ? 'Hide' : 'Show'} Wi-Fi password`} aria-pressed={wifiPasswordVisible} disabled={wifiOpenNetwork} onClick={() => setWifiPasswordVisible(visible => !visible)}>{wifiPasswordVisible ? 'Hide' : 'Show'}</button>
           </div>
           <label className="usb-wifi-open-network"><input type="checkbox" checked={wifiOpenNetwork} onChange={event => { setWifiOpenNetwork(event.target.checked); setWifiPassword(''); setWifiPasswordVisible(false); }} /> This is an open network (no password)</label>
+          {(networkIssue || passwordIssue) && <p id="usb-wifi-input-issue" role="status">
+            {networkIssue ? 'Enter a network name of up to 32 bytes. Some characters take more than one byte.'
+              : 'Enter a password with 8 to 63 printable ASCII characters, or choose an open network.'}
+          </p>}
+          {invalidBeforeInstall && (networkIssue || passwordIssue) && (
+            <button type="button" className="btn" onClick={clearWifiForm}>Set up Wi-Fi later</button>
+          )}
         </fieldset>
         {installState === 'wifi-setup' && <>
           <p role={wifiStatus.state === 'save-pending' ? 'alert' : 'status'} data-testid="usb-wifi-status">{wifiStatus.message}</p>
@@ -2849,23 +2895,30 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
 
     const install = async () => {
-      if (!eraseConfirmed || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
+      if (!eraseConfirmed || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
       installingRef.current = true;
-      if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
-      inspectionRef.current = null;
-      await stopFirmwareRead();
-      if (inspectionInvalidRef.current) {
+      setWifiPasswordVisible(false);
+      setInstallState('installing');
+      setProgress(0);
+      // Stop at the boundary of the current version read. Cancelling
+      // mid-packet would require a second USB inspection even on success.
+      await firmwareReadRef.current.done;
+      if (!mountedRef.current || !holdsUsbCard(cardState.hardware.cardId)) {
         installingRef.current = false;
         await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
+        if (!mountedRef.current) return;
+        setInstallState('idle');
+        setEraseConfirmed(false);
+        clearWifiForm();
         setCardState({ state: 'error', hardware: null,
           error: 'USB firmware inspection failed. Select this exact USB card again before installing. Nothing was written.' });
         return;
       }
+      clearActiveUsbInspection(inspectionRef.current);
+      inspectionRef.current = null;
       const { manifest, bytes } = releaseState.release;
       const file = new File([bytes], `lightweaver-${manifest.firmwareVersion}.bin`, { type: 'application/octet-stream' });
-      setInstallState('installing');
-      setProgress(0);
       let handedToFlashWorkflow = false;
       try {
         const record = await persistProject();
@@ -3124,7 +3177,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setPreferUsbUpdate(true);
       // A click on the USB action is the gesture for the chooser when one
       // is needed. Do not make the owner press Find again to grant access.
-      if (!target?.id || usbInspectionReady || releaseState.state !== 'ready' || uncertainUsbRecovery
+      if (!target?.id || usbInspectionReady || !verifiedUpdateRelease || uncertainUsbRecovery
         || loaderRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
       if (!mountedRef.current || findingRef.current || installingRef.current) return;
       await findCard({ preservingTarget: target.id });
@@ -3173,7 +3226,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         </div>
       );
     }
-    const releaseReady = releaseState.state === 'ready';
+    const discoveryRelease = preservingDiscovery ? updateReleaseState : releaseState;
+    const releaseReady = discoveryRelease.state === 'ready';
     // An update on an installed piece leaves wiring and setup intact. The
     // commissioning steps are for a new card or unfinished setup only.
     const configuredUpdate = preservingMode && (preservingCard?.projectHead
@@ -3210,7 +3264,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
           <header className="install-intro">
             <InstallHeading>{factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallHeading>
-            {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card. Connect the card by USB to verify it before erasing.</p>}
+            {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card.
+              {cardState.state !== 'ready' && ' Connect the card by USB to verify it before erasing.'}</p>}
             {!preservingMode && releaseState.state !== 'ready' && <div className={`install-release ${releaseState.state}`} role="status">
               {releaseState.state === 'loading' && 'Verifying the official Lightweaver release…'}
               {releaseState.state === 'error' && `Official firmware could not be verified. Nothing can be installed. ${releaseState.error}`}
@@ -3285,7 +3340,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             && (usbInspectionReady || ['finding', 'reconnecting'].includes(cardState.state)))
             && (capabilities.canWebSerialInstall || preservingFixture) && (
           <section className="card install-action-card install-card-check">
-            {preservingMode && !releaseReady && <div className={`install-card-release install-release ${releaseState.state}`} role="status">
+            {preservingMode && !preservingDiscovery && !releaseReady && <div className={`install-card-release install-release ${releaseState.state}`} role="status">
               <div>
                 {releaseState.state === 'loading' ? 'Verifying official firmware before USB card discovery…'
                   : `Official firmware could not be verified. USB card discovery is unavailable. ${releaseState.error}`}
@@ -3353,22 +3408,22 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </section>
           )}
 
-          {!factoryReset && !preservingMode && releaseReady && wifiForm}
+          {!preservingMode && releaseReady && (!factoryReset || cardState.state === 'ready') && wifiForm}
 
-          {cardState.state === 'ready' && !preservingMode && (
+          {cardState.state === 'ready' && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">
               <div className="install-action-copy">
                 <h2>Confirm the reset</h2>
                 <p>Installing Lightweaver erases the card's current firmware, Wi-Fi details, patterns, and settings. Your Studio project stays here.</p>
               </div>
               <label>
-                <input type="checkbox" checked={eraseConfirmed} onChange={(event) => setEraseConfirmed(event.target.checked)} />
+                <input type="checkbox" checked={eraseConfirmed} disabled={installState === 'installing'} onChange={(event) => setEraseConfirmed(event.target.checked)} />
                 <span>I understand this will erase everything currently stored on this card.</span>
               </label>
               <div className="install-confirm-action">
-                <button className="btn-lg" type="button" onClick={install} disabled={!eraseConfirmed || installState === 'installing' || installState === 'observing'}>
+                <button className="btn-lg" type="button" onClick={install} disabled={!eraseConfirmed || invalidBeforeInstall || installState === 'installing' || installState === 'observing'}>
                   {installState === 'installing'
-                    ? 'Installing…'
+                    ? usbFirmwareRead.state === 'reading' ? 'Finishing USB check…' : 'Installing…'
                     : installState === 'observing'
                       ? 'Checking how the card restarted…'
                       : 'Erase card and install Lightweaver'}

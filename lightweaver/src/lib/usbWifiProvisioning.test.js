@@ -1,8 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openUsbWifiSession, usbWifiErrorMessage } from './usbWifiProvisioning.js';
+import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
 import { connectEspWithResetSequence, releaseEspTransport } from './flashConnection.js';
 const expected = { cardId: 'lw-123456789abc', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40), buildNumber: 123 };
+test('Wi-Fi setup checks the same byte limits before installation and at the port', () => {
+  const valid = { ssid: 'é'.repeat(16), password: 'abcd1234' };
+  assert.equal(usbWifiInputIssue(valid), '');
+  for (const ssid of ['', 'a\nb', 'a'.repeat(33), 'é'.repeat(17)]) {
+    assert.equal(usbWifiInputIssue({ ...valid, ssid }), 'ssid');
+  }
+  for (const password of ['', '1234567', 'a'.repeat(64), 'abcde123é']) {
+    assert.equal(usbWifiInputIssue({ ...valid, password }), 'password');
+  }
+  assert.equal(usbWifiInputIssue({ ssid: 'Gallery', openNetwork: true }), '');
+  assert.equal(usbWifiInputIssue({ ssid: 'Gallery', password: ' '.repeat(63) }), '');
+});
+
 function fakePort(reply) {
   const writes = [];
   const decoder = new TextDecoder();

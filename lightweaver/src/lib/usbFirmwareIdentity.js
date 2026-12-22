@@ -146,7 +146,7 @@ export async function readLightweaverFirmwareIdentity(
 ) {
   const {
     onProgress, timeoutMs = USB_FIRMWARE_READ_TIMEOUT_MS,
-    onReadFailure, shouldStop, now = () => Date.now(), verifiedRelease = null,
+    onReadFailure, shouldStop, yieldToInstall, now = () => Date.now(), verifiedRelease = null,
   } = options;
   if (typeof loader?.readFlash !== 'function') return null;
   const partitionEnd = LIGHTWEAVER_APP_PARTITION_OFFSET + LIGHTWEAVER_APP_PARTITION_SIZE;
@@ -173,16 +173,25 @@ export async function readLightweaverFirmwareIdentity(
     try { onReadFailure?.({ reason, needsReconnect: true }); }
     catch { /* A UI observer cannot turn a failed read into a usable loader. */ }
   };
+  // Only the confirmed factory install can take over this same loader.
+  // Let its pending read finish normally, then end the optional scan
+  // without publishing an identity. Cancellation still invalidates it.
+  const finishPacket = (bytes, size) => {
+    if (shouldStop?.() === true) {
+      invalidateRead('cancelled-during-read');
+      return true;
+    }
+    if (!yieldToInstall?.()) return false;
+    if (bytes?.byteLength !== size) invalidateRead('incomplete-flash-read');
+    return true;
+  };
   try {
     // Newer images carry a fixed-format stamp at the start of the app, so one
     // small read answers the question. Older images (and a failed or short read
     // here) fall through to the background scan below, exactly as before.
-    if (shouldStop?.() === true) return null;
+    if (shouldStop?.() === true || yieldToInstall?.()) return null;
     const stampWindow = bytesOf(await loader.readFlash(LIGHTWEAVER_APP_PARTITION_OFFSET, STAMP_WINDOW_BYTES));
-    if (shouldStop?.() === true) {
-      invalidateRead('cancelled-during-read');
-      return null;
-    }
+    if (finishPacket(stampWindow, STAMP_WINDOW_BYTES)) return null;
     const stamp = stampWindow && stampWindow.length >= STAMP_WINDOW_BYTES
       ? parseFirmwareVersionStamp(stampWindow) : null;
     if (stamp) {
@@ -195,16 +204,13 @@ export async function readLightweaverFirmwareIdentity(
       });
     }
     for (let address = LIGHTWEAVER_APP_PARTITION_OFFSET; address < partitionEnd; address += USB_FIRMWARE_READ_CHUNK_SIZE) {
-      if (shouldStop?.() === true) return null;
+      if (shouldStop?.() === true || yieldToInstall?.()) return null;
       if (now() >= deadline) return null;
       const size = Math.min(USB_FIRMWARE_READ_CHUNK_SIZE, partitionEnd - address);
       const result = bytesOf(await loader.readFlash(address, size));
       // readFlash itself is not abortable here. A slow final read must not turn
       // an expired or cancelled verification into a positive identity.
-      if (shouldStop?.() === true) {
-        invalidateRead('cancelled-during-read');
-        return null;
-      }
+      if (finishPacket(result, size)) return null;
       // The exploratory scan deadline is not a USB packet failure. Once a
       // complete packet has returned, the loader can still be used safely.
       if (now() >= deadline) return null;
@@ -255,21 +261,19 @@ export async function readLightweaverFirmwareIdentity(
       if (signedImage && relative + size >= signedImage.candidate.size) {
         const candidate = signedImage.candidate;
         if (await sha256Hex(signedImage.bytes) !== candidate.sha256) return null;
-        if (shouldStop?.() === true || now() >= deadline) return null;
+        if (shouldStop?.() === true || yieldToInstall?.() || now() >= deadline) return null;
         // The image hash identifies stored app0 bytes. Only a separate fresh
         // partition-table and OTA selector read can promote it to the currently
         // booted firmware; otherwise those fixed offsets have no authority.
         const table = bytesOf(await loader.readFlash(0x8000, 0x1000));
-        if (shouldStop?.() === true) {
-          invalidateRead('cancelled-during-read');
-          return null;
-        }
+        if (finishPacket(table, 0x1000)) return null;
         if (now() >= deadline) return null;
         if (!table || table.byteLength !== 0x1000) {
           invalidateRead('incomplete-partition-table-read');
           return null;
         }
         const canonicalTable = await sha256Hex(table) === candidate.tableSha256;
+        if (shouldStop?.() === true || yieldToInstall?.()) return null;
         let selection = null;
         let selectorReadFailed = false;
         if (canonicalTable) {
@@ -286,7 +290,7 @@ export async function readLightweaverFirmwareIdentity(
           invalidateRead('cancelled-during-read');
           return null;
         }
-        if (now() >= deadline) return null;
+        if (yieldToInstall?.() || now() >= deadline) return null;
         return Object.freeze({
           firmwareVersion: candidate.firmwareVersion,
           buildId: candidate.buildId,
