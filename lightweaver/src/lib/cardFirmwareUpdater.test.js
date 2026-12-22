@@ -771,6 +771,26 @@ test('a new tab reads only the USB warning, while Wi-Fi and provisioning authori
   assert.equal(readFirmwareUpdateSession({ storage: memoryStorage(), recoveryStorage, rememberedCardId: CARD_ID }).mode, 'usb');
 });
 
+test('a pending USB check for this card is visible over a stopped Wi-Fi transfer, never over active readback', async () => {
+  const recoveryStorage = memoryStorage();
+  const storage = memoryStorage();
+  const options = { storage, recoveryStorage, rememberedCardId: CARD_ID };
+  const pending = await beginTestUsbRecovery(usbRecoveryInput(), { storage: memoryStorage(), recoveryStorage });
+  for (const phase of ['commit-rejected', 'blocked', 'transfer-interrupted']) {
+    const old = saveFirmwareUpdateSession({ ...usbRecoveryInput(), phase }, options);
+    const stored = storage.getItem(FIRMWARE_UPDATE_SESSION_KEY);
+    assert.equal(readFirmwareUpdateSession(options)?.usbRecoveryId, pending.usbRecoveryId);
+    assert.equal(storage.getItem(FIRMWARE_UPDATE_SESSION_KEY), stored);
+    assert.deepEqual(readFirmwareUpdateSession({ ...options, rememberedCardId: 'lw-other-card' }), old);
+    assert.deepEqual(readFirmwareUpdateSession({ ...options, recoveryStorage: memoryStorage() }), old);
+  }
+  for (const phase of ['preflight', 'sending', 'commit-pending', 'pending-reboot', 'restarting', 'probation', 'valid']) {
+    const active = saveFirmwareUpdateSession({ ...usbRecoveryInput(), phase }, options);
+    assert.deepEqual(readFirmwareUpdateSession(options), active);
+  }
+  assert.equal(recoveryStorage.length, 1);
+});
+
 test('a resolved USB marker cannot be revived, replace a newer target, or clear another card', async () => {
   const recoveryStorage = memoryStorage();
   const originalTab = memoryStorage();

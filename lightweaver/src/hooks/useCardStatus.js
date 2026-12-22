@@ -12,6 +12,7 @@ import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
 import { hasStudioHardwareOperation } from '../lib/studioHardwareOperation.js';
+import { lightsHeld } from '../lib/lightsHold.js';
 
 // Layout can mount the timeline, wiring and live controls at once. In the
 // local Studio they all watch the same card as the status bar. Keep one
@@ -121,11 +122,15 @@ export function useCardStatus({
       try {
         const generation = ++requestGeneration.current;
         const context = contextKey();
+        // Changing a live preview's address stops its stream. Give the
+        // verified route one full read before racing the setup hotspot.
+        // A miss frees the next poll to find a genuinely moved card.
+        const keepRoute = () => hasStudioHardwareOperation() || (lightsHeld() && !latestState.missCount);
         const result = await discoverCardStatus({
           preferredHost: readStoredCardHost(),
           expectedCard: readPersistedCardIdentity(),
           activeLink: getCardLinkState(),
-          pinLiveRoute: hasStudioHardwareOperation(),
+          pinLiveRoute: keepRoute(),
           signal: controller.signal,
           timeoutMs,
           persist: false,
@@ -134,7 +139,7 @@ export function useCardStatus({
         // An operation can start while an older background search is in
         // flight. Don't switch the very same boot to its other address.
         const live = getCardLinkState();
-        if (result.connected && hasStudioHardwareOperation() && live.state === 'connected-direct'
+        if (result.connected && keepRoute() && live.state === 'connected-direct'
           && live.host !== result.host && live.card?.id && live.card.id === result.status?.cardId
           && live.validatedBootId && live.validatedBootId === result.status?.bootId) return;
         setState(prev => {

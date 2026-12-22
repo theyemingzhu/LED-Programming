@@ -184,6 +184,7 @@ import { currentInstallation, structurallyInstalledRecord } from '../lib/project
 import {
   clearFirmwareUpdateSessionIfMatches,
   correlateFirmwareUpdateRecovery,
+  hasPendingUsbFirmwareRecovery,
   readFirmwareUpdateSession,
   subscribeToUsbFirmwareRecovery,
 } from '../lib/cardFirmwareUpdater.js';
@@ -997,7 +998,7 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
       <OfflineStatusControl state={offlineUpdateState} onActivate={onActivateOfflineUpdate} />
 
       <FirmwareStatusControl
-        status={footerSurface === 'verify-firmware' ? { ...firmwareStatus, actionable: false } : firmwareStatus}
+        status={firmwareStatus}
         installedBuildId={installedBuildId}
         releaseBuildId={firmwareRelease?.buildId}
         releaseError={firmwareReleaseError}
@@ -2369,14 +2370,34 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const savedUpdate = readFirmwareUpdateSession();
   const rememberedCardId = cardLink.expectedCard?.id || readPersistedCardIdentity()?.id;
   const observedCardId = cardLink.readiness?.cardId || cardLink.card?.id;
-  const verifyFirmware = !installActive && !['wrong-card', 'target-mismatch', 'update-rolled-back'].includes(cardLifecycle.state)
-    && cardLink.reason !== 'wrong-card' && ['sending', 'verification-unknown'].includes(savedUpdate?.phase)
+  const atFirmwareVerification = Boolean(verificationRegion) && view === 'card' && cardRoute.section === 'install';
+  const recoveryAllowed = !installActive && !['wrong-card', 'target-mismatch', 'update-rolled-back'].includes(cardLifecycle.state)
+    && cardLink.reason !== 'wrong-card';
+  // An unreadable cross-window record has no session to subscribe to. Watch
+  // its presence for the current card without treating it as a valid transfer.
+  const sharedVerificationPending = useSyncExternalStore(subscribeToUsbFirmwareRecovery,
+    () => Boolean(recoveryAllowed && observedCardId && (!rememberedCardId || observedCardId === rememberedCardId)
+      && hasPendingUsbFirmwareRecovery(observedCardId)), () => false);
+  const verifyFirmware = recoveryAllowed
+    && (['sending', 'verification-unknown'].includes(savedUpdate?.phase)
+      || (savedUpdate?.usbRecoveryId && (atFirmwareVerification || sharedVerificationPending)))
     && (!observedCardId || observedCardId === savedUpdate.cardId)
     && hasResumablePreservingUsbUpdate({
       session: savedUpdate,
       cardId: rememberedCardId || observedCardId,
       releaseManifest: firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null,
     });
+  const pendingFirmwareStatus = verifyFirmware || atFirmwareVerification || sharedVerificationPending
+    ? {
+      ...firmwareStatus, state: 'pending',
+      label: firmwareStatus.state === 'disconnected' ? firmwareStatus.label
+        : verifyFirmware ? `Card firmware ${firmwareStatus.installedBuildNumber || 'unknown'}`
+          : 'Card firmware · Verification pending',
+      // Offer a single way back to review. Keep the card control available
+      // when the saved record cannot authorize a recovery.
+      actionable: !verifyFirmware && !atFirmwareVerification && !(view === 'card' && cardRoute.section === 'install'),
+    }
+    : firmwareStatus;
   let footerSurface = cardSurfaceForLifecycle(cardLifecycle);
   if (verifyFirmware) footerSurface = 'verify-firmware';
   else if (ownEditPending) footerSurface = cardLifecycle.state === 'length-mismatch' ? 'length-save' : 'content-save';
@@ -3804,7 +3825,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           onManageCards: __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local' ? manageCardsFromCardControl : undefined,
         }}
         footerSurface={footerSurface}
-        atFirmwareVerification={Boolean(verificationRegion) && view === 'card' && cardRoute.section === 'install'}
+        atFirmwareVerification={atFirmwareVerification}
         restoringCardConnection={restoringCardConnection}
         ownEditPending={ownEditPending}
         link={cardLink}
@@ -3812,7 +3833,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         connectionCenterOpen={connectionCenterOpen}
         cardControlOpen={cardControlOpen}
         onOpenCardControl={openCardControl}
-        firmwareStatus={firmwareStatus}
+        firmwareStatus={pendingFirmwareStatus}
         firmwareRelease={firmwareReleaseIdentity.manifest}
         firmwareReleaseError={firmwareReleaseIdentity.error}
         onOpenFirmwareUpdate={() => {
@@ -3881,7 +3902,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         bridgeResult={bridgeResult}
         onClearBridgeResult={clearBridgeResult}
         recoverLights={typeof window.__LW_RECOVER_LIGHTS_FOR_TEST__ === 'function' ? window.__LW_RECOVER_LIGHTS_FOR_TEST__ : undefined}
-        firmwareStatus={firmwareStatus}
+        firmwareStatus={pendingFirmwareStatus}
         firmwareRelease={firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null}
         onOpenFirmwareUpdate={() => {
           rememberCardReturnIntent({ hash: window.location.hash, cardId: cardLink.card?.id || cardLink.readiness?.cardId });

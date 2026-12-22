@@ -578,7 +578,9 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .preserving-update-panel .preserving-installed-recovery { text-align: left; }
 .preserving-usb-recovery { display: grid; justify-items: start; gap: var(--space-2); }
 .preserving-usb-recovery > strong { color: var(--danger); font-weight: 600; }
-.preserving-usb-recovery > p { max-width: 60ch; margin: 0; color: var(--text-mid); line-height: 1.5; }
+.preserving-usb-recovery > p { max-width: 60ch; margin: 0; color: var(--text-mid); line-height: var(--leading-body); text-align: left; }
+.preserving-update-panel .preserving-verification-alert { max-width: 65ch; text-align: left; }
+.preserving-update-alternative > .install-card-check { margin-block: var(--space-3); }
 .preserving-usb-recovery > .btn { max-width: 100%; height: auto; min-height: var(--control-h); white-space: normal; text-align: left; }
 .preserving-release-fact { display: grid; justify-items: end; gap: 4px; }
 .preserving-release-status { display: grid; justify-items: end; gap: var(--space-2); max-width: 60ch; font-size: var(--text-caption); line-height: 1.45; }
