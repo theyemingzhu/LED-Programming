@@ -1245,6 +1245,36 @@ test.describe('a card restart while a question is on screen (ui-repair B5)', () 
     await seedBlankCardLink(page);
   });
 
+  test('a delayed report of the setup restart leaves the strip question active', async ({ page }) => {
+    await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
+    await dispatchBlankCard(page);
+    await startDiscoveryOnGpio16(page);
+    const answer = page.getByTestId('discovery-colour-row-rgb');
+    await expect(answer).toBeEnabled({ timeout: 15000 });
+    expect(card.reboots).toBe(1);
+    // The install has read the new boot directly. The shared link may still
+    // be validating it when the colour question appears.
+    const installed = readyStatus(card.applied, card.reboots);
+    await page.evaluate(async status => {
+      const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+      const link = getSharedCardLink();
+      const event = {
+        type: 'card-verified', transport: 'direct', host: 'lightweaver.local',
+        readiness: status,
+        card: { id: status.cardId, firmwareVersion: status.firmwareVersion, buildId: status.buildId },
+      };
+      link.dispatch(event);
+      link.dispatch(event);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, installed);
+    expect(await page.getByTestId('discovery-card-restarted').count()).toBe(0);
+    await expect(answer).toBeEnabled();
+    await answer.click();
+    await expect(page.getByTestId('discovery-run')).toBeVisible();
+    expect(card.configs).toHaveLength(1);
+    expect(card.reboots).toBe(1);
+  });
+
   test('a restart pauses the answers until the lights are shown again', async ({ page }) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);

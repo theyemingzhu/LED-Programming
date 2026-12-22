@@ -163,6 +163,7 @@ test('an applied config over direct http reboots the card and waits for playback
   const rebooted = [];
   const clock = fakeClock();
   const statuses = [blankStatus(), blankStatus(), readyStatus()];
+  const observed = [];
 
   const response = await installBenchConfig({
     host: HOST,
@@ -173,11 +174,13 @@ test('an applied config over direct http reboots the card and waits for playback
     rebootImpl: async host => { rebooted.push(host); },
     expectedCard: null,
     statusImpl: async () => statuses.shift() ?? readyStatus(),
+    onPlaybackReady: status => observed.push([status.cardId, status.bootId, status.playbackAccess]),
     waitImpl: clock.wait,
     now: clock.now,
   });
 
   assert.deepEqual(response, { ok: true, requiresReboot: true });
+  assert.deepEqual(observed, [['lw-bench-1', 'boot-2', 'ready']]);
   assert.deepEqual(posted, [`http://${HOST}/api/config`]);
   assert.deepEqual(rebooted, [HOST], 'the direct path must POST /api/reboot itself');
   assert.equal(statuses.length, 0, 'the wait polls until the card actually reports ready');
