@@ -3427,6 +3427,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     pendingInstallationVerification: pendingInstallationVerification,
     firmwareStatus: firmwareStatus,
     firmwareReleaseManifest: firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null,
+    firmwareReleasePending: firmwareReleaseIdentity.state === 'loading',
     onRenameProject: setProjectName,
     replaceProject: replaceProject,
     currentProject: serializeProject(),

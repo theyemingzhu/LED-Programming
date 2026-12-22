@@ -44,12 +44,20 @@ export function createFirmwareReleaseIdentityLifecycle({ loadManifest, onChange 
     getState: () => state,
     reload: nextIdentityKey => load(String(nextIdentityKey || ''), false),
     retry: () => load(identityKey, true),
-    stop: () => { generation += 1; },
+    stop: () => { generation += 1; identityKey = null; },
   });
 }
 
-function loadBrowserFirmwareManifest() {
-  return loadProductionFirmwareManifest(window.fetch.bind(window), window.crypto);
+async function loadBrowserFirmwareManifest() {
+  // An open installer can share this first check. A stalled request must
+  // still let it proceed to its independently verified download.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    return await loadProductionFirmwareManifest((url, init) => window.fetch(url, { ...init, signal: controller.signal }), window.crypto);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function useFirmwareReleaseIdentity(studioIdentityKey, {

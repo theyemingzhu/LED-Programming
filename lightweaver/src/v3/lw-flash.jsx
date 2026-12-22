@@ -1558,7 +1558,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     );
   }
 
-  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, onFirmwareRecoveryState, onVerificationRegion, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
+  function AutomaticInstallScreen({ cardLink = {}, cardLifecycle = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onFirmwareRecoveryState, onVerificationRegion, onConnectCard, onCommissioningComplete, onReturnToConnection, persistCurrentProjectToBrowser, embedded = false, updateIntent = false }) {
     const { serializeProject, flushProjectAutosave, markProjectPersisted, projectLifecycle } = useProject();
     const capabilities = detectInstallerCapabilities();
     const preservingFixture = import.meta.env.DEV ? window.__LW_PRESERVING_UPDATE_FIXTURE__ || null : null;
@@ -1993,18 +1993,20 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // a version question for this live card, never authorize a write or
     // resume a transfer. Those still need the full ticket and application.
     const summaryManifest = publishedManifest || firmwareReleaseManifest;
-    const canCompareRunningCard = preservingMode === 'wifi' && summaryManifest
+    const runningCardReady = preservingMode === 'wifi'
       && !recoverySession && cardLifecycle?.exactCard && cardLifecycle.installedControlsReady
       && updateReadiness?.cardId === preservingCard?.id && updateReadiness?.bootId;
+    const canCompareRunningCard = runningCardReady && summaryManifest;
     const aheadOfRelease = canCompareRunningCard && developmentFirmwareAheadOfRelease(updateReadiness, summaryManifest);
     const verifiedCurrent = canCompareRunningCard && summaryManifest.buildId
       && updateReadiness.buildId === summaryManifest.buildId
       && updateReadiness.firmwareVersion === summaryManifest.firmwareVersion
       && Number.isSafeInteger(summaryManifest.buildNumber) && summaryManifest.buildNumber > 0
       && updateReadiness.buildNumber === summaryManifest.buildNumber;
-    const deferUpdateDownload = Boolean(!verifiedUpdateRelease && !reinstallRequested
+    const waitingForSummary = firmwareReleasePending && runningCardReady;
+    const deferUpdateDownload = Boolean(!verifiedUpdateRelease && !reinstallRequested && !releaseAttempt
       && !recoverySession && !interruptedInstallFlowId
-      && (awaitingRememberedCardLink || verifiedCurrent || aheadOfRelease));
+      && (awaitingRememberedCardLink || waitingForSummary || verifiedCurrent || aheadOfRelease));
     useEffect(() => {
       if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
