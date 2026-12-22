@@ -259,6 +259,13 @@ for (const phase of ['after delivery', 'before delivery', 'another lost read', '
     const cancelled = phase === 'cancel' || phase === 'refused read';
     if (phase === 'cancel') {
       await page.waitForFunction(() => !!(window as any).__resumeCheck);
+      // Keep the read pending through a layout change and enough time to
+      // read the message. This used to retire the first read and send again.
+      await page.setViewportSize({ width: 982, height: 650 });
+      await page.waitForTimeout(900);
+      const pending = await page.evaluate(() => (window as any).__delivery as string[]);
+      expect(pending.slice(pending.indexOf('/api/exact/v1/control') + 1).filter(path => path === '/api/status')).toHaveLength(1);
+      await expect(page.getByTestId('restart-preview')).toBeVisible();
       await page.getByTestId('restart-preview').getByRole('button', { name: 'Stop checking' }).click();
       await page.evaluate(() => (window as any).__resumeCheck());
     }
