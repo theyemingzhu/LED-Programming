@@ -26,16 +26,21 @@ export function captureUsbSelection() {
   };
 }
 
-// A failed initial Wi-Fi search retires one link generation. Wait for that
-// search to settle before offering the observation. Once shown, the new
-// choice stays pinned to its generation, including during both fresh reads.
-export function startupUsbCardChoice({ selection, port, hello, route }) {
+// The only generation change a startup USB choice can survive is the
+// original direct Wi-Fi lookup finishing without a connection.
+export function currentStartupUsbSearch({ selection, route }) {
   const now = getCardLinkState();
-  if (now.state !== 'disconnected' || now.card?.id || now.handoffCorrelation
-    || !selection.current() || globalThis.window?.location?.href !== route) return null;
-  const searchEnded = selection.state === 'connecting' && now.transport === 'direct'
+  const searching = now.state === 'connecting' && now.transport === 'direct';
+  if ((!searching && now.state !== 'disconnected') || now.card?.id || now.handoffCorrelation
+    || !selection.current() || globalThis.window?.location?.href !== route) return false;
+  const searchEnded = selection.state === 'connecting' && now.state === 'disconnected' && now.transport === 'direct'
     && now.operationGeneration === selection.operationGeneration + 1;
-  if (!searchEnded && now.operationGeneration !== selection.operationGeneration) return null;
+  return searchEnded || now.operationGeneration === selection.operationGeneration;
+}
+
+// A refreshed offer is pinned to this generation through both fresh reads.
+export function startupUsbCardChoice({ selection, port, hello, route }) {
+  if (getCardLinkState().state !== 'disconnected' || !currentStartupUsbSearch({ selection, route })) return null;
   const choice = otherUsbCardChoice({ selection: captureUsbSelection(), port, hello });
   return choice?.canSwitch ? choice : null;
 }

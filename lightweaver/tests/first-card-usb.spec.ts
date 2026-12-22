@@ -469,6 +469,209 @@ for (const matches of [true, false]) {
 }
 
 const rememberedId = 'lw-aabbccddeeff';
+
+async function openingWithOldAddress(page: Page, { waitForWifi, sameCard = false }: {
+  waitForWifi?: Promise<void>, sameCard?: boolean,
+} = {}) {
+  const card = await installCable(page, false);
+  const pairedId = waitForWifi || sameCard ? cardId : rememberedId;
+  if (waitForWifi) {
+    await page.route('http://' + host + '/api/status*', async route => {
+      await waitForWifi;
+      return route.fallback();
+    });
+  }
+  await page.addInitScript(({ id, address }) => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+      version: 1, id, pickerSelectionId: 'original', exactWritesRequired: true,
+    }));
+    localStorage.setItem('lw_chip_card_host', address);
+  }, { id: pairedId, address: waitForWifi ? host : 'lightweaver.local' });
+  await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
+  const checking = page.getByTestId('install-checking-card');
+  await expect(checking).toContainText(pairedId);
+  const cable = checking.getByRole('button', { name: 'Check via USB' });
+  await expect(cable).toBeEnabled({ timeout: 2500 });
+  await expect(checking).toContainText('COM only');
+  await expect(page.getByRole('button', { name: 'Factory reset and reinstall' })).toHaveCount(0);
+  return { card, cable };
+}
+
+test('a slow saved address reaches the same card at its new address in one port choice', async ({ page }) => {
+  const { card, cable } = await openingWithOldAddress(page, { sameCard: true });
+  await cable.click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 8000 });
+  await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
+  await expect(page.getByTestId('usb-other-card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}')))
+    .toMatchObject({ id: cardId, address: host });
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method !== 'GET' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
+test('a slow saved address allows immediate USB choice and dismissal without changing the pairing', async ({ page }) => {
+  const { card, cable } = await openingWithOldAddress(page);
+  await page.evaluate(() => {
+    const serial = (navigator as any).serial;
+    const choose = serial.requestPort;
+    serial.requestPort = async () => {
+      serial.requestPort = choose;
+      throw new DOMException('Cancelled', 'NotFoundError');
+    };
+  });
+  await cable.click();
+  await expect(cable).toBeEnabled();
+  await expectOriginalPairing(page);
+  expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
+  if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: test.info().outputPath('saved-address.png') });
+  await cable.click();
+  const offer = page.getByTestId('usb-other-card');
+  await expect(offer).toContainText(cardId, { timeout: 8000 });
+  await expect(offer).toContainText(rememberedId);
+  await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
+  await expect(page.getByTestId('install-remembered-card-unreachable')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+  await expectOriginalPairing(page);
+  expect(await page.evaluate(() => (window as any).__activeChoice)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  await finishHostedCheck(page, card);
+});
+
+test('a slow saved address discards the USB choice when the selected card changes during release verification', async ({ page }) => {
+  let unblock!: () => void;
+  const hold = new Promise<void>(resolve => { unblock = resolve; });
+  let requested = false;
+  await page.route('**/*-factory.bin', async route => {
+    requested = true;
+    await hold;
+    return route.fallback();
+  });
+  const { card, cable } = await openingWithOldAddress(page);
+  try {
+    expect(requested).toBe(false);
+    await cable.click();
+    await expect.poll(() => requested, { timeout: 5000 }).toBe(true);
+    expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
+    await page.evaluate(() => {
+      const before = JSON.parse(localStorage.getItem('lw_card_identity_v1')!);
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ ...before, pickerSelectionId: 'different' }));
+    });
+  } finally { unblock(); }
+  await expect(page.getByTestId('usb-hello-result')).toContainText('connection changed', { timeout: 6500 });
+  await expect(page.getByRole('button', { name: 'Choose USB port' })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 0, closes: 0, commands: [] });
+  await finishHostedCheck(page, card);
+});
+
+for (const end of ['Wi-Fi reconnects', 'the worker leaves the installer']) {
+  test('a slow saved address ignores a late USB choice after ' + end, async ({ page }) => {
+    let answer!: () => void;
+    const waiting = new Promise<void>(resolve => { answer = resolve; });
+    const reconnect = end === 'Wi-Fi reconnects';
+    const { card, cable } = await openingWithOldAddress(page, { waitForWifi: reconnect ? waiting : undefined });
+    try {
+      await page.evaluate(() => {
+        const serial = (navigator as any).serial;
+        const choose = serial.requestPort;
+        serial.requestPort = async () => {
+          const port = await choose();
+          return new Promise(resolve => { (window as any).__finishUsbChoice = () => resolve(port); });
+        };
+      });
+      await cable.click();
+      await page.waitForFunction(() => Boolean((window as any).__finishUsbChoice));
+      if (reconnect) {
+        answer();
+        await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 10000 });
+        await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
+      } else {
+        await page.getByRole('button', { name: 'Back to Card', exact: true }).click();
+        await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
+      }
+      await page.evaluate(() => (window as any).__finishUsbChoice());
+      await expect(page.getByTestId('install-checking-card')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 0, closes: 0, commands: [] });
+      expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    } finally { answer(); }
+    await finishHostedCheck(page, card);
+  });
+}
+
+test('a slow saved address reconnecting during a silent USB hello prevents a bootloader reset', async ({ page }) => {
+  let answer!: () => void;
+  const waiting = new Promise<void>(resolve => { answer = resolve; });
+  const { card, cable } = await openingWithOldAddress(page, { waitForWifi: waiting });
+  try {
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__silentFirstCable = true;
+      w.__romCalls = 0;
+      w.__LW_CONNECT_ESP_FOR_TEST__ = async () => {
+        w.__romCalls++;
+        throw new Error('Unexpected reset after Wi-Fi reconnected');
+      };
+    });
+    await cable.click();
+    await page.waitForFunction(() => (window as any).__firstUsb.commands[0] === 'hello');
+    answer();
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+    await expect.poll(() => page.evaluate(() => (window as any).__firstUsb.closes)).toBe(1);
+    await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__romCalls)).toBe(0);
+    expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  } finally { answer(); }
+  await finishHostedCheck(page, card);
+});
+
+for (const timing of ['during the chooser', 'after the USB reply']) {
+  test('a slow saved address failing ' + timing + ' keeps one explicit port choice for a different card', async ({ page }) => {
+    const { card, cable } = await openingWithOldAddress(page);
+    await page.evaluate(async timing => {
+      const { getSharedCardLink } = await import('/src/lib/cardLink.js');
+      const link = getSharedCardLink();
+      link.dispatch({ type: 'connecting', via: 'direct', host: 'lightweaver.local' });
+      const fail = () => link.dispatch({ type: 'direct-status', transport: 'direct',
+        connected: false, reason: 'no-answer', host: 'lightweaver.local' });
+      if (timing === 'during the chooser') {
+        const serial = (navigator as any).serial;
+        const choose = serial.requestPort;
+        serial.requestPort = async () => { const port = await choose(); fail(); return port; };
+      } else (window as any).__endSavedSearch = fail;
+    }, timing);
+    await cable.click();
+    const offer = page.getByTestId('usb-other-card');
+    await expect(offer).toContainText(cardId, { timeout: 6000 });
+    if (timing === 'after the USB reply') await page.evaluate(() => (window as any).__endSavedSearch());
+    await expectOriginalPairing(page);
+    const use = offer.getByRole('button', { name: 'Use ' + cardId + ' for controls' });
+    await expect(use).toBeEnabled({ timeout: 2000 });
+    await use.click();
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 5000 });
+    expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 2, closes: 2, commands: ['hello', 'hello'] });
+    expect(card.requests.filter(r => r.method !== 'GET' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
+test('a slow saved address never opens the USB selection if release verification fails', async ({ page }) => {
+  await page.route('**/*-factory.bin', route => route.abort());
+  const { card, cable } = await openingWithOldAddress(page);
+  await cable.click();
+  await expect(page.getByRole('button', { name: 'Retry official firmware' })).toBeVisible({ timeout: 6000 });
+  await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+  await page.unroute('**/*-factory.bin');
+  await page.getByRole('button', { name: 'Retry official firmware' }).click();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+  await expectOriginalPairing(page);
+  expect(await page.evaluate(() => (window as any).__firstUsb)).toEqual({ chooser: 1, opens: 0, closes: 0, commands: [] });
+  await finishHostedCheck(page, card);
+});
+
 async function mismatchedCable(page: Page, surface: 'installer' | 'connect' = 'installer', granted = true) {
   const card = await installCable(page, granted);
   await page.addInitScript(id => {
