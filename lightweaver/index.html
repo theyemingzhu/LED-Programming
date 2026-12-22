@@ -95,9 +95,29 @@
     <button type="button" hidden>Reload Studio</button>
   </div></main></div>
   <script>
+    var startupRetryKey = 'lw_startup_retry_v1';
+    var startupRetryPending = false;
+    function studioRuntimeLoaded() {
+      try { sessionStorage.removeItem(startupRetryKey); } catch { /* storage can be disabled */ }
+    }
     function showStudioStartupFailure() {
       var startup = document.getElementById('studio-startup');
-      if (!startup) return;
+      if (!startup || startupRetryPending) return;
+      // A failed module stays failed in this document's module map. Try a
+      // fresh document once, only before Studio mounts. Keep the same URL
+      // and the manual exit if offline or unable to record the attempt.
+      if (navigator.onLine && /^https?:$/.test(location.protocol)) {
+        try {
+          if (!sessionStorage.getItem(startupRetryKey)) {
+            sessionStorage.setItem(startupRetryKey, '1');
+            startupRetryPending = true;
+            setTimeout(function () {
+              if (document.getElementById('studio-startup') === startup) window.location.reload();
+            }, 500);
+            return;
+          }
+        } catch { /* no bounded automatic retry without session storage */ }
+      }
       startup.classList.add('is-failed');
       var message = startup.querySelector('p');
       message.hidden = false;
@@ -118,7 +138,7 @@
   </script>
   <script type="module">
     if (window.location.protocol !== 'file:') {
-      import('/src/main.jsx').catch(() => window.showStudioStartupFailure());
+      import('/src/main.jsx').then(window.studioRuntimeLoaded, window.showStudioStartupFailure);
       // A reload during USB setup already has a destination. Load its
       // screen alongside Studio so recovery needn't wait for a second
       // round of module requests. Only the mounted screen touches USB.
