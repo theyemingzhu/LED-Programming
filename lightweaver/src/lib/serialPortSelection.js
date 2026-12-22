@@ -14,12 +14,13 @@ export function usbPermissionDenied(error) {
 // Distinguish an open failure from a dismissed chooser (NotFoundError)
 // and from an open, silent board that needs the bootloader inspection.
 export function usbOpenFailure(port, cause) {
-  const message = cause?.name === 'NotFoundError' || port.connected === false
+  const unavailable = cause?.name === 'NotFoundError' || port.connected === false;
+  const message = unavailable
     ? 'This USB card is no longer available. Check its cable and try again.'
     : usbPermissionDenied(cause)
       ? USB_PERMISSION_MESSAGE
       : 'Studio could not open this USB card. Close any other serial connection and try again.';
-  return Object.assign(new Error(message, { cause }), { code: 'usb-open-failed' });
+  return Object.assign(new Error(message, { cause }), { code: 'usb-open-failed', unavailable });
 }
 
 // A Windows CH340 can briefly reject an open just after the previous

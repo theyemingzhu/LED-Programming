@@ -878,6 +878,116 @@ test('USB failure shows one safe action and exports only bounded redacted diagno
   expect(await page.evaluate(() => localStorage.getItem('lw_test_connect_attempts'))).toBe('2');
 });
 
+test('Workshop can retry a failed USB inspection directly without releasing an idle port', async ({ page }) => {
+  await serveJob(page);
+  await installDriver(page, { connectErrorOnce: 'Failed to connect with the device: No serial data received.' });
+  await page.goto('/#screen=card&section=workshop');
+  await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await page.getByRole('button', { name: 'Connect one USB card' }).click();
+  const recovery = page.getByRole('region', { name: 'Safe recovery' });
+  await expect(recovery).toContainText('Card changed?No');
+  await expect(recovery).toContainText('USB released?Yes');
+  await expect(recovery).not.toContainText('LW-USB-108');
+  await expect(recovery).toContainText('LW-USB-109');
+  await expect(recovery.getByRole('button', { name: 'Release USB safely' })).toHaveCount(0);
+  await recovery.getByRole('button', { name: 'Choose USB port' }).click();
+  await expect(page.getByRole('button', { name: 'Release USB and inspect firmware' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /new card for your own artwork/ })).toHaveCount(0);
+  expect(await page.evaluate(() => [
+    localStorage.getItem('lw_test_connect_attempts'), localStorage.getItem('lw_test_disconnect_count'),
+    localStorage.getItem('lw_test_install_count'), localStorage.getItem('lw_test_restore_count'),
+  ])).toEqual(['2', null, null, null]);
+});
+
+test('Workshop offers the regular installer for new artwork before choosing a job and after a released USB error', async ({ page }) => {
+  await serveJob(page);
+  await installDriver(page, { connectErrorOnce: 'Failed to connect with the device' });
+  await page.goto('/#screen=card&section=workshop');
+  const ownCard = page.getByRole('link', { name: 'Set up a new card for your own artwork' });
+  await expect(ownCard).toBeVisible();
+  await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await page.getByRole('button', { name: 'Connect one USB card' }).click();
+  await expect(page.getByRole('region', { name: 'Safe recovery' })).toContainText('USB released?Yes');
+  await ownCard.click();
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+  await expect(page).not.toHaveURL(/job=/);
+  expect(await page.evaluate(() => [
+    localStorage.getItem('lw_test_connect_attempts'), localStorage.getItem('lw_test_install_count'),
+    localStorage.getItem('lw_test_restore_count'),
+  ])).toEqual(['1', null, null]);
+});
+
+test('Workshop reports a failed native USB open and lets the worker choose again', async ({ page }) => {
+  await serveJob(page);
+  await installDriver(page);
+  await page.goto('/#screen=card&section=workshop');
+  await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await page.evaluate(() => {
+    delete window.__LW_PRODUCTION_DRIVER_FOR_TEST__.connectCard;
+    const port = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      open: async () => { throw new DOMException('Private OS detail', 'NetworkError'); },
+      close: async () => { localStorage.setItem('lw_test_unopened_close', '1'); },
+    };
+    let selections = 0;
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => selections ? [port] : [],
+      requestPort: async () => {
+        if (++selections === 1) return port;
+        throw new DOMException('No port selected', 'NotFoundError');
+      },
+    } });
+  });
+  await page.getByRole('button', { name: 'Connect one USB card' }).click();
+  const recovery = page.getByRole('region', { name: 'Safe recovery' });
+  await expect(recovery).toContainText('USB released?Yes');
+  await expect(recovery).toContainText('LW-USB-102');
+  await expect(recovery).not.toContainText(/LW-USB-108|Release USB safely|Private OS detail/);
+  await recovery.locator('.prod-recovery-primary').click();
+  await expect(page.getByText(/No USB port selected/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect one USB card' })).toBeEnabled();
+  await expect(recovery).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('lw_test_unopened_close'))).toBeNull();
+});
+
+test('Workshop waits for the actual port cleanup even if the loader returned no connection', async ({ page }) => {
+  await serveJob(page);
+  await installDriver(page);
+  await page.goto('/#screen=card&section=workshop');
+  await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await page.evaluate(async () => {
+    delete window.__LW_PRODUCTION_DRIVER_FOR_TEST__.connectCard;
+    const { quarantineSerialPort } = await import('/src/lib/flashConnection.js');
+    const port = {
+      getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+      open: async () => { localStorage.setItem('lw_test_unexpected_open', '1'); },
+    };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => port } });
+    const cleanup = new Promise<void>(resolve => window.addEventListener('finish-test-cleanup', () => resolve(), { once: true }));
+    quarantineSerialPort(port, cleanup, 'Private cleanup detail');
+  });
+  const connect = page.getByRole('button', { name: 'Connect one USB card' });
+  await connect.click();
+  const recovery = page.getByRole('region', { name: 'Safe recovery' });
+  await expect(recovery).toContainText('LW-USB-108');
+  await expect(recovery).toContainText('Card changed?No');
+  await expect(recovery).toContainText('USB released?Not confirmed');
+  await expect(recovery).not.toContainText('Private cleanup detail');
+  await expect(page.getByRole('link', { name: /new card for your own artwork/ })).toHaveCount(0);
+  await expect(page.getByText(/previous USB connection is still closing/)).toBeVisible();
+  const release = recovery.getByRole('button', { name: 'Release USB safely' });
+  await release.click();
+  await expect(connect).toHaveCount(0);
+  await expect(recovery).toContainText('Card changed?No');
+  expect(await page.evaluate(async () => (await import('/src/lib/productionRun.js')).readProductionRun().usbReleased)).toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-test-cleanup')));
+  await release.click();
+  await expect(connect).toBeEnabled();
+  expect(await page.evaluate(() => localStorage.getItem('lw_test_unexpected_open'))).toBeNull();
+  expect(await page.evaluate(async () => (await import('/src/lib/productionRun.js')).readProductionRun().usbReleased)).toBe(true);
+});
+
 test('failed USB cleanup stays unknown, persists conservative ownership, and retries release', async ({ page }) => {
   await serveJob(page); await installDriver(page, { invalidInspection: true, disconnectFailureAt: 1 });
   await page.goto('/#screen=production');
