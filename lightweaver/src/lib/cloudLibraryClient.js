@@ -343,7 +343,7 @@ export function createCloudLibraryClient({
         method,
         // A lost read must not keep startup in "loading" indefinitely.
         // Writes and project downloads have their own lifecycle.
-        ...(path === 'session' && method === 'GET' ? { signal: AbortSignal.timeout(12_000) } : {}),
+        ...(path === 'session' && method === 'GET' ? { signal: AbortSignal.timeout(6_000) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',

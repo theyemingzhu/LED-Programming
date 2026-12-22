@@ -3906,8 +3906,7 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
   const wantsDoor = !returnToOnlineStudio && firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
     && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
   const status = library.session.status;
-  // Opening a local design does not depend on a cloud round trip. On the
-  // bare first visit, load sign-in choices alongside the account check.
+  // Load the first screen and sign-in choices alongside the account check.
   // Signed-in roles and invitation links still follow their own routes.
   const showDoor = wantsDoor && (status === 'loading' || status === 'unauthenticated'
     || (status === 'error' && window.location.origin === new URL(ONLINE_STUDIO_URL).origin));

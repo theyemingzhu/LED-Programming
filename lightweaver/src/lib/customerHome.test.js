@@ -52,6 +52,8 @@ test('a signed-out visitor following a pieces link gets the sign-in gate, nothin
   const out = { status: 'unauthenticated' };
   assert.equal(inviteSignInGate(out, '#screen=pieces&plate=AR-ABCD2345'), true);
   assert.equal(inviteSignInGate({ status: 'loading' }, '#screen=pieces'), true);
+  assert.equal(inviteSignInGate({ status: 'error' }, '#screen=pieces&plate=AR-ABCD2345'), true);
+  assert.equal(inviteSignInGate({ status: 'error' }, '#screen=layout'), false);
   assert.equal(inviteSignInGate(out, '#screen=layout'), false);
   assert.equal(inviteSignInGate(out, ''), false);
   assert.equal(inviteSignInGate(customer, '#screen=pieces'), false);

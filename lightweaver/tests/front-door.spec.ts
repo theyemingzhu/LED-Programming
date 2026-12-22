@@ -47,19 +47,25 @@ async function delayedEntry(page: Page, endpoint: 'session' | 'methods', custome
     await route.fallback();
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect.poll(() => counts[endpoint]).toBeGreaterThan(0);
+  await expect.poll(() => counts[endpoint], { timeout: 15000 }).toBeGreaterThan(0);
   return { release, counts, fixture };
 }
 
 for (const endpoint of ['session', 'methods'] as const) {
-  test('fresh start can enter Studio while the ' + endpoint + ' check is still pending', async ({ page }) => {
+  test('fresh start accepts one Studio choice while the ' + endpoint + ' check is still pending', async ({ page }) => {
     const { release, fixture } = await delayedEntry(page, endpoint);
     try {
       const open = page.getByRole('button', { name: 'Open the Studio' });
       await expect(open).toBeEnabled({ timeout: 3000 });
       await open.click();
-      await expect(page.getByTestId('room-switch')).toBeVisible();
+      if (endpoint === 'session') {
+        await expect(page.getByTestId('front-door-studio')).toHaveText('Opening Studio…');
+        await expect(page.getByTestId('room-switch')).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId('room-switch')).toBeVisible();
+      }
     } finally { release(); }
+    await expect(page.getByTestId('room-switch')).toBeVisible();
     await expect(page.getByTestId('front-door')).toHaveCount(0);
     expect(fixture.emailCodeRequests).toEqual([]);
   });
@@ -78,14 +84,32 @@ test('a clean visit makes one methods request and stops at the empty email form'
   expect(fixture.emailCodeRequests).toEqual([]);
 });
 
-test('a late Art Owner session still lands on Your pieces without a maker choice', async ({ page }) => {
-  const { release } = await delayedEntry(page, 'session', true);
-  try { await expect(page.getByTestId('room-switch')).toHaveCount(0); }
+test('when sign-in options arrive first the account fallback reuses them', async ({ page }) => {
+  const arrived = page.waitForResponse(response => response.url().endsWith('/api/account/methods'));
+  const { release, counts, fixture } = await delayedEntry(page, 'session');
+  try { await (await arrived).finished(); }
   finally { release(); }
-  await expect(page.getByTestId('your-pieces')).toBeVisible();
-  await expect(page.getByTestId('front-door')).toHaveCount(0);
-  await expect(page.getByTestId('room-switch')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Use email instead' }).click();
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+  expect(counts.methods).toBe(1);
+  expect(fixture.emailCodeRequests).toEqual([]);
 });
+
+for (const choose of [true, false]) {
+  test('a late Art Owner session still lands on Your pieces, early press ' + choose, async ({ page }) => {
+    const { release } = await delayedEntry(page, 'session', true);
+    try {
+      if (choose) {
+        await page.getByRole('button', { name: 'Open the Studio' }).click();
+        await expect(page.getByTestId('front-door-studio')).toHaveText('Opening Studio…');
+      }
+      await expect(page.getByTestId('room-switch')).toHaveCount(0);
+    } finally { release(); }
+    await expect(page.getByTestId('your-pieces')).toBeVisible();
+    await expect(page.getByTestId('front-door')).toHaveCount(0);
+    await expect(page.getByTestId('room-switch')).toHaveCount(0);
+  });
+}
 
 test('a first visit to the bare address shows the door, and the Studio is one button away', async ({ page }) => {
   await strangerAt(page);
@@ -128,6 +152,35 @@ test('a pieces address shows the owner sign-in, not the door', async ({ page }) 
   await expect(page.getByTestId('front-door')).toHaveCount(0);
   await expect(gate.getByTestId('privacy-help-link')).toBeVisible();
 });
+
+for (const signedIn of [false, true]) {
+  test('a failed invitation check keeps the artwork link and retries to ' + (signedIn ? 'Your pieces' : 'owner sign-in'), async ({ page }) => {
+    const fixture = new LibraryFixture(signedIn ? 'customer' : null, 'client@example.test');
+    if (!signedIn) {
+      fixture.addAccount('invited', 'customer', { displayName: 'invited@example.test', mustChangePassword: false });
+      fixture.emailSignInAs = 'invited';
+    }
+    await fixture.install(page);
+    let failed = true;
+    await page.route('**/api/account/session', route => failed ? route.abort('timedout') : route.fallback());
+    const link = '#screen=pieces&plate=' + PLATE;
+    await page.goto('/' + link, { waitUntil: 'domcontentloaded' });
+    const problem = page.getByTestId('pieces-session-problem');
+    await expect(problem).toContainText('Could not check your sign-in', { timeout: 5000 });
+    expect(new URL(page.url()).hash).toBe(link);
+    await expect(page.getByTestId('room-switch')).toHaveCount(0);
+    failed = false;
+    await problem.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId(signedIn ? 'your-pieces' : 'owner-sign-in')).toBeVisible();
+    await expect(problem).toHaveCount(0);
+    await expect(page.getByTestId('room-switch')).toHaveCount(0);
+    if (!signedIn) {
+      await expect(page.getByRole('textbox', { name: 'Your email' })).toBeEditable();
+      expect(new URL(page.url()).hash).toBe(link);
+    }
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
 
 test('a signed-in customer skips the door and lands on Your pieces', async ({ page }) => {
   await strangerAt(page, '', { role: 'customer' });

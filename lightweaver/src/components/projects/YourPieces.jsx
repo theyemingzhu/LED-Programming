@@ -32,11 +32,25 @@ const canTogether = inPlace => inPlace.filter(artwork => artwork.cardId).length 
 // screen, and coming back to the list must show the list, not open it again.
 let landingSpent = false;
 
-// The screen for the URL #screen=pieces. Signed out, it is the invitation's
-// sign-in card; while the session is being read, a quiet blank; signed in, the list.
+// Keep the original invitation while checking the account. A network
+// failure is not a reason to route to a new, unrelated Studio project.
 export default function YourPieces() {
-  const { session } = useCloudLibrary();
-  if (session.status === 'loading') return <main className="screen your-pieces" data-testid="your-pieces-loading" aria-busy="true" />;
+  const { session, retrySession } = useCloudLibrary();
+  if (session.status === 'loading') return (
+    <main className="screen open-lights" data-testid="your-pieces-loading" aria-busy="true">
+      <p className="open-lights-loading" role="status">Checking sign-in…</p>
+    </main>
+  );
+  if (session.status === 'error') return (
+    <main className="screen open-lights" data-testid="pieces-session-problem">
+      <section className="open-lights-card">
+        <h1>Your pieces</h1>
+        <p role="alert">Could not check your sign-in. Check your connection and try again.</p>
+        <button type="button" className="btn primary" onClick={() => void retrySession()}>Try again</button>
+        <PrivacyHelpLink />
+      </section>
+    </main>
+  );
   if (session.status === 'unauthenticated') return <OwnerSignIn />;
   return <PiecesList />;
 }
