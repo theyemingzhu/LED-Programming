@@ -145,7 +145,7 @@ test('an owner gives a customer access to a place and to one artwork, and takes 
   await fixture.install(page);
   await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
   const dialog = await openProjects(page);
-  await dialog.getByRole('button', { name: 'People and access', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Account', exact: true }).click();
   const row = page.getByTestId('account-row').filter({ hasText: '@client' });
   const access = row.getByTestId('artwork-access');
   await expect(access).toContainText('Artwork access');

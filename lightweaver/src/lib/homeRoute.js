@@ -1,7 +1,7 @@
 // The Home screen lives in the URL hash as `home=<page>`, added to whatever
 // screen hash is current. Removing the param closes Home.
 
-export const HOME_PAGES = ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'people', 'archived'];
+export const HOME_PAGES = ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived'];
 
 function paramsOf(hash) {
   const body = String(hash || '').replace(/^#/, '');

@@ -235,14 +235,14 @@ test('on a phone the quick switcher is a chevron beside the project name, and it
   await expect(page.locator('.crumb .proj')).toHaveText('Two');
 });
 
-test('People and access shows for an owner only', async ({ page, browser }) => {
+test('Account shows management for an owner only', async ({ page, browser }) => {
   const owner = new LibraryFixture('owner');
   await owner.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('topbar-projects').click();
   const nav = home(page).getByRole('navigation', { name: 'Project libraries' });
-  await nav.getByRole('button', { name: 'People and access' }).click();
-  await expect(home(page).getByRole('heading', { level: 2, name: 'People and access' })).toBeVisible();
+  await nav.getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(home(page).getByRole('heading', { level: 2, name: 'Account' })).toBeVisible();
   await expect(home(page).getByRole('heading', { name: 'Manage accounts' })).toBeVisible();
   await expect(nav.getByRole('button', { name: 'Archived' })).toBeVisible();
 

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HOME_PAGES, homePageFromHash, withHomePage, withoutHome } from './homeRoute.js';
 
-test('pages are the eight Home pages', () => {
-  assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'people', 'archived']);
+test('Home includes Account and the legacy people route', () => {
+  assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived']);
 });
 
 test('reads the page from the hash', () => {
