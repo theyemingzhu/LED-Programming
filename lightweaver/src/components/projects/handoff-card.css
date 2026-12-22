@@ -11,6 +11,9 @@
 .handoff-page h2 { margin: 1.5mm 0 .8mm; font-size: 3.1mm; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .handoff-page ol { margin: 0; padding-left: 5mm; }
 .handoff-page li { margin-bottom: .5mm; }
+.handoff-steps { font-size: 3.8mm; line-height: normal; }
+.handoff-page .handoff-steps li { margin-bottom: 1.6mm; padding-left: 1mm; }
+.handoff-later, .handoff-box { margin: 1mm 0 0; font-size: 3.3mm; }
 .handoff-plate { margin: 0; font-size: 3.2mm; letter-spacing: .06em; }
 .handoff-note { margin: 0 0 1mm; font-size: 2.9mm; }
 .handoff-signed-in { margin: 0; font-size: 3mm; }

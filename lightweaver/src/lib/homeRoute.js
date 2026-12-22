@@ -23,6 +23,7 @@ export function homePageFromHash(hash) {
 
 export function withHomePage(hash, page = 'recent') {
   const params = paramsOf(hash);
+  params.delete('of');
   params.set('home', HOME_PAGES.includes(page) ? page : 'recent');
   return hashOf(params);
 }
@@ -32,5 +33,22 @@ export function withoutHome(hash) {
   const params = paramsOf(body);
   if (!params.has('home')) return body;
   params.delete('home');
+  params.delete('of');
+  return hashOf(params);
+}
+
+// One piece's own page on Artworks and places: `home=artworks&of=<artwork id>`.
+// (`piece` is taken: it names a row on Your pieces.)
+const PIECE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export function homePieceFromHash(hash) {
+  if (homePageFromHash(hash) !== 'artworks') return '';
+  const id = paramsOf(hash).get('of') || '';
+  return PIECE_ID.test(id) ? id : '';
+}
+
+export function withHomePiece(hash, id) {
+  const params = paramsOf(withHomePage(hash, 'artworks'));
+  if (PIECE_ID.test(id || '')) params.set('of', id);
   return hashOf(params);
 }

@@ -1118,6 +1118,40 @@ shows light. Only a first visit gets it, and it is not in the card's own bundle.
 **Open:** the piece is a drawing. A photo or film of a real one should replace it.
 The marketing look stops at this page; the Studio keeps its own rules.
 
+## 2026-12-22 - One page takes a piece from the bench to its owner
+
+**Topic:** Adrian wanted a short, repeatable way to build, test and hand over each
+new piece. He saw four mockups and chose "Build all of it".
+
+**Decision:** Each artwork has a page (Home, Artworks and places) with eight checks
+in three groups: Build, Test, Hand over. Whatever can be known ticks itself from
+the artwork (lights, looks, card build, plate, claimed). Only what a person or a
+test found is stored (`artwork_checks`, migration 0017). It keeps the 2026-09-11
+rule: a status, not a staircase. Nothing gates anything.
+
+**The overnight test needs no card update.** Pull the plug, plug it back in,
+leave it on. `/api/status` already says the start-up id, how long it has run, why
+it started and the last crash, so Studio compares before and after. One night
+proves both that the piece comes back by itself and that it stays on. Studio reads
+the card while a person has the page open; the card contacts nobody (2026-12-12).
+
+**The printed card put Wi-Fi in the wrong place.** It was under "If the Wi-Fi
+changes", but a delivered piece always meets a new Wi-Fi. Joining is now step 2,
+before the code.
+
+**Rejected, with reasons:**
+- **Storing every check as a tick.** A stored tick goes stale the moment the
+  strips, the plate or the card change. Stored results carry what they were true
+  for (light count, plate, card id) and stop counting when that changes.
+- **A separate soak test and restart test.** Two visits for what one pulled plug
+  and one night already show.
+- **Letting a software restart start the test.** Only a real power-on proves the
+  plug was pulled.
+
+**Open:** not run on a real card yet. "Invite the owner" opens the art site's
+registry and ticks when the plate is claimed; claiming is still off
+(livingLegacy).
+
 ## 2026-12-22 - A dark piece: a person tells the maker, the card never does
 
 **Topic:** A piece goes dark in someone's home. What do they see, and how does

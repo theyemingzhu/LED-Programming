@@ -76,6 +76,7 @@ import { LW } from './icons/lwIcons.jsx';
 import { layoutMenus } from './layout/menus/layoutMenus.js';
 import { requestProjectsPanel } from './home/homeEvents.js';
 import { OPEN_SHORTCUT_SHEET_EVENT } from './shortcuts/ShortcutSheet.jsx';
+import { readLayoutMode, writeLayoutMode } from '../lib/layoutMode.js';
 import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } from '../lib/toolsPlace.js';
 
 // Wiring and Arrange are two modes of the Layers panel. The mode and the wiring
@@ -83,19 +84,9 @@ import { TOOLS_PLACE_EVENT, readToolsPlace, toolsDropTarget, writeToolsPlace } f
 // side column's top row.
 const RULERS_KEY = 'lw_layout_rulers_v1';
 const projectKey = projectId => String(projectId || 'default');
-const modeKey = projectId => `lw_layout_mode:${projectKey(projectId)}`;
 const lockKey = projectId => `lw_layout_wiring_locked:${projectKey(projectId)}`;
-function readMode(projectId) {
-  try {
-    const value = window.localStorage.getItem(modeKey(projectId));
-    return value === 'wiring' || value === 'arrange' ? value : null;
-  } catch { return null; }
-}
 function readLocked(projectId) {
   try { return window.localStorage.getItem(lockKey(projectId)) === '1'; } catch { return false; }
-}
-function writeMode(projectId, mode) {
-  try { window.localStorage.setItem(modeKey(projectId), mode); } catch { /* Kept in memory for this visit. */ }
 }
 function writeLocked(projectId, locked) {
   try { if (locked) window.localStorage.setItem(lockKey(projectId), '1'); else window.localStorage.removeItem(lockKey(projectId)); } catch { /* Kept in memory for this visit. */ }
@@ -507,10 +498,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [groupings] = useGroupings(projectId, strips);
   const openComp = activeGrouping(groupings);
   const hasLayers = openComp.layers.length > 0 && !openComp.seeded;
-  const [modeStore, setModeStore] = useState(() => ({ key: projectKey(projectId), mode: readMode(projectId), locked: readLocked(projectId) }));
+  const [modeStore, setModeStore] = useState(() => ({ key: projectKey(projectId), mode: readLayoutMode(projectId), locked: readLocked(projectId) }));
   const modeNow = modeStore.key === projectKey(projectId)
     ? modeStore
-    : { key: projectKey(projectId), mode: readMode(projectId), locked: readLocked(projectId) };
+    : { key: projectKey(projectId), mode: readLayoutMode(projectId), locked: readLocked(projectId) };
   const wiringLocked = modeNow.locked;
   const layersMode = modeNow.mode ?? (!hasLayers && !wiringLocked ? 'wiring' : 'arrange');
   // Wiring has its own toolkit: a tool of the other mode steps back to Select.
@@ -523,7 +514,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const [buildOpen, setBuildOpen] = useState(false);
   const openBuild = () => { if (layersMode !== 'arrange') changeLayersMode('arrange'); setBuildOpen(true); };
   const changeLayersMode = (nextMode, nextLocked = wiringLocked) => {
-    writeMode(projectId, nextMode);
+    writeLayoutMode(projectId, nextMode);
     writeLocked(projectId, nextLocked);
     setModeStore({ key: projectKey(projectId), mode: nextMode, locked: nextLocked });
   };

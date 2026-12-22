@@ -61,6 +61,42 @@ export async function keptPlateCodes(reader, subjects) {
   }
 }
 
+// Which of these plates has someone claimed? Asked for the maker's own list of
+// pieces, so an invitation ticks itself. It answers codes only, never who.
+const HELD_PLATES_SQL = `
+  SELECT public_code FROM keeper_pieces
+  WHERE public_code IN (SELECT value FROM json_each(?))
+    AND keeper_user_id IS NOT NULL
+    AND claimed_at IS NOT NULL
+    AND released_at IS NULL
+    AND plate_status NOT IN ('void', 'superseded')
+  LIMIT ${MAX_CODES}
+`;
+
+export function createRegistryHeldReader(env) {
+  const db = env?.REGISTRY_DB;
+  if (!db || typeof db.prepare !== 'function') return null;
+  return async codes => {
+    const { results } = await db.prepare(HELD_PLATES_SQL).bind(JSON.stringify(cleanCodes(codes))).all();
+    return (results || []).map(row => row?.public_code);
+  };
+}
+
+export function registryHeldReader(env, injected) {
+  return typeof injected === 'function' ? injected : createRegistryHeldReader(env);
+}
+
+// Never throws. A failure reads as "nobody has claimed it yet".
+export async function heldPlateCodes(reader, codes) {
+  const asked = cleanCodes(codes);
+  if (typeof reader !== 'function' || !asked.length) return [];
+  try {
+    return cleanCodes(await reader(asked));
+  } catch {
+    return [];
+  }
+}
+
 // Which shared person does a Google identity belong to? The registry's sign-in
 // database (Better Auth) stores each Google sign-in as an account row whose
 // accountId is the Google subject. Google's subject is the same across every

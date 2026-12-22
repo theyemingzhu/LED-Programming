@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME_PAGES, homePageFromHash, withHomePage, withoutHome } from './homeRoute.js';
+import { HOME_PAGES, homePageFromHash, homePieceFromHash, withHomePage, withHomePiece, withoutHome } from './homeRoute.js';
 
 test('Home includes Account and the legacy people route', () => {
   assert.deepEqual(HOME_PAGES, ['recent', 'online', 'device', 'files', 'artworks', 'cards', 'account', 'people', 'archived']);
@@ -25,4 +25,15 @@ test('adds, changes and removes the param, keeping other params', () => {
   assert.equal(withHomePage('#screen=layout', 'bogus'), '#screen=layout&home=recent');
   assert.equal(withoutHome('#home=recent'), '');
   assert.equal(withoutHome('#screen=layout'), '#screen=layout');
+});
+
+test('a piece page is part of the URL, and leaving the page drops it', () => {
+  const hash = withHomePiece('#screen=layout&home=recent', 'a-1');
+  assert.equal(hash, '#screen=layout&home=artworks&of=a-1');
+  assert.equal(homePieceFromHash(hash), 'a-1');
+  assert.equal(withHomePiece(hash, ''), '#screen=layout&home=artworks');
+  assert.equal(withHomePage(hash, 'cards'), '#screen=layout&home=cards');
+  assert.equal(withoutHome(hash), '#screen=layout');
+  assert.equal(homePieceFromHash('#home=artworks&of=a%20b'), '');
+  assert.equal(homePieceFromHash('#home=cards&of=a-1'), '');
 });

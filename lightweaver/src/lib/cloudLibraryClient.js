@@ -256,6 +256,10 @@ export function isArtwork(value) {
     && nullableCount(value.latestRevision);
 }
 
+function isOwnCheck(value) {
+  return isRecord(value) && typeof value.id === 'string' && Boolean(value.id) && typeof value.label === 'string';
+}
+
 function isArtworkGrant(value) {
   return isRecord(value)
     && typeof value.id === 'string'
@@ -585,6 +589,33 @@ export function createCloudLibraryClient({
     async reportArtwork(id, report = {}, { requestId: mutationRequestId } = {}) {
       const result = await send(artworkPath(id, '/report'), { method: 'POST', body: report, mutationRequestId });
       return resultField(result.payload, 'artwork', isArtwork, result.status);
+    },
+
+    // Build, test and hand over checks: { own: [{ id, label }], results: { [artworkId]:
+    // { [checkId]: { done, detail, updatedAt } } }, claimed: [artworkId] }.
+    async listPieceChecks() {
+      const result = await send('piece-checks');
+      return {
+        own: resultField(result.payload, 'own', value => Array.isArray(value) && value.every(isOwnCheck), result.status),
+        results: resultField(result.payload, 'results', isRecord, result.status),
+        claimed: resultField(result.payload, 'claimed', Array.isArray, result.status),
+      };
+    },
+
+    async addOwnCheck(label, { requestId: mutationRequestId } = {}) {
+      const result = await send('piece-checks', { method: 'POST', body: { label }, mutationRequestId });
+      return resultField(result.payload, 'check', isOwnCheck, result.status);
+    },
+
+    async removeOwnCheck(id, { requestId: mutationRequestId } = {}) {
+      const result = await send(`piece-checks/${encodeURIComponent(id)}`, { method: 'DELETE', body: {}, mutationRequestId });
+      if (!isRecord(result.payload) || result.payload.deleted !== true) throw invalidResponse(result.status);
+      return result.payload;
+    },
+
+    async recordCheck(artworkId, checkId, { done, detail = {} }, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(artworkId, `/checks/${encodeURIComponent(checkId)}`), { method: 'PUT', body: { done, detail }, mutationRequestId });
+      return resultField(result.payload, 'result', value => isRecord(value) && typeof value.done === 'boolean', result.status);
     },
 
     // A piece that went dark: this person's open report ({ report, hasEmail }),

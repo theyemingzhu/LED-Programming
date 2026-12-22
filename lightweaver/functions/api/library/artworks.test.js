@@ -66,7 +66,7 @@ async function setup() {
     neighbor: nativeIdentity(accounts.neighbor),
   };
 
-  const registry = { reader: undefined, light: undefined, plates: undefined };
+  const registry = { reader: undefined, light: undefined, plates: undefined, held: undefined };
 
   async function call(identity, method, path, body, { origin = ORIGIN } = {}) {
     const hasBody = body !== undefined;
@@ -80,6 +80,7 @@ async function setup() {
       identity,
       store,
       accountStore,
+      registryHeld: registry.held,
       registryKeepers: registry.reader,
       registryLight: registry.light,
       registryPlates: registry.plates,
@@ -1233,4 +1234,75 @@ test('create and update remember where the card was seen, only when added by an 
   // Only an owner may send them.
   assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${id}`, { cardAddress: '10.0.0.9' })).status, 403);
   assert.equal((await ctx.call(ctx.who.keeper, 'POST', '/artworks', { ...body, name: 'W', cardId: null })).status, 403);
+});
+
+test('piece checks: owners and workers record what they found, a repeat overwrites, and an artwork takes its results with it', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const path = `/artworks/${artwork.id}/checks`;
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/piece-checks')).body, { own: [], results: {}, claimed: [] });
+
+  const looked = await ctx.call(ctx.who.worker, 'PUT', `${path}/strips`, { done: true, detail: { leds: 41, strips: 1 } });
+  assert.equal(looked.status, 200);
+  assert.equal(looked.body.result.done, true);
+  await ctx.call(ctx.who.owner, 'PUT', `${path}/overnight`, { done: false, detail: { phase: 'waiting', bootId: 'b1' } });
+  await ctx.call(ctx.who.owner, 'PUT', `${path}/overnight`, { done: true, detail: { phase: 'passed', ranMs: 34800000 } });
+  const read = (await ctx.call(ctx.who.accessWorker, 'GET', '/piece-checks')).body.results[artwork.id];
+  assert.deepEqual(read.strips.detail, { leds: 41, strips: 1 });
+  assert.deepEqual([read.overnight.done, read.overnight.detail], [true, { phase: 'passed', ranMs: 34800000 }]);
+  assert.equal(JSON.stringify(read).includes('@'), false);
+
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/artworks/${artwork.id}`)).status, 200);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/piece-checks')).body.results, {});
+});
+
+test('piece checks: your own checks are asked of every piece, keep one wording once, and only an owner removes one', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const added = await ctx.call(ctx.who.worker, 'POST', '/piece-checks', { label: '  Oil the wood ' });
+  assert.equal(added.status, 201);
+  assert.equal(added.body.check.label, 'Oil the wood');
+  const again = await ctx.call(ctx.who.owner, 'POST', '/piece-checks', { label: 'oil the wood' });
+  assert.equal(again.body.check.id, added.body.check.id);
+  const { id } = added.body.check;
+  assert.equal((await ctx.call(ctx.who.worker, 'PUT', `/artworks/${artwork.id}/checks/${id}`, { done: true })).status, 200);
+  assert.equal((await ctx.call(ctx.who.worker, 'DELETE', `/piece-checks/${id}`)).status, 403);
+  assert.equal((await ctx.call(ctx.who.owner, 'DELETE', `/piece-checks/${id}`)).status, 200);
+  assert.deepEqual((await ctx.call(ctx.who.owner, 'GET', '/piece-checks')).body, { own: [], results: { [artwork.id]: {} }, claimed: [] });
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}/checks/${id}`, { done: true })).status, 404);
+  for (let i = 0; i < 24; i += 1) await ctx.call(ctx.who.owner, 'POST', '/piece-checks', { label: `Check ${i}` });
+  assert.equal((await ctx.call(ctx.who.owner, 'POST', '/piece-checks', { label: 'One more' })).status, 409);
+});
+
+test('piece checks: a customer sees and records nothing, and a bad body is refused', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  const checks = `/artworks/${artwork.id}/checks`;
+  await ctx.call(ctx.who.owner, 'POST', `/accounts/${ctx.accounts.keeper.id}/artwork-access`, { artworkId: artwork.id });
+  assert.equal((await ctx.call(ctx.who.keeper, 'GET', '/piece-checks')).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'POST', '/piece-checks', { label: 'x' })).status, 403);
+  assert.equal((await ctx.call(ctx.who.keeper, 'PUT', `${checks}/strips`, { done: true })).status, 403);
+  for (const [check, body] of [
+    ['plate', { done: true }], ['own-1', { done: true }], ['strips', { done: 'yes' }], ['strips', {}],
+    ['strips', { done: true, detail: { nested: {} } }], ['strips', { done: true, detail: { 'Bad key': 1 } }],
+    ['strips', { done: true, detail: { text: 'x'.repeat(81) } }], ['strips', { done: true, extra: 1 }],
+  ]) assert.equal((await ctx.call(ctx.who.owner, 'PUT', `${checks}/${check}`, body)).status, 400, `${check} ${JSON.stringify(body)}`);
+  assert.equal((await ctx.call(ctx.who.owner, 'PUT', '/artworks/nope/checks/strips', { done: true })).status, 404);
+  for (const label of ['', ' ', 'x'.repeat(81), 'a\u0000b', 3]) {
+    assert.equal((await ctx.call(ctx.who.owner, 'POST', '/piece-checks', { label })).status, 400);
+  }
+});
+
+test('piece checks: a piece counts as claimed only when the registry says so, and a failing registry reads as not yet', async () => {
+  const ctx = await setup();
+  const { artwork } = await withArtwork(ctx);
+  await ctx.call(ctx.who.owner, 'PUT', `/artworks/${artwork.id}`, { registryCode: 'AR-7K2M9QXP' });
+  const asked = [];
+  const claimed = async () => (await ctx.call(ctx.who.owner, 'GET', '/piece-checks')).body.claimed;
+  assert.deepEqual(await claimed(), []);
+  ctx.registry.held = async codes => { asked.push(codes); return codes; };
+  assert.deepEqual(await claimed(), [artwork.id]);
+  assert.deepEqual(asked, [['AR-7K2M9QXP']]);
+  ctx.registry.held = async () => { throw new Error('down'); };
+  assert.deepEqual(await claimed(), []);
 });
