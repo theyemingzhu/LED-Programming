@@ -1374,7 +1374,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {wifiUpdateActive && !wifiReadbackRequired && phase === 'idle' && (
           <p role="status">The Wi-Fi update is still in progress.</p>
         )}
-        {!recoveryOnly && !usbResultUnknown && !usbRecoveryBlocksStart && !wifiWritesBlocked && !showConfirm && phase === 'idle' && (
+        {!recoveryOnly && !usbResultUnknown && !usbRecoveryBlocksStart && !wifiWritesBlocked
+          && !showConfirm && phase === 'idle' && (mode === 'usb' || release) && (
           <div className="preserving-update-choice">
             {mode === 'usb' && !usbInspectionReady ? (
               <p className="preserving-update-notice" role={usbInspectionError ? 'alert' : 'status'} data-testid="preserving-usb-inspection-required">
@@ -1981,20 +1982,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       return result.record;
     };
 
+    // The preserving release authenticates its own application and ticket.
+    // Download the separate erase image only for install or recovery. A
+    // paired card may still be reconnecting when the screen first opens.
+    const preservingDiscovery = Boolean(preservingMode && !uncertainUsbRecovery);
+    const needsFactoryImage = Boolean(factoryReset || interruptedInstallFlowId
+      || (!preservingDiscovery && !awaitingRememberedCardLink));
     useEffect(() => {
-      if (!capabilities.canWebSerialInstall) return undefined;
+      if (!capabilities.canWebSerialInstall || !needsFactoryImage) return undefined;
       let active = true;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45_000);
       setReleaseState({ state: 'loading', release: null, error: '' });
-      loadProductionFirmwareRelease()
+      loadProductionFirmwareRelease((url, init) => fetch(url, { ...init, signal: controller.signal }))
         .then((release) => {
           validateProductionInstallRelease(release);
           if (active) setReleaseState({ state: 'ready', release, error: '' });
         })
         .catch((error) => {
-          if (active) setReleaseState({ state: 'error', release: null, error: error?.message || String(error) });
-        });
-      return () => { active = false; };
-    }, [capabilities.canWebSerialInstall, releaseAttempt]);
+          if (active) setReleaseState({ state: 'error', release: null, error: controller.signal.aborted
+            ? 'The firmware download timed out. Check the connection and retry.' : error?.message || String(error) });
+        }).finally(() => clearTimeout(timer));
+      return () => { active = false; clearTimeout(timer); controller.abort(); };
+    }, [capabilities.canWebSerialInstall, needsFactoryImage, releaseAttempt]);
 
     useEffect(() => {
       let active = true;
@@ -3167,7 +3177,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setPreferUsbUpdate(true);
       // A click on the USB action is the gesture for the chooser when one
       // is needed. Do not make the owner press Find again to grant access.
-      if (!target?.id || usbInspectionReady || releaseState.state !== 'ready' || uncertainUsbRecovery
+      if (!target?.id || usbInspectionReady || !verifiedUpdateRelease || uncertainUsbRecovery
         || loaderRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
       if (!mountedRef.current || findingRef.current || installingRef.current) return;
       await findCard({ preservingTarget: target.id });
@@ -3216,7 +3226,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         </div>
       );
     }
-    const releaseReady = releaseState.state === 'ready';
+    const discoveryRelease = preservingDiscovery ? updateReleaseState : releaseState;
+    const releaseReady = discoveryRelease.state === 'ready';
     // An update on an installed piece leaves wiring and setup intact. The
     // commissioning steps are for a new card or unfinished setup only.
     const configuredUpdate = preservingMode && (preservingCard?.projectHead
@@ -3329,7 +3340,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             && (usbInspectionReady || ['finding', 'reconnecting'].includes(cardState.state)))
             && (capabilities.canWebSerialInstall || preservingFixture) && (
           <section className="card install-action-card install-card-check">
-            {preservingMode && !releaseReady && <div className={`install-card-release install-release ${releaseState.state}`} role="status">
+            {preservingMode && !preservingDiscovery && !releaseReady && <div className={`install-card-release install-release ${releaseState.state}`} role="status">
               <div>
                 {releaseState.state === 'loading' ? 'Verifying official firmware before USB card discovery…'
                   : `Official firmware could not be verified. USB card discovery is unavailable. ${releaseState.error}`}
@@ -3399,7 +3410,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
           {!preservingMode && releaseReady && (!factoryReset || cardState.state === 'ready') && wifiForm}
 
-          {cardState.state === 'ready' && !preservingMode && (
+          {cardState.state === 'ready' && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">
               <div className="install-action-copy">
                 <h2>Confirm the reset</h2>
