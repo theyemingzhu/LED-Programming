@@ -8,7 +8,7 @@ import { findFirstCardOverUsb } from '../lib/firstCardUsb.js';
 import { CardFacts } from '../components/card/CardFacts.jsx';
 import { CustomerPieceHome } from './CustomerPieceHome.jsx';
 import { useCardHomeName } from './useCardHomeName.js';
-import { IconHardware, IconRecovery, IconSupport } from '../components/card/CardIcons.jsx';
+import { IconHardware, IconLayout, IconRecovery, IconSupport } from '../components/card/CardIcons.jsx';
 import { deriveStudioArrivalReadiness } from '../lib/studioArrivalReadiness.js';
 import { BoardManager, BoardManagerEntry } from '../components/card/BoardManager.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
@@ -36,7 +36,9 @@ import { describeResolvedCardProject } from '../lib/cardProjectResolver.js';
 import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { cardConnectionOptionsFor, normalizeCardHost, readStoredCardHost } from '../lib/cardConnection.js';
 import { isBenchProjectEvidence, BENCH_PROJECT_ID } from '../lib/benchConfig.js';
-import { deriveCardLifecycle } from '../lib/cardLifecycle.js';
+import { cardReportedLedCount, deriveCardLifecycle, studioTypedLedCount } from '../lib/cardLifecycle.js';
+import { hasResumableCommissioning } from '../lib/cardFlowEntry.js';
+import { physicalStrips } from '../lib/stripTwins.js';
 import {
   CARD_LINK_JOURNAL_LIMIT,
   clearCardLinkJournal,
@@ -992,6 +994,20 @@ export function CardScreen(props) {
   return <MakerCardScreen {...props} />;
 }
 
+function ProjectChoices({ onStartNewProject, onOpenProjects, primary = false }) {
+  return (
+    <>
+      <button className={primary ? 'btn primary' : 'btn'} type="button" onClick={onStartNewProject} aria-labelledby="card-start" aria-describedby="card-start-detail">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></svg>
+        <span><strong id="card-start">Start a new project</strong>
+          <small id="card-start-detail">Start a blank layout. Your card stays as it is.</small>
+        </span>
+      </button>
+      <CardProjectAccount onOpenProjects={onOpenProjects} />
+    </>
+  );
+}
+
 function CardProjectAccount({ onOpenProjects }) {
   const online = useOnline();
   const session = useOptionalCloudLibrary()?.session;
@@ -1202,7 +1218,32 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
   const installTaskOpen = cardRoute.get('task') === 'install-project';
   const projectHeading = useRef(null);
   const settingsHeading = useRef(null);
-  const showProjectStart = route.section === 'overview' && !showPublicWorkerStart
+  const cardActions = useCardActions();
+  const installed = cardLink?.readiness;
+  const canPlay = cardLifecycle?.installedControlsReady && Boolean(cardActions?.openInstalledCardControl);
+  // Installed playback stays available independently of unsaved draft edits.
+  const playbackHome = home && !installIntentOpen && !cardRoute.get('task')
+    && !boardSetupEntry && !wiringTestActive && !hasResumableCommissioning(commissioningFlow)
+    && !pendingInstallationVerification && installed?.knownGoodProject && !installed.provisionalSetup
+    && !isBenchProjectEvidence(installed) && isCardLinkConnected(cardLink)
+    && cardLifecycle?.exactCard && cardLifecycle.projectIdRelationship === 'same'
+    && (canPlay || cardLifecycle.state === 'attention-required');
+  const [settingsFor, setSettingsFor] = useState('');
+  const playbackKey = playbackHome ? JSON.stringify([installed.cardId, installed.bootId, installed.projectId]) : '';
+  const showPlayback = playbackHome && settingsFor !== playbackKey;
+  const toggleSettings = show => {
+    setSettingsFor(show ? playbackKey : '');
+    requestAnimationFrame(() => {
+      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      (show ? settingsHeading : projectHeading).current?.focus({ preventScroll: true });
+    });
+  };
+  const lightCount = cardReportedLedCount(installed);
+  const stripCount = cardLifecycle?.exactProject && !freshWorkspace && lightCount > 0
+    && studioTypedLedCount(currentProject) === lightCount
+    ? physicalStrips(currentProject?.layout?.strips || []).length : 0;
+  const showProjectStart = route.section === 'overview' && !playbackHome && !showPublicWorkerStart
+    && !(setupLoadOffer && currentProject?.id && currentProject.id === cardLink?.readiness?.projectId)
     && !installIntentOpen && !cardRoute.get('task') && !wiringTestActive && !cardBlackedOut
     && !['updating', 'update-recovering', 'wrong-card', 'update-rolled-back', 'wiring-test-restart', 'discovery-setup'].includes(cardLifecycle?.state);
   const canContinue = !freshWorkspace && Boolean(currentProject?.name);
@@ -1293,9 +1334,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
       onEditInWire={editInstallWiring}
     />
   ) : null;
-  if (home) content = (
-    <>
-      {cardBlackedOut && (
+  const blackoutNotice = cardBlackedOut && (
         // role="status", not "alert": card-state-matrix.spec.ts's own
         // connection-only invariant (expectUnaided) requires that connecting
         // to ANY card — including the 'blackout' fixture — raises no alert
@@ -1318,7 +1357,10 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
             <p role="alert">{blackoutRecoveryError}</p>
           )}
         </div>
-      )}
+      );
+  if (home) content = (
+    <>
+      {!showPlayback && blackoutNotice}
       <SetupScreen
         {...cardProps}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
@@ -1452,7 +1494,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
     <div className="screen card-workspace-screen">
       <div className="card-workspace">
         <main ref={bodyRef} className={`card-workspace-body${home ? ' lw-setup-body is-page' : ''}`}>
-          <header className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
+          <header hidden={showPlayback} className={`card-workspace-header${toolsHeader ? ' card-workspace-tools-header' : ''}${boards ? ' lw-board-page-header' : ''}${home ? ' is-home' : ' is-sub'}`}>
             {/* Home has no kicker: the status module beneath the heading is
                 the card's own name-plate now, and "Lightweaver hardware" above
                 a 34px "Your Lightweaver" was two lines of orientation before
@@ -1497,6 +1539,34 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
             )}
             {workshop && <span className="card-workspace-mode">Manufacturing mode</span>}
           </header>
+          {showPlayback && (
+            <section className="card-playback" data-testid="card-playback-home" aria-label="Project playback">
+              <div className="card-playback-actions">
+                <h1 tabIndex={-1} ref={projectHeading}>{installed.projectName || installed.piece?.name || currentProject?.name || 'Your project'} is connected</h1>
+                {lightCount > 0 && <p>{lightCount} {lightCount === 1 ? 'light' : 'lights'}{stripCount > 0 && ` · ${stripCount} ${stripCount === 1 ? 'strip' : 'strips'}`}</p>}
+                {!canPlay ? (
+                  <>
+                    <p role="status">{cardLink.activity === 'failed' || cardLink.reason === 'operation-uncertain'
+                      ? 'Studio couldn’t confirm the last change. Reconnect to check what’s on the card before trying again.'
+                      : installed.outputReady === false ? 'The card’s light outputs are not ready. Reconnect to check them again.'
+                        : 'The card has not confirmed playback is ready. Reconnect to check again.'}</p>
+                    <button className="btn primary" type="button" onClick={onOpenConnectionCenter}>Reconnect to card</button>
+                  </>
+                ) : blackoutNotice || (
+                  <button className="btn primary" type="button" data-testid="play-patterns" onClick={cardActions.openInstalledCardControl}>
+                    <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 3v14l12-7Z" fill="currentColor" /></svg>
+                    Play patterns
+                  </button>
+                )}
+                <button className="btn" type="button" onClick={() => go('layout')}><IconLayout />Edit layout</button>
+                <button className="btn" type="button" onClick={onOpenProjects}>
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M2 5h6l2 2h8v10H2ZM2 9h16" /></svg>
+                  Load another project
+                </button>
+                <button className="lw-link" type="button" aria-controls="card-settings" onClick={() => toggleSettings(true)}>Card settings</button>
+              </div>
+            </section>
+          )}
           {showProjectStart && (
             <section className="card-page-canvas" data-testid="card-page-canvas" aria-label="Choose a project">
               <div className="card-project-start">
@@ -1509,13 +1579,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
                     </span>
                   </button>
                 )}
-                <button className={canContinue ? 'btn' : 'btn primary'} type="button" onClick={onStartNewProject} aria-labelledby="card-start" aria-describedby="card-start-detail">
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></svg>
-                  <span><strong id="card-start">Start a new project</strong>
-                    <small id="card-start-detail">Start a blank layout. Your card stays as it is.</small>
-                  </span>
-                </button>
-                <CardProjectAccount onOpenProjects={onOpenProjects} />
+                <ProjectChoices primary={!canContinue} onStartNewProject={onStartNewProject} onOpenProjects={onOpenProjects} />
                 <div className="card-project-hardware">
                   <button className="btn card-settings-jump" type="button" onClick={showSettings} aria-controls="card-settings">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg>
@@ -1530,7 +1594,13 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
             </section>
           )}
           {home ? (
-            <div id="card-settings" className="card-settings">
+            <div id="card-settings" className="card-settings" hidden={showPlayback}>
+              {playbackHome && !showPlayback && (
+                <div className="card-settings-heading">
+                  <h2 tabIndex={-1} ref={settingsHeading}>Card settings</h2>
+                  <button className="btn" type="button" onClick={() => toggleSettings(false)}>Back to playback</button>
+                </div>
+              )}
               {showProjectStart && (
                 <div className="card-settings-heading">
                   <h2 tabIndex={-1} ref={settingsHeading}>Card setup and settings</h2>
@@ -1538,6 +1608,15 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, connec
                 </div>
               )}
               <div className="card-settings-grid">{content}</div>
+              {playbackHome && !showPlayback && (
+                <div className="card-first-run-options">
+                  <section className="card-project-start" aria-label="Choose a project">
+                    <h2>Choose a project</h2>
+                    <ProjectChoices onStartNewProject={onStartNewProject} onOpenProjects={onOpenProjects} />
+                  </section>
+                  {resetReview}
+                </div>
+              )}
               {showPublicWorkerStart && (
                 <div className="card-first-run-options">
                   <CardProjectAccount />

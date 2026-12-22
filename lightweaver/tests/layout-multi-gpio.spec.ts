@@ -221,14 +221,13 @@ test('shows a GPIO color family with distinct strip shades after importing layer
   };
 
   const [first, second, third, back] = await expectStripColors([16, 16, 16, 17]);
-  expect(first.hue).toBeGreaterThan(115);
-  expect(first.hue).toBeLessThan(165);
+  // The warm schematic palette assigns each physical pin a fixed hue.
+  expect(first.hue).toBe(112);
   expect(second.hue).toBe(first.hue);
   expect(third.hue).toBe(first.hue);
   expect(first.lightness).toBeGreaterThan(second.lightness);
   expect(second.lightness).toBeGreaterThan(third.lightness);
-  expect(back.hue).toBeGreaterThan(280);
-  expect(back.hue).toBeLessThan(325);
+  expect(back.hue).toBe(302);
   for (const [pin, hue] of [[16, first.hue], [17, back.hue]]) {
     const group = page.getByTestId(`gpio-group-${pin}`);
     const groupColor = await group.evaluate(el => getComputedStyle(el).getPropertyValue('--gpio-tint'));
@@ -247,7 +246,7 @@ test('shows a GPIO color family with distinct strip shades after importing layer
   await page.getByRole('button', { name: 'Change pin for Front · Path 2', exact: true }).click();
   await page.getByRole('combobox', { name: 'GPIO output', exact: true }).selectOption('18');
   const reassigned = await expectStripColors([18, 18, 18, 17]);
-  expect(reassigned[0].hue).not.toBe(first.hue);
+  expect(reassigned[0].hue).toBe(140);
   expect(reassigned[1].hue).toBe(reassigned[0].hue);
   expect(reassigned[2].hue).toBe(reassigned[0].hue);
   expect(reassigned[3]).toEqual(back);

@@ -105,6 +105,7 @@ async function openMatchingProject(page: any, library: LibraryFixture, afterInst
     project.name = 'Innerstellar';
   });
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   return card;
 }
 

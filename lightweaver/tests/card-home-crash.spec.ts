@@ -22,6 +22,7 @@ async function openCardHome(page, lastCrash) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(page);
   await page.evaluate(() => { window.location.hash = '#screen=card'; });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-checks-recovery')).toBeVisible({ timeout: 20000 });
   return card;
 }

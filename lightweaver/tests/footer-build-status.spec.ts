@@ -363,6 +363,9 @@ test('an older connected card gets a one-button update in the card summary that 
   await expect(page.getByTestId('card-summary')).toHaveCount(0);
   await expect(page.getByTestId('card-summary-dot')).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#screen=card'; });
+  await expect(page.getByTestId('play-patterns')).toBeVisible();
+  await expect(page.getByTestId('card-summary')).toHaveCount(0);
+  await page.getByTestId('card-project-chip').click();
   const summary = page.getByTestId('card-summary');
   await expect(summary).toBeVisible();
   await expect(page.getByTestId('card-summary-firmware-verdict')).toHaveText(`Update ready: build ${release.buildNumber}`);
@@ -370,13 +373,16 @@ test('an older connected card gets a one-button update in the card summary that 
   await page.getByTestId('card-summary-later').click();
   await expect(summary).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('footer-firmware-status')).toBeVisible();
+  await expect(page.getByTestId('footer-firmware-status')).toBeAttached();
   await expect(page.getByTestId('card-summary')).toHaveCount(0);
 });
 
 test('the card summary Update button opens the update screen and offers no second prompt there', async ({ page }) => {
   await openStudio(page, { buildNumber: release.buildNumber - 1, buildId: 'a'.repeat(40) });
   await page.evaluate(() => { window.location.hash = '#screen=card'; });
+  await expect(page.getByTestId('play-patterns')).toBeVisible();
+  await expect(page.getByTestId('card-summary')).toHaveCount(0);
+  await page.getByTestId('card-project-chip').click();
   await page.getByTestId('card-summary-update').click();
   await expect(page).toHaveURL(/#screen=card&section=install&intent=update-card$/);
   await expect(page.getByTestId('card-summary')).toHaveCount(0);

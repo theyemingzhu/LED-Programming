@@ -31,13 +31,13 @@ export const PRESSES = {
   // That's mine replaces pin + Yes; one colour row replaces two answers; Stop
   // replaces typing the count plus "Check the last LED". − / + are not presses.
   'first-setup': { 390: 8, 1280: 8 },
-  // 2 → 1: a count change is not a rewire. The card saves it directly, and
+  // Enter Card settings once for count, update and rename. The card saves a count directly, and
   // Studio now follows the card's rule (lib/cardRewireRule.js) instead of
   // sending it through a light test the card never asked for.
-  'change-count': { 390: 1, 1280: 1 },
+  'change-count': { 390: 2, 1280: 2 },
   'fresh-browser-pickup': { 390: 2, 1280: 2 },
-  'card-update': { 390: 2, 1280: 2 },
-  rename: { 390: 3, 1280: 3 },
+  'card-update': { 390: 3, 1280: 3 },
+  rename: { 390: 4, 1280: 4 },
 };
 
 /**
@@ -133,7 +133,7 @@ for (const [label, vp] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
       expect(await page.evaluate(() => (window as any).__LW_UPDATER_ARGUMENTS__.length)).toBe(1);
     });
 
-    test(`[C7] the project is renamed in place on Card Home and saved, in ${PRESSES.rename[vp.width]} presses`, async ({ page }) => {
+    test(`[C7] the project is renamed in Card settings and saved, in ${PRESSES.rename[vp.width]} presses`, async ({ page }) => {
       test.setTimeout(150_000);
       const card = await bootSetUp(page);
       const j = recordJourney(page, 'rename', vp.width);
@@ -210,6 +210,7 @@ test('[C3] the count is still editable in Layout, and the row writes nothing unt
   test.setTimeout(150_000);
   const card = await bootSetUp(page);
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   const stepper = page.getByTestId('fact-lights-stepper');
   await expect(stepper).toBeVisible({ timeout: 20_000 });
   await stepper.getByLabel('Light count').fill('60');

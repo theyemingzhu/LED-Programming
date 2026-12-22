@@ -3771,10 +3771,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
           // Patterns) a floating box sits over the working panel's buttons, and
           // the chip's dot says something is waiting.
           onCardScreen: view === 'card' && cardRoute.section !== 'install',
-          // Setup and the first-run guide own the next action. Keep the
-          // summary available from its chip without covering that action.
+          // Keep the first-run guide, setup and playback controls clear.
+          // The owner can still open the summary from the chip.
           suppressAutoOpen: connectionCenterOpen || cardControlOpen
             || (view === 'card' && cardRoute.section === 'setup')
+            || (cardLifecycle.installedControlsReady && cardLifecycle.projectIdRelationship === 'same')
             || (starterPending === true && !readFirstRunGuideDone()),
           updateDismissed: Number.isSafeInteger(firmwareStatus.releaseBuildNumber)
             && (summaryCardId && updatePromptDismissed.cardId === summaryCardId

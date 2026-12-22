@@ -1,5 +1,33 @@
 /* Project choices first, then setup and card controls in one scroll area. */
 .card-page-tabs { display: none; }
+.app:has(.card-playback) .status-bar :is([data-testid="footer-firmware-status"], .sb-freshness) { display: none; }
+.card-workspace-screen .card-workspace-body.is-page > :is(.card-workspace-header, .card-settings)[hidden] { display: none; }
+.card-workspace-screen .card-workspace-body.is-page > .card-playback {
+  display: grid; place-items: center; min-block-size: 100%; width: 100%; max-width: none;
+  margin: 0; padding: var(--space-4);
+}
+.card-playback-actions {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3);
+  width: min(100%, 23rem); text-align: center; overflow-wrap: anywhere;
+}
+.card-playback h1 { margin: 0; font-size: var(--text-page-title); font-weight: 600; text-wrap: balance; }
+.card-playback h1::before {
+  content: ''; display: inline-block; width: .43em; height: .43em; margin-right: .48em;
+  vertical-align: .1em; border-radius: 50%; background: var(--accent-hi);
+  box-shadow: 0 0 .6em color-mix(in srgb, var(--accent-hi) 45%, transparent);
+}
+.card-playback p { margin: 0; color: var(--text-mid); }
+.card-playback .card-blackout-banner { display: grid; gap: var(--space-2); }
+.card-workspace-screen .card-playback .btn {
+  display: flex; justify-content: center; align-items: center; gap: var(--space-2);
+  white-space: normal; min-height: calc(var(--control-h) + var(--space-3)); height: auto;
+  padding: var(--space-3); font-size: var(--text-body);
+}
+.card-workspace-screen .card-playback .btn.primary {
+  margin-top: var(--space-3); min-height: calc(var(--control-h) + var(--space-6)); font-size: var(--text-section);
+}
+.card-playback .btn svg { width: var(--space-4); height: var(--space-4); flex: none; }
+.card-workspace-screen .card-playback .lw-link { justify-self: center; min-height: var(--control-h); }
 
 .card-page-canvas {
   display: grid; place-items: center; min-width: 0; container-type: inline-size;

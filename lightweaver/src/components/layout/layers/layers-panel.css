@@ -790,7 +790,8 @@ button.lyr-tab.lyr-pin:focus-visible { outline: 2px solid var(--accent-hi); outl
 .la-live-btn.is-problem .la-live-dot { background: currentColor; box-shadow: none; }
 
 /* Selection: the artwork lines picked on the canvas, above the rest of the panel. */
-.sel { flex: none; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
+/* Only the Selection panel stacks its contents. Selected strip rows also use .sel. */
+.sel:where([role="group"]) { flex: none; display: flex; flex-direction: column; border-bottom: 1px solid var(--border); }
 .sel .pnl-bar-plain { border-top: 0; }
 .sel .pnl-bar .lyr-icon { width: 22px; height: 22px; }
 .sel .lyr-icon svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

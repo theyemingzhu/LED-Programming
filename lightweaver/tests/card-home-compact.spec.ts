@@ -166,7 +166,7 @@ test('[U1a] the ready banner stands down to secondary while the card is blacked 
 
   await expect(page.getByTestId('card-page-canvas')).toHaveCount(0);
   const control = page.getByTestId('installed-control-open');
-  await expect(control).toBeVisible();
+  await expect(control).toBeHidden();
   await expect(control).not.toHaveClass(/\bprimary\b/);
   await captureAfter(page, 'blackout', 1440, 900);
   await captureAfter(page, 'blackout', 390, 844);
@@ -313,6 +313,7 @@ test('[U1e] the phase 4 summary drops Card and Project once setup is complete', 
   // still-to-do list is gone once nothing is left to do.
   await expect(page.getByTestId('setup-todo')).toHaveCount(0);
   const facts = page.getByTestId('card-facts');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(facts, 'the facts must be showing').toBeVisible();
   for (const id of ['fact-outputs', 'fact-lights', 'fact-color-order', 'fact-power']) {
     await expect(facts.getByTestId(id)).toHaveCount(1);
@@ -332,7 +333,7 @@ async function openPhoneHome(page: Page) {
   card.state.cardNameSupported = true;
   card.state.cardName = 'Gallery Corner'; // 14 characters
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-facts')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('play-patterns')).toBeVisible({ timeout: 20_000 });
   return card;
 }
 
@@ -341,23 +342,20 @@ test.describe('[U1f] phone Card Home leaves room', () => {
 
   test('the card name is not truncated and the first action sits high', async ({ page }) => {
     await openPhoneHome(page);
-    const heading = page.getByTestId('card-workspace-heading');
-    await expect(heading).toHaveText('Gallery Corner');
-    const fit = await heading.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
-    expect(fit.sw).toBeLessThanOrEqual(fit.cw);
-
-    const resume = page.getByRole('button', { name: 'Continue Matrix piece', exact: true });
+    const resume = page.getByTestId('play-patterns');
     await expect(resume).toBeInViewport({ ratio: 1 });
     const action = await resume.boundingBox();
     expect(action!.y + action!.height, 'first action bottom').toBeLessThan(400);
-    // Playing and the tools share row two, under the name.
+    await page.screenshot({ path: test.info().outputPath('wp5-card-home-393.png') });
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+    const heading = page.getByTestId('card-workspace-heading');
+    await expect(heading).toHaveText('Gallery Corner');
+    expect(await heading.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     const playing = await page.getByTestId('card-workspace-playing').boundingBox();
     const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
     const h = await heading.boundingBox();
     expect(playing!.y).toBeGreaterThan(h!.y + h!.height - 1);
     expect(Math.abs((playing!.y + playing!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(20);
-    await page.screenshot({ path: test.info().outputPath('wp5-card-home-393.png') });
-    await page.getByRole('button', { name: 'Card setup and settings' }).click();
     await expect(page.getByRole('button', { name: 'Control installed project' })).toBeInViewport();
     await expect(page.getByTestId('card-facts')).toBeInViewport();
   });
@@ -373,6 +371,7 @@ test.describe('[U1f] desktop Card Home keeps its heading beside the tools', () =
   test.use({ viewport: { width: 1280, height: 800 } });
   test('desktop screenshot and one-row header', async ({ page }) => {
     await openPhoneHome(page);
+    await page.getByRole('button', { name: 'Card settings', exact: true }).click();
     const h = await page.getByTestId('card-workspace-heading').boundingBox();
     const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
     expect(Math.abs((h!.y + h!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(30);
