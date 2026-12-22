@@ -355,6 +355,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [accountPending, setAccountPending] = useState(false);
   const authenticated = library.session.status === 'authenticated';
   const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${library.session.role || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
   const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username);
@@ -390,7 +391,8 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
 
   if (library.session.error?.code === 'account_changed') return (
     <section className="cloud-library-guidance">
-      <strong>{library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
+      <strong>{library.session.error.reason === 'sign-in' ? 'Couldn’t confirm sign in'
+        : library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
         : library.session.error.reason === 'switch' ? 'Couldn’t confirm the switch' : 'Account changed'}</strong>
       <p>Online saving is paused. Your draft is still here.</p>
       <button className="btn primary" type="button" onClick={library.retrySession}>Check current account</button>
@@ -401,6 +403,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     library.session.status === 'access-required' || (!methods.google && !methods.email)
   )))) return (
     <section className="cloud-library-guidance">
+      {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
       <strong>The online library is unavailable</strong>
       <p>You can still open and save projects in this browser.</p>
       <button type="button" className="btn" onClick={() => {
@@ -468,7 +471,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
         </div>
         <div className="cloud-account-session-actions">
           {methods?.enabled === false && <button type="button" className="btn ghost-sm" onClick={() => setChangingPassword(true)}>Change password</button>}
-          <button type="button" className="btn ghost-sm" onClick={library.logout}>Sign out</button>
+          <button type="button" className="btn ghost-sm" disabled={accountPending} onClick={() => void library.logout()}>Sign out</button>
         </div>
     </div>
   );
@@ -483,7 +486,10 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   return (
     <>
       {identity}
-      {(part === 'account' || part === 'personal') && <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome} />}
+      {(part === 'account' || part === 'personal') && (
+        <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome}
+          onPending={setAccountPending} origin={part === 'personal' ? 'personal' : 'account'} />
+      )}
       {part !== 'personal' && admin}
     </>
   );

@@ -14,16 +14,24 @@ function failure(error) {
 
 // Render only when the person intentionally opens Account or the sign-in
 // dialog. Startup and the project picker never need the list of other people.
-export function SavedStudioAccounts({ methods, googleOutcome }) {
+export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin = 'account' }) {
   const { session, savedAccounts, logout } = useCloudLibrary();
   const signedIn = session.status === 'authenticated';
   const [list, setList] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [adding, setAdding] = useState(Boolean(signedIn && googleOutcome && googleOutcome !== 'success'));
-  const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
+  const busy = changing || authorizing;
+  useEffect(() => {
+    if (!busy) return;
+    onPending?.(true);
+    return () => onPending?.(false);
+  }, [busy, onPending]);
   const [notice, setNotice] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
-  const available = Boolean(savedAccounts && methods?.enabled && (methods.google || methods.email)
+  const canAdd = Boolean(methods?.google || methods?.email);
+  const available = Boolean(savedAccounts && methods?.enabled
     && (signedIn ? session.username : session.status === 'unauthenticated') && session.error?.code !== 'account_changed');
   const read = savedAccounts?.list;
   useEffect(() => {
@@ -42,14 +50,14 @@ export function SavedStudioAccounts({ methods, googleOutcome }) {
   }, [available, read, refresh, session.username]);
 
   async function change(action) {
-    setBusy(true);
+    setChanging(true);
     setNotice('');
     try {
       await action();
     } catch (error) {
       setNotice(failure(error));
     } finally {
-      setBusy(false);
+      setChanging(false);
       setRefresh(value => value + 1);
     }
   }
@@ -93,12 +101,12 @@ export function SavedStudioAccounts({ methods, googleOutcome }) {
       )}
       {notice && <p role="alert" className="cloud-account-error">{notice}</p>}
       <div className="saved-accounts-actions">
-        {signedIn && !full && (
+        {signedIn && canAdd && !full && (
           <button type="button" className="btn" disabled={busy} aria-expanded={adding} onClick={() => setAdding(value => !value)}>
             {adding ? 'Cancel' : 'Use another account'}
           </button>
         )}
-        {signedIn && full && <span>Remove a saved sign-in to add another.</span>}
+        {signedIn && canAdd && full && <span>Remove a saved sign-in to add another.</span>}
         {accounts.length > 0 && (
           <button type="button" className="btn ghost-sm" disabled={busy} onClick={() => {
             if (!window.confirm('Sign out of every Lightweaver account on this browser? Local drafts will stay here.')) return;
@@ -109,8 +117,8 @@ export function SavedStudioAccounts({ methods, googleOutcome }) {
           }}>End all sessions here</button>
         )}
       </div>
-      {signedIn && !full && adding && (
-        <PasswordlessSignIn methods={methods} variant="another" origin="account" googleOutcome={googleOutcome}
+      {signedIn && canAdd && !full && adding && (
+        <PasswordlessSignIn methods={methods} variant="another" origin={origin} googleOutcome={googleOutcome} onPending={setAuthorizing}
           beforeSignIn={savedAccounts.remember} expectedAccount={session.username} onSignedIn={savedAccounts.afterSignIn} />
       )}
     </section>

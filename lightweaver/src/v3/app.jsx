@@ -3577,7 +3577,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       key: 'account-changed',
       kind: 'offline',
       source: 'account-changed',
-      message: cloudLibrary.session.error.reason === 'sign-out'
+      message: cloudLibrary.session.error.reason === 'sign-in'
+        ? 'Couldn’t confirm sign in. Check before using another code.'
+        : cloudLibrary.session.error.reason === 'sign-out'
         ? 'Couldn’t confirm sign out. Check before leaving this browser.'
         : cloudLibrary.session.error.reason === 'switch'
           ? 'Couldn’t confirm the switch. Online saving is paused.'

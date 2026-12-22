@@ -75,7 +75,7 @@ export function beginStudioGoogleSignIn(flushProjectAutosave, saveProjectId, { s
     window.sessionStorage.setItem(GOOGLE_RETURN_KEY, JSON.stringify({
       hash: window.location.hash,
       saveProjectId,
-      from: ['projects', 'account'].includes(from) ? from : 'studio',
+      from: ['projects', 'account', 'personal'].includes(from) ? from : 'studio',
     }));
   } catch {
     // The draft is already safe in the browser. The screen and save choice may reset.
@@ -111,7 +111,7 @@ export function studioGoogleSignInReturnHash() {
 
 export function studioGoogleSignInFrom() {
   const { from } = googleReturnState();
-  return ['account', 'studio'].includes(from) ? from : 'projects';
+  return ['account', 'personal', 'studio'].includes(from) ? from : 'projects';
 }
 
 export function studioGoogleSignInSaveProject() {

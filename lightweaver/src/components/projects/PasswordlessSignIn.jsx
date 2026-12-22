@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
+import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { OwnerHelpLine } from '../pieces/OwnerHelpLine.jsx';
 import {
   beginStudioGoogleSignIn, requestStudioEmailCode, verifyStudioEmailCode,
@@ -23,11 +24,12 @@ function GoogleMark() {
 
 // `variant="dialog"` is the centred sign-in window: it brings its own heading,
 // and shows the email box beside Google instead of behind a link.
-export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeSignIn, expectedAccount, saveProjectId, variant = 'inline', origin = 'projects' }) {
+export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeSignIn, expectedAccount = '-', onPending, saveProjectId, variant = 'inline', origin = 'projects' }) {
   const inDialog = variant === 'dialog';
   const welcome = variant === 'welcome';
   const simplified = welcome || variant === 'saved' || variant === 'inline' || variant === 'another';
   const { flushProjectAutosave } = useProject();
+  const { savedAccounts } = useCloudLibrary();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
   const [code, setCode] = useState('');
@@ -44,6 +46,12 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
     active.current = true;
     return () => { active.current = false; };
   }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    onPending?.(true);
+    return () => onPending?.(false);
+  }, [busy, onPending]);
 
   useEffect(() => {
     if (recipient) codeField.current?.focus();
@@ -80,13 +88,13 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
     setBusy(true);
     setNotice('');
     try {
-      const result = await requestStudioEmailCode(address, expectedAccount || '-');
+      const result = await requestStudioEmailCode(address, expectedAccount);
       if (result.ok) {
         setRecipient(address);
         setCode('');
-      } else {
-        setNotice(result.reason === 'account-changed' ? 'Account changed. Check the current account before trying again.'
-          : result.reason === 'rate-limited'
+      } else if (result.reason === 'account-changed') savedAccounts.verifyFailed(expectedAccount);
+      else {
+        setNotice(result.reason === 'rate-limited'
           ? 'Wait a moment before requesting another code.'
           : 'Couldn’t send a sign-in code. Try again.');
       }
@@ -99,6 +107,7 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
 
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     if (!recipient) {
       await sendCode(email.trim());
       return;
@@ -107,14 +116,14 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, beforeS
     setNotice('');
     try {
       if (beforeSignIn && !(await prepare())) return;
-      const result = await verifyStudioEmailCode(recipient, code.trim(), expectedAccount || '-');
-      if (result.ok) await onSignedIn({ expectedUsername: result.username });
-      else if (result.reason === 'account-changed') setNotice('Account changed. Check the current account before trying again.');
+      const result = await verifyStudioEmailCode(recipient, code.trim(), expectedAccount);
+      if (result.ok && active.current) await onSignedIn({ expectedUsername: result.username });
       else if (result.reason === 'invalid-code') setNotice('That code didn’t work. Try again or request a new code.');
       else if (result.reason === 'rate-limited') setNotice('Too many attempts. Wait a moment and request a new code.');
-      else setNotice('Couldn’t verify the code. Try again.');
+      else savedAccounts.verifyFailed(expectedAccount);
     } catch {
-      setNotice('Couldn’t verify the code. Check your connection and try again.');
+      // Verification may have used the code and set a cookie already.
+      savedAccounts.verifyFailed(expectedAccount);
     } finally {
       setBusy(false);
     }

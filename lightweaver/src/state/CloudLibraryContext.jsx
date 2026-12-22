@@ -98,11 +98,14 @@ function readActiveRemoteAssociation() {
 
 // The server rejects a reused create key. Retain it with this one local
 // draft until an acknowledged link replaces it, including across a reload.
+const UNASSIGNED_DRAFT = 'unassigned';
+
 function rememberDraftAccount(projectId, principal, pendingRequestId = '') {
   if (!projectId || !principal || hasOnlineCardHandoffDraft()) return;
   const stored = readActiveRemoteAssociation();
   if (stored?.id || (stored?.projectId === projectId
-    && (stored.principal !== principal || (!pendingRequestId && stored.pendingRequestId)))) return;
+    && ((stored.principal !== principal && !(pendingRequestId && stored.principal === UNASSIGNED_DRAFT))
+      || (!pendingRequestId && stored.pendingRequestId)))) return;
   try {
     localStorage.setItem(ACTIVE_REMOTE_KEY, JSON.stringify({ projectId, principal, id: '', draftOnly: true, pendingRequestId }));
   } catch { /* The in-memory guard still protects this tab. */ }
@@ -698,14 +701,31 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     setSession(next);
   }, [beginAuthTransition, stopAccountSync]);
 
+  // A new browser draft has no previous principal. Choosing a saved login
+  // or checking a changed session is not permission to upload that draft.
+  // Leave previously linked drafts alone, including pending create keys.
+  const protectLocalDraft = useCallback(() => {
+    const projectId = documentRef.current?.id;
+    const lifecycle = lifecycleRef.current;
+    if (!projectId || activeRemoteRef.current || hasOnlineCardHandoffDraft()
+      || !(lifecycle.editedRevision > 0 || lifecycle.restored)) return;
+    const previous = readActiveRemoteAssociation();
+    if (previous?.projectId === projectId && previous.principal) return;
+    const current = sessionRef.current;
+    const principal = canUseWorkspaceAssets(current) ? authenticatedPrincipal(current) : UNASSIGNED_DRAFT;
+    rememberDraftAccount(projectId, principal);
+    setDraftAccount(old => old?.projectId === projectId && old.principal ? old : { projectId, principal });
+  }, []);
+
   // The other tab has the new cookie. Never adopt its account for this
   // document automatically, even when both accounts can open the same work.
   const pauseChangedAccount = useCallback((username, reason) => {
     if (!mountedRef.current || sessionRef.current?.username !== username) return;
+    protectLocalDraft();
     demoteSession(new CloudLibraryError('account_changed',
       'The signed-in account changed. Your draft is still here. Check Account before saving online.',
       { state: 'sign-in', reason }));
-  }, [demoteSession]);
+  }, [demoteSession, protectLocalDraft]);
   mismatchRef.current = pauseChangedAccount;
 
   const handleLibraryError = useCallback(rawError => {
@@ -1102,6 +1122,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, setActiveRemote, setCurrentConflict]);
 
   const loadSession = useCallback(async ({ expectedUsername } = {}) => {
+    if (sessionRef.current?.error?.code === 'account_changed') protectLocalDraft();
     const authEpoch = beginAuthTransition();
     let nativeIdentity = null;
     if (mountedRef.current) {
@@ -1325,7 +1346,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     } finally {
       if (authEpochIsCurrent(authEpoch)) setRestoringOnlineProject(false);
     }
-  }, [authEpochIsCurrent, beginAuthTransition, client, handleLibraryError, loadWorkspaceAssets, markProjectPersisted, pauseChangedAccount, refreshProjects, setActiveRemote, setCurrentConflict, suppliedClient]);
+  }, [authEpochIsCurrent, beginAuthTransition, client, handleLibraryError, loadWorkspaceAssets, markProjectPersisted, pauseChangedAccount, protectLocalDraft, refreshProjects, setActiveRemote, setCurrentConflict, suppliedClient]);
 
   useEffect(() => {
     if (session.status !== 'authenticated' || !session.username || typeof client.getAccountSession !== 'function') return undefined;
@@ -2408,12 +2429,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       await client.logout({ all });
     } catch (error) {
       if (!authEpochIsCurrent(logoutEpoch)) return { ok: false, reason: 'stale-session' };
-      const normalized = normalizeError(error);
-      if (normalized.status !== 401) {
-        pauseChangedAccount(sessionRef.current.username, 'sign-out');
-        announceAccountChange();
-        return { ok: false, error: normalized };
-      }
+      // A gateway can return a sign-in page without clearing our cookies.
+      // Only the explicit loggedOut receipt confirms a successful sign out.
+      pauseChangedAccount(sessionRef.current.username, 'sign-out');
+      announceAccountChange();
+      return { ok: false, error: normalizeError(error) };
     }
     if (!authEpochIsCurrent(logoutEpoch)) return { ok: false, reason: 'stale-session' };
     stopAccountSync();
@@ -2432,10 +2452,15 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     if (saveBeforeStudioReload() !== true) {
       throw new CloudLibraryError('unsafe_to_switch', 'Studio could not save a safety copy. Keep this tab open and check for a newer draft or full browser storage.');
     }
-  }, [restoringOnlineProject, saveBeforeStudioReload]);
+    protectLocalDraft();
+  }, [protectLocalDraft, restoringOnlineProject, saveBeforeStudioReload]);
 
   const savedAccounts = useMemo(() => ({
     list: () => client.listSavedAccounts(),
+    verifyFailed(expected) {
+      pauseChangedAccount(expected === '-' ? '' : expected, 'sign-in');
+      announceAccountChange();
+    },
     forget: username => client.forgetSavedAccount(username),
     async remember() {
       prepareAccountChange();
