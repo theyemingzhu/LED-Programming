@@ -371,6 +371,14 @@ test('relative tuning reads, saves, and recalls the exact look session', async (
   const looks = page.getByRole('button', { name: 'Looks', exact: true });
   const save = page.getByRole('button', { name: 'Save adjustments' });
   await expect(brightness).toHaveValue('100');
+  // Pace: the middle is 1x and the far right is 2x, sent through the same tuning path.
+  const pace = page.getByRole('slider', { name: 'Pace' });
+  await expect(pace).toHaveValue('0');
+  await pace.fill('100');
+  await expect.poll(() => live.speedScale).toBe(2);
+  await pace.fill('0');
+  await expect.poll(() => live.speedScale).toBe(1);
+  changes.length = 0;
   await brightness.focus();
   await brightness.fill('50');
   await brightness.press('Tab');

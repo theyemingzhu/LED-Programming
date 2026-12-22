@@ -15,6 +15,7 @@
   --cl-pad: 8px;
   --cl-title: 22px;
   --cl-name: 14px;
+  --cl-small: 13px;
   font-synthesis: none;
   color-scheme: dark;
   font-size: 15px;
@@ -278,6 +279,11 @@ h1, h2, h3 { letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere;
 }
 .cl-dock-row { display: flex; align-items: center; gap: 10px; }
 .cl-dock-brightness { flex: 1; min-width: 0; }
+.cl-pace { display: grid; gap: 2px; margin-top: 4px; padding: 6px 10px; border: 1px solid var(--cl-edge); border-radius: 12px; }
+.cl-pace-head { display: flex; justify-content: space-between; gap: 6px; color: #c7cebd; font-size: var(--cl-small); }
+.cl-pace-head output { font-variant-numeric: tabular-nums; color: #e6d7bc; }
+.cl-pace-row { display: flex; align-items: center; gap: 10px; color: var(--cl-dim); font-size: var(--cl-small); }
+.cl-pace-row input { flex: 1; min-width: 0; min-height: var(--cl-band); margin: 0; accent-color: #e5c99c; cursor: pointer; }
 .cl-icon-button {
   display: inline-flex;
   flex: none;

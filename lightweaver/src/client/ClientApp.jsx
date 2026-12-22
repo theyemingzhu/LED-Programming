@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, sameTuningValues, verifySavedPattern } from './clientPattern.js';
 import { connectClient } from './clientTransport.js';
+import { PACE_STEPS, createLatestSender, paceFromSlider, sliderFromPace } from './clientPace.js';
 import { startTouchHold } from '../components/layout/layers/usePointerDrag.js';
 import { CLIENT_PLAYLIST_LIMIT, controlPatch, movePlaylistEntry, normalizeClientPlaylist, updatePlaylistEntry } from './clientModel.js';
 import { readClientTarget, saveClientPairing } from './clientPairing.js';
@@ -37,6 +38,32 @@ function RangeControl({ label, value, min, max, step = 1, suffix = '', disabled,
   return <label className="cl-range"><span>{label}<output>{Math.round(draft * 100) / 100}{suffix}</output></span><input type="range" aria-label={label} min={min} max={max} step={step} value={draft} disabled={disabled} onPointerDown={() => { dragging.current = true; }} onChange={event => setDraft(Number(event.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} /></label>;
 }
 
+// Calmer to livelier, sent while the finger is still moving (`onGlide`), or on
+// release when the card only takes the older controls (`onCommit`).
+function PaceControl({ value, min, max, disabled, onGlide, onCommit }) {
+  const [draft, setDraft] = useState(null); // slider position while the card has not caught up
+  const dragging = useRef(false);
+  useEffect(() => { if (!dragging.current) setDraft(null); }, [value, disabled]);
+  const position = draft ?? sliderFromPace(value);
+  const shown = draft === null ? value : paceFromSlider(draft, min, max);
+  const release = () => {
+    dragging.current = false;
+    if (draft !== null && onCommit && paceFromSlider(draft, min, max) !== value) onCommit(paceFromSlider(draft, min, max));
+  };
+  return <div className="cl-pace" data-testid="player-pace">
+    <span className="cl-pace-head">Pace<output>{shown.toFixed(2)}×</output></span>
+    <span className="cl-pace-row">
+      <span aria-hidden="true">Calmer</span>
+      <input type="range" aria-label="Pace" min={-PACE_STEPS} max={PACE_STEPS} step={1} value={position} disabled={disabled}
+        aria-valuetext={`${shown.toFixed(2)} times`}
+        onPointerDown={() => { dragging.current = true; }}
+        onChange={event => { const next = Number(event.target.value); setDraft(next); onGlide?.(paceFromSlider(next, min, max)); }}
+        onPointerUp={release} onPointerCancel={release} onKeyUp={release} onBlur={release} />
+      <span aria-hidden="true">Livelier</span>
+    </span>
+  </div>;
+}
+
 const PowerIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 3v8" /><path d="M6.4 6.8a8 8 0 1 0 11.2 0" /></svg>;
 const PlayIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>;
 const PauseIcon = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>;
@@ -66,6 +93,9 @@ export default function ClientApp() {
   const generation = useRef(0);
   const busyRef = useRef(false);
   const controlRevision = useRef(0);
+  const paceSend = useRef(null);
+  const [paceResets, setPaceResets] = useState(0);
+  const [paceSender] = useState(() => createLatestSender(value => paceSend.current(value)));
   const [busy, setBusy] = useState(false);
   const [lookSelection, setLookSelection] = useState(null);
   const [connecting, setConnecting] = useState(false);
@@ -122,12 +152,14 @@ export default function ClientApp() {
     void connect(false);
   }, []);
 
+  useEffect(() => () => paceSender.cancel(), [session]);
+
   useEffect(() => {
     if (!session) return undefined;
     let cancelled = false;
     let refreshing = false;
     const timer = window.setInterval(async () => {
-      if (cancelled || refreshing || busyRef.current || document.hidden) return;
+      if (cancelled || refreshing || busyRef.current || paceSender.busy() || document.hidden) return;
       refreshing = true;
       const revision = controlRevision.current;
       try {
@@ -206,6 +238,33 @@ export default function ClientApp() {
       throw new Error('The active look changed. Check its settings before adjusting again.');
     }
   });
+
+  // Pace glides while dragging. It does not take the busy lock, which would
+  // disable the slider under the finger.
+  paceSend.current = async ({ speed, patternId, lookSession }) => {
+    const current = sessionRef.current;
+    if (!current) return true;
+    if (busyRef.current) return false;
+    const token = generation.current;
+    controlRevision.current += 1;
+    try {
+      const response = await current.write('/api/control', { lookTuning: {
+        patternId, session: lookSession, expectedCardId: current.identity.cardId,
+        expectedBootId: current.identity.bootId, changes: { speedScale: speed },
+      } });
+      const applied = normalizeLookTuning(response.lookTuning, patternId);
+      if (response.bootId !== current.identity.bootId || applied.session !== lookSession) {
+        throw new Error('The active look changed. Check its settings before adjusting again.');
+      }
+      if (token !== generation.current || sessionRef.current !== current) return true;
+      controlRevision.current += 1; // a status read that began before this answer is stale
+      setData(held => (held?.controls.tuning?.patternId === patternId && held.controls.tuning.session === lookSession
+        ? { ...held, controls: { ...held.controls, tuning: applied } } : held));
+    } catch (cause) {
+      if (token === generation.current) { setError(cause.message || 'The card did not confirm that change.'); setPaceResets(count => count + 1); }
+    }
+    return true;
+  };
 
   const saveLookTuning = () => mutate(async current => {
     const { patternId, session: lookSession, revision, live } = data.controls.tuning;
@@ -356,6 +415,12 @@ export default function ClientApp() {
   }) : null, [data, playlist, activeId]);
   const press = intent => { const { key, value } = playingControl(view, intent); return key === 'patternId' ? selectLook(value) : control(key, value); };
   const totalSeconds = draft.reduce((sum, entry) => sum + entry.dwellSeconds, 0);
+  const paceControl = tuning?.motion
+    ? <PaceControl key={`${tuning.patternId}-${tuning.session}-${paceResets}`} value={tuning.live.speedScale} min={tuning.speedMin} max={tuning.speedMax} disabled={disabled}
+      onGlide={speed => paceSender.push({ speed, patternId: tuning.patternId, lookSession: tuning.session })} />
+    : data && legacyControls && Number.isFinite(data.controls.look.speed)
+      ? <PaceControl key={activeId} value={data.controls.look.speed} disabled={disabled} onCommit={speed => control('speed', speed)} />
+      : null;
   const brightnessControl = tuning
     ? <RangeControl key={tuning.session} label="Brightness" value={Math.round(tuning.live.brightnessScale * 100)} min={2} max={100} suffix="%" disabled={disabled} onCommit={value => setLookTuning('brightnessScale', value / 100)} />
     : data && legacyControls
@@ -536,6 +601,7 @@ export default function ClientApp() {
           <button className="cl-icon-button" data-testid="player-power" aria-label={blackout ? 'Turn lights on' : 'Turn lights off'} title={blackout ? 'Turn lights on' : 'Turn lights off'} disabled={disabled} onClick={() => control('blackout', !blackout)}><PowerIcon /></button>
           {(playing || data.status.playlist?.configured) && <button className="cl-icon-button" data-testid="player-playlist" aria-label={playing ? 'Stay' : 'Carry on'} title={playing ? 'Stay' : 'Carry on'} disabled={disabled || (!playing && dirty)} onClick={() => control('playlist', playing ? 'pause' : 'play')}>{playing ? <PauseIcon /> : <PlayIcon />}</button>}
         </div>
+        {paceControl}
         {playing && <span className="cl-playing-detail">{view?.kind === 'playing' ? nowLine(view) : `Moment ${Number(data.status.playlist.entryIndex || 0) + 1} of ${data.status.playlist.entryCount}`}</span>}
     </div>}
     <footer className="cl-footer"><div>{recordUrl && <a className="cl-record" href={recordUrl} target="_blank" rel="noopener noreferrer">This piece's record</a>}<span>{release?.buildNumber ? `Client build ${release.buildNumber}` : 'Client preview'}{data?.status ? ` · Card ${data.status.buildId === 'dev' ? 'dev build' : `build ${data.status.buildNumber > 0 ? data.status.buildNumber : 'unknown'}`}` : ' · Card not connected'}</span></div></footer>
