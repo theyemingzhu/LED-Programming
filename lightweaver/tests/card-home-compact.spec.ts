@@ -138,18 +138,13 @@ async function captureAfter(page: Page, state: string, width: number, height: nu
 }
 
 // ---------------------------------------------------------------------------
-// (a) One orange primary when the strip is dark.
-//
-// Scoped to the two banners the critique named — the F16 blackout banner and
-// the Setup ready banner — not the whole page. Card Home already carries
-// other, unrelated primary controls further down (the phase ladder's own
-// "Open Patterns" and the wiring Install action) that this ticket's five
-// items do not touch; scoping here to what U1-build item 1 actually names
-// keeps this spec honest about what it proves.
-// ---------------------------------------------------------------------------
+// A dark installed card needs recovery first. Seed matching output segments
+// and the actual project fingerprint so this is a completed installation.
 test('[U1a] the ready banner stands down to secondary while the card is blacked out', async ({ page }) => {
-  const spec = cardState('blackout');
-  await boot(page, spec, '/', p => seedReturningOwnerWithCompleteProject(p, spec));
+  const card = await bootSetUp(page);
+  card.state.currentIndex = -1;
+  card.state.currentId = 'blackout';
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await waitConnectedUnaided(page, 'U1a connect');
 
   await expect(
@@ -161,7 +156,7 @@ test('[U1a] the ready banner stands down to secondary while the card is blacked 
   await expect(blackoutNotice, 'Card Home must say the lights are off on the card').toBeVisible({ timeout: CONNECT_BUDGET_MS });
 
   const scopedPrimaries = page.locator(
-    '.card-blackout-banner .btn.primary, [data-testid="setup-card-ready"] .btn.primary',
+    '.card-blackout-banner .btn.primary, [data-testid="setup-card-ready"] .btn.primary, [data-testid="installed-control-open"].primary',
   );
   await expect(
     scopedPrimaries,
@@ -169,12 +164,10 @@ test('[U1a] the ready banner stands down to secondary while the card is blacked 
   ).toHaveCount(1);
   await expect(scopedPrimaries.first()).toHaveAttribute('data-testid', 'recover-lights');
 
-  // The ready banner's own Open Patterns control must still exist and still
-  // work — it just may not wear the primary look while the strip is dark.
-  const openPatterns = page.getByTestId('setup-open-patterns');
-  await expect(openPatterns).toBeVisible();
-  await expect(openPatterns).not.toHaveClass(/\bprimary\b/);
-
+  await expect(page.getByTestId('card-page-canvas')).toHaveCount(0);
+  const control = page.getByTestId('installed-control-open');
+  await expect(control).toBeVisible();
+  await expect(control).not.toHaveClass(/\bprimary\b/);
   await captureAfter(page, 'blackout', 1440, 900);
   await captureAfter(page, 'blackout', 390, 844);
 });
@@ -353,12 +346,10 @@ test.describe('[U1f] phone Card Home leaves room', () => {
     const fit = await heading.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
     expect(fit.sw).toBeLessThanOrEqual(fit.cw);
 
-    const action = await page.getByRole('button', { name: 'Control installed project' }).first().boundingBox();
+    const resume = page.getByRole('button', { name: 'Continue Matrix piece', exact: true });
+    await expect(resume).toBeInViewport({ ratio: 1 });
+    const action = await resume.boundingBox();
     expect(action!.y + action!.height, 'first action bottom').toBeLessThan(400);
-
-    const head = await page.locator('.lw-mod-head', { hasText: /this card/i }).first().boundingBox();
-    expect(head!.y, 'This card module head top').toBeLessThan(520);
-
     // Playing and the tools share row two, under the name.
     const playing = await page.getByTestId('card-workspace-playing').boundingBox();
     const tools = await page.getByRole('navigation', { name: 'Card tools' }).boundingBox();
@@ -366,6 +357,9 @@ test.describe('[U1f] phone Card Home leaves room', () => {
     expect(playing!.y).toBeGreaterThan(h!.y + h!.height - 1);
     expect(Math.abs((playing!.y + playing!.height / 2) - (tools!.y + tools!.height / 2))).toBeLessThan(20);
     await page.screenshot({ path: test.info().outputPath('wp5-card-home-393.png') });
+    await page.getByRole('button', { name: 'Card setup and settings' }).click();
+    await expect(page.getByRole('button', { name: 'Control installed project' })).toBeInViewport();
+    await expect(page.getByTestId('card-facts')).toBeInViewport();
   });
 
   test('375x667 screenshot', async ({ page }) => {

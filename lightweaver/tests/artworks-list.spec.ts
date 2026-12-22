@@ -1,4 +1,5 @@
-import { type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { type Locator, type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 
 import { LibraryFixture } from './harness/libraryFixture';
@@ -544,7 +545,33 @@ test('Card Home offers an owner on an unattached card one row, adds it to a plac
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
+  await expect(row.getByTestId('card-add-to-place-button')).toBeHidden();
+  await row.locator('summary').click();
   await expect(row.locator('button')).toHaveText(['Add it to a place', 'Not now']);
+  // The setup action and the expanded place controls share the project's inset.
+  const panel = page.locator('.lw-mod-status').filter({ has: row });
+  const setup = panel.getByTestId('board-setup-connect');
+  const field = panel.locator('.lw-identity-project');
+  await expect(setup).toBeVisible();
+  const bounds = async (locator: Locator) => (await locator.boundingBox())!;
+  const header = await bounds(panel.locator('.lw-mod-head').first());
+  const action = await bounds(setup);
+  const project = await bounds(field);
+  const message = await bounds(row.locator('.lw-card-check span'));
+  const add = await bounds(row.getByTestId('card-add-to-place-button'));
+  if (process.env.LW_PANEL_SHOT) await panel.screenshot({ path: process.env.LW_PANEL_SHOT });
+  expect(Math.abs(message.x - project.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(add.x - project.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(action.x + action.width - project.x - project.width)).toBeLessThanOrEqual(1);
+  expect(action.height).toBeLessThanOrEqual(header.height);
+  expect(await setup.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  })).toBe(1);
+  const online = await bounds(panel.getByTestId('card-project-link-primary'));
+  expect(Math.abs(online.x - project.x)).toBeLessThanOrEqual(1);
+  expect(add.y - message.y - message.height).toBeGreaterThanOrEqual(8);
   if (process.env.LW_SHOT_HOME) await page.screenshot({ path: process.env.LW_SHOT_HOME, scale: 'device' });
 
   await row.getByRole('button', { name: 'Add it to a place' }).click();
@@ -573,6 +600,8 @@ test('Not now hides the Card Home row for that card in this browser', async ({ p
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
+  await expect(row.getByTestId('card-add-to-place-button')).toBeHidden();
+  await row.locator('summary').click();
   await row.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('lightweaver.addCardNotNow.v1:')))).toEqual([`lightweaver.addCardNotNow.v1:${NEW_CARD_ID}`]);
@@ -602,4 +631,118 @@ test('Card Home shows a customer on an unattached card no add row', async ({ pag
   await expect(page.getByTestId('your-pieces')).toBeVisible({ timeout: 60000 });
   await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
   await expect(page.getByText(HOME_LINE)).toHaveCount(0);
+});
+
+async function currentTreeCard() {
+  const { buildId, buildNumber, firmwareVersion } = JSON.parse(
+    await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8')
+  );
+  const { card } = createPracticeCard({
+    ...cardState('installed-match'), projectName: 'Tree', ownerNoTouch: true, buildId, buildNumber, firmwareVersion,
+  }, { timing: 'fast', cardId: NEW_CARD_ID });
+  return card;
+}
+
+test('Card names the account supplying online projects next to the load action', async ({ page }) => {
+  const fixture = new LibraryFixture('owner', 'studio.projects.north.gallery@example.test');
+  fixture.seed('Lotus piece');
+  const card = await currentTreeCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  await expect(page.getByTestId('card-add-to-place')).toBeVisible({ timeout: 60000 });
+  const chooser = page.getByRole('region', { name: 'Choose a project' });
+  await expect(chooser).toBeVisible();
+  await expect(chooser).toContainText(fixture.email, { timeout: 4000 });
+  await expect(chooser).toContainText(/online projects/i);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const account = chooser.getByTestId('card-project-account');
+    await expect(account).toBeInViewport({ ratio: 1 });
+    expect(await account.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/account-' + width + '.png' });
+  }
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await chooser.getByRole('button', { name: 'Load an existing project' }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await expect(projects).toContainText(fixture.email);
+  await expect(projects).toContainText('Lotus piece');
+  await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+  await projects.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(projects.getByTestId('home-status')).toContainText('Not signed in');
+  await page.keyboard.press('Escape');
+  await expect(chooser).toBeVisible();
+  await expect(chooser).not.toContainText(fixture.email);
+  await expect(chooser).toContainText(/saved in this browser/i);
+});
+
+async function signedOutCard(page: Page) {
+  const fixture = new LibraryFixture(null, 'gallery@example.test');
+  fixture.emailSignInAs = 'gallery';
+  fixture.seed('Garden at night');
+  const card = await currentTreeCard();
+  await fixture.install(page);
+  await card.install(page);
+  await openCardHome(page, card);
+  const chooser = page.getByRole('region', { name: 'Choose a project' });
+  await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeVisible();
+  return { chooser, card };
+}
+
+test('Card sign-in takes the owner directly to online projects', async ({ page }) => {
+  const { chooser } = await signedOutCard(page);
+  const login = chooser.getByRole('button', { name: 'Sign in to load online projects' });
+  await expect(login).toBeVisible({ timeout: 3000 });
+  await login.click();
+  const signIn = page.getByTestId('sign-in-dialog');
+  await signIn.getByLabel('Email address').fill('gallery@example.test');
+  await signIn.getByRole('button', { name: 'Email me a code' }).click();
+  await signIn.getByLabel('Sign-in code').fill('123456');
+  await signIn.getByRole('button', { name: 'Verify code' }).click();
+  await expect(signIn).toBeHidden();
+  const projects = page.getByRole('dialog', { name: 'Projects' });
+  await expect(projects.getByRole('button', { name: 'Open Garden at night', exact: true })).toBeVisible();
+});
+
+test('Card puts flashing last and opens a review without login or device access', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).usbPrompts = 0;
+    Object.defineProperty(navigator, 'serial', {
+      configurable: true, value: {
+        getPorts: async () => [],
+        requestPort: async () => {
+          (window as any).usbPrompts++;
+          throw new DOMException('Cancelled', 'NotFoundError');
+        },
+      },
+    });
+  });
+  const { chooser, card } = await signedOutCard(page);
+  const flash = chooser.getByRole('button', { name: 'Flash card and start fresh', exact: true });
+  await expect(flash).toBeVisible({ timeout: 3000 });
+  await expect(chooser.getByRole('button').last()).toHaveAccessibleName('Flash card and start fresh');
+  await expect(chooser).toContainText(/erase/i);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeInViewport({ ratio: 1 });
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/choices-' + width + '.png' });
+  }
+  await flash.click();
+  const review = page.getByRole('dialog', { name: 'Flash card and start fresh' });
+  await expect(review).toBeVisible();
+  await expect(review).toContainText(/Wi.Fi/);
+  await expect(review).toContainText(/projects/i);
+  if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/flash-review.png' });
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await expect(review).toBeHidden();
+  await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeVisible();
+  await flash.click();
+  await review.getByRole('button', { name: 'Open installer' }).click();
+  await expect(page).toHaveURL(/section=install/);
+  await page.getByText('Need another way?', { exact: true }).click({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Factory reset and reinstall', exact: true }).click();
+  await expect(page.getByText(/Factory reset permanently removes/)).toBeVisible();
+  expect(await page.evaluate(() => (window as any).usbPrompts)).toBe(0);
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
 });

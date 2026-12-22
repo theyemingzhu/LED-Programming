@@ -1656,7 +1656,7 @@ test('clears owner account and draft-review state across logout and same-page ro
   await page.getByLabel('Username', { exact: true }).fill('studio-worker');
   await page.getByLabel('Password', { exact: true }).fill('studio-worker-password');
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('@studio-worker')).toBeVisible();
+  await expect(page.getByTestId('cloud-account-session').getByText('@studio-worker', { exact: true })).toBeVisible();
   await expect(page.getByText('Client One · revision 1')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open draft' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -1664,7 +1664,7 @@ test('clears owner account and draft-review state across logout and same-page ro
   await page.getByLabel('Username', { exact: true }).fill('client');
   await page.getByLabel('Password', { exact: true }).fill('client-password-123');
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('@client')).toBeVisible();
+  await expect(page.getByTestId('cloud-account-session').getByText('@client', { exact: true })).toBeVisible();
   await expect(page.getByText('Customer drafts')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Apply to main as new revision' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -1672,7 +1672,7 @@ test('clears owner account and draft-review state across logout and same-page ro
   await page.getByLabel('Username', { exact: true }).fill('owner');
   await page.getByLabel('Password', { exact: true }).fill('temporary-password');
   await page.getByTestId('project-library-panel').getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('@owner').first()).toBeVisible();
+  await expect(page.getByTestId('cloud-account-session').getByText('@owner', { exact: true })).toBeVisible();
   await openPeople(page);
   await expect(page.getByLabel('Temporary password')).toHaveValue('');
   await expect(page.getByTestId('account-row').filter({ hasText: '@client' }).getByLabel('Reset password for client')).toHaveValue('');

@@ -35,11 +35,14 @@ export function AddCardToPlace() {
   };
 
   return (
-    <div className="lw-card-check" data-testid="card-add-to-place">
-      <span>This card is not one of your pieces yet.</span>
-      <button type="button" className="btn" data-testid="card-add-to-place-button" onClick={add}>Add it to a place</button>
-      <button type="button" className="btn btn-ghost" data-testid="card-add-to-place-later"
-        onClick={() => { writeCardNotNow(cardId); setDismissals(count => count + 1); }}>Not now</button>
-    </div>
+    <details className="card-place-options" data-testid="card-add-to-place">
+      <summary>Organize this card</summary>
+      <div className="lw-card-check">
+        <span>This card is not one of your pieces yet.</span>
+        <button type="button" className="btn" data-testid="card-add-to-place-button" onClick={add}>Add it to a place</button>
+        <button type="button" className="btn btn-ghost" data-testid="card-add-to-place-later"
+          onClick={() => { writeCardNotNow(cardId); setDismissals(count => count + 1); }}>Not now</button>
+      </div>
+    </details>
   );
 }
