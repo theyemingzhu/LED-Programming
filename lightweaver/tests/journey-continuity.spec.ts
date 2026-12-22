@@ -863,6 +863,65 @@ test('[J30-blackout-out-of-band] a blackout switched on the card\'s own page rea
   ).toHaveText('Connected', { timeout: 20000 });
 });
 
+for (const reply of ['lost', 'stale']) {
+  test(`[J30-blackout-${reply}] a ${reply} zones reply during recovery cannot leave the lights marked off`, async ({ page }) => {
+    const spec = cardState('installed-match');
+    const exact = exactInstalledProjectCard(spec);
+    const card = exact.card;
+    card.outOfBandBlackout(true);
+    await card.install(page);
+    await installHttpsStudio(page, testBaseURL);
+    await seedReturningOwnerWithCompleteProject(page, spec, exact.project);
+    await page.goto(`${STUDIO_ORIGIN}/#screen=pattern`, { waitUntil: 'domcontentloaded' });
+    await waitConnectedUnaided(page, 'J30 https direct');
+    expect(await linkTransport(page)).toBe('connected-direct/direct');
+    const chip = page.getByTestId('card-link-status');
+    await expect(chip).toHaveText('Connected · Lights off', { timeout: CONNECT_BUDGET_MS });
+    const dark = card.handleBridge('zones', {}).response;
+    const start = card.requests.length;
+
+    // Let status and wiring finish before handing Studio a lost reply, or
+    // one sent just before the card's own page turned the lights back on.
+    // Patterns can also read zones to remember the look to restore. Drop
+    // all replies during the gap, then count the reads made on recovery.
+    let offline = true;
+    let blocked = 0;
+    let recovered = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/zones*', async route => {
+      if (!offline) {
+        recovered += 1;
+        return route.fallback();
+      }
+      blocked += 1;
+      await held;
+      if (reply === 'lost') return route.abort();
+      return route.fulfill({ json: dark, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    card.outOfBandBlackout(false);
+    // The owner returns from the card tab. The next routine direct ping
+    // would be 20 seconds away. This check should finish well before it.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    try {
+      await expect.poll(() => blocked, { timeout: 8000 }).toBeGreaterThan(0);
+      await expect.poll(() => page.evaluate(async () => {
+        const { getCardJourneyEvidence } = await import('/src/lib/cardJourneyEvidence.js');
+        const e = getCardJourneyEvidence();
+        return e.fullRead && !e.stale && !e.blackoutKnown;
+      })).toBe(true);
+      // A brighter status byte alone must never dismiss the warning.
+      await expect(chip).toHaveText('Connected · Lights off');
+    } finally {
+      offline = false;
+      release();
+    }
+    await expect(chip).toHaveText('Connected', { timeout: 8000 });
+    expect(recovered).toBe(1);
+    expect(card.requests.slice(start).filter(r => r.method === 'POST')).toEqual([]);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // J33 — F33, live-site defect (Adrian, Studio build 1767+, card
 // lw-b0fe81f61b44 firmware 1548, https://led.mandalacodes.com, Chrome): the
