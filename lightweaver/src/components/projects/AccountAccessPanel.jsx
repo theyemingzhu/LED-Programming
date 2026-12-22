@@ -199,7 +199,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
       if (result.error?.code === 'email_taken') {
         setFilter('');
         await load(null, 'That email already has an account. Check its role in All accounts.');
-      } else if (result.error?.code === 'network_error' || result.error?.status >= 500) {
+      } else if (['network_error', 'invalid_response'].includes(result.error?.code) || result.error?.status >= 500) {
         setReadFailed(true);
         setFilter('');
         setBusy('');

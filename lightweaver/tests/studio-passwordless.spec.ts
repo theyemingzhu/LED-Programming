@@ -317,22 +317,38 @@ test('an existing address stays in its own role when a filtered add is rejected'
   expect(calls.filter(call => call.body)).toHaveLength(0);
 });
 
-test('an account change without a reply offers a refresh before any second write', async ({ page }) => {
-  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
-  const panel = await ownerPage(page);
-  let writes = 0;
-  await page.route('**/api/library/accounts/account-hand/role', route => {
-    writes++;
-    return route.abort();
+for (const failure of ['network', 'broken response', 'stalled'] as const) {
+  test(`an account change offers a refresh before any second write after ${failure}`, async ({ page }) => {
+    const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+    const panel = await ownerPage(page);
+    let writes = 0;
+    await page.route('**/api/library/accounts/account-hand/role', route => {
+      writes++;
+      if (failure === 'stalled') return;
+      if (failure === 'broken response') return json(route, { account: {} });
+      return route.abort();
+    });
+    const select = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox');
+    await select.selectOption('customer');
+    await expect(panel).toContainText('could not confirm', { timeout: failure === 'stalled' ? 16000 : 3000 });
+    await expect(select).toBeDisabled();
+    await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue('worker');
+    expect(writes).toBe(1);
+    expect(calls.filter(call => call.body)).toHaveLength(0);
   });
-  const select = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox');
-  await select.selectOption('customer');
-  await expect(panel).toContainText('could not confirm', { timeout: 3000 });
-  await expect(select).toBeDisabled();
-  await panel.getByRole('button', { name: 'Refresh accounts' }).click();
-  await expect(select).toBeEnabled();
-  await expect(select).toHaveValue('worker');
-  expect(writes).toBe(1);
+}
+
+test('a stalled account directory offers a read-only refresh before enabling changes', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+  await page.route('**/api/library/accounts', () => {}, { times: 1 });
+  const panel = await ownerPage(page);
+  const refresh = panel.getByRole('button', { name: 'Refresh accounts' });
+  await expect(refresh).toBeEnabled({ timeout: 10000 });
+  await expect(panel.getByRole('button', { name: 'Add account' })).toBeDisabled();
+  await refresh.click();
+  await expect(panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox')).toBeEnabled();
   expect(calls.filter(call => call.body)).toHaveLength(0);
 });
 

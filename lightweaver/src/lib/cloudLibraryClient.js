@@ -350,14 +350,20 @@ export function createCloudLibraryClient({
       headers['x-lightweaver-request'] = mutationRequestId || requestId();
     }
 
+    // A stalled account read must not lock startup or the Owner form.
+    // A timed-out change is uncertain. Its caller verifies who is active or
+    // asks for a fresh directory read before another change, without retries.
+    const accountRead = method === 'GET' && (accountRequest || path === 'session'
+      || path === 'accounts' || path.startsWith('accounts/'));
+    const accountChange = method === 'POST' && (accountRequest
+      ? ['remember', 'forget', 'switch', 'logout'].includes(path)
+      : path === 'accounts' || /^accounts\/[^/]+\/(role|status)$/.test(path));
+    const timeoutMs = accountRead ? 6_000 : accountChange ? 12_000 : 0;
     let response;
     try {
       response = await fetchImpl(apiUrl(requestBaseUrl, path, searchParams), {
         method,
-        // A lost read must not keep startup in "loading" indefinitely.
-        // Writes and project downloads have their own lifecycle.
-        ...(method === 'GET' && (path === 'session' || accountRequest) ? { signal: AbortSignal.timeout(6_000) }
-          : accountRequest && ['remember', 'forget', 'switch', 'logout'].includes(path) ? { signal: AbortSignal.timeout(12_000) } : {}),
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',

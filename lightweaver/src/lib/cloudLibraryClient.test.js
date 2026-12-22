@@ -51,11 +51,12 @@ test('saved accounts use the current login for the request and only a public use
   const requests = [];
   const client = createCloudLibraryClient({
     currentUsername: () => current,
-    async fetchImpl(url, { headers, method, body, credentials, cache, redirect }) {
+    async fetchImpl(url, { headers, method, body, credentials, cache, redirect, signal }) {
       assert.equal(credentials, 'same-origin');
       assert.equal(cache, 'no-store');
       assert.equal(redirect, 'manual');
       const path = url.split('/').at(-1);
+      assert.ok(signal instanceof AbortSignal, `${path} must let a stalled account operation end`);
       requests.push([path, method, headers['x-lightweaver-account'], body && JSON.parse(body)]);
       if (path === 'saved') return Response.json({ accounts: [next], limit: 3 });
       if (path === 'remember') return Response.json({ remembered: true });
@@ -502,8 +503,10 @@ test('uses native account endpoints with same-origin credentials and validates s
     ['/api/account/logout', 'POST'],
   ]);
   assert.ok(requests.every(request => request.options.credentials === 'same-origin'));
+  assert.equal(requests[0].options.signal, undefined);
   assert.ok(requests[1].options.signal instanceof AbortSignal);
-  assert.ok(requests.filter(request => request.options.method === 'POST').every(request => !request.options.signal));
+  assert.equal(requests[2].options.signal, undefined);
+  assert.ok(requests[3].options.signal instanceof AbortSignal);
   assert.deepEqual(JSON.parse(requests[0].options.body), { username: 'studio-owner', password: 'temporary-password' });
   assert.deepEqual(JSON.parse(requests[2].options.body), { password: 'a-personal-password' });
   assert.deepEqual(JSON.parse(requests[3].options.body), {});
@@ -583,6 +586,12 @@ test('sends account administration, assignments, and exact draft promotion paylo
     ['/api/library/projects/official-one/drafts', 'GET'],
     ['/api/library/projects/draft-one/promote', 'POST'],
   ]);
+  for (const request of requests) {
+    if (/\/accounts$|\/(?:role|status)$/.test(request.url) || (request.url.endsWith('/assignments') && request.options.method === 'GET')) {
+      assert.ok(request.options.signal instanceof AbortSignal, request.url);
+    }
+    if (request.url.includes('/projects/')) assert.equal(request.options.signal, undefined);
+  }
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
     officialBaseRevision: 2,
     draftBaseRevision: 7,
