@@ -7,7 +7,9 @@ import {
   createRegistryEmailPersonReader,
   createRegistryGoogleSubjectsReader,
   googleSubjectsForPerson,
+  createRegistryHeldReader,
   createRegistryKeeperReader,
+  heldPlateCodes,
   createRegistryPersonReader,
   keptPlateCodes,
   personIdForEmail,
@@ -134,6 +136,14 @@ test('a person sees only the plates they keep now', async t => {
     ['AR-AAAA2222', 'AR-BBBB3333', 'AR-EEEE6666', 'AR-HHHH9999']);
   assert.deepEqual(await keptPlateCodes(reader, ['u-nobody']), []);
   assert.deepEqual(await keptPlateCodes(reader, ["x') OR 1=1 --"]), []);
+});
+
+test('which plates someone holds now: claimed ones only, never who', async t => {
+  const { db, empty } = await fixture(t);
+  const all = ['AR-AAAA2222', 'AR-CCCC4444', 'AR-DDDD5555', 'AR-EEEE6666', 'AR-FFFF7777', 'AR-GGGG8888', 'AR-JJJJ2223'];
+  assert.deepEqual(sorted(await heldPlateCodes(createRegistryHeldReader({ REGISTRY_DB: db }), all)), ['AR-AAAA2222', 'AR-EEEE6666']);
+  assert.deepEqual(await heldPlateCodes(createRegistryHeldReader({ REGISTRY_DB: empty }), all), []);
+  assert.equal(createRegistryHeldReader({}), null);
 });
 
 test('released, transferred, void, superseded and unclaimed plates give no access to the old person', async t => {

@@ -1,3 +1,4 @@
+import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { createLibraryBackup } from './backup.js';
 import { publicLinkFromRow } from './artworkLinks.js';
 import {
@@ -1991,6 +1992,7 @@ export function createD1R2LibraryStore(env, options = {}) {
       }),
       db.prepare('DELETE FROM artwork_access WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_links WHERE artwork_id = ?').bind(id),
+      db.prepare('DELETE FROM artwork_checks WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artwork_reports WHERE artwork_id = ?').bind(id),
       db.prepare('DELETE FROM artworks WHERE id = ?').bind(id),
     ], { attemptId, idempotencyKey });
@@ -2188,6 +2190,66 @@ export function createD1R2LibraryStore(env, options = {}) {
   async function reportPiece({ tokenHash, report }) {
     const row = await pieceRow(tokenHash);
     return applyReport(row.id, report, PIECE_VIEWER);
+  }
+
+  // ---- Build, test and hand over checks ------------------------------------
+  // Not audited, like reports: a repeat of the same answer changes nothing.
+
+  async function listPieceChecks({ identity }) {
+    requireSharedRole(identity);
+    const [own, results, plates] = await db.batch([
+      db.prepare('SELECT id, label FROM piece_checks ORDER BY created_at, id'),
+      db.prepare('SELECT artwork_id, check_id, done, detail, updated_at FROM artwork_checks'),
+      db.prepare('SELECT id AS artworkId, registry_code AS code FROM artworks WHERE registry_code IS NOT NULL'),
+    ]);
+    const byArtwork = {};
+    for (const row of results.results) {
+      byArtwork[row.artwork_id] ||= {};
+      byArtwork[row.artwork_id][row.check_id] = publicCheckResult({ done: row.done, detail: row.detail, updatedAt: row.updated_at });
+    }
+    return { own: own.results, results: byArtwork, plates: plates.results };
+  }
+
+  async function addOwnCheck({ label, identity }) {
+    requireSharedRole(identity);
+    const same = () => db.prepare('SELECT id, label FROM piece_checks WHERE lower(label) = lower(?)').bind(label).first();
+    const known = await same();
+    if (known) return known;
+    // The count is part of the write, so two people adding at once cannot pass the limit.
+    await db.prepare(`
+      INSERT INTO piece_checks (id, label, created_by, created_at)
+      SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM piece_checks) < ?
+      ON CONFLICT DO NOTHING
+    `).bind(`own-${crypto.randomUUID()}`, label, actorEmail(identity), timestamp(), OWN_CHECKS_MAX).run();
+    const added = await same();
+    if (!added) fail('too_many_checks', 'A piece can have 24 checks of your own.', 409);
+    return added;
+  }
+
+  async function removeOwnCheck({ id, identity }) {
+    requireOwner(identity);
+    await db.batch([
+      db.prepare('DELETE FROM artwork_checks WHERE check_id = ?').bind(id),
+      db.prepare('DELETE FROM piece_checks WHERE id = ?').bind(id),
+    ]);
+    return { deleted: true };
+  }
+
+  async function recordCheck({ id, checkId, result, identity }) {
+    requireSharedRole(identity);
+    await visibleArtworkRow(id, identity);
+    if (isOwnCheckId(checkId)) {
+      const known = await db.prepare('SELECT id FROM piece_checks WHERE id = ?').bind(checkId).first();
+      if (!known) fail('not_found', 'The requested library record was not found.', 404);
+    }
+    const updatedAt = timestamp();
+    await db.prepare(`
+      INSERT INTO artwork_checks (artwork_id, check_id, done, detail, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (artwork_id, check_id) DO UPDATE SET
+        done = excluded.done, detail = excluded.detail, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+    `).bind(id, checkId, result.done ? 1 : 0, JSON.stringify(result.detail), actorEmail(identity), updatedAt).run();
+    return publicCheckResult({ ...result, updatedAt });
   }
 
   // ---- Scenes of a place --------------------------------------------------
@@ -2433,6 +2495,10 @@ export function createD1R2LibraryStore(env, options = {}) {
     publishArtwork,
     readPublishedArtwork,
     reportArtwork,
+    listPieceChecks,
+    addOwnCheck,
+    removeOwnCheck,
+    recordCheck,
     readArtworkLink,
     createArtworkLink,
     revokeArtworkLink,

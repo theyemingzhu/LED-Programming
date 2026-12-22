@@ -448,6 +448,7 @@ async function localBindings() {
     '0014_artwork_links.sql',
     '0015_artwork_card_place.sql',
     '0016_artwork_reports.sql',
+    '0017_piece_checks.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1709,6 +1710,23 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
   assert.equal(partial.firmwareVersion, '1.2.21');
   assert.equal(partial.buildNumber, 1907);
 
+  // Build, test and hand over checks: an upsert per piece, a limit, and one wording once.
+  const oil = await store.addOwnCheck({ label: 'Oil the wood', identity: worker });
+  assert.deepEqual(await store.addOwnCheck({ label: 'OIL THE WOOD', identity: owner }), oil);
+  await store.recordCheck({ id: artwork.id, checkId: oil.id, result: { done: true, detail: {} }, identity: worker });
+  await store.recordCheck({ id: artwork.id, checkId: 'overnight', result: { done: false, detail: { phase: 'waiting' } }, identity: owner });
+  await store.recordCheck({ id: artwork.id, checkId: 'overnight', result: { done: true, detail: { phase: 'passed' } }, identity: owner });
+  const checks = await store.listPieceChecks({ identity: worker });
+  assert.deepEqual(checks.own, [oil]);
+  assert.equal(checks.results[artwork.id][oil.id].done, true);
+  assert.deepEqual(checks.results[artwork.id].overnight.detail, { phase: 'passed' });
+  await assert.rejects(store.listPieceChecks({ identity: keeper }), e => e.code === 'forbidden');
+  await assert.rejects(store.removeOwnCheck({ id: oil.id, identity: worker }), e => e.code === 'forbidden');
+  await store.removeOwnCheck({ id: oil.id, identity: owner });
+  assert.deepEqual(Object.keys((await store.listPieceChecks({ identity: owner })).results[artwork.id]), ['overnight']);
+  for (let i = 0; i < 24; i += 1) await store.addOwnCheck({ label: `Check ${i}`, identity: owner });
+  await assert.rejects(store.addOwnCheck({ label: 'One more', identity: owner }), e => e.code === 'too_many_checks');
+
   // Where the card was seen on its own network: kept when omitted, shown to a
   // customer with a grant, cleared when the card changes, and shape-checked in SQL.
   const hosted = await store.reportArtwork({
@@ -1757,7 +1775,7 @@ test('D1 artworks: places, cards, grants, publish, read-published, report and cl
     id: otherProject.id, baseRevision: 1, actor: owner, idempotencyKey: key(),
   }), e => e.code === 'project_in_use');
 
-  // Cleanup: an artwork takes its grants with it, and a place takes its own.
+  // Cleanup: an artwork takes its grants and its check results with it, and a place takes its own.
   await store.deleteArtwork({ id: artwork.id, actor: owner, idempotencyKey: key() });
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM artwork_access WHERE artwork_id = ?').bind(artwork.id).first()).n, 0);
   await assert.rejects(store.revokeArtworkAccess({

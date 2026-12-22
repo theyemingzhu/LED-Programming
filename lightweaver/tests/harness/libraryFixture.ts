@@ -142,6 +142,10 @@ export class LibraryFixture {
   // Plates the registry offers on the Edit form, and the searches asked of it.
   registryPlates: Array<{ code: string; title: string; edition: string }> = [];
   plateSearches: string[] = [];
+  // The maker's checks: their own, what was found per artwork, and which plates someone has claimed.
+  ownChecks: Array<{ id: string; label: string }> = [];
+  checkResults: Record<string, Record<string, { done: boolean; detail: Record<string, unknown>; updatedAt: string }>> = {};
+  claimedPlates: string[] = [];
   artworkGrants: Array<{ id: string; accountId: string; placeId: string | null; artworkId: string | null }> = [];
   // The cards the signed-in account remembers (GET /cards), as the library answers them.
   accountCards: Array<Record<string, string | number | null>> = [];
@@ -1265,6 +1269,30 @@ export class LibraryFixture {
           .filter(plate => !q || plate.code.toLowerCase().includes(q) || plate.title.toLowerCase().includes(q))
           .slice(0, 50);
         await json(route, { plates });
+        return;
+      }
+      if (segments[0] === 'piece-checks' || (segments[0] === 'artworks' && segments[2] === 'checks')) {
+        const role = (this.username ? this.accounts.get(this.username)?.role : null) ?? this.role;
+        if (role !== 'owner' && role !== 'worker') {
+          await json(route, { error: { code: 'forbidden', message: 'This library operation is not allowed.' } }, 403);
+        } else if (segments[0] === 'artworks') {
+          const body = request.postDataJSON();
+          const result = { done: body.done === true, detail: body.detail ?? {}, updatedAt: '2026-12-22T14:10:00.000Z' };
+          (this.checkResults[segments[1]] ||= {})[segments[3]] = result;
+          await json(route, { result });
+        } else if (method === 'POST') {
+          const check = { id: `own-00000000-0000-4000-8000-${String(this.nextId++).padStart(12, '0')}`, label: String(request.postDataJSON().label) };
+          this.ownChecks.push(check);
+          await json(route, { check }, 201);
+        } else if (method === 'DELETE') {
+          this.ownChecks = this.ownChecks.filter(check => check.id !== segments[1]);
+          await json(route, { deleted: true });
+        } else {
+          await json(route, {
+            own: this.ownChecks, results: this.checkResults,
+            claimed: [...this.artworks.values()].filter(artwork => artwork.registryCode && this.claimedPlates.includes(artwork.registryCode)).map(artwork => artwork.id),
+          });
+        }
         return;
       }
       if (segments[0] === 'reports') {
