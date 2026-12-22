@@ -52,7 +52,7 @@ describe('master style file', () => {
     const owned = /^\s*--(control-(fill|hover|edge|selected|disabled)[\w-]*|focus-ring|action-[\w-]+|accent[\w-]*)\s*:/m;
     const offenders = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true })
       .filter((f) => String(f).endsWith('.css')).map((f) => path.join('src', String(f)))
-      .filter((f) => f !== MASTER && owned.test(read(f)));
+      .filter((f) => f !== path.normalize(MASTER) && owned.test(read(f)));
     assert.deepEqual(offenders, [], `only ${MASTER} declares these`);
   });
 });
