@@ -12,8 +12,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
 import { directProbingBlocked } from '../../lib/cardPicker.js';
 import {
-  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, candidateHosts, findPiece, localNetworkAnswer, nothingFoundSentence, sendToOne,
+  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, candidateHosts, findPiece, localNetworkAnswer, nothingFoundSentence, readCrashLog, sendToOne,
 } from '../../lib/placeSession.js';
+import { brownoutCount, dismissWeakPower, weakPowerDismissed, weakPowerMark } from '../../lib/darkPiece.js';
 import { brightnessPercent, lookTiles, pieceShape, remoteStatusLine, sliderToBrightness } from '../../lib/pieceLooks.js';
 import { IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
@@ -23,6 +24,7 @@ import { guidePointer } from '../../lib/guidePointer.js';
 import {
   GUIDE_FIND, GUIDE_FIRST_LIGHT, GUIDE_MORE, GUIDE_SAME_WIFI, markGuideSeen, readGuideSeen,
 } from '../../lib/ownerGuide.js';
+import DarkHelp from './DarkHelp.jsx';
 import { GuidePointer } from './GuidePointer.jsx';
 import { GuideArt } from './guideArt.jsx';
 import { OwnerGuide } from './OwnerGuide.jsx';
@@ -76,6 +78,13 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   // The first light of a first visit, and the guide cards opened from the player.
   const [firstLight, setFirstLight] = useState(() => (readGuideSeen(library.session) ? 'done' : 'intro'));
   const [guideView, setGuideView] = useState('');
+  // The path for a dark piece (DarkHelp.jsx). `help` is set once a person has
+  // taken a step on it, so an answer from the card in between does not close it.
+  const [help, setHelp] = useState('');
+  const [helpInfo, setHelpInfo] = useState(null);
+  const [weak, setWeak] = useState(null);
+  // Lights this person just turned off here are not a surprise to explain.
+  const [offHere, setOffHere] = useState(false);
   const [slider, setSlider] = useState(null);
   const sliderRef = useRef(null);
   const generation = useRef(0);
@@ -89,29 +98,29 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   // Read the piece. `quiet` keeps the grid as it is while the answer is on its way.
   const find = useCallback(async ({ quiet = false } = {}) => {
     const current = artworkRef.current;
-    if (!current) return;
+    if (!current) return null;
     const mine = ++generation.current;
     // An iPhone browser cannot reach a card from an https page: no search, no wait.
-    if (blocked) { setPiece(null); setFinding(false); setSentence(''); return; }
+    if (blocked) { setPiece(null); setFinding(false); setSentence(''); return null; }
     if (!quiet) { setFinding(true); setSentence(''); }
     const asked = secure ? await localNetworkAnswer(permissions) : 'unknown';
-    if (!live.current || mine !== generation.current) return;
+    if (!live.current || mine !== generation.current) return null;
     if (asked === 'prompt' && !allowedRef.current) {
       setPrePrompt(true); setDenied(false); setPiece(null); setFinding(false); setSentence('');
-      return;
+      return null;
     }
     setPrePrompt(false);
     if (asked === 'denied') {
       // The browser will refuse every request: do not wait for it.
       setDenied(true); setPiece(null); setFinding(false); setSentence('');
-      return;
+      return null;
     }
     setDenied(false);
     if (asked === 'prompt' && !quiet) setSentence(BROWSER_ASK_SENTENCE);
     const found = await findPiece(current, asked === 'prompt'
       ? { timeoutMs: PLACE_ASK_TIMEOUT_MS, ...optionsRef.current }
       : optionsRef.current);
-    if (!live.current || mine !== generation.current) return;
+    if (!live.current || mine !== generation.current) return null;
     setPiece(found);
     setFinding(false);
     if (found.reachable) {
@@ -121,6 +130,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     } else {
       setSentence(nothingFoundSentence({ secure, answer: asked === 'prompt' ? await localNetworkAnswer(permissions) : asked }));
     }
+    return found;
   }, [secure, permissions, blocked]);
 
   // When the piece is known, and again only on a press or when the tab is shown.
@@ -145,6 +155,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       return false;
     }
     setSentence('');
+    if (action.kind === 'power') setOffHere(!action.on);
     setPiece(current => {
       if (!current) return current;
       // Choosing a look turns the card's lights on.
@@ -188,6 +199,47 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const missing = !finding && !reachable && !prePrompt;
   const heading = blocked ? `On this phone, open ${artwork?.name || 'your piece'} from its own page.` : `${artwork?.name || 'Your piece'} is not on this Wi-Fi`;
 
+  // ---- a dark piece ----
+  // The piece did not answer, or its lights were found turned off, or its card
+  // says it keeps losing power: the path starts by itself. Each is one state of
+  // what was just read, so nothing has to be put away when the piece answers.
+  const silent = missing && !blocked && !denied;
+  const helpStart = help || (silent ? 'lit' : off && !offHere ? 'off' : weak && reachable ? 'weak' : '');
+  const helping = Boolean(helpStart);
+  useEffect(() => {
+    if (!helping || helpInfo || !artwork?.id) return;
+    library.readHelp(artwork.id).then(result => {
+      if (live.current && result.ok) setHelpInfo(result.value);
+    });
+    // The piece decides a read. The library object changes with every refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [helping, artwork?.id]);
+  useEffect(() => {
+    if (!piece?.reachable || piece.lastCrashReason !== 'brownout') return;
+    readCrashLog(piece).then(log => {
+      const mark = weakPowerMark(log, piece.cardId);
+      if (live.current && mark && !weakPowerDismissed(mark)) setWeak({ mark, brownouts: brownoutCount(log) });
+    });
+    // Once per start of the card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [piece?.bootId, piece?.lastCrashReason]);
+  const notNow = () => { dismissWeakPower(weak?.mark); setWeak(null); setHelp(''); };
+  const closeHelp = useCallback(() => setHelp(''), []);
+  const sendHelp = async report => {
+    const result = await library.sendHelp(artwork.id, report);
+    if (result.ok) {
+      setHelpInfo(current => ({ hasEmail: true, ...current, report: result.value }));
+      if (weak) dismissWeakPower(weak.mark);
+    }
+    return result;
+  };
+  const cameBack = async () => {
+    const result = await library.backOn(artwork.id);
+    if (result.ok) setHelpInfo(current => ({ ...current, report: null }));
+    void find({ quiet: true });
+    return result.ok;
+  };
+
   // The first light: play the piece's first look at once, never touching brightness.
   // Once it is playing, the guide counts as seen and a small card offers the rest.
   const firstLook = tiles[0] || null;
@@ -207,7 +259,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     if (choice === 'together') { guidePointer.start('together'); window.location.hash = '#screen=pieces'; }
   };
   const guideChoices = [...(library.artworks || [])].filter(item => item?.cardId);
-  const intro = reachable && firstLight === 'intro' && Boolean(firstLook);
+  const intro = !helping && reachable && firstLight === 'intro' && Boolean(firstLook);
 
   if (!artwork) {
     return (
@@ -233,7 +285,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           aria-label="Settings and updates" title="Settings and updates"><Gear /></a>
       </header>
 
-      <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
+      {!helping && <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
         {shape.points.length > 0 ? (
           <span className="piece-stage-shape" data-dim={missing || off ? 'yes' : 'no'}>
             <PatternShapeTile patternId={stageId || SHAPE_ONLY_LOOK} palette={paletteOf(stageId || SHAPE_ONLY_LOOK)}
@@ -246,7 +298,18 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
             {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
           </p>
         )}
-      </section>
+      </section>}
+
+      {helping && (
+        <DarkHelp key={helpStart} name={artwork.name} plug={artwork.plugNote || ''} shape={shape}
+          answered={blocked || denied || prePrompt ? null : finding && !piece ? null : reachable} checking={finding} start={helpStart}
+          report={helpInfo?.report || null} asksEmail={helpInfo ? !helpInfo.hasEmail : false} brownouts={weak?.brownouts || 0}
+          lookLabel={blocked ? `Open ${artwork.name}` : 'Choose a look'} onEngage={() => setHelp(current => current || helpStart)}
+          onFind={find} onNewWifi={() => setGuideView('wifi')} onTurnOn={() => send({ kind: 'power', on: true })}
+          onChooseLook={() => { if (blocked) window.open(ownPage.href, '_blank', 'noopener'); else if (!reachable) void find(); closeHelp(); }}
+          onSend={sendHelp} onBackOn={cameBack} onNotNow={notNow} onClose={closeHelp}
+          onDone={() => { if (reachable) closeHelp(); else window.location.hash = '#screen=pieces'; }} />
+      )}
 
       {prePrompt && (
         <section className="guide-card guide-inline piece-card" data-testid="piece-find" data-state="find">
@@ -262,28 +325,30 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         </section>
       )}
 
-      {missing && blocked && (
+      {missing && blocked && !helping && (
         <section className="piece-remote-missing" role="status" data-testid="piece-status" data-blocked="yes">
           <h2>{heading}</h2>
           <p>{ownPage.known ? 'Its own page lets you change the looks from this phone.' : 'Join the piece\'s Wi-Fi first.'}</p>
           <div className="piece-missing-actions">
             <a className="piece-cta" data-primary="yes" data-testid="piece-open-card" href={ownPage.href}
               target="_blank" rel="noopener">{`Open ${artwork.name}`}</a>
+            <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
           </div>
         </section>
       )}
 
-      {missing && !blocked && (
+      {denied && missing && !blocked && !helping && (
         <section className="guide-card guide-inline piece-card" role="status" data-testid="piece-status" data-blocked="no"
-          data-state={denied ? 'denied' : 'silent'}>
+          data-state="denied">
           <div className="guide-card-art"><GuideArt id={GUIDE_SAME_WIFI.art} /></div>
           <div className="guide-card-copy">
             <h2>{GUIDE_SAME_WIFI.headline}</h2>
-            <p>{denied ? GUIDE_SAME_WIFI.lineDenied : GUIDE_SAME_WIFI.line}</p>
+            <p>{GUIDE_SAME_WIFI.lineDenied}</p>
           </div>
           <div className="guide-card-actions">
             <button type="button" className="btn primary" data-testid="piece-try-again" onClick={() => { allowedRef.current = true; void find(); }}>{GUIDE_SAME_WIFI.button}</button>
             <button type="button" className="guide-quiet" data-testid="piece-new-wifi" onClick={() => setGuideView('wifi')}>{GUIDE_SAME_WIFI.quiet}</button>
+            <button type="button" className="guide-quiet" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
           </div>
         </section>
       )}
@@ -295,7 +360,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         </section>
       )}
 
-      {tiles.length > 0 && !intro && (
+      {tiles.length > 0 && !intro && (!helping || helpStart === 'off' && !help) && (
       <ul className="piece-look-grid" data-testid="piece-look-grid" aria-label="Looks">
         {tiles.map(tile => (
           <li key={tile.id}>
@@ -313,7 +378,11 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       </ul>
       )}
 
-      {reachable && !intro && (
+      {reachable && !intro && !helping && !off && (
+        <button type="button" className="guide-quiet piece-is-dark" data-testid="piece-is-dark" onClick={() => setHelp('restart')}>Is it dark?</button>
+      )}
+
+      {reachable && !intro && (!helping || helpStart === 'off' && !help) && (
       <div className="piece-remote-dock" role="group" aria-label="Brightness, power and playing">
         <input ref={sliderRef} type="range" className="lw piece-brightness" min="0" max="100" step="1"
           data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
@@ -332,7 +401,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
         </button>
       </div>
       )}
-      {firstLight === 'played' && (
+      {firstLight === 'played' && !helping && (
         <section className="piece-more" data-testid="piece-more">
           <button type="button" className="btn" data-testid="piece-more-button" onClick={() => setGuideView('menu')}>{GUIDE_MORE.button}</button>
           <button type="button" className="guide-quiet" data-testid="piece-more-close" onClick={() => setFirstLight('done')}>Not now</button>

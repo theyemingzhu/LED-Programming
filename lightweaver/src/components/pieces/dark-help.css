@@ -1,0 +1,80 @@
+/* The path for a dark piece. One column, one drawing, one step. Tokens only. */
+.dark-help {
+  --art: min(calc(var(--space-12) * 6), 38dvh);
+  flex: 1 0 auto; box-sizing: border-box; width: min(28rem, 100%); margin-inline: auto; padding: var(--space-4);
+  display: flex; flex-direction: column; justify-content: center; gap: var(--space-6);
+}
+.dark-help .guide-card-copy h2 { font-size: var(--text-page-title); }
+.dark-help .guide-card-copy p { font-size: var(--text-section); }
+.dark-help .btn { justify-content: center; min-height: var(--control-h-touch); font-size: var(--text-body); }
+.dark-help .guide-quiet { min-height: var(--control-h-touch); color: var(--text-mid); text-decoration: underline; text-underline-offset: 4px; }
+.dark-link { padding: 0; border: 0; background: none; color: var(--accent-hi); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dark-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dark-art { display: grid; place-items: center; height: var(--art); }
+.dark-art-small { height: min(calc(var(--space-12) * 3), 20dvh); }
+.dark-piece { display: block; width: 100%; block-size: 100%; min-height: 0; }
+.dark-piece > svg { display: block; width: 100%; block-size: 100%; }
+.dark-lights { fill: var(--layer-1); }
+.dark-glow { fill: var(--layer-1); opacity: .16; }
+.dark-piece[data-mode='dark'] .dark-lights { fill: var(--border); }
+.dark-piece[data-mode='dark'] .dark-glow { display: none; }
+.dark-piece[data-mode='part'] > svg { -webkit-mask-image: linear-gradient(100deg, black 45%, color-mix(in srgb, black 22%, transparent) 52%); mask-image: linear-gradient(100deg, black 45%, color-mix(in srgb, black 22%, transparent) 52%); }
+.dark-piece[data-mode='waking'] > svg { animation: dark-wake 60s linear both; }
+@keyframes dark-wake { from { opacity: .25; } to { opacity: 1; } }
+
+.dark-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.dark-choice button {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-4) var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-hi);
+  font: inherit; font-size: var(--text-section); font-weight: 600; cursor: pointer;
+}
+.dark-choice button:hover { background: var(--bg-elev); }
+.dark-choice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dark-choice .dark-piece { height: min(calc(var(--space-12) * 3), 22dvh); }
+
+.dark-art-plug { grid-template-rows: minmax(0, 1fr) auto; }
+.dark-plug { width: min(calc(var(--space-12) * 5), 70%); height: auto; }
+.dark-cord { fill: none; stroke: var(--text-mid); stroke-width: 2.5; stroke-linecap: round; }
+.dark-plug-line { fill: none; stroke: var(--accent-hi); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.dark-minute { position: relative; aspect-ratio: 1; margin-inline: auto; max-width: 100%; }
+.dark-minute > svg { position: absolute; inset: 0; width: 100%; block-size: 100%; transform: rotate(-90deg); fill: none; stroke: var(--border-soft); stroke-width: 5; }
+.dark-minute > .dark-piece { width: 62%; block-size: 62%; }
+.dark-minute-run { stroke: var(--accent-hi); stroke-linecap: round; stroke-dasharray: 100; animation: dark-minute 60s linear both; }
+@keyframes dark-minute { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+.dark-tell { display: flex; flex-direction: column; gap: var(--space-4); }
+.dark-photo {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: min(calc(var(--space-12) * 4), 24dvh); padding: var(--space-3);
+  border: 1.5px dashed var(--border); border-radius: var(--r-lg); background: var(--bg-panel); color: var(--text-hi); font: inherit; font-weight: 600; cursor: pointer;
+}
+.dark-photo svg { color: var(--accent-hi); }
+.dark-photo img { max-width: 100%; max-block-size: 40dvh; border-radius: var(--r-sm); }
+.dark-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dark-field { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-hi); font-weight: 500; }
+.dark-field .guide-field { min-height: var(--control-h-touch); font-size: var(--text-section); font-weight: 400; text-align: left; }
+.dark-field textarea.guide-field { padding-block: var(--space-2); resize: vertical; }
+.dark-with { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--border-hair); border-radius: var(--r-lg); background: var(--bg-panel); }
+.dark-with span { color: var(--text-mid); }
+
+.dark-steps { margin: 0; padding: var(--space-4); list-style: none; border: 1px solid var(--border-hair); border-radius: var(--r-lg); background: var(--bg-panel); }
+.dark-steps li { position: relative; display: flex; flex-direction: column; padding: 0 0 var(--space-4) var(--space-8); color: var(--text-mid); }
+.dark-steps li:last-child { padding-bottom: 0; }
+.dark-steps li::before { content: ''; position: absolute; left: 0; top: .2rem; box-sizing: border-box; width: var(--space-4); aspect-ratio: 1; border: 2px solid var(--text-lo); border-radius: 50%; }
+.dark-steps li:not(:last-child)::after { content: ''; position: absolute; left: calc(var(--space-2) - 1px); top: var(--space-6); bottom: .1rem; border-left: 2px solid var(--border); }
+.dark-steps li[data-done='yes']::before { border: 0; background: var(--accent-hi); }
+.dark-steps strong { font-weight: 600; }
+.dark-steps li[data-done='yes'] strong { color: var(--text-hi); }
+
+.piece-is-dark { align-self: center; min-height: var(--control-h-touch); margin-bottom: var(--space-2); padding: 0 var(--space-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dark-piece[data-mode='waking'] > svg { animation: none; opacity: .6; }
+  .dark-minute-run { animation-timing-function: steps(6, end); }
+}
+
+/* The plate's way in stands on its own, outside the Studio. */
+.plate-help { box-sizing: border-box; min-height: 100dvh; display: flex; flex-direction: column; overflow-y: auto; background: var(--bg-app); color: var(--text-hi); }
+.plate-help > header { padding: var(--space-4); text-align: center; }
+.plate-help h1 { margin: 0; font-size: var(--text-section); font-weight: 500; }

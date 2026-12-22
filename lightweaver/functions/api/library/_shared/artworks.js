@@ -1,3 +1,4 @@
+import { PLUG_NOTE_MAX } from '../../../../src/lib/darkPiece.js';
 import { LibraryValidationError } from './validation.js';
 
 // Places, artworks and who may see them. This file only checks request bodies
@@ -9,7 +10,7 @@ export const REGISTRY_CODE = /^AR-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 const FIRMWARE_VERSION = /^[A-Za-z\d][A-Za-z\d._+-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode', 'cardHostname', 'cardAddress'];
+const ARTWORK_FIELDS = ['name', 'placeId', 'projectId', 'cardId', 'position', 'registryCode', 'cardHostname', 'cardAddress', 'plugNote'];
 const REPORT_FIELDS = ['installedRevision', 'firmwareVersion', 'buildNumber', 'hostname', 'address'];
 
 function fail(message) {
@@ -60,6 +61,15 @@ function registryCode(value) {
   return value;
 }
 
+// Where the piece is plugged in, for the owner to read when it goes dark. Empty clears it.
+function plugNote(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string') fail('The plug note must be text.');
+  const text = value.trim();
+  if (text.length > PLUG_NOTE_MAX || CONTROL.test(text)) fail(`The plug note takes at most ${PLUG_NOTE_MAX} characters.`);
+  return text || null;
+}
+
 export function validatePlaceBody(body) {
   requireObject(body, 'A place');
   refuseUnknown(body, ['name'], 'place');
@@ -76,6 +86,7 @@ export function validateArtworkCreate(body) {
     cardId: body.cardId === undefined || body.cardId === null ? null : cardId(body.cardId),
     position: body.position === undefined ? 0 : position(body.position),
     registryCode: body.registryCode === undefined || body.registryCode === null ? null : registryCode(body.registryCode),
+    ...(body.plugNote === undefined ? {} : { plugNote: plugNote(body.plugNote) }),
     ...whereSeen(body, body.cardId === undefined || body.cardId === null),
   };
 }
@@ -91,6 +102,7 @@ export function validateArtworkChanges(body) {
   if (body.cardId !== undefined) changes.cardId = body.cardId === null ? null : cardId(body.cardId);
   if (body.position !== undefined) changes.position = position(body.position);
   if (body.registryCode !== undefined) changes.registryCode = body.registryCode === null ? null : registryCode(body.registryCode);
+  if (body.plugNote !== undefined) changes.plugNote = plugNote(body.plugNote);
   Object.assign(changes, whereSeen(body, body.cardId === null));
   if (!Object.keys(changes).length) fail('Say what to change on the artwork.');
   return changes;
@@ -240,6 +252,7 @@ export function publicArtworkFromRow(row, { redactAudit = false } = {}) {
     seenAt: row.seen_at ?? null,
     cardHostname: row.card_hostname ?? null,
     cardAddress: row.card_address ?? null,
+    plugNote: row.plug_note ?? null,
     latestRevision: row.latest_revision ?? null,
   };
   if (!redactAudit) artwork.publishedBy = row.published_by ?? null;

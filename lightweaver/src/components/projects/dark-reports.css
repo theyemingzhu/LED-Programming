@@ -1,0 +1,33 @@
+/* Pieces someone said are dark, at the top of the Artworks list. Tokens only. */
+.dark-reports { display: grid; gap: var(--space-3); margin-block: var(--space-3) var(--space-4); }
+.dark-report {
+  display: flex; flex-wrap: wrap; gap: var(--space-4); padding: var(--space-4);
+  border: 1px solid var(--warn); border-radius: var(--r-lg); background: var(--bg-elev); color: var(--text-hi);
+}
+.dark-report[data-seen='yes'] { border-color: var(--border); }
+.dark-report[data-linked='yes'] { box-shadow: 0 0 0 1px var(--focus-ring); }
+.dark-report img { display: block; width: calc(var(--space-12) * 4); max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-md); }
+.dark-report-copy { flex: 1 1 280px; min-width: 0; display: grid; gap: var(--space-2); align-content: start; }
+.dark-report h4, .dark-report p, .dark-report blockquote { margin: 0; }
+.dark-report h4 { font-size: var(--text-title); }
+.dark-report-meta { color: var(--text-mid); }
+.dark-report-cause { font-weight: 600; }
+.dark-report blockquote { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: var(--bg-panel); white-space: pre-line; overflow-wrap: anywhere; }
+.dark-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
+.dark-report-actions .btn { text-decoration: none; }
+
+/* The list itself, inside Home. */
+.artworks-list { display: grid; gap: var(--space-3); }
+.artworks-head, .artworks-place-head, .artworks-place-actions, .artworks-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.artworks-head h3 { flex: 1 1 auto; margin: 0; }
+.artworks-place { display: grid; gap: var(--space-2); }
+.artworks-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-hair); border-radius: var(--r-md); background: var(--bg-panel); }
+.artworks-row.is-current { border-color: var(--accent-line); }
+.artworks-pick { flex: 1 1 240px; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; padding: 0; border: 0; background: none; color: var(--text-mid); font: inherit; text-align: left; cursor: pointer; }
+.artworks-pick strong { color: var(--text-hi); }
+.artworks-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.artworks-edit { flex: 1 1 100%; display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-hair); border-radius: var(--r-md); background: var(--bg-app); }
+.artworks-edit-inline { display: flex; flex-wrap: wrap; align-items: center; }
+.artworks-hint { margin: 0; color: var(--text-mid); }
+.artworks-told { color: var(--warn); }
+.artworks-plug { display: grid; gap: var(--space-1); }
