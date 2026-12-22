@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
-import { join, relative, dirname } from 'node:path';
+import { join, relative, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +28,8 @@ export function readBannedPhrases(markdown) {
 
 function sourceFiles(dir) {
   const out = [];
-  for (const name of readdirSync(dir)) {
+  // Use the same baseline order on Windows workstations and Linux CI.
+  for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
     else if (/\.(jsx|js)$/.test(name) && !/\.test\.js$/.test(name)) out.push(path);
@@ -68,7 +69,7 @@ export function measure() {
     const strings = screenStrings(readFileSync(file, 'utf8'));
     for (const { phrase } of banned) {
       const n = countBanned(strings, phrase);
-      if (n) (counts[phrase] ??= {})[relative(appRoot, file)] = n;
+      if (n) (counts[phrase] ??= {})[relative(appRoot, file).split(sep).join('/')] = n;
     }
   }
   return { banned, counts };

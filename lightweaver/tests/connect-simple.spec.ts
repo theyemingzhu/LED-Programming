@@ -35,6 +35,7 @@ test('first-run card setup leads with USB inspection and keeps Wi-Fi paths secon
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Set up this card' })).toBeVisible();
   await expect(dialog).toContainText('Plug the card into this computer by USB');
+  await expect(dialog).toContainText('plug the data cable into COM only');
   await expect(dialog).toContainText('Studio will inspect it');
   await expect(dialog.getByRole('button', { name: 'Inspect card over USB' })).toHaveClass(/primary/);
   await expect(dialog.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' })).not.toHaveClass(/primary/);

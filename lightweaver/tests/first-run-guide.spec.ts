@@ -18,7 +18,8 @@ test('a new computer with no card answering sees Start here, and putting it away
   await expect(page.getByTestId('first-run-lights')).toHaveAttribute('data-done', 'false');
   await expect(page.getByTestId('first-run-card-door')).toBeEnabled();
   await expect(guide(page).getByRole('button').first()).toHaveText('Find my card');
-  await expect(guide(page)).toContainText('Use a USB data cable.');
+  await expect(guide(page)).toContainText('USB data cable. Two sockets? Use COM.');
+  await expect(guide(page).getByRole('img', { name: /socket marked COM/ })).toBeVisible();
   await expect(guide(page).locator('.sh-step:visible')).toHaveCount(1);
   await expect(guide(page).locator('.btn.primary')).toHaveCount(1);
   // Sign-in is one quiet row, not a numbered step.

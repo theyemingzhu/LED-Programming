@@ -7,6 +7,10 @@ const GRANT_LOOKUP_TIMEOUT_MS = 2500;
 
 export const USB_PERMISSION_MESSAGE = 'Studio needs permission to open this USB card. Check the browser permission and try again.';
 
+// COM here is the marking on a dual-socket board, independent of the
+// computer's serial device name. Single-socket boards still work as before.
+export const USB_SOCKET_HINT = 'If the card has sockets marked USB and COM, plug the data cable into COM only.';
+
 export function usbPermissionDenied(error) {
   return error?.name === 'SecurityError' || error?.name === 'NotAllowedError';
 }
@@ -14,12 +18,13 @@ export function usbPermissionDenied(error) {
 // Distinguish an open failure from a dismissed chooser (NotFoundError)
 // and from an open, silent board that needs the bootloader inspection.
 export function usbOpenFailure(port, cause) {
-  const message = cause?.name === 'NotFoundError' || port.connected === false
+  const unavailable = cause?.name === 'NotFoundError' || port.connected === false;
+  const message = unavailable
     ? 'This USB card is no longer available. Check its cable and try again.'
     : usbPermissionDenied(cause)
       ? USB_PERMISSION_MESSAGE
       : 'Studio could not open this USB card. Close any other serial connection and try again.';
-  return Object.assign(new Error(message, { cause }), { code: 'usb-open-failed' });
+  return Object.assign(new Error(message, { cause }), { code: 'usb-open-failed', unavailable });
 }
 
 // A Windows CH340 can briefly reject an open just after the previous

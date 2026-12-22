@@ -1,3 +1,5 @@
+import { usbPermissionDenied } from './serialPortSelection.js';
+
 const FACTS = Object.freeze({
   'charge-only-cable': {
     supportCode: 'LW-USB-101', cardChanged: 'no', usbReleased: 'yes',
@@ -6,8 +8,8 @@ const FACTS = Object.freeze({
   },
   'port-busy': {
     supportCode: 'LW-USB-102', cardChanged: 'no', usbReleased: 'yes',
-    whatHappened: 'Another browser tab or serial program is using the USB card.',
-    action: { id: 'retry-usb', label: 'Close other serial apps, then retry' },
+    whatHappened: 'Studio could not open the USB port. Close any other tab or serial app using this card, then select its port again.',
+    action: { id: 'retry-usb', label: 'Choose USB port' },
   },
   'linux-permissions': {
     supportCode: 'LW-USB-103', cardChanged: 'no', usbReleased: 'yes',
@@ -38,6 +40,16 @@ const FACTS = Object.freeze({
     supportCode: 'LW-USB-108', cardChanged: 'unknown', usbReleased: 'unknown',
     whatHappened: 'Studio cannot prove whether this tab still owns the USB port.',
     action: { id: 'release-usb', label: 'Release USB safely' },
+  },
+  'usb-inspection-failed': {
+    supportCode: 'LW-USB-109', cardChanged: 'no', usbReleased: 'yes',
+    whatHappened: 'Studio could not identify the card over USB. Check that you selected the port for this card and try again.',
+    action: { id: 'retry-usb', label: 'Choose USB port' },
+  },
+  'usb-permission': {
+    supportCode: 'LW-USB-110', cardChanged: 'no', usbReleased: 'yes',
+    whatHappened: 'The browser blocked USB access. Check the serial port permission for this site, then select the card again.',
+    action: { id: 'retry-usb', label: 'Choose USB port' },
   },
   'wrong-card-reconnect': {
     supportCode: 'LW-CARD-201', cardChanged: 'no', usbReleased: 'yes',
@@ -111,14 +123,19 @@ export function classifyProductionFailure(kind, context = {}) {
     : normalizedKind === 'firmware-mismatch' ? 'usb-ownership-uncertain'
       : FACTS[normalizedKind] ? normalizedKind : 'unknown';
   const base = provenFirmwareMismatch ? FIRMWARE_MISMATCH : FACTS[resolvedKind];
-  const usbUncertain = state(context.usbReleased, base.usbReleased) === 'unknown';
+  const usbReleased = state(context.usbReleased, base.usbReleased);
+  const cardChanged = state(context.cardChanged, base.cardChanged);
+  const retryDisconnect = resolvedKind === 'disconnect-phase' && usbReleased === 'yes' && cardChanged === 'no'
+    && ['connect-card', 'inspect'].includes(context.phase);
+  const action = usbReleased !== 'yes' ? FACTS['usb-ownership-uncertain'].action
+    : retryDisconnect ? FACTS['usb-inspection-failed'].action : base.action;
   return Object.freeze({
     kind: resolvedKind,
     supportCode: base.supportCode,
     whatHappened: base.whatHappened,
-    cardChanged: state(context.cardChanged, base.cardChanged),
-    usbReleased: state(context.usbReleased, base.usbReleased),
-    action: Object.freeze(usbUncertain ? { id: 'release-usb', label: 'Release USB safely' } : { ...base.action }),
+    cardChanged,
+    usbReleased,
+    action: Object.freeze({ ...action }),
   });
 }
 
@@ -143,6 +160,16 @@ export function inferProductionFailure(reason, context = {}) {
   // means the expected card page is unavailable; call it the wrong card only
   // when the response itself explicitly proves a different identity above.
   if (!kind && context.phase === 'reconnect') kind = 'card-page-unavailable';
+  const inspecting = context.phase === 'connect-card' || context.phase === 'inspect';
+  // Web Serial errors are wrapped before they reach Workshop. Preserve the
+  // native failure category without showing raw OS messages or port names.
+  if (!kind && inspecting && reason?.code === 'usb-open-failed') {
+    if (reason.unavailable) kind = 'disconnect-phase';
+    else if (usbPermissionDenied(reason.cause)) kind = 'usb-permission';
+    else kind = 'port-busy';
+  }
+  if (!kind && inspecting && usbPermissionDenied(reason)) kind = 'usb-permission';
+  if (!kind && inspecting && message.startsWith('failed to connect with the device')) kind = 'usb-inspection-failed';
   if (!kind && /not supported|unsupported|wrong chip|flash size|needs 16 mb|not an esp32-s3|nothing was erased/.test(message)) kind = 'unsupported-card';
   if (!kind && /driver/.test(message)) kind = 'missing-driver';
   if (!kind && context.os === 'linux' && /permission|denied|dialout|udev/.test(message)) kind = 'linux-permissions';
@@ -150,6 +177,7 @@ export function inferProductionFailure(reason, context = {}) {
   if (!kind && /more than one|multiple|one card|no port selected|notfounderror/.test(`${message} ${name}`)) kind = 'multiple-cards';
   if (!kind && /disconnect|closed|lost/.test(message)) kind = 'disconnect-phase';
   if (!kind && /no device|not found|timeout|timed out|data cable/.test(message)) kind = 'charge-only-cable';
+  if (!kind && inspecting && context.cardChanged === 'no' && context.usbReleased === 'yes') kind = 'usb-inspection-failed';
   return classifyProductionFailure(kind || 'usb-ownership-uncertain', context);
 }
 
