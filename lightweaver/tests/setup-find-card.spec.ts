@@ -187,23 +187,53 @@ test('a single lost Studio runtime download recovers on the same setup page with
   await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('a failed Studio runtime load offers a working reload', async ({ page, baseURL }) => {
-  let failLoad = true;
-  let attempts = 0;
+for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
+  test('a failed Studio runtime load offers a working reload for ' + module, async ({ page, baseURL }) => {
+    let failLoad = true;
+    let attempts = 0;
+    await blockUnmodelledLan(page);
+    await startStudio(page, baseURL!, false, '', async () => {
+      await page.route('**/src/' + module + '*', route => {
+        attempts++;
+        return failLoad && attempts <= 3 ? route.abort('failed') : route.fallback();
+      });
+    });
+    await expect(page.getByRole('alert')).toHaveText(/Studio could not open/, { timeout: 12000 });
+    expect(attempts).toBe(2);
+    failLoad = false;
+    await page.getByRole('button', { name: 'Reload Studio' }).click();
+    await expect(page.getByTestId('card-link-status')).toBeVisible();
+    await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
+    expect(attempts).toBe(3);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lw_startup_retry_v1'))).toBeNull();
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
+test('a stalled download offers a manual reload and can still finish on its own', async ({ page, baseURL }) => {
   await blockUnmodelledLan(page);
+  await page.clock.install();
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
   await startStudio(page, baseURL!, false, '', async () => {
-    await page.route('**/src/main.jsx*', route => {
+    await page.route('**/src/main.jsx*', async route => {
       attempts++;
-      return failLoad ? route.abort('failed') : route.fallback();
+      await slow;
+      await route.fallback();
     });
   });
-  await expect(page.getByRole('alert')).toHaveText(/Studio could not open/);
-  expect(attempts).toBe(2);
-  failLoad = false;
-  await page.getByRole('button', { name: 'Reload Studio' }).click();
-  await expect(page.getByTestId('card-link-status')).toBeVisible();
-  await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
-  expect(attempts).toBe(3);
+  const reload = page.getByRole('button', { name: 'Reload Studio' });
+  try {
+    await expect.poll(() => attempts).toBe(1);
+    await expect(reload).toBeHidden();
+    await page.clock.fastForward(12_000);
+    await expect(page.getByRole('alert')).toHaveText(/taking longer/);
+    await expect(reload).toBeEnabled();
+  } finally { release(); }
+  await expect(page.getByTestId('setup-connect-card')).toBeVisible();
+  await expect(reload).toHaveCount(0);
+  expect(attempts).toBe(1);
   await page.unrouteAll({ behavior: 'wait' });
 });
 

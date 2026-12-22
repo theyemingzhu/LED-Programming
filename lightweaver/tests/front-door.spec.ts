@@ -25,6 +25,31 @@ async function strangerAt(page: Page, hash = '', options: { storage?: Record<str
 
 test.use({ deviceScaleFactor: 2 });
 
+test('the welcome page survives reload and opens setup without downloading the editor', async ({ page }) => {
+  await page.clock.install();
+  let editorDownloads = 0;
+  await page.route('**/src/v3/lw-layout.jsx*', route => {
+    editorDownloads++;
+    return route.fallback();
+  });
+  await strangerAt(page);
+  const welcome = page.getByTestId('front-door');
+  await expect(welcome).toBeVisible();
+  await expect(welcome.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  // Let a full 500ms draft-save interval pass before leaving the welcome page.
+  await page.clock.fastForward(650);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^lw_(autosave_v3|project_lifecycle_v1)/.test(key)))).toEqual([]);
+  expect(new URL(page.url()).hash).toBe('');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(welcome).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  expect(editorDownloads).toBe(0);
+  await welcome.getByRole('button', { name: 'Open the Studio' }).click();
+  await expect(page.getByTestId('setup-connect-card')).toBeVisible();
+  await expect(page).toHaveURL(/#screen=card&section=setup/);
+  await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('lw_autosave_v3')))).toBe(true);
+});
+
 // Exercise the public entry at / before any local draft, login, card or
 // permission has been prepared. These are browser checks, not card trials.
 async function delayedEntry(page: Page, endpoint: 'session' | 'methods', customer = false) {
@@ -83,6 +108,33 @@ test('a clean visit makes one methods request and stops at the empty email form'
   expect(counts.methods).toBe(1);
   expect(fixture.emailCodeRequests).toEqual([]);
 });
+
+for (const retry of [false, true]) {
+  test('a failed sign-in check keeps the welcome screen and allows ' + (retry ? 'email retry' : 'local work'), async ({ page }) => {
+    const fixture = new LibraryFixture(null, 'guest@example.test');
+    fixture.markFrontDoorSeen = false;
+    fixture.addAccount('client', 'customer', { displayName: 'client@example.test', mustChangePassword: false });
+    fixture.emailSignInAs = 'client';
+    await fixture.install(page);
+    await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+    let attempts = 0;
+    await page.route('**/api/account/session', route => ++attempts === 1 ? route.abort('timedout') : route.fallback());
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const door = page.getByTestId('front-door');
+    await expect(door.getByRole('alert')).toContainText('Could not check your sign-in');
+    expect(new URL(page.url()).hash).toBe('');
+    if (retry) {
+      await door.getByRole('button', { name: 'Check sign-in again' }).click();
+      await expect(door.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+      expect(attempts).toBe(2);
+    } else {
+      await door.getByRole('button', { name: 'Open the Studio' }).click();
+      await expect(page.getByTestId('room-switch')).toBeVisible();
+      expect(attempts).toBe(1);
+    }
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
 
 test('when sign-in options arrive first the account fallback reuses them', async ({ page }) => {
   const arrived = page.waitForResponse(response => response.url().endsWith('/api/account/methods'));

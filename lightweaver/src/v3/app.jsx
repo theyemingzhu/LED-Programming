@@ -420,7 +420,7 @@ function viewOptions(artworkReadOnly = false, customerHome = false, inviteGate =
   return { screenKeys: reachableScreenKeys(SCREEN_KEYS, artworkReadOnly), fallbackView: defaultView() };
 }
 
-// Writing the card route into the hash before React mounts keeps every
+// Writing the card route into the hash before the Studio shell mounts keeps every
 // downstream route decision reading from one place — the URL — instead of
 // special-casing an empty hash in the view state, the card route and the
 // hash-sync effect.
@@ -467,16 +467,21 @@ function restoreBareOnlineHandoffRoute() {
 
 if (typeof window !== 'undefined') restoreBareOnlineHandoffRoute();
 const originalStudioEntryHash = typeof window === 'undefined' ? '' : window.location.hash;
-bootstrapFirstRunSetupRoute();
+// Decide once, before project restore can populate local storage. A first
+// visit must keep the bare URL until the visitor actually enters Studio.
+const firstVisit = typeof window !== 'undefined' && __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
+  && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
 
 // A saved layout and its menus must mount with the project. Suspending
 // only the canvas leaves a blank editor active during project restore.
-// Only a direct USB install can skip the editor at startup.
+// A new visitor has no project to restore. Let the editor load on demand.
 export async function prepareInitialScreen() {
   const hash = originalStudioEntryHash;
-  if (studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
-    && cardRouteFromHash(hash).section === 'install') return;
-  SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+  if (firstVisit) return;
+  const directInstall = studioViewFromHash(hash, { screenKeys: SCREEN_KEYS }) === 'card'
+    && cardRouteFromHash(hash).section === 'install';
+  if (!directInstall) SCREEN_BY_ID.layout = (await import('./lw-layout.jsx')).LayoutScreen;
+  bootstrapFirstRunSetupRoute();
 }
 
 /* ---------- tiny icon set (stroked, 1.6) ---------- */
@@ -3891,25 +3896,24 @@ function safeLocalStorage() {
   try { return window.localStorage; } catch { return null; }
 }
 
-function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCardPermission }) {
+function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCardPermission, onEntered }) {
   const library = useCloudLibrary();
   const routeStore = useMemo(() => createStudioRouteStore(window), []);
   const hash = useSyncExternalStore(routeStore.subscribe, routeStore.read, routeStore.read);
   const [googleOutcome] = useState(studioGoogleSignInOutcome);
   const [makerChosen, setMakerChosen] = useState(false);
-  // The first-visit door belongs to the bare address of a browser that has never
-  // used the Studio. It is decided once, when the page opens, so that what the
-  // Studio writes later cannot take it away from under a visitor.
-  const [firstVisit] = useState(() => wantsFrontDoor({
-    entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window,
-  }));
   const wantsDoor = !returnToOnlineStudio && firstVisit && !makerChosen && !readPendingShareToken() && !namesPieces(hash)
     && !(Boolean(googleOutcome) && namesPieces(studioGoogleSignInReturnHash()));
   const status = library.session.status;
   // Load the first screen and sign-in choices alongside the account check.
   // Signed-in roles and invitation links still follow their own routes.
-  const showDoor = wantsDoor && (status === 'loading' || status === 'unauthenticated'
-    || (status === 'error' && window.location.origin === new URL(ONLINE_STUDIO_URL).origin));
+  const showDoor = wantsDoor && (status === 'loading' || status === 'unauthenticated' || status === 'error');
+  const enteringStudio = firstVisit && !showDoor && !hash;
+  useLayoutEffect(() => {
+    if (enteringStudio) routeStore.replace(bareRouteFor());
+    if (firstVisit && !showDoor && !namesAbout(hash)) onEntered(true);
+  }, [enteringStudio, routeStore, showDoor, hash, onEntered]);
+  if (enteringStudio) return null;
   // Privacy and help is open to everyone, signed in or not, and needs no Studio.
   if (namesAbout(hash)) {
     return <PrivacyHelp onBack={() => {
@@ -3929,10 +3933,16 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
 }
 
 function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null, cardDraft = null, returnToOnlineStudio = false, onRenewCardPermission = null }) {
+  // Viewing the welcome page must not save an empty project, which would
+  // turn an interrupted sign-in into a returning editor on the next visit.
+  const [entered, setEntered] = useState(!firstVisit);
+  // Importing main.jsx alone doesn't mean the initial screen loaded. Clear
+  // the one-retry limit only when React has replaced the startup page.
+  useEffect(() => { window.studioRuntimeLoaded?.(); }, []);
   return (
-    <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope} cardDraft={cardDraft} restoreOnlineCardHandoff={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'}>
+    <ProjectProvider repository={projectRepository} initialProjectEnvelope={initialProjectEnvelope} cardDraft={cardDraft} autosaveEnabled={entered} restoreOnlineCardHandoff={__LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'}>
       <CloudLibraryProvider>
-        <StudioDoor offlineUpdateController={offlineUpdateController} returnToOnlineStudio={returnToOnlineStudio} onRenewCardPermission={onRenewCardPermission} />
+        <StudioDoor offlineUpdateController={offlineUpdateController} returnToOnlineStudio={returnToOnlineStudio} onRenewCardPermission={onRenewCardPermission} onEntered={setEntered} />
       </CloudLibraryProvider>
     </ProjectProvider>
   );

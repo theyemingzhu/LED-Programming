@@ -97,8 +97,22 @@
   <script>
     var startupRetryKey = 'lw_startup_retry_v1';
     var startupRetryPending = false;
+    var startupWait = setTimeout(function () {
+      var startup = document.getElementById('studio-startup');
+      if (!startup || startupRetryPending || startup.classList.contains('is-failed')) return;
+      offerStudioReload(startup, 'Studio is taking longer to open. You can wait or reload.');
+    }, 12000);
     function studioRuntimeLoaded() {
+      clearTimeout(startupWait);
       try { sessionStorage.removeItem(startupRetryKey); } catch { /* storage can be disabled */ }
+    }
+    function offerStudioReload(startup, text) {
+      var message = startup.querySelector('p');
+      message.hidden = false;
+      message.textContent = text;
+      var retry = startup.querySelector('button');
+      retry.hidden = false;
+      retry.onclick = function () { window.location.reload(); };
     }
     function showStudioStartupFailure() {
       var startup = document.getElementById('studio-startup');
@@ -119,12 +133,7 @@
         } catch { /* no bounded automatic retry without session storage */ }
       }
       startup.classList.add('is-failed');
-      var message = startup.querySelector('p');
-      message.hidden = false;
-      message.textContent = 'Studio could not open. Reload to try again.';
-      var retry = startup.querySelector('button');
-      retry.hidden = false;
-      retry.onclick = function () { window.location.reload(); };
+      offerStudioReload(startup, 'Studio could not open. Reload to try again.');
     }
     window.addEventListener('error', function (event) {
       if (event.target instanceof HTMLScriptElement && event.target.type === 'module') showStudioStartupFailure();
@@ -138,7 +147,7 @@
   </script>
   <script type="module">
     if (window.location.protocol !== 'file:') {
-      import('/src/main.jsx').then(window.studioRuntimeLoaded, window.showStudioStartupFailure);
+      import('/src/main.jsx').catch(window.showStudioStartupFailure);
       // A reload during USB setup already has a destination. Load its
       // screen alongside Studio so recovery needn't wait for a second
       // round of module requests. Only the mounted screen touches USB.
