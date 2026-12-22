@@ -32,6 +32,8 @@ function statusCopy(compilation) {
   return { tone: 'preview', title: 'Studio preview only', body: unsupported?.message || 'This scene needs attention before card playback.' };
 }
 
+const canStopPreview = status => ['waiting', 'live', 'reconnecting'].includes(status);
+
 function unsupportedTitle(code) {
   if (code === 'unsupported-expression-scenes-version') return 'This scene source needs a newer Studio';
   if (code === 'derived-expression-data') return 'Compiled scene data cannot be edited';
@@ -57,6 +59,7 @@ export default function SceneExpressionEditor({
   const [installState, setInstallState] = useState({ status: 'idle', message: '', source: '', reason: '' });
   const [recordState, setRecordState] = useState({ status: 'idle', message: '' });
   const [physicalPreviewState, setPhysicalPreviewState] = useState({ status: 'idle', message: '' });
+  const previewCanStop = canStopPreview(physicalPreviewState.status);
   const [physicalFrameReady, setPhysicalFrameReady] = useState(false);
   const playbackFrameRef = useRef(0);
   const flowClockRef = useRef(0);
@@ -239,7 +242,7 @@ export default function SceneExpressionEditor({
       mappedFrameRef.current = null;
       setPhysicalFrameReady(false);
       if (physicalPreviewRef.current) void stopPhysicalPreview('mapping-invalid');
-      setPhysicalPreviewState(current => current.status === 'live'
+      setPhysicalPreviewState(current => canStopPreview(current.status)
         ? { status: 'error', message: mapped.errors[0]?.message || 'The physical pixel mapping became invalid.' }
         : current);
       return;
@@ -255,14 +258,14 @@ export default function SceneExpressionEditor({
       return;
     }
     if (!onStartPhysicalPreview || !previewAvailability.ok || !mappedFrameRef.current?.length) return;
-    setPhysicalPreviewState({ status: 'starting', message: 'Capturing the current card playback…' });
+    setPhysicalPreviewState({ status: 'starting', message: 'Preparing preview…' });
     try {
       const result = await onStartPhysicalPreview({
         sceneId: scene.id,
         frame: mappedFrameRef.current.slice(),
         onStateChange: next => {
-          if (next?.state === 'reconnecting') setPhysicalPreviewState({ status: 'live', message: RECONNECTING_LINE });
-          if (next?.state === 'live') setPhysicalPreviewState({ status: 'live', message: 'The card is showing this exact rendered frame.' });
+          if (next?.state === 'reconnecting') setPhysicalPreviewState({ status: 'reconnecting', message: RECONNECTING_LINE });
+          if (next?.state === 'live' && next.delivered === true) setPhysicalPreviewState({ status: 'live', message: 'Preview live' });
           if (next?.state === 'error') setPhysicalPreviewState({ status: 'error', message: next.error?.message || 'Physical preview stopped before the previous playback was verified.' });
           if (next?.state === 'superseded') {
             physicalPreviewRef.current = null;
@@ -272,7 +275,11 @@ export default function SceneExpressionEditor({
       });
       if (!result?.ok || !result.controller) throw result?.error || Object.assign(new Error(result?.message || 'Physical preview could not start.'), { reason: result?.reason });
       physicalPreviewRef.current = result.controller;
-      setPhysicalPreviewState({ status: 'live', message: 'The card is showing this exact rendered frame.' });
+      // The controller can stop the preview before the first frame arrives.
+      // Only a delivery report can say that playback has reached the card.
+      setPhysicalPreviewState(current => current.status === 'starting'
+        ? { status: 'waiting', message: 'Waiting for the card…' }
+        : current);
     } catch (error) {
       setPhysicalPreviewState({ status: 'error', message: error?.message || 'Physical preview could not start.' });
     }
@@ -517,7 +524,7 @@ export default function SceneExpressionEditor({
     </div>
     <div className="sexp-grid">
       <section className="sexp-preview" aria-label="Scene preview">
-        <div className="sexp-preview-bar"><span>{!previewAvailability.ok ? `Preview unavailable · ${previewAvailability.message}` : `${playback.ended ? 'Finished' : effectivePlaying ? 'Playing' : 'Paused'} ${playback.stepIndex + 1}/${scene.steps.length} · ${playbackStep.label} · ${(playback.localMs / 1000).toFixed(1)}s`}{physicalPreviewState.message ? ` · ${physicalPreviewState.message}` : ''}</span><div className="sexp-preview-actions"><button type="button" disabled={!previewAvailability.ok} onClick={() => { if (playback.ended) { setElapsedMs(0); setPlaying(true); } else setPlaying(value => !value); }}>{playback.ended ? 'Replay scene' : effectivePlaying ? 'Pause' : 'Play scene'}</button><button type="button" data-testid="scene-physical-preview" data-state={physicalPreviewState.status} disabled={!previewAvailability.ok || !onStartPhysicalPreview || !physicalFrameReady || ['starting', 'stopping'].includes(physicalPreviewState.status)} onClick={togglePhysicalPreview}>{physicalPreviewState.status === 'live' ? 'Stop preview' : physicalPreviewState.status === 'starting' ? 'Starting…' : physicalPreviewState.status === 'stopping' ? 'Stopping…' : 'Try on lights'}</button></div></div>
+        <div className="sexp-preview-bar"><span>{!previewAvailability.ok ? `Preview unavailable · ${previewAvailability.message}` : `${playback.ended ? 'Finished' : effectivePlaying ? 'Playing' : 'Paused'} ${playback.stepIndex + 1}/${scene.steps.length} · ${playbackStep.label} · ${(playback.localMs / 1000).toFixed(1)}s`}{physicalPreviewState.message ? ` · ${physicalPreviewState.message}` : ''}</span><div className="sexp-preview-actions"><button type="button" disabled={!previewAvailability.ok} onClick={() => { if (playback.ended) { setElapsedMs(0); setPlaying(true); } else setPlaying(value => !value); }}>{playback.ended ? 'Replay scene' : effectivePlaying ? 'Pause' : 'Play scene'}</button><button type="button" data-testid="scene-physical-preview" data-state={physicalPreviewState.status} disabled={!previewAvailability.ok || !onStartPhysicalPreview || !physicalFrameReady || ['starting', 'stopping'].includes(physicalPreviewState.status)} onClick={togglePhysicalPreview}>{previewCanStop ? 'Stop preview' : physicalPreviewState.status === 'starting' ? 'Starting…' : physicalPreviewState.status === 'stopping' ? 'Stopping…' : 'Try on lights'}</button></div></div>
         <div className="sexp-canvas" data-preview-segments={previewStrips.length}>
           {previewStrips.length ? <PatternPreview
             patternId="aurora" playing={effectivePlaying}

@@ -32,6 +32,31 @@ test.describe('practice card timing', () => {
     expect(real.verdict('GET', '/api/status').kind).toBe('answer');
   });
 
+  test('a restart discards the HTTP preview lease and refuses delayed pre-restart frames', async ({ page }) => {
+    const { card, timing } = createPracticeCard(cardState('playing'), {
+      timing: 'real',
+      overrides: { spontaneousSilence: null, unsettledAfterRestart: null, restartSilenceMs: 250 },
+    });
+    await card.install(page, ['rehearsal.invalid']);
+    const call = (path: string, body?: object) => page.evaluate(async ({ path, body }) => {
+      const reply = await fetch('http://rehearsal.invalid/api/' + path,
+        body ? { method: 'POST', body: JSON.stringify(body) } : {});
+      return { status: reply.status, data: await reply.json() };
+    }, { path, body });
+    const { leaseId } = (await call('stream/lease', {})).data;
+    const frame = { leaseId, pixels: ['123456'], sequence: 1 };
+    expect((await call('stream/frame', frame)).status).toBe(200);
+    expect((await call('status')).data.streaming).toBe(true);
+    timing.restart();
+    expect((await call('stream/frame', { ...frame, sequence: 2 })).status).toBe(409);
+    expect(card.frames).toHaveLength(1);
+    expect((await call('status')).data.streaming).toBe(false);
+    const newLease = (await call('stream/lease', {})).data.leaseId;
+    expect(newLease).not.toBe(leaseId);
+    expect((await call('stream/frame', { ...frame, leaseId: newLease })).status).toBe(200);
+    expect(card.frames).toHaveLength(2);
+  });
+
   test('a Fast card and a Real-timing card run at the same time in two tabs', async ({ browser }) => {
     const fast = createPracticeCard(cardState('playing'), { timing: 'fast' });
     const real = createPracticeCard(cardState('playing'), {
