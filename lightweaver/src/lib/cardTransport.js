@@ -450,10 +450,10 @@ export function interruptedStatusRead(result) {
     && ['TypeError', 'AbortError', 'TimeoutError'].includes(result.cause?.name);
 }
 
-// A USB hello gives us one station address to check. A dropped GET may
+// A USB hello or a verified link gives us one address. A dropped GET may
 // have no reply at all. Allow one more read within the normal four-second
 // probe budget. An HTTP refusal, malformed reply or mismatch stands.
-export async function probeUsbStation(options, stillCurrent, probe = probeCardTransport) {
+export async function probeKnownStation(options, stillCurrent, probe = probeCardTransport) {
   const read = () => probe({ ...options, pinLocalHandoff: true, timeoutMs: 1800 });
   const first = await read();
   if (!interruptedStatusRead(first) || options.signal?.aborted || !stillCurrent()) return first;

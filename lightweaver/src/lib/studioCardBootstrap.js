@@ -17,7 +17,7 @@ import {
 } from './cardLink.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { readCardStatusEnvelope } from './cardPushClient.js';
-import { activateCardTransport, interruptedStatusRead, probeCardTransport, probeUsbStation } from './cardTransport.js';
+import { activateCardTransport, interruptedStatusRead, probeCardTransport, probeKnownStation } from './cardTransport.js';
 import { usableCardStationIp } from './cardPostFlashNetwork.js';
 import { singleGrantedEspPort } from './serialPortSelection.js';
 import { helloUsbCard } from './usbCardHello.js';
@@ -48,7 +48,7 @@ async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId
     if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
     if (!host || host === droppedHost) return null;
-    const result = await probeUsbStation({ host, expectedCardId, signal }, canTry, probeTransport);
+    const result = await probeKnownStation({ host, expectedCardId, signal }, canTry, probeTransport);
     if (signal.aborted || !canTry() || !result?.connected || result.card?.id !== expectedCardId
       || result.readiness?.bootId !== reply.bootId
       || (exactWritesRequired && !supportsExactCardWrites(result.readiness))) return null;

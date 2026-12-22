@@ -135,6 +135,75 @@ const spec = cardState('installed-match');
 // be an accident of the starting state — same discipline as [T1C].
 const target = MATRIX_PATTERNS.find(pattern => pattern.id !== spec.currentId) || MATRIX_PATTERNS[0];
 
+for (const phase of ['after delivery', 'before delivery', 'another lost read', 'cancel', 'refused read']) {
+  test('a reset HTTPS preview connection checks the exact command, ' + phase, async ({ page }) => {
+    const host = '192.168.18.70', cardId = 'lw-112233aabbcc';
+    const card = createCardSimulator({ ...spec, exactWrites: true, ownerNoTouch: true }, { cardId });
+    await card.install(page, [host]);
+    await installHttpsStudio(page, testBaseURL);
+    await countWindowOpen(page);
+    await page.addInitScript(({ id, host, phase }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, address: host, exactWritesRequired: true }));
+      localStorage.setItem('lw_chip_card_host', host);
+      const original = window.fetch.bind(window);
+      const audit = (window as any).__delivery = [] as string[];
+      let interrupted = false, checking = 0;
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.hostname === host) {
+          audit.push(url.pathname);
+          if (url.pathname === '/api/exact/v1/control' && init?.method === 'POST' && !interrupted) {
+            interrupted = true;
+            if (phase === 'after delivery') await original(input, init);
+            throw new TypeError('Failed to fetch');
+          }
+          if (interrupted && url.pathname === '/api/status' && !checking++) {
+            if (phase === 'another lost read') throw new TypeError('Failed to fetch');
+            if (phase === 'refused read') return new Response('{}', { status: 403 });
+            if (phase === 'cancel') await new Promise<void>(resolve => { (window as any).__resumeCheck = resolve; });
+          }
+        }
+        return original(input, init);
+      };
+    }, { id: cardId, host, phase });
+    await page.goto(STUDIO_ORIGIN + '/#screen=pattern', { waitUntil: 'domcontentloaded' });
+    await ensureConnectedDirect(page);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
+      { timeout: 15000 }).toBe('lwproj-matrix-piece');
+    await page.getByTestId('pattern-tile-' + target.id).click();
+    const cancelled = phase === 'cancel' || phase === 'refused read';
+    if (phase === 'cancel') {
+      await page.waitForFunction(() => !!(window as any).__resumeCheck);
+      await page.getByTestId('restart-preview').getByRole('button', { name: 'Stop checking' }).click();
+      await page.evaluate(() => (window as any).__resumeCheck());
+    }
+    if (phase === 'refused read') await expect(page.getByText(/Studio could not verify playback/).first()).toBeVisible();
+    if (cancelled) {
+      await expect(page.getByTestId('restart-preview')).toHaveCount(0);
+      await page.waitForTimeout(1100);
+      expect(card.state.currentId).not.toBe(target.id);
+    } else {
+      await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 12000 });
+      expect(card.state.currentId).toBe(target.id);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control')).toHaveLength(cancelled ? 0 : 1);
+    const audit: string[] = await page.evaluate(() => (window as any).__delivery);
+    const controls = audit.flatMap((path, i) => path === '/api/exact/v1/control' ? [i] : []);
+    expect(controls).toHaveLength(phase === 'after delivery' || cancelled ? 1 : 2);
+    const proof = audit.slice(controls[0] + 1, controls[1]);
+    expect(proof).toContain('/api/status');
+    if (phase === 'another lost read') expect(proof.filter(p => p === '/api/status').length).toBeGreaterThanOrEqual(2);
+    if (phase === 'refused read') expect(proof.filter(p => p === '/api/status')).toHaveLength(1);
+    if (!cancelled) expect(proof).toContain('/api/zones');
+    expect(await openCount(page)).toBe(0);
+    await page.goto('about:blank', { waitUntil: 'commit' });
+    await card.drainReplies();
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
 test('[J17-direct] on an https Studio origin, clicking a pattern reaches the card directly with no pop-up', async ({ page }) => {
   const crashes: string[] = [];
   page.on('pageerror', error => crashes.push(String(error.message)));

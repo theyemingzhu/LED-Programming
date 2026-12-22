@@ -27,6 +27,7 @@ import {
 import { reclaimCardFrameStreams } from './cardFrameStream.js';
 import {
   CARD_RESTARTED_REASON,
+  CARD_TRANSPORTS,
   connectCardTransport,
   captureCardMutation,
   fetchCardMutation,
@@ -1132,6 +1133,13 @@ async function sendLivePreviewThroughAuthority(host, look, options, authority) {
       && options.previewArbitration?.isCurrent?.() !== false) {
       const settled = await readBackLivePreview(previewLook, { ...options, authority, host });
       if (settled) return settled;
+    }
+    // This direct connection has already worked over HTTPS. A lost POST
+    // response is ambiguous. Use the existing same-card check when the
+    // editor can prove the selection, instead of suggesting a card window.
+    if (options.checkOnInterruption && authority.transport === CARD_TRANSPORTS.DIRECT
+      && !error?.status && !error?.reason && error?.name === 'TypeError') {
+      throw new CardPushError('offline', 'The direct preview connection was interrupted.', error);
     }
     throw error;
   }

@@ -94,7 +94,7 @@ import {
 import { cardRewire } from '../lib/cardRewireRule.js';
 import { cardSaveLightTestSentence } from '../lib/cardSaveOutcome.js';
 import { buildCardConfigHandoffUrl, cardConfigRequiresWiringTest, cardStorageJson, pushConfigToCard, readCardProjectEvidence, readCardStatusEnvelope, withCardReadRetry, CARD_READ_RETRY, cardGaveNoAnswer } from '../lib/cardPushClient.js';
-import { getCardLinkState, isCardLinkUserDisconnected, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
+import { getCardLinkState, isCardLinkUserDisconnected, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportDirectCardStatus } from '../lib/cardLink.js';
 import { prepareCardStoragePayload } from '../lib/cardStoragePayload.js';
 import { connectedCardConfigLimitBytes, connectedCardEvidence, connectedCardTableLimits, studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { assertCardDeploymentPreflightIdentity, CARD_RESTART_WAIT_MS, prepareCardDeployment, waitForCardDeploymentVerification } from '../lib/cardDeployment.js';
@@ -105,7 +105,7 @@ import { decideLiveControlProjectAuthority, cardZoneRangesMatch, pushLivePreview
 import { freshJourneyEvidence } from '../lib/cardJourneyEvidence.js';
 import { useCardJourneyEvidence } from '../hooks/useSetupJourney.js';
 import { cardSectionSummary } from '../lib/cardSectionSync.js';
-import { connectCardTransport, getActiveCardTransportAuthority, readPersistedCardIdentity } from '../lib/cardTransport.js';
+import { connectCardTransport, getActiveCardTransportAuthority, probeKnownStation, readPersistedCardIdentity } from '../lib/cardTransport.js';
 import { previewReplyTimeout } from '../lib/cardIdentity.js';
 import { retryWhileTransient } from '../lib/cardTransientFailure.js';
 import { recoverCardLightsVerified } from '../lib/cardRecoverLights.js';
@@ -1800,7 +1800,7 @@ function writeSectionDisplayOrder(projectId, ids) {
           }
           const previewOptions = {
             host: cardHost,
-            ...(check ? { autoDiscover: false } : {}),
+            ...(check ? { autoDiscover: false, checkOnInterruption: true } : {}),
             timeoutMs: preferBridge ? 2200 : previewReplyTimeout(cardHost, 2200),
             previewReadMs: preferBridge ? 1200 : previewReplyTimeout(cardHost, 1200),
             ...(target?.kind === 'section' ? { expectedZoneRanges: target.ranges || [] } : {}),
@@ -2644,7 +2644,29 @@ function writeSectionDisplayOrder(projectId, ids) {
         });
       };
       const action = decision();
-      if (action === 'wait') return;
+      if (action === 'wait') {
+        // The HTTPS site has no local status poll. After losing a direct
+        // reply, request the fresh reading the same-card check needs.
+        // Never search for another host or repeat the command here.
+        if (!restartPick.checkFirst || window.location.protocol !== 'https:') return;
+        const { cardId, host, previousReading } = restartPick.plan;
+        const controller = new AbortController();
+        const current = () => !controller.signal.aborted && decision() === 'wait'
+          && getCardLinkState().readiness === previousReading;
+        if (!current()) return;
+        void probeKnownStation({ host, expectedCardId: cardId, signal: controller.signal }, current)
+          .catch(() => null).then(result => {
+            if (!current()) return;
+            if (result?.connected && result.card?.id === cardId && result.host === host) {
+              reportDirectCardStatus({ connected: true, host, status: result.readiness });
+            } else {
+              cancelRestartPick();
+              setStatusKind('err');
+              setStatus('Studio could not verify playback. Check the card and select the pattern again.');
+            }
+          });
+        return () => controller.abort();
+      }
       setRestartPick(null);
       if (action === 'unavailable') {
         setStatusKind('err');
@@ -2657,7 +2679,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         afterRestart: () => decision() === action && getCardLinkState().validatedBootId === checkedBoot,
       });
     }, [restartPick, restoringCardConnection, cardLink, active, projectId, projectLifecycle.generation, selectedTarget, look,
-      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview]);
+      cardBlackedOut, comp, currentPatternPreviewAccess, scheduleLivePreview, cancelRestartPick]);
     // A save can finish after the next pattern is already on screen.
     // Limit its confirmation to the exact draft that was sent.
     const [savedDraft, setSavedDraft] = useState(null);

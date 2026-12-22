@@ -14,7 +14,7 @@ import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 import { resolveCardProject } from './cardProjectResolver.js';
 import { supportsExactCardWrites } from './cardExactWrites.js';
 import { classifyCardReadiness } from './cardReadiness.js';
-import { activateCardTransport, probeCardTransport, probeUsbStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
+import { activateCardTransport, probeCardTransport, probeKnownStation, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { listProjectLibraryRecords } from './projectStorage.js';
 import { getActiveUsbInspection } from './usbInspection.js';
 import { cardNameFromStatus } from './cardNameRules.js';
@@ -446,7 +446,7 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
       && link.getState().operationGeneration === previousGeneration && !cardIdentityForgotAfter(startedAt);
   };
   const probe = connect && expectedBootId
-    ? await probeUsbStation({ host, expectedCardId: id, fetchImpl, signal },
+    ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal },
       () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
