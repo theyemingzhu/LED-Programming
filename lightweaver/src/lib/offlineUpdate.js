@@ -77,12 +77,31 @@ export function createOfflineUpdateController({
         }
         const registration = await serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
         setState({ registration });
-        registration?.addEventListener?.('updatefound', () => setState({ status: 'installing', registration }));
+        // ready may describe the previous worker. The browser often discovers
+        // the new one after this page has already opened the updated Studio.
+        const watchInstall = () => {
+          const worker = registration.installing;
+          if (!worker) return;
+          setState({ status: 'installing', registration, reason: '' });
+          const changed = () => {
+            if (worker.state === 'installing') return;
+            worker.removeEventListener('statechange', changed);
+            if (registration.waiting === worker && registration.active) inspectWaiting(registration);
+            else if (worker.state === 'redundant' && !registration.installing && !registration.waiting) {
+              setState({ status: 'error', reason: 'shell-unverified' });
+            }
+          };
+          worker.addEventListener('statechange', changed);
+        };
+        registration?.addEventListener?.('updatefound', watchInstall);
+        watchInstall();
         inspectWaiting(registration);
         if (!registration?.waiting) {
           await serviceWorker.ready;
           const ready = await verifyShell(registration);
-          setState({ status: ready ? 'ready' : 'error', registration, reason: ready ? '' : 'shell-unverified' });
+          if (!registration.installing && !registration.waiting && state.status === 'installing') {
+            setState({ status: ready ? 'ready' : 'error', registration, reason: ready ? '' : 'shell-unverified' });
+          }
           inspectWaiting(registration);
         }
       } catch (error) {
