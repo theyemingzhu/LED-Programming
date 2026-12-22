@@ -41,6 +41,7 @@ const RETURN_REFRESH_MS = 15000;
 const SYNCED_DIGEST_LIMIT = 4;
 const BROWSER_CLAIMS_KEY = 'lw_cloud_claimed_browser_projects_v1';
 const WORKSPACE_ASSET_HEADS_KEY = 'lw_cloud_workspace_asset_heads_v1';
+const UNSENT_ASSETS_PREFIX = 'lw_cloud_unsent_workspace_v1:';
 const CLOUD_SAVE_DEBOUNCE_MS = 900;
 // A signed-in owner's work saves online without asking. The short wait lets a
 // just-opened or just-restored project settle before it gets its own copy.
@@ -258,14 +259,19 @@ function defaultWorkspaceAssetHeads() {
   }]));
 }
 
+function validWorkspaceAssetHead(head) {
+  return Number.isInteger(head?.revision) && head.revision >= 0 && typeof head.valueHash === 'string';
+}
+
 function readWorkspaceAssetHeads() {
   try {
     const value = JSON.parse(localStorage.getItem(WORKSPACE_ASSET_HEADS_KEY) || 'null');
     const defaults = defaultWorkspaceAssetHeads();
     if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults;
+    if (typeof value.account === 'string') defaults.account = value.account;
     for (const kind of WORKSPACE_ASSET_KINDS) {
       const head = value[kind];
-      if (Number.isInteger(head?.revision) && head.revision >= 0 && typeof head.valueHash === 'string') {
+      if (validWorkspaceAssetHead(head)) {
         defaults[kind] = { revision: head.revision, valueHash: head.valueHash };
       }
     }
@@ -292,6 +298,46 @@ function applyWorkspaceAssetValue(snapshot, kind, value) {
     };
   }
   return { ...snapshot, patternLabDrafts: value.patternLabDrafts };
+}
+
+// The online library is shared. Keep only unsent edits with the worker
+// who made them, including the revision each edit started from. This lets
+// the ordinary conflict check run when that worker comes back.
+function changeWorkspaceAccount(account, heads, snapshot) {
+  if (!account || account === heads.account) return heads;
+  const nextHeads = { ...heads, account };
+  const outgoing = {};
+  const incoming = JSON.parse(localStorage.getItem(UNSENT_ASSETS_PREFIX + account) || '{}');
+  let nextSnapshot = snapshot;
+  for (const kind of WORKSPACE_ASSET_KINDS) {
+    const value = workspaceAssetValue(snapshot, kind);
+    const head = heads[kind];
+    if (heads.account && canonicalJson(value) !== head.valueHash) {
+      outgoing[kind] = { value, head };
+      // valueHash holds the complete canonical JSON of the shared version.
+      nextSnapshot = applyWorkspaceAssetValue(nextSnapshot, kind, JSON.parse(head.valueHash));
+    }
+    if (incoming[kind]) {
+      if (!validWorkspaceAssetHead(incoming[kind].head)) throw new Error('The local pattern history could not be read.');
+      nextHeads[kind] = incoming[kind].head;
+      nextSnapshot = applyWorkspaceAssetValue(nextSnapshot, kind, incoming[kind].value);
+    }
+  }
+  // If storage is full, stop before replacing anything or enabling writes.
+  const outgoingKey = Object.keys(outgoing).length ? UNSENT_ASSETS_PREFIX + heads.account : null;
+  if (outgoingKey) localStorage.setItem(outgoingKey, JSON.stringify(outgoing));
+  try {
+    localStorage.setItem(WORKSPACE_ASSET_HEADS_KEY, JSON.stringify(nextHeads));
+    if (nextSnapshot !== snapshot) writeWorkspaceAssets(nextSnapshot, undefined, { dispatch: false });
+  } catch (error) {
+    // Snapshot replacement is atomic. The outgoing edits are still active,
+    // so a second copy here would restore obsolete work on a later switch.
+    if (outgoingKey) localStorage.removeItem(outgoingKey);
+    writeWorkspaceAssetHeads(heads);
+    throw error;
+  }
+  if (Object.keys(incoming).length) localStorage.removeItem(UNSENT_ASSETS_PREFIX + account);
+  return nextHeads;
 }
 
 function uniqueCollisionId(id, used) {
@@ -509,7 +555,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const followRemoteRevisionRef = useRef(null);
   const followingRemoteRef = useRef(false);
   const activeRemoteEpochRef = useRef(0);
-  const workspaceAssetHeadsRef = useRef(readWorkspaceAssetHeads());
+  const workspaceAssetHeadsRef = useRef(null);
+  if (!workspaceAssetHeadsRef.current) workspaceAssetHeadsRef.current = readWorkspaceAssetHeads();
   const workspaceAssetConflictsRef = useRef(new Map());
   const workspaceAssetLoadOperationRef = useRef(0);
   const workspaceAssetEpochsRef = useRef(Object.fromEntries(
@@ -685,9 +732,18 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     }));
   }, []);
 
+  // Another tab can switch the browser's workspace before this one sees
+  // the new session. Never send that tab's snapshot under our old identity.
+  const workspaceSessionIsCurrent = useCallback(token => {
+    if (!authenticatedSessionIsCurrent(token)) return false;
+    const account = sessionRef.current.username || sessionRef.current.email;
+    return Boolean(account && workspaceAssetHeadsRef.current.account === account
+      && readWorkspaceAssetHeads().account === account);
+  }, [authenticatedSessionIsCurrent]);
+
   const performWorkspaceAssetSync = useCallback(async suppliedOperations => {
     const authToken = captureAuthenticatedSession();
-    if (!authToken || !canUseWorkspaceAssets(sessionRef.current)) return { ok: false, reason: 'disabled' };
+    if (!workspaceSessionIsCurrent(authToken) || !canUseWorkspaceAssets(sessionRef.current)) return { ok: false, reason: 'disabled' };
     if (!workspaceAssetsLoadedRef.current) {
       workspaceAssetQueuedRef.current = true;
       return { ok: false, reason: 'not-ready' };
@@ -733,7 +789,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       return { ok: false, reason: 'offline' };
     }
 
-    workspaceAssetInFlightRef.current = true;
+    workspaceAssetInFlightRef.current = authToken;
     setWorkspaceAssetStatus({ status: 'saving', error: null });
     let encounteredConflict = false;
     try {
@@ -748,10 +804,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
             baseRevision: operation.baseRevision,
             value: operation.value,
           }, { requestId: operation.requestId });
-          if (!authenticatedSessionIsCurrent(authToken)) {
-            pendingWorkspaceAssetOperationsRef.current = null;
-            return { ok: false, reason: 'disabled' };
-          }
+          if (!workspaceSessionIsCurrent(authToken)) return { ok: false, reason: 'disabled' };
           if (operation.epoch === workspaceAssetEpochsRef.current[operation.kind]) {
             workspaceAssetHeadsRef.current[operation.kind] = {
               revision: acknowledged.revision,
@@ -763,29 +816,28 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         } catch (rawError) {
           let error = normalizeError(rawError);
           if (!mountedRef.current) return { ok: false, reason: 'unmounted', error };
-          if (!authenticatedSessionIsCurrent(authToken)) {
-            pendingWorkspaceAssetOperationsRef.current = null;
-            return { ok: false, reason: 'disabled' };
-          }
+          if (!workspaceSessionIsCurrent(authToken)) return { ok: false, reason: 'disabled' };
           if (operation.epoch !== workspaceAssetEpochsRef.current[operation.kind]) {
             pendingWorkspaceAssetOperationsRef.current = operations.slice(index + 1);
             continue;
           }
-          if (error.code === 'idempotency_conflict') {
+          if (error.code === 'idempotency_conflict' || error.state === 'conflict') {
             let remote;
             try {
               remote = await client.readAsset(operation.kind);
             } catch (readError) {
+              if (!workspaceSessionIsCurrent(authToken)) return { ok: false, reason: 'disabled' };
               const normalizedReadError = normalizeError(readError);
               pendingWorkspaceAssetOperationsRef.current = operations.slice(index);
               setWorkspaceAssetStatus({ status: 'error', error: normalizedReadError });
               return { ok: false, reason: normalizedReadError.state, error: normalizedReadError };
             }
+            if (!workspaceSessionIsCurrent(authToken)) return { ok: false, reason: 'disabled' };
             if (operation.epoch !== workspaceAssetEpochsRef.current[operation.kind]) {
               pendingWorkspaceAssetOperationsRef.current = operations.slice(index + 1);
               continue;
             }
-            if (canonicalJson(remote.value) === operation.valueHash) {
+            if (error.code === 'idempotency_conflict' && canonicalJson(remote.value) === operation.valueHash) {
               workspaceAssetHeadsRef.current[operation.kind] = {
                 revision: remote.revision,
                 valueHash: operation.valueHash,
@@ -794,35 +846,12 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
               pendingWorkspaceAssetOperationsRef.current = operations.slice(index + 1);
               continue;
             }
-            error = new CloudLibraryError(
-              'revision_conflict',
-              'Workspace assets differ from the online library.',
-              { status: 409 },
-            );
-            workspaceAssetConflictsRef.current.set(operation.kind, {
-              kind: operation.kind,
-              remote: structuredClone(remote),
-            });
-            encounteredConflict = true;
-            pendingWorkspaceAssetOperationsRef.current = operations
-              .slice(index + 1)
-              .filter(next => !workspaceAssetConflictsRef.current.has(next.kind));
-            publishWorkspaceAssetConflicts({ error });
-            continue;
-          }
-          if (error.state === 'conflict') {
-            let remote;
-            try {
-              remote = await client.readAsset(operation.kind);
-            } catch (readError) {
-              const normalizedReadError = normalizeError(readError);
-              pendingWorkspaceAssetOperationsRef.current = operations.slice(index);
-              setWorkspaceAssetStatus({ status: 'error', error: normalizedReadError });
-              return { ok: false, reason: normalizedReadError.state, error: normalizedReadError };
-            }
-            if (operation.epoch !== workspaceAssetEpochsRef.current[operation.kind]) {
-              pendingWorkspaceAssetOperationsRef.current = operations.slice(index + 1);
-              continue;
+            if (error.code === 'idempotency_conflict') {
+              error = new CloudLibraryError(
+                'revision_conflict',
+                'Workspace assets differ from the online library.',
+                { status: 409 },
+              );
             }
             workspaceAssetConflictsRef.current.set(operation.kind, {
               kind: operation.kind,
@@ -860,8 +889,8 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       publishWorkspaceAssetConflicts({ status: 'saved', error: encounteredConflict ? undefined : null });
       return encounteredConflict ? { ok: false, reason: 'conflict' } : { ok: true };
     } finally {
-      workspaceAssetInFlightRef.current = false;
-      if (mountedRef.current && workspaceAssetQueuedRef.current && !pendingWorkspaceAssetOperationsRef.current) {
+      if (workspaceAssetInFlightRef.current === authToken) workspaceAssetInFlightRef.current = false;
+      if (authenticatedSessionIsCurrent(authToken) && workspaceAssetQueuedRef.current && !pendingWorkspaceAssetOperationsRef.current) {
         workspaceAssetQueuedRef.current = false;
         clearTimeout(workspaceAssetTimerRef.current);
         workspaceAssetTimerRef.current = setTimeout(() => {
@@ -869,7 +898,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         }, WORKSPACE_ASSET_DEBOUNCE_MS);
       }
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, publishWorkspaceAssetConflicts, setWorkspaceAssetStatus]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, publishWorkspaceAssetConflicts, setWorkspaceAssetStatus, workspaceSessionIsCurrent]);
   performWorkspaceAssetSyncRef.current = performWorkspaceAssetSync;
 
   const queueWorkspaceAssetSync = useCallback(() => {
@@ -892,11 +921,25 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const loadWorkspaceAssets = useCallback(async ({ force = false, replaceLocal = false } = {}) => {
     const authToken = captureAuthenticatedSession();
     if (!authToken || !canUseWorkspaceAssets(sessionRef.current)) return { ok: true, disabled: true };
+    const account = sessionRef.current.username || sessionRef.current.email;
+    const stored = readWorkspaceAssetHeads();
+    if (force && stored.account && stored.account !== account) return { ok: false, reason: 'stale-session' };
+    if (account !== workspaceAssetHeadsRef.current.account || account !== stored.account) {
+      // The browser copy may already have been switched by another tab.
+      if (stored.account) workspaceAssetHeadsRef.current = stored;
+      clearTimeout(workspaceAssetTimerRef.current);
+      clearTimeout(workspaceAssetRetryRef.current);
+      pendingWorkspaceAssetOperationsRef.current = null;
+      workspaceAssetQueuedRef.current = false;
+      workspaceAssetsLoadedRef.current = false;
+      workspaceAssetInFlightRef.current = false;
+      workspaceAssetConflictsRef.current.clear();
+    }
     if (!force && workspaceAssetsLoadedRef.current) return { ok: true, unchanged: true };
     const loadOperation = ++workspaceAssetLoadOperationRef.current;
-    setWorkspaceAssetStatus({ status: 'loading', ready: false, error: null });
+    setWorkspaceAssetStatus({ status: 'loading', ready: false, error: null, conflict: null });
     try {
-      readWorkspaceAssets();
+      workspaceAssetHeadsRef.current = changeWorkspaceAccount(account, workspaceAssetHeadsRef.current, readWorkspaceAssets());
     } catch (error) {
       setWorkspaceAssetStatus({ status: 'error', ready: true, error: normalizeError(error) });
       return { ok: false, reason: 'local-assets-invalid', error };
@@ -912,7 +955,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
           throw error;
         }
       }));
-      if (!authenticatedSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
+      if (!workspaceSessionIsCurrent(authToken)) return { ok: false, reason: 'stale-session' };
       if (!mountedRef.current) return { ok: false, reason: 'unmounted' };
       if (loadOperation !== workspaceAssetLoadOperationRef.current) {
         return { ok: false, reason: 'superseded' };
@@ -1004,7 +1047,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       }
       return { ok: false, reason: error.state, error };
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, publishWorkspaceAssetConflicts, queueWorkspaceAssetSync, setWorkspaceAssetStatus]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, demoteSession, publishWorkspaceAssetConflicts, queueWorkspaceAssetSync, setWorkspaceAssetStatus, workspaceSessionIsCurrent]);
   loadWorkspaceAssetsRef.current = loadWorkspaceAssets;
 
   const listRequestRef = useRef(0);
@@ -2197,9 +2240,11 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   const resolveWorkspaceAssetConflict = useCallback(async action => {
     const authToken = captureAuthenticatedSession();
-    if (!authToken || !canUseWorkspaceAssets(sessionRef.current)) return { ok: false, reason: 'stale-session' };
+    if (!workspaceSessionIsCurrent(authToken) || !canUseWorkspaceAssets(sessionRef.current)) return { ok: false, reason: 'stale-session' };
     const currentConflict = workspaceAssets.conflict;
-    if (!currentConflict) return { ok: false, reason: 'no-conflict' };
+    if (!currentConflict || workspaceAssetConflictsRef.current.get(currentConflict.kind) !== currentConflict) {
+      return { ok: false, reason: 'no-conflict' };
+    }
     if (action !== 'keep-both') return { ok: false, reason: 'unknown-action' };
     try {
       const snapshot = readWorkspaceAssets();
@@ -2229,7 +2274,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       setWorkspaceAssetStatus({ status: 'error', error: normalized });
       return { ok: false, reason: normalized.state, error: normalized };
     }
-  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, performWorkspaceAssetSync, publishWorkspaceAssetConflicts, setWorkspaceAssetStatus, workspaceAssets.conflict]);
+  }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, performWorkspaceAssetSync, publishWorkspaceAssetConflicts, setWorkspaceAssetStatus, workspaceAssets.conflict, workspaceSessionIsCurrent]);
 
   const claimBrowserProjects = useCallback(async () => {
     const authToken = captureAuthenticatedSession();
