@@ -56,7 +56,7 @@ import { getCardBridgeState, openLocalCardPage } from '../lib/cardBridge.js';
 import { persistCardIdentity, readPersistedCardIdentity, setupNetworkLabelForCardId } from '../lib/cardIdentity.js';
 import { pairDiscoveredCard } from '../lib/cardPairing.js';
 import { classifyCardReadiness } from '../lib/cardReadiness.js';
-import { CARD_LINK_CONNECT_TIMEOUT_MS, isCardLinkConnected, reportCardStatusEnvelope } from '../lib/cardLink.js';
+import { CARD_LINK_CONNECT_TIMEOUT_MS, getCardLinkState, isCardLinkConnected, reportCardStatusEnvelope } from '../lib/cardLink.js';
 import {
   canPushDirectlyToCard,
   candidateCardHosts,
@@ -2177,7 +2177,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     useEffect(() => {
       const handoff = takeUsbWifiChange();
       const request = takeGrantedInspection();
-      if (request && !handoff) pendingInspection.current = request;
+      if (request && !handoff) {
+        if (request.cancelled) setUsbHelloNote('Studio could not confirm the same USB port. Choose the card’s port again.');
+        else pendingInspection.current = request;
+        // While checking the grant a manual click must ask for a port too.
+        // Only a confirmed match may proceed without another chooser.
+        if (request.fromFind) setCardState(previous => previous.state === 'idle'
+          ? { ...previous, choosePort: true, fromFind: true } : previous);
+      }
       if (handoff) { setUsbHelloCard(handoff); setHandoffRun(true); }
     }, []);
     // A plain installer visit still waits for Find. An explicit inspection
@@ -2204,6 +2211,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const proceed = port && !request.signal.aborted && !readPersistedCardIdentity()?.id;
         request.cancel();
         if (proceed) void inspectGranted.current?.({ suppliedPort: port });
+        else if (request.fromFind) setUsbHelloNote('Studio could not confirm the same USB port. Choose the card’s port again.');
       });
       return () => { active = false; };
     }, [canContinueInspection, releaseState.state]);
@@ -2302,8 +2310,26 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setWifiNetworks([]);
     };
 
-    const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection() } = {}) => {
+    const stopChangedSetup = () => {
+      if (!mountedRef.current) return;
+      clearWifiForm();
+      setEraseConfirmed(false);
+      setCardState({ state: 'unverified', hardware: null, error: '', choosePort: true, fromFind: true });
+      setUsbHelloNote('The card or connection changed. Choose the USB port again. No firmware or Wi-Fi details were sent.');
+    };
+    const canCheckOtherHardware = choice => {
+      const live = getCardLinkState();
+      return choice?.port && choice.port.connected !== false && choice.selection.current()
+        && choice.route === window.location.href && !isCardLinkConnected(live) && !live.card?.id
+        && !live.handoffCorrelation && !readFirmwareUpdateSession() && !preservingMode
+        && !factoryResetTarget && !uncertainUsbRecovery && !activeWifiUpdateCardId;
+    };
+    const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection(), setupChoice = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
+      if (setupChoice && (cardState.otherHardware !== setupChoice || suppliedPort !== setupChoice.port || !canCheckOtherHardware(setupChoice))) {
+        stopChangedSetup();
+        return;
+      }
       pendingInspection.current?.cancel();
       pendingInspection.current = null;
       findingRef.current = true;
@@ -2340,7 +2366,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         setUsbHelloNote('');
         setUsbHelloCard(null);
         const pairedId = selection.paired?.id;
-        if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
+        if (!testFindCard && !setupChoice && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
           if (!mountedRef.current) return;
@@ -2409,6 +2435,27 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           mismatch.code = 'wrong-usb-card';
           throw mismatch;
         }
+        // A silent cable can bypass the running application's identity check.
+        // ROM identifies the board, but never authorizes replacing a pairing.
+        // Release USB during the decision, then check the same port AND ID again.
+        const choiceChanged = () => !expectedInspectionCard && (!selection.current() || (setupChoice
+          && (hardware.cardId !== setupChoice.id || connection.transport?.device !== setupChoice.port
+            || !canCheckOtherHardware(setupChoice))));
+        if (choiceChanged()) {
+          await releaseInspectedConnection(connection.loader, connection.transport);
+          stopChangedSetup();
+          return;
+        }
+        if (!expectedInspectionCard && !setupChoice && pairedId && pairedId !== hardware.cardId) {
+          const otherHardware = { id: hardware.cardId, pairedId, selection, port: connection.transport?.device, route: window.location.href };
+          const released = await releaseInspectedConnection(connection.loader, connection.transport);
+          if (!mountedRef.current || signal.aborted) return;
+          if (!released) throw new Error('Close other USB connections and choose the port again. Nothing was written.');
+          if (!canCheckOtherHardware(otherHardware)) { stopChangedSetup(); return; }
+          clearWifiForm();
+          setCardState({ state: 'other-card', hardware: null, error: '', choosePort: true, otherHardware });
+          return;
+        }
         recordUsbHardwareEvidence(hardware);
         if (!factoryReset && uncertainUsbRecovery) {
           // Recovery needs the running application. Holding ROM for a flash
@@ -2434,9 +2481,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const checkRuntime = !factoryReset && !preservingTarget && preservingMode !== 'usb'
           && (!testFindCard || found.probeCurrentRuntime === true)
           && connection.transport?.device && releaseState.state === 'ready';
-        const erased = checkRuntime && await hasErasedBootArea(connection.loader, hardware, () => !mountedRef.current);
+        const erased = checkRuntime && await hasErasedBootArea(connection.loader, hardware, () => !mountedRef.current || choiceChanged());
         if (!mountedRef.current) {
           await releaseInspectedConnection(connection.loader, connection.transport);
+          return;
+        }
+        if (choiceChanged()) {
+          await releaseInspectedConnection(connection.loader, connection.transport);
+          stopChangedSetup();
           return;
         }
         if (checkRuntime && !erased) {
@@ -2444,6 +2496,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           if (!await releaseInspectedConnection(connection.loader, connection.transport)) {
             throw new Error('USB inspection could not release this card. Close and reopen Studio, then retry Find connected card. Nothing was written.');
           }
+          if (!mountedRef.current) return;
+          if (choiceChanged()) { stopChangedSetup(); return; }
           const manifest = releaseState.release.manifest;
           const expected = { cardId: hardware.cardId, firmwareVersion: manifest.firmwareVersion,
             buildId: manifest.buildId, buildNumber: manifest.buildNumber };
@@ -2457,18 +2511,34 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             // The second inspection owns a new transport too. The same
             // cleanup must run if a register read or validation fails.
             if (!mountedRef.current) return;
+            if (choiceChanged()) { stopChangedSetup(); return; }
             ({ connection, hardware } = await inspectPort(port));
             if (!mountedRef.current || hardware.cardId !== expected.cardId) {
               await releaseInspectedConnection(connection.loader, connection.transport);
               if (!mountedRef.current) return;
               throw new Error('USB reconnected to a different card. No firmware or Wi-Fi details were written.');
             }
+            if (choiceChanged()) {
+              await releaseInspectedConnection(connection.loader, connection.transport);
+              stopChangedSetup();
+              return;
+            }
           }
           if (runtimeSession) {
             try {
               if (!mountedRef.current) { await runtimeSession.close(); return; }
+              if (choiceChanged()) {
+                await runtimeSession.close();
+                stopChangedSetup();
+                return;
+              }
               const record = await persistProject();
               if (!mountedRef.current) { await runtimeSession.close(); return; }
+              if (choiceChanged()) {
+                await runtimeSession.close();
+                stopChangedSetup();
+                return;
+              }
               const started = beginCardCommissioning({
                 source: 'web-serial', operation: 'inspect-card', projectRecord: record,
                 projectRevision: projectLifecycle.editedRevision,
@@ -2480,6 +2550,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 throw new Error('Studio could not save the card setup recovery step. Nothing was sent over USB.');
               }
               if (!mountedRef.current) { await runtimeSession.close(); return; }
+              if (choiceChanged()) {
+                await runtimeSession.close();
+                stopChangedSetup();
+                return;
+              }
               const running = { ...hardware, ...runtimeSession.identity, source: 'usb-runtime' };
               setCardState({ state: 'ready', hardware: running, error: '' });
               setUsbFirmwareRead({ state: 'done', progress: 1, bytesRead: 0, totalBytes: 0 });
@@ -2493,6 +2568,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 setInstallState('wifi-setup');
               } else {
                 await runtimeSession.close();
+                if (!mountedRef.current) return;
+                if (choiceChanged()) { stopChangedSetup(); return; }
                 const completed = completeCardInstall(started, {
                   operation: 'inspect-card', cardId: expected.cardId,
                   firmwareVersion: expected.firmwareVersion, buildId: expected.buildId,
@@ -2501,6 +2578,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 if (!await writeCardCommissioning(completed)) {
                   throw new Error('Studio could not save this card’s setup step. No Wi-Fi details were changed.');
                 }
+                if (!mountedRef.current) return;
+                if (choiceChanged()) { stopChangedSetup(); return; }
                 setCommissioning(completed);
                 setSelectedStage('set-up-card');
                 setInstallState('complete');
@@ -2531,6 +2610,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         transportRef.current = null;
         if (signal.aborted) return;
         if (error?.name === 'NotFoundError') {
+          // Reopening a port did not display a chooser. Losing that grant
+          // must not let the next click inspect a different sole grant.
+          if (suppliedPort && !preservingTarget) { stopChangedSetup(); return; }
           // Dismissing the browser chooser is safe. Leave the USB action
           // available without reporting a broken connection or firmware.
           setCardState({ state: 'idle', hardware: null, error: '' });
@@ -2540,7 +2622,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           openRejected: error?.code === 'usb-open-failed',
           // After switching physical sockets the old grant can still be
           // listed. Let the next click select the COM socket explicitly.
-          choosePort: inspectingNewCard || error?.code === 'wrong-usb-card' });
+          fromFind: Boolean(suppliedPort && !preservingTarget),
+          choosePort: inspectingNewCard || Boolean(suppliedPort && !preservingTarget) || error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
       }
@@ -3076,12 +3159,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
-          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation'}</h2>}
+          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation (optional)'}</h2>}
           <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
             : factoryReset && installState !== 'wifi-setup'
               ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
               : installState !== 'wifi-setup'
-                ? 'Type your home or gallery 2.4 GHz Wi-Fi name and password now, or leave both fields blank to scan after installation. Keep USB connected.'
+                ? 'Use your home or gallery 2.4 GHz Wi-Fi, or leave both fields blank to scan after installation. Keep USB connected.'
                 : 'Use your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
@@ -3497,6 +3580,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // "Connect card": the screen below is the install step, so the stepper
     // says so instead of asking the owner to connect a card that answers.
     const stepperStage = selectedStage === 'connect-card' && preservingMode ? 'install-safely' : selectedStage;
+    const resetOption = !preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
+      <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
+    );
     // The recovery disclosure owns the inspection. Keep it mounted through
     // the chooser so progress, cancellation and the next action stay in place.
     const inspectionPanel = preservingMode !== 'wifi' && !retryOpenHere && !(preservingMode === 'usb'
@@ -3512,26 +3598,33 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         </div>}
         <div className="install-action-copy">
           <h2>{cardState.state === 'ready' ? 'This card and its firmware' : 'Find your connected card'}</h2>
-          {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT} Select the card’s serial port to check its identity.</p>}
+          {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT}{!cardState.fromFind && ' Select the card’s serial port to check its identity.'}</p>}
           {recoveryOptions && cardState.state === 'error' && <p className="install-check-error" role="alert">{cardState.error}</p>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
           {!cardLinkIsConnected && <OtherUsbCard choice={cardState.otherCard} onChoose={switchUsbControls} />}
+          {cardState.otherHardware && !cardLinkIsConnected && !preservingMode && (
+            <div data-testid="different-setup-card">
+              <p role="alert">USB found <strong>{cardState.otherHardware.id}</strong>. Studio remembers <strong>{cardState.otherHardware.pairedId}</strong>.</p>
+              <p>Check the USB card again to continue setup. This check can restart it. Nothing will be erased.</p>
+              <button className="btn" type="button" onClick={() => findCard({
+                selection: cardState.otherHardware.selection, suppliedPort: cardState.otherHardware.port, setupChoice: cardState.otherHardware,
+              })}>Check this card for setup</button>
+            </div>
+          )}
           {usbHelloCard && cardState.state !== 'finding' && (
             <button className="btn" type="button" data-testid="usb-hello-change-wifi" onClick={changeWifiOverUsb}>
               {CHANGE_WIFI_OVER_USB_LABEL}
             </button>
           )}
         </div>
-        <button className="btn-lg" type="button"
+        <button className={cardState.state === 'ready' ? 'btn' : 'btn-lg'} type="button"
           onClick={cardState.state === 'ready' || cardState.choosePort
             ? chooseDifferentCard : () => findCard({ preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '' })}
           disabled={!releaseReady || cardState.state === 'finding' || installState === 'installing' || installState === 'observing'}>
           {cardState.state === 'finding' ? 'Checking this card…' : cardState.state === 'ready' ? 'Change connected card'
-            : cardState.otherCard ? 'Choose another USB port' : 'Find connected card'}
+            : cardState.fromFind ? 'Choose USB port' : cardState.otherCard || cardState.otherHardware ? 'Choose another USB port' : 'Find connected card'}
         </button>
-        {!preservingMode && !factoryReset && installState === 'idle' && cardState.state === 'idle' && (
-          <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(readFirmwareUpdateSession()?.cardId)}>Factory reset and reinstall</button>
-        )}
+        {!cardState.fromFind && resetOption}
         {cardState.state === 'ready' && (
           <div className="install-check-ok" data-testid="install-card-identity">
             <strong>ESP32-S3 card confirmed</strong>
@@ -3573,9 +3666,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         )}
       </section>
     );
+    const reviewInstall = !preservingMode && !factoryReset && releaseReady && cardState.state === 'ready';
     return (
       <div className={`install-flow${embedded ? ' embedded' : ''}`} aria-live="polite">
-        <div className="install-task">
+        <div className={reviewInstall ? 'install-task install-review' : 'install-task'}>
           {!configuredUpdate && <CardCommissioningSteps
             stage={stepperStage}
             disabled={wifiUpdateActive || wifiReadbackPending || cardState.state === 'finding'
@@ -3678,7 +3772,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           )}
           {!recoveryOptions && inspectionPanel}
 
-          {!preservingMode && releaseReady && (!factoryReset || cardState.state === 'ready') && wifiForm}
+          {cardState.fromFind && resetOption && (
+            <details className="usb-wifi-help install-early-wifi">
+              <summary>Other recovery options</summary>
+              <p>A factory reset erases projects, Wi-Fi and settings. You can choose a USB port without resetting the card.</p>
+              {resetOption}
+            </details>
+          )}
+          {!preservingMode && releaseReady && (cardState.state === 'ready' ? wifiForm : !factoryReset && !cardState.choosePort && (
+            <details className="usb-wifi-help install-early-wifi">
+              <summary>Enter Wi-Fi now (optional)</summary>
+              {wifiForm}
+            </details>
+          ))}
 
           {cardState.state === 'ready' && !preservingMode && releaseReady && (
             <section className="card install-action-card install-confirm">

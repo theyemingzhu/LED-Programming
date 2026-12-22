@@ -12,7 +12,7 @@ import { holdUsbWifiChange } from './usbWifiChangeEntry.js';
 // the cable. The picker then checks the LAN id and boot before it can pair.
 // A silent or unknown device never triggers a bootloader reset or an install.
 export async function findFirstCardOverUsb({
-  choose = false, chooseAnother = false, onProblem, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
+  choose = false, chooseAnother = false, onProblem, onSelectedPort, signal, serial = globalThis.navigator?.serial, state = getCardLinkState,
   readPair = readPersistedCardIdentity, forgot = cardIdentityForgotAfter, held = lanProbesHeld,
   readUpdate = readFirmwareUpdateSession, hello = helloUsbCard,
   connect = connectHelloCardOverWifi, handoff = holdUsbWifiChange,
@@ -27,7 +27,7 @@ export async function findFirstCardOverUsb({
   };
   const explain = (message, choosePort = false, showOptions = false) => {
     if (!eligible()) return 'cancelled';
-    onProblem?.({ message, choosePort, showOptions });
+    onProblem?.({ message, choosePort, showOptions, ...(showOptions ? { canInspect: eligible } : {}) });
     return 'options';
   };
   try {
@@ -45,12 +45,13 @@ export async function findFirstCardOverUsb({
     }
     if (!eligible()) return 'cancelled';
     if (!port) return 'options';
+    onSelectedPort?.(port);
     if (port.readable || port.writable) return explain('This USB port is in use. Close its other connection or choose another port.', true);
     const reply = await hello({ port, replyTimeoutMs: 1600, requireOpen: true, signal });
     if (!eligible()) return 'cancelled';
     if (!reply?.cardId || !reply.bootId) {
       if (serialPortCleanupState(port)) return explain('The previous USB connection is still closing. Wait a moment or choose another port.', true);
-      return explain('No answer over USB. Check the cable or choose another port.', true, true);
+      return explain('No reply over USB. New cards can be silent. Inspection may restart the card without erasing it.', true, true);
     }
     if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';
     if (reply.wifi?.transition !== 'station') return 'options';
