@@ -7,7 +7,7 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' = '') {
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
@@ -19,6 +19,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
       open: async () => {
         log.opens++;
+        if (fault === 'busy' && log.opens === 1) throw new DOMException('Still releasing', 'NetworkError');
         if (fault === 'slow') await new Promise(resolve => setTimeout(resolve, 2050));
         let partial = '';
         port.readable = new ReadableStream({ start(controller) { sink = controller; } });
@@ -116,9 +117,9 @@ test('a stalled port list still allows the chooser on the original Find click', 
   await finishHostedCheck(page, card);
 });
 
-for (const fault of ['lost', 'slow', 'list'] as const) {
+for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
   for (const paired of [true, false]) {
-    const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list' }[fault];
+    const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list', busy: 'briefly busy Windows port' }[fault];
     test('one cable session handles a ' + symptom
       + (paired ? ' after the paired card moved' : ' on the first Find'), async ({ page }) => {
       const old = '192.168.18.68';
@@ -136,7 +137,7 @@ for (const fault of ['lost', 'slow', 'list'] as const) {
       if (!paired) await page.getByTestId('first-run-card-door').click();
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
       expect(await page.evaluate(() => (window as any).__firstUsb))
-        .toEqual({ chooser: 0, opens: 1, closes: 1, commands: fault === 'lost' ? ['hello', 'hello'] : ['hello'] });
+        .toEqual({ chooser: 0, opens: fault === 'busy' ? 2 : 1, closes: 1, commands: fault === 'lost' ? ['hello', 'hello'] : ['hello'] });
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}')))
         .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
       // Wait for the connected screen to use this route. The footer can

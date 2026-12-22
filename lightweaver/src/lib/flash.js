@@ -7,7 +7,7 @@ import {
 import { writeVerifiedFlash } from './flashPlan.js';
 import { cardIdFromEspMac } from './cardCommissioningFlow.js';
 import { espCanReportFirmwareIdentity, readLightweaverFirmwareIdentity } from './usbFirmwareIdentity.js';
-import { espFlashBaudRate, isCh340Port, selectEspSerialPort } from './serialPortSelection.js';
+import { espFlashBaudRate, isCh340Port, openEspSerial, selectEspSerialPort } from './serialPortSelection.js';
 
 export { espCanReportFirmwareIdentity };
 
@@ -19,7 +19,7 @@ const WLED_API_URL = 'https://api.github.com/repos/wled/WLED/releases/latest';
 class StudioFlashTransport extends Transport {
   async connect(...args) {
     try {
-      await super.connect(...args);
+      await openEspSerial(this.device, () => super.connect(...args));
       this.ownsPort = true;
     } catch (cause) {
       const message = cause?.name === 'NotFoundError' || this.device.connected === false

@@ -1,4 +1,5 @@
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
+import { openEspSerial } from './serialPortSelection.js';
 import {
   SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL,
 } from './usbWifiProvisioning.js';
@@ -90,7 +91,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
   let opened = false;
   try {
     // Native serial open can stay pending; bound the promise itself.
-    const opening = (async () => port.open({ baudRate: 115200 }))();
+    const opening = openEspSerial(port, () => port.open({ baudRate: 115200 }), { signal, deadline: openDeadline });
     let timer;
     const outcome = await Promise.race([
       opening.then(() => 'opened', () => 'failed'),
