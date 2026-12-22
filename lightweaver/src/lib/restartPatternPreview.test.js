@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterRestore, previewAfterSave } from './restartPatternPreview.js';
+import { bindRestartPreview, capturePreviewCheck, previewAfterInterruption, previewAfterPickup, previewAfterRestore, previewAfterSave } from './restartPatternPreview.js';
 import { CARD_TRANSPORTS } from './cardTransport.js';
 
 const plan = {
@@ -22,6 +22,24 @@ const state = {
   link, paired: { id: plan.cardId, pickerSelectionId: plan.picker },
   projectId: plan.projectId, generation: 5, active: true, ready: true, now: 19_000,
 };
+
+test('the first tap can follow exactly one automatic replacement of the empty starter', () => {
+  const pending = { ...pick, plan: { ...plan, priorBoot: reading.bootId, starterId: 'empty' } };
+  const paired = { ...state.paired, address: link.host };
+  const opening = { ...state, paired, projectId: 'empty', untouched: true };
+  const opened = { ...state, paired, generation: plan.generation + 1 };
+  assert.equal(previewAfterPickup(pending, opening), 'wait');
+  assert.equal(previewAfterPickup(pending, { ...opening, untouched: false }), 'cancel');
+  assert.equal(previewAfterPickup(pending, opened), 'preview');
+  for (const change of [
+    { active: false }, { ready: false }, { now: 33000 }, { generation: 5 }, { generation: 7 },
+    { projectId: 'different' }, { paired: { ...paired, pickerSelectionId: 'b' } },
+    { link: { ...link, host: 'elsewhere.local' } }, { link: { ...link, disconnectGeneration: 4 } },
+    { link: { ...link, validatedBootId: 'next', readiness: { ...reading, bootId: 'next' } } },
+    ...[{ projectId: 'different' }, { projectRevision: 43 }, { projectFingerprint: '0000' }, { blackout: true }]
+      .map(patch => ({ link: { ...link, readiness: { ...reading, ...patch } } })),
+  ]) assert.equal(previewAfterPickup(pending, { ...opened, ...change }), 'cancel');
+});
 
 test('a first tap waits only for this paired card and visible editor', () => {
   const paired = { ...state.paired, address: '192.168.18.70' };

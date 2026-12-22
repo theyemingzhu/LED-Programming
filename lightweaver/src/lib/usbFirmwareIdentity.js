@@ -81,6 +81,38 @@ function isErased(bytes) {
   return true;
 }
 
+// esptool-js defaults to 100 seconds of silence per flash packet. Only
+// shorten the timeout on the loader held exclusively for inspection.
+function boundInspectionPackets(loader) {
+  const previous = loader.FLASH_READ_TIMEOUT;
+  if (!Number.isFinite(previous) || previous <= INSPECTION_PACKET_TIMEOUT_MS) return () => {};
+  loader.FLASH_READ_TIMEOUT = INSPECTION_PACKET_TIMEOUT_MS;
+  return () => {
+    if (loader.FLASH_READ_TIMEOUT === INSPECTION_PACKET_TIMEOUT_MS) loader.FLASH_READ_TIMEOUT = previous;
+  };
+}
+
+// A fully erased boot sector, partition table and app header cannot answer
+// an application hello. This only skips an extra reset after ROM inspection.
+// It establishes neither an installed identity nor permission to erase.
+export async function hasErasedBootArea(loader, hardware, shouldStop) {
+  if (!espCanReportFirmwareIdentity(hardware) || typeof loader?.readFlash !== 'function') return false;
+  const restoreTimeout = boundInspectionPackets(loader);
+  try {
+    for (const offset of [0, 0x8000, LIGHTWEAVER_APP_PARTITION_OFFSET]) {
+      if (shouldStop?.()) return false;
+      const bytes = bytesOf(await loader.readFlash(offset, 0x1000));
+      if (bytes?.byteLength !== 0x1000 || !isErased(bytes)) return false;
+    }
+    return true;
+  } catch {
+    // Fall back to releasing the loader and checking the running app.
+    return false;
+  } finally {
+    restoreTimeout();
+  }
+}
+
 async function sha256Hex(bytes) {
   if (!globalThis.crypto?.subtle) return '';
   const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
@@ -162,13 +194,7 @@ export async function readLightweaverFirmwareIdentity(
   const signedCandidates = currentCandidate
     ? [currentCandidate, ...SIGNED_HISTORICAL_IMAGES] : SIGNED_HISTORICAL_IMAGES;
   const lastCandidateChunkOffset = Math.max(...signedCandidates.map(candidate => candidate.chunkOffset));
-  // esptool-js defaults to 100 seconds of silence for EACH flash packet.
-  // This loader is held exclusively for inspection; shorten only its packet
-  // inactivity timeout, then restore it before any later operation.
-  const originalPacketTimeout = loader.FLASH_READ_TIMEOUT;
-  const scopedPacketTimeout = Number.isFinite(originalPacketTimeout)
-    && originalPacketTimeout > INSPECTION_PACKET_TIMEOUT_MS;
-  if (scopedPacketTimeout) loader.FLASH_READ_TIMEOUT = INSPECTION_PACKET_TIMEOUT_MS;
+  const restoreTimeout = boundInspectionPackets(loader);
   const invalidateRead = reason => {
     try { onReadFailure?.({ reason, needsReconnect: true }); }
     catch { /* A UI observer cannot turn a failed read into a usable loader. */ }
@@ -306,9 +332,7 @@ export async function readLightweaverFirmwareIdentity(
     invalidateRead('flash-read-failed');
     return null;
   } finally {
-    if (scopedPacketTimeout && loader.FLASH_READ_TIMEOUT === INSPECTION_PACKET_TIMEOUT_MS) {
-      loader.FLASH_READ_TIMEOUT = originalPacketTimeout;
-    }
+    restoreTimeout();
   }
   return null;
 }

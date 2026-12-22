@@ -223,6 +223,80 @@ test('USB flash identity outranks remembered firmware and clearly recommends a p
   await expect(page.getByTestId('install-update-plan')).toHaveCount(0);
 });
 
+test('an erased boot area stays on the inspected USB connection without another reset or port open', async ({ page }) => {
+  await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
+  await page.addInitScript(() => {
+    localStorage.clear();
+    const w = window as any;
+    const log = w.__erased = { reads: [] as number[], disconnects: 0, opens: 0, writes: 0 };
+    const port = { open: async () => { log.opens++; }, close: async () => {} };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
+    w.__LW_CONNECT_ESP_FOR_TEST__ = async () => { throw new Error('Unexpected second ROM connection'); };
+    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
+      probeCurrentRuntime: true,
+      connection: {
+        loader: {
+          readFlash: async (address: number, size: number) => {
+            log.reads.push(address);
+            return new Uint8Array(size).fill(0xff);
+          },
+          writeFlash: async () => { log.writes++; },
+        },
+        transport: { device: port, disconnect: async () => { log.disconnects++; } },
+      },
+      hardware: { cardId: 'lw-b0fe81f61b44', chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024 },
+    });
+  });
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__erased), { timeout: 5000 })
+    .toEqual({ reads: [0, 0x8000, 0x10000], disconnects: 0, opens: 0, writes: 0 });
+  await expect(page.getByTestId('install-card-identity')).toContainText('lw-b0fe81f61b44');
+  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: /Erase card/ })).toBeDisabled();
+});
+
+test('a failed ROM recheck after a silent application releases the same port for a clean retry', async ({ page }) => {
+  await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
+  await page.addInitScript(() => {
+    localStorage.clear();
+    const w = window as any;
+    const events: string[] = w.__recheckEvents = [];
+    const port = { open: async () => { events.push('app'); }, close: async () => { events.push('app closed'); } };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
+    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
+      probeCurrentRuntime: true,
+      connection: { loader: {}, transport: { device: port, disconnect: async () => { events.push('first closed'); } } },
+      hardware: { cardId: 'lw-b0fe81f61b44', chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024 },
+    });
+    let first = true;
+    w.__LW_CONNECT_ESP_FOR_TEST__ = async ({ port: selected }: any) => {
+      if (selected !== port) throw new Error('Port changed');
+      events.push('recheck');
+      return {
+        loader: {
+          chip: { CHIP_NAME: 'ESP32-S3', readMac: async () => '44:1b:f6:81:fe:b0' },
+          detectFlashSize: async () => {
+            if (first) { first = false; throw new Error('Flash size unavailable'); }
+            return '16MB';
+          },
+        },
+        transport: { device: port, disconnect: async () => { events.push('recheck closed'); } },
+      };
+    };
+  });
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  const find = page.getByRole('button', { name: 'Find connected card' });
+  await find.click();
+  await expect(page.getByText('Flash size unavailable').first()).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__recheckEvents))
+    .toEqual(['first closed', 'app', 'app closed', 'recheck', 'recheck closed']);
+  await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+  await find.click();
+  await expect(page.getByTestId('install-card-identity')).toContainText('lw-b0fe81f61b44');
+  await expect(page.getByRole('button', { name: /Erase card/ })).toBeDisabled();
+});
+
 test('a USB version stamp keeps an unavailable update on the preserving path through retry', async ({ page }) => {
   await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
   let tickets = 0;

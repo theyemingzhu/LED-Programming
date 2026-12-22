@@ -9,10 +9,70 @@ import {
   USB_FIRMWARE_READ_CHUNK_SIZE,
   currentSignedImageVerificationTimeoutMs,
   espCanReportFirmwareIdentity,
+  hasErasedBootArea,
   parseLightweaverFirmwareIdentity,
   readLightweaverFirmwareIdentity,
 } from './usbFirmwareIdentity.js';
 import { STAMP_WINDOW_BYTES, encodeFirmwareVersionStamp } from '../../../packages/installer-core/src/firmware-stamp.js';
+
+const s3 = { chipName: 'ESP32-S3', flashSize: '16MB' };
+
+test('only three completely erased sectors on the supported S3 can skip the application probe', async () => {
+  const offsets = [];
+  const loader = {
+    FLASH_READ_TIMEOUT: 100_000,
+    async readFlash(address, length) {
+      assert.equal(this.FLASH_READ_TIMEOUT, 5_000);
+      assert.equal(length, 0x1000);
+      offsets.push(address);
+      return new Uint8Array(length).fill(0xff).buffer;
+    },
+  };
+  assert.equal(await hasErasedBootArea(loader, { ...s3, flashSize: '8MB' }), false);
+  assert.equal(await hasErasedBootArea(loader, { ...s3, chipName: 'ESP32' }), false);
+  assert.deepEqual(offsets, []);
+  assert.equal(await hasErasedBootArea(loader, s3), true);
+  assert.deepEqual(offsets, [0, 0x8000, 0x10000]);
+  assert.equal(loader.FLASH_READ_TIMEOUT, 100_000);
+});
+
+test('a single programmed byte, short sector or failed read preserves the runtime check', async () => {
+  for (const offset of [0, 0x8000, 0x10000]) {
+    for (const problem of ['programmed', 'truncated', 'failed']) {
+      const seen = [];
+      const loader = {
+        FLASH_READ_TIMEOUT: 80_000,
+        async readFlash(address, length) {
+          seen.push(address);
+          const sector = new Uint8Array(length).fill(0xff);
+          if (address === offset) {
+            if (problem === 'failed') throw new Error('USB dropped');
+            if (problem === 'truncated') return sector.slice(1);
+            sector[length - 1] = 0xfe;
+          }
+          return sector;
+        },
+      };
+      assert.equal(await hasErasedBootArea(loader, s3), false);
+      assert.equal(seen.at(-1), offset);
+      assert.equal(loader.FLASH_READ_TIMEOUT, 80_000);
+    }
+  }
+});
+
+test('leaving Find stops the erased check after the current sector and respects a shorter timeout', async () => {
+  let count = 0;
+  const loader = {
+    FLASH_READ_TIMEOUT: 1_200,
+    async readFlash(_, length) {
+      count++;
+      return new Uint8Array(length).fill(0xff);
+    },
+  };
+  assert.equal(await hasErasedBootArea(loader, s3, () => count > 0), false);
+  assert.equal(count, 1);
+  assert.equal(loader.FLASH_READ_TIMEOUT, 1_200);
+});
 
 const releases = [
   {

@@ -173,16 +173,37 @@ async function saveEvidence(page: Page, info: TestInfo, observed: object, search
   await info.attach(`connection-${label}-screen`, { path, contentType: 'image/png' });
 }
 
-test('a failed Studio runtime load offers a working reload', async ({ page, baseURL }) => {
-  let failLoad = true;
+test('a single lost Studio runtime download recovers on the same setup page without a click', async ({ page, baseURL }) => {
+  let attempts = 0;
   await blockUnmodelledLan(page);
   await startStudio(page, baseURL!, false, '', async () => {
-    await page.route('**/src/main.jsx*', route => failLoad ? route.abort('failed') : route.fallback());
+    await page.route('**/src/main.jsx*', route => ++attempts === 1 ? route.abort('connectionreset') : route.fallback());
+  });
+  await expect(page.getByTestId('card-link-status')).toBeVisible({ timeout: 12000 });
+  await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
+  await expect(page).toHaveURL(setup);
+  expect(attempts).toBe(2);
+  expect(await page.evaluate(() => (window as any).__firstConnectClicks)).toEqual([]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('a failed Studio runtime load offers a working reload', async ({ page, baseURL }) => {
+  let failLoad = true;
+  let attempts = 0;
+  await blockUnmodelledLan(page);
+  await startStudio(page, baseURL!, false, '', async () => {
+    await page.route('**/src/main.jsx*', route => {
+      attempts++;
+      return failLoad ? route.abort('failed') : route.fallback();
+    });
   });
   await expect(page.getByRole('alert')).toHaveText(/Studio could not open/);
+  expect(attempts).toBe(2);
   failLoad = false;
   await page.getByRole('button', { name: 'Reload Studio' }).click();
   await expect(page.getByTestId('card-link-status')).toBeVisible();
+  await expect(page.getByTestId('setup-connect-card')).toBeEnabled();
+  expect(attempts).toBe(3);
   await page.unrouteAll({ behavior: 'wait' });
 });
 
