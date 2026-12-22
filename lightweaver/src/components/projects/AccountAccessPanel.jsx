@@ -462,7 +462,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
 
   const identity = (
     <div className="cloud-account-session" data-testid="cloud-account-session">
-        <div className="cloud-identity">
+        <div className="cloud-identity" aria-live="polite" aria-atomic="true">
           <span className="cloud-identity-kicker">Signed in as</span>
           <strong title={library.session.displayName}>{library.session.displayName}</strong>
           {/* Passwordless accounts never type a username, so it means nothing to them. */}

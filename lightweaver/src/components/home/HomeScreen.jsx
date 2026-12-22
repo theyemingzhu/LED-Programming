@@ -164,6 +164,14 @@ export function HomeScreen({
     };
   }, []);
 
+  // Switching people replaces the button or form that had focus. Keep
+  // keyboard navigation inside the panel, without stealing a dialog's focus.
+  useLayoutEffect(() => {
+    if (page === 'account' && document.activeElement === document.body) {
+      backRef.current?.focus({ preventScroll: true });
+    }
+  }, [page, library.session.status, library.session.username]);
+
   // Page changes clear what belongs to the old page.
   useEffect(() => {
     setQuery('');

@@ -43,12 +43,13 @@
 .saved-account-name { display: grid; gap: 2px; }
 .saved-account-name > span { font-size: var(--text-caption); color: var(--text-mid); }
 .saved-account-action { font-weight: 600; color: var(--accent); }
-.saved-account > .btn { background: transparent; border-color: transparent; color: var(--text-mid); }
-.saved-account > .btn:hover { color: var(--text-hi); background: var(--bg-elev); }
+.saved-accounts .saved-account > .btn.ghost-sm { background: transparent; border-color: transparent; color: var(--text-mid); }
+.saved-accounts .saved-account > .btn.ghost-sm:hover { color: var(--text-hi); background: var(--bg-elev); }
 .saved-account-switch:disabled { opacity: .6; cursor: wait; }
 .saved-accounts-actions .btn { max-width: 100%; white-space: normal; }
 .saved-accounts .studio-sign-in { min-width: 0; }
 .home-account .cloud-account-session, .home-account .cloud-account-admin:not([open]) { max-width: 560px; }
+.home-account details.cloud-account-admin:not([open]) { display: block; padding-block: var(--space-3); }
 .home-account .cloud-identity { justify-items: start; gap: 2px; }
 .home-account .cloud-identity > strong { font-size: var(--text-body); }
 .home-account .cloud-identity > span { color: var(--text-mid); }

@@ -130,6 +130,7 @@ test('a trusted browser can add by Google, switch back and reopen without anothe
   await named(page, 'Switch to Woven Light').click();
   await expect(identity(page)).toContainText(second.displayName);
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0, { timeout: 3000 });
   await expect(page.getByTestId('project-name-edit')).toHaveText('Lantern at dusk');
   expect(writes(state)).toEqual(['/api/account/remember', '/api/account/switch', '/api/account/switch']);
   expect(state.calls.filter(c => c.path.endsWith('/switch')).map(c => c.expected)).toEqual(['woven', 'paper']);
