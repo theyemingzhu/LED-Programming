@@ -6,3 +6,7 @@ release/keys/lightweaver-release-public.pem -text
 lightweaver/public/firmware/** -text
 release/job-sources/** -text
 lightweaver/public/production/jobs/** -text
+
+# The public content policy pins the inline startup scripts by their bytes.
+# A Windows checkout must build the same installer entry as the release job.
+lightweaver/index.html text eol=lf
