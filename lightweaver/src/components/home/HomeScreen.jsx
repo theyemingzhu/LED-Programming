@@ -128,6 +128,7 @@ export function HomeScreen({
   }, []);
 
   const signedIn = library.session.status === 'authenticated';
+  const editedDraft = projectLifecycle?.editedRevision > 0 || projectLifecycle?.restored;
   const sessionSettled = library.session.status !== 'loading';
   const isOwner = signedIn && library.session.role === 'owner';
   const showArchived = signedIn && library.session.role !== 'customer';
@@ -457,13 +458,13 @@ export function HomeScreen({
       <section className="home-page home-account" data-testid="home-account-page">
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
           retryMethods={retryMethods} part="account" />
-        {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject && onSave
-          && (projectLifecycle?.editedRevision > 0 || projectLifecycle?.restored) && (
+        {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject
+          && (library.differentDraftAccount || (editedDraft && onSave)) && (
           <div className="home-card-row">
-            <p>{library.differentDraftAccount
-              ? 'Automatic online saving is off. Choose Save project to keep a copy in this account.'
+            <p role="status">{library.differentDraftAccount
+              ? `Automatic online saving is off. “${projectName || 'Untitled'}” isn’t linked to this account.`
               : `Save “${projectName || 'Untitled'}” online to open it on another computer.`}</p>
-            <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>
+            {editedDraft && onSave && <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>}
           </div>
         )}
         {!signedIn && library.session.status === 'unauthenticated' && !library.session.error?.reason && (

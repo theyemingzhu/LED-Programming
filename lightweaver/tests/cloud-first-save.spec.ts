@@ -347,6 +347,14 @@ test('worker switch on reload does not auto-link a matching shared project or ed
   await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
   await page.clock.runFor(2000);
+  await page.getByTestId('topbar-account').click();
+  const account = page.getByTestId('home-account-page');
+  await expect(account).toContainText(second.email);
+  await expect(account.getByText(/Automatic online saving is off\./)).toBeVisible({ timeout: 3000 });
+  await expect(account.getByText(/Automatic online saving is off\./)).toContainText('Paper Lantern');
+  await expect(account.getByRole('button', { name: 'Save project', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close Projects' }).click();
+  await expect(account).toHaveCount(0);
   await rename(page, 'Changed locally');
   await page.clock.runFor(3000);
   expect(projectWrites(second)).toEqual([]);
