@@ -190,6 +190,60 @@ for (const sameBoot of [true, false]) {
   });
 }
 
+for (const action of ['play', 'change', 'cancel']) {
+  test('a first pattern tap waits for the moved paired card without a popup or another tap, then ' + action, async ({ page }) => {
+    const old = '192.168.18.68';
+    const card = await installCable(page, true);
+    await installHttpsStudio(page, testBaseURL);
+    await page.route('http://' + old + '/**', route => route.abort('connectionrefused'));
+    await page.addInitScript(({ cardId, old }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({
+        version: 1, id: cardId, address: old, exactWritesRequired: true, pickerSelectionId: 'first',
+      }));
+      localStorage.setItem('lw_chip_card_host', old);
+      (window as any).__popups = 0;
+      window.open = () => { (window as any).__popups++; return null; };
+    }, { cardId, old });
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let reading = false;
+    await page.route('http://' + host + '/api/status*', async route => {
+      reading = true;
+      await hold;
+      return route.fallback();
+    });
+    const controls = () => card.requests.filter(r => r.method === 'POST' && r.path === '/api/control');
+    try {
+      await page.goto(STUDIO_ORIGIN + '/#screen=pattern', { waitUntil: 'domcontentloaded' });
+      await expect.poll(() => reading, { timeout: 12000 }).toBe(true);
+      await page.getByTestId('pattern-tile-plasma').click();
+      const pending = page.getByTestId('restart-preview');
+      await expect(pending).toContainText('Connecting to preview Plasma');
+      if (action === 'change') {
+        await page.getByTestId('pattern-tile-fire').click();
+        await expect(pending).toContainText('Connecting to preview Fire');
+      }
+      if (action === 'cancel') await pending.getByRole('button', { name: 'Cancel preview' }).click();
+      expect(controls()).toHaveLength(0);
+    } finally { release(); }
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+    expect(await page.evaluate(() => (window as any).__popups)).toBe(0);
+    await expect(page.getByTestId('restart-preview')).toHaveCount(0);
+    if (action === 'cancel') {
+      await page.waitForTimeout(1400);
+      expect(controls()).toHaveLength(0);
+    } else {
+      await card.waitForPlaying(action === 'change' ? 'fire' : 'plasma', 8000);
+      await expect(page.getByTestId('pattern-gate-notice')).toHaveCount(0);
+      expect(controls()).toHaveLength(1);
+    }
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('an open Studio tab follows its paired card to a new Wi-Fi address without a reload', async ({ page }) => {
   const old = '192.168.18.68';
   const card = await installCable(page, true);
