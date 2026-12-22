@@ -1476,12 +1476,39 @@ test('preserving update: older card offers one USB bootstrap and separates facto
   await expect(panel).toContainText('Keep USB connected until the card restarts.');
   await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
   await expect(panel).not.toContainText(/erase all|flash address|choose.*file/i);
+  await panel.getByRole('checkbox', { name: /selected USB card/i }).check();
   const recovery = page.getByText('Factory reset and reinstall', { exact: true });
   await expect(recovery).toBeHidden();
   await panel.getByText('Other recovery options', { exact: true }).click();
   await expect(recovery).toBeVisible();
   await recovery.click();
   await expect(page.getByText(/permanently removes Wi-Fi, projects, patterns, wiring, and settings/i)).toBeVisible();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID, { timeout: 3000 });
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toBeDisabled();
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+});
+
+test('a removed cable cannot carry an old USB inspection into an erase', async ({ page }) => {
+  await openPreservingFixture(page, 'usb');
+  await page.evaluate(() => {
+    const w = window as any;
+    const inspect = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+      const result = await inspect();
+      w.__inspectedCable = result.connection.transport.device;
+      return result;
+    };
+  });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  const panel = page.getByTestId('preserving-update-panel');
+  await panel.getByText('Other recovery options', { exact: true }).click();
+  await page.evaluate(() => { (window as any).__inspectedCable.connected = false; });
+  await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  await expect(page.getByTestId('usb-wifi-password')).toHaveCount(0);
 });
 
 test('preserving update: completed USB send visibly acknowledges readback verification', async ({ page }) => {

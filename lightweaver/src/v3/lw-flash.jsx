@@ -94,6 +94,7 @@ import {
   allowLanProbes,
   cardRestartedAfterUsbInspection,
   clearActiveUsbInspection,
+  getActiveUsbInspection,
   recordUsbHardwareEvidence,
   registerActiveUsbInspection,
   releaseActiveUsbInspection,
@@ -2740,16 +2741,24 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         storedHost: readStoredCardHost(), history: readStoredCardHostHistory(),
       }));
     };
+    const holdsUsbCard = (id) => Boolean(id && inspectionRef.current?.cardId === id
+      && getActiveUsbInspection() === inspectionRef.current && !inspectionReleaseRef.current
+      && !inspectionInvalidRef.current && loaderRef.current && transportRef.current
+      && transportRef.current.device?.connected !== false);
     const startFactoryReset = (expectedCardId = '') => {
-      if (resumeUsbBusyRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
+      if (findingRef.current || installingRef.current || resumeUsbBusyRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
+      // Changing from update to reset can keep the exact inspection still
+      // held here. Consent and Wi-Fi details never carry over with it.
+      const keepInspection = preservingMode === 'usb' && usbInspectionReady
+        && expectedCardId === cardState.hardware.cardId && holdsUsbCard(expectedCardId);
       setFactoryResetTarget(expectedCardId);
       setEraseConfirmed(false);
-      setCardState({ state: 'idle', hardware: null, error: '' });
+      if (!keepInspection) setCardState({ state: 'idle', hardware: null, error: '' });
       wifiInstallRef.current = null;
       clearWifiForm();
       setWifiStatus({ state: 'idle', message: '' });
       setInstallState('idle');
-      setSelectedStage('connect-card');
+      setSelectedStage(keepInspection ? 'install-safely' : 'connect-card');
     };
     const usbSetupRecovery = needsCardSetupPage ? (
       <section className="card install-action-card usb-wifi-form">
@@ -2877,6 +2886,12 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const install = async () => {
       if (!eraseConfirmed || invalidBeforeInstall || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
+      if (!holdsUsbCard(cardState.hardware.cardId)) {
+        setEraseConfirmed(false);
+        clearWifiForm();
+        setCardState({ state: 'error', hardware: null, error: 'Check this USB card again. Nothing was erased.' });
+        return;
+      }
       installingRef.current = true;
       setWifiPasswordVisible(false);
       if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
@@ -3237,7 +3252,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
           <header className="install-intro">
             <InstallHeading>{factoryReset ? 'Factory reset and reinstall' : preservingMode ? 'Update Lightweaver' : 'Install Lightweaver'}</InstallHeading>
-            {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card. Connect the card by USB to verify it before erasing.</p>}
+            {factoryReset && <p>Factory reset permanently removes Wi-Fi, projects, patterns, wiring, and settings from the card.
+              {cardState.state !== 'ready' && ' Connect the card by USB to verify it before erasing.'}</p>}
             {!preservingMode && releaseState.state !== 'ready' && <div className={`install-release ${releaseState.state}`} role="status">
               {releaseState.state === 'loading' && 'Verifying the official Lightweaver release…'}
               {releaseState.state === 'error' && `Official firmware could not be verified. Nothing can be installed. ${releaseState.error}`}
