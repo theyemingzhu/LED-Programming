@@ -1199,8 +1199,7 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   const installTaskOpen = cardRoute.get('task') === 'install-project';
   const projectHeading = useRef(null);
   const settingsHeading = useRef(null);
-  const showProjectStart = home && !showPublicWorkerStart
-    && (route.section === 'overview' || (!freshWorkspace && !['pair-card', 'configure-wifi', 'update-firmware'].includes(sharedJourney.taskId)))
+  const showProjectStart = route.section === 'overview' && !showPublicWorkerStart
     && !installIntentOpen && !cardRoute.get('task') && !wiringTestActive && !cardBlackedOut
     && !['updating', 'update-recovering', 'wrong-card', 'update-rolled-back', 'wiring-test-restart', 'discovery-setup'].includes(cardLifecycle?.state);
   const canContinue = !freshWorkspace && Boolean(currentProject?.name);
