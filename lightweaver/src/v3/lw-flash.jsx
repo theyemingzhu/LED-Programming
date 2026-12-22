@@ -123,6 +123,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return disconnectESP(loader, transport);
   }
 
+  function openInspectionPort(port) {
+    const testConnect = import.meta.env.DEV && window.__LW_CONNECT_ESP_FOR_TEST__;
+    return typeof testConnect === 'function' ? testConnect({ port }) : connectESP({ port });
+  }
+
   function TechnicianFlashScreen({ embedded = false } = {}) {
     const hasWebSerial = typeof navigator !== 'undefined' && 'serial' in navigator;
 
@@ -2286,17 +2291,16 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             return;
           }
         }
-        const found = testFindCard
-          ? await testFindCard()
-          : await replaceInstallConnection({
+        const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
-          connect: () => connectESP(helloPort ? { port: helloPort } : {}),
+          connect: () => openInspectionPort(port),
           verify: async candidate => {
             const inspected = await inspectConnectedESP(candidate.loader, candidate.chip);
             return { ...inspected, ...validateInstallHardware(inspected) };
           },
           disconnect: candidate => releaseInspectedConnection(candidate?.loader, candidate?.transport),
-          });
+        });
+        const found = testFindCard ? await testFindCard() : await inspectPort(helloPort, previous);
         let { connection, hardware } = found;
         if (!mountedRef.current) {
           await releaseInspectedConnection(connection.loader, connection.transport);
@@ -2348,17 +2352,21 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           } catch {
             // Blank and older cards may not speak this app protocol. Re-enter
             // ROM on the same granted port, then retain the existing installer.
-            connection = await connectESP({ port });
-            const reinspected = await inspectConnectedESP(connection.loader, connection.chip);
-            hardware = { ...reinspected, ...validateInstallHardware(reinspected) };
-            if (hardware.cardId !== expected.cardId) {
+            // The second inspection owns a new transport too. The same
+            // cleanup must run if a register read or validation fails.
+            if (!mountedRef.current) return;
+            ({ connection, hardware } = await inspectPort(port));
+            if (!mountedRef.current || hardware.cardId !== expected.cardId) {
               await releaseInspectedConnection(connection.loader, connection.transport);
+              if (!mountedRef.current) return;
               throw new Error('USB reconnected to a different card. No firmware or Wi-Fi details were written.');
             }
           }
           if (runtimeSession) {
             try {
+              if (!mountedRef.current) { await runtimeSession.close(); return; }
               const record = await persistProject();
+              if (!mountedRef.current) { await runtimeSession.close(); return; }
               const started = beginCardCommissioning({
                 source: 'web-serial', operation: 'inspect-card', projectRecord: record,
                 projectRevision: projectLifecycle.editedRevision,
@@ -2369,6 +2377,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               if (!await writeCardCommissioning(started)) {
                 throw new Error('Studio could not save the card setup recovery step. Nothing was sent over USB.');
               }
+              if (!mountedRef.current) { await runtimeSession.close(); return; }
               const running = { ...hardware, ...runtimeSession.identity, source: 'usb-runtime' };
               setCardState({ state: 'ready', hardware: running, error: '' });
               setUsbFirmwareRead({ state: 'done', progress: 1, bytesRead: 0, totalBytes: 0 });
@@ -2663,10 +2672,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // retained port (or manual recovery's newly selected port) gets the
         // exact MAC check before the existing software reset; this path never
         // writes firmware or Wi-Fi credentials.
-        const testConnect = import.meta.env.DEV && window.__LW_CONNECT_ESP_FOR_TEST__;
-        const connection = await (typeof testConnect === 'function'
-          ? testConnect({ port: selectedPort })
-          : connectESP({ port: selectedPort }));
+        const connection = await openInspectionPort(selectedPort);
         selectedPort = connection.transport?.device;
         let exactHardware = false;
         try {
