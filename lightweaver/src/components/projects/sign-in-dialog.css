@@ -127,18 +127,6 @@
   font-size: var(--text-caption); font-weight: 700;
 }
 
-/* Projects panel, signed out: one short card that opens the window. */
-.cloud-sign-in-prompt {
-  display: grid; gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  background: var(--bg-elev);
-}
-.cloud-sign-in-prompt strong { color: var(--text-hi); font-size: var(--text-card-title); }
-.cloud-sign-in-prompt p { margin: 0; color: var(--text-mid); font-size: var(--text-small); }
-.cloud-sign-in-prompt .btn { justify-self: start; min-height: var(--lw-tap); }
-
 @keyframes sign-in-flow { to { stroke-dashoffset: -164; } }
 @keyframes sign-in-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @keyframes sign-in-rise { from { opacity: 0; transform: translateY(8px) scale(0.985); } }

@@ -912,7 +912,7 @@ function OfflineStatusControl({ state, onActivate }) {
       },
       'unsaved-project-transition': {
         label: 'Save, then update',
-        title: 'A Studio update is ready. Updating reloads Studio, so save the project first (Save project, top right), then press this again.',
+        title: 'A Studio update is ready. Before reloading, open Projects and choose Save project. Then try the update again.',
       },
       'no-update-waiting': {
         label: 'No update waiting',

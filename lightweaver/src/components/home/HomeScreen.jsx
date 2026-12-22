@@ -206,6 +206,7 @@ export function HomeScreen({
     ? records.find(record => record.id === activeRecordId && record.project?.id === project.id) || null
     : null;
   const fileEntry = files.find(entry => entry.projectId === project.id) || null;
+  const savedInBrowser = browserRecord && !projectHasUnsavedChanges && projectLifecycleLabel === 'Saved in browser';
   // Only the first Card screen asks for this shortcut. Leave Recent intact
   // whenever it has work to open, a draft, or a recovery warning to show.
   const emptyStart = openingSavedWork && page === 'recent' && !items.length
@@ -240,13 +241,13 @@ export function HomeScreen({
     }
   };
 
+  const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
   const emptyTextFor = () => {
     if (page === 'files') {
       return fileSupport
         ? 'No files remembered yet. Save a copy to computer or open a file, and it shows here.'
         : 'No files are remembered in this browser.';
     }
-    const narrowed = query.trim() || hasArtwork || onCard || filter !== 'all';
     if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet.';
     if (page === 'archived') return 'No archived projects.';
     if (page === 'online') {
@@ -276,7 +277,9 @@ export function HomeScreen({
     />
   );
 
-  const toolbar = (
+  // Keep the controls when a filter hides the last result or a library is still loading.
+  const emptyGuestLibrary = !items.length && !narrowed && !query && !signedIn && sessionSettled;
+  const toolbar = emptyGuestLibrary ? null : (
     <div className="home-toolbar" role="search">
       <label className="home-search">
         <span className="sr-only">Search projects</span>
@@ -373,13 +376,13 @@ export function HomeScreen({
             {openFile}
             <button type="button" className="btn" onClick={() => {
               onChangePage('recent');
-              requestAnimationFrame(() => searchRef.current?.focus());
+              requestAnimationFrame(() => (searchRef.current || backRef.current)?.focus());
             }}>All projects</button>
           </div>
           {inlineSignIn ? (
             <PasswordlessSignIn variant="saved" methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} />
           ) : (
-            <HomeSignedOut library={library} googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
+            <HomeSignedOut googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
           )}
         </div>
       </section>
@@ -391,7 +394,7 @@ export function HomeScreen({
     body = (
       <div className="home-online cloud-library" data-testid="project-library-panel">
         {!signedIn ? (
-          <HomeSignedOut library={library} googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
+          <HomeSignedOut googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
         ) : (
           <>
             <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
@@ -474,6 +477,9 @@ export function HomeScreen({
     );
   }
 
+  // Put the library sign-in first in reading and Tab order, including on a small phone.
+  const libraryFirst = page === 'online' && !signedIn;
+  const pageBody = <div className="home-body" key={page} id="home-body">{body}</div>;
   return (
     <section {...dialogProps} className="home">
       <aside className="home-side">
@@ -482,8 +488,8 @@ export function HomeScreen({
           {onNew && <button type="button" className="btn primary" onClick={() => void onNew()}>New project</button>}
           {openFile}
         </div>
-        <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} />
+        <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
+        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={page !== 'online' && page !== 'account'} />
       </aside>
 
       <div className="home-main">
@@ -491,6 +497,7 @@ export function HomeScreen({
           <h2 className="home-title">{pieceArtwork?.name || TITLES[page] || 'Recent'}</h2>
           {pieceArtwork && <button type="button" className="btn" onClick={() => onOpenPiece('')}>All pieces</button>}
         </header>
+        {libraryFirst && pageBody}
 
         {!pieceArtwork && <div className="home-open-now">
           <div className="home-open-now-info" data-testid="projects-current">
@@ -500,7 +507,7 @@ export function HomeScreen({
               {projectHasUnsavedChanges && (
                 <span className="proj-dirty" data-testid="projects-current-dirty" role="img" aria-label="Unsaved changes" title="Unsaved changes" />
               )}
-              {!library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
+              {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
               {describeAssociation({
@@ -527,9 +534,7 @@ export function HomeScreen({
           </div>
         </div>}
 
-        <div className="home-body" key={page} id="home-body">
-          {body}
-        </div>
+        {!libraryFirst && pageBody}
       </div>
       <HomeDialogs actions={actions} library={library} />
     </section>

@@ -304,11 +304,12 @@ test('the untouched card screen survives a refresh and keeps projects and design
   await expect(projects.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
   await expect(projects.getByRole('button')).toHaveCount(5);
   await projects.getByRole('button', { name: 'All projects', exact: true }).press('Enter');
-  await expect(projects.getByRole('searchbox')).toBeFocused();
+  await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
+  await expect(projects.getByRole('search')).toHaveCount(0);
   await expect(projects.getByRole('button', { name: 'Online library', exact: true })).toBeVisible();
   await projects.getByRole('button', { name: 'On this device', exact: true }).click();
   await expect(projects.getByTestId('projects-current')).toBeVisible();
-  await expect(projects.getByRole('searchbox')).toBeVisible();
+  await expect(projects.getByRole('searchbox')).toHaveCount(0);
   await expect(projects.getByTestId('autosave-status')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(projects).toBeHidden();
@@ -348,7 +349,137 @@ test('opening saved work respects Google-only access and stays separate from the
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   await expect(projects.getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
   await expect(projects.getByTestId('projects-current')).toBeVisible();
-  await expect(projects.getByRole('searchbox')).toBeFocused();
+  await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
+  await expect(projects.getByRole('searchbox')).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+  const library = projects.getByTestId('project-library-panel');
+  await expect(library.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(library.getByRole('textbox', { name: 'Email address' })).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Save project', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await save.getByRole('button', { name: 'Save online' }).click();
+  await expect(save.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(save.getByRole('textbox', { name: 'Email address' })).toHaveCount(0);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+for (const width of [320, 1280]) {
+  test(`guest project sign-in is in place in both Online library and Save online at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 650 });
+    const fixture = await strangerAt(page, '', { email: true });
+    await page.getByTestId('front-door-studio').click();
+    await page.getByTestId('topbar-projects').click();
+    const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+    await expect(projects.getByRole('search')).toHaveCount(0);
+    await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
+    await expect(projects.getByRole('button', { name: 'Open file…' })).toBeVisible();
+    await projects.getByRole('button', { name: 'Online library', exact: true }).click();
+    const library = projects.getByTestId('project-library-panel');
+    await expect(library.getByRole('button', { name: 'Continue with Google' })).toBeInViewport();
+    await expect(library.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+    await expect(library.getByRole('button', { name: 'Email me a code' })).toBeInViewport();
+    await expect(projects.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(projects.getByTestId('projects-current')).toBeVisible();
+    await projects.getByRole('button', { name: 'Save project', exact: true }).click();
+    const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+    await save.getByRole('button', { name: 'Save online', exact: true }).press('Enter');
+    await expect(save.getByRole('button', { name: 'Continue with Google' })).toBeInViewport();
+    await expect(save.getByRole('button', { name: 'Use email instead' })).toHaveCount(0);
+    const email = save.getByRole('textbox', { name: 'Email address' });
+    await expect(email).toHaveValue('');
+    await expect(email).toHaveAccessibleDescription(/approved/);
+    await expect(save.getByRole('button', { name: 'Email me a code' })).toBeInViewport();
+    await expect(save.getByRole('button', { name: 'Save in browser' })).toBeInViewport();
+    expect(await save.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(save).toBeHidden();
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
+
+test('guest project pages fit without sideways scrolling and remain reachable after resizing', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByTestId('topbar-projects').click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  const nav = projects.getByRole('navigation', { name: 'Project libraries' });
+  const more = nav.getByRole('combobox', { name: 'More project pages' });
+  await expect(more).toBeInViewport();
+  await expect(nav.getByRole('button')).toHaveCount(2);
+  expect(await nav.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await more.press('ArrowDown');
+  await expect(projects.getByRole('heading', { level: 2, name: 'Account', exact: true })).toBeVisible();
+  await more.press('ArrowDown');
+  await expect(projects.getByRole('heading', { level: 2, name: 'On this device', exact: true })).toBeVisible({ timeout: 2200 });
+  for (const label of ['On this device', 'Files on this computer', 'Account', 'Artworks and places', 'Cards']) {
+    await more.selectOption({ label });
+    await expect(projects.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
+    await expect(more.locator('option:checked')).toHaveText(label);
+  }
+  await nav.getByRole('button', { name: 'Online library', exact: true }).click();
+  await expect(more).toHaveValue('');
+  await expect(projects.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(more).toBeHidden();
+  await expect(nav.getByRole('button')).toHaveCount(7);
+  await expect(nav.getByRole('button', { name: 'Online library' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(projects).toBeHidden();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('guest project stays usable when sign-in options are offline, then offers them in place', async ({ page }) => {
+  const fixture = new LibraryFixture(null, 'guest@example.test');
+  fixture.markFrontDoorSeen = false;
+  fixture.emailSignInAs = 'client';
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  let offline = true;
+  await page.route('**/api/account/methods', route => offline ? route.abort('internetdisconnected') : route.fallback());
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByTestId('topbar-projects').click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await expect(projects.getByRole('button', { name: 'Close Projects' })).toBeFocused();
+  await expect(projects.getByRole('search')).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Save project', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await save.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect(save.getByRole('button', { name: 'Save in browser' })).toBeEnabled();
+  await expect(save.getByRole('textbox', { name: 'Email address' })).toHaveCount(0);
+  offline = false;
+  await save.getByRole('button', { name: 'Try again' }).click();
+  await expect(save.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+  await expect(save.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+  await expect(save.getByRole('button', { name: 'Save in browser' })).toBeEnabled();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('guest project filters return with the first browser save and survive an empty result', async ({ page }) => {
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  const menu = page.getByTestId('topbar-projects');
+  await menu.click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await expect(projects.getByRole('search')).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Save project', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await save.getByRole('button', { name: 'Save online', exact: true }).click();
+  await expect(save.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+  await save.getByRole('button', { name: 'Save in browser' }).click();
+  await expect(save).toBeHidden();
+  await menu.click();
+  const search = projects.getByRole('searchbox', { name: 'Search projects' });
+  await expect(search).toBeFocused();
+  await expect(projects.getByTestId('projects-association')).toHaveText('Saved in this browser');
+  await expect(projects.getByTestId('projects-current').getByText('Saved in browser', { exact: true })).toHaveCount(0);
+  await search.fill('nonexistent123');
+  await expect(projects.getByText('No projects match.', { exact: true })).toBeVisible();
+  await expect(projects.getByRole('button', { name: 'List view' })).toBeVisible();
+  await search.clear();
+  await expect(projects.getByRole('button', { name: 'Open Untitled Project', exact: true })).toBeVisible();
   expect(fixture.emailCodeRequests).toEqual([]);
 });
 
