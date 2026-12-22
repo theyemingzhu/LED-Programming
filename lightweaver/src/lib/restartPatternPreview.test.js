@@ -29,6 +29,14 @@ test('a first tap waits only for this paired card and visible editor', () => {
   const decide = change => previewAfterRestore(pick, { ...state, paired, link: moved, ...change });
   assert.equal(decide({ restoring: true }), 'wait');
   assert.equal(decide({}), 'preview');
+  const afterDrop = priorBoot => previewAfterRestore({ ...pick, plan: { ...plan, priorBoot } }, { ...state, paired, link: moved });
+  assert.equal(afterDrop(moved.validatedBootId), 'preview');
+  assert.equal(afterDrop('different-boot'), 'unavailable');
+  const confirming = { ...moved, state: 'revalidating', readiness: null };
+  const pending = { ...pick, plan: { ...plan, priorBoot: moved.validatedBootId } };
+  assert.equal(previewAfterRestore(pending, { ...state, paired, link: confirming, ready: false }), 'wait');
+  assert.equal(previewAfterRestore(pending, { ...state, paired, link: confirming, active: false }), 'cancel');
+  assert.equal(previewAfterRestore(pending, { ...state, paired, link: confirming, now: 32000 }), 'cancel');
   for (const change of [
     { paired: { ...paired, id: 'other' } }, { paired: { ...paired, pickerSelectionId: 'next' } },
     { projectId: 'other' }, { generation: 6 }, { active: false }, { now: 32000 },

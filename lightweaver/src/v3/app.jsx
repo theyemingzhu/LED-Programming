@@ -1893,10 +1893,16 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Once per loss of an established direct connection. Another missed
   // ping at the same address must never keep reopening a USB port.
   const droppedHost = droppedCardHost(cardLink);
+  const [checkingMovedCard, setCheckingMovedCard] = useState(false);
   useEffect(() => {
-    if (!droppedHost) return undefined;
+    if (!droppedHost) {
+      setCheckingMovedCard(false);
+      return undefined;
+    }
     const controller = new AbortController();
-    void bootstrapStudioCardConnection({ reconnectSignal: controller.signal }).catch(() => {});
+    setCheckingMovedCard(true);
+    const finish = () => { if (!controller.signal.aborted) setCheckingMovedCard(false); };
+    void bootstrapStudioCardConnection({ reconnectSignal: controller.signal }).then(finish, finish);
     return () => controller.abort();
   }, [droppedHost, cardLink.expectedCard?.id]);
   useEffect(() => {
@@ -3404,7 +3410,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   }, [roomKey, underlyingView]);
   const screenProps = {
     connected: connected,
-    restoringCardConnection,
+    // Patterns can wait for the same verified return on a tab left open.
+    // Keep the link's own status polling active during address recovery.
+    restoringCardConnection: restoringCardConnection || checkingMovedCard,
     cardHost: cardLink.host || cardStatus.host,
     cardLink: cardLink,
     cardLifecycle: cardLifecycle,

@@ -3414,6 +3414,7 @@ function writeSectionDisplayOrder(projectId, ids) {
           setRestartPick({
             restoring: true, plan: {
               cardId: paired.id, picker: paired.pickerSelectionId || '', disconnect: cardLink.disconnectGeneration,
+              priorBoot: cardLink.state === 'reconnecting' ? cardLink.validatedBootId : '',
               projectId, generation: projectLifecycle.generation,
             },
             look: nextLook, targetId: target.id, ranges: target.ranges,

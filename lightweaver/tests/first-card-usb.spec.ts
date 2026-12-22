@@ -221,8 +221,8 @@ for (const action of ['play', 'change', 'cancel']) {
       const pending = page.getByTestId('restart-preview');
       await expect(pending).toContainText('Connecting to preview Plasma');
       if (action === 'change') {
-        await page.getByTestId('pattern-tile-fire').click();
-        await expect(pending).toContainText('Connecting to preview Fire');
+        await page.getByTestId('pattern-tile-aurora').click();
+        await expect(pending).toContainText('Connecting to preview Aurora');
       }
       if (action === 'cancel') await pending.getByRole('button', { name: 'Cancel preview' }).click();
       expect(controls()).toHaveLength(0);
@@ -234,9 +234,10 @@ for (const action of ['play', 'change', 'cancel']) {
       await page.waitForTimeout(1400);
       expect(controls()).toHaveLength(0);
     } else {
-      await card.waitForPlaying(action === 'change' ? 'fire' : 'plasma', 8000);
+      const expected = action === 'change' ? 'aurora' : 'plasma';
+      await card.waitForPlaying(expected, 8000);
       await expect(page.getByTestId('pattern-gate-notice')).toHaveCount(0);
-      expect(controls()).toHaveLength(1);
+      expect(controls().map(r => r.body?.patternId)).toEqual([expected]);
     }
     expect(await page.evaluate(() => (window as any).__firstUsb))
       .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
@@ -244,22 +245,26 @@ for (const action of ['play', 'change', 'cancel']) {
   });
 }
 
-test('an open Studio tab follows its paired card to a new Wi-Fi address without a reload', async ({ page }) => {
+for (const tap of [false, true]) test('an open Studio tab follows its paired card to a new Wi-Fi address '
+  + (tap ? 'and plays a tap made during reconnection' : 'without a reload'), async ({ page }) => {
   const old = '192.168.18.68';
   const card = await installCable(page, true);
   await card.install(page, [old]);
   await installHttpsStudio(page, testBaseURL);
   let moved = false;
   let checks = 0;
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
   await page.route(`http://${old}/api/status*`, route => {
     if (moved) return route.abort('connectionrefused');
     const status = card.handleBridge('status', {}).response as { wifi: Record<string, unknown> };
     return route.fulfill({ json: { ...status, wifi: { ...status.wifi, ip: old, stationIp: old } },
       headers: { 'Access-Control-Allow-Origin': '*' } });
   });
-  await page.route(`http://${host}/api/status*`, route => {
+  await page.route(`http://${host}/api/status*`, async route => {
     if (!moved) return route.abort('connectionrefused');
     checks++;
+    if (tap) await ready;
     return route.fallback();
   });
   await page.addInitScript(({ cardId, old }) => {
@@ -270,8 +275,22 @@ test('an open Studio tab follows its paired card to a new Wi-Fi address without 
   const link = page.getByTestId('card-link-status');
   await expect(link).toHaveAttribute('aria-label', /· Connected/i);
   expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(0);
+  if (tap) {
+    await page.getByRole('button', { name: 'Patterns', exact: true }).first().click();
+    await page.getByTestId('pattern-tile-plasma').waitFor();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
+      { timeout: 15000 }).toBe('lwproj-matrix-piece');
+    await page.route(`http://${old}/**`, route => route.abort('connectionrefused'));
+  }
   moved = true;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  if (tap) {
+    try {
+      await expect.poll(() => checks, { timeout: 9000 }).toBeGreaterThan(0);
+      await page.getByTestId('pattern-tile-plasma').click();
+      expect(card.requests.filter(r => r.path === '/api/control')).toHaveLength(0);
+    } finally { release(); }
+  }
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host')), { timeout: 10000 }).toBe(host);
   await expect(link).toHaveAttribute('aria-label', /· Connected/i);
   expect(checks).toBeGreaterThanOrEqual(2);
@@ -279,7 +298,14 @@ test('an open Studio tab follows its paired card to a new Wi-Fi address without 
     .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
   expect(await page.evaluate(() => (window as any).__firstUsb))
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
-  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  if (tap) {
+    await card.waitForPlaying('plasma', 7000);
+    await expect(page.getByTestId('pattern-gate-notice')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(page.context().pages()).toHaveLength(1);
+  }
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability').map(r => r.path))
+    .toEqual(tap ? ['/api/control'] : []);
   await finishHostedCheck(page, card);
 });
 

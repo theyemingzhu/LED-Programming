@@ -42,9 +42,13 @@ export function previewAfterRestore(pick, { link, paired, projectId, generation,
     || !link || link.disconnectGeneration !== plan.disconnect || link.handoffCorrelation
     || link.transport === 'bridge' || link.reason === 'disconnected-by-user'
     || [link.card, link.expectedCard, link.discoveredCard].some(card => card?.id && card.id !== plan.cardId)) return 'cancel';
-  if (restoring) return 'wait';
+  // An open tab verifies the new address and then independently confirms
+  // the same boot. The first step can finish one render before the second.
+  if (restoring || (plan.priorBoot && link.state === 'revalidating'
+    && link.host === paired.address && link.validatedBootId === plan.priorBoot)) return 'wait';
   const live = link.readiness;
   if (!ready || link.state !== 'connected-direct' || !link.host || link.host !== paired.address
+    || (plan.priorBoot && plan.priorBoot !== live?.bootId)
     || !live?.bootId || live.bootId !== link.validatedBootId || live.cardId !== plan.cardId || link.card?.id !== plan.cardId
     || live.playbackReady !== true || live.commandReady !== true
     || playbackOccupied(live)) return 'unavailable';
