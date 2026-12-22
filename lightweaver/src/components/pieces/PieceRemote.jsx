@@ -15,7 +15,7 @@ import {
   BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, candidateHosts, findPiece, localNetworkAnswer, nothingFoundSentence, sendToOne,
 } from '../../lib/placeSession.js';
 import { brightnessPercent, lookTiles, pieceShape, remoteStatusLine, sliderToBrightness } from '../../lib/pieceLooks.js';
-import { IconPause, IconPlay, IconRefresh } from '../card/CardIcons.jsx';
+import { IconPause, IconPlay, IconPower, IconRefresh } from '../card/CardIcons.jsx';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { useReadOnlyArtwork } from '../../state/useReadOnlyArtwork.js';
@@ -147,7 +147,9 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
     setSentence('');
     setPiece(current => {
       if (!current) return current;
-      if (action.kind === 'look-id') return { ...current, currentLookId: action.lookId };
+      // Choosing a look turns the card's lights on.
+      if (action.kind === 'look-id') return { ...current, currentLookId: action.lookId, blackout: false };
+      if (action.kind === 'power') return { ...current, blackout: !action.on };
       if (action.kind === 'brightness') return { ...current, brightness: current.ceiling === null ? action.value : Math.min(action.value, current.ceiling) };
       if (action.kind === 'playlist') return { ...current, playing: action.verb === 'play' };
       return current;
@@ -170,6 +172,7 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
   const shape = useMemo(() => pieceShape(strips), [strips]);
   const tiles = useMemo(() => lookTiles(reachable ? piece : { looks: lastLooks.current, currentLookId: '' }), [piece, reachable]);
   const selected = tiles.find(tile => tile.selected) || null;
+  const off = reachable && piece.blackout === true;
   const status = remoteStatusLine({ finding, piece, sentence });
   // One line: the playing Moment and its time left, or the Moment being stayed on. Time left appears when the
   // piece reading carries the card's playlist block (`piece.playlist`); without it the name alone is shown.
@@ -232,14 +235,14 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
 
       <section className="piece-remote-stage" data-testid="piece-stage" aria-label={`${artwork.name}, as it looks now`}>
         {shape.points.length > 0 ? (
-          <span className="piece-stage-shape" data-dim={missing ? 'yes' : 'no'}>
+          <span className="piece-stage-shape" data-dim={missing || off ? 'yes' : 'no'}>
             <PatternShapeTile patternId={stageId || SHAPE_ONLY_LOOK} palette={paletteOf(stageId || SHAPE_ONLY_LOOK)}
-              points={shape.points} geometryHash={shape.hash} live={reachable} />
+              points={shape.points} geometryHash={shape.hash} live={reachable && !off} />
           </span>
         ) : <span className="piece-stage-empty" aria-hidden="true" />}
         {!missing && !prePrompt && (
           <p className="piece-remote-status" role="status" data-testid="piece-status">
-            <span>{status}</span>
+            <span>{off ? `${status} · Lights off` : status}</span>
             {nowText && <span data-testid="piece-now">{` · ${nowText}`}</span>}
           </p>
         )}
@@ -298,10 +301,10 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
           <li key={tile.id}>
             <button type="button" className="piece-look" data-testid={`piece-look-${tile.id}`}
               aria-pressed={tile.selected} disabled={!reachable || sending}
-              onClick={() => { if (!tile.selected) void send({ kind: 'look-id', lookId: tile.id }); }}>
+              onClick={() => { if (!tile.selected || off) void send({ kind: 'look-id', lookId: tile.id }); }}>
               {shape.points.length > 0 && (
                 <PatternShapeTile patternId={tile.drawId} palette={paletteOf(tile.drawId)} points={shape.points}
-                  geometryHash={shape.hash} live={tile.selected && reachable} />
+                  geometryHash={shape.hash} live={tile.selected && reachable && !off} />
               )}
               <span className="piece-look-name">{tile.name}</span>
             </button>
@@ -311,11 +314,16 @@ export default function PieceRemote({ secure = pageIsSecure(), permissions = glo
       )}
 
       {reachable && !intro && (
-      <div className="piece-remote-dock" role="group" aria-label="Brightness and playing">
+      <div className="piece-remote-dock" role="group" aria-label="Brightness, power and playing">
         <input ref={sliderRef} type="range" className="lw piece-brightness" min="0" max="100" step="1"
           data-testid="piece-brightness" aria-label="Brightness" disabled={!reachable || sending || slider === null}
           value={percentNow} style={{ '--fill': `${percentNow}%` }} onChange={event => setSlider(Number(event.target.value))} />
         <output className="piece-brightness-value" aria-hidden="true">{slider === null ? '' : `${percentNow}%`}</output>
+        <button type="button" className="piece-icon piece-playpause" data-testid="piece-power"
+          aria-label={off ? 'Turn lights on' : 'Turn lights off'} title={off ? 'Turn lights on' : 'Turn lights off'}
+          aria-pressed={off} disabled={sending} onClick={() => void send({ kind: 'power', on: off })}>
+          <IconPower size={20} />
+        </button>
         <button type="button" className="piece-icon piece-playpause" data-testid="piece-playpause"
           aria-label={piece?.playing ? 'Stay' : 'Carry on'} title={piece?.playing ? 'Stay' : 'Carry on'}
           disabled={!reachable || sending}

@@ -371,6 +371,14 @@ test('relative tuning reads, saves, and recalls the exact look session', async (
   const looks = page.getByRole('button', { name: 'Looks', exact: true });
   const save = page.getByRole('button', { name: 'Save adjustments' });
   await expect(brightness).toHaveValue('100');
+  // Pace: the middle is 1x and the far right is 2x, sent through the same tuning path.
+  const pace = page.getByRole('slider', { name: 'Pace' });
+  await expect(pace).toHaveValue('0');
+  await pace.fill('100');
+  await expect.poll(() => live.speedScale).toBe(2);
+  await pace.fill('0');
+  await expect.poll(() => live.speedScale).toBe(1);
+  changes.length = 0;
   await brightness.focus();
   await brightness.fill('50');
   await brightness.press('Tab');
@@ -496,3 +504,24 @@ for (const [width, height] of [[393, 852], [375, 667]] as const) {
     if (width === 393) { await page.setViewportSize({ width: 1280, height: 800 }); await page.screenshot({ path: test.info().outputPath('wp4-desktop-1280x800.png') }); }
   });
 }
+
+test('looks are pictured on the piece’s own shape when this phone has it', async ({ page }) => {
+  const looks = [{ id: 'aurora', label: 'Aurora', mode: 'procedural', zones: [] }, { id: 'ember', label: 'Ember', mode: 'procedural', zones: [] }, ...samplePatterns.slice(0, 1)];
+  await mockClientCard(page, { patterns: looks });
+  await page.addInitScript(() => {
+    const pixels = Array.from({ length: 60 }, (_, i) => ({ x: Math.cos(i / 10) * 100, y: Math.sin(i / 10) * 100 }));
+    localStorage.setItem('lw_autosave_v3', JSON.stringify({ id: 'client-artwork', layout: { strips: [{ id: 's', pixels }] } }));
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connect(page);
+  await expect(page.getByTestId('player-look-aurora').locator('svg circle')).toHaveCount(48);
+  await expect(page.getByTestId('player-look-ember').locator('svg circle')).toHaveCount(48);
+  // A look the bank cannot draw keeps its swatch.
+  await expect(page.getByTestId('player-look-installed_Moon').locator('svg')).toHaveCount(0);
+  // Only the look that is on moves.
+  const fills = (id: string) => page.getByTestId(`player-look-${id}`).locator('circle').evaluateAll(dots => dots.map(dot => dot.getAttribute('fill')).join());
+  const [on, off] = [await fills('aurora'), await fills('ember')];
+  await expect.poll(() => fills('aurora')).not.toBe(on);
+  expect(await fills('ember')).toBe(off);
+  await page.screenshot({ path: test.info().outputPath('player-pictures.png') });
+});

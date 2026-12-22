@@ -9,6 +9,7 @@ import {
   compileGroupingMap, duplicateLayer, moveNodes, playsOwnLook, releaseNodes, removeGrouping, removeLayer, renameGrouping, renameLayer, seedGrouping,
   resolveGrouping, selectGrouping, setLayerLook, setLayerLookOn, setStripLook, stripIdsIn, stripLookOf, stripRef, swatchOf, swatchUsage, unsortedStripIds,
 } from '../../../lib/groupings.js';
+import { galleryPaceAll, galleryPaceSentence } from '../../../lib/galleryPaceAll.js';
 import { bandOfReact, groupingReactsToSound, spreadPlayers, spreadSoundAcrossLayers, soundOffForLayers } from '../../../lib/soundSpread.js';
 import { arrangementUseCounts, renamePlaylistComps, repointPlaylistArrangement } from '../../../lib/playlistArrangements.js';
 import { playlistContainsComp, withCompInController } from '../../../lib/cardPlaylist.js';
@@ -144,7 +145,7 @@ export function nextCompNumber(groupings) {
 }
 
 export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiringLocked, onLockWiring, onUnlockWiring, onMode = null, symmetryRequest = 0, onPatternDrop, onPatternLanded, liveSlot = null, livePhone = false, onGuideStrip = null, onCutPreview = null, exploreSlot = null, sideCollapse = null, toolsAvailable = false, controlSlot = null, build = null }) {
-  const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry } = useProject();
+  const { projectId, selectStrips, sectionTargets, standaloneController, setStandaloneController, compiledWiring, layoutSymmetry, patchBoard, setPatchBoard, pushLayoutHistory } = useProject();
   const {
     strips: allStrips, gpioColors, hidden, setHidden, layers: vectorLayers, selStripId, selectedStripIds, selectStrip, toggleStripSel, renameStrip,
     previewPlaying, togglePreviewPlaying, enableLightPreview,
@@ -1082,6 +1083,18 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     else update(current => removeSwatch(current, entry.id));
   };
   const swatchActions = { edit: entry => setEditingSwatch(entry.id), copy: copySwatch, remove: deleteSwatch, canRemove: entry => Boolean(entry?.custom) };
+  // One press slows every look to gallery pace. One Undo puts back the swatches and section looks.
+  const galleryAll = () => {
+    const result = galleryPaceAll({ groupings, patchBoard, controller: standaloneController });
+    const swatchesChanged = result.groupings !== groupings;
+    const sectionsChanged = result.patchBoard !== patchBoard;
+    // Writing the swatches records the Undo step; without that the sections need their own.
+    if (swatchesChanged) update(current => galleryPaceAll({ groupings: current, patchBoard: null, controller: null }).groupings);
+    else if (sectionsChanged) pushLayoutHistory();
+    if (sectionsChanged) setPatchBoard(result.patchBoard);
+    if (result.controllerPatch) setStandaloneController(previous => ({ ...previous, ...result.controllerPatch }));
+    return galleryPaceSentence(result);
+  };
   const swatchMenu = (event, entry) => openMenuAt(event, [
     { id: 'edit', label: 'Options...', run: () => swatchActions.edit(entry) },
     { id: 'duplicate', label: 'Make a copy', run: () => swatchActions.copy(entry) },
@@ -2367,6 +2380,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
       <PatternPanel groupings={groupings} groupingId={grouping.id} target={patternTarget} update={update}
                     focusId={swatchFocusId} onFocusId={setSwatchFocusId}
                     recent={recent} onPicked={patternClicked} onEditSwatch={setEditingSwatch} onSwatchContext={swatchMenu} swatchActions={swatchActions}
+                    onGalleryAll={galleryAll}
                     onExplore={strips.length ? openExplore : null} beforeNew={() => exploreCloseRef.current?.()}
                     swatchDrag={{ handlers: swatchHandlers, suppressClickRef: swatchSuppressClick, draggingId: swatchDrag?.swatchId }}/>
       </DockPanel>

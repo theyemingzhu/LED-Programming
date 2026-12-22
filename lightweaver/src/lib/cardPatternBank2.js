@@ -429,11 +429,20 @@ export const BANK2_PATTERNS = Object.freeze([
 
 export const BANK2_PATTERN_BY_ID = new Map(BANK2_PATTERNS.map(entry => [entry.id, entry]));
 export const isBank2PatternId = id => BANK2_PATTERN_BY_ID.has(id);
-export const bank2PreviewId = id => `${BANK2_PREVIEW_PREFIX}${id}`;
+// With `stops` (hex), the same pattern in other colours: 'lw2-jellyfish--2a0602-ffb347'.
+export const bank2PreviewId = (id, stops = null) => `${BANK2_PREVIEW_PREFIX}${id}${stops?.length
+  ? `--${stops.map(stop => stop.slice(1)).join('-')}` : ''}`;
+/** The colour stops a preview id carries, or null for the pattern's own. */
+export function bank2StopsFromPreviewId(previewId) {
+  const tail = typeof previewId === 'string' ? previewId.split('--')[1] : '';
+  const stops = tail ? tail.split('-') : [];
+  return stops.length >= 2 && stops.length <= BANK2_LIMITS.palette && stops.every(stop => /^[0-9a-f]{6}$/.test(stop))
+    ? stops.map(stop => `#${stop}`) : null;
+}
 /** 'lw2-jellyfish' -> 'jellyfish', or null. */
 export function bank2IdFromPreviewId(previewId) {
   if (typeof previewId !== 'string' || !previewId.startsWith(BANK2_PREVIEW_PREFIX)) return null;
-  const id = previewId.slice(BANK2_PREVIEW_PREFIX.length);
+  const id = previewId.slice(BANK2_PREVIEW_PREFIX.length).split('--')[0];
   return BANK2_PATTERN_BY_ID.has(id) ? id : null;
 }
 
@@ -602,14 +611,16 @@ return { r: R, g: G, b: B };`;
 const codeCache = new Map();
 
 /** The Studio source for a bank 2 pattern (card id, e.g. 'jellyfish'), or ''. */
-export function bank2PatternCode(id) {
+export function bank2PatternCode(id, stops = null) {
   const entry = BANK2_PATTERN_BY_ID.get(id);
   if (!entry) return '';
-  if (!codeCache.has(id)) {
-    codeCache.set(id, `// ${id}: card pattern bank ${entry.bank}. Generated from lib/cardPatternBank2.js; the card plays the same numbers.
-const PAL = ${JSON.stringify(entry.palette.map(hexToRgb))};
+  const palette = stops || entry.palette;
+  const key = stops ? bank2PreviewId(id, stops) : id;
+  if (!codeCache.has(key)) {
+    codeCache.set(key, `// ${id}: card pattern bank ${entry.bank}. Generated from lib/cardPatternBank2.js; the card plays the same numbers.
+const PAL = ${JSON.stringify(palette.map(hexToRgb))};
 const SETTLE = ${bank2PreviewSettleSeconds(entry)};
 const LAYERS = ${JSON.stringify(entry.layers.map(bank2LayerRow))};${ENGINE}`);
   }
-  return codeCache.get(id);
+  return codeCache.get(key);
 }

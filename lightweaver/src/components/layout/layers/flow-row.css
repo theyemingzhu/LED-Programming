@@ -103,3 +103,17 @@
 /* The kick: a dot over the meter that lights on each beat the detector hears, then fades. */
 .ptn-sound-levels { position: relative; display: inline-flex; }
 .ptn-sound-kick { --k: 0; position: absolute; top: calc(var(--space-1) * -1); right: calc(var(--space-1) * -1); width: calc(var(--space-1) * 1.5); height: calc(var(--space-1) * 1.5); border-radius: 50%; background: var(--accent-hi); opacity: calc(0.15 + 0.85 * var(--k)); transform: scale(calc(0.6 + 0.6 * var(--k))); pointer-events: auto; }
+
+/* The Colours row: the pattern's own colours and the other sets, as small boxes. */
+.ptn-colours { display: grid; gap: var(--space-1); padding-top: var(--space-1); }
+.ptn-colours-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--text-mid); font-size: var(--text-caption); }
+.ptn-colours-now { min-width: 0; overflow: hidden; color: var(--text-hi); text-overflow: ellipsis; white-space: nowrap; }
+.ptn-colours-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.ptn-colours-chip { width: var(--space-6); height: var(--control-h-sm); padding: 0; border: 1px solid var(--border-soft); border-radius: var(--r-sm); }
+.ptn-colours-chip:hover { border-color: var(--text-hi); }
+.ptn-colours-chip[aria-pressed="true"] { border-color: var(--accent-hi); box-shadow: 0 0 0 1px var(--accent-hi); }
+.ptn-colours-chip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.ptn-colours-note { margin: 0; color: var(--text-mid); font-size: var(--text-caption); }
+@media (pointer: coarse) {
+  .ptn-colours-chip { width: var(--space-12); height: var(--control-h); }
+}
