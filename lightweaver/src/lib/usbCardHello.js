@@ -1,5 +1,5 @@
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
-import { openEspSerial } from './serialPortSelection.js';
+import { openEspSerial, usbOpenFailure } from './serialPortSelection.js';
 import {
   SERIAL_WRITE_CHUNK_BYTES, SERIAL_WRITE_PACE_MS, USB_WIFI_PROTOCOL,
 } from './usbWifiProvisioning.js';
@@ -59,9 +59,10 @@ function readIdentity(reply, ids) {
  * identity. Sends only the `hello` command (never credentials). Resolves a
  * frozen identity, or null when nothing valid answers in time: a blank board
  * or one in the bootloader stays silent, and the caller falls back to the
- * slower flash-read inspection. The port is closed on every path.
+ * slower flash-read inspection. An explicit inspection can require a real
+ * open before taking that fallback. Only an opened port is closed.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal } = {}) {
+export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal, requireOpen = false } = {}) {
   if (signal?.aborted || !port?.open || serialPortCleanupState(port)) return null;
   const openDeadline = Date.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
@@ -94,7 +95,7 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     const opening = openEspSerial(port, () => port.open({ baudRate: 115200 }), { signal, deadline: openDeadline });
     let timer;
     const outcome = await Promise.race([
-      opening.then(() => 'opened', () => 'failed'),
+      opening.then(() => 'opened', error => ({ error })),
       // Before a reader exists only cancellation can settle the result.
       // A native open cannot be aborted, so its late handle must stay reserved.
       result.then(() => 'cancelled'),
@@ -107,7 +108,11 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
       closed = true;
       return null;
     }
-    if (outcome !== 'opened') { closed = true; return null; }
+    if (outcome !== 'opened') {
+      closed = true;
+      if (requireOpen) throw usbOpenFailure(port, outcome.error);
+      return null;
+    }
     opened = true;
     if (signal?.aborted) return null;
     // A Windows driver can need two seconds to open the port. Keep the
@@ -165,7 +170,8 @@ export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = ti
     let timeoutTimer;
     const timeout = new Promise(resolve => { timeoutTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); });
     try { return await Promise.race([result, timeout]); } finally { clearTimeout(timeoutTimer); }
-  } catch {
+  } catch (error) {
+    if (requireOpen && error?.code === 'usb-open-failed') throw error;
     return null;
   } finally {
     signal?.removeEventListener('abort', cancel);

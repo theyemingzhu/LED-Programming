@@ -223,6 +223,27 @@ test('USB flash identity outranks remembered firmware and clearly recommends a p
   await expect(page.getByTestId('install-update-plan')).toHaveCount(0);
 });
 
+test('Find explains a denied serial open without trying a bootloader reset or closing the port', async ({ page }) => {
+  await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
+  await page.addInitScript(() => {
+    localStorage.clear();
+    const counts = (window as any).__denied = { prompt: 0, opens: 0, closes: 0 };
+    const port = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      open: async () => { counts.opens++; throw new DOMException('Blocked', 'SecurityError'); },
+      close: async () => { counts.closes++; },
+    };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [port], requestPort: async () => { counts.prompt++; return port; },
+    } });
+  });
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await expect(page.getByText(/permission to open this USB card/)).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__denied)).toEqual({ prompt: 0, opens: 1, closes: 0 });
+  await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+});
+
 test('a rejected USB open never closes an unowned port or blocks the next Find', async ({ page }) => {
   await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
   await page.goto('/', { waitUntil: 'domcontentloaded' });

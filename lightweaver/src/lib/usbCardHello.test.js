@@ -80,6 +80,17 @@ test('a temporary CH340 open failure never gets a second attempt after cancellat
   }
 });
 
+test('explicit USB inspection can distinguish an unavailable port from a silent board', async () => {
+  const denied = fakePort(() => []);
+  denied.open = async () => { throw new DOMException('Failed', 'SecurityError'); };
+  await assert.rejects(helloUsbCard({ port: denied, requireOpen: true }), { code: 'usb-open-failed' });
+  assert.equal(await helloUsbCard({ port: denied }), null);
+  assert.equal(denied.closed, 0);
+  const silent = fakePort(() => []);
+  assert.equal(await helloUsbCard({ port: silent, requireOpen: true, timeoutMs: 110 }), null);
+  assert.equal(silent.closed, 1);
+});
+
 test('a short address check can lose the first hello and still finish on the same port', async () => {
   const port = fakePort(r => port.writes.length === 2 ? [ok(r)] : []);
   const hello = await helloUsbCard({ port, timeoutMs: 800 });

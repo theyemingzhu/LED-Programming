@@ -2257,7 +2257,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort });
           if (!mountedRef.current) return;
-          const hello = await helloUsbCard({ port: helloPort });
+          const hello = await helloUsbCard({ port: helloPort, requireOpen: true });
           if (!mountedRef.current) return;
           if (readPersistedCardIdentity()?.id !== pairedId) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
@@ -2357,7 +2357,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           let runtimeSession = null;
           try {
             runtimeSession = await openUsbWifiSession({ port, expected, helloReadyTimeoutMs: 6_000 });
-          } catch {
+          } catch (error) {
+            if (error?.code === 'port_denied') throw error;
             // Blank and older cards may not speak this app protocol. Re-enter
             // ROM on the same granted port, then retain the existing installer.
             // The second inspection owns a new transport too. The same

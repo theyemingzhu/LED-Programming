@@ -7,7 +7,7 @@ import {
 import { writeVerifiedFlash } from './flashPlan.js';
 import { cardIdFromEspMac } from './cardCommissioningFlow.js';
 import { espCanReportFirmwareIdentity, readLightweaverFirmwareIdentity } from './usbFirmwareIdentity.js';
-import { espFlashBaudRate, isCh340Port, openEspSerial, selectEspSerialPort } from './serialPortSelection.js';
+import { espFlashBaudRate, isCh340Port, openEspSerial, selectEspSerialPort, usbOpenFailure } from './serialPortSelection.js';
 
 export { espCanReportFirmwareIdentity };
 
@@ -22,12 +22,7 @@ class StudioFlashTransport extends Transport {
       await openEspSerial(this.device, () => super.connect(...args));
       this.ownsPort = true;
     } catch (cause) {
-      const message = cause?.name === 'NotFoundError' || this.device.connected === false
-        ? 'This USB card is no longer available. Check its cable and try again.'
-        : cause?.name === 'SecurityError' || cause?.name === 'NotAllowedError'
-          ? 'Studio needs permission to open this USB card. Check the browser permission and try again.'
-          : 'Studio could not open this USB card. Close any other serial connection and try again.';
-      throw Object.assign(new Error(message, { cause }), { code: 'usb-open-failed' });
+      throw usbOpenFailure(this.device, cause);
     }
   }
 

@@ -344,7 +344,7 @@ export function CardConnectionCenter({
       // One live hello is enough. A different card is a reason to stop,
       // not to open the same port a second time.
       const testHello = import.meta.env.DEV ? window.__LW_HELLO_USB_CARD_FOR_TEST__ : null;
-      const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port });
+      const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port, requireOpen: true });
       const saved = readPersistedCardIdentity();
       if (expected?.id !== saved?.id || expected?.pickerSelectionId !== saved?.pickerSelectionId) return;
       if (hello && saved?.id && hello.cardId !== saved.id) {
@@ -371,7 +371,7 @@ export function CardConnectionCenter({
       setOfferPortChoice(error?.name !== 'NotFoundError' || choose);
       if (error?.name !== 'NotFoundError') setFailure(error?.code === 'identity_mismatch'
         ? 'USB answered with a different card or firmware build. Inspect this exact card over USB to refresh its saved identity.'
-        : error?.code ? usbWifiErrorMessage(error.code)
+        : error?.code && error.code !== 'usb-open-failed' ? usbWifiErrorMessage(error.code)
           : error?.message || 'USB could not read this card’s Wi-Fi address.');
     } finally { setUsbLocateBusy(false); }
   };
