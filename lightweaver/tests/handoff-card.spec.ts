@@ -9,10 +9,8 @@ test.describe.configure({ timeout: 120000 });
 test.use({ deviceScaleFactor: 2 });
 
 async function openEditor(page: any, name: string) {
-  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /Projects/ }).first().click().catch(() => {});
-  const dialog = page.getByRole('dialog').first();
-  const list = dialog.getByTestId('artworks-list');
+  await page.goto('/#screen=layout&home=artworks', { waitUntil: 'domcontentloaded' });
+  const list = page.getByTestId('artworks-list');
   await list.getByRole('button', { name: 'Edit', exact: true }).click();
   await list.getByRole('button', { name: `Edit ${name}` }).click();
   return list;
@@ -64,15 +62,14 @@ test('an owner prints a handoff card whose QR decodes to the private link', asyn
   await expect(card).toBeVisible();
   await expect(card.getByRole('heading', { name: 'Lotus' })).toBeVisible();
   await expect(card).toContainText('Austin');
-  await expect(card).toContainText('Join the piece’s Wi-Fi, or the home Wi-Fi it is on.');
-  await expect(card).toContainText('Scan the code with your phone camera.');
-  await expect(card).toContainText('Choose a look.');
-  await expect(card).toContainText('If the Wi-Fi changes');
-  // The player has no Wi-Fi control: the steps use the card's own page, as the firmware serves it.
-  await expect(card).not.toContainText('Choose Wi-Fi in the player');
-  await expect(card).toContainText('Lightweaver- and four letters or numbers');
-  await expect(card).toContainText('press Change network');
-  await expect(card).toContainText('Save and join Wi-Fi');
+  // A delivered piece meets a new Wi-Fi, so joining it comes before the code.
+  const steps = card.locator('.handoff-steps li');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toHaveText('Plug it in. It lights up by itself.');
+  await expect(steps.nth(1)).toContainText('join the network that starts with Lightweaver');
+  await expect(steps.nth(2)).toContainText('scan the code');
+  await expect(card).toContainText('New Wi-Fi later? Do step 2 again.');
+  await expect(card).toContainText('In the box: the piece, its power supply, this card and the brass plate.');
   await expect(card).toContainText('led.mandalacodes.com');
   expect(await card.innerText()).not.toContain('—');
 

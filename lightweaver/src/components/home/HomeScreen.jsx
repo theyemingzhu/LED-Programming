@@ -13,6 +13,7 @@ import { filterHomeItems, sortHomeItems } from '../../lib/homeItems.js';
 import { getCardLinkState, subscribeCardLink } from '../../lib/cardLink.js';
 import { useStudioSignInMethods } from '../projects/useStudioSignInMethods.js';
 import { ArtworksList } from '../projects/ArtworksList.jsx';
+import { PiecePage } from '../pieces/PiecePage.jsx';
 import { requestSignIn } from '../projects/SignInDialog.jsx';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
 import { PasswordlessSignIn } from '../projects/PasswordlessSignIn.jsx';
@@ -70,6 +71,9 @@ function ListIcon() {
 
 export function HomeScreen({
   page,
+  piece = '',
+  onOpenPiece,
+  firmwareRelease = null,
   openingSavedWork = false,
   onChangePage,
   onClose,
@@ -127,6 +131,10 @@ export function HomeScreen({
   const sessionSettled = library.session.status !== 'loading';
   const isOwner = signedIn && library.session.role === 'owner';
   const showArchived = signedIn && library.session.role !== 'customer';
+
+  // One piece's own page, for the people who make them.
+  const pieceArtwork = page === 'artworks' && piece && showArchived
+    ? (library.artworks || []).find(artwork => artwork.id === piece) || null : null;
 
   // A page the person may not see falls back to Recent once we know who they are.
   useEffect(() => {
@@ -409,9 +417,13 @@ export function HomeScreen({
       </>
     );
   } else if (page === 'artworks') {
-    body = signedIn ? (
+    body = pieceArtwork ? (
+      <PiecePage key={pieceArtwork.id} artwork={pieceArtwork} release={firmwareRelease}
+        onProjectOpened={onOpenOnlineProject} onOpenPiece={onOpenPiece} onOpenCardHome={onOpenCardHome} />
+    ) : signedIn ? (
       <div className="home-artworks">
-        <ArtworksList key={findKey} startForm={findKey ? 'find' : null} onProjectOpened={onOpenOnlineProject} />
+        <ArtworksList key={findKey} startForm={findKey ? 'find' : null} onProjectOpened={onOpenOnlineProject}
+          onOpenPiece={onOpenPiece} firmwareRelease={firmwareRelease} />
       </div>
     ) : (
       <div className="home-empty">
@@ -482,11 +494,12 @@ export function HomeScreen({
 
       <div className="home-main">
         <header className="home-header">
-          <h2 className="home-title">{TITLES[page] || 'Recent'}</h2>
+          <h2 className="home-title">{pieceArtwork?.name || TITLES[page] || 'Recent'}</h2>
+          {pieceArtwork && <button type="button" className="btn" onClick={() => onOpenPiece('')}>All pieces</button>}
         </header>
         {libraryFirst && pageBody}
 
-        <div className="home-open-now">
+        {!pieceArtwork && <div className="home-open-now">
           <div className="home-open-now-info" data-testid="projects-current">
             <span className="home-kicker">Open now</span>
             <div className="home-open-now-name">
@@ -519,7 +532,7 @@ export function HomeScreen({
               </button>
             </section>
           </div>
-        </div>
+        </div>}
 
         {!libraryFirst && pageBody}
       </div>

@@ -40,7 +40,7 @@ import { ShareLanding } from '../components/projects/ShareLanding.jsx';
 import { HomeScreen } from '../components/home/HomeScreen.jsx';
 import { ProjectSwitcher } from '../components/home/ProjectSwitcher.jsx';
 import { OPEN_PROJECTS_PANEL_EVENT } from '../components/home/homeEvents.js';
-import { homePageFromHash, withHomePage, withoutHome } from '../lib/homeRoute.js';
+import { homePageFromHash, homePieceFromHash, withHomePage, withHomePiece, withoutHome } from '../lib/homeRoute.js';
 import {
   fileAccessSupported,
   pickAndWriteNewProjectFile,
@@ -3214,6 +3214,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const current = routeStore.read();
     if (homePageFromHash(current)) routeStore.replace(withoutHome(current));
   }, [routeStore]);
+  const openHomePiece = useCallback(id => {
+    routeStore.replace(withHomePiece(routeStore.read(), id));
+  }, [routeStore]);
   const setHomePage = useCallback(page => {
     setOpeningSavedWork(false);
     routeStore.replace(withHomePage(routeStore.read(), page));
@@ -3937,6 +3940,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       {homePage && !customerHome && (
         <HomeScreen
           page={homePage}
+          piece={homePieceFromHash(routeHash)}
+          onOpenPiece={openHomePiece}
+          firmwareRelease={firmwareReleaseIdentity.state === 'verified' ? firmwareReleaseIdentity.manifest : null}
           openingSavedWork={openingSavedWork}
           onChangePage={setHomePage}
           onClose={closeHome}

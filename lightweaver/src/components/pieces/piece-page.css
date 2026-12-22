@@ -1,0 +1,85 @@
+/* One piece's page and its card in the list of pieces. Colours, sizes and
+   spacing come from the master tokens in src/v3/v3-styles.css. */
+
+/* The lights on dark wood, lit warm whatever output they are on. */
+.piece-picture {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 7 / 5;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--warn) 42%, black), color-mix(in srgb, var(--warn) 20%, black) 60%, color-mix(in srgb, var(--warn) 11%, black));
+}
+.piece-picture .project-preview { width: 100%; block-size: 100%; border: 0; background: none; filter: drop-shadow(0 0 1.5px var(--warn)) drop-shadow(0 0 7px var(--warn)); }
+.piece-picture .project-preview g { fill: color-mix(in oklch, var(--warn) 55%, white); }
+.piece-picture.is-large { aspect-ratio: 1; border-radius: var(--r-lg); }
+
+/* The list's own rules are in ../projects/dark-reports.css; these are only for cards. */
+.home-artworks .artworks-place-head strong { margin-right: var(--space-2); font-size: var(--text-section); }
+.home-artworks .artworks-edit-inline .pm-input { flex: 1 1 200px; min-width: 0; }
+.home-artworks .artworks-link { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev); }
+.artworks-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-4); margin-top: var(--space-2); }
+.artworks-row.is-card {
+  display: flex;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-lg);
+  background: var(--bg-panel);
+}
+.artworks-row.is-card:hover { border-color: var(--border); }
+.artworks-row.is-card.is-current { border-color: var(--accent-line); }
+.artworks-row.is-card.is-editing { grid-column: 1 / -1; }
+.artworks-row.is-editing .piece-picture { display: none; }
+.artworks-row.is-card .artworks-pick { flex: none; display: grid; justify-items: start; gap: var(--space-1); width: 100%; min-width: 0; padding: 0; text-align: left; white-space: normal; }
+.artworks-row.is-card .artworks-pick strong { margin-top: var(--space-2); font-size: var(--text-section); }
+.artworks-row.is-card .artworks-pick > span:not(.piece-picture, .artworks-told) { color: var(--text-lo); font-size: var(--text-small); }
+.artworks-row.is-card > .artworks-edit { flex: none; padding: 0; border: 0; background: none; }
+.artworks-row.is-card > .btn { align-self: start; }
+
+.piece-bar { display: grid; gap: var(--space-2); order: 1; width: 100%; margin-top: auto; padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); background: var(--bg-elev); text-align: left; }
+.piece-bar:hover { border-color: var(--accent-line); }
+.piece-bar-next { color: var(--text-hi); font-size: var(--text-small); }
+.piece-bar-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.piece-bar-step { padding-top: var(--space-1); border-top: 3px solid var(--border); color: var(--text-lo); font-size: var(--text-caption); white-space: nowrap; }
+.piece-bar-step[data-state="done"] { border-top-color: var(--ok); }
+.piece-bar-step[data-state="now"] { border-top-color: var(--warn); color: var(--text-hi); }
+
+.piece-page { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 640px); align-items: start; gap: var(--space-8); }
+.piece-side { position: sticky; top: 0; display: grid; gap: var(--space-3); }
+.piece-side p { margin: 0; }
+.piece-next { color: var(--text-hi); font-size: var(--text-section); }
+.piece-place { color: var(--text-lo); font-size: var(--text-small); }
+.piece-side-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.piece-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.piece-form .pm-input { flex: 1 1 200px; min-width: 0; }
+.piece-like { padding: var(--space-3); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
+.piece-like p { flex: 1 1 100%; color: var(--text-lo); font-size: var(--text-small); }
+
+.piece-groups { display: grid; gap: var(--space-4); min-width: 0; }
+.piece-group { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-soft); border-radius: var(--r-lg); background: var(--bg-panel); }
+.piece-group header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.piece-group h3 { margin: 0; color: var(--text-hi); font-size: var(--text-section); font-weight: 600; }
+.piece-group header span { color: var(--text-lo); font-size: var(--text-small); }
+.piece-group header span[data-complete] { color: var(--ok); }
+.piece-group ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.piece-group li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border-radius: var(--r-md); background: var(--bg-elev); }
+.piece-group li > .piece-form { flex: 1 1 100%; }
+.piece-tick { display: grid; flex: 0 0 auto; place-items: center; border: 1.5px solid var(--border); border-radius: 50%; color: var(--text-lo); }
+.piece-tick[data-state="done"] { border-color: var(--ok); background: var(--ok-dim); color: color-mix(in srgb, var(--ok) 55%, var(--text-hi)); }
+.piece-tick[data-state="failed"] { border-color: var(--danger); color: var(--danger); }
+.piece-words { display: grid; flex: 1 1 200px; gap: var(--space-1); min-width: 0; }
+.piece-words strong { color: var(--text-hi); font-size: var(--text-body); font-weight: 600; }
+.piece-words span { color: var(--text-mid); font-size: var(--text-small); overflow-wrap: anywhere; }
+.piece-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.piece-wait { color: var(--warn); font-size: var(--text-small); }
+
+@media (max-width: 900px) {
+  .piece-page { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .piece-side { position: static; }
+  .piece-picture.is-large { aspect-ratio: 7 / 4; }
+}

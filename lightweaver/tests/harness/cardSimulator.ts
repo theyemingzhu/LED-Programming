@@ -528,7 +528,8 @@ function statusBody(state: CardSimulator['state']) {
     runtimeSource: blank ? 'defaults' : 'internal-flash',
     ok: true,
     errorCode: 0,
-    resetReason: 3,
+    // esp_reset_reason(): 3 is a software restart, 1 a real power-on (a spec sets it).
+    resetReason: (state as { resetReason?: number }).resetReason ?? 3,
     // Opt-in (state.lastCrash), like symmetrySides: firmware 1.2.7+ reports
     // the newest crash record here (null = never crashed); fixtures that
     // predate it keep today's shape.
