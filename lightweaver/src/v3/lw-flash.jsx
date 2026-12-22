@@ -2203,11 +2203,22 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         let helloPort = suppliedPort;
         setUsbHelloNote('');
         setUsbHelloCard(null);
+        const pairedId = readPersistedCardIdentity()?.id;
         if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
-          && !readPersistedCardIdentity()?.id && navigator.serial?.requestPort) {
+          && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort });
+          if (!mountedRef.current) return;
           const hello = await helloUsbCard({ port: helloPort });
-          if (hello && mountedRef.current) {
+          if (!mountedRef.current) return;
+          if (readPersistedCardIdentity()?.id !== pairedId) {
+            throw new Error('The selected card changed while checking USB. Check the connection again.');
+          }
+          if (hello && pairedId && hello.cardId !== pairedId) {
+            const mismatch = new Error(`USB found ${hello.cardId}. Studio is paired with ${pairedId}. Use Connect Lightweaver to switch cards.`);
+            mismatch.code = 'wrong-usb-card';
+            throw mismatch;
+          }
+          if (hello) {
             const releaseBuild = releaseState.state === 'ready' ? releaseState.release.manifest.buildNumber : null;
             const note = [describeUsbHello(hello, releaseBuild)];
             const next = usbHelloNextStep(hello);

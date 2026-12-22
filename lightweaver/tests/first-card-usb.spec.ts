@@ -351,6 +351,36 @@ test('a verified cable replaces the old network search while both setup addresse
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
 
+for (const matches of [true, false]) {
+  test('manual Find on an addressless pairing ' + (matches
+    ? 'reconnects over the approved cable without resetting a running card'
+    : 'leaves a different running card and the saved pair alone'), async ({ page }) => {
+    const paired = matches ? cardId : 'lw-aabbccddeeff';
+    const card = await installCable(page, false);
+    await page.addInitScript(id => {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, exactWritesRequired: true }));
+    }, paired);
+    await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Find connected card' }).click();
+    const log = () => page.evaluate(() => (window as any).__firstUsb);
+    await expect.poll(log, { timeout: 5000 }).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    if (matches) {
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+      await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
+    } else {
+      await expect(page.getByText(/USB found .*Studio is paired with/).first()).toBeVisible();
+      expect(card.requests).toEqual([]);
+    }
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'));
+    expect(saved.id).toBe(paired);
+    expect(saved.address || '').toBe(matches ? host : '');
+    await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    expect(await log()).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('one lost status reply after the USB hello needs neither another click nor another port open', async ({ page }) => {
   const card = await firstStart(page, true);
   let reads = 0;
