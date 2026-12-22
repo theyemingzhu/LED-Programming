@@ -1,5 +1,9 @@
 # Fresh-install USB Wi-Fi setup
 
+**Two sockets marked USB and COM? Use COM only.** Plug the data cable
+into the socket marked **COM** and leave it there through setup, flashing,
+restart and Wi-Fi verification.
+
 Studio keeps the computer on its normal network. The owner enters the target
 network in the installer, installs the verified signed factory image, and uses
 the same USB card to join Wi-Fi. A running card can supply nearby networks over

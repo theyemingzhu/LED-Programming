@@ -1,5 +1,14 @@
 # New Lightweaver card checklist
 
+**Two sockets marked USB and COM? Use COM only for setup and flashing.**
+Check the label on the board before choosing a serial port.
+
+For a new card with your own artwork, follow the [setup guide](hardware-setup.md)
+and open [Install Lightweaver](https://led.mandalacodes.com/#screen=flash&mode=install).
+The 44-pixel exercise below is for a workshop bench rehearsal.
+
+## Workshop bench rehearsal
+
 Run this once for every card in desktop Chrome or Edge at
 `https://led.mandalacodes.com/#screen=production`. Use one card, one powered
 44-pixel bench strip, and one USB data cable. Do not use a terminal, type a card

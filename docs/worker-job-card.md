@@ -13,6 +13,9 @@ directly on the verified job with nothing to type.
 
 ## ── Lightweaver · Workshop card ─────────────────────────
 
+**Two sockets marked USB and COM? Use COM only.** Check the label on
+the card before connecting the USB data cable.
+
 **1. On the workshop computer, open Chrome or Edge**
 (phones, Safari, and Firefox cannot flash cards — the page
 will tell you to move to the computer if you try)

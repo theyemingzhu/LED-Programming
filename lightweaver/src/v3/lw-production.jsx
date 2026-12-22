@@ -17,6 +17,8 @@ import { acceptWifiHandoff } from '../lib/cardWifiHandoff.js';
 import { invalidateCardLinkOperationLease, reportDirectCardStatus, revalidateSharedCommissionedCard } from '../lib/cardLink.js';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { connectESP, disconnectESP, flashFirmware, inspectConnectedESP } from '../lib/flash.js';
+import { serialPortCleanupState } from '../lib/flashConnection.js';
+import { selectEspSerialPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { flashFirmwareAndRelease, resetEspIntoApp } from '../lib/flashWorkflow.js';
 import { validateInstallHardware, validateProductionInstallRelease } from '../lib/flashPlan.js';
 import { loadProductionFirmwareRelease } from '../lib/firmwareRelease.js';
@@ -79,6 +81,13 @@ function sameCorrelation(left, right) {
     .every(field => left[field] === right[field]);
 }
 
+function usbReleaseStatus(connection) {
+  const state = serialPortCleanupState(connection?.cleanupPort || connection?.transport?.device);
+  if (state === 'pending') return 'The previous USB connection is still closing. Wait a moment, then check the release again.';
+  if (state === 'failed') return 'The browser could not close the USB port. Save any open work, then close and reopen this Studio tab.';
+  return 'USB release is still unconfirmed.';
+}
+
 function stageIndex(state) {
   const map = { 'select-job': 0, 'connect-card': 1, inspect: 1, install: 2, reconnect: 2, restore: 3, 'verify-card': 3, 'check-lights': 4, record: 5, complete: 5, recovery: 1 };
   return map[state] ?? 0;
@@ -132,6 +141,7 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
   const loaderRef = useRef(null);
   const transportRef = useRef(null);
   const usbOwnershipRef = useRef({ connection: null, releasing: false, ownerRunId: '' });
+  const connectingUsbRef = useRef(false);
   const restoreStartedRef = useRef(false);
   const savingPassRef = useRef(false);
   const previousStateRef = useRef(run?.state);
@@ -404,6 +414,16 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
     const connection = requestedConnection || usbOwnershipRef.current.connection
       || (loaderRef.current || transportRef.current ? { loader: loaderRef.current, transport: transportRef.current } : null);
     if (!connection) return true;
+    // A loader that timed out before returning a connection still owns its
+    // eventual close. Never start another close or report success early.
+    if (connection.cleanupPort) {
+      if (serialPortCleanupState(connection.cleanupPort)) {
+        retainUsbOwnership(connection);
+        return false;
+      }
+      clearUsbOwnership(connection);
+      return true;
+    }
     if (!connection?.loader && !connection?.transport && !testDriver()) return true;
     // This barrier is deliberately independent of a production-run lease. A
     // storage event may replace the run while the physical port is releasing.
@@ -475,23 +495,36 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
     }
   }
 
-  async function connectCard() {
+  async function connectCard({ choosePort = false } = {}) {
     const retained = usbOwnershipRef.current;
-    const foreignUsbOwnership = Boolean(retained.connection
-      && (retained.ownerRunId !== runRef.current?.runId || runRef.current?.usbReleased === false));
-    if (busy || release.state !== 'ready' || foreignUsbOwnership) return;
+    if (busy || connectingUsbRef.current || release.state !== 'ready' || retained.connection) return;
     const runLease = captureRunLease();
     let activeRunLease = runLease;
+    connectingUsbRef.current = true;
+    const finishHardwareOperation = beginStudioHardwareOperation('production-usb-inspect');
     setBusy(true); setError(''); setRecovery(null); setStatus('Select the one Lightweaver card connected by USB.');
     let connection = null;
+    let port = null;
     try {
       const driver = testDriver();
-      connection = driver?.connectCard ? await driver.connectCard() : await connectESP();
+      if (driver?.connectCard) connection = await driver.connectCard();
+      else {
+        // An explicit retry must be able to escape a bad remembered grant.
+        port = choosePort ? await navigator.serial.requestPort() : await selectEspSerialPort();
+        assertActiveRunLease(runLease);
+        setStatus('Checking the selected USB card. Keep it connected.');
+        connection = await connectESP({ port, onAttempt: ({ mode }) => {
+          if (mode !== 'default_reset' && runLeaseIsCurrent(runLease)) {
+            setStatus('The card has not answered yet. Studio is retrying the same USB port.');
+          }
+        } });
+      }
       retainUsbOwnership(connection);
       assertActiveRunLease(runLease);
       const rawInspection = driver?.inspectCard ? await driver.inspectCard(connection) : await inspectConnectedESP(connection.loader, connection.chip);
       assertActiveRunLease(runLease);
       const inspected = { ...rawInspection, ...validateInstallHardware(rawInspection) };
+      if (!inspected.cardId) throw new Error('USB card identity could not be read.');
       if (runLease.expectedCardId && inspected.cardId !== runLease.expectedCardId) {
         throw new Error(`Wrong card. Reconnect ${runLease.expectedCardId}; this card is ${inspected.cardId}. Nothing was changed.`);
       }
@@ -511,8 +544,8 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
       }
       setStatus(`Card ${inspected.cardId} inspected. Nothing has been changed.`);
     } catch (reason) {
-      const acquired = Boolean(connection);
-      const released = acquired ? await releaseUsbConnection(connection) : true;
+      if (!connection && serialPortCleanupState(port)) connection = { cleanupPort: port };
+      const released = connection ? await releaseUsbConnection(connection) : true;
       const operationWasCurrent = runLeaseIsCurrent(activeRunLease);
       if (!released) {
         const ownershipRun = await persistUsbOwnershipForCurrentRun({ released: false });
@@ -523,9 +556,20 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
       transportRef.current = released ? null : connection?.transport || null;
       setUsbConnected(!released); setHardware(null);
       if (!runLeaseIsCurrent(activeRunLease)) return;
-      showRecovery(reason, { phase: run?.state || 'connect-card', cardChanged: 'no', usbReleased: released ? 'yes' : 'unknown' });
+      if (!port && !connection && reason?.name === 'NotFoundError') {
+        setStatus('No USB port selected. Connect when you are ready.');
+        return;
+      }
+      setStatus(released ? 'USB inspection stopped before any changes.' : usbReleaseStatus(connection));
+      const failure = typeof reason === 'string' ? new Error(reason) : reason;
+      showRecovery(released ? failure : 'usb-ownership-uncertain', {
+        phase: run?.state || 'connect-card', cardChanged: 'no', usbReleased: released ? 'yes' : 'unknown',
+      });
+    } finally {
+      connectingUsbRef.current = false;
+      finishHardwareOperation();
+      if (runLeaseIsCurrent(activeRunLease)) setBusy(false);
     }
-    finally { if (runLeaseIsCurrent(activeRunLease)) setBusy(false); }
   }
 
   async function inspectInstalledFirmware() {
@@ -1126,11 +1170,11 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
       return;
     }
     if (action === 'retry-signed-release') { setRecovery(null); await preloadFirmware(job); return; }
-    if (action === 'retry-usb') { setRecovery(null); await connectCard(); return; }
+    if (action === 'retry-usb') { await connectCard({ choosePort: true }); return; }
     if (action === 'reconnect-expected-card') {
       setRecovery(null);
       if (run?.state === 'reconnect') await reconnectAfterInstall();
-      else if (run?.state === 'inspect' && firmwareDecision === 'install-required') await connectCard();
+      else if (run?.state === 'connect-card' || (run?.state === 'inspect' && ['uninspected', 'install-required'].includes(firmwareDecision))) await connectCard({ choosePort: true });
       else if (run?.state === 'inspect') await retryInstalledFirmwareEvidence();
       else {
         setBusy(true);
@@ -1180,7 +1224,8 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
         setRun(updated); setRecovery(null); setStatus('USB released. Reconnect and inspect the same card before continuing.');
       } catch (reason) {
         if (reason?.code !== 'stale-production-run' && runLeaseIsCurrent(recoveryRunLease)) {
-          setRecovery(classifyProductionFailure('usb-ownership-uncertain'));
+          setStatus(usbReleaseStatus(usbOwnershipRef.current.connection));
+          setRecovery(classifyProductionFailure('usb-ownership-uncertain', { cardChanged: current.cardChanged }));
         }
       }
       finally {
@@ -1203,12 +1248,20 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
   const retainedUsb = usbOwnershipRef.current;
   const usbOwnershipForeign = Boolean(usbOwnershipBlocked && retainedUsb.connection
     && (retainedUsb.ownerRunId !== run?.runId || run?.usbReleased === false));
+  const canStartOwnArtwork = !busy && !usbOwnershipBlocked && !usbConnected && !retainedUsb.connection
+    && (!run || run.state === 'complete' || (run.state === 'connect-card' && !run.expectedCardId
+      && run.usbReleased && !run.cardChanged && (!recovery || recovery.usbReleased === 'yes')));
   return (
     <div className={embedded ? 'prod-screen prod-embedded' : 'screen prod-screen'}>
       <div className={embedded ? 'prod-embedded-scroll' : 'screen-scroll'}>
         <ProductionLandmark className="prod-shell">
           <header className="prod-hero">
-            <div><span className="prod-kicker">Workshop · browser USB</span><ProductionHeading ref={primaryRef} tabIndex={-1}>Production setup</ProductionHeading><p>One card, one verified artwork, one physical pass. No firmware files or GPIO tables.</p></div>
+            <div>
+              <span className="prod-kicker">Workshop · browser USB</span>
+              <ProductionHeading ref={primaryRef} tabIndex={-1}>Production setup</ProductionHeading>
+              <p>Make another copy of a verified artwork using a batch job.</p>
+              {canStartOwnArtwork && <a className="btn" href="#screen=flash&mode=install">Set up a new card for your own artwork</a>}
+            </div>
             <div className="prod-safety"><span aria-hidden="true">●</span> Chrome/Edge · secure USB · verified local card link</div>
           </header>
           <ol className="prod-steps" aria-label="Production progress">{STEPS.map(([id, label], index) => <li key={id} className={index < currentStage ? 'done' : index === currentStage ? 'current' : ''} aria-current={index === currentStage ? 'step' : undefined}><span>{index < currentStage ? '✓' : index + 1}</span>{label}</li>)}</ol>
@@ -1219,6 +1272,8 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
               {job && <section className="prod-action" ref={actionRef} aria-live="polite">
                 <div className="prod-section-head"><div><span className="prod-kicker">Current action</span><h2>{run?.state?.replaceAll('-', ' ') || 'Preparing'}</h2></div>{hardware && <span className="prod-card-id">{hardware.cardId}</span>}</div>
                 <p className="prod-status" role="status">{status}</p>
+                {run?.state === 'connect-card' && release.state === 'ready' && !busy && !usbConnected && !usbOwnershipBlocked
+                  && <p className="prod-status">{USB_SOCKET_HINT}</p>}
                 {release.state === 'loading' && <p>Verifying and preloading official firmware…</p>}
                 {!recovery && <>{run?.state === 'connect-card' && <button className="btn primary" type="button" disabled={busy || release.state !== 'ready' || usbOwnershipForeign} onClick={connectCard}>{busy ? 'Inspecting card…' : 'Connect one USB card'}</button>}
                 {usbOwnershipForeign && retainedUsb.connection && <button className="btn" type="button" disabled={busy || retainedUsb.releasing} onClick={() => void releaseRetainedUsbOwnership()}>{retainedUsb.releasing ? 'Releasing retained USB…' : 'Release retained USB safely'}</button>}

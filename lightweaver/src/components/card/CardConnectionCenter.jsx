@@ -34,7 +34,7 @@ import { getActiveUsbInspection, releaseActiveUsbInspection, requestGrantedInspe
 import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
 import { helloUsbCard } from '../../lib/usbCardHello.js';
-import { selectEspSerialPort } from '../../lib/serialPortSelection.js';
+import { selectEspSerialPort, USB_SOCKET_HINT } from '../../lib/serialPortSelection.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, connectHelloCardOverWifi, describeUsbHello } from '../../lib/usbCardHelloFollowUp.js';
 import { holdUsbWifiChange, offersWifiChangeOverUsb, usbUnavailableNote, usbWifiChangeHint } from '../../lib/usbWifiChangeEntry.js';
 import { BridgeResumePanel } from './BridgeResumePanel.jsx';
@@ -844,7 +844,7 @@ export function CardConnectionCenter({
                 ? directConnectHeading(lifecycle?.state)
                 : 'Connect this card'}</h3>
           <p>{firstRunConnect
-            ? 'Plug the card into this computer by USB. Studio will inspect it before deciding whether anything needs to be installed or updated.'
+            ? `Plug the card into this computer by USB. ${USB_SOCKET_HINT} Studio will inspect it before any installation.`
             : sameWifiFailure
               ? 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
               : directAttempt?.connected
