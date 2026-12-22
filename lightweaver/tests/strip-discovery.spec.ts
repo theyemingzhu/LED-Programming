@@ -990,7 +990,8 @@ test.describe('a blank card whose firmware applies its first config', () => {
   test('a fifth strip is refused before writing another setup', async ({ page }) => {
     await page.goto('/#screen=discovery', { waitUntil: 'domcontentloaded' });
     await dispatchBlankCard(page);
-    for (const [index, pin] of [15, 16, 17, 18].entries()) {
+    const pins = [15, 16, 17, 18, 21];
+    for (const [index, pin] of pins.slice(0, -1).entries()) {
       await page.getByTestId(`discovery-probe-${pin}`).click();
       await page.getByTestId('discovery-start').click();
       if (index === 0) await showCountingRuler(page);
@@ -998,8 +999,11 @@ test.describe('a blank card whose firmware applies its first config', () => {
       await countTo(page, 20);
       // The last confirm keeps every strip and counts another (simpler-journeys C8).
       await page.getByTestId('discovery-end-add-strip').click();
+      const nextPin = pins[index + 1];
+      await expect(page.getByTestId('discovery-pin-map'), `Strip on GPIO ${pin} should return to pin selection`).toBeVisible();
+      await expect(page.getByTestId(`discovery-probe-${nextPin}`), `Next choice after GPIO ${pin}`).toBeEnabled();
     }
-    await page.getByTestId('discovery-probe-21').click();
+    await page.getByTestId(`discovery-probe-${pins.at(-1)}`).click();
     await expect(page.getByTestId('discovery-output-limit')).toContainText('use a second card for the rest');
     await expect(page.getByTestId('discovery-start')).toBeDisabled();
     expect(card.configs).toHaveLength(4);

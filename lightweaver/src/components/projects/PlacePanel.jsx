@@ -10,7 +10,7 @@ import { directProbingBlocked, searchPickerCards } from '../../lib/cardPicker.js
 import { pieceOwnPageHref } from '../../lib/pieceOwnPage.js';
 import { SEARCHING_SENTENCE, SEARCH_BUTTON_LABEL, matchFoundCards, rememberBody, searchAccountRows, searchSentence } from '../../lib/placeSearch.js';
 import {
-  BROWSER_ASK_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
+  BROWSER_ASK_SENTENCE, NOT_REACHED_SENTENCE, PLACE_ASK_TIMEOUT_MS, findPiece, findPlace, findingSentence, localNetworkAnswer, lookChoiceLabel, lookChoices, nothingFoundSentence, recallScene, sceneFromPieces, sceneSentence,
   sendSentence, sendToAll, sendToOne,
 } from '../../lib/placeSession.js';
 import './pieces-phone.css';
@@ -90,7 +90,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   search = searchPickerCards, blocked = directProbingBlocked(),
   // Remembers where a piece was found: (artworkId, { hostname?, address? }) => Promise. Best effort.
   onRemember = null }) {
-  const ownPage = id => pieceOwnPageHref(artworks.find(artwork => artwork.id === id));
+  const savedPages = useMemo(() => new Map(artworks.map(artwork => [artwork.id, pieceOwnPageHref(artwork)])), [artworks]);
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
   const sliderRef = useRef(null);
@@ -364,6 +364,9 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
   }, [pieces === null, reachable.length > 0]);
 
   const nobody = pieces && !reachable.length;
+  const missing = pieces?.filter(piece => !piece.reachable) || [];
+  const hasSavedPage = missing.some(piece => savedPages.get(piece.artworkId));
+  const canSearch = missing.length > 0 && !finding && !sending && !searching && !blocked;
 
   return (
     <CloudLibraryDialogPortal dialogRef={dialogRef} initialFocusRef={closeRef} onClose={onClose}>
@@ -372,7 +375,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
           aria-labelledby="place-panel-title" data-testid="place-panel">
           <div className="place-panel-head">
             <h2 id="place-panel-title">{place.name}</h2>
-            <button type="button" className="btn ghost-sm place-icon" aria-label="Look again" title="Look again"
+            <button type="button" className="btn ghost-sm place-icon" aria-label="Look again" title="Check known addresses again"
               disabled={finding || sending || searching} onClick={() => void find()}><IconRefresh size={16} /></button>
             <button ref={closeRef} type="button" className="btn ghost-sm" onClick={onClose}>Close</button>
           </div>
@@ -424,30 +427,37 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
               disabled={sending || sceneBusy} onRecall={scene => void recall(scene)}
               onSave={saveScene} onRemove={removeScene} />
           )}
-          {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>{sentence}</p>}
+          {sentence && <p className="place-sentence" role="status" data-testid="place-sentence" data-spread-ms={spread ?? undefined}>
+            {blocked && nobody && hasSavedPage && sentence === NOT_REACHED_SENTENCE
+              ? 'This browser can’t search for pieces. Open a saved page on the same Wi-Fi as your pieces.'
+              : sentence}
+          </p>}
+          {canSearch && (
+            <div className="place-search" data-testid="place-search">
+              <button type="button" className={nobody ? 'btn primary' : 'btn ghost-sm'} onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>
+            </div>
+          )}
+          {nobody && hasSavedPage && (
+            <p className="place-saved-note">Saved addresses can change. Check the name on the page that opens.</p>
+          )}
           {pieces && (
             <ul className="place-rows" data-testid="place-rows">
               {pieces.map(piece => (
                 <li key={piece.artworkId} className="place-row" data-testid="place-row" data-found={piece.reachable ? 'yes' : 'no'}>
-                  <strong>{piece.name}</strong>
+                  {!piece.reachable && savedPages.get(piece.artworkId) ? (
+                    <a className="place-own-page" data-testid="place-own-page" href={savedPages.get(piece.artworkId)}
+                      target="_blank" rel="noopener noreferrer">Open {piece.name}</a>
+                  ) : <strong>{piece.name}</strong>}
                   {piece.reachable ? (
                     <select className="pm-input" aria-label={`Look for ${piece.name}`} value={piece.currentLookId} disabled={sending || !piece.looks.length}
                       onChange={event => void sendOne(piece, event.target.value)}>
                       {!piece.looks.some(look => look.id === piece.currentLookId) && <option value={piece.currentLookId}>{piece.currentLookId || 'No look'}</option>}
                       {piece.looks.map(look => <option key={look.id} value={look.id}>{look.name}</option>)}
                     </select>
-                  ) : <span className="place-missing">
-                    {blocked ? 'open it from its own page' : 'not found on this network'}
-                    {ownPage(piece.artworkId) && <a className="wordlink place-own-page" data-testid="place-own-page" href={ownPage(piece.artworkId)} target="_blank" rel="noopener noreferrer">Open {piece.name}</a>}
-                  </span>}
+                  ) : !nobody && <span className="place-missing">not found on this network</span>}
                 </li>
               ))}
             </ul>
-          )}
-          {pieces && !finding && !sending && !searching && !blocked && pieces.some(piece => !piece.reachable) && (
-            <div className="place-search" data-testid="place-search">
-              <button type="button" className="btn ghost-sm" onClick={() => void searchWifi()}>{SEARCH_BUTTON_LABEL}</button>
-            </div>
           )}
           {pieces && !nobody && <GuidePointer steps={['together-look']} inline />}
         </section>
