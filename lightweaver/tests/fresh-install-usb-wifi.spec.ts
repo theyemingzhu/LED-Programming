@@ -936,6 +936,33 @@ test('USB timeout reopens the exact card and reconciles the accepted attempt', a
   expect((await serialCommands(page)).filter((value: any) => value.command === 'provision')).toHaveLength(1);
 });
 
+test('leaving fresh USB recovery ignores a late port choice before opening the adapter', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'lost-response');
+  await fillWifi(page);
+  await install(page);
+  await expect.poll(async () => (await serialCommands(page)).filter((value: any) => value.command === 'provision').length).toBe(1);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const resume = page.getByTestId('interrupted-usb-recovery').getByRole('button', { name: 'Resume with USB' });
+  await expect(resume).toBeVisible();
+  await page.evaluate(async () => {
+    const serial = (navigator as any).serial;
+    const port = (await serial.getPorts())[0];
+    (window as any).__resumeOpens = 0;
+    port.open = async () => { (window as any).__resumeOpens++; throw new Error('Late open'); };
+    serial.getPorts = async () => [];
+    serial.requestPort = () => new Promise(resolve => {
+      (window as any).__finishResumeChoice = () => resolve(port);
+    });
+  });
+  await resume.click();
+  await page.waitForFunction(() => Boolean((window as any).__finishResumeChoice));
+  await page.evaluate(() => { location.hash = 'screen=layout'; });
+  await expect(resume).toHaveCount(0);
+  await page.evaluate(() => (window as any).__finishResumeChoice());
+  expect(await page.evaluate(() => (window as any).__resumeOpens)).toBe(0);
+  expect(await serialCommands(page)).toEqual([]);
+});
+
 test('interrupted USB resume serializes card selection and recovers after chooser cancellation', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'lost-response');
   await fillWifi(page);

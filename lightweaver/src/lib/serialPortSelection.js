@@ -100,5 +100,10 @@ export async function selectEspSerialPort({ suppliedPort = null, serial = global
   // A cancelled lookup also returns null. Only an active user gesture may
   // fall through to the chooser when no single grant is available.
   signal?.throwIfAborted();
-  return granted || serial.requestPort();
+  if (granted) return granted;
+  // The browser owns an already visible chooser. Discard a late answer
+  // before the caller can open the device after the screen was closed.
+  const selected = await serial.requestPort();
+  signal?.throwIfAborted();
+  return selected;
 }

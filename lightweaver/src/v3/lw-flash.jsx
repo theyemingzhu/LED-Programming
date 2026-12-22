@@ -125,9 +125,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     return disconnectESP(loader, transport);
   }
 
-  function openInspectionPort(port) {
+  function openInspectionPort(port, signal) {
+    signal?.throwIfAborted();
     const testConnect = import.meta.env.DEV && window.__LW_CONNECT_ESP_FOR_TEST__;
-    return typeof testConnect === 'function' ? testConnect({ port }) : connectESP({ port });
+    return typeof testConnect === 'function' ? testConnect({ port }) : connectESP({ port, signal });
   }
 
   function TechnicianFlashScreen({ embedded = false } = {}) {
@@ -1889,6 +1890,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const inspectionRef = useRef(null);
     const mountedRef = useRef(true);
     const findingRef = useRef(false);
+    const usbSelectionRef = useRef(null);
     const installingRef = useRef(false);
     const firmwareReadRef = useRef({ token: 0, done: Promise.resolve() });
     const inspectionInvalidRef = useRef(false);
@@ -2110,8 +2112,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     useEffect(() => {
       mountedRef.current = true;
+      // The browser can finish a port choice after this installer is gone.
+      // Cancel pending selections only, never a firmware write in progress.
+      const controller = new AbortController();
+      usbSelectionRef.current = controller.signal;
       return () => {
         mountedRef.current = false;
+        controller.abort();
         void wifiSessionRef.current?.close();
         if (!installingRef.current) void releaseHeldInspection({ clearRegistry: true });
       };
@@ -2267,6 +2274,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       pendingInspection.current?.cancel();
       pendingInspection.current = null;
       findingRef.current = true;
+      const signal = usbSelectionRef.current;
       // A new selection cannot inherit Wi-Fi details entered for a
       // previous card. Keep them if the chooser was simply dismissed.
       if (suppliedPort || factoryReset || inspectionInvalidRef.current) clearWifiForm();
@@ -2281,6 +2289,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         if (inspectionInvalidRef.current && loaderRef.current) {
           await releaseHeldInspection({ clearRegistry: true, preserveState: true, invalidate: true });
         }
+        signal.throwIfAborted();
         const previous = transportRef.current
           ? { loader: loaderRef.current, transport: transportRef.current }
           : null;
@@ -2300,10 +2309,10 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         const pairedId = readPersistedCardIdentity()?.id;
         if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
-          helloPort = await selectEspSerialPort({ suppliedPort });
+          helloPort = await selectEspSerialPort({ suppliedPort, signal });
           if (!mountedRef.current) return;
           inspectingNewCard = true;
-          const hello = await helloUsbCard({ port: helloPort, requireOpen: true });
+          const hello = await helloUsbCard({ port: helloPort, requireOpen: true, signal });
           if (!mountedRef.current) return;
           if (readPersistedCardIdentity()?.id !== pairedId) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
@@ -2341,7 +2350,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         }
         const inspectPort = (port, previous = null) => replaceInstallConnection({
           previous,
-          connect: () => openInspectionPort(port),
+          connect: () => openInspectionPort(port, signal),
           verify: async candidate => {
             const inspected = await inspectConnectedESP(candidate.loader, candidate.chip);
             return { ...inspected, ...validateInstallHardware(inspected) };
@@ -2484,6 +2493,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         inspectionRef.current = null;
         loaderRef.current = null;
         transportRef.current = null;
+        if (signal.aborted) return;
         if (error?.name === 'NotFoundError') {
           // Dismissing the browser chooser is safe. Leave the USB action
           // available without reporting a broken connection or firmware.
@@ -2576,18 +2586,24 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const connectWifiUsb = async ({ choosePort = false } = {}) => {
       const context = wifiInstallRef.current;
-      if (!context) return null;
+      const current = () => mountedRef.current && wifiInstallRef.current === context;
+      if (!context || !current()) return null;
       const previousStatus = wifiStatus;
       setWifiStatus({ state: 'connecting', message: 'Verifying this card and its installed firmware over USB…' });
       await wifiSessionRef.current?.close();
+      if (!current()) return null;
       wifiSessionRef.current = null;
       try {
-        if (choosePort) context.port = await navigator.serial.requestPort();
+        if (choosePort) {
+          const port = await navigator.serial.requestPort();
+          if (!current()) return null;
+          context.port = port;
+        }
         const waitForUartBoot = context.justReset && isCh340Port(context.port);
         context.justReset = false;
         const session = await openUsbWifiSession({ port: context.port, expected: context.expected,
           helloReadyTimeoutMs: context.helloReadyTimeoutMs || 0, waitForUartBoot });
-        if (!mountedRef.current) { await session.close(); return null; }
+        if (!current()) { await session.close(); return null; }
         reportInstallFirmwareEvidence({ ...session.identity, id: session.identity.cardId, source: 'usb-runtime' });
         if (context.kind === 'preserving-update') {
           preservingUsbRuntimeVerifiedRef.current = true;
@@ -2650,6 +2666,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         setWifiStatus({ state: 'ready', message: usbWifiSetupMessage(session.identity) });
         return session;
       } catch (error) {
+        if (!current()) return null;
         if (['timeout', 'disconnected', 'identity_mismatch', 'stale_boot'].includes(error?.code)) {
           await wifiSessionRef.current?.close();
           wifiSessionRef.current = null;
@@ -2703,6 +2720,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     };
 
     const resumePreservingUsbWifi = async ({ port = null } = {}) => {
+      const signal = usbSelectionRef.current;
+      if (signal.aborted) return false;
       setPreservingUsbStationHost('');
       const saved = readFirmwareUpdateSession();
       const target = updateReleaseState.state === 'ready' ? updateReleaseState.release.manifest : null;
@@ -2721,12 +2740,13 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setPreservingUsbRuntimeVerified(false);
       let selectedPort = port;
       if (!selectedPort) {
-        try { selectedPort = await selectEspSerialPort(); }
+        try { selectedPort = await selectEspSerialPort({ signal }); }
         catch (error) {
-          if (error?.name === 'NotFoundError') return false;
+          if (signal.aborted || error?.name === 'NotFoundError') return false;
           throw new Error('Could not select the updated USB card. Retry with the same card.');
         }
       }
+      if (signal.aborted) return false;
       // CH340 identifies the adapter, not the running firmware. Ask for an
       // exact runtime reply without forcing a working UART into the ROM.
       const uart = isCh340Port(selectedPort);
@@ -2735,7 +2755,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         // retained port (or manual recovery's newly selected port) gets the
         // exact MAC check before the existing software reset; this path never
         // writes firmware or Wi-Fi credentials.
-        const connection = await openInspectionPort(selectedPort);
+        const connection = await openInspectionPort(selectedPort, signal);
         selectedPort = connection.transport?.device;
         let exactHardware = false;
         try {
@@ -2755,6 +2775,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           else await disconnectESP(connection.loader, connection.transport);
         }
       }
+      if (signal.aborted) return false;
       wifiInstallRef.current = {
         kind: 'preserving-update', port: selectedPort, attempt: saved.usbWifiAttempt || null,
         justReset: Boolean(port && !resultUnknown),
@@ -2765,6 +2786,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       };
       setWifiStatus({ state: 'connecting', message: 'Checking the updated card over USB…' });
       await connectWifiUsb();
+      if (signal.aborted) return false;
       if (!preservingUsbRuntimeVerifiedRef.current) {
         throw new Error('Studio could not verify the exact updated firmware and new boot over USB. The update result remains unknown; no data was sent.');
       }
@@ -3244,9 +3266,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             setWifiStatus({ state: 'error', message: 'The signed release has changed since this card was installed. Use its local setup page to finish Wi-Fi.' });
             return;
           }
+          const signal = usbSelectionRef.current;
           let port;
-          try { port = await selectEspSerialPort(); }
-          catch (error) { if (error?.name !== 'NotFoundError') setWifiStatus({ state: 'error', message: 'Could not select the installed USB card. Retry or use its local setup page.' }); return; }
+          try { port = await selectEspSerialPort({ signal }); }
+          catch (error) {
+            if (!signal.aborted && error?.name !== 'NotFoundError') setWifiStatus({ state: 'error', message: 'Could not select the installed USB card. Retry or use its local setup page.' });
+            return;
+          }
+          if (signal.aborted) return;
           wifiInstallRef.current = {
             flow: interruptedUsbFlow, port,
             expected: { cardId: target.id, firmwareVersion: target.firmwareVersion,

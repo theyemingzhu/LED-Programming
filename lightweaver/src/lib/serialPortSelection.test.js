@@ -103,6 +103,20 @@ test('closing an explicit lookup during enumeration never launches the chooser',
   assert.equal(prompts, 0);
 });
 
+test('a port granted after cancellation never reaches the caller', async () => {
+  const controller = new AbortController();
+  let choose;
+  const chooser = new Promise(resolve => { choose = resolve; });
+  const result = selectEspSerialPort({ signal: controller.signal, serial: {
+    requestPort: async () => {
+      controller.abort();
+      return chooser;
+    },
+  } });
+  choose(usb('late'));
+  await assert.rejects(result, { name: 'AbortError' });
+});
+
 test('failed or stalled enumeration falls back to the normal chooser', async () => {
   const chosen = usb('prompted');
   for (const getPorts of [

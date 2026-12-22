@@ -375,6 +375,28 @@ test('[preserving-usb-wifi] a verified preserving USB write continues through fr
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('gallerypass123');
 });
 
+test('leaving USB update recovery discards a late port without restarting the card', async ({ page }) => {
+  await openPreservingUsbWifiFixture(page, { savedPhase: 'sending', emptyPriorBoot: true });
+  await page.evaluate(() => {
+    const serial = (navigator as any).serial;
+    const choose = serial.requestPort;
+    serial.getPorts = async () => [];
+    serial.requestPort = () => new Promise(resolve => {
+      (window as any).__deliverLateRecoveryPort = () => resolve(choose());
+    });
+  });
+  await page.getByTestId('preserving-usb-wifi-resume').click();
+  await page.waitForFunction(() => Boolean((window as any).__deliverLateRecoveryPort));
+  await page.evaluate(() => { location.hash = 'screen=layout'; });
+  await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__deliverLateRecoveryPort());
+  const state = await page.evaluate(() => (window as any).__preservingUsbWifi);
+  expect(state.romConnects).toBe(0);
+  expect(state.hellos).toBe(0);
+  expect(state.provisions).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_firmware_update_session_v1') || 'null')?.phase)).toBe('sending');
+});
+
 test('[preserving-usb-wifi-copy] one Wi-Fi heading keeps help available without repeating the firmware step', async ({ page }) => {
   await openPreservingUsbWifiFixture(page);
   await page.getByTestId('preserving-usb-wifi-resume').click();
@@ -1463,6 +1485,38 @@ test('preserving update: an already healthy exact card clears stale restart evid
 
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
+});
+
+test('preserving update: a chooser answer after leaving the installer never opens the ROM', async ({ page }) => {
+  await openPreservingFixture(page, 'usb');
+  await page.evaluate(() => {
+    const fixture = window as any;
+    delete fixture.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    const record = fixture.__lateAdapter = { opens: 0, prompts: 0 };
+    const uart = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      open: async () => {
+        record.opens++;
+        throw new DOMException('Disconnected', 'NotFoundError');
+      },
+    };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [],
+      requestPort: () => new Promise(resolve => {
+        record.prompts++;
+        record.release = () => resolve(uart);
+      }),
+    } });
+  });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await page.waitForFunction(() => Boolean((window as any).__lateAdapter.release));
+  await page.evaluate(() => { location.hash = 'screen=layout'; });
+  await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__lateAdapter.release());
+  expect(await page.evaluate(() => {
+    const { opens, prompts } = (window as any).__lateAdapter;
+    return { opens, prompts, session: sessionStorage.getItem('lw_firmware_update_session_v1') };
+  })).toEqual({ opens: 0, prompts: 1, session: null });
 });
 
 test('preserving update: a failed open has one message and retries inside the same panel', async ({ page }) => {
