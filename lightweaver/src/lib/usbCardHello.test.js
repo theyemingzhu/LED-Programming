@@ -46,6 +46,51 @@ test('cancelling a background hello releases the port and never sends another re
   assert.equal(port.closed, 1);
 });
 
+test('a temporarily unavailable CH340 opens again before the first hello without an extra close', async () => {
+  const port = fakePort(r => [ok(r)]);
+  port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+  const open = port.open;
+  let attempts = 0;
+  port.open = async () => {
+    if (++attempts === 1) throw new DOMException('Driver still releasing', 'NetworkError');
+    return open();
+  };
+  assert.equal((await helloUsbCard({ port }))?.cardId, GOOD.cardId);
+  assert.equal(attempts, 2);
+  assert.equal(port.closed, 1);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello']);
+});
+
+test('a temporary CH340 open failure never gets a second attempt after cancellation, timeout or removal', async () => {
+  for (const stop of ['cancel', 'deadline', 'remove', 'denied', 'occupied']) {
+    const controller = new AbortController();
+    const port = fakePort(() => []);
+    port.getInfo = () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 });
+    port.open = async () => {
+      port.opened++;
+      if (stop === 'cancel') setTimeout(() => controller.abort(), 10);
+      if (stop === 'remove') port.connected = false;
+      if (stop === 'occupied') port.readable = {};
+      throw new DOMException('Cannot open', stop === 'denied' ? 'SecurityError' : 'NetworkError');
+    };
+    assert.equal(await helloUsbCard({ port, signal: controller.signal, timeoutMs: stop === 'deadline' ? 50 : 900 }), null);
+    if (stop === 'cancel') await new Promise(resolve => setTimeout(resolve, 280));
+    assert.equal(port.opened, 1, stop);
+    assert.equal(port.closed, 0, stop);
+  }
+});
+
+test('explicit USB inspection can distinguish an unavailable port from a silent board', async () => {
+  const denied = fakePort(() => []);
+  denied.open = async () => { throw new DOMException('Failed', 'SecurityError'); };
+  await assert.rejects(helloUsbCard({ port: denied, requireOpen: true }), { code: 'usb-open-failed' });
+  assert.equal(await helloUsbCard({ port: denied }), null);
+  assert.equal(denied.closed, 0);
+  const silent = fakePort(() => []);
+  assert.equal(await helloUsbCard({ port: silent, requireOpen: true, timeoutMs: 110 }), null);
+  assert.equal(silent.closed, 1);
+});
+
 test('a short address check can lose the first hello and still finish on the same port', async () => {
   const port = fakePort(r => port.writes.length === 2 ? [ok(r)] : []);
   const hello = await helloUsbCard({ port, timeoutMs: 800 });

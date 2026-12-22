@@ -100,6 +100,7 @@ import {
   registerActiveUsbInspection,
   releaseActiveUsbInspection,
   requireFreshRuntimeAfterUsbInspection,
+  takeGrantedInspection,
 } from '../lib/usbInspection.js';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
@@ -607,6 +608,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     pairedUsbSource = null,
     onChangeUsbCard,
     usbInspectionError = '',
+    onRetryUsbOpen,
     usbInspectionBusy = false,
     usbRestartInProgress = false,
   }) {
@@ -1396,6 +1398,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 This card needs USB for this update. Future updates can use Wi-Fi.
               </p>
             ) : mode === 'usb' ? <p>Keep the USB cable connected during the update.</p> : null}
+            {onRetryUsbOpen && (
+              <button type="button" className="btn-lg" onClick={onRetryUsbOpen}>Try USB again</button>
+            )}
             {(mode === 'usb' && !usbInspectionReady) || (mode === 'wifi' && alreadyOnPublishedFirmware) ? null : cardCannotTakeWifiUpdate && canWebSerialInstall ? (
               <button
                 className="btn-lg"
@@ -1552,7 +1557,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         )}
         {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && ['idle', 'rolled-back'].includes(phase) && (
-          mode === 'wifi' || usbInspectionReady ? (
+          mode === 'wifi' || usbInspectionReady || onRetryUsbOpen ? (
             <details className="preserving-update-details preserving-update-alternative">
               <summary>Other recovery options</summary>
               {mode === 'usb' && usbInspectionReady && <button type="button" className="btn" onClick={onChangeUsbCard}>Change connected card</button>}
@@ -1896,8 +1901,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       && !inspectionInvalidRef.current;
     const InstallHeading = embedded ? 'h2' : 'h1';
 
+    // Keep an unavailable port on the data-preserving card. One inline
+    // notice and retry replace the duplicate toast and separate Find step.
+    const retryOpenHere = cardState.state === 'error' && cardState.openRejected
+      && preservingMode === 'usb' && preservingCard?.id && verifiedUpdateRelease
+      && !recoverySession && !wifiUpdateActive && installState === 'idle'
+      && !hasPendingUsbFirmwareRecovery(preservingCard.id);
     useEffect(() => {
-      if (cardState.state !== 'error') return undefined;
+      if (cardState.state !== 'error' || retryOpenHere) return undefined;
       publishNotice({
         key: 'automatic-install-card-error',
         tone: 'error',
@@ -1905,7 +1916,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         source: 'automatic-install-card',
       });
       return () => dismissNoticeKey('automatic-install-card-error');
-    }, [cardState.state, cardState.error]);
+    }, [cardState.state, cardState.error, retryOpenHere]);
 
     // A read and a write cannot share the USB line, so every path that takes
     // the card back — installing, or letting the card go — waits for an
@@ -2126,11 +2137,42 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // owner chose "Change Wi-Fi over USB" there. Take it once and run the same
     // flow as the entry below, without asking the cable again.
     const changeWifiHandoffRef = useRef(null);
+    const pendingInspection = useRef(null);
+    const inspectGranted = useRef(null);
     const [handoffRun, setHandoffRun] = useState(false);
     useEffect(() => {
       const handoff = takeUsbWifiChange();
+      const request = takeGrantedInspection();
+      if (request && !handoff) pendingInspection.current = request;
       if (handoff) { setUsbHelloCard(handoff); setHandoffRun(true); }
     }, []);
+    // A plain installer visit still waits for Find. An explicit inspection
+    // in the connection panel is already that click. Never carry it into
+    // recovery, a paired card or a factory reset.
+    const canContinueInspection = capabilities.canWebSerialInstall && !factoryReset && !preservingMode
+      && !updateIntent && !commissioning && !recoverySession && !cardLinkIsConnected
+      && !cardLink.card?.id && !cardLink.expectedCard?.id && !cardLink.discoveredCard?.id
+      && !cardLink.handoffCorrelation && !releaseAttempt && releaseState.state !== 'error'
+      && cardState.state === 'idle' && installState === 'idle' && !usbHelloCard;
+    useEffect(() => {
+      const request = pendingInspection.current;
+      if (!request) return;
+      if (!canContinueInspection || readPersistedCardIdentity()?.id) {
+        request.cancel();
+        pendingInspection.current = null;
+        return;
+      }
+      if (releaseState.state !== 'ready') return;
+      let active = true;
+      void request.port().then(port => {
+        if (!active || pendingInspection.current !== request) return;
+        pendingInspection.current = null;
+        const proceed = port && !request.signal.aborted && !readPersistedCardIdentity()?.id;
+        request.cancel();
+        if (proceed) void inspectGranted.current?.({ suppliedPort: port });
+      });
+      return () => { active = false; };
+    }, [canContinueInspection, releaseState.state]);
     useEffect(() => {
       if (!handoffRun || !usbHelloCard || !changeWifiHandoffRef.current) return;
       setHandoffRun(false);
@@ -2222,6 +2264,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
+      pendingInspection.current?.cancel();
+      pendingInspection.current = null;
       findingRef.current = true;
       // A new selection cannot inherit Wi-Fi details entered for a
       // previous card. Keep them if the chooser was simply dismissed.
@@ -2257,7 +2301,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort });
           if (!mountedRef.current) return;
-          const hello = await helloUsbCard({ port: helloPort });
+          const hello = await helloUsbCard({ port: helloPort, requireOpen: true });
           if (!mountedRef.current) return;
           if (readPersistedCardIdentity()?.id !== pairedId) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
@@ -2357,7 +2401,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           let runtimeSession = null;
           try {
             runtimeSession = await openUsbWifiSession({ port, expected, helloReadyTimeoutMs: 6_000 });
-          } catch {
+          } catch (error) {
+            if (error?.code === 'port_denied') throw error;
             // Blank and older cards may not speak this app protocol. Re-enter
             // ROM on the same granted port, then retain the existing installer.
             // The second inspection owns a new transport too. The same
@@ -2442,11 +2487,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           return;
         }
         setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
+          openRejected: error?.code === 'usb-open-failed',
           choosePort: error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
       }
     };
+
+    inspectGranted.current = findCard;
 
     // Change means a deliberate new selection. A retry after an identity
     // mismatch must not silently pick the same previously granted adapter.
@@ -3391,6 +3439,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               pairedUsbSource={selectedUsbUpdateCard?.pairedSource}
               onChangeUsbCard={chooseDifferentCard}
               usbInspectionError={cardState.state === 'error' ? cardState.error : ''}
+              onRetryUsbOpen={retryOpenHere ? () => findCard({ preservingTarget: preservingCard.id }) : undefined}
               usbInspectionBusy={cardState.state === 'finding'}
               usbRestartInProgress={cardState.state === 'reconnecting'}
               acquireUsbInstall={() => {
@@ -3427,7 +3476,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
               onFirmwareSession={rememberFirmwareSession}
             />
           )}
-          {preservingMode !== 'wifi' && !(preservingMode === 'usb'
+          {preservingMode !== 'wifi' && !retryOpenHere && !(preservingMode === 'usb'
             && (usbInspectionReady || ['finding', 'reconnecting'].includes(cardState.state)))
             && (capabilities.canWebSerialInstall || preservingFixture) && (
           <section className="card install-action-card install-card-check">

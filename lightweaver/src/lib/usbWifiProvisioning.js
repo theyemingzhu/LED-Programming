@@ -1,5 +1,6 @@
 import { normalizeWifiHandoffHost } from './cardWifiHandoff.js';
 import { blockSerialPort, quarantineSerialPort, serialPortCleanupState } from './flashConnection.js';
+import { USB_PERMISSION_MESSAGE, usbPermissionDenied } from './serialPortSelection.js';
 
 export const USB_WIFI_PROTOCOL = 'lightweaver-usb-wifi';
 
@@ -29,6 +30,7 @@ const MESSAGES = Object.freeze({
   timeout: 'The card did not answer over USB in time. Keep the cable connected and retry, or use the card setup page.',
   disconnected: 'USB disconnected. Reconnect the same card and retry, or use the card setup page.',
   port_releasing: 'USB is finishing an earlier card operation. Wait a moment and retry. If it stays busy, close and reopen the Studio tab, then select the exact card again.',
+  port_denied: USB_PERMISSION_MESSAGE,
   port_unreleased: 'USB could not release this card. Close and reopen the Studio tab, then select the exact card again.',
 });
 export const PREVIOUS_WIFI_RESTORED = 'The card went back to its previous Wi-Fi, and your project is unchanged.';
@@ -65,8 +67,6 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   helloReadyTimeoutMs = 0, waitForUartBoot = false } = {}) {
   if (!port?.open || !expected?.cardId || !expected?.buildId || !expected?.firmwareVersion
     || !Number.isSafeInteger(expected?.buildNumber)) throw failure('identity_mismatch');
-  const cleanupState = serialPortCleanupState(port);
-  if (cleanupState) throw failure(cleanupState === 'failed' ? 'port_unreleased' : 'port_releasing');
   const startedAt = Date.now();
   const deadline = startedAt + openTimeoutMs;
   // Recovery may open the USB port before the restarted application's serial
@@ -75,16 +75,19 @@ export async function openUsbWifiSession({ port, expected, openTimeoutMs = 12_00
   while (true) {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) throw failure('disconnected');
+    const held = serialPortCleanupState(port);
+    if (held) throw failure(held === 'failed' ? 'port_unreleased' : 'port_releasing');
     // Native serial open can stay pending after a USB re-enumeration. Bound the
     // promise itself, not just retries after a rejected open.
     const opening = (async () => port.open({ baudRate: 115200 }))();
     let timer;
     const outcome = await Promise.race([
-      opening.then(() => 'opened', () => 'retry'),
+      opening.then(() => 'opened', error => usbPermissionDenied(error) ? 'denied' : 'retry'),
       new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), remainingMs); }),
     ]);
     clearTimeout(timer);
     if (outcome === 'opened') break;
+    if (outcome === 'denied') throw failure('port_denied');
     if (outcome === 'timed-out') {
       // If the platform eventually opens the timed-out port, release it so a
       // later software retry can select the same card again. Until then, a

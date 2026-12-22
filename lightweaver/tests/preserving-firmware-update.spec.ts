@@ -1465,6 +1465,35 @@ test('preserving update: an already healthy exact card clears stale restart evid
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
 });
 
+test('preserving update: a failed open has one message and retries inside the same panel', async ({ page }) => {
+  await openPreservingFixture(page, 'usb');
+  await page.evaluate(() => {
+    const fixture = window as any;
+    const find = fixture.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    fixture.__openAttempts = 0;
+    fixture.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+      if (++fixture.__openAttempts === 1) {
+        throw Object.assign(new Error('USB adapter unavailable for this test.'), { code: 'usb-open-failed' });
+      }
+      return find();
+    };
+  });
+  const panel = page.getByTestId('preserving-update-panel');
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  const notice = panel.getByTestId('preserving-usb-inspection-required');
+  await expect(notice).toHaveText('USB adapter unavailable for this test.');
+  await expect(page.getByText('USB adapter unavailable for this test.', { exact: true })).toHaveCount(1, { timeout: 2200 });
+  await expect(page.getByText('Factory reset and reinstall', { exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start preserving update' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Try USB again' }).click();
+  await expect(panel.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  await expect(panel.getByRole('checkbox', { name: /selected USB card/i })).not.toBeChecked();
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__openAttempts)).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
+});
+
 test('preserving update: older card offers one USB bootstrap and separates factory reset', async ({ page }) => {
   await openPreservingFixture(page, 'usb');
   const panel = page.getByTestId('preserving-update-panel');

@@ -7,11 +7,31 @@ import {
 import { writeVerifiedFlash } from './flashPlan.js';
 import { cardIdFromEspMac } from './cardCommissioningFlow.js';
 import { espCanReportFirmwareIdentity, readLightweaverFirmwareIdentity } from './usbFirmwareIdentity.js';
-import { espFlashBaudRate, isCh340Port, selectEspSerialPort } from './serialPortSelection.js';
+import { espFlashBaudRate, isCh340Port, openEspSerial, selectEspSerialPort, usbOpenFailure } from './serialPortSelection.js';
 
 export { espCanReportFirmwareIdentity };
 
 const WLED_API_URL = 'https://api.github.com/repos/wled/WLED/releases/latest';
+
+// The loader opens the browser port twice when changing baud. Each open
+// must succeed before this transport owns a close. Closing an unopened
+// handle can fail and permanently block an otherwise healthy next Find.
+class StudioFlashTransport extends Transport {
+  async connect(...args) {
+    try {
+      await openEspSerial(this.device, () => super.connect(...args));
+      this.ownsPort = true;
+    } catch (cause) {
+      throw usbOpenFailure(this.device, cause);
+    }
+  }
+
+  async disconnect() {
+    if (!this.ownsPort) return;
+    await super.disconnect();
+    this.ownsPort = false;
+  }
+}
 
 export async function connectESP({ port: suppliedPort = null, onAttempt, onLog } = {}) {
   const port = await selectEspSerialPort({ suppliedPort });
@@ -20,7 +40,7 @@ export async function connectESP({ port: suppliedPort = null, onAttempt, onLog }
     onAttempt,
     attemptTimeoutMs: 45_000,
     disconnectTimeoutMs: 5_000,
-    createTransport: selectedPort => new Transport(selectedPort, false),
+    createTransport: selectedPort => new StudioFlashTransport(selectedPort, false),
     createLoader: ({ transport }) => new ESPLoader({
       transport,
       baudrate: espFlashBaudRate(port),

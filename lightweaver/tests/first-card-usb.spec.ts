@@ -7,7 +7,7 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' = '') {
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
@@ -19,6 +19,7 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
       open: async () => {
         log.opens++;
+        if (fault === 'busy' && log.opens === 1) throw new DOMException('Still releasing', 'NetworkError');
         if (fault === 'slow') await new Promise(resolve => setTimeout(resolve, 2050));
         let partial = '';
         port.readable = new ReadableStream({ start(controller) { sink = controller; } });
@@ -116,9 +117,9 @@ test('a stalled port list still allows the chooser on the original Find click', 
   await finishHostedCheck(page, card);
 });
 
-for (const fault of ['lost', 'slow', 'list'] as const) {
+for (const fault of ['lost', 'slow', 'list', 'busy'] as const) {
   for (const paired of [true, false]) {
-    const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list' }[fault];
+    const symptom = { lost: 'lost USB reply', slow: 'slow Windows port open', list: 'slow port list', busy: 'briefly busy Windows port' }[fault];
     test('one cable session handles a ' + symptom
       + (paired ? ' after the paired card moved' : ' on the first Find'), async ({ page }) => {
       const old = '192.168.18.68';
@@ -136,7 +137,7 @@ for (const fault of ['lost', 'slow', 'list'] as const) {
       if (!paired) await page.getByTestId('first-run-card-door').click();
       await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
       expect(await page.evaluate(() => (window as any).__firstUsb))
-        .toEqual({ chooser: 0, opens: 1, closes: 1, commands: fault === 'lost' ? ['hello', 'hello'] : ['hello'] });
+        .toEqual({ chooser: 0, opens: fault === 'busy' ? 2 : 1, closes: 1, commands: fault === 'lost' ? ['hello', 'hello'] : ['hello'] });
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}')))
         .toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
       // Wait for the connected screen to use this route. The footer can
@@ -377,6 +378,53 @@ for (const matches of [true, false]) {
     await expect(page.getByRole('button', { name: /Erase card/ })).toHaveCount(0);
     expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
     expect(await log()).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    await finishHostedCheck(page, card);
+  });
+}
+
+for (const scenario of ['same', 'changed', 'multiple', 'unapproved', 'leave', 'hide']) {
+  test('Inspect over USB uses the explicit click after verification, ' + scenario, async ({ page }) => {
+    const card = await firstStart(page, scenario !== 'unapproved');
+    let checking = false;
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    await page.route(/\/firmware\/.*factory\.bin(?:\?|$)/, async route => {
+      checking = true;
+      await held;
+      return route.continue();
+    });
+    const log = () => page.evaluate(() => (window as any).__firstUsb);
+    const none = { chooser: 0, opens: 0, closes: 0, commands: [] };
+    await page.getByTestId('card-link-status').click();
+    const inspect = page.getByRole('button', { name: 'Inspect card over USB' });
+    try {
+      await inspect.click();
+      await expect(page).toHaveURL(/#screen=flash&mode=install$/);
+      await expect.poll(() => checking).toBe(true);
+      expect(await log()).toEqual(none);
+      if (scenario === 'changed' || scenario === 'multiple') await page.evaluate(async multiple => {
+        const serial = (navigator as any).serial;
+        const [port] = await serial.getPorts();
+        const replacement = { ...port };
+        serial.getPorts = async () => multiple ? [port, replacement] : [replacement];
+      }, scenario === 'multiple');
+      if (scenario === 'hide') await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      if (scenario === 'leave') {
+        await page.evaluate(() => { location.hash = 'screen=card&section=setup'; });
+        await expect(page.getByTestId('first-run-card-door')).toBeVisible();
+      }
+    } finally { release(); }
+    if (scenario === 'same') {
+      await expect.poll(log, { timeout: 5000 }).toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+      await expect(page.getByTestId('preserving-update-panel')).toBeVisible();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    } else {
+      if (scenario === 'leave') await page.evaluate(() => { location.hash = 'screen=flash&mode=install'; });
+      await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+      await page.waitForTimeout(400);
+      expect(await log()).toEqual(none);
+    }
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
     await finishHostedCheck(page, card);
   });
 }

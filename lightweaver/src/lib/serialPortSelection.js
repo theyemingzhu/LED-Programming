@@ -1,9 +1,44 @@
-import { isCh340Port } from './flashConnection.js';
+import { isCh340Port, serialPortCleanupState } from './flashConnection.js';
 export { isCh340Port };
 
 // A delayed Windows USB device list can take two seconds. Leave room for
 // that result while keeping the ordinary chooser tied to the original click.
 const GRANT_LOOKUP_TIMEOUT_MS = 2500;
+
+export const USB_PERMISSION_MESSAGE = 'Studio needs permission to open this USB card. Check the browser permission and try again.';
+
+export function usbPermissionDenied(error) {
+  return error?.name === 'SecurityError' || error?.name === 'NotAllowedError';
+}
+
+// Distinguish an open failure from a dismissed chooser (NotFoundError)
+// and from an open, silent board that needs the bootloader inspection.
+export function usbOpenFailure(port, cause) {
+  const message = cause?.name === 'NotFoundError' || port.connected === false
+    ? 'This USB card is no longer available. Check its cable and try again.'
+    : usbPermissionDenied(cause)
+      ? USB_PERMISSION_MESSAGE
+      : 'Studio could not open this USB card. Close any other serial connection and try again.';
+  return Object.assign(new Error(message, { cause }), { code: 'usb-open-failed' });
+}
+
+// A Windows CH340 can briefly reject an open just after the previous
+// handle closed. Retry only this native open, before any command, on
+// the same idle device and within the original caller's deadline.
+export async function openEspSerial(port, open, { signal, deadline = Infinity } = {}) {
+  try {
+    return await open();
+  } catch (error) {
+    const pause = 200;
+    const available = () => !signal?.aborted && !serialPortCleanupState(port)
+      && port.connected !== false && !port.readable && !port.writable;
+    if (error?.name !== 'NetworkError' || !isCh340Port(port) || !available()
+      || Date.now() + pause >= deadline) throw error;
+    await new Promise(resolve => setTimeout(resolve, pause));
+    if (!available() || Date.now() >= deadline) throw error;
+    return open();
+  }
+}
 
 // Sustained full-image readback on the Windows CH340 dropped bytes at
 // 921600. Use the tested lower line rate from the first connection.

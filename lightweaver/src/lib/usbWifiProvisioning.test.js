@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import { openUsbWifiSession, usbWifiErrorMessage, usbWifiInputIssue } from './usbWifiProvisioning.js';
 import { connectEspWithResetSequence, releaseEspTransport } from './flashConnection.js';
 const expected = { cardId: 'lw-123456789abc', firmwareVersion: '1.2.3', buildId: 'a'.repeat(40), buildNumber: 123 };
+test('a permission refusal ends USB Wi-Fi setup immediately without another open', async () => {
+  for (const name of ['NotAllowedError', 'SecurityError']) {
+    let opens = 0;
+    const port = { async open() { opens++; throw new DOMException('Blocked', name); } };
+    await assert.rejects(openUsbWifiSession({ port, expected, openTimeoutMs: 950 }), { code: 'port_denied' });
+    assert.equal(opens, 1);
+  }
+  assert.match(usbWifiErrorMessage('port_denied'), /permission/);
+});
+
 test('Wi-Fi setup checks the same byte limits before installation and at the port', () => {
   const valid = { ssid: 'é'.repeat(16), password: 'abcd1234' };
   assert.equal(usbWifiInputIssue(valid), '');

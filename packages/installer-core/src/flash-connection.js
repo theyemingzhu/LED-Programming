@@ -120,6 +120,9 @@ export async function connectEspWithResetSequence({
       blockSerialPort(port);
       throw new Error(`USB ROM release failed: ${released.error?.message || 'serial port could not be closed'}`);
     }
+    // A new reset sequence can fix a missed bootloader handshake only
+    // after the host has actually opened the port.
+    if (lastError?.code === 'usb-open-failed') throw lastError;
   }
 
   const detail = lastError?.message ? `: ${lastError.message}` : '';

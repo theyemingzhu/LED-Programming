@@ -1,3 +1,45 @@
+import { singleGrantedEspPort } from './serialPortSelection.js';
+
+// Only the explicit Inspect button may start this handoff. Bind it to
+// one already granted adapter, then confirm that same object after the
+// signed release arrives. It cannot prompt, survive a reload or be reused.
+const INSTALL_ROUTE = '#screen=flash&mode=install';
+let requested = null;
+
+export function requestGrantedInspection() {
+  requested?.cancel();
+  if (document.hidden || lanProbesHeld()) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const first = singleGrantedEspPort(navigator.serial, { signal });
+  const cancel = () => {
+    clearTimeout(timer);
+    controller.abort();
+    if (requested?.signal === signal) requested = null;
+  };
+  const timer = setTimeout(cancel, 15000);
+  document.addEventListener('visibilitychange', cancel, { signal });
+  window.addEventListener('pagehide', cancel, { signal });
+  document.addEventListener('pointerdown', cancel, { signal, capture: true });
+  document.addEventListener('keydown', cancel, { signal, capture: true });
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash !== INSTALL_ROUTE) cancel();
+  }, { signal });
+  requested = { signal, cancel, async port() {
+    const port = await first;
+    if (!port || signal.aborted) return null;
+    const current = await singleGrantedEspPort(navigator.serial, { signal });
+    return port === current && !signal.aborted && !document.hidden && window.location.hash === INSTALL_ROUTE
+      && !lanProbesHeld() && !port.readable && !port.writable ? port : null;
+  } };
+}
+
+export function takeGrantedInspection() {
+  const selection = requested;
+  requested = null;
+  return selection;
+}
+
 let activeInspection = null;
 let nextInspectionId = 1;
 let lastUsbHardware = null;
