@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
+import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
 export function HomeSignedOut({ googleOutcome, methods, methodsError, retryMethods }) {
+  const { sessionCheckFailed } = useCloudLibrary();
   return (
     <div className="home-signed-out">
-      {!methods?.enabled && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
+      {!methods?.enabled && !sessionCheckFailed && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
       <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
     </div>
   );

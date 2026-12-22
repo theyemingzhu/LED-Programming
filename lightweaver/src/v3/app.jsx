@@ -1299,17 +1299,18 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Where a Google sign-in started: the Projects panel reopens for one begun
   // there; one begun from the top bar just lands back on the same screen.
   const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
+  const googleFromAccount = googleFrom === 'account' || googleFrom === 'personal';
   const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
   // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
   // The centred sign-in window. A Google return that did not sign in reopens
   // it with the reason, so the next try is one press away.
-  const [signIn, setSignIn] = useState(() => googleReturnsHere && googleFrom !== 'account' && googleOutcome !== 'success'
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && googleOutcome !== 'success'
     ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
     const returnHash = clearStudioGoogleSignInReturn();
     resumeUserNavigated.current = true;
-    const backTo = googleFrom === 'account' ? 'account' : googleFrom === 'projects' ? 'online' : null;
+    const backTo = googleFromAccount ? 'account' : googleFrom === 'projects' ? 'online' : null;
     routeStore.replace(googleReturnsHere && backTo ? withHomePage(returnHash, backTo) : withoutHome(returnHash));
   }, [googleOutcome, routeStore]); // eslint-disable-line react-hooks/exhaustive-deps
   const [saveDialogMode, setSaveDialogMode] = useState(() => googleSaveProjectId ? 'google-return' : null);
@@ -3203,13 +3204,17 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Home is part of the URL: `home=<page>` on top of the current screen.
   // Opening is a step Back can undo; closing from the screen takes that step
   // back, and closing because a project opened just removes the param.
-  const homePage = customerHome ? '' : homePageFromHash(routeHash);
+  // Account is one history entry across a switch. Your pieces uses the
+  // personal dialog in its place, never a second dialog over a hidden page.
+  const requestedHomePage = homePageFromHash(routeHash);
+  const homePage = customerHome && requestedHomePage !== 'account' ? '' : requestedHomePage;
+  const personalAccount = customerHome && homePage === 'account' && !signIn;
   const shownAccountOutcome = useRef(false);
   useEffect(() => {
-    if (!googleOutcome || googleFrom !== 'account' || googleOutcome === 'success') return;
+    if (!googleOutcome || !googleFromAccount || googleOutcome === 'success') return;
     if (homePage === 'account' && cloudLibrary.session.status !== 'loading') shownAccountOutcome.current = true;
     else if (shownAccountOutcome.current) setGoogleOutcome(null);
-  }, [cloudLibrary.session.status, googleFrom, googleOutcome, homePage]);
+  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage]);
   const homePushedRef = useRef(false);
   const [openingSavedWork, setOpeningSavedWork] = useState(false);
   useEffect(() => {
@@ -3217,7 +3222,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     if (homePage !== 'recent') setOpeningSavedWork(false);
   }, [homePage]);
   const openHome = useCallback((page = 'recent') => {
-    if (customerHomeRef.current) return;
+    if (customerHomeRef.current && page !== 'account') return;
     const current = routeStore.read();
     if (homePageFromHash(current)) { routeStore.replace(withHomePage(current, page)); return; }
     homePushedRef.current = routeStore.push(withHomePage(current, page));
@@ -3786,7 +3791,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onOpenSwitcherItem={openHomeItem}
         onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
-        onAccount={() => customerHome || inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
+        onAccount={() => inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
         onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
         returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}
@@ -4030,8 +4035,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         />
       )}
       <ShareLanding onOpened={() => showWorkspaceEvent('Your copy is ready')} />
-      <SignInDialog open={Boolean(signIn)} from={signIn?.from} googleOutcome={signIn?.outcome || null}
-        onClose={closeSignIn}
+      <SignInDialog open={personalAccount || Boolean(signIn)} from={personalAccount ? 'personal' : signIn?.from}
+        googleOutcome={personalAccount && googleFromAccount ? googleOutcome : signIn?.outcome || null}
+        onClose={personalAccount ? closeHome : closeSignIn}
         onSignedIn={session => showWorkspaceEvent(`Signed in${session?.displayName ? ` as ${session.displayName}` : ''}`)} />
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>

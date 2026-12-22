@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './studioTest';
+import { projectAction } from './harness/projectActions';
 
 // Deliberately synthetic. No external request, card, personal browser,
 // credentials, mail, Google or real account is involved in these tests.
@@ -82,7 +83,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
     if (path === '/api/library/projects' && method === 'GET') return json({ projects: [] });
     if (path === '/api/library/accounts' && method === 'GET') return json({ accounts: [] });
     if (path === '/api/library/cards' && method === 'GET') return json({ cards: [] });
-    if (path === '/api/library/artworks' && method === 'GET') return json({ artworks: [] });
+    if (path === '/api/library/artworks' && method === 'GET') return json({ places: [], artworks: [] });
     return error('not_found', 404);
   });
   return state;
@@ -255,6 +256,125 @@ test('a saved account read from before sign-out cannot interrupt a successful si
     releaseRead();
     releaseLogout();
   }
+});
+
+test('returning to Studio recovers from one unavailable session check without signing in again', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, second, [first]);
+  await page.route('**/api/account/session', route => route.fulfill({
+    status: 503, json: { error: { code: 'unavailable' } },
+  }), { times: 1 });
+  await launch(page, second);
+  await openAccounts(page);
+  await expect(identity(page)).toContainText(second.displayName);
+  await expect(named(page, 'Switch to ' + first.displayName)).toBeVisible();
+  expect(writes(state)).toEqual([]);
+  expect(state.calls.filter(call => call.path === '/api/account/session')).toHaveLength(1);
+});
+
+test('an unavailable session offers one check in Account and Online library without declaring a logout', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  let attempts = 0;
+  let down = true;
+  await page.route('**/api/account/session', route => {
+    attempts += 1;
+    return down ? route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }) : route.fallback();
+  });
+  await page.goto('/#screen=layout');
+  const panel = await openAccounts(page);
+  const check = named(page, 'Check sign-in again');
+  await expect(check).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('Could not check your sign-in');
+  await expect(page.getByTestId('home-status')).not.toContainText('Not signed in');
+  await expect(page.getByTestId('topbar-account')).not.toHaveAttribute('title', 'Sign in');
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  await expect(named(page, 'Email me a code')).toHaveCount(0);
+  await expect(identity(page)).toHaveCount(0);
+  await expect(saved(page)).toHaveCount(0);
+  await named(page, 'Online library').click();
+  await expect(check).toBeVisible();
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  expect(attempts).toBe(2);
+  down = false;
+  await check.click();
+  await expect(identity(page)).toContainText(first.displayName);
+  await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(named(page, 'Switch to ' + second.displayName)).toBeVisible();
+  expect(attempts).toBe(3);
+  expect(writes(state)).toEqual([]);
+});
+
+test('a failed session check in Save leaves local saving available and asks for sign-in only after a denial', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, null);
+  await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
+  await page.goto('/#screen=layout');
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Could not check your sign-in');
+  await projectAction(page, 'Save project');
+  const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+  await expect(save.getByRole('button', { name: 'Save in browser' })).toBeEnabled();
+  await expect(named(page, 'Continue with Google')).toHaveCount(0);
+  await named(page, 'Check sign-in again').click();
+  await expect(named(page, 'Continue with Google')).toBeVisible();
+  await expect(named(page, 'Email me a code')).toBeVisible();
+  await expect(named(page, 'Check sign-in again')).toHaveCount(0);
+  expect(writes(state)).toEqual([]);
+});
+
+test.describe('project pages on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('Open saved work on a narrow screen keeps its local and retry actions during a session outage', async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, null);
+    await page.setViewportSize({ width: 320, height: 650 });
+    await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+    await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
+    await page.goto('/');
+    await expect(page.getByTestId('front-door').getByRole('alert')).toContainText('Could not check your sign-in');
+    await named(page, 'Open the Studio').click();
+    await expect(page.getByTestId('topbar-account').locator('.is-warning')).toBeInViewport();
+    await named(page, 'Open saved work').click();
+    const check = named(page, 'Check sign-in again');
+    await expect(check).toBeInViewport();
+    expect((await check.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(named(page, 'Open file…')).toBeInViewport();
+    await expect(named(page, 'Continue with Google')).toHaveCount(0);
+    await check.click();
+    await expect(named(page, 'Continue with Google')).toBeVisible();
+    await expect(page.getByTestId('topbar-account').locator('.is-warning')).toHaveCount(0);
+    expect(writes(state)).toEqual([]);
+  });
+
+  test('signed-in project pages fit a phone and keep the account and library one tap away', async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, [second]);
+    await page.setViewportSize({ width: 320, height: 650 });
+    await launch(page);
+    await openAccounts(page);
+    const projects = page.getByTestId('projects-panel');
+    const nav = projects.getByRole('navigation', { name: 'Project libraries' });
+    const more = nav.getByRole('combobox', { name: 'More project pages' });
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 650 });
+      await expect(more).toBeInViewport({ ratio: 1 });
+      expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(nav.getByRole('button')).toHaveText(['Recent', 'Account', 'Online library']);
+      expect(await nav.evaluate(el => Math.max(el.scrollWidth - el.clientWidth,
+        ...Array.from(el.querySelectorAll('button, label'), item => item.scrollWidth - item.clientWidth)))).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 320, height: 650 });
+    await more.press('ArrowDown');
+    await expect(projects.getByRole('heading', { level: 2, name: 'On this device', exact: true })).toBeVisible();
+    for (const label of ['Files on this computer', 'Artworks and places', 'Cards', 'Archived']) {
+      await more.selectOption({ label });
+      await expect(projects.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
+      await expect(more.locator('option:checked')).toHaveText(label);
+    }
+    await nav.getByRole('button', { name: 'Account', exact: true }).click();
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    await expect(more).toHaveValue('');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(more).toBeHidden();
+    await expect(nav.getByRole('button')).toHaveCount(8);
+    expect(writes(state)).toEqual([]);
+  });
 });
 
 test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {
@@ -546,6 +666,51 @@ test('a previously verified account is usable while providers are unavailable', 
   expect(writes(state)).toEqual(['/api/account/switch']);
 });
 
+test('switching through Your pieces keeps one Account view and one way back', async ({ page, context, baseURL }) => {
+  const customer = { ...second, role: 'customer' };
+  const state = await browserSession(context, baseURL!, first, [customer]);
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Switch to Woven Light').click();
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Your account' })).toBeVisible();
+  await expect(identity(page)).toContainText('Art Owner');
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0);
+  await expect(page.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+  await named(page, 'Switch to Paper Moon').click();
+  await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
+  await expect(identity(page)).toHaveCount(1);
+  await expect(identity(page)).toContainText('Paper Moon');
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(identity(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#screen=layout$/);
+  expect(writes(state)).toEqual(['/api/account/switch', '/api/account/switch']);
+});
+
+test('a narrow Your pieces shows the account and opens the full Owner view after a switch', async ({ page, context, baseURL }) => {
+  const customer = { ...second, role: 'customer', displayName: 'Northern Lights and Handmade Glass Panels Workshop' };
+  const state = await browserSession(context, baseURL!, customer, [first]);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto('/#screen=pieces');
+  const head = page.getByTestId('your-pieces').getByRole('heading', { name: 'Your pieces', exact: true });
+  await expect(head).toBeVisible();
+  const who = page.getByTestId('your-pieces').getByText(customer.displayName, { exact: true });
+  await expect(who).toBeInViewport({ ratio: 1 });
+  expect(await who.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByTestId('topbar-account').click();
+  await expect(identity(page)).toContainText('Art Owner');
+  await named(page, 'Switch to Paper Moon').click();
+  await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
+  await expect(identity(page)).toHaveCount(1);
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  await page.goBack();
+  await expect(identity(page)).toHaveCount(0);
+  await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Account: Paper Moon');
+  expect(writes(state)).toEqual(['/api/account/switch']);
+});
+
 test('an art owner who cancels another sign-in sees the reason in their own dialog', async ({ page, context, baseURL }) => {
   const customer = { ...second, role: 'customer' };
   const state = await browserSession(context, baseURL!, customer);
@@ -559,6 +724,11 @@ test('an art owner who cancels another sign-in sees the reason in their own dial
   await expect(dialog).toContainText('Google sign-in didn’t complete');
   await expect(dialog).toContainText(customer.displayName);
   await expect(page.getByTestId('home-account-page')).toHaveCount(0);
+  await named(page, 'Done').click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('topbar-account').click();
+  await expect(dialog).toContainText('Use another account');
+  await expect(dialog).not.toContainText('Google sign-in didn’t complete');
   expect(writes(state)).toEqual(['/api/account/remember']);
 });
 

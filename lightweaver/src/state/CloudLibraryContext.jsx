@@ -487,7 +487,7 @@ function isAuthenticationError(error) {
     && (error?.status === 401 || error?.status === 403 || error?.state === 'sign-in' || error?.state === 'permission');
 }
 
-function projectListUnavailable(error) {
+function libraryReadUnavailable(error) {
   if (isAuthenticationError(error) || error.code === 'access_required' || error.code === 'account_changed') return false;
   return isTransientError(error) || [408, 429].includes(error.status)
     || (error.code === 'invalid_response' && error.status >= 200 && error.status < 300);
@@ -502,7 +502,7 @@ async function readProjectLists(client) {
       return { projects: await client.listProjects({ state }) };
     } catch (cause) {
       const error = normalizeError(cause);
-      if (!projectListUnavailable(error)) throw error;
+      if (!libraryReadUnavailable(error)) throw error;
       return { error };
     }
   }
@@ -1158,7 +1158,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     return { active, archived };
   }, [authenticatedSessionIsCurrent, captureAuthenticatedSession, client, setActiveRemote, setCurrentConflict]);
 
-  const loadSession = useCallback(async ({ expectedUsername } = {}) => {
+  const loadSession = useCallback(async ({ expectedUsername, startup = false } = {}) => {
     if (sessionRef.current?.error?.code === 'account_changed') protectLocalDraft();
     const authEpoch = beginAuthTransition();
     let nativeIdentity = null;
@@ -1172,7 +1172,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       let identity;
       try {
         identity = typeof client.getAccountSession === 'function'
-          ? await client.getAccountSession()
+          ? await client.getAccountSession({ startup })
           : await client.getSession();
         if (identity?.username) nativeIdentity = identity;
         if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
@@ -1274,7 +1274,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
         // temporarily unreachable. Do not treat this as an empty library,
         // start a first upload, or apply the result to a different account.
         if (!authEpochIsCurrent(authEpoch)) return { ok: false, reason: 'stale-session' };
-        if (!nativeIdentity || !projectListUnavailable(error)) throw error;
+        if (!nativeIdentity || !libraryReadUnavailable(error)) throw error;
         const unavailable = { ...authenticated, projectListUnavailable: true };
         sessionRef.current = unavailable;
         setSession(unavailable);
@@ -1452,7 +1452,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
 
   useEffect(() => {
     mountedRef.current = true;
-    void loadSession();
+    void loadSession({ startup: true });
     return () => {
       mountedRef.current = false;
       clearTimeout(saveTimerRef.current);
@@ -2657,6 +2657,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const value = useMemo(() => ({
     stageOnlineHandoffAssociation,
     session,
+    sessionCheckFailed: session.status === 'error' && libraryReadUnavailable(session.error),
     projects: [...projectsByState.active, ...projectsByState.archived],
     activeProjects: projectsByState.active,
     archivedProjects: projectsByState.archived,

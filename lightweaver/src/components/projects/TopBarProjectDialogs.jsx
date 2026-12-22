@@ -6,7 +6,7 @@ import { useStudioSignInMethods } from './useStudioSignInMethods.js';
 
 export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipDestination, onSaveBrowser, onSaveOnline, onClose }) {
   const library = useCloudLibrary();
-  const [signingIn, setSigningIn] = useState(Boolean(googleOutcome));
+  const [signingIn, setSigningIn] = useState(Boolean(googleOutcome || library.sessionCheckFailed));
   const [title, setTitle] = useState(projectName || 'Untitled project');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

@@ -50,6 +50,15 @@ export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false
             <span className="home-status-dot is-on" aria-hidden="true" />
             <span className="home-status-text">{(compactName && session.displayName) || projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
           </>
+        ) : library.sessionCheckFailed || session.status === 'loading' ? (
+          <>
+            <span className={`home-status-dot${library.sessionCheckFailed ? ' is-warning' : ''}`} aria-hidden="true" />
+            {showSignIn && library.sessionCheckFailed ? (
+              <button type="button" className="home-status-link" onClick={() => void library.retrySession()}>Check sign-in again</button>
+            ) : (
+              <span className="home-status-text">{library.sessionCheckFailed ? 'Sign-in unverified' : 'Checking sign-in…'}</span>
+            )}
+          </>
         ) : (
           <>
             <span className="home-status-dot" aria-hidden="true" />

@@ -55,6 +55,9 @@
 }
 .home-nav-item:hover { background: var(--bg-elev); color: var(--text-hi); }
 .home-nav .home-nav-more { display: none; }
+@media (pointer: coarse) {
+  .home-nav .home-nav-item { min-height: var(--control-h-touch); }
+}
 .home-nav-item[aria-pressed="true"] {
   background: var(--bg-sel);
   color: var(--text-hi);
@@ -74,6 +77,7 @@
 .home-status-line[data-kind="account"] .home-status-text { white-space: normal; overflow-wrap: anywhere; }
 .home-status-dot { flex: 0 0 auto; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--idle); }
 .home-status-dot.is-on { background: var(--ok); }
+.home-status-dot.is-warning { background: var(--warn); }
 .home-status-link {
   min-width: 0;
   overflow: hidden;
@@ -344,19 +348,30 @@
   }
   .home-back { grid-column: 1; margin-left: calc(var(--space-2) * -1); }
   .home-side-actions { grid-column: 2; grid-row: 1; display: flex; padding: 0; border: 0; }
-  .home-nav { grid-column: 1 / -1; display: flex; overflow-x: auto; gap: var(--space-2); padding-bottom: var(--space-1); }
-  .home-nav-item { flex: 0 0 auto; width: auto; border: 1px solid var(--border-soft); border-radius: var(--r-lg); }
-  .home-nav-guest { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .home-nav-guest .home-nav-item { justify-content: center; padding-inline: var(--space-2); }
-  .home-nav-guest .home-nav-secondary { display: none; }
-  .home-nav-guest .home-nav-more { display: flex; position: relative; gap: var(--space-1); }
+  .home-nav {
+    grid-column: 1 / -1;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
+  }
+  .home-nav-guest { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); }
+  .home-nav-item {
+    justify-content: center;
+    padding-inline: clamp(var(--space-1), 4vw - var(--space-2), var(--space-3));
+    text-align: center;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-lg);
+  }
+  .home-nav .home-nav-secondary { display: none; }
+  .home-nav .home-nav-more { display: flex; position: relative; gap: var(--space-1); }
   /* The native picker retains the selected page and its keyboard position.
      The button text stays short when the current page has a long title. */
   .home-nav-more select {
     position: absolute;
-    inset: 0;
+    /* Cover the label's border too, so the whole visible target opens the picker. */
+    inset: -1px 0;
     inline-size: 100%;
-    block-size: 100%;
+    block-size: calc(100% + 2px);
     opacity: 0;
     cursor: pointer;
     font-size: var(--text-touch-input);
