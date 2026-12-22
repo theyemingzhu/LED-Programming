@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
+import { DarkReports, useDarkReports } from './DarkReports.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { PLATE_HELP, PlatePicker } from './PlatePicker.jsx';
 import { artworkStatus } from '../../lib/artworkStatus.js';
+import { PLUG_NOTE_MAX } from '../../lib/darkPiece.js';
 import { attachOffer, normalizeCardId, parsePieceNames, seenWhere } from '../../lib/artworkSetup.js';
 import { clearAddCardRequest, getAddCardRequest, requestAddCard, subscribeAddCardRequest } from '../../lib/artworkAddRequest.js';
 import { AddCardForm, FindCards } from './FindCards.jsx';
@@ -193,6 +195,15 @@ function PrivateLinkRow({ artwork, cards, placeName }) {
   );
 }
 
+// Shown to the owner of a piece that went dark: "Its plug is low on the right."
+function PlugField({ name, value, onChange }) {
+  return (
+    <label className="artworks-plug">Where is {name || 'this piece'}’s plug?
+      <input className="pm-input" maxLength={PLUG_NOTE_MAX} placeholder="Low on the right" value={value} data-testid="artwork-plug" onChange={event => onChange(event.target.value)} />
+    </label>
+  );
+}
+
 function ArtworkEditor({ search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
@@ -200,13 +211,14 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
   const [cardId, setCardId] = useState(artwork.cardId);
   const [projectId, setProjectId] = useState(artwork.projectId);
   const [plate, setPlate] = useState(artwork.registryCode || '');
+  const [plug, setPlug] = useState(artwork.plugNote || '');
   const [cardBad, setCardBad] = useState(false);
   const samePlace = placeId === artwork.placeId;
   const count = samePlace ? siblings.length : 0;
   return (
     <form className="artworks-edit" aria-label={`Edit ${artwork.name}`} onSubmit={event => {
       event.preventDefault();
-      onSave({ name: name.trim(), placeId, index: samePlace ? index : null, cardId, projectId, registryCode: plate || null });
+      onSave({ name: name.trim(), placeId, index: samePlace ? index : null, cardId, projectId, registryCode: plate || null, plugNote: plug.trim() || null });
     }}>
       <input className="pm-input" aria-label="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
       <select className="pm-input" aria-label="Place" value={placeId} onChange={event => setPlaceId(event.target.value)}>
@@ -224,6 +236,7 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
+      <PlugField name={artwork.name} value={plug} onChange={setPlug} />
       <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || cardBad}>Save</button>
@@ -239,6 +252,7 @@ function AddArtwork({ search, canPlate = true, place, count, cards, projects, bu
   const [projectId, setProjectId] = useState('');
   const [cardId, setCardId] = useState(null);
   const [plate, setPlate] = useState('');
+  const [plug, setPlug] = useState('');
   const [cardBad, setCardBad] = useState(false);
   return (
     <form className="artworks-edit" aria-label={`Add artwork to ${place.name}`} onSubmit={event => {
@@ -246,6 +260,7 @@ function AddArtwork({ search, canPlate = true, place, count, cards, projects, bu
       onAdd({
         name: name.trim(), placeId: place.id, projectId, cardId, position: Math.min(count, 999),
         ...(plate && canPlate ? { registryCode: plate } : {}),
+        ...(plug.trim() ? { plugNote: plug.trim() } : {}),
       });
     }}>
       <input className="pm-input" aria-label="New artwork name" placeholder="Artwork name" maxLength={80} value={name} onChange={event => setName(event.target.value)} />
@@ -256,6 +271,7 @@ function AddArtwork({ search, canPlate = true, place, count, cards, projects, bu
       <CardSelect label="New artwork card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       {canPlate && <PlatePicker label="New artwork plate code" value={plate} onChange={setPlate} search={search} />}
       {canPlate && <p className="artworks-hint">{PLATE_HELP}</p>}
+      <PlugField name={name.trim()} value={plug} onChange={setPlug} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || !projectId || cardBad}>Add artwork</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -331,6 +347,7 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
   // A worker may add places and pieces; only an owner changes or removes them.
   const canAdd = signedIn && (role === 'owner' || role === 'worker');
   const isCustomer = role === 'customer';
+  const dark = useDarkReports(library, canAdd);
   const { places, artworks, currentArtwork } = library;
   const cards = library.cards || [];
   const projects = library.activeProjects || [];
@@ -398,6 +415,7 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
     if (edit.projectId !== artwork.projectId) changes.projectId = edit.projectId;
     if (edit.cardId !== artwork.cardId) changes.cardId = edit.cardId;
     if (edit.registryCode !== (artwork.registryCode ?? null)) changes.registryCode = edit.registryCode;
+    if (edit.plugNote !== (artwork.plugNote ?? null)) changes.plugNote = edit.plugNote;
     if (edit.placeId !== artwork.placeId) {
       changes.placeId = edit.placeId;
       // Moving to another place puts the artwork last there.
@@ -539,6 +557,7 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
           <button type="button" className="btn ghost-sm" onClick={() => setForm({ kind: 'find' })}>Find cards on this Wi-Fi</button>
         )}
       </div>
+      <DarkReports reports={dark.reports} problem={dark.problem} onAnswer={dark.answer} />
       {form?.kind === 'find' && (
         <FindCards places={places} artworks={artworks} projects={projects} accountCards={cards}
           defaultProjectId={library.activeRemoteProject?.id || projects[0]?.id || ''}
@@ -633,6 +652,7 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
                   disabled={busy === `open-${artwork.id}`} onClick={() => void pick(artwork)}>
                   <strong>{artwork.name}</strong>
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
+                  {dark.reports?.some(report => report.artworkId === artwork.id) && <span className="artworks-told" data-testid="artwork-told">Told you it’s dark</span>}
                   {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
                   {current && <em className="artworks-current">Current</em>}
                 </button>

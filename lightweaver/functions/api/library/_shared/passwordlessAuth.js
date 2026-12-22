@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
+import { emailSender } from './emailSender.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
 import {
   googleSubjectsForPerson, keptPlateCodes, personIdForEmail, personIdForGoogle, registryEmailPersonReader,
@@ -110,34 +111,12 @@ async function signInMethods(env) {
   return { enabled: methods.enabled, google: false, email: false };
 }
 
-async function sendCode(env, email, code, fetchImpl) {
-  const resend = env.STUDIO_EMAIL_PROVIDER === 'resend';
-  const endpoint = resend ? 'https://api.resend.com/emails'
-    : `https://api.cloudflare.com/client/v4/accounts/${env.STUDIO_EMAIL_ACCOUNT_ID}/email/sending/send`;
-  // Workers support manual redirects. The response check rejects all redirects.
-  const result = await fetchImpl(endpoint, {
-    method: 'POST',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(8_000),
-    headers: {
-      authorization: `Bearer ${env.STUDIO_EMAIL_API_TOKEN}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: normalizeSignInEmail(env.STUDIO_EMAIL_FROM),
-      to: email,
-      subject: 'Your Lightweaver Studio sign-in code',
-      text: `Your Lightweaver Studio code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
-    }),
+function sendCode(env, email, code, fetchImpl) {
+  return emailSender(env, fetchImpl)({
+    to: email,
+    subject: 'Your Lightweaver Studio sign-in code',
+    text: `Your Lightweaver Studio code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
   });
-  if (!result.ok) throw new Error('Email delivery failed.');
-  const delivery = await result.json();
-  const accepted = resend ? typeof delivery.id === 'string' && delivery.id.length > 0
-    : delivery.success === true
-      && [...(delivery.result?.queued || []), ...(delivery.result?.delivered || [])].includes(email);
-  if (!accepted) {
-    throw new Error('Email delivery was not accepted.');
-  }
 }
 
 async function verifyGoogleIdentity({ requestUrl, env, flow, code, googleJwks, fetchImpl, current }) {

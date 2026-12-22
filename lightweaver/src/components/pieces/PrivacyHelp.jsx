@@ -15,6 +15,7 @@ export const PRIVACY_CARDS = [
       'Your email address, the name on your account and your role (owner, worker or customer). If you sign in with Google, its account number for you is kept too.',
       'The projects and artworks you save online, with their earlier versions, and the places you group them in.',
       'The pieces linked to you. For a piece with a card, that is the card’s name, its address on your own network, its firmware version and the project it plays.',
+      'What you send when a piece goes dark: your words, your photo, what you saw and the email address to reply to. It is removed 90 days after the piece is back on. The card never sends this by itself.',
       'Your sign-in sessions. A session lasts 90 days and renews while you use the Studio. Sign-in codes expire after 10 minutes.',
     ],
   },
@@ -28,7 +29,7 @@ export const PRIVACY_CARDS = [
     title: 'Who else is involved',
     lines: [
       'Google, only if you choose Continue with Google. Google confirms your email address and gives us its account number for you; we never see your Google password.',
-      'The email service that sends your sign-in code: Cloudflare’s email sending, or Resend where the site is set to use it. It receives your email address and the code.',
+      'The email service that sends your sign-in code: Cloudflare’s email sending, or Resend where the site is set to use it. It receives your email address and the code. When you tell the maker a piece is dark, it carries that message and its photo too.',
       'Nothing is sold.',
     ],
   },

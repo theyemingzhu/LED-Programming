@@ -173,6 +173,7 @@ test('artworks: create returns the full shape and refuses a card another artwork
     buildNumber: null,
     cardHostname: null,
     cardAddress: null,
+    plugNote: null,
     seenAt: null,
     latestRevision: 1,
   });

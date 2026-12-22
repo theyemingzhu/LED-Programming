@@ -447,6 +447,7 @@ async function localBindings() {
     '0013_place_scenes.sql',
     '0014_artwork_links.sql',
     '0015_artwork_card_place.sql',
+    '0016_artwork_reports.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {
@@ -1349,7 +1350,7 @@ test('binding config, migration, route manifest, and package scripts are local-s
   ]);
   assert.deepEqual(JSON.parse(routesText), {
     version: 1,
-    include: ['/api/account', '/api/account/*', '/api/library', '/api/library/*', '/api/handoff', '/api/handoff/*', '/api/piece', '/api/piece/*', '/api/firmware/update-grant', '/api/owner/studio'],
+    include: ['/api/account', '/api/account/*', '/api/library', '/api/library/*', '/api/handoff', '/api/handoff/*', '/api/piece', '/api/piece/*', '/api/help', '/api/help/*', '/api/firmware/update-grant', '/api/owner/studio'],
     exclude: [],
   });
 

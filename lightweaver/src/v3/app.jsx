@@ -19,7 +19,9 @@ import { reachableScreenKeys } from '../lib/artworkSend.js';
 import YourPieces from '../components/projects/YourPieces.jsx';
 import PieceRemote from '../components/pieces/PieceRemote.jsx';
 import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHome } from '../lib/customerHome.js';
+import PlateHelp from '../components/pieces/PlateHelp.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
+import { readHelpHash } from '../lib/darkPiece.js';
 import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
@@ -4009,7 +4011,7 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
   const enteringStudio = firstVisit && !showDoor && !hash;
   useLayoutEffect(() => {
     if (enteringStudio) routeStore.replace(bareRouteFor());
-    if (firstVisit && !showDoor && !namesAbout(hash)) onEntered(true);
+    if (firstVisit && !showDoor && !namesAbout(hash) && !readHelpHash(hash)) onEntered(true);
   }, [enteringStudio, routeStore, showDoor, hash, onEntered]);
   if (enteringStudio) return null;
   // Privacy and help is open to everyone, signed in or not, and needs no Studio.
@@ -4019,6 +4021,9 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
       else window.location.assign(`${window.location.pathname}${window.location.search}`);
     }} />;
   }
+  // Someone at the plate of a dark piece, with or without an account.
+  const plateHelp = readHelpHash(hash);
+  if (plateHelp) return <PlateHelp plate={plateHelp.plate} name={plateHelp.name} />;
   if (showDoor) {
     return (
       <FrontDoor googleOutcome={googleOutcome} onOpenStudio={() => {

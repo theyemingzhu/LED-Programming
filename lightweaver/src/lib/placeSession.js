@@ -149,6 +149,8 @@ export function pieceFromReads(artwork, host, status, patterns, zones) {
     exact: supportsExactCardWrites(status),
     sharedClock: Number(status?.capabilities?.sharedClock) >= 1,
     bootId: text(status?.bootId),
+    // 'brownout' when the card's last crash was a loss of power under load.
+    lastCrashReason: text(status?.lastCrash?.reason),
     firmwareBuild: Number.isSafeInteger(build) && build > 0 ? build : null,
     looks,
     currentLookId: text(status?.currentLookId) || text(status?.currentPatternId) || text(patterns?.currentId),
@@ -208,6 +210,12 @@ export async function findPiece(artwork, { cards = [], connected = null, found =
   const answer = await firstPiece(hosts.map(host => readPieceAt(artwork, host, { fetchImpl, timeoutMs })));
   if (answer && !answer.failed) return answer;
   return notFound(artwork, answer?.failed || 'not-found');
+}
+
+// The card's last crash records, or null. Asked only when its last crash was a
+// loss of power, so an ordinary visit costs nothing.
+export async function readCrashLog(piece, { fetchImpl = globalThis.fetch, timeoutMs = PLACE_TIMEOUT_MS } = {}) {
+  try { return await readJson(fetchImpl, `${cardHostToUrl(piece.host)}/api/crash-log`, {}, timeoutMs); } catch { return null; }
 }
 
 // Find every piece of a place at once. One round, nothing kept.
