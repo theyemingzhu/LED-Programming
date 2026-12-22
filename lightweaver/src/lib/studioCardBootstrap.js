@@ -44,7 +44,7 @@ async function recoverPairedAddress({ canTry, grantedPort, hello, expectedCardId
     if (signal.aborted || !canTry()) return null;
     const port = await grantedPort();
     if (!port || port.readable || port.writable || signal.aborted || !canTry()) return null;
-    const reply = await hello({ port, timeoutMs: 800, signal });
+    const reply = await hello({ port, replyTimeoutMs: 800, signal });
     if (signal.aborted || !canTry() || reply?.cardId !== expectedCardId || !reply.bootId || reply.wifi?.transition !== 'station') return null;
     const host = usableCardStationIp(reply.wifi.stationIp);
     if (!host || host === droppedHost) return null;

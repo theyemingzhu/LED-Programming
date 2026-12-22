@@ -60,9 +60,9 @@ function readIdentity(reply, ids) {
  * or one in the bootloader stays silent, and the caller falls back to the
  * slower flash-read inspection. The port is closed on every path.
  */
-export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
+export async function helloUsbCard({ port, timeoutMs = 2500, replyTimeoutMs = timeoutMs, signal } = {}) {
   if (signal?.aborted || !port?.open || serialPortCleanupState(port)) return null;
-  const deadline = Date.now() + timeoutMs;
+  const openDeadline = Date.now() + timeoutMs;
   let reader, writer, closed = false, done = false;
   const ids = new Set();
   let settle;
@@ -94,10 +94,13 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
     let timer;
     const outcome = await Promise.race([
       opening.then(() => 'opened', () => 'failed'),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, deadline - Date.now())); }),
+      // Before a reader exists only cancellation can settle the result.
+      // A native open cannot be aborted, so its late handle must stay reserved.
+      result.then(() => 'cancelled'),
+      new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, openDeadline - Date.now())); }),
     ]);
     clearTimeout(timer);
-    if (outcome === 'timed-out') {
+    if (outcome === 'timed-out' || outcome === 'cancelled') {
       quarantineSerialPort(port, opening.then(() => port.close?.(), () => undefined),
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       closed = true;
@@ -106,6 +109,10 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
     if (outcome !== 'opened') { closed = true; return null; }
     opened = true;
     if (signal?.aborted) return null;
+    // A Windows driver can need two seconds to open the port. Keep the
+    // overall cap and start the short silence check only once it is open.
+    const deadline = Math.min(openDeadline, Date.now() + replyTimeoutMs);
+    if (Date.now() >= deadline) return null;
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     const decoder = new TextDecoder();
@@ -144,12 +151,14 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
         }
       } catch { finish(null); }
     };
-    // A card that has just enumerated may not be in its main loop yet, so the
-    // same hello is repeated (fresh id each time) until the deadline.
+    // The paired address check has less than a second. Leave room for
+    // a second, read-only hello if its first reply was lost. Never reopen
+    // the port, reset the card, or extend the deadline to send a retry.
+    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - Date.now()) / 2));
     void (async () => {
       while (!done && !closed && Date.now() < deadline) {
         await send();
-        await delay(RESEND_MS);
+        await delay(retryDelay);
       }
     })();
     let timeoutTimer;

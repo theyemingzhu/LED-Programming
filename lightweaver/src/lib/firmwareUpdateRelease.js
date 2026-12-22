@@ -27,16 +27,18 @@ function signaturePresent(value) {
 export async function loadVerifiedFirmwareUpdateRelease({
   loadRelease = firmwareReleaseCore.loadProductionFirmwareUpdateRelease,
   fetchImpl = globalThis.fetch,
+  signal,
 } = {}) {
   if (typeof loadRelease !== 'function') {
     throw new Error('The shared installer core does not yet export loadProductionFirmwareUpdateRelease.');
   }
-  const signal = AbortSignal.timeout(FIRMWARE_DOWNLOAD_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(FIRMWARE_DOWNLOAD_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   let loaded;
   try {
-    loaded = await loadRelease((url, init) => fetchImpl(url, { ...init, signal }));
+    loaded = await loadRelease((url, init) => fetchImpl(url, { ...init, signal: requestSignal }));
   } catch (cause) {
-    if (!signal.aborted) throw cause;
+    if (!deadline.aborted || signal?.aborted) throw cause;
     throw new Error('The signed firmware download timed out. Check the connection and retry.', { cause });
   }
   const manifest = loaded?.manifest;

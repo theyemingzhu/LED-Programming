@@ -37,7 +37,7 @@ export async function findFirstCardOverUsb({
     }
     if (!eligible()) return 'cancelled';
     if (!port || port.readable || port.writable) return 'options';
-    const reply = await hello({ port, timeoutMs: 1600, signal });
+    const reply = await hello({ port, replyTimeoutMs: 1600, signal });
     if (!eligible()) return 'cancelled';
     if (!reply?.cardId || !reply.bootId) return 'options';
     if (usbHelloNextStep(reply) === 'usb-wifi-setup' && handoff({ hello: reply, port })) return 'wifi';

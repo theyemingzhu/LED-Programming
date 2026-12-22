@@ -54,6 +54,21 @@ test('a new Studio identity reloads while an unchanged identity is deduplicated'
   assert.equal(lifecycle.getState().manifest.buildNumber, 1155);
 });
 
+test('a remounted check can finish even if its first request is still pending', async () => {
+  const pending = deferred();
+  let calls = 0;
+  const lifecycle = createFirmwareReleaseIdentityLifecycle({
+    loadManifest: () => (++calls === 1 ? pending.promise : Promise.resolve(release(1155))),
+  });
+  const stopped = lifecycle.reload('studio-a');
+  lifecycle.stop();
+  await lifecycle.reload('studio-a');
+  pending.resolve(release(1154));
+  await stopped;
+  assert.equal(calls, 2);
+  assert.equal(lifecycle.getState().manifest.buildNumber, 1155);
+});
+
 test('online retry reloads a previously unavailable release', async () => {
   let calls = 0;
   const lifecycle = createFirmwareReleaseIdentityLifecycle({

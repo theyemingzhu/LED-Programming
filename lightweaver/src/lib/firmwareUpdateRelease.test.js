@@ -48,6 +48,19 @@ test('Studio rejects identity or byte drift even after the shared loader returns
   );
 });
 
+test('leaving the installer cancels a pending application read without reporting a timeout', async () => {
+  const controller = new AbortController();
+  const loading = loadVerifiedFirmwareUpdateRelease({
+    signal: controller.signal,
+    loadRelease: fetch => fetch('/firmware/application.bin'),
+    fetchImpl(url, { signal }) {
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  });
+  controller.abort();
+  await assert.rejects(loading, { name: 'AbortError' });
+});
+
 test('the signed manifest and application share a download deadline', async context => {
   const controller = new AbortController();
   const deadline = context.mock.method(AbortSignal, 'timeout', () => controller.signal);

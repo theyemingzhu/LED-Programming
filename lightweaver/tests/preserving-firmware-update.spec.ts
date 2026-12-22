@@ -1877,6 +1877,148 @@ test('[development-door] a newer development card never invites an accidental do
   expect(card.requests.filter(r => r.method === 'POST' && r.path.includes('firmware'))).toEqual([]);
 });
 
+test('[same-build-door] checking the installed build needs only the signed manifest, a reinstall needs the application', async ({ page }) => {
+  const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+  const { buildId, buildNumber, firmwareVersion } = manifest;
+  await stubWebSerialSupport(page);
+  const card = createCardSimulator({ ...realCardOlderBuildSpec(), buildId, buildNumber, firmwareVersion }, { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  const downloads: string[] = [];
+  let manifests = 0;
+  page.on('request', req => { if (new URL(req.url()).pathname === '/firmware/release-manifest.json') manifests++; });
+  await page.route('**/*.bin', route => {
+    downloads.push(new URL(route.request().url()).pathname);
+    return downloads.length === 1 ? route.abort('connectionreset') : route.fallback();
+  });
+
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('preserving-update-panel');
+  const current = panel.getByRole('heading', { name: 'Firmware is up to date' });
+  await expect(current).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'current');
+  expect(downloads).toEqual([]);
+  expect(manifests).toBe(1);
+
+  await panel.getByText('Need another way?').click();
+  const retry = panel.getByRole('button', { name: 'Retry official firmware' });
+  await expect(retry).toBeVisible();
+  await expect(current).toBeVisible();
+  const reinstall = panel.getByRole('button', { name: 'Reinstall this build over USB while keeping card data' });
+  await expect(reinstall).toHaveCount(0);
+  expect(downloads).toEqual([manifest.update.image.url]);
+  expect(await page.evaluate(() => (window as any).__chooserRequests)).toBe(0);
+
+  await retry.click();
+  await expect(reinstall).toBeEnabled({ timeout: 15000 });
+  expect(downloads).toEqual([manifest.update.image.url, manifest.update.image.url]);
+  await reinstall.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__chooserRequests)).toBe(1);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  expect(card.requests.filter(r => r.method === 'POST' && r.path.includes('firmware'))).toEqual([]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('[same-build-door] a fast card waits for the pending signed status check without racing a second download', async ({ page }) => {
+  const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+  const { buildId, buildNumber, firmwareVersion } = manifest;
+  const card = createCardSimulator({ ...realCardOlderBuildSpec(), buildId, buildNumber, firmwareVersion }, { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route('**/firmware/release-manifest.json', async route => {
+    requests++;
+    await held;
+    await route.fallback();
+  });
+  const images: string[] = [];
+  await page.route('**/*.bin', route => {
+    images.push(new URL(route.request().url()).pathname);
+    return route.abort('connectionreset');
+  });
+  try {
+    await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('preserving-update-panel')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Firmware is up to date' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByRole('heading', { name: 'Firmware is up to date' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
+  expect(requests).toBe(1);
+  expect(images).toEqual([]);
+});
+
+test('[same-build-door] a hung status request gives way to an independent signed check for an older card', async ({ page }) => {
+  await stubWebSerialSupport(page);
+  const card = createCardSimulator(realCardOlderBuildSpec(), { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route('**/firmware/release-manifest.json', async route => {
+    if (++requests === 1) {
+      await held;
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  try {
+    await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+    const panel = page.getByTestId('preserving-update-panel');
+    await expect(panel.getByText('Verified official update', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(panel.getByRole('button', { name: 'Continue with USB' })).toBeEnabled();
+    await expect(page.getByRole('heading', { name: 'Firmware is up to date' })).toHaveCount(0);
+    expect(requests).toBe(2);
+    expect(await page.evaluate(() => (window as any).__chooserRequests)).toBe(0);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
+test('[same-build-door] switching to a reset stops a pending reinstall download and still requires a fresh inspection', async ({ page }) => {
+  const { buildId, buildNumber, firmwareVersion } = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
+  await stubWebSerialSupport(page);
+  const card = createCardSimulator({ ...realCardOlderBuildSpec(), buildId, buildNumber, firmwareVersion }, { cardId: CARD_ID });
+  await card.install(page);
+  await installHttpsStudio(page, testBaseURL);
+  await seedKnownRealCard(page);
+  await page.addInitScript(() => {
+    const browserFetch = window.fetch.bind(window);
+    const observed: string[] = (window as any).__downloads = [];
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('-factory.bin')) observed.push('factory');
+      if (!url.endsWith('-app.bin')) return browserFetch(input, init);
+      observed.push('application');
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          observed.push('cancelled');
+          reject(new DOMException('Cancelled', 'AbortError'));
+        }, { once: true });
+      });
+    };
+  });
+  await page.goto(`${STUDIO_ORIGIN}/#screen=card&section=install`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByTestId('preserving-update-panel');
+  await expect(panel.getByRole('heading', { name: 'Firmware is up to date' })).toBeVisible({ timeout: 15000 });
+  await panel.getByText('Need another way?').click();
+  const downloads = () => page.evaluate(() => (window as any).__downloads);
+  await expect.poll(downloads).toEqual(['application']);
+  await panel.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled({ timeout: 15000 });
+  expect(await downloads()).toEqual(['application', 'cancelled', 'factory']);
+  expect(await page.evaluate(() => (window as any).__chooserRequests)).toBe(0);
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('[same-build-door] a connected configured card stays safe when the signed release resolves to its installed build', async ({ page }, info) => {
   const manifest = JSON.parse(await readFile(new URL('../public/firmware/release-manifest.json', import.meta.url), 'utf8'));
   const { buildId, buildNumber, firmwareVersion } = manifest;
