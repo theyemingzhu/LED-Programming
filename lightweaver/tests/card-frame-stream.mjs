@@ -738,6 +738,66 @@ function reassembleChunks(payloads, seg) {
   return frame;
 }
 
+// A verified post-restart answer near the measured tail should open one
+// socket without a second probe. Exercise the real identity guard's timer.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  const originalSetTimeout = globalThis.setTimeout;
+  let now = 0;
+  let reads = 0;
+  let deadline;
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    nowImpl: () => now,
+    fetchImpl: async (_url, { signal }) => {
+      reads += 1;
+      now += 9700;
+      if (deadline.delay <= now) deadline.callback();
+      signal.throwIfAborted();
+      return { ok: true, json: async () => ({ cardId: 'lw-expected' }) };
+    },
+  });
+  try {
+    globalThis.setTimeout = (callback, delay) => { deadline = { callback, delay }; };
+    assert.equal((await transport.sendFrame(['080000'])).ok, true);
+    assert.equal(reads, 1);
+    assert.equal(sockets[0].sent.length, 1);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    transport.close();
+  }
+});
+
+// Stop while the first reply is still in flight. Even an adapter that
+// finishes reading after abort cannot open a socket behind the release.
+await withCardIdentityWindow(async () => {
+  const { sockets, ChunkingWS } = makeChunkingWs();
+  const clock = makeClock();
+  let finish;
+  let pending;
+  const transport = createDirectFrameTransport('192.168.18.70', {
+    WebSocketImpl: ChunkingWS,
+    fetchImpl: (_url, { signal }) => new Promise(resolve => {
+      pending = signal;
+      finish = () => resolve({ ok: true, json: async () => ({
+        cardId: 'lw-expected', capabilities: { physicalFrameOrder: { version: 1 } },
+      }) });
+    }),
+  });
+  const stream = createCardFrameStream({ transport, ...clock, ownershipCoordinator: null });
+  stream.start();
+  stream.push(FRAME(1));
+  const frame = clock.advance(60);
+  assert.equal(pending.aborted, false);
+  let releases = 0;
+  const stop = stream.stop({ cancel: async () => { releases += 1; } });
+  assert.equal(pending.aborted, true, 'stop interrupts the initial read');
+  finish();
+  await Promise.all([frame, stop]);
+  assert.equal(sockets.length, 0);
+  assert.equal(releases, 1);
+});
+
 // A five-second response should cost one identity read, not repeated
 // reconnects while the colour test is in progress. A card that actually
 // disappears must still lose the stream after a bounded interval.

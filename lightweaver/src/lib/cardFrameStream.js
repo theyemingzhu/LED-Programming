@@ -63,6 +63,9 @@ const WS_CONGESTION_BYTES = 8192;
 export const WS_LIVENESS_PROBE_MS = 1000;
 export const WS_LIVENESS_SILENCE_MS = 2500;
 const DIRECT_FRAME_READ_MS = 6500;
+// A card that just restarted can still take 9.7s to answer. Give its
+// first identity reply room to finish before starting another connection.
+const DIRECT_FRAME_OPEN_MS = 10_000;
 export const FRAME_OWNERSHIP_CHANNEL = 'lightweaver-card-frame-owner-v1';
 // Bridge protocol version whose relay forwards the per-segment 'start' offset.
 // v≤2 relays build {i, id} only and keep ONE pending frame slot, so a second
@@ -197,6 +200,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
   const nowFn = nowImpl || (() => Date.now());
   let ws = null;
   let opening = null;
+  let openChecks = null;
   let backoffMs = 0;
   let retryAt = 0;
   let physicalSupportVerified = false;
@@ -241,14 +245,24 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
     try { socket?.close(); } catch { /* already gone */ }
   }
 
-  async function verifyTarget(physicalOrder = false) {
+  function cancelPendingOpen() {
+    openChecks?.abort();
+    openChecks = null;
+  }
+
+  async function verifyTarget(physicalOrder = false, openingSignal = null) {
     const started = nowFn();
     const identity = await guardDirectCardMutation(resolvedHost, {
-      fetchImpl: doFetch, timeoutMs: DIRECT_FRAME_READ_MS,
+      fetchImpl: openingSignal
+        ? (url, init) => doFetch(url, { ...init, signal: AbortSignal.any([init.signal, openingSignal]) })
+        : doFetch,
+      timeoutMs: openingSignal ? DIRECT_FRAME_OPEN_MS : DIRECT_FRAME_READ_MS,
       onVerified: reply => {
+        openingSignal?.throwIfAborted();
         if (physicalOrder && reply?.capabilities?.physicalFrameOrder?.version === 1) physicalSupportVerified = true;
       },
     });
+    openingSignal?.throwIfAborted();
     allowMeasuredReply(nowFn() - started);
     return identity;
   }
@@ -302,8 +316,11 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       error.reason = 'ws-backoff';
       return Promise.reject(error);
     }
-    const identity = await verifyTarget(physicalOrder);
+    openChecks ??= new AbortController();
+    const { signal } = openChecks;
+    const identity = await verifyTarget(physicalOrder, signal);
     if (physicalOrder) await verifyPhysicalSupport(identity);
+    signal.throwIfAborted();
     // Another caller may have completed an open while identity was checked.
     if (ws && ws.readyState === 1) return ws;
     if (opening) {
@@ -354,6 +371,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
 
   return {
     kind: 'direct',
+    cancelPendingOpen,
     async sendFrame(pixels, seg, { isCurrent = () => true, physicalOrder = false } = {}) {
       requireLegacyFrameTarget();
       const socket = await openSocket(physicalOrder);
@@ -394,6 +412,7 @@ export function createDirectFrameTransport(host = '', { WebSocketImpl, fetchImpl
       return response?.ok === false ? { ...body, ok: false, status: response.status } : body;
     },
     close() {
+      cancelPendingOpen();
       try { ws?.close(); } catch { /* noop */ }
       ws = null;
       opening = null;
@@ -1066,7 +1085,12 @@ export function createCardFrameStream({
         // Anything already posted to the wire must settle before cancel. The
         // generation/authority fence prevents later chunks from following it,
         // and this ordering guarantees cancel is the last command to land.
-        if (pendingSend) await pendingSend;
+        if (pendingSend) {
+          // Only interrupt the read before opening a direct socket. A write
+          // already on its way still has to drain before the release.
+          wire.cancelPendingOpen?.();
+          await pendingSend;
+        }
         if (ownsCard()) {
           if (cancel) await cancel(ownsCard, wire.kind === 'http' ? () => wire.sendCancel() : null);
           else {
