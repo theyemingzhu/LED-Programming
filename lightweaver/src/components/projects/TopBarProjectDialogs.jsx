@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { AccountAccessPanel } from './AccountAccessPanel.jsx';
 import { CloudLibraryDialogPortal } from './ProjectHistoryDialog.jsx';
@@ -17,8 +17,13 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
   const authenticated = library.session.status === 'authenticated';
   const onlineProject = library.activeRemoteProject;
   const checkingOnlineProject = authenticated && !onlineProject && library.restoringOnlineProject;
-  const canCreateOnline = authenticated && !onlineProject && !checkingOnlineProject && library.session.role !== 'customer';
+  const awaitingCreate = library.firstSave?.pending && !saving;
+  const saveError = error || library.firstSave?.message;
+  const canCreateOnline = authenticated && !onlineProject && !checkingOnlineProject && !awaitingCreate
+    && !library.firstSave?.reviewOnly && library.session.role !== 'customer';
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(signingIn && !authenticated);
+
+  useLayoutEffect(() => canCreateOnline ? library.pauseAutoCreate() : undefined, [canCreateOnline, library.pauseAutoCreate]);
 
   useEffect(() => {
     const target = canCreateOnline ? titleRef : signingIn && !authenticated ? helpRef : null;
@@ -41,7 +46,7 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
     } finally {
       setSaving(false);
     }
-    if (result.ok) onClose({ saved: true, project: result.project });
+    if (result.ok) onClose({ saved: result.associated !== false, project: result.project });
     else if (result.reason === 'stale-session') {
       setError('Your session changed. Sign in again to save online.');
       setSigningIn(true);
@@ -65,11 +70,11 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
           </div>
           <div className="project-save-context">
             <strong title={projectName}>{projectName || 'Untitled project'}</strong>
-            <p ref={helpRef} tabIndex={-1}>{checkingOnlineProject ? 'Checking where this project is saved.'
+            {!awaitingCreate && !saveError && <p ref={helpRef} tabIndex={-1}>{checkingOnlineProject ? 'Checking where this project is saved.'
               : onlineProject ? 'Edits sync automatically. Save online to sync now.'
-                : 'Save online to continue this project on another computer.'}</p>
+                : 'Save online to continue this project on another computer.'}</p>}
           </div>
-          {error && <p className="cloud-library-notice project-save-error" role="alert">{error}</p>}
+          {saveError && <p ref={helpRef} tabIndex={-1} className="cloud-library-notice project-save-error" role="alert">{saveError}</p>}
           {canCreateOnline ? (
             <form onSubmit={save}>
               <label className="topbar-project-title">
@@ -89,7 +94,8 @@ export function ProjectSaveDialog({ projectName, projectId, googleOutcome, skipD
                 </div>
               )}
               {checkingOnlineProject && <p role="status">Checking the existing online project…</p>}
-              {authenticated && !onlineProject && !checkingOnlineProject && <p className="project-save-limited">Open an assigned project from the online library to sync your edits.</p>}
+              {awaitingCreate && <p role="status">Saving online…</p>}
+              {authenticated && !onlineProject && !checkingOnlineProject && library.session.role === 'customer' && <p className="project-save-limited">Open an assigned project from the online library to sync your edits.</p>}
               <div className="set-actions">
                 <button type="button" className="btn" disabled={saving} onClick={onSaveBrowser}>Save in browser</button>
                 {authenticated && onlineProject && <button type="button" className="btn primary" onClick={onSaveOnline}>Save online</button>}

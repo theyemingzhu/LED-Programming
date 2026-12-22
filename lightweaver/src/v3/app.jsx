@@ -3583,6 +3583,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       persistent: true,
       review: true,
     };
+  } else if (cloudLibrary.firstSave?.message) {
+    persistentNotice = {
+      key: `first-save:${cloudLibrary.firstSave.requestId}`,
+      kind: 'error',
+      source: 'cloud-sync',
+      message: cloudLibrary.firstSave.message,
+      persistent: true,
+      review: true,
+    };
   } else if (cloudLibrary.activeRemoteProject && !cloudLibrary.syncState.online) {
     persistentNotice = {
       key: `offline:${cloudLibrary.activeRemoteProject.id}`,
