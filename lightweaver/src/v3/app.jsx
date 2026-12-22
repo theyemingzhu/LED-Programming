@@ -25,7 +25,7 @@ import { markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { getArtworkSendNotice, setArtworkSendNotice, subscribeArtworkSendNotice } from '../lib/artworkSendNotice.js';
-import { useCardStatus } from '../hooks/useCardStatus.js';
+import { StudioCardStatus, useCardStatus } from '../hooks/useCardStatus.js';
 import { CardLiveChip } from '../components/topbar/CardLiveChip.jsx';
 import { CardConnectionCenter } from '../components/card/CardConnectionCenter.jsx';
 import { CardControlDrawer } from '../components/card/CardControlDrawer.jsx';
@@ -1872,7 +1872,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     releaseInheritedBridgeWindowName();
     let active = true;
     const finishRestoring = () => { if (active) setRestoringCardConnection(false); };
-    void bootstrapStudioCardConnection().then(finishRestoring, finishRestoring);
+    // On a first visit the local status poll already checks the setup
+    // addresses and reports an unpaired card. Bootstrap still owns bridge
+    // handoffs and restoration of an existing pairing.
+    void bootstrapStudioCardConnection({ unpairedHosts: [] }).then(finishRestoring, finishRestoring);
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -3556,6 +3559,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // history — THINKING.md 2026-08-07). Its `deps` object is rebuilt per
     // render, but the provider reads it through a ref, so the context VALUE
     // identity stays stable too.
+    <StudioCardStatus.Provider value={directCardControl ? cardStatus : null}>
     <CardActionsProvider
       deps={{
         cardLink,
@@ -3844,6 +3848,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>
     </CardActionsProvider>
+    </StudioCardStatus.Provider>
   );
 }
 

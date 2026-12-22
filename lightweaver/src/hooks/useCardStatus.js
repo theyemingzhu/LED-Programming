@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CARD_HOST_CHANGED_EVENT,
   CARD_CONNECTION_MISS_LIMIT,
@@ -12,6 +12,11 @@ import { readPersistedCardIdentity } from '../lib/cardIdentity.js';
 import { getCardLinkState, isCardLinkUserDisconnected, subscribeCardLink } from '../lib/cardLink.js';
 import { lanProbesHeld } from '../lib/usbInspection.js';
 
+// Layout can mount the timeline, wiring and live controls at once. In the
+// local Studio they all watch the same card as the status bar. Keep one
+// poller and one set of network/visibility listeners for that window.
+export const StudioCardStatus = createContext(null);
+
 export function useCardStatus({
   enabled: allowDirect = true,
   restoring = false,
@@ -21,7 +26,8 @@ export function useCardStatus({
   missLimit = CARD_CONNECTION_MISS_LIMIT,
 } = {}) {
   const paused = useSyncExternalStore(subscribeCardLink, isCardLinkUserDisconnected, () => false);
-  const enabled = allowDirect && !paused;
+  const shared = useContext(StudioCardStatus);
+  const enabled = allowDirect && !paused && !shared;
   const requestGeneration = useRef(0);
   const connectFlight = useRef(0);
   const firstRestore = useRef(restoring);
@@ -169,9 +175,10 @@ export function useCardStatus({
     };
   }, [enabled, restoring, intervalMs, missLimit, reconnectIntervalMs, timeoutMs]);
 
-  return {
+  const local = useMemo(() => ({
     ...state,
     ...(paused ? { connected: false, checking: false, reconnecting: false, status: null, detectedStatus: null } : {}),
     refresh, connect,
-  };
+  }), [state, paused, refresh, connect]);
+  return allowDirect && !paused && shared ? shared : local;
 }
