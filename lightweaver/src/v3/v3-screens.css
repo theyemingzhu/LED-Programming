@@ -675,6 +675,30 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
 .install-confirm > .lwui-rail { grid-column: 1 / -1; }
 .install-observing { margin: 0 2px; }
 
+/* Keep the verified identity and optional Wi-Fi together, followed by
+   one full-width warning. Narrow and embedded panels wrap in reading order. */
+.install-task.install-review {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: var(--space-3);
+}
+.install-review > * { grid-column: 1 / -1; }
+.install-review > .install-card-check,
+.install-review > .usb-wifi-form {
+  grid-column: auto; min-width: 0; align-content: start; gap: var(--space-2);
+}
+.install-review .install-card-check { grid-template-columns: minmax(0, 1fr) auto; }
+.install-review .install-card-check h2 { margin-bottom: 0; }
+.install-review .install-card-check > .btn { min-height: var(--lw-tap, 44px); }
+.install-review .install-intro { padding-block: 0; }
+.install-review .usb-wifi-help,
+.install-review .usb-wifi-form label[for="usb-wifi-password"],
+.install-task .install-early-wifi { margin-top: 0; }
+.install-review .install-confirm { gap: var(--space-2) var(--space-4); }
+@media (min-width: 920px) {
+  .install-review .install-confirm label { grid-column: 1; }
+  .install-review .install-confirm-action { grid-row: 1 / 3; align-self: end; }
+}
+
 .usb-wifi-form { display: grid; gap: var(--space-4); min-width: 0; }
 .usb-wifi-form h2 { margin: 0 0 var(--space-2); font-size: 16px; line-height: 1.4; }
 .usb-wifi-form p { margin: 0; color: var(--text-mid); line-height: 1.5; overflow-wrap: anywhere; }
@@ -753,7 +777,9 @@ input[type=range].lw::-moz-range-thumb { width: 14px; height: 14px; border-radiu
   .install-flow .card { padding: var(--space-4); }
   .install-intro { padding-top: 2px; }
   .install-task > .card-commissioning-steps li { padding-right: var(--space-1); font-size: var(--text-micro); }
-  .install-card-check { grid-template-columns: 1fr; }
+  .install-card-check,
+  .install-review .install-card-check { grid-template-columns: minmax(0, 1fr); }
+  .install-review .install-card-check > .btn { justify-self: start; }
   .install-card-check .btn-lg { justify-self: start; width: fit-content; max-width: 100%; min-height: 48px; }
   .install-check-ok,
   .install-check-error { grid-column: 1; }

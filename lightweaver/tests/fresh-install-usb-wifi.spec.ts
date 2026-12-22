@@ -484,6 +484,152 @@ test('current-card USB setup resumes a saved attempt after reload without anothe
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
+for (const step of ['boot read', 'runtime check'] as const) {
+  test('a pairing change during the USB ' + step + ' stops setup before it can continue', async ({ page, request }) => {
+    await openFreshInstaller(page, request, 'connected', { skipFind: true, currentInstalled: true });
+    const newId = 'lw-112233445566';
+    await page.evaluate(({ step, newId }) => {
+      const w = window as any;
+      const setNewPair = () => localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: newId, exactWritesRequired: true }));
+      const original = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        const result = await original();
+        if (step === 'boot read') {
+          result.connection.loader.readFlash = async () => { setNewPair(); return new Uint8Array(4096).fill(255); };
+        } else {
+          const port = result.connection.transport.device;
+          const open = port.open;
+          port.open = async () => { await open(); setNewPair(); };
+        }
+        return result;
+      };
+    }, { step, newId });
+    await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(newId);
+    await expect(page.getByTestId('usb-hello-result')).toContainText('changed', { timeout: 3500 });
+    await expect(page.getByRole('button', { name: 'Choose USB port', exact: true })).toBeEnabled();
+    await expect(page.getByTestId('install-card-identity')).toHaveCount(0);
+    await expect(page.getByTestId('usb-wifi-setup')).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).toHaveCount(0);
+    const state = await page.evaluate(() => (window as any).__usbWifiFixture);
+    expect(state.flashWrites).toEqual([]);
+    expect(state.provisionCount).toBe(0);
+    expect(state.opens).toBe(step === 'boot read' ? 0 : 1);
+    expect(state.closes).toBe(state.opens);
+  });
+}
+
+for (const next of ['same cable', 'changed hardware', 'changed port', 'changed pairing', 'cancel', 'already paired', 'lost grant', 'failed reopen'] as const) {
+  test('a silent USB card different from the remembered card needs an explicit choice, ' + next, async ({ page, request }) => {
+    const original = 'lw-112233445566';
+    await openFreshInstaller(page, request, 'connected', { skipFind: true });
+    await page.evaluate(id => {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, exactWritesRequired: true }));
+    }, original);
+    if (next === 'already paired') await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+    const review = page.getByTestId('different-setup-card');
+    await expect(review).toContainText(original, { timeout: 3500 });
+    await expect(review).toContainText(CARD_ID);
+    const identity = page.getByTestId('install-card-identity');
+    const erase = page.getByRole('checkbox', { name: /I understand this will erase/ });
+    await expect(erase).toHaveCount(0);
+    await expect(identity).toHaveCount(0);
+    await expect(page.getByTestId('usb-wifi-ssid')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__usbWifiFixture.disconnects)).toBe(1);
+    await page.evaluate(next => {
+      const w = window as any;
+      const other = 'lw-223344556677';
+      const original = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      w.__checks = 0;
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        w.__checks++;
+        if (next === 'lost grant') throw new DOMException('USB port gone', 'NotFoundError');
+        if (next === 'failed reopen') throw new DOMException('USB unavailable', 'NetworkError');
+        const result = await original();
+        if (next === 'changed hardware') result.hardware.cardId = other;
+        if (next === 'changed port') result.connection.transport.device = { ...result.connection.transport.device };
+        return result;
+      };
+      if (next === 'changed pairing') localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: other, exactWritesRequired: true }));
+      (navigator as any).serial.requestPort = async () => {
+        w.__dismissed = true;
+        throw new DOMException('No selection', 'NotFoundError');
+      };
+    }, next);
+    const sameTarget = next === 'same cable' || next === 'already paired';
+    if (next === 'cancel') {
+      await page.getByRole('button', { name: 'Choose another USB port' }).click();
+      await page.waitForFunction(() => (window as any).__dismissed);
+      await expect(review).toBeVisible();
+    } else {
+      await review.getByRole('button', { name: 'Check this card for setup' }).click();
+      if (sameTarget) {
+        await expect(identity).toContainText(CARD_ID);
+        await expect(erase).not.toBeChecked();
+        await expect(page.getByTestId('usb-wifi-ssid')).toHaveValue('');
+      } else if (next === 'lost grant' || next === 'failed reopen') {
+        const choose = page.getByRole('button', { name: 'Choose USB port', exact: true });
+        await expect(choose).toBeEnabled({ timeout: 3000 });
+        await choose.click();
+        await page.waitForFunction(() => (window as any).__dismissed);
+        await expect(choose).toBeEnabled();
+      } else {
+        await expect(page.getByTestId('usb-hello-result')).toContainText('changed');
+      }
+    }
+    if (!sameTarget) {
+      await expect(identity).toHaveCount(0);
+      await expect(erase).toHaveCount(0);
+    }
+    const info = await page.evaluate(() => ({
+      checks: (window as any).__checks, state: (window as any).__usbWifiFixture,
+      paired: JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id,
+    }));
+    expect(info.state.flashWrites).toEqual([]);
+    expect(info.state.provisionCount).toBe(0);
+    expect(info.paired).toBe(next === 'changed pairing' ? 'lw-223344556677' : original);
+    expect(info.checks).toBe(['changed pairing', 'cancel'].includes(next) ? 0 : 1);
+  });
+}
+
+test('a new card keeps identification, optional Wi-Fi and the erase warning together on a laptop', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await openFreshInstaller(page, request, 'connected', { skipFind: true });
+  const find = page.getByRole('button', { name: 'Find connected card', exact: true });
+  await expect(find).toBeEnabled();
+  const ssid = page.getByTestId('usb-wifi-ssid');
+  await expect(ssid).toBeHidden();
+  const earlyWifi = page.locator('summary').filter({ hasText: 'Enter Wi-Fi now' });
+  await earlyWifi.press('Enter');
+  await ssid.fill(SSID);
+  await page.getByRole('checkbox', { name: /This is an open network/ }).check();
+  await find.click();
+  const identity = page.getByTestId('install-card-identity');
+  await expect(identity).toContainText(CARD_ID);
+  await expect(ssid).toHaveValue(SSID);
+  await expect(page.getByRole('button', { name: 'Change connected card' })).not.toHaveClass(/btn-lg/);
+  await expect(page.getByRole('heading', { name: /Wi-Fi after installation.*optional/ })).toBeVisible();
+  const consent = page.getByRole('checkbox', { name: /I understand this will erase/ });
+  const erase = page.getByRole('button', { name: 'Erase card and install Lightweaver' });
+  await expect(consent).not.toBeChecked();
+  await expect(erase).toBeDisabled();
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: width === 1024 ? 720 : 800 });
+    for (const part of [identity, ssid, page.getByRole('heading', { name: 'Confirm the reset' }), consent, erase]) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+      expect(await part.evaluate(element => element.getBoundingClientRect().bottom < innerHeight - 28)).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 650 });
+  await expect(ssid).toHaveValue(SSID);
+  await expect(erase).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  expect(await page.locator('.install-task').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+  expect(await serialCommands(page)).toEqual([]);
+});
+
 test('fresh installer accepts Wi-Fi locally before any erase and keeps the setup-page fallback', async ({ page, request }) => {
   await openFreshInstaller(page, request);
   await expect(page.getByTestId('usb-wifi-setup')).toBeVisible();
