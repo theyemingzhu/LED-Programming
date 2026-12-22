@@ -345,12 +345,23 @@
   }
   .home-back { grid-column: 1; margin-left: calc(var(--space-2) * -1); }
   .home-side-actions { grid-column: 2; grid-row: 1; display: flex; padding: 0; border: 0; }
-  .home-nav { grid-column: 1 / -1; display: flex; overflow-x: auto; gap: var(--space-2); padding-bottom: var(--space-1); }
-  .home-nav-item { flex: 0 0 auto; width: auto; border: 1px solid var(--border-soft); border-radius: var(--r-lg); }
-  .home-nav-guest { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .home-nav-guest .home-nav-item { justify-content: center; padding-inline: var(--space-2); }
-  .home-nav-guest .home-nav-secondary { display: none; }
-  .home-nav-guest .home-nav-more { display: flex; position: relative; gap: var(--space-1); }
+  .home-nav {
+    grid-column: 1 / -1;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
+  }
+  .home-nav-guest { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); }
+  .home-nav-item {
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: clamp(4px, 4vw - 9px, 12px);
+    text-align: center;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-lg);
+  }
+  .home-nav .home-nav-secondary { display: none; }
+  .home-nav .home-nav-more { display: flex; position: relative; gap: var(--space-1); }
   /* The native picker retains the selected page and its keyboard position.
      The button text stays short when the current page has a long title. */
   .home-nav-more select {

@@ -340,6 +340,38 @@ test('Open saved work on a narrow screen keeps its local and retry actions durin
   expect(writes(state)).toEqual([]);
 });
 
+test('signed-in project pages fit a phone and keep the account and library one tap away', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, first, [second]);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await launch(page);
+  await openAccounts(page);
+  const projects = page.getByTestId('projects-panel');
+  const nav = projects.getByRole('navigation', { name: 'Project libraries' });
+  const more = nav.getByRole('combobox', { name: 'More project pages' });
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 650 });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await expect(nav.getByRole('button')).toHaveText(['Recent', 'Account', 'Online library']);
+    expect(await nav.evaluate(el => Math.max(el.scrollWidth - el.clientWidth,
+      ...Array.from(el.querySelectorAll('button, label'), item => item.scrollWidth - item.clientWidth)))).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 320, height: 650 });
+  await more.press('ArrowDown');
+  await expect(projects.getByRole('heading', { level: 2, name: 'On this device', exact: true })).toBeVisible();
+  for (const label of ['Files on this computer', 'Artworks and places', 'Cards', 'Archived']) {
+    await more.selectOption({ label });
+    await expect(projects.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
+    await expect(more.locator('option:checked')).toHaveText(label);
+  }
+  await nav.getByRole('button', { name: 'Account', exact: true }).click();
+  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+  await expect(more).toHaveValue('');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(more).toBeHidden();
+  await expect(nav.getByRole('button')).toHaveCount(8);
+  expect(writes(state)).toEqual([]);
+});
+
 test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {
   const state = await browserSession(context, baseURL!, second);
   let release!: () => void;
