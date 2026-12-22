@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
-import { isCh340Port, selectEspSerialPort } from '../lib/serialPortSelection.js';
+import { isCh340Port, selectEspSerialPort, singleGrantedEspPort } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
@@ -1555,6 +1555,49 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           ) : <button type="button" className="btn btn-erase" onClick={onFactoryReset}>Factory reset and reinstall</button>
         )}
       </section>
+    );
+  }
+
+  function UsbRecoveryOptions({ label, verified, failed, requested, request, retry, reinstall, reset }) {
+    const details = useRef(null);
+    const pending = useRef(null);
+    const [approved, setApproved] = useState(null);
+    const toggle = async ({ currentTarget }) => {
+      pending.current = null;
+      setApproved(null);
+      if (!currentTarget.open || verified || requested) return;
+      // A chooser needs a fresh click after verification. With one existing
+      // grant we can wait for the actual choice before downloading either image.
+      const port = await singleGrantedEspPort();
+      if (currentTarget !== details.current || !currentTarget.open) return;
+      if (port) setApproved(port);
+      else request(true);
+    };
+    useEffect(() => {
+      if (!pending.current) return;
+      if (!details.current?.open || failed) { pending.current = null; return; }
+      if (!verified) return;
+      const port = pending.current;
+      pending.current = null;
+      if (port.connected !== false) void reinstall({ suppliedPort: port });
+    }, [verified, failed, reinstall]);
+    return (
+      <details className="preserving-update-details preserving-update-alternative" ref={details} onToggle={toggle}>
+        <summary>Need another way?</summary>
+        {verified || (approved && !requested && !failed) ? (
+          <button className="btn" type="button" onClick={() => {
+            if (verified) { void reinstall(); return; }
+            pending.current = approved;
+            request(true);
+          }}>{label}</button>
+        ) : failed ? (
+          <div role="status">
+            <span>Studio couldn't verify the download for USB reinstall.</span>
+            <button className="btn" type="button" onClick={retry}>Retry official firmware</button>
+          </div>
+        ) : <span role="status">Checking the signed USB download…</span>}
+        <button className="btn btn-erase" type="button" onClick={reset}>Factory reset and reinstall</button>
+      </details>
     );
   }
 
@@ -3204,7 +3247,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         {checkingWifiUsb ? <p role="status" data-testid="usb-wifi-status">{wifiStatus.message}</p> : usbSetupBlocked ? usbSetupRecovery : wifiForm}
       </div></div>
     );
-    const switchToPreservingUsb = async () => {
+    const switchToPreservingUsb = async ({ suppliedPort = null } = {}) => {
       const target = connectedUpdateCard || usbUpdateCard || preservingCard;
       // Capture the live identity before ROM inspection takes Wi-Fi offline.
       // A remembered name, IP, or USB adapter alone is insufficient.
@@ -3222,7 +3265,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (!target?.id || usbInspectionReady || !verifiedUpdateRelease || uncertainUsbRecovery
         || loaderRef.current || activeWifiUpdateCardId || wifiReadbackPending) return;
       if (!mountedRef.current || findingRef.current || installingRef.current) return;
-      await findCard({ preservingTarget: target.id });
+      await findCard({ preservingTarget: target.id, suppliedPort });
     };
     if (verifiedCurrent || aheadOfRelease) {
       const resume = embedded ? cardReturnDestination({ cardId: preservingCard.id, resumeDestination: 'patterns' }) : null;
@@ -3244,21 +3287,14 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                   <a className="btn primary" href={resume.hash} onClick={() => clearCardReturnIntent()}>{resume.label}</a>
                 ) : <a className="btn primary" href="#screen=card&section=overview">Back to Card</a>}
                 {capabilities.canWebSerialInstall && (
-                  <details className="preserving-update-details preserving-update-alternative"
-                    onToggle={event => { if (event.currentTarget.open) setReinstallRequested(true); }}>
-                    <summary>Need another way?</summary>
-                    {verifiedUpdateRelease ? (
-                      <button className="btn" type="button" onClick={switchToPreservingUsb}>
-                        {aheadOfRelease ? 'Review the older release over USB' : 'Reinstall this build over USB while keeping card data'}
-                      </button>
-                    ) : updateReleaseState.state === 'error' ? (
-                      <div role="status">
-                        <span>Studio couldn't verify the download for USB reinstall.</span>
-                        <button className="btn" type="button" onClick={() => setReleaseAttempt(attempt => attempt + 1)}>Retry official firmware</button>
-                      </div>
-                    ) : <span role="status">Checking the signed USB download…</span>}
-                    <button className="btn btn-erase" type="button" onClick={() => startFactoryReset(preservingCard.id)}>Factory reset and reinstall</button>
-                  </details>
+                  <UsbRecoveryOptions
+                    key={`${preservingCard.id}:${updateReadiness.bootId}:${summaryManifest.buildId}`}
+                    label={aheadOfRelease ? 'Review the older release over USB' : 'Reinstall this build over USB while keeping card data'}
+                    verified={Boolean(verifiedUpdateRelease)} failed={updateReleaseState.state === 'error'}
+                    requested={reinstallRequested} request={setReinstallRequested}
+                    retry={() => setReleaseAttempt(attempt => attempt + 1)}
+                    reinstall={switchToPreservingUsb} reset={() => startFactoryReset(preservingCard.id)}
+                  />
                 )}
               </div>
             </section>
