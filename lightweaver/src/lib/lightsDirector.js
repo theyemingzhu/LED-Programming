@@ -314,12 +314,13 @@ export function createLightsDirector({
       await ending.stop('user');
       const status = ending.status();
       dropSession();
-      if (status.state === 'error') { forgetPermissions(); commit({ state: 'error', delivered: false, error: status.error, restored: false }); }
+      if (status.state === 'error') fail(status.error, false);
       else commit({ state: 'idle', delivered: false, error: null, restored: status.restored ?? null });
     } catch (error) {
       dropSession();
-      forgetPermissions();
-      commit({ state: 'error', delivered: false, error, restored: false });
+      // A restarting card cannot answer the stop. When its address changed under a claim
+      // (another route to the same card), the claim still wants the lights: keep trying.
+      fail(error, false);
     } finally {
       winding = false;
     }

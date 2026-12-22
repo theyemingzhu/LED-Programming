@@ -180,6 +180,20 @@ test('a claim for a different card stops the old session, then starts a new one'
   assert.deepEqual(sessions[1].pushed[0], ['#333333']);
 });
 
+test('a card that changes address while it restarts, and cannot answer the stop, is reconnected', async () => {
+  const { director, clock, sessions } = setup({ failStop: Object.assign(new Error('signal is aborted without reason'), { name: 'AbortError' }) });
+  const first = claimOf(director, 'lab', '#111111');
+  await director.whenSettled();
+  first.release();
+  claimOf(director, 'lab-2', '#111111', { host: '192.168.4.1' });
+  await director.whenSettled();
+  assert.equal(director.getState().state, 'reconnecting');
+  await clock.advance(1000);
+  await director.whenSettled();
+  assert.equal(sessions.at(-1).options.host, '192.168.4.1');
+  assert.equal(director.getState().state, 'live');
+});
+
 test('a superseded session stands down, does not restart itself, and takeBack restarts', async () => {
   const { director, clock, log, sessions } = setup();
   const handle = claimOf(director, 'arrange', '#111111');
