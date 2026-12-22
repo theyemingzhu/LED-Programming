@@ -65,6 +65,7 @@ export function CardConnectionCenter({
   // flow with setup-network evidence, so the owner lands directly on the
   // "join the card's setup network" steps instead of the triage choices.
   connectIntent = '',
+  selectedPort,
   link,
   lifecycle = null,
   onClose,
@@ -531,7 +532,7 @@ export function CardConnectionCenter({
     connectRun.current?.abort();
     setIntent('blank-card');
     if (capabilities.canWebSerialInstall) {
-      if (firstRunConnect && !hasKnownCard) requestGrantedInspection();
+      if (firstRunConnect && !hasKnownCard) requestGrantedInspection({ selectedPort });
       openInstall();
     }
   };

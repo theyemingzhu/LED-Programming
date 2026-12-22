@@ -73,6 +73,31 @@ test('an explicit retry can replace a bad grant without reusing it or losing per
   assert.deepEqual(issues[1], { message: 'Card restarted.', choosePort: false, showOptions: false });
 });
 
+test('a silent port cannot grant a later inspection after the session changes', async () => {
+  const { setup, link, calls } = bench();
+  let owner = null;
+  let recovery = null;
+  let issue;
+  const controller = new AbortController();
+  await findFirstCardOverUsb({
+    ...setup, signal: controller.signal, hello: async () => null,
+    readPair: () => owner, readUpdate: () => recovery, onProblem: result => { issue = result; },
+  });
+  assert.equal(issue.canInspect(), true);
+  owner = { id: 'lw-another' };
+  assert.equal(issue.canInspect(), false);
+  owner = null;
+  recovery = { mode: 'usb', phase: 'verification-unknown' };
+  assert.equal(issue.canInspect(), false);
+  recovery = null;
+  link.disconnectGeneration++;
+  assert.equal(issue.canInspect(), false);
+  link.disconnectGeneration--;
+  controller.abort();
+  assert.equal(issue.canInspect(), false);
+  assert.deepEqual(calls, []);
+});
+
 test('an unconfigured card hands its exact port to Wi-Fi setup without another inspection', async () => {
   const { setup, card, calls } = bench();
   card.wifi.stationIp = '';
