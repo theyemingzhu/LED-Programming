@@ -182,6 +182,8 @@ import '../styles/project-stacks.css';
 import './patterns-studio.css';
 import './patterns-page.css';
 import { PaceLine } from '../components/layout/layers/PatternPanel.jsx';
+import { SwatchFilter } from '../components/layout/layers/SwatchFilter.jsx';
+import { matchesFilters, matchesSearch, swatchFacets } from '../lib/swatchFilter.js';
 import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
 
@@ -613,6 +615,7 @@ function writeSectionDisplayOrder(projectId, ids) {
 
     // ── browse / ui state ───────────────────────────────────────────────
     const [q, setQ] = useState("");
+    const [feelFilters, setFeelFilters] = useState(() => new Set());
     const [cat, setCat] = useState("all");
     // Looks › Choose / Stacks is part of the URL (&tab=stacks), so reload, Back and
     // bookmarks land on the same list. Without a room shell (tests that mount
@@ -696,7 +699,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       try { localStorage.setItem('lw_pattern_tile_shape', shape); } catch { /* private mode */ }
     };
     const patternSentinelRef = useRef(null);
-    useEffect(() => { setVisibleCount(PATTERN_PAGE); }, [cat, q]);
+    useEffect(() => { setVisibleCount(PATTERN_PAGE); }, [cat, q, feelFilters]);
     useEffect(() => {
       if (!menuOpen) return undefined;
       [...(menuRef.current?.querySelectorAll('button:not(:disabled)') || [])]
@@ -1611,9 +1614,11 @@ function writeSectionDisplayOrder(projectId, ids) {
       return `${selectedDisplayLabel} whole piece`;
     })();
 
+    const tileFacets = p => swatchFacets({ patternId: p.mix ? p.base : p.id, palette: p.pal });
     const filtered = ALL.filter((p) => {
       if (cat === "mix") { if (!p.mix) return false; } else if (cat !== "all" && p.cat !== cat) return false;
-      if (q && !p.label.toLowerCase().includes(q.toLowerCase())) return false;
+      if (!matchesSearch(p.label, q, () => tileFacets(p))) return false;
+      if (feelFilters.size && !matchesFilters(tileFacets(p), feelFilters)) return false;
       if (starOnly) {
         const saved = p.mix ? findSavedLook(p.id) : null;
         if (!(p.mix ? (saved && playlistContainsCombo(playlist, saved.id)) : playlistContainsPattern(playlist, p.id))) return false;
@@ -1659,7 +1664,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       }, { rootMargin: '600px 0px' });
       observer.observe(node);
       return () => observer.disconnect();
-    }, [cat, q, filtered.length]);
+    }, [cat, q, feelFilters, filtered.length]);
     const playlistSize = playlist.length;
 
     // ── controller / preview helpers (ported from PatternsScreen) ───────
@@ -4477,6 +4482,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   <div className="pl-searchrow">
                   <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chip patterns" aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
+                  <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {newLookButton()}
                   </div>
                   <div className="pt-tools">

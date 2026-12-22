@@ -12,6 +12,7 @@
 // (`resolveGrouping`): a look is read as its swatch's pattern and settings.
 import { flowIndexes, flowSamplePositions, flowSampleCount } from './layerFlow.js';
 import { groupingLines, kaleidoscopeParts, lookWithPattern, mirrorSource, playsOwnLook } from './groupings.js';
+import { recolouredPreviewId } from './lookPalette.js';
 
 const pixelKey = pixel => `${pixel.stripId}:${pixel.sourceLed}`;
 
@@ -53,6 +54,11 @@ function giveLook(segment, template, look, { paletteForPattern, resolvePatternId
   segment.visualLook = { ...template.visualLook, ...values };
   const palette = typeof paletteForPattern === 'function' ? paletteForPattern(look.patternId) : null;
   if (palette) segment.palette = palette;
+  // A bank pattern in other colours plays its own maths with those stops.
+  if (Array.isArray(look.palette)) {
+    segment.patternId = recolouredPreviewId(look.patternId, { stops: look.palette });
+    segment.palette = look.palette;
+  }
 }
 
 // `flows: false` plays every layer along the wire, for a preview that cannot

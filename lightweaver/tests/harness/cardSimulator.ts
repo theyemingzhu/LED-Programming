@@ -952,6 +952,8 @@ export function createCardSimulator(
     // The one GPIO the factory beacon is currently holding lit, or null. Only
     // meaningful before a real project exists (see /api/beacon/port above).
     beaconPinned: null as number | null,
+    // What was playing before Off, so On brings it back.
+    beforeBlackout: null as { currentIndex: number; currentId: string } | null,
     // ── Timed playlist (F2/F26 contract) ────────────────────────────────
     // What the card was TOLD to hold — set only by a /api/config `playlist`
     // block (applyConfigProjectFields). Empty entries means "not configured",
@@ -1148,7 +1150,12 @@ export function createCardSimulator(
       applyPlaylistVerb(playlistVerb);
       return;
     }
+    // Off and On again: the look that was playing comes back.
+    if (body.blackout === false && state.currentId === 'blackout' && state.beforeBlackout) {
+      ({ currentIndex: state.currentIndex, currentId: state.currentId } = state.beforeBlackout);
+    }
     if (body.blackout === true) {
+      if (state.currentId !== 'blackout') state.beforeBlackout = { currentIndex: state.currentIndex, currentId: state.currentId };
       state.currentIndex = -1;
       state.currentId = 'blackout';
       // Any manual look change — blackout included — pauses the playlist.

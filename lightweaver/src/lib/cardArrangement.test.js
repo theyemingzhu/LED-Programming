@@ -12,7 +12,8 @@ import { prepareCardStoragePayload } from './cardStoragePayload.js';
 import { arrangementCardZoneSets, arrangementCardFit, arrangementCardZones, arrangementPlays, cardArrangementOf, cardHueShift, CardArrangementError } from './cardArrangement.js';
 import { normalizeCardProjectEvidence } from './cardIdentity.js';
 import { runtimeConfigUsesArrangementLines } from './cardRuntimeContract.js';
-import { addGrouping, addBlankGrouping, selectGrouping, addLayer, normalizeGroupings, setLayerLook, setLayerMirror, setStripLook, mirrorSource, activeGrouping, updateSwatch } from './groupings.js';
+import { addGrouping, addBlankGrouping, selectGrouping, addLayer, normalizeGroupings, setLayerLook, setLayerMirror, setStripLook, mirrorSource, activeGrouping, updateSwatch, addBuiltSwatch } from './groupings.js';
+import { starterRecipe } from './patternBuilder.js';
 import { createDefaultPatchBoard } from './patchBoard.js';
 import { compileWiring } from './wiringCompiler.js';
 import { makeDefaultWiring } from './wiringModel.js';
@@ -596,4 +597,47 @@ test('two comp entries on two columns of one arrangement share one zone set and 
   const dayOnSet = plan.lookZones(1, asLook(day), { own: true });
   const nightOnSet = plan.lookZones(1, asLook(night), { own: true });
   assert.notEqual(dayOnSet.map(z => z.patternId).join(), nightOnSet.map(z => z.patternId).join());
+});
+
+// ---- Other colours (lib/lookPalette.js) -----------------------------------
+
+const EMBER = { id: 'ember', stops: ['#1c0703', '#c94a0c', '#ffd8a0'] };
+const recoloured = p => arrange(p.strips, state => {
+  state = add(state, { name: 'One', refs: [ref('a')] });
+  state = add(state, { name: 'Two', refs: [ref('b')] });
+  state = setLayerLook(state, gid(state), layerId(state, 'One'), 'jellyfish');
+  state = setLayerLook(state, gid(state), layerId(state, 'Two'), 'jellyfish');
+  return updateSwatch(state, 'jellyfish', { palette: EMBER });
+});
+
+test('a recoloured bank swatch reaches a card that plays palettes, and only that card', () => {
+  const p = piece({ a: 4, b: 3 });
+  const state = recoloured(p);
+  const plain = updateSwatch(state, 'jellyfish', { palette: null });
+
+  const able = cardFor(p, state, { cardCapabilities: { patternBank: 3, lookPalette: 1 } }).config;
+  assert.deepEqual(able.palettes, [[[28, 7, 3], [201, 74, 12], [255, 216, 160]]]);
+  assert.deepEqual(able.zones.map(zone => zone.palette), [1, 1]);
+  const stored = JSON.stringify(prepareCardStoragePayload(cardFor(p, state, { cardCapabilities: { patternBank: 3, lookPalette: 1 } })));
+  assert.ok(stored.includes('palettes'), 'the table is part of what is stored on the card');
+  const startup = able.looks.find(look => look.id === able.startupPatternId);
+  assert.deepEqual(startup.zones.map(zone => zone.palette), [1, 1], 'the look the card boots into carries the colours');
+
+  for (const capabilities of [{ patternBank: 3 }, { lookPalette: 1 }]) {
+    assert.deepEqual(cardFor(p, state, { cardCapabilities: capabilities }).config,
+      cardFor(p, plain, { cardCapabilities: capabilities }).config, 'any other card gets the original config');
+  }
+});
+
+test('a recoloured built swatch writes its colours into the recipe the card plays', () => {
+  const p = piece({ a: 4, b: 3 });
+  const made = addBuiltSwatch(normalizeGroupings(null, p.strips), starterRecipe('ember-tide'), 'Mine');
+  let state = add(made.state, { name: 'One', refs: [ref('a'), ref('b')] });
+  state = setLayerLook(state, gid(state), layerId(state, 'One'), made.swatchId);
+  state = updateSwatch(state, made.swatchId, { palette: EMBER });
+  const config = cardFor(p, state, { cardCapabilities: { layerRecipes: 1 } }).config;
+  assert.equal(config.recipes.length, 1);
+  assert.deepEqual(config.recipes[0].recipe.palette, EMBER.stops);
+  assert.equal(config.zones[0].patternId, config.recipes[0].id);
+  assert.equal(config.palettes, undefined);
 });

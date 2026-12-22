@@ -15,11 +15,7 @@ shows. A phrase written as `="Word"` matches only a string that is exactly that 
 | The screen where you browse patterns and fill comps | Patterns | `Patterns & Looks`, `Patterns &amp; Looks` | The menu item and page heading (renamed from Looks on 2026-12-19). Its tabs are Library, Design and Lab; saved looks are a filter in the Library. |
 | Joining a card to Studio | Connect | `Pair` | One verb for every way of reaching the card (Wi-Fi, USB, card page). |
 | The wire a strip plugs into | Output | `GPIO` | Owners see "Output 1". The GPIO number is a small detail beside it (`Output 1 · GPIO 16`), shown by one formatter, never as the label. |
-<<<<<<< HEAD
-| The playlist drawn in time | Timeline | (the Timeline itself never says Playlist) | The bar under the Layout canvas: Moments in a row, the layers of the selected Moment, a Brightness line and a Speed line. It edits the same stored list the Playlist screen shows. Code, routes and wire keys keep `playlist`. |
-=======
 | The order and timing of what plays | Timeline | `Playlist`, `the playlist`, `this playlist`, `card playlist`, `to playlist`, `from playlist`, `in playlist` | The bar under the Layout canvas: Moments in a row, the layers of the selected Moment, a Brightness line and a Speed line. It is the one place for time; the Playlist screen was retired on 2026-12-16 and its address opens the Timeline. Code, routes and wire keys keep `playlist`. |
->>>>>>> origin/claude/timeline-remove-playlist
 | One look placed in the Timeline | Moment | (none) | A comp, saved look, pattern or recording with a length, a fade into it, layer changes and a brightness line. A layer's own stretch inside a Moment is a change. |
 | A fade that sweeps along the lights | Wipe | (none) | A fade where the new picture arrives light by light instead of all at once, in one of four directions: Forward, Backward, From the middle, From the ends. Part of a Moment's fade or a layer change. |
 | A fade that scatters | Dissolve | (none) | A fade where each light changes at its own moment, in a fixed scattered order. The same on the card and in Studio. |

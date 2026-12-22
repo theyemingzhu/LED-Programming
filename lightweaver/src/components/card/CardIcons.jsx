@@ -132,3 +132,13 @@ export function IconClose(props) {
     </Icon>
   );
 }
+
+/** Off and on. */
+export function IconPower(props) {
+  return (
+    <Icon {...props}>
+      <path d="M10 3v6" />
+      <path d="M6 5.6a6.4 6.4 0 1 0 8 0" />
+    </Icon>
+  );
+}

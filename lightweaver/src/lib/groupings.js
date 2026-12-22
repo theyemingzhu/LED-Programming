@@ -65,6 +65,8 @@ import { normalizeTakes, registerTakes, takesField } from './paintTake.js';
 import { DEFAULT_FEEL, feelFields, isFeelId } from './swatchFeel.js';
 import { normalizeReact, reactBytes, sameReact } from './soundReaction.js';
 import { getCardPatternById } from './cardPatternBank.js';
+import { isBank2PatternId } from './cardPatternBank2.js';
+import { canRecolour, normalizeLookPalette, recolouredBuiltId, sameLookPalette } from './lookPalette.js';
 import { physicalStrips } from './stripTwins.js';
 
 export const GROUPINGS_VERSION = 3;
@@ -74,7 +76,8 @@ const text = value => (typeof value === 'string' ? value.trim() : '');
 const DEFAULT_SETTINGS = { speed: 1, brightness: 1, hueShift: 0 };
 const SETTING_KEYS = ['speed', 'brightness', 'hueShift'];
 const feelIdOf = source => (isFeelId(source?.feel) ? source.feel : DEFAULT_FEEL);
-const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b) && sameReact(a?.react, b?.react);
+const sameSettings = (a, b) => SETTING_KEYS.every(key => a[key] === b[key]) && feelIdOf(a) === feelIdOf(b) && sameReact(a?.react, b?.react)
+  && sameLookPalette(a?.palette, b?.palette);
 // The feel is stored only when it is not Still, and the sound reaction only when
 // it is not Off, so a swatch without them keeps its old shape.
 const settingsOf = source => ({
@@ -83,6 +86,8 @@ const settingsOf = source => ({
   hueShift: Number.isFinite(source?.hueShift) ? source.hueShift : DEFAULT_SETTINGS.hueShift,
   ...(feelIdOf(source) === DEFAULT_FEEL ? {} : { feel: source.feel }),
   ...(normalizeReact(source?.react) ? { react: normalizeReact(source.react) } : {}),
+  // Other colours for the pattern (lib/lookPalette.js); absent = its own.
+  ...(normalizeLookPalette(source?.palette) ? { palette: normalizeLookPalette(source.palette) } : {}),
 });
 // Custom swatch ids look like s1, s2. A built-in id is any pattern id.
 const looksLikeCustomId = id => /^s\d+$/.test(id);
@@ -1040,6 +1045,11 @@ export function updateSwatch(state, swatchId, patch = {}) {
     if (patch.feel === DEFAULT_FEEL) delete next.feel;
     else next.feel = patch.feel;
   }
+  if (patch && Object.hasOwn(patch, 'palette')) {
+    const palette = canRecolour(current.patternId) ? normalizeLookPalette(patch.palette) : null;
+    if (palette) next.palette = palette;
+    else delete next.palette;
+  }
   if (patch && Object.hasOwn(patch, 'react')) {
     const react = normalizeReact(patch.react);
     if (react) next.react = react;
@@ -1088,6 +1098,16 @@ export function swatchUsage(state, swatchId) {
   return { layers, strips };
 }
 
+/** True when a layer or strip plays a card bank pattern in other colours (lib/lookPalette.js). */
+export function groupingsUseBankColours(state) {
+  const used = look => {
+    const swatch = look?.swatchId ? swatchOf(state, look.swatchId) : null;
+    return Boolean(swatch?.palette) && isBank2PatternId(swatch.patternId);
+  };
+  return (state?.groupings || []).some(grouping => allLayers(grouping.layers || []).some(layer => used(layer.look))
+    || Object.values(grouping.stripLooks || {}).some(used));
+}
+
 // Remove a custom swatch: whoever used it falls back to its pattern's built-in
 // swatch. For a built-in, removing its override resets it to the defaults.
 export function removeSwatch(state, swatchId) {
@@ -1127,8 +1147,15 @@ export function resolveLook(state, look) {
   const id = typeof look === 'string' ? text(look) : text(look?.swatchId);
   const swatch = id ? swatchOf(state, id) : null;
   if (!swatch) return null;
+  // Other colours: a built pattern becomes the same recipe in those colours; a
+  // bank pattern keeps its id and carries the stops to the preview and the card.
+  const stops = canRecolour(swatch.patternId) ? swatch.palette?.stops : null;
+  const built = stops && isBuiltPatternId(swatch.patternId);
   return {
-    swatchId: swatch.id, patternId: swatch.patternId, speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift,
+    swatchId: swatch.id,
+    patternId: built ? recolouredBuiltId(swatch.patternId, stops, state.built?.[swatch.patternId.slice(6)]) : swatch.patternId,
+    ...(stops && !built ? { palette: stops } : {}),
+    speed: swatch.speed, brightness: swatch.brightness, hueShift: swatch.hueShift,
     ...(feelIdOf(swatch) === DEFAULT_FEEL ? {} : feelFields(swatch.feel)),
     ...(swatch.react ? { react: reactBytes(swatch.react) } : {}),
   };

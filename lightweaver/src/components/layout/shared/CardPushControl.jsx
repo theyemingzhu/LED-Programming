@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { saveCardBackupAfterInstall, useOpenCardProject } from '../../../v3/CardPickup.jsx';
 import { useProject } from '../../../state/ProjectContext.jsx';
 import { useOptionalCloudLibrary } from '../../../state/CloudLibraryContext.jsx';
@@ -53,7 +53,9 @@ import { clearCardProject } from '../../../lib/cardClearProject.js';
 import { BENCH_PROJECT_ID } from '../../../lib/benchConfig.js';
 import { getLightTestActivity, setLightTestActivity } from '../../../lib/lightTestActivity.js';
 import { mergeCardLooksIntoController, readCardLooksController } from '../../../lib/lookLossGuard.js';
-import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope } from '../../../lib/cardLink.js';
+import { getCardLinkState, noteCardCheckHold, noteCardCheckRelease, noteCardRestartPlanned, noteCardRestartSettled, reportCardStatusEnvelope, isCardLinkConnected, subscribeCardLink } from '../../../lib/cardLink.js';
+import { groupingsUseBankColours } from '../../../lib/groupings.js';
+import { LOOK_PALETTE_WAITS, cardPlaysLookPalettes } from '../../../lib/lookPalette.js';
 import { installRecordedMediaForRuntimePackage } from '../../../lib/cardRecordedMedia.js';
 import { prepareCardDeploymentForComps } from '../../../lib/compOverlayCardSave.js';
 import { prepareCompOverlaysForSave, showCompSaveNotice } from '../../../v3/compOverlaySave.js';
@@ -200,7 +202,7 @@ export function CardPushControl({
   const openCardProject = useOpenCardProject();
   const { projectLifecycle, readProjectLifecycle, markProjectInstalled, markCardLookConfirmed,
     wiring, layoutLayerGroups, sectionFamilies, palette, hidden, bpm,
-    gammaEnabled, gammaValue, symSettings, sidesMirrored, sectionTargets, setStandaloneController, serializeProject, commitProjectStateWithoutEdit } = useProject();
+    gammaEnabled, gammaValue, symSettings, sidesMirrored, sectionTargets, setStandaloneController, layoutGroupings, serializeProject, commitProjectStateWithoutEdit } = useProject();
   const cloudSession = useOptionalCloudLibrary()?.session;
   // Every confirmed card write goes through this one call (state/useArtworkSend.js).
   const recordArtworkVersion = useArtworkSend();
@@ -254,6 +256,9 @@ export function CardPushControl({
       setPushStatus(`Studio could not read the card's looks (${error?.message || 'no answer'}). Nothing was changed.`);
     }
   };
+  const link = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  const coloursWait = isCardLinkConnected(link) && Boolean(link.readiness)
+    && !cardPlaysLookPalettes(link.readiness.capabilities) && groupingsUseBankColours(layoutGroupings);
   const [pushHost, setPushHost] = useState(() => getCardHostname());
   // An install queued by the URL (Layout's "Check and install") or a press
   // shows it is working at once: the preflight reads come before the send's
@@ -1179,6 +1184,7 @@ export function CardPushControl({
           {writeOwnerConflict.message}
         </div>
       )}
+      {coloursWait && <p className="la-card-push-banner is-pending" role="status" data-testid="card-colours-wait">{LOOK_PALETTE_WAITS}</p>}
       {!wiringTransactionActive && <div className="la-card-push-row">
         <button
           className={yieldPrimary ? 'btn la-card-push-btn' : 'btn primary la-card-push-btn'}

@@ -20,6 +20,16 @@
         "kind": "patch",
         "patch": "firmware-queue/patches/studio-same-tab-gate.patch"
       }
+    },
+    {
+      "id": "look-palette",
+      "what": "Cards can play a bank pattern in the colours the owner chose, per zone (capability lookPalette).",
+      "why": "Studio already tells owners these colours wait for the next card update, so it is not worth a signed release on its own. Not yet compiled for the ESP32.",
+      "added": "2026-12-22",
+      "source": {
+        "kind": "patch",
+        "patch": "firmware-queue/patches/look-palette.patch"
+      }
     }
   ]
 }

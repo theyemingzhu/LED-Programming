@@ -141,3 +141,17 @@ generator, run the two tests.
 - 54 names are still aliases, mostly sound, strobe and glitch names.
 - The card's own visitor page does not list bank 2 names unless a project
   holds them as looks.
+
+## Recolouring a look (`lookPalette: 1`)
+
+An owner can play a bank 2 or bank 3 pattern in other colours. The card config
+carries a root `palettes` table (at most 8 entries of 2 to 6 `[r,g,b]` stops)
+and a 1-based `palette` index on a zone or look zone (0 or absent means the
+pattern's own colours). The chosen stops are sampled exactly as the pattern's
+own stops are. Studio writes these keys only when the card advertises
+`lookPalette`. The card half is parked in the firmware queue as `look-palette`.
+
+Built patterns do not need it: the stops are written into the recipe.
+
+The warm rule of bank 3 describes the shipped colours only. An owner's chosen
+palette may be applied to a warm pattern and replaces its warm colours.
