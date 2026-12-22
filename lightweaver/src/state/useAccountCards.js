@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { accountCardToSave, renamedAccountCard } from '../lib/accountCardRecord.js';
 import { getCardLinkState, subscribeCardLink } from '../lib/cardLink.js';
 import { readPickerLabel } from '../lib/cardPicker.js';
-import { mayRecordConnection, useCurrentSession } from './cardAccount.js';
+import { mayRecordConnection, useCardConnectionChoice, useCurrentSession } from './cardAccount.js';
 
 // The cards the signed-in account remembers. A convenience, so every failure is
 // swallowed into "no cards": nothing here may block or alarm the owner.
@@ -24,6 +24,7 @@ export function useAccountCards({ client, session }) {
   const signedIn = session?.status === 'authenticated';
   const person = signedIn ? `${session.username || session.email || ''}` : '';
   const scope = useCurrentSession(person, client);
+  useCardConnectionChoice(person);
 
   const applyCards = useCallback(rows => {
     cardsRef.current = rows;
