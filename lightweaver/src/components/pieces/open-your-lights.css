@@ -1,14 +1,36 @@
 /* The signed-out door: one centred card on the warm dark ground. */
-.open-lights { display: grid; min-height: 100dvh; box-sizing: border-box; place-items: center; padding: var(--space-4); overflow-y: auto; }
+.open-lights { display: grid; height: 100dvh; box-sizing: border-box; place-items: safe center; padding: var(--space-4); overflow-y: auto; }
 .open-lights-card {
   display: grid; gap: var(--space-3); width: min(calc(var(--space-12) * 9), 100%); padding: var(--space-6);
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel);
 }
-.open-lights-card h1 { margin: 0; color: var(--text-hi); font-size: var(--text-body); font-weight: 500; }
+.open-lights-card h1 { margin: 0; color: var(--text-hi); font-size: var(--text-page-title); font-weight: 600; }
 .open-lights-card h1:focus { outline: none; }
-.open-lights-card p { margin: 0; color: var(--text-lo); font-size: var(--text-small); line-height: var(--lh-body, 1.5); }
+.open-lights-card p { margin: 0; color: var(--text-mid); font-size: var(--text-body); line-height: var(--lh-body, 1.5); }
 .open-lights-card .studio-sign-in { background: none; border: 0; padding: 0; }
 .open-lights-card .studio-sign-in > strong { display: none; }
+.open-lights-card .open-lights-account {
+  margin-top: var(--space-1); padding-top: var(--space-4); border-top: 1px solid var(--border-soft);
+  color: var(--text-hi); font-weight: 500;
+}
+.open-lights-card .studio-sign-in { gap: var(--space-3); }
+.open-lights-card .studio-sign-in > .btn { justify-self: stretch; width: 100%; }
+.open-lights-card .btn, .open-lights-card .studio-sign-in input { min-height: var(--control-h-touch); font-size: var(--text-body); }
+.open-lights-card .studio-sign-in form { gap: var(--space-2); }
+.open-lights-card .studio-sign-in label { font-size: var(--text-body); color: var(--text-hi); }
+.open-lights-card .studio-sign-in form > p { font-size: var(--text-small); }
+.open-lights-help {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3);
+  justify-content: space-between; border-top: 1px solid var(--border-soft); padding-top: var(--space-3);
+}
+.open-lights-card .open-lights-help p { font-size: var(--text-small); }
+.open-lights-help a { display: inline-flex; min-height: var(--control-h-sm); align-items: center; }
+@media (max-width: 460px) {
+  .open-lights { padding: var(--space-3); }
+  .open-lights-card { padding: var(--space-4); min-width: 0; }
+  .open-lights-card .studio-sign-in-row { grid-template-columns: minmax(0, 1fr); }
+  .open-lights-card .studio-sign-in input { font-size: var(--text-touch-input); }
+}
 .open-lights-loading { color: var(--text-lo); font-size: var(--text-small); }
 .open-lights-maker {
   justify-self: start; padding: 0; border: 0; background: none; color: var(--text-lo);

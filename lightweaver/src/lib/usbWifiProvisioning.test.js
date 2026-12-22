@@ -238,6 +238,53 @@ test('stalled USB writer is bounded and never sends credentials', async () => {
   assert.ok(Date.now() - started < 1000);
   assert.equal(canceled, true);
 });
+test('cancelling setup before or during a native open prevents a late hello and releases only that open', async () => {
+  const controller = new AbortController();
+  const working = fakePort(request => response(request));
+  let finish;
+  let opens = 0, closes = 0;
+  const port = {
+    async open() {
+      if (++opens === 1) await new Promise(resolve => { finish = resolve; });
+      await working.open();
+      this.readable = working.readable;
+      this.writable = working.writable;
+    },
+    async close() { closes++; },
+  };
+  const opening = openUsbWifiSession({ port, expected, signal: controller.signal, openTimeoutMs: 500 });
+  controller.abort();
+  await assert.rejects(opening, { code: 'disconnected' });
+  await assert.rejects(openUsbWifiSession({ port, expected, signal: controller.signal }), { code: 'disconnected' });
+  await assert.rejects(openUsbWifiSession({ port, expected }), { code: 'port_releasing' });
+  assert.equal(opens, 1);
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(closes, 1);
+  assert.deepEqual(working.writes, []);
+  const retry = await openUsbWifiSession({ port, expected });
+  await retry.close();
+  assert.equal(closes, 2);
+});
+
+test('cancelling a pending hello stops retries but an established Wi-Fi session belongs to its caller', async () => {
+  const controller = new AbortController();
+  const port = fakePort(() => { controller.abort(); });
+  let closes = 0;
+  port.close = async () => { closes++; };
+  await assert.rejects(openUsbWifiSession({ port, expected, signal: controller.signal, helloReadyTimeoutMs: 500, requestTimeoutMs: 100 }),
+    { code: 'disconnected' });
+  assert.equal(port.writes.length, 1);
+  assert.equal(closes, 1);
+  const next = new AbortController();
+  const ready = fakePort(request => response(request));
+  const session = await openUsbWifiSession({ port: ready, expected, signal: next.signal });
+  next.abort();
+  await session.scan();
+  assert.deepEqual(ready.writes.map(request => request.command), ['hello', 'scan']);
+  await session.close();
+});
+
 test('stalled native USB open cannot hold setup past its deadline', async () => {
   const port = { open: () => new Promise(() => {}) };
   const outcome = Promise.race([

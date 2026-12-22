@@ -136,7 +136,12 @@
       offerStudioReload(startup, 'Studio could not open. Reload to try again.');
     }
     window.addEventListener('error', function (event) {
-      if (event.target instanceof HTMLScriptElement && event.target.type === 'module') showStudioStartupFailure();
+      // The host can add optional modules, including analytics. Only a
+      // failed Studio bundle can spend the one automatic startup retry.
+      var script = event.target;
+      if (!(script instanceof HTMLScriptElement) || script.type !== 'module' || !script.src) return;
+      var assets = new URL('./assets/', window.location.href);
+      if (script.src.startsWith(assets.href)) showStudioStartupFailure();
     }, true);
     if (window.location.protocol === 'file:') {
       window.addEventListener('DOMContentLoaded', function () {

@@ -18,6 +18,9 @@ import {
   syncAccountLabels,
 } from './cardPicker.js';
 import { CARD_IDENTITY_STORAGE_KEY, persistCardIdentity, readPersistedCardIdentity } from './cardIdentity.js';
+import { readStoredCardHost, writeStoredCardHost } from './cardConnection.js';
+import { disconnectCardLink, getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink } from './cardLink.js';
+import { getActiveCardTransportAuthority, revokeActiveCardTransportAuthority } from './cardTransport.js';
 import { resetCardWriteLeaseRegistryForTests } from './cardWriteLease.js';
 import { cardProjectFingerprint } from './cardProjectResolver.js';
 import { createDefaultProject } from './projectModel.js';
@@ -494,4 +497,77 @@ test('opening refuses a different card, a blocked popup and a bridge that never 
     timeoutMs: 0,
   });
   assert.equal((await silent.verified).reason, 'bridge-timeout');
+});
+
+test('after Disconnect only an explicit verified choice can move the stored card and controls together', async t => {
+  const storage = storageFixture(t);
+  globalThis.window.sessionStorage = storage;
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); disconnectCardLink(); resumeCardLink(); });
+  const old = { id: cardA, address: hostA, exactWritesRequired: true, pickerSelectionId: 'original' };
+  assert.equal(persistCardIdentity(old), true);
+  writeStoredCardHost(hostA);
+  link.dispatch({ type: 'picker-identity-selected', expectedCard: old, host: hostA });
+  // Match the Studio Disconnect action, including retiring any old authority.
+  revokeActiveCardTransportAuthority();
+  disconnectCardLink();
+  const saved = readPersistedCardIdentity();
+  const originalLink = link.getState();
+  const compatible = status(cardB, { capabilities: { exactWrites: { version: 1 } } });
+  const requested = [];
+  const select = options => selectPickerCard({ id: cardB, host: hostB }, {
+    connect: true, expectedBootId: 'boot-1', fetchImpl: routeStatuses({ [hostB]: compatible }, requested), ...options,
+  });
+  const stillDisconnected = () => {
+    assert.deepEqual(readPersistedCardIdentity(), saved);
+    assert.equal(readStoredCardHost(), hostA);
+    assert.deepEqual(link.getState(), originalLink);
+    assert.equal(isCardLinkUserDisconnected(), true);
+    assert.equal(getActiveCardTransportAuthority(), null);
+  };
+  assert.equal((await select({})).ok, false);
+  stillDisconnected();
+  assert.equal(requested.length, 0);
+  assert.equal((await select({ explicitReconnect: true, expectedBootId: 'older-boot' })).reason, 'boot-changed');
+  stillDisconnected();
+  const setItem = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === CARD_IDENTITY_STORAGE_KEY) throw new Error('storage full');
+    return setItem(key, value);
+  };
+  assert.equal((await select({ explicitReconnect: true })).reason, 'storage-unavailable');
+  stillDisconnected();
+  storage.setItem = setItem;
+  const chosen = await select({ explicitReconnect: true });
+  assert.equal(chosen.connected, true);
+  assert.equal(readPersistedCardIdentity()?.id, cardB);
+  assert.equal(readStoredCardHost(), hostB);
+  assert.equal(isCardLinkUserDisconnected(), false);
+  assert.equal(link.getState().card?.id, cardB);
+  assert.equal(link.getState().host, hostB);
+  assert.equal(getActiveCardTransportAuthority(), chosen.authority);
+});
+
+test('a newer Disconnect wins over a selection whose verification was already pending', async t => {
+  storageFixture(t);
+  const link = getSharedCardLink();
+  t.after(() => { revokeActiveCardTransportAuthority(); disconnectCardLink(); resumeCardLink(); });
+  revokeActiveCardTransportAuthority();
+  const old = { id: cardA, address: hostA, exactWritesRequired: true, pickerSelectionId: 'before' };
+  assert.equal(persistCardIdentity(old), true);
+  writeStoredCardHost(hostA);
+  link.dispatch({ type: 'picker-identity-selected', expectedCard: old, host: hostA });
+  const saved = readPersistedCardIdentity();
+  const result = await selectPickerCard({ id: cardB, host: hostB }, {
+    connect: true, explicitReconnect: true,
+    fetchImpl: async () => {
+      disconnectCardLink();
+      return { ok: true, json: async () => status(cardB, { capabilities: { exactWrites: { version: 1 } } }) };
+    },
+  });
+  assert.equal(result.reason, 'connection-superseded');
+  assert.equal(isCardLinkUserDisconnected(), true);
+  assert.deepEqual(readPersistedCardIdentity(), saved);
+  assert.equal(readStoredCardHost(), hostA);
+  assert.equal(getActiveCardTransportAuthority(), null);
 });

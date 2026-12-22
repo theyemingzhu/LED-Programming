@@ -239,6 +239,10 @@ test('Wi-Fi connect passes the USB card id as the expected id and reports a diff
   } });
   assert.deepEqual(calls, [[{ id: GOOD.cardId, host: '192.168.18.70' }, true, GOOD.bootId]]);
   assert.equal(connected.ok, true);
+  for (const bootId of [null, '', '  ']) {
+    const incomplete = await connectHelloCardOverWifi({ ...GOOD, bootId }, { select: async () => assert.fail('a missing boot id would weaken USB matching') });
+    assert.equal(incomplete.reason, 'identity-missing');
+  }
   const wrong = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason: 'wrong-card' }) });
   assert.equal(wrong.message, 'A different card answered at that address.');
   const changed = await connectHelloCardOverWifi(GOOD, { select: async () => ({ ok: false, reason: 'boot-changed' }) });

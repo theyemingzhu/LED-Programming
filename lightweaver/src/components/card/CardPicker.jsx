@@ -162,7 +162,9 @@ export function CardPicker({ activeCardId = '', defaultCard = null, activeProjec
   function choose(card) {
     return run(card.id, async signal => {
       setVerified('');
-      const result = await selectPickerCard(card, { connect: card.exactWrites || card.fromAccount === true, signal });
+      const result = await selectPickerCard(card, {
+        connect: card.exactWrites || card.fromAccount === true, explicitReconnect: true, signal,
+      });
       if (signal.aborted) return;
       if (result.card) noteCard(result.card);
       if (result.connected) {

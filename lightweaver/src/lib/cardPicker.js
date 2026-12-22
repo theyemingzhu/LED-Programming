@@ -7,7 +7,7 @@ import {
 import {
   detachCardBridgeForPicker, getCardBridgeState, openCardBridge, verifyCardBridgeIdentity,
 } from './cardBridge.js';
-import { getSharedCardLink, writeBridgeWasActive } from './cardLink.js';
+import { getSharedCardLink, isCardLinkUserDisconnected, resumeCardLink, writeBridgeWasActive } from './cardLink.js';
 import { readCardCommissioning } from './cardCommissioningFlow.js';
 import { readCardWriteOwner } from './cardWriteLease.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
@@ -428,7 +428,7 @@ function selectionId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', signal, fetchImpl = globalThis.fetch } = {}) {
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, signal, fetchImpl = globalThis.fetch } = {}) {
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
@@ -436,14 +436,17 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (!HARDWARE_ID.test(id || '') || !host) return { ok: false, reason: 'invalid-card' };
   const link = connect ? getSharedCardLink() : null;
   const previousPairing = connect ? readPersistedCardIdentity() : null;
-  const previousGeneration = link?.getState().operationGeneration;
+  const previousLink = link?.getState();
+  const disconnected = connect && isCardLinkUserDisconnected(previousLink);
+  if (disconnected && !explicitReconnect) return { ok: false, reason: 'disconnected-by-user' };
   const startedAt = Date.now();
   if (connect && pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
 
   const selectionUnchanged = () => {
     const current = readPersistedCardIdentity();
     return current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
-      && link.getState().operationGeneration === previousGeneration && !cardIdentityForgotAfter(startedAt);
+      && link.getState().operationGeneration === previousLink.operationGeneration
+      && isCardLinkUserDisconnected(link.getState()) === disconnected && !cardIdentityForgotAfter(startedAt);
   };
   const probe = connect && expectedBootId
     ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal },
@@ -469,6 +472,10 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   };
   if (!persistCardIdentity(expectedCard)) return { ok: false, reason: 'storage-unavailable' };
 
+  // Disconnect holds the link even when a probe succeeds. Lift it only
+  // for an explicit, verified selection whose identity was saved, before
+  // dispatching the new target. Otherwise the reducer ignores the switch.
+  if (disconnected) resumeCardLink();
   revokeActiveCardTransportAuthority();
   detachCardBridgeForPicker();
   writeBridgeWasActive(false);

@@ -12,6 +12,18 @@ function normalizePlatform({ userAgent, platform, maxTouchPoints }) {
   return 'unknown';
 }
 
+export function currentPlatformCapabilities() {
+  if (typeof window === 'undefined') return detectPlatformCapabilities();
+  return detectPlatformCapabilities({
+    secureContext: window.isSecureContext,
+    topLevel: window.top === window.self,
+    serial: navigator.serial,
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+}
+
 export function detectPlatformCapabilities({
   secureContext = false,
   topLevel = true,

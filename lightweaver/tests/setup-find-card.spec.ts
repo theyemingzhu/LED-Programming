@@ -210,6 +210,44 @@ for (const module of ['main.jsx', 'v3/lw-layout.jsx']) {
   });
 }
 
+test('a blocked optional module cannot spend the startup retry or reload a slow Studio', async ({ page, baseURL }) => {
+  await blockUnmodelledLan(page);
+  await page.clock.install();
+  let release!: () => void;
+  let attempts = 0;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await startStudio(page, baseURL!, false, '', async () => {
+      await page.route('**/src/main.jsx*', async route => {
+        attempts++;
+        await slow;
+        await route.fallback();
+      });
+      await page.route('https://metrics.example.invalid/**', route => route.abort('blockedbyclient'));
+      await page.route('**/optional-beacon.js', route => route.abort('blockedbyclient'));
+    });
+    await expect.poll(() => attempts).toBe(1);
+    await page.evaluate(async () => {
+      for (const src of ['https://metrics.example.invalid/assets/main-beacon.js', '/optional-beacon.js']) {
+        await new Promise<void>((resolve, reject) => {
+          const script = document.createElement('script');
+          script.type = 'module';
+          script.src = src;
+          script.onerror = () => resolve();
+          script.onload = () => reject(new Error('Optional module should have been blocked'));
+          document.head.append(script);
+        });
+      }
+    });
+    expect(await page.evaluate(() => sessionStorage.getItem('lw_startup_retry_v1'))).toBeNull();
+    await page.clock.fastForward(1200);
+    await expect(page.getByRole('button', { name: 'Reload Studio' })).toBeHidden();
+  } finally { release(); }
+  await expect(page.getByTestId('setup-connect-card')).toBeVisible();
+  expect(attempts).toBe(1);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('a stalled download offers a manual reload and can still finish on its own', async ({ page, baseURL }) => {
   await blockUnmodelledLan(page);
   await page.clock.install();

@@ -28,31 +28,19 @@ import { classifyFooterFirmwareStatus } from '../../lib/footerFirmwareStatus.js'
 import { commissioningReconnectHost, readCardCommissioning } from '../../lib/cardCommissioningFlow.js';
 import {
   SECURE_INSTALLER_URL,
-  detectPlatformCapabilities,
+  currentPlatformCapabilities,
 } from '../../lib/platformCapabilities.js';
 import { getActiveUsbInspection, releaseActiveUsbInspection, requestGrantedInspection } from '../../lib/usbInspection.js';
 import { findPairedCardUsbAddress } from '../../lib/cardUsbReconnect.js';
 import { usbWifiErrorMessage } from '../../lib/usbWifiProvisioning.js';
 import { helloUsbCard } from '../../lib/usbCardHello.js';
 import { selectEspSerialPort, USB_SOCKET_HINT } from '../../lib/serialPortSelection.js';
-import { CHANGE_WIFI_OVER_USB_LABEL, connectHelloCardOverWifi, describeUsbHello } from '../../lib/usbCardHelloFollowUp.js';
+import { CHANGE_WIFI_OVER_USB_LABEL, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello } from '../../lib/usbCardHelloFollowUp.js';
 import { holdUsbWifiChange, offersWifiChangeOverUsb, usbUnavailableNote, usbWifiChangeHint } from '../../lib/usbWifiChangeEntry.js';
 import { BridgeResumePanel } from './BridgeResumePanel.jsx';
 import { ConnectedBoardSetup } from './ConnectedBoardSetup.jsx';
 import { CardLoadingStatus } from './CardLoadingStatus.jsx';
 import { CardPicker } from './CardPicker.jsx';
-
-function platformCapabilities() {
-  if (typeof window === 'undefined') return detectPlatformCapabilities();
-  return detectPlatformCapabilities({
-    secureContext: window.isSecureContext,
-    topLevel: window.top === window.self,
-    serial: navigator.serial,
-    userAgent: navigator.userAgent,
-    platform: navigator.platform,
-    maxTouchPoints: navigator.maxTouchPoints,
-  });
-}
 
 function goToInstall() {
   window.location.hash = 'screen=flash&mode=install';
@@ -117,7 +105,7 @@ export function CardConnectionCenter({
   // The card the last USB hello identified, with its port, for the quiet
   // "Change Wi-Fi over USB" entry. Only a hello that says usbWifiChange keeps it.
   const [usbHelloHeld, setUsbHelloHeld] = useState(null);
-  const capabilities = useMemo(platformCapabilities, [open]);
+  const capabilities = useMemo(currentPlatformCapabilities, [open]);
   const rememberedCard = readPersistedCardIdentity();
   const exactPairing = Boolean(rememberedCard?.id && cardRequiresExactWrites(rememberedCard.id));
   const hasKnownCard = Boolean(link.card?.id || link.expectedCard?.id || rememberedCard?.id);
@@ -125,7 +113,8 @@ export function CardConnectionCenter({
     hasSerial: typeof navigator !== 'undefined' && Boolean(navigator.serial), hasKnownCard });
   const hasSetupHost = [host, link.host, setupEvidence.host].includes(SETUP_HOST);
   const setupNetworkRequested = connectIntent === 'setup-network';
-  const installerSetup = connectIntent === 'installer';
+  const intro = connectIntent === 'first-card' || connectIntent === 'first-find';
+  const installerSetup = connectIntent === 'installer' || intro;
   // The card's real hotspot name is derivable from its card id (same eFuse MAC
   // as the firmware's apSsid()). Nothing here is guaranteed to know the card
   // yet — a blank or unreachable card has no id — so this falls back to a
@@ -343,16 +332,21 @@ export function CardConnectionCenter({
     setUsbHelloHeld(null);
     setUsbLocateBusy(true);
     try {
-      const expected = readPersistedCardIdentity();
+      const selection = captureUsbSelection();
+      const staleChoice = () => {
+        if (signal.aborted) return true;
+        if (selection.current()) return false;
+        setFailure('The selected card changed. Check the connection again.');
+        return true;
+      };
       const port = choose ? await navigator.serial.requestPort() : await selectEspSerialPort({ signal });
-      if (signal.aborted) return;
+      if (staleChoice()) return;
       // One live hello is enough. A different card is a reason to stop,
       // not to open the same port a second time.
       const testHello = import.meta.env.DEV ? window.__LW_HELLO_USB_CARD_FOR_TEST__ : null;
       const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port, requireOpen: true, signal });
-      if (signal.aborted) return;
-      const saved = readPersistedCardIdentity();
-      if (expected?.id !== saved?.id || expected?.pickerSelectionId !== saved?.pickerSelectionId) return;
+      if (staleChoice()) return;
+      const saved = selection.paired;
       if (hello && saved?.id && hello.cardId !== saved.id) {
         setFailure('A different card answered over USB. Choose the cable for your paired card.');
         setOfferPortChoice(true);
@@ -360,7 +354,7 @@ export function CardConnectionCenter({
       }
       if (hello) {
         const note = [describeUsbHello(hello, firmwareRelease?.buildNumber)];
-        const joined = await connectHelloCardOverWifi(hello, { signal });
+        const joined = await connectHelloCardOverWifi(hello, { explicitReconnect: selection.disconnected, signal });
         if (signal.aborted || joined.reason === 'cancelled') return;
         if (offersWifiChangeOverUsb(hello)) setUsbHelloHeld({ hello, port });
         if (joined.ok) setHost(joined.host);
@@ -371,8 +365,8 @@ export function CardConnectionCenter({
         setUsbHelloNote(note.join(' '));
         return;
       }
-      const address = await findPairedCardUsbAddress({ port, pairedCard: saved, signal });
-      if (signal.aborted) return;
+      const address = await findPairedCardUsbAddress({ port, pairedCard: saved, signal, selectionCurrent: selection.current });
+      if (staleChoice()) return;
       setHost(address);
       setUsbLocatedHost(address);
     } catch (error) {
@@ -819,7 +813,7 @@ export function CardConnectionCenter({
     <section
       ref={panelRef}
       id="card-connection-center"
-      className="card-connection-center"
+      className={intro ? 'card-connection-center card-connection-intro' : 'card-connection-center'}
       role="dialog"
       aria-modal="false"
       aria-labelledby="card-connection-title"
@@ -827,7 +821,7 @@ export function CardConnectionCenter({
     >
       <header className="card-connection-head">
         <div>
-          {!focusPicker && <p className="card-connection-kicker">Card connection</p>}
+          {!focusPicker && !intro && <p className="card-connection-kicker">Card connection</p>}
           <h2 id="card-connection-title">Connect Lightweaver</h2>
         </div>
         <button type="button" className="card-connection-close" onClick={closeAndRestore} aria-label="Close connection center">×</button>
@@ -835,7 +829,7 @@ export function CardConnectionCenter({
 
       {focusPicker && picker}
       {!focusPicker && <>
-      {(installerSetup || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
+      {((installerSetup && !intro) || showBoardSetup) && <InstallerSetupProgress step={showBoardSetup ? 'board' : 'connect'} />}
 
       {usbInspection && (
         <div className="card-windowless-connect" data-testid="active-usb-inspection">
@@ -861,30 +855,41 @@ export function CardConnectionCenter({
 
       {showDirectConnect && (
         <div className="card-windowless-connect" data-testid="windowless-card-connect">
-          <h3>{firstRunConnect
-            ? 'Set up this card'
-            : sameWifiFailure
-              ? 'Card not found on this Wi-Fi'
-              : directAttempt?.connected
-                ? directConnectHeading(lifecycle?.state)
-                : 'Connect this card'}</h3>
-          <p>{firstRunConnect
-            ? `Plug the card into this computer by USB. ${USB_SOCKET_HINT} Studio will inspect it before any installation.`
-            : sameWifiFailure
-              ? 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
-              : directAttempt?.connected
-                ? directConnectVerdictCopy(lifecycle?.state, lifecycle)
-                : 'Your browser may ask whether Lightweaver Studio can find devices on your local network. Choose Allow so Studio can verify this exact card.'}</p>
+          {intro && firstRunConnect ? (
+            <>
+              {connectIntent === 'first-find' && <p role="status">Studio couldn’t verify a card over USB.</p>}
+              <p>{capabilities.canWebSerialInstall
+                ? `New card? Check the firmware first. ${USB_SOCKET_HINT}`
+                : 'For USB setup, use Chrome or Edge on a computer. You can connect over Wi-Fi here.'}</p>
+            </>
+          ) : (
+            <>
+              <h3>{firstRunConnect
+                ? 'Set up this card'
+                : sameWifiFailure
+                  ? 'Card not found on this Wi-Fi'
+                  : directAttempt?.connected
+                    ? directConnectHeading(lifecycle?.state)
+                    : 'Connect this card'}</h3>
+              <p>{firstRunConnect
+                ? `Plug the card into this computer by USB. ${USB_SOCKET_HINT} Studio will inspect it before any installation.`
+                : sameWifiFailure
+                  ? 'Make sure this device and the card use the same Wi-Fi. Local names can fail even when a card is online, so you can also enter its IP address.'
+                  : directAttempt?.connected
+                    ? directConnectVerdictCopy(lifecycle?.state, lifecycle)
+                    : 'Your browser may ask whether Lightweaver Studio can find devices on your local network. Choose Allow so Studio can verify this exact card.'}</p>
+            </>
+          )}
           {usbReleaseState === 'restarted' && (
             <p role="status">Card restarted. Its Wi-Fi may take a moment. Try again when the card rejoins the network.</p>
           )}
           <div className="card-connection-actions">
             {firstRunConnect ? (
               <>
-                <button type="button" className="btn primary" onClick={chooseBlankCard}>Inspect card over USB</button>
+                <button type="button" className={!intro || capabilities.canWebSerialInstall ? 'btn primary' : 'btn'} onClick={chooseBlankCard}>Inspect card over USB</button>
                 <button type="button" className="btn" onClick={chooseFactoryBeacon}>Use Lightweaver setup Wi-Fi</button>
-                <button type="button" className="btn" onClick={chooseWorkingCard}>Find card already on Wi-Fi</button>
-                <p className="card-connection-choice-note">Use a Wi-Fi option when USB is unavailable or the card is already broadcasting a Lightweaver network.</p>
+                <button type="button" className={intro && !capabilities.canWebSerialInstall ? 'btn primary' : 'btn'} onClick={chooseWorkingCard}>Find card already on Wi-Fi</button>
+                {!intro && <p className="card-connection-choice-note">Use a Wi-Fi option when USB is unavailable or the card is already broadcasting a Lightweaver network.</p>}
               </>
             ) : sameWifiFailure ? (
               <>

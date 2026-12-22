@@ -1247,11 +1247,19 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return true;
   }, [serializeProject]);
 
-  const stageProjectAutosave = useCallback(({ forNavigation = false } = {}) => {
+  const stageProjectAutosave = useCallback(({ forNavigation = false, protectRecovery = false } = {}) => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     try {
-      const saved = saveBrowserRecovery();
+      let expected = protectRecovery ? recoveryBaselineRef.current : undefined;
+      // A missing primary can be repaired if its identical backup is still
+      // present. The conditional write below rechecks both slots before saving.
+      if (expected?.primary && expected.primary === expected.backup
+        && !cardDraft?.cardId && !onlineHandoffRef.current
+        && localStorage.getItem(LS_AUTOSAVE_KEY) === null) {
+        expected = { primary: null, backup: expected.backup };
+      }
+      const saved = saveBrowserRecovery(expected);
       if (saved) setLastSaved(Date.now());
       let repositorySave;
       const pendingCardEdit = !cardDraft?.cardId || hasUnsavedChanges(projectLifecycleRef.current);
@@ -1283,6 +1291,9 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   }, [cardDraft, repository, saveBrowserRecovery, serializeProject]);
 
   const flushProjectAutosave = useCallback(() => stageProjectAutosave().saved, [stageProjectAutosave]);
+  // A stalled screen can outlive a newer draft in a different tab. Compare
+  // both recovery copies, cancel the pending timer and refuse a stale reload.
+  const saveBeforeStudioReload = useCallback(() => stageProjectAutosave({ protectRecovery: true }).saved, [stageProjectAutosave]);
   const flushProjectAutosaveForNavigation = useCallback(async () => {
     const fingerprint = projectFingerprintRef.current;
     const { saved, repositorySave, pendingCardEdit } = stageProjectAutosave({ forNavigation: true });
@@ -1534,6 +1545,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       // Project persistence
       serializeProject,
       flushProjectAutosave,
+      saveBeforeStudioReload,
       flushProjectAutosaveForNavigation,
       prepareOnlineCardHandoff,
       loadProject: replaceProject,

@@ -364,7 +364,7 @@ export function CardFacts({
   };
 
   return (
-    <section className="lw-mod lw-facts is-compact" data-testid="card-facts" aria-label="This card">
+    <section className="lw-mod lw-facts is-compact" data-testid="card-facts" aria-label="This card" tabIndex={-1}>
       <div className="lw-mod-head">
         <span className={`lw-led${pinEvidence.livePins !== null ? ' is-live' : ''}`} aria-hidden="true" />
         <span className="t">This card</span>

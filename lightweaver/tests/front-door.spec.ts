@@ -8,12 +8,13 @@ import { LibraryFixture } from './harness/libraryFixture';
 
 const PLATE = 'AR-ABCD2345';
 
-async function strangerAt(page: Page, hash = '', options: { storage?: Record<string, string>; role?: 'customer' | 'owner' | null } = {}) {
+async function strangerAt(page: Page, hash = '', options: { storage?: Record<string, string>; role?: 'customer' | 'owner' | null; email?: boolean } = {}) {
   const role = options.role ?? null;
   const fixture = role ? new LibraryFixture(role, `${role}@example.test`) : new LibraryFixture(null, 'nobody@example.test');
   fixture.markFrontDoorSeen = false;
   if (!role) fixture.addAccount('client', 'customer', { displayName: 'client@example.test', mustChangePassword: false });
   if (!role) fixture.googleSignInAs = 'client';
+  if (!role && options.email) fixture.emailSignInAs = 'client';
   await fixture.install(page);
   await page.addInitScript(entries => {
     (window as any).__lwFrontDoor = 'on';
@@ -96,13 +97,16 @@ for (const endpoint of ['session', 'methods'] as const) {
   });
 }
 
-test('a clean visit makes one methods request and stops at the empty email form', async ({ page }) => {
+test('a clean visit offers guest, Google and the empty email form without another screen', async ({ page }) => {
   const { release, counts, fixture } = await delayedEntry(page, 'methods');
   release();
   const door = page.getByTestId('front-door');
-  await door.getByRole('button', { name: 'Use email instead' }).click();
   const email = door.getByRole('textbox', { name: 'Email address' });
-  await expect(email).toBeFocused();
+  await expect(email).toBeEditable({ timeout: 5000 });
+  await expect(door.getByRole('button', { name: 'Use email instead' })).toHaveCount(0);
+  await expect(door.locator('.btn.primary:visible')).toHaveText('Open the Studio');
+  await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+  await expect(email).not.toBeFocused();
   await expect(email).toHaveValue('');
   await expect(door.getByRole('button', { name: 'Email me a code' })).toBeVisible();
   expect(counts.methods).toBe(1);
@@ -141,7 +145,6 @@ test('when sign-in options arrive first the account fallback reuses them', async
   const { release, counts, fixture } = await delayedEntry(page, 'session');
   try { await (await arrived).finished(); }
   finally { release(); }
-  await page.getByRole('button', { name: 'Use email instead' }).click();
   await expect(page.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
   expect(counts.methods).toBe(1);
   expect(fixture.emailCodeRequests).toEqual([]);
@@ -167,7 +170,8 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
   await strangerAt(page);
   const door = page.getByTestId('front-door');
   await expect(door.getByRole('heading', { name: 'Lightweaver' })).toBeVisible();
-  await expect(door).toContainText('Start designing without signing in. Sign in later to save online.');
+  await expect(door).toContainText('Connect a card or design without signing in.');
+  await expect(door).toContainText('Sign in to save online or control your artwork.');
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(door.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
   await expect(door.getByTestId('privacy-help-link')).toHaveText('Privacy and help');
@@ -183,6 +187,214 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('room-switch')).toBeVisible();
   await expect(page.getByTestId('front-door')).toHaveCount(0);
+});
+
+for (const width of [1280, 390, 320]) {
+  test('opening from welcome keeps the first card action in focus at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 650 : 800 });
+    const fixture = await strangerAt(page);
+    const door = page.getByTestId('front-door');
+    await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await door.getByRole('button', { name: 'Open the Studio' }).click();
+    const main = page.locator('.card-workspace-body');
+    const find = main.getByRole('button', { name: 'Find my card' });
+    await expect(find).toBeInViewport({ ratio: 1 });
+    await expect(find).toBeFocused();
+    await expect(main.getByRole('img', { name: /socket marked COM/ })).toBeVisible();
+    await expect(main.getByRole('region', { name: 'This card' })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Set up this card' })).toHaveCount(0);
+    await expect(main.getByRole('button')).toHaveCount(5);
+    await expect(main.locator('.btn.primary:visible')).toHaveCount(1);
+    for (const name of ['Wi-Fi or firmware', 'Start a layout', 'Open saved work', 'Show all card controls']) {
+      await expect(main.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    expect(await main.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const options = main.getByRole('button', { name: 'Wi-Fi or firmware' });
+    await options.press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+    await expect(panel).toBeFocused();
+    await expect(panel).toBeInViewport({ ratio: 0.99 });
+    const box = await panel.boundingBox();
+    expect(Math.abs(box!.x + box!.width / 2 - width / 2)).toBeLessThan(2);
+    await expect(find).toBeHidden();
+    await expect(panel.getByRole('button', { name: 'Inspect card over USB' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Find card already on Wi-Fi' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' })).toBeVisible();
+    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await panel.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineStart))).toBeGreaterThanOrEqual(12);
+    await page.keyboard.press('Escape');
+    await expect(options).toBeFocused();
+    await expect(find).toBeVisible();
+    await main.getByRole('button', { name: 'Show all card controls' }).click();
+    await expect(main.getByRole('button', { name: 'Board Manager' })).toBeVisible();
+    const facts = main.getByRole('region', { name: 'This card' });
+    await expect(facts).toBeFocused();
+    await expect(facts.locator('.lw-mod-head')).toBeInViewport({ ratio: 0.98 });
+    const flash = main.getByRole('button', { name: 'Flash card and start fresh' });
+    await flash.scrollIntoViewIfNeeded();
+    await expect(flash).toHaveAccessibleDescription('Erases projects, Wi-Fi and settings from the card.');
+    await expect(main.locator('#card-reset-warning')).toBeInViewport({ ratio: 0.98 });
+    expect(fixture.emailCodeRequests).toEqual([]);
+  });
+}
+
+test('a renamed starter stays a visible draft when a returning maker opens Studio', async ({ page }) => {
+  const fixture = await strangerAt(page);
+  await page.getByTestId('front-door-studio').click();
+  const main = page.locator('.card-workspace-body');
+  await main.getByRole('button', { name: 'Show all card controls' }).click();
+  await page.getByTestId('setup-project-name-edit').click();
+  const input = page.getByTestId('setup-project-name-input');
+  await input.fill('Unfinished mosaic');
+  await input.press('Enter');
+  await expect(page.getByTestId('setup-project-name-edit')).toContainText('Unfinished mosaic');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).toContain('Unfinished mosaic');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('setup-project-name-edit')).toContainText('Unfinished mosaic');
+  await expect(main.getByRole('button', { name: 'Show all card controls' })).toHaveCount(0);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('the untouched card screen survives a refresh and keeps projects and design one click away', async ({ page }) => {
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  const main = page.locator('.card-workspace-body');
+  await expect(main.getByRole('button', { name: 'Find my card' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('lw_autosave_v3')))).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(main.getByRole('button', { name: 'Find my card' })).toBeFocused();
+  await expect(main.getByRole('button')).toHaveCount(5);
+  await main.getByRole('button', { name: 'Open saved work' }).press('Enter');
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await expect(projects).toBeVisible();
+  await expect(projects.getByRole('heading', { name: 'Open saved work', exact: true })).toBeVisible();
+  await expect(projects.getByRole('button', { name: 'Open file…' })).toBeVisible();
+  await expect(projects.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(projects.getByRole('textbox', { name: 'Email address' })).toHaveValue('');
+  await expect(projects.getByRole('searchbox')).toHaveCount(0);
+  await expect(projects.getByTestId('projects-current')).toHaveCount(0);
+  await expect(projects.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+  await expect(projects.getByRole('button')).toHaveCount(5);
+  await projects.getByRole('button', { name: 'All projects', exact: true }).press('Enter');
+  await expect(projects.getByRole('searchbox')).toBeFocused();
+  await expect(projects.getByRole('button', { name: 'Online library', exact: true })).toBeVisible();
+  await projects.getByRole('button', { name: 'On this device', exact: true }).click();
+  await expect(projects.getByTestId('projects-current')).toBeVisible();
+  await expect(projects.getByRole('searchbox')).toBeVisible();
+  await expect(projects.getByTestId('autosave-status')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(projects).toBeHidden();
+  await expect(main.getByRole('button', { name: 'Open saved work' })).toBeFocused();
+  await main.getByRole('button', { name: 'Start a layout' }).press('Enter');
+  await expect(page.getByTestId('layout-primitive-picker')).toBeVisible();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('open saved work keeps an empty library usable at phone width without sending a code', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByRole('button', { name: 'Open saved work' }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await expect(projects.getByRole('button', { name: 'Open file…' })).toBeInViewport();
+  const email = projects.getByRole('textbox', { name: 'Email address' });
+  await expect(email).toBeEditable();
+  await expect(email).toHaveValue('');
+  await expect(projects.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+  await expect(projects.getByRole('button', { name: 'All projects' })).toBeInViewport();
+  const file = await projects.getByRole('button', { name: 'Open file…' }).boundingBox();
+  expect(file!.y + file!.height).toBeLessThan((await email.boundingBox())!.y);
+  expect(await projects.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...[...el.querySelectorAll('.home-first-panel, .studio-sign-in')].map(n => n.scrollWidth - n.clientWidth)))).toBeLessThanOrEqual(1);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('opening saved work respects Google-only access and stays separate from the ordinary Projects button', async ({ page }) => {
+  const fixture = await strangerAt(page);
+  await page.getByTestId('front-door-studio').click();
+  await page.getByRole('button', { name: 'Open saved work' }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await expect(projects.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(projects.getByRole('textbox', { name: 'Email address' })).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Close Projects' }).click();
+  await expect(projects).toBeHidden();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await expect(projects.getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
+  await expect(projects.getByTestId('projects-current')).toBeVisible();
+  await expect(projects.getByRole('searchbox')).toBeFocused();
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('a first visit without Web Serial offers Wi-Fi directly without a failed USB check', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { configurable: true, value: undefined }));
+  await page.setViewportSize({ width: 360, height: 640 });
+  await strangerAt(page);
+  await page.getByTestId('front-door-studio').click();
+  const main = page.locator('.card-workspace-body');
+  const wifi = main.getByRole('button', { name: 'Connect over Wi-Fi' });
+  await expect(wifi).toBeFocused();
+  await expect(main.getByRole('button')).toHaveCount(4);
+  await expect(main).toContainText('Chrome or Edge');
+  await wifi.press('Enter');
+  const panel = page.getByRole('dialog', { name: 'Connect Lightweaver' });
+  await expect(panel).toBeFocused();
+  await expect(panel.locator('.btn.primary:visible')).toHaveText('Find card already on Wi-Fi');
+  await expect(panel).not.toContainText('couldn’t verify');
+  await expect(panel.getByRole('button', { name: 'Use Lightweaver setup Wi-Fi' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(wifi).toBeFocused();
+});
+
+async function holdFirstPortChoice(page: Page) {
+  await page.addInitScript(() => {
+    const audit = (window as any).__firstVisit = { choices: 0, opens: 0, finish: () => {} };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [],
+      requestPort: () => new Promise(resolve => {
+        audit.choices++;
+        audit.finish = () => resolve({ open() { audit.opens++; throw new Error('stale choice'); } });
+      }),
+    } });
+  });
+  const fixture = await strangerAt(page, '', { email: true });
+  await page.getByTestId('front-door-studio').click();
+  const find = page.getByTestId('first-run-card-door');
+  await expect(find).toBeFocused();
+  await find.press('Enter');
+  await expect(find).toHaveAttribute('aria-busy', 'true');
+  await expect.poll(() => page.evaluate(() => (window as any).__firstVisit.choices)).toBe(1);
+  return { find, fixture };
+}
+
+test('opening saved work cancels a pending card search without interrupting the email field', async ({ page }) => {
+  const { fixture } = await holdFirstPortChoice(page);
+  await page.getByRole('button', { name: 'Open saved work' }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  const email = projects.getByRole('textbox', { name: 'Email address' });
+  await email.fill('example@studio.invalid');
+  await page.evaluate(() => (window as any).__firstVisit.finish());
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue('example@studio.invalid');
+  expect(await page.evaluate(() => (window as any).__firstVisit.opens)).toBe(0);
+  await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('first-run-card-door')).toHaveText('Find my card');
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
+test('Escape while finding a first card cancels a pending chooser without a second request', async ({ page }) => {
+  const { find } = await holdFirstPortChoice(page);
+  await find.press('Enter');
+  await expect(page.getByRole('button', { name: 'Stop looking' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(find).toHaveText('Find my card');
+  await page.evaluate(() => (window as any).__firstVisit.finish());
+  await expect(find).toBeFocused();
+  await expect(find).toBeEnabled();
+  await expect(page.getByRole('dialog', { name: 'Connect Lightweaver' })).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const { choices, opens } = (window as any).__firstVisit;
+    return { choices, opens };
+  })).toEqual({ choices: 1, opens: 0 });
 });
 
 test('a browser that already has Studio data never sees the door', async ({ page }) => {

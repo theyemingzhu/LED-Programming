@@ -25,6 +25,8 @@ function GoogleMark() {
 // and shows the email box beside Google instead of behind a link.
 export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, saveProjectId, variant = 'inline', origin = 'projects' }) {
   const inDialog = variant === 'dialog';
+  const welcome = variant === 'welcome';
+  const simplified = welcome || variant === 'saved';
   const { flushProjectAutosave } = useProject();
   const [email, setEmail] = useState('');
   const [recipient, setRecipient] = useState('');
@@ -33,9 +35,8 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
   const [notice, setNotice] = useState(() => GOOGLE_NOTICES[googleOutcome] || '');
   // A Google outcome is the first thing the owner needs to read on return.
   const googleNotice = notice && notice === GOOGLE_NOTICES[googleOutcome];
-  // Google is the one way most owners sign in, so the email form waits behind
-  // a link unless Google is unavailable or just failed.
-  const [emailOpen, setEmailOpen] = useState(() => inDialog || variant === 'account' || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
+  // The welcome screen, account and sign-in dialog expose email immediately.
+  const [emailOpen, setEmailOpen] = useState(() => inDialog || simplified || variant === 'account' || !methods.google || Boolean(GOOGLE_NOTICES[googleOutcome]));
   const codeField = useRef(null);
   const emailField = useRef(null);
   const baseId = useId();
@@ -103,9 +104,9 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
       aria-label={inDialog ? 'Sign-in options' : undefined} aria-labelledby={inDialog ? undefined : `${baseId}-title`}>
       {!inDialog && <strong id={`${baseId}-title`}>Sign in to open your projects on any computer</strong>}
       {googleNotice && <p className="cloud-account-error" role="alert">{notice}</p>}
-      {googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
+      {!welcome && googleNotice && googleOutcome === 'not-approved' && <OwnerHelpLine />}
       {methods.google && !recipient && (
-        <button type="button" className="btn primary studio-sign-in-google" disabled={busy} onClick={startGoogle}>
+        <button type="button" className={welcome ? 'btn studio-sign-in-google' : 'btn primary studio-sign-in-google'} disabled={busy} onClick={startGoogle}>
           <GoogleMark />Continue with Google
         </button>
       )}
@@ -138,12 +139,14 @@ export function PasswordlessSignIn({ methods, googleOutcome, onSignedIn, savePro
             </>
           ) : (
             <>
-              <p>Only approved email addresses can receive codes. Use the address on the staff list or your artwork account, or ask the Studio owner to add you.</p>
+              {simplified ? <p id={`${baseId}-help`}>Use your approved staff or artwork email.</p>
+                : <p>Only approved email addresses can receive codes. Use the address on the staff list or your artwork account, or ask the Studio owner to add you.</p>}
               <label htmlFor={`${baseId}-email`}>Email address</label>
               <div className="studio-sign-in-row">
                 <input id={`${baseId}-email`} ref={emailField} className="pm-input" type="email" autoComplete="email"
+                  aria-describedby={simplified ? `${baseId}-help` : undefined}
                   required maxLength={254} disabled={busy} value={email} onChange={event => setEmail(event.target.value)} />
-                <button type="submit" className={methods.google ? 'btn' : 'btn primary'} disabled={busy}>Email me a code</button>
+                <button type="submit" className={methods.google || welcome ? 'btn' : 'btn primary'} disabled={busy}>Email me a code</button>
               </div>
             </>
           )}

@@ -119,6 +119,8 @@
   --lw-tap: var(--control-h);   /* every "tap-size" rule follows the control height: 32 desktop, 36 phone, 44 touch */
   --text-page-title: 22px;
   --text-title: 18px;
+  --text-touch-input: 1rem;
+  --leading-body: 1.5;
   --text-section: calc(15px * var(--text-scale, 1));
   --text-card-title: calc(13px * var(--text-scale, 1));
   --text-body: calc(13px * var(--text-scale, 1));
@@ -1521,6 +1523,9 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .prod-hero h1, .prod-hero h2, .prod-handoff h1, .prod-handoff h2 { margin: var(--space-1) 0 4px; font-size: clamp(21px, 2.4vw, 28px); font-weight: 620; letter-spacing: -.02em; }
 .prod-hero h1:focus, .prod-hero h2:focus, .prod-handoff h1:focus, .prod-handoff h2:focus { outline: none; }
 .prod-hero p, .prod-handoff p { max-width: 680px; color: var(--text-mid); }
+.prod-own-artwork { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+.prod-own-artwork .btn { max-width: 100%; white-space: normal; }
+.prod-own-artwork small { color: var(--text-mid); font-size: var(--text-caption); }
 .prod-kicker { color: var(--prod-secondary); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
 .prod-safety { flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); color: var(--text-mid); font-size: var(--text-caption); }
 .prod-safety span { color: var(--ok); font-size: var(--text-micro); }
@@ -1542,6 +1547,7 @@ button.sb-firmware:hover { background: var(--bg-elev-2); color: var(--text-hi); 
 .prod-job-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--space-2); margin-bottom: var(--space-4); }
 .prod-job-option { min-width: 0; padding: var(--space-2); border: 1px solid var(--border-soft); border-radius: var(--r-sm); background: var(--bg-elev); text-align: left; }
 .prod-job-option:hover { border-color: var(--accent-line); }
+.prod-practice-note { display: block; margin-top: var(--space-1); color: var(--warn); font-size: var(--text-body); white-space: normal; }
 .prod-job-option strong, .prod-job-option span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .prod-job-option span { margin-top: var(--space-1); color: var(--prod-secondary); font-family: var(--font-mono); font-size: var(--text-micro); }
 .prod-fallbacks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-hair); }

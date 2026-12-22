@@ -5,7 +5,7 @@ import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware,
 import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
-import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
+import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, captureUsbSelection, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
 import {
   FLASH_COMPLETE_RELEASED_LOG,
   FLASH_COMPLETE_RELEASED_STATUS,
@@ -2206,14 +2206,19 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // is sent: only the Wi-Fi keys change, and the card keeps the previous
     // network if the new one never joins. Returns true when setup started.
     const beginUsbWifiSetupFromHello = async (hello, port, note) => {
+      const signal = usbSelectionRef.current;
+      const current = () => mountedRef.current && !signal?.aborted;
+      if (!current()) return false;
       const expected = { cardId: hello.cardId, firmwareVersion: hello.firmwareVersion,
         buildId: hello.buildId, buildNumber: hello.buildNumber };
       let session = null;
-      try { session = await openUsbWifiSession({ port, expected, helloReadyTimeoutMs: 6_000 }); }
+      try { session = await openUsbWifiSession({ port, expected, helloReadyTimeoutMs: 6_000, signal }); }
       catch { session = null; }
       if (!session) return false;
       try {
+        if (!current()) return false;
         const record = await persistProject();
+        if (!current()) return false;
         const started = beginCardCommissioning({
           source: 'web-serial', operation: 'inspect-card', projectRecord: record,
           projectRevision: projectLifecycle.editedRevision,
@@ -2224,6 +2229,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         if (!await writeCardCommissioning(started)) {
           throw new Error('Studio could not save the card setup recovery step. Nothing was sent over USB.');
         }
+        if (!current()) return false;
         setUsbHelloNote(note.join(' '));
         setUsbHelloCard(null);
         setCardState({ state: 'ready', hardware: { cardId: hello.cardId, ...session.identity, source: 'usb-runtime' }, error: '' });
@@ -2235,9 +2241,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         setWifiStatus({ state: 'ready', message: usbWifiSetupMessage(hello) });
         setInstallState('wifi-setup');
         return true;
-      } catch (error) {
-        await session.close();
-        throw error;
+      } finally {
+        if (wifiSessionRef.current !== session) await session.close();
       }
     };
 
@@ -2248,6 +2253,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setCardState({ state: 'finding', hardware: null, error: '' });
       try {
         const started = await beginUsbWifiSetupFromHello(held.hello, held.port, [describeUsbHello(held.hello)]);
+        if (!mountedRef.current) return;
         if (!started) {
           setUsbHelloNote(`${describeUsbHello(held.hello)} USB Wi-Fi setup could not start. Keep the cable connected and try again.`);
           setCardState({ state: 'idle', hardware: null, error: '' });
@@ -2269,7 +2275,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setWifiNetworks([]);
     };
 
-    const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
+    const findCard = async ({ preservingTarget = '', suppliedPort = null, selection = captureUsbSelection() } = {}) => {
       if (findingRef.current || installingRef.current) return;
       pendingInspection.current?.cancel();
       pendingInspection.current = null;
@@ -2306,15 +2312,16 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         let helloPort = suppliedPort;
         setUsbHelloNote('');
         setUsbHelloCard(null);
-        const pairedId = readPersistedCardIdentity()?.id;
+        const pairedId = selection.paired?.id;
         if (!testFindCard && !factoryReset && !uncertainUsbRecovery && !preservingMode && !preservingTarget
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort, signal });
           if (!mountedRef.current) return;
+          if (!selection.current()) throw new Error('The selected card changed while choosing USB. Check the connection again.');
           inspectingNewCard = true;
           const hello = await helloUsbCard({ port: helloPort, requireOpen: true, signal });
           if (!mountedRef.current) return;
-          if (readPersistedCardIdentity()?.id !== pairedId) {
+          if (!selection.current()) {
             throw new Error('The selected card changed while checking USB. Check the connection again.');
           }
           if (hello && pairedId && hello.cardId !== pairedId) {
@@ -2328,7 +2335,8 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             const note = [describeUsbHello(hello, releaseBuild)];
             const next = usbHelloNextStep(hello);
             if (next === 'connect-wifi') {
-              const joined = await connectHelloCardOverWifi(hello);
+              const joined = await connectHelloCardOverWifi(hello, { explicitReconnect: selection.disconnected, signal });
+              if (!mountedRef.current || signal?.aborted) return;
               if (!joined.ok && joined.message) note.push(joined.message);
               setUsbHelloNote(note.join(' '));
               setUsbHelloCard(canChangeWifiOverUsb(hello) ? { hello, port: helloPort } : null);
@@ -2337,6 +2345,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             }
             if (next === 'usb-wifi-setup') {
               if (await beginUsbWifiSetupFromHello(hello, helloPort, note)) return;
+              if (!mountedRef.current || signal?.aborted) return;
               note.push('USB Wi-Fi setup could not start. Keep the cable connected and try again.');
             }
             if (next === 'join-card-network') {
@@ -2516,14 +2525,29 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     // mismatch must not silently pick the same previously granted adapter.
     const chooseDifferentCard = async () => {
       if (findingRef.current || installingRef.current) return;
+      const selection = captureUsbSelection();
+      const signal = usbSelectionRef.current;
+      findingRef.current = true;
+      let port;
       try {
-        const port = await navigator.serial.requestPort();
-        if (mountedRef.current) await findCard({
-          preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '', suppliedPort: port,
-        });
+        port = await navigator.serial.requestPort();
       } catch (error) {
-        if (error?.name !== 'NotFoundError') publishNotice({ tone: 'error', title: 'Could not select the USB card.' });
+        if (!signal.aborted && error?.name !== 'NotFoundError') publishNotice({ tone: 'error', title: 'Could not select the USB card.' });
+        return;
+      } finally {
+        findingRef.current = false;
       }
+      if (!mountedRef.current || signal.aborted) return;
+      if (!selection.current()) {
+        const message = 'The selected card changed while choosing USB. Check the connection again.';
+        if (cardState.state === 'error') setCardState(previous => ({ ...previous, error: message }));
+        else if (preservingMode) publishNotice({ tone: 'error', title: message });
+        else setUsbHelloNote(message);
+        return;
+      }
+      await findCard({
+        preservingTarget: preservingMode === 'usb' ? preservingCard?.id : '', suppliedPort: port, selection,
+      });
     };
 
     const completeWifiSetup = async (postFlashNetwork) => {

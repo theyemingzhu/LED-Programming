@@ -7,7 +7,8 @@ import { testBaseURL } from './testPort.mjs';
 const cardId = 'lw-112233aabbcc';
 const host = '192.168.18.70';
 
-async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' = '') {
+type CableCase = '' | 'lost' | 'slow' | 'list' | 'stalled-list' | 'busy' | 'setup-open' | 'setup-hello' | 'setup-ready';
+async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-1', fault: CableCase = '') {
   const spec = { ...cardState('playing'), exactWrites: true, ownerNoTouch: true };
   const card = createCardSimulator(spec, { cardId });
   await card.install(page, [host]);
@@ -19,6 +20,9 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
       getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
       open: async () => {
         log.opens++;
+        if (fault === 'setup-open' && log.opens === 2) {
+          await new Promise<void>(resolve => { (window as any).__finishSetupOpen = resolve; });
+        }
         if (fault === 'busy' && log.opens === 1) throw new DOMException('Still releasing', 'NetworkError');
         if (fault === 'slow') await new Promise(resolve => setTimeout(resolve, 2050));
         let partial = '';
@@ -30,6 +34,15 @@ async function installCable(page: Page, granted: boolean, bootId = 'boot-matrix-
           partial = '';
           log.commands.push(request.command);
           if (fault === 'lost' && log.commands.length === 1) return;
+          if (fault === 'setup-hello' && log.opens === 2) return;
+          if (fault.startsWith('setup-') && request.command === 'hello') {
+            sink.enqueue(new TextEncoder().encode(JSON.stringify({
+              ...request, ok: true, cardId, bootId, buildId, buildNumber, firmwareVersion,
+              wifi: { transition: 'ap', apActive: true }, hasProject: true,
+              usbWifiChange: true, usbWifiProvisioning: true,
+            }) + '\n'));
+            return;
+          }
           if (request.command === 'hello') sink.enqueue(new TextEncoder().encode(JSON.stringify({
             ...request, ok: true, cardId, bootId, buildId, buildNumber, firmwareVersion,
             wifi: { transition: 'station', stationIp: host }, hasProject: true,
@@ -411,6 +424,70 @@ for (const matches of [true, false]) {
   });
 }
 
+test('manual Find after Disconnect resumes only the verified pairing', async ({ page }) => {
+  const card = await installCable(page, false);
+  await page.addInitScript(id => {
+    localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, exactWritesRequired: true }));
+    sessionStorage.setItem('lw_card_link_user_disconnected', '1');
+  }, cardId);
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  const find = page.getByRole('button', { name: 'Find connected card' });
+  await expect(find).toBeEnabled();
+  expect(card.requests).toEqual([]);
+  await find.click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  const state = await page.evaluate(() => ({
+    saved: JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}'),
+    hold: sessionStorage.getItem('lw_card_link_user_disconnected'),
+    usb: (window as any).__firstUsb,
+  }));
+  expect(state.saved).toMatchObject({ id: cardId, address: host, exactWritesRequired: true });
+  expect(state.hold).toBeNull();
+  expect(state.usb).toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+  await finishHostedCheck(page, card);
+});
+
+for (const retry of [false, true]) {
+  test('manual Find stops if the same card was selected anew during the ' + (retry ? 'retry' : 'first') + ' chooser', async ({ page }) => {
+    const card = await installCable(page, false);
+    await page.addInitScript(id => {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, exactWritesRequired: true }));
+    }, cardId);
+    await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+    const find = page.getByRole('button', { name: 'Find connected card' });
+    await expect(find).toBeEnabled();
+    if (retry) {
+      await page.evaluate(() => {
+        (navigator as any).serial.getPorts = async () => [{
+          getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+          open: async () => { throw new DOMException('Port failed to open', 'NetworkError'); },
+        }];
+      });
+      await find.click();
+      await expect(page.getByText(/Studio could not open this USB card/).first()).toBeVisible();
+    }
+    await page.evaluate(() => {
+      const serial = (navigator as any).serial;
+      const choose = serial.requestPort;
+      serial.requestPort = async () => {
+        const port = await choose();
+        const saved = JSON.parse(localStorage.getItem('lw_card_identity_v1')!);
+        localStorage.setItem('lw_card_identity_v1', JSON.stringify({ ...saved, pickerSelectionId: 'newer' }));
+        return port;
+      };
+    });
+    await find.click();
+    await expect(page.getByText(/selected card changed while choosing USB/i).first()).toBeVisible();
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1')!));
+    expect(saved).toMatchObject({ id: cardId, pickerSelectionId: 'newer' });
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 1, opens: 0, closes: 0, commands: [] });
+    expect(card.requests).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('leaving Find before Windows finishes listing ports cancels the pending chooser', async ({ page }) => {
   const card = await installCable(page, false);
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
@@ -493,6 +570,28 @@ test('one lost status reply after the USB hello needs neither another click nor 
   expect(card.state.bootId).toBe('boot-matrix-1');
   await expect(page.getByRole('button', { name: 'Inspect card over USB' })).toHaveCount(0);
 });
+
+for (const fault of ['setup-open', 'setup-hello', 'setup-ready'] as const) {
+  test('the first USB Wi-Fi handoff releases its port on leaving during ' + fault, async ({ page }) => {
+    await installCable(page, true, 'boot-matrix-1', fault);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('first-run-card-door').click();
+    await expect(page).toHaveURL(/#screen=flash&mode=install/);
+    await page.waitForFunction(() => (window as any).__firstUsb.opens === 2);
+    if (fault === 'setup-ready') await expect(page.getByTestId('usb-wifi-ssid')).toBeVisible();
+    if (fault === 'setup-hello') await page.waitForFunction(() => (window as any).__firstUsb.commands.length === 2);
+    const registry = () => page.evaluate(() => localStorage.getItem('lw_card_commissioning_registry_v2'));
+    const before = await registry();
+    await page.evaluate(() => { location.hash = 'screen=layout'; });
+    await expect(page.locator('.la:not(.la--header)').first()).toBeVisible();
+    if (fault === 'setup-open') await page.evaluate(() => (window as any).__finishSetupOpen());
+    await expect.poll(() => page.evaluate(() => (window as any).__firstUsb.closes), { timeout: 2000 }).toBe(2);
+    const { chooser, commands } = await page.evaluate(() => (window as any).__firstUsb);
+    expect(chooser).toBe(0);
+    expect(commands).toEqual(fault === 'setup-open' ? ['hello'] : ['hello', 'hello']);
+    expect(await registry()).toBe(before);
+  });
+}
 
 test('a restart between USB and Wi-Fi offers recovery without pairing a stale card', async ({ page }) => {
   await firstStart(page, true, 'previous-boot');
