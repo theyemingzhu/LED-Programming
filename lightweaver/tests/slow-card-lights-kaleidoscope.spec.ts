@@ -43,6 +43,32 @@ test('Kaleidoscope calibration: frames reach the card within 3 s', async ({ page
   expect(await status()).toMatchObject({ streaming: true });
 });
 
+test('Kaleidoscope calibration: a slower status reply does not cancel frames on a working address', async ({ page }) => {
+  const { card } = await openCalibration(page);
+  const preview = page.locator('.la-kaleidoscope-status');
+  await expect(preview).toHaveText('Preview live', { timeout: 10_000 });
+  const host = await page.evaluate(() => localStorage.getItem('lw_chip_card_host'));
+  expect(['lightweaver.local', '192.168.4.1']).toContain(host);
+  const stops = () => card.requests.filter(r => r.path === '/api/control' && /cancelStream/.test(JSON.stringify(r.body ?? ''))).length;
+  const initialStops = stops();
+  const frames = card.frames.length;
+  // This card answers under either name. Its setup address must not steal
+  // the preview just because it would win the next background status race.
+  const url = `http://${host}/api/status`;
+  await page.route(url, async route => {
+    await new Promise(resolve => setTimeout(resolve, 1600));
+    await route.fallback();
+  });
+  const poll = page.waitForRequest(url, { timeout: 15_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const request = await poll;
+  expect(await request.response()).toBeTruthy();
+  await expect(preview).toHaveText('Preview live');
+  expect(await page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).toBe(host);
+  expect(stops()).toBe(initialStops);
+  expect(card.frames.length).toBeGreaterThan(frames);
+});
+
 test('Kaleidoscope calibration: a card restart says reconnecting, then the frames return without a click', async ({ page }) => {
   const { card, timing, status } = await openCalibration(page);
   await expect(page.locator('.la-kaleidoscope-status')).toHaveText('Preview live', { timeout: 10_000 });
@@ -65,4 +91,22 @@ test('Kaleidoscope calibration: leaving Layout sends one stop and the card keeps
   const stops = card.requests.filter(r => r.path === '/api/control' && /cancelStream/.test(JSON.stringify(r.body ?? ''))).length - stopsBefore;
   expect(stops).toBe(1);
   expect(await status()).toMatchObject({ currentLookId: 'installed-evening' });
+});
+
+test('Kaleidoscope calibration: losing the verified address still allows the same card to move', async ({ page }) => {
+  const { card, status } = await openCalibration(page);
+  const preview = page.locator('.la-kaleidoscope-status');
+  await expect(preview).toHaveText('Preview live', { timeout: 10_000 });
+  const previous = card.lastFrameHost();
+  expect(['lightweaver.local', '192.168.4.1']).toContain(previous);
+  const alternate = previous === 'lightweaver.local' ? '192.168.4.1' : 'lightweaver.local';
+  await page.route(`http://${previous}/**`, route => route.abort('connectionrefused'));
+  await page.routeWebSocket(`ws://${previous}:81/ws`, socket => {
+    void socket.close({ code: 1006, reason: 'card moved' });
+  });
+  card.dropFrameSockets();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => card.lastFrameHost(), { timeout: 30_000 }).toBe(alternate);
+  await expect(preview).toHaveText('Preview live');
+  expect(await status()).toMatchObject({ streaming: true });
 });

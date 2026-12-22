@@ -72,11 +72,14 @@ const claimOf = (director, id, frame, extra = {}) => director.claim({
   id, getFrame: () => [frame], host: 'card.local', cardId: 'c1', projectId: 'p1', ...extra,
 });
 
-for (const timeout of ['TimeoutError', 'AbortError']) test(`reconnect to the same card and project after ${timeout} on the old address`, async () => {
-  const { director, sessions, clock, log } = setup({ failStop: new DOMException('signal timed out', timeout) });
+const missedReleaseProbe = () => Object.assign(new Error('no answer'), {
+  reason: 'stream-release-probe-unavailable', delivery: 'not-sent',
+});
+for (const error of [new DOMException('timeout', 'TimeoutError'), new DOMException('timeout', 'AbortError'), missedReleaseProbe()]) test(`reconnect to the same card and project after ${error.reason || error.name} on the old address`, async () => {
+  const { director, sessions, clock, log } = setup({ failStop: error });
   const old = claimOf(director, 'lab', '#111111');
   await director.whenSettled();
-  sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
+  if (!error.reason) sessions[0].emit({ state: 'live', delivered: false, stalledMs: 2000 });
   old.release();
   claimOf(director, 'lab-again', '#222222', { host: '192.168.4.1' });
   await director.whenSettled();
@@ -92,8 +95,18 @@ for (const timeout of ['TimeoutError', 'AbortError']) test(`reconnect to the sam
 });
 
 test('an old stop failure still blocks a different project or card, an invalid claim, or a refused stop', async () => {
-  for (const change of [{ projectId: 'elsewhere' }, { cardId: 'elsewhere' }, { validate: () => false }, { refused: true }]) {
-    const error = change.refused ? Object.assign(new Error('refused'), { status: 403 }) : new DOMException('signal timed out', 'TimeoutError');
+  for (const { error, ...change } of [
+    { projectId: 'elsewhere', error: new DOMException('signal timed out', 'TimeoutError') },
+    { cardId: 'elsewhere', error: new DOMException('signal timed out', 'TimeoutError') },
+    { validate: () => false, error: new DOMException('signal timed out', 'TimeoutError') },
+    { projectId: 'elsewhere', error: missedReleaseProbe() },
+    { cardId: 'elsewhere', error: missedReleaseProbe() },
+    { validate: () => false, error: missedReleaseProbe() },
+    { error: Object.assign(new Error('refused'), { status: 403 }) },
+    { error: Object.assign(missedReleaseProbe(), { status: 403 }) },
+    { error: Object.assign(missedReleaseProbe(), { delivery: 'unknown' }) },
+    { error: new TypeError('Failed to fetch') },
+  ]) {
     const { director, sessions, clock } = setup({ failStop: error });
     const old = claimOf(director, 'lab', '#111111');
     await director.whenSettled();
@@ -108,8 +121,7 @@ test('an old stop failure still blocks a different project or card, an invalid c
   }
 });
 
-test('a timeout on an explicit stop is never treated as a route change', async () => {
-  const error = new DOMException('signal timed out', 'AbortError');
+for (const error of [new DOMException('signal timed out', 'AbortError'), missedReleaseProbe()]) test(`an explicit stop with ${error.reason || error.name} is never treated as a route change`, async () => {
   const { director, sessions, clock } = setup({ failStop: error });
   const claim = claimOf(director, 'lab', '#111111');
   await director.whenSettled();

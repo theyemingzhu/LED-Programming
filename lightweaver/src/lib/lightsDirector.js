@@ -315,9 +315,9 @@ export function createLightsDirector({
     const ending = session;
     if (!ending) return;
     const token = current;
-    const changingRoute = next?.host && next.cardId && next.projectId
-      && next.cardId === token.cardId && next.projectId === token.projectId
-      && (snapshot.state === 'reconnecting' || snapshot.stalledMs > 0);
+    const changingRoute = next?.host && next.host !== token.host && next.cardId && next.projectId
+      && next.cardId === token.cardId && next.projectId === token.projectId;
+    const stalled = snapshot.state === 'reconnecting' || snapshot.stalledMs > 0;
     token.stopping = true;
     // The token now fences the final send. Subscribers read statusFor()
     // synchronously during the final commit. Leaving winding set until
@@ -331,9 +331,12 @@ export function createLightsDirector({
       // cancel request times out. Reacquire permission through the usual
       // start path only for that same card, project and still-wanted claim.
       // A refusal or an explicit Stop must remain visible as a failure.
-      // The identity probe uses a timed AbortController. The final cancel
-      // uses AbortSignal.timeout. Both can expire on the retired address.
-      if (changingRoute && ['AbortError', 'TimeoutError'].includes(error?.name) && !error.status && !error.reason) {
+      // The old address can vanish before the first stall notification.
+      // Only a failed read can take that early path. A timeout in the
+      // final cancel still needs evidence of an already stalled stream.
+      const missedProbe = error?.reason === 'stream-release-probe-unavailable' && error.delivery === 'not-sent';
+      const timedOut = ['AbortError', 'TimeoutError'].includes(error?.name) && !error.reason;
+      if (changingRoute && !error?.status && (missedProbe || (stalled && timedOut))) {
         dropInvalidClaims();
         if (!parked && pickWinner() === next) {
           fail(error, false);
@@ -361,7 +364,7 @@ export function createLightsDirector({
     // A retry keeps saying 'reconnecting' until a frame is delivered.
     if (retrying) commit({ driver: winner.id });
     else commit({ state: 'starting', driver: winner.id, delivered: false, error: null, restored: null });
-    const token = { stopping: false, cardId: winner.cardId, projectId: winner.projectId };
+    const token = { stopping: false, host: winner.host, cardId: winner.cardId, projectId: winner.projectId };
     try {
       // Other windows let go first, then the permission is in hand before the
       // session picks its route to the card. A live session of ours is never
