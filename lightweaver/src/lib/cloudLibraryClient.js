@@ -587,6 +587,35 @@ export function createCloudLibraryClient({
       return resultField(result.payload, 'artwork', isArtwork, result.status);
     },
 
+    // A piece that went dark: this person's open report ({ report, hasEmail }),
+    // sending one, and saying it came back on. docs/dark-piece.md
+    async readHelp(id) {
+      const { payload, status } = await send(artworkPath(id, '/help'));
+      if (!isRecord(payload) || !(payload.report === null || isRecord(payload.report))) throw invalidResponse(status);
+      return { report: payload.report, hasEmail: payload.hasEmail === true };
+    },
+
+    async sendHelp(id, report, { requestId: mutationRequestId } = {}) {
+      const result = await send(artworkPath(id, '/help'), { method: 'POST', body: report, mutationRequestId });
+      return resultField(result.payload, 'report', isRecord, result.status);
+    },
+
+    async backOn(id, { requestId: mutationRequestId } = {}) {
+      await send(artworkPath(id, '/help'), { method: 'DELETE', body: {}, mutationRequestId });
+      return true;
+    },
+
+    // The maker's side: every open report, and the two answers to one.
+    async listReports() {
+      const result = await send('reports');
+      return resultField(result.payload, 'reports', value => Array.isArray(value) && value.every(isRecord), result.status);
+    },
+
+    async answerReport(id, answer, { requestId: mutationRequestId } = {}) {
+      const result = await send(`reports/${encodeURIComponent(id)}/${answer === 'seen' ? 'seen' : 'back-on'}`, { method: 'POST', body: {}, mutationRequestId });
+      return resultField(result.payload, 'report', isRecord, result.status);
+    },
+
     // The private link for the phone player. The answer is { createdAt } or null.
     // Only making one returns the token, and only once: { link, token }.
     async readArtworkLink(id) {

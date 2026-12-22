@@ -108,6 +108,7 @@ export type StoredArtwork = {
   projectId: string;
   cardId: string | null;
   registryCode?: string | null;
+  plugNote?: string | null;
   // Where the card was last seen on its own network, as the library remembers it.
   cardHostname: string | null;
   cardAddress: string | null;
@@ -147,6 +148,8 @@ export class LibraryFixture {
   // Every /api/library request this page made, in order: `${method} ${path}`.
   requestLog: string[] = [];
   reports: Array<Record<string, any>> = [];
+  // Pieces someone said are dark, newest first, as the reports route answers them.
+  darkReports: Array<Record<string, any>> = [];
   // Private links for the phone player: the live token of each artwork, as the library keeps it (by hash).
   links = new Map<string, { token: string; createdAt: string }>();
   // Every request the player made to /api/piece, in order: `${method} ${path}`, with what it sent.
@@ -312,6 +315,16 @@ export class LibraryFixture {
     };
     this.artworks.set(artwork.id, artwork);
     return artwork;
+  }
+
+  addDarkReport(sent: Record<string, any>) {
+    const { photo, email, ...rest } = sent;
+    const report = {
+      id: `dark-${this.nextId++}`, saw: 'dark', answered: null, restarted: false, brownouts: 0, note: null, createdAt: '2026-12-22T10:40:00.000Z',
+      seenAt: null, resolvedAt: null, replyEmail: email ?? null, hasPhoto: Boolean(photo), ...rest,
+    };
+    this.darkReports.unshift(report);
+    return report;
   }
 
   grantArtworks(username: string, target: { placeId: string } | { artworkId: string }) {
@@ -1254,6 +1267,13 @@ export class LibraryFixture {
         await json(route, { plates });
         return;
       }
+      if (segments[0] === 'reports') {
+        const target = this.darkReports.find(report => report.id === segments[1]);
+        if (target && segments[2] === 'seen') target.seenAt ||= '2026-12-22T11:00:00.000Z';
+        if (target && segments[2] === 'back-on') target.resolvedAt = '2026-12-22T12:00:00.000Z';
+        await json(route, target ? { report: target } : { reports: this.darkReports.filter(report => !report.resolvedAt) });
+        return;
+      }
       if (segments[0] === 'artworks' || segments[0] === 'places') {
         const account = this.username ? this.accounts.get(this.username) : null;
         const owner = (account?.role ?? this.role) === 'owner';
@@ -1307,6 +1327,13 @@ export class LibraryFixture {
             }
             const stored = project?.revisions.find(item => item.revision === target.publishedRevision);
             await json(route, { artwork: this.artworkAnswer(target), project: structuredClone(stored!.document) });
+            return;
+          }
+          if (segments[2] === 'help') {
+            const open = () => this.darkReports.find(report => report.artworkId === target.id && !report.resolvedAt) ?? null;
+            if (method === 'POST') this.addDarkReport({ artworkId: target.id, name: target.name, placeName: this.places.get(target.placeId)?.name ?? null, replyEmail: this.email, ...request.postDataJSON() });
+            if (method === 'DELETE') { for (const report of this.darkReports) if (report.artworkId === target.id) report.resolvedAt = '2026-12-22T12:00:00.000Z'; }
+            await json(route, { report: open(), ...(method === 'GET' ? { hasEmail: true } : {}) }, method === 'POST' ? 201 : 200);
             return;
           }
           if (segments[2] === 'link') {
@@ -1378,6 +1405,7 @@ export class LibraryFixture {
             name: String(body.name), placeId: body.placeId, projectId: body.projectId,
             cardId: body.cardId ?? null, position: body.position ?? 0,
             registryCode: body.registryCode ?? null,
+            plugNote: body.plugNote ?? null,
             cardHostname: body.cardId ? body.cardHostname ?? null : null,
             cardAddress: body.cardId ? body.cardAddress ?? null : null,
           });
