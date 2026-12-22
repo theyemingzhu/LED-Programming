@@ -87,6 +87,44 @@ test('every HTTP preview stage has a deadline and an ambiguous timeout never rep
   }
 });
 
+test('a slow opening read can finish, but Stop and a changed target both prevent a late lease', async () => {
+  for (const outcome of ['stop', 'changed', 'live']) {
+    const calls = [];
+    let current = true;
+    let release;
+    let reading;
+    const started = new Promise(resolve => { reading = resolve; });
+    const transport = exactStream(async (path, { signal }) => {
+      calls.push(path);
+      if (path === '/api/status') return { cardId: 'lw-tree', bootId: 'boot-1' };
+      if (path === '/api/firmware-info') {
+        const reply = new Promise((resolve, reject) => {
+          release = () => resolve({ cardId: 'lw-tree', bootId: 'boot-1', capabilities: { physicalFrameOrder: { version: 1 } } });
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+        reading();
+        return reply;
+      }
+      if (path === '/api/stream/lease') return { leaseId: 'one', expiresInMs: 6000, nextSequence: 1 };
+      return { ok: true };
+    }, { requestTimeoutMs: 20, openingTimeoutMs: 1500 });
+    const sent = transport.sendFrame(['011001'], undefined, { physicalOrder: true, isCurrent: () => current });
+    await started;
+    if (outcome === 'stop') {
+      transport.cancelPendingOpen();
+      await assert.rejects(sent, { name: 'AbortError' });
+      release();
+    } else {
+      current = outcome === 'live';
+      await new Promise(resolve => setTimeout(resolve, 45));
+      release();
+      assert.equal(Boolean((await sent).fenced), !current);
+    }
+    await transport.sendCancel();
+    assert.deepEqual(calls.slice(2), outcome === 'live' ? ['/api/stream/lease', '/api/stream/frame', '/api/stream/stop'] : []);
+  }
+});
+
 test('a 553 LED composition fits the firmware HTTP limit on every chunk', async () => {
   for (const maxChunkPixels of [undefined, 416, 1000]) {
     const chunks = [];

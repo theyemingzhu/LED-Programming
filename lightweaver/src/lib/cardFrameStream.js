@@ -494,7 +494,8 @@ export function createHttpFrameTransport(host = '', {
   authority,
   fetchImpl = globalThis.fetch,
   nowImpl = () => Date.now(),
-  requestTimeoutMs = 2200,
+  requestTimeoutMs,
+  openingTimeoutMs = requestTimeoutMs ?? DIRECT_FRAME_OPEN_MS,
   maxChunkPixels,
   leaseRefreshMarginMs = 500,
 } = {}) {
@@ -520,10 +521,18 @@ export function createHttpFrameTransport(host = '', {
   };
   // A silently dropped local connection otherwise keeps Start or Stop waiting
   // for the browser's TCP timeout. Bound the whole reply, including its body.
-  const requestSignal = () => AbortSignal.timeout(requestTimeoutMs);
-  const read = async path => {
+  const requestSignal = () => AbortSignal.timeout(requestTimeoutMs ?? 2200);
+  // On a recovering card the first read may take longer than a frame.
+  // Stop can abandon these reads immediately. A write still drains before
+  // the release, with its original, shorter deadline.
+  const opening = new AbortController();
+  const cancelPendingOpen = () => opening.abort();
+  const read = async (path, verifying = false) => {
     assertAuthority();
-    const signal = requestSignal();
+    const signal = verifying
+      ? AbortSignal.any([opening.signal, AbortSignal.timeout(openingTimeoutMs)])
+      : requestSignal();
+    signal.throwIfAborted();
     let result;
     if (typeof authority.request === 'function') result = await authority.request(path, { signal });
     else {
@@ -533,6 +542,7 @@ export function createHttpFrameTransport(host = '', {
       });
       result = response?.ok ? await response.json() : null;
     }
+    signal.throwIfAborted();
     assertAuthority();
     return result;
   };
@@ -588,13 +598,13 @@ export function createHttpFrameTransport(host = '', {
   };
   const ensurePhysicalSupport = async () => {
     if (physicalSupportVerified) return;
-    const status = await read('/api/status');
+    const status = await read('/api/status', true);
     if (hasStudioStreamPriority(status?.capabilities)) studioPriority = true;
     // Same as the WebSocket path: /api/status never carries this capability,
     // /api/firmware-info does. It must answer for the same card and boot.
     let physical = status?.capabilities?.physicalFrameOrder?.version === 1;
     if (!physical && status?.cardId === initial.cardId && status?.bootId === initial.bootId) {
-      const info = await read('/api/firmware-info');
+      const info = await read('/api/firmware-info', true);
       physical = info?.cardId === initial.cardId && (!info?.bootId || info.bootId === initial.bootId)
         && info?.capabilities?.physicalFrameOrder?.version === 1;
     }
@@ -626,6 +636,7 @@ export function createHttpFrameTransport(host = '', {
       assertAuthority();
       if (!Array.isArray(pixels) || !pixels.length) return { ok: true };
       if (physicalOrder) await ensurePhysicalSupport();
+      if (!isCurrent() || opening.signal.aborted) return { ok: true, fenced: true };
       const named = Number.isSafeInteger(Number(sequence));
       await ensureLease(named ? Number(sequence) : nextSequence);
       // A caller that names no sequence takes the card's: a fresh lease starts
@@ -677,6 +688,7 @@ export function createHttpFrameTransport(host = '', {
 
   return Object.freeze({
     kind: 'http',
+    cancelPendingOpen,
     studioOwner,
     async sendFrame(pixels, seg, options = {}) {
       // One lost reply leaves this side and the card disagreeing about the next
@@ -705,6 +717,7 @@ export function createHttpFrameTransport(host = '', {
       }
     },
     async sendCancel() {
+      cancelPendingOpen();
       if (revoked) return { ok: true, revoked: true };
       assertAuthority();
       if (lease) await post('/api/stream/stop', { ...bindings(), leaseId: lease.leaseId });
@@ -712,7 +725,7 @@ export function createHttpFrameTransport(host = '', {
       lease = null;
       return { ok: true };
     },
-    close() { revoked = true; lease = null; },
+    close() { cancelPendingOpen(); revoked = true; lease = null; },
   });
 }
 
