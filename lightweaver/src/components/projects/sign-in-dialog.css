@@ -98,7 +98,9 @@
   gap: var(--space-2); max-width: 460px;
 }
 .cloud-library-guidance.session-recovery p { margin: 0; }
-.session-recovery .btn { min-height: 44px; }
+@media (pointer: coarse) {
+  .session-recovery .btn { min-height: var(--control-h-touch); }
+}
 
 .sign-in-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .sign-in-stay {

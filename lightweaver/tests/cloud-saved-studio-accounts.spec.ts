@@ -319,57 +319,62 @@ test('a failed session check in Save leaves local saving available and asks for 
   expect(writes(state)).toEqual([]);
 });
 
-test('Open saved work on a narrow screen keeps its local and retry actions during a session outage', async ({ page, context, baseURL }) => {
-  const state = await browserSession(context, baseURL!, null);
-  await page.setViewportSize({ width: 320, height: 650 });
-  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
-  await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
-  await page.goto('/');
-  await expect(page.getByTestId('front-door').getByRole('alert')).toContainText('Could not check your sign-in');
-  await named(page, 'Open the Studio').click();
-  await expect(page.getByTestId('topbar-account').locator('.is-warning')).toBeInViewport();
-  await named(page, 'Open saved work').click();
-  const check = named(page, 'Check sign-in again');
-  await expect(check).toBeInViewport();
-  expect((await check.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(named(page, 'Open file…')).toBeInViewport();
-  await expect(named(page, 'Continue with Google')).toHaveCount(0);
-  await check.click();
-  await expect(named(page, 'Continue with Google')).toBeVisible();
-  await expect(page.getByTestId('topbar-account').locator('.is-warning')).toHaveCount(0);
-  expect(writes(state)).toEqual([]);
-});
+test.describe('project pages on a touch screen', () => {
+  test.use({ hasTouch: true });
 
-test('signed-in project pages fit a phone and keep the account and library one tap away', async ({ page, context, baseURL }) => {
-  const state = await browserSession(context, baseURL!, first, [second]);
-  await page.setViewportSize({ width: 320, height: 650 });
-  await launch(page);
-  await openAccounts(page);
-  const projects = page.getByTestId('projects-panel');
-  const nav = projects.getByRole('navigation', { name: 'Project libraries' });
-  const more = nav.getByRole('combobox', { name: 'More project pages' });
-  for (const width of [320, 390, 768]) {
-    await page.setViewportSize({ width, height: 650 });
-    await expect(more).toBeInViewport({ ratio: 1 });
-    await expect(nav.getByRole('button')).toHaveText(['Recent', 'Account', 'Online library']);
-    expect(await nav.evaluate(el => Math.max(el.scrollWidth - el.clientWidth,
-      ...Array.from(el.querySelectorAll('button, label'), item => item.scrollWidth - item.clientWidth)))).toBeLessThanOrEqual(1);
-  }
-  await page.setViewportSize({ width: 320, height: 650 });
-  await more.press('ArrowDown');
-  await expect(projects.getByRole('heading', { level: 2, name: 'On this device', exact: true })).toBeVisible();
-  for (const label of ['Files on this computer', 'Artworks and places', 'Cards', 'Archived']) {
-    await more.selectOption({ label });
-    await expect(projects.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
-    await expect(more.locator('option:checked')).toHaveText(label);
-  }
-  await nav.getByRole('button', { name: 'Account', exact: true }).click();
-  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
-  await expect(more).toHaveValue('');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(more).toBeHidden();
-  await expect(nav.getByRole('button')).toHaveCount(8);
-  expect(writes(state)).toEqual([]);
+  test('Open saved work on a narrow screen keeps its local and retry actions during a session outage', async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, null);
+    await page.setViewportSize({ width: 320, height: 650 });
+    await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+    await page.route('**/api/account/session', route => route.abort('failed'), { times: 1 });
+    await page.goto('/');
+    await expect(page.getByTestId('front-door').getByRole('alert')).toContainText('Could not check your sign-in');
+    await named(page, 'Open the Studio').click();
+    await expect(page.getByTestId('topbar-account').locator('.is-warning')).toBeInViewport();
+    await named(page, 'Open saved work').click();
+    const check = named(page, 'Check sign-in again');
+    await expect(check).toBeInViewport();
+    expect((await check.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(named(page, 'Open file…')).toBeInViewport();
+    await expect(named(page, 'Continue with Google')).toHaveCount(0);
+    await check.click();
+    await expect(named(page, 'Continue with Google')).toBeVisible();
+    await expect(page.getByTestId('topbar-account').locator('.is-warning')).toHaveCount(0);
+    expect(writes(state)).toEqual([]);
+  });
+
+  test('signed-in project pages fit a phone and keep the account and library one tap away', async ({ page, context, baseURL }) => {
+    const state = await browserSession(context, baseURL!, first, [second]);
+    await page.setViewportSize({ width: 320, height: 650 });
+    await launch(page);
+    await openAccounts(page);
+    const projects = page.getByTestId('projects-panel');
+    const nav = projects.getByRole('navigation', { name: 'Project libraries' });
+    const more = nav.getByRole('combobox', { name: 'More project pages' });
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 650 });
+      await expect(more).toBeInViewport({ ratio: 1 });
+      expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(nav.getByRole('button')).toHaveText(['Recent', 'Account', 'Online library']);
+      expect(await nav.evaluate(el => Math.max(el.scrollWidth - el.clientWidth,
+        ...Array.from(el.querySelectorAll('button, label'), item => item.scrollWidth - item.clientWidth)))).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 320, height: 650 });
+    await more.press('ArrowDown');
+    await expect(projects.getByRole('heading', { level: 2, name: 'On this device', exact: true })).toBeVisible();
+    for (const label of ['Files on this computer', 'Artworks and places', 'Cards', 'Archived']) {
+      await more.selectOption({ label });
+      await expect(projects.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
+      await expect(more.locator('option:checked')).toHaveText(label);
+    }
+    await nav.getByRole('button', { name: 'Account', exact: true }).click();
+    await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+    await expect(more).toHaveValue('');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(more).toBeHidden();
+    await expect(nav.getByRole('button')).toHaveCount(8);
+    expect(writes(state)).toEqual([]);
+  });
 });
 
 test('a slow first project list cannot make a verified account look empty', async ({ page, context, baseURL }) => {
