@@ -164,6 +164,46 @@ test('only an owner can invite buyers by email, and a buyer can open only the ar
   assert.equal((await f.library('projects', buyer)).status, 401);
 });
 
+test('two additional owners can sign in independently after creation and promotion', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  async function signIn(email) {
+    const previous = f.mail.length;
+    await f.request('email/start', { body: { email } });
+    assert.equal(f.mail.length, previous + 1);
+    assert.equal(f.mail.at(-1).to, email);
+    return cookieFrom(await f.request('email/verify', { body: { email, code: codeFrom(f.mail.at(-1)) } }));
+  }
+  const founder = await signIn(EMAIL);
+  const first = { email: 'one@example.test', displayName: 'First member', role: 'owner' };
+  const second = { email: 'two@example.test', displayName: 'Second member', role: 'worker' };
+  const created = await f.library('accounts', founder, first);
+  assert.equal(created.status, 201);
+  const added = await f.library('accounts', founder, second);
+  assert.equal(added.status, 201);
+  const { account } = await added.json();
+  assert.equal(f.mail.length, 1, 'creating an account does not request a code');
+  const worker = await signIn(second.email);
+  assert.equal((await f.library('accounts', worker)).status, 403);
+  const rolePath = `accounts/${account.id}/role`;
+  assert.equal((await f.library(rolePath, worker, { role: 'owner' })).status, 403);
+  const firstSession = await signIn(first.email);
+  assert.equal((await f.library(rolePath, firstSession, { role: 'owner' })).status, 200);
+  assert.equal((await f.library('accounts', worker)).status, 401, 'the worker session is revoked');
+  f.advance(90_000);
+  const secondSession = await signIn(second.email);
+  for (const [cookie, expectedName] of [[firstSession, first.displayName], [secondSession, second.displayName]]) {
+    const { session } = await (await f.request('session', { headers: { cookie } })).json();
+    assert.equal(session.displayName, expectedName);
+    assert.equal(session.role, 'owner');
+    const { accounts } = await (await f.library('accounts', cookie)).json();
+    assert.equal(accounts.length, 3);
+    assert.deepEqual(accounts.map(row => row.email).sort(), [EMAIL, first.email, second.email].sort());
+    assert.ok(accounts.every(row => row.role === 'owner' && row.status === 'active'));
+  }
+  assert.equal((await f.library('accounts', founder, { ...first, email: first.email.toUpperCase() })).status, 409);
+});
+
 test('email code is delivered only for approved addresses and creates the same native owner session exactly once', async t => {
   const f = await fixture(t);
   await f.migrateAndLink();

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
 
 export function HomeSignedOut({ googleOutcome, methods, methodsError, retryMethods }) {
@@ -16,6 +16,9 @@ export function HomeSyncNotices({ library, actions, showSync }) {
   const { run } = actions;
   return (
     <>
+      {showSync && library.firstSave?.message && library.firstSave.message !== actions.notice && (
+        <p className="cloud-library-notice" role="alert">{library.firstSave.message}</p>
+      )}
       {showSync && library.activeRemoteProject && (
         <div className="cloud-sync-line">
           <div className={`cloud-sync cloud-sync-${library.syncState.status}`} data-testid="cloud-sync-status" role="status">
@@ -45,17 +48,21 @@ export function HomeSyncNotices({ library, actions, showSync }) {
 // online, backups.
 export function HomeOnlineFooter({ library, actions }) {
   const [newTitle, setNewTitle] = useState('');
+  const [focused, setFocused] = useState(false);
   const projectImportRef = useRef(null);
   const masterRestoreRef = useRef(null);
   const { busy } = actions;
   const maker = library.session.role !== 'customer';
+  const naming = !library.activeRemoteProject && (focused || Boolean(newTitle));
+  useLayoutEffect(() => naming ? library.pauseAutoCreate() : undefined, [naming, library.pauseAutoCreate]);
   const create = async () => {
     const result = await actions.createOnline(newTitle);
     if (result?.ok) setNewTitle('');
   };
   return (
     <section className="project-library-management home-online-footer" aria-label="Manage the online library">
-      {maker && !library.activeRemoteProject && (
+      {library.firstSave?.pending && <p role="status">Saving online…</p>}
+      {maker && !library.activeRemoteProject && !library.firstSave?.pending && !library.firstSave?.reviewOnly && (
         <div className="cloud-create-row">
           <label htmlFor="cloud-new-project-title">Save this artwork online</label>
           <input
@@ -63,11 +70,15 @@ export function HomeOnlineFooter({ library, actions }) {
             className="pm-input"
             aria-label="Online project title"
             value={newTitle}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onChange={event => setNewTitle(event.target.value)}
             placeholder="Artwork title"
             maxLength={160}
           />
-          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>Create online project</button>
+          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>
+            {library.firstSave?.copyRequired ? 'Save as separate copy' : 'Create online project'}
+          </button>
         </div>
       )}
       {maker && library.browserProjects.length > 0 && (

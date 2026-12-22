@@ -510,7 +510,7 @@ export function HomeScreen({
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
-              {describeAssociation({
+              {library.differentDraftAccount ? 'This draft was used with another account. Automatic online saving is off.' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,

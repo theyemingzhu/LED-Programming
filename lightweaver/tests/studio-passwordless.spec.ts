@@ -10,7 +10,7 @@ function json(route: Route, body: unknown, status = 200) {
 async function installSignInFixture(page: Page, options: { cancelGoogle?: boolean; owner?: boolean; wrongAccount?: boolean; staffAccount?: boolean } = {}) {
   let signedIn = options.owner === true;
   const activeSession = options.owner ? { ...session, role: 'owner' } : session;
-  const accounts: unknown[] = options.staffAccount ? [{
+  const accounts: Array<{ id: string; role: string; [key: string]: unknown }> = options.staffAccount ? [{
     id: 'account-crew', username: 'crew-member', displayName: 'Crew member', email: 'crew@example.test', role: 'worker',
     status: 'active', mustChangePassword: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     fromStaffList: true,
@@ -49,6 +49,12 @@ async function installSignInFixture(page: Page, options: { cancelGoogle?: boolea
         mustChangePassword: false, createdAt: '2026-11-17T00:00:00Z', updatedAt: '2026-11-17T00:00:00Z' };
       accounts.push(account);
       return json(route, { account }, 201);
+    }
+    if (path.endsWith('/role') && request.method() === 'POST') {
+      const account = accounts.find(item => item.id === path.split('/').at(-2));
+      if (!account) return json(route, { error: { code: 'not_found' } }, 404);
+      account.role = request.postDataJSON().role;
+      return json(route, { account });
     }
     if (path.endsWith('/assignments')) return json(route, { assignments: [] });
     if (path === '/api/library/session') return json(route, { session: { email: 'legacy@example.test', role: 'owner' } });
@@ -188,6 +194,143 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   await expect(library.getByRole('button', { name: 'Reset password' })).toHaveCount(0);
   expect(requests.find(entry => entry.path === '/api/library/accounts' && entry.body)?.body)
     .toEqual({ email: 'buyer@example.test', displayName: 'Artwork buyer', role: 'customer' });
+});
+
+async function ownerPage(page: Page) {
+  await page.goto('/#screen=layout');
+  await page.getByTestId('topbar-account').click();
+  const panel = page.getByTestId('home-account-page');
+  await expect(panel.getByRole('heading', { name: 'Manage accounts' })).toBeVisible();
+  return panel;
+}
+
+test('owner creation checks the exact email, respects Google-only sign-in and resets the next role', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true });
+  await page.route('**/api/account/methods', route => json(route, { enabled: true, google: true, email: false }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await ownerPage(page);
+  await expect(panel).not.toContainText(/request.*code/i, { timeout: 2000 });
+  const email = 'first.member@example.test';
+  await panel.getByLabel('New account email').fill(email);
+  await panel.getByLabel('New account display name').fill('First member');
+  const role = panel.getByLabel('New account role');
+  await expect(role.getByRole('option', { name: 'Owner', exact: true })).toHaveCount(1);
+  await role.selectOption('owner');
+  const add = panel.getByRole('button', { name: 'Add account' });
+  const dialogs: string[] = [];
+  page.on('dialog', async dialog => {
+    dialogs.push(dialog.message());
+    if (dialogs.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await add.click();
+  expect(dialogs[0]).toContain(email);
+  expect(calls.filter(item => item.body)).toHaveLength(0);
+  await add.click();
+  const row = panel.getByTestId('account-row').filter({ hasText: email });
+  await expect(row.getByRole('combobox')).toHaveValue('owner');
+  await expect(row).toContainText('active');
+  await expect(role).toHaveValue('worker');
+  await expect(panel).toContainText(`${email} · Owner · active`);
+  expect(calls.filter(item => item.body)).toEqual([{
+    path: '/api/library/accounts', body: { email, displayName: 'First member', role: 'owner' },
+  }]);
+  await page.reload();
+  await page.getByTestId('topbar-account').click();
+  await expect(row.getByRole('combobox')).toHaveValue('owner');
+});
+
+test('an admin role change keeps the promoted account visible under a worker filter', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+  const panel = await ownerPage(page);
+  await panel.getByRole('button', { name: 'Workers' }).click();
+  const row = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' });
+  const role = row.getByRole('combobox');
+  const prompts: string[] = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await role.selectOption('owner');
+  expect(prompts[0]).toContain('hand@example.test');
+  expect(calls.filter(call => call.body)).toEqual([]);
+  await expect(role).toHaveValue('worker');
+  await role.selectOption('owner');
+  await expect(row).toBeVisible();
+  await expect(role).toHaveValue('owner');
+  await expect(panel).toContainText('hand@example.test · Owner · active');
+  await expect(panel.getByRole('button', { name: 'All accounts' })).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.filter(call => call.body)).toEqual([{ path: '/api/library/accounts/account-hand/role', body: { role: 'owner' } }]);
+});
+
+for (const failure of ['network', 'missing row'] as const) {
+  test(`an accepted account change with a failed refresh offers a read-only retry, ${failure}`, async ({ page }) => {
+    const calls = await installSignInFixture(page, { owner: true });
+    let reads = 0;
+    await page.route('**/api/library/accounts', route => {
+      if (route.request().method() === 'GET' && ++reads === 2) {
+        return failure === 'network' ? route.abort() : json(route, { accounts: [] });
+      }
+      return route.fallback();
+    });
+    const panel = await ownerPage(page);
+    await expect.poll(() => reads).toBe(1);
+    await panel.getByLabel('New account email').fill('helper@example.test');
+    await panel.getByLabel('New account display name').fill('Helper');
+    const add = panel.getByRole('button', { name: 'Add account' });
+    await add.click();
+    await expect.poll(() => reads).toBe(2);
+    await expect(panel).toContainText('could not verify', { timeout: 2500 });
+    await expect(panel).not.toContainText('Added helper');
+    await expect(add).toBeDisabled();
+    await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+    await expect(panel).toContainText('helper@example.test · Worker · active');
+    await expect(panel.getByTestId('account-row')).toContainText('helper@example.test');
+    await expect(add).toBeEnabled();
+    expect(calls.filter(item => item.body)).toHaveLength(1);
+  });
+}
+
+test('an existing address stays in its own role when a filtered add is rejected', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+  const panel = await ownerPage(page);
+  let attempts = 0;
+  await page.route('**/api/library/accounts', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    attempts++;
+    return json(route, { error: { code: 'email_taken', message: 'Account exists.' } }, 409);
+  });
+  await panel.getByRole('button', { name: 'Art Owners' }).click();
+  await panel.getByLabel('New account email').fill('HAND@example.test');
+  await panel.getByLabel('New account display name').fill('A different name');
+  await panel.getByRole('button', { name: 'Add account' }).click();
+  await expect(panel).toContainText('already has an account');
+  await expect(panel.getByRole('button', { name: 'All accounts' })).toHaveAttribute('aria-pressed', 'true');
+  const row = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' });
+  await expect(row.getByRole('combobox')).toHaveValue('worker');
+  await expect(row).toContainText('Hand made');
+  expect(attempts).toBe(1);
+  expect(calls.filter(call => call.body)).toHaveLength(0);
+});
+
+test('an account change without a reply offers a refresh before any second write', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true, staffAccount: true });
+  const panel = await ownerPage(page);
+  let writes = 0;
+  await page.route('**/api/library/accounts/account-hand/role', route => {
+    writes++;
+    return route.abort();
+  });
+  const select = panel.getByTestId('account-row').filter({ hasText: 'hand@example.test' }).getByRole('combobox');
+  await select.selectOption('customer');
+  await expect(panel).toContainText('could not confirm', { timeout: 3000 });
+  await expect(select).toBeDisabled();
+  await panel.getByRole('button', { name: 'Refresh accounts' }).click();
+  await expect(select).toBeEnabled();
+  await expect(select).toHaveValue('worker');
+  expect(writes).toBe(1);
+  expect(calls.filter(call => call.body)).toHaveLength(0);
 });
 
 test('an account that came from the staff list says so and points removal to the list', async ({ page }) => {
