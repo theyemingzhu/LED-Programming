@@ -735,6 +735,44 @@ test('reload after a lost USB provision reply resumes the same card attempt with
   expect(persisted).not.toContain(PASSWORD);
 });
 
+test('a deliberate reformat can join Wi-Fi on the first boot without waiting to enter it again', async ({ page, request }) => {
+  await openFreshInstaller(page, request, 'connected', { skipFind: true });
+  await page.getByRole('button', { name: 'Factory reset and reinstall' }).click();
+  await expect(page.getByTestId('usb-wifi-password')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  await expect(page.getByTestId('usb-wifi-ssid')).toBeVisible({ timeout: 4000 });
+  await fillWifi(page);
+  await page.getByTestId('usb-wifi-password').press('Enter');
+  await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toBeDisabled();
+  expect(await serialCommands(page)).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+  await install(page);
+  await expect(page.locator('[data-post-flash="station"]')).toContainText('192.168.18.70');
+  const commands = await serialCommands(page);
+  expect(commands[0].command).toBe('hello');
+  expect(commands.filter((c: any) => c.command === 'provision')).toHaveLength(1);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([{ eraseAll: true, addresses: [0] }]);
+  const saved = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  expect(saved).not.toContain(SSID);
+  expect(saved).not.toContain(PASSWORD);
+});
+
+test('choosing a different cable clears the pending Wi-Fi details and erase consent', async ({ page, request }) => {
+  await openFreshInstaller(page, request);
+  await fillWifi(page);
+  await page.getByRole('button', { name: 'Show Wi-Fi password' }).click();
+  await page.getByRole('checkbox', { name: /I understand this will erase/ }).check();
+  await page.getByRole('button', { name: 'Change connected card' }).click();
+  await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
+  await expect(page.getByTestId('usb-wifi-ssid')).toHaveValue('', { timeout: 2500 });
+  await expect(page.getByTestId('usb-wifi-password')).toHaveValue('');
+  await expect(page.getByTestId('usb-wifi-password')).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+  expect(await serialCommands(page)).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
+});
+
 test('interrupted setup lets the owner deliberately reformat a card running the current firmware', async ({ page, request }) => {
   await openFreshInstaller(page, request, 'lost-response', { currentInstalled: true, skipFind: true });
   await expect(page.getByRole('button', { name: 'Factory reset and reinstall' })).toBeVisible();

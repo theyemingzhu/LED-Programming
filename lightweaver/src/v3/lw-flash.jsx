@@ -2120,9 +2120,20 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
 
     changeWifiHandoffRef.current = changeWifiOverUsb;
 
+    const clearWifiForm = () => {
+      setWifiSsid('');
+      setWifiPassword('');
+      setWifiPasswordVisible(false);
+      setWifiOpenNetwork(false);
+      setWifiNetworks([]);
+    };
+
     const findCard = async ({ preservingTarget = '', suppliedPort = null } = {}) => {
       if (findingRef.current || installingRef.current) return;
       findingRef.current = true;
+      // A new selection cannot inherit Wi-Fi details entered for a
+      // previous card. Keep them if the chooser was simply dismissed.
+      if (suppliedPort || factoryReset || inspectionInvalidRef.current) clearWifiForm();
       setPreservingUsbStationHost('');
       setCardState({ state: 'finding', hardware: null, error: '' });
       setUsbFirmwareRead({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
@@ -2341,10 +2352,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (!context) return;
       await wifiSessionRef.current?.close();
       wifiSessionRef.current = null;
-      setWifiPassword('');
-      setWifiPasswordVisible(false);
-      setWifiSsid('');
-      setWifiNetworks([]);
+      clearWifiForm();
       if (context.kind === 'preserving-update') {
         wifiInstallRef.current = null;
         if (!mountedRef.current) return;
@@ -2731,10 +2739,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setEraseConfirmed(false);
       setCardState({ state: 'idle', hardware: null, error: '' });
       wifiInstallRef.current = null;
-      setWifiSsid('');
-      setWifiPassword('');
-      setWifiPasswordVisible(false);
-      setWifiOpenNetwork(false);
+      clearWifiForm();
       setWifiStatus({ state: 'idle', message: '' });
       setInstallState('idle');
       setSelectedStage('connect-card');
@@ -2782,8 +2787,11 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
     const wifiForm = (
       <section className="card install-action-card usb-wifi-form" data-testid="usb-wifi-setup">
         <div className="install-action-copy">
-          {installState !== 'wifi-setup' && <h2>Wi-Fi after installation</h2>}
-          <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.' : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
+          {installState !== 'wifi-setup' && <h2>{factoryReset ? 'Wi-Fi after reset (optional)' : 'Wi-Fi after installation'}</h2>}
+          <p>{pendingSetupSave ? 'The card joined Wi-Fi. Save the verified setup result to continue.'
+            : factoryReset && installState !== 'wifi-setup'
+              ? 'Enter your 2.4 GHz network now to reconnect automatically after the reset, or leave this blank for later.'
+              : 'Choose your home or gallery 2.4 GHz Wi-Fi. Keep USB connected.'}</p>
           <details className="usb-wifi-help">
             <summary>Wi-Fi setup details</summary>
             <div>
@@ -2852,6 +2860,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       if (!eraseConfirmed || cardState.state !== 'ready' || releaseState.state !== 'ready' || installingRef.current) return;
       if (factoryResetTarget && cardState.hardware.cardId !== factoryResetTarget) return;
       installingRef.current = true;
+      setWifiPasswordVisible(false);
       if (inspectionRef.current) clearActiveUsbInspection(inspectionRef.current);
       inspectionRef.current = null;
       await stopFirmwareRead();
@@ -3353,7 +3362,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </section>
           )}
 
-          {!factoryReset && !preservingMode && releaseReady && wifiForm}
+          {!preservingMode && releaseReady && (!factoryReset || cardState.state === 'ready') && wifiForm}
 
           {cardState.state === 'ready' && !preservingMode && (
             <section className="card install-action-card install-confirm">
