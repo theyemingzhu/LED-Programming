@@ -196,6 +196,7 @@ export function CardProjectChip({
           ref={popRef}
           id={popId}
           className="card-summary"
+          data-auto-open={autoOpenedRef.current || undefined}
           role="dialog"
           aria-modal="false"
           aria-label={`${summary.name} summary`}

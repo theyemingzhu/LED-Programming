@@ -11,9 +11,21 @@
 .card-page-canvas { display: none; }
 
 @media (min-width: 901px) {
-  .card-workspace-screen .card-workspace-body.is-page {
+  .app {
     --card-left-w: 360px;
     --card-right-w: 380px;
+  }
+  /* The automatic firmware summary can open before Card Home loads. Let
+     the page place it as soon as the middle column exists so neither
+     Open installed project nor the connection controls are obscured. */
+  @media (min-width: 1024px) {
+    .app:has(.card-workspace-body.is-page) .card-summary[data-auto-open] {
+      left: calc((100% + var(--card-left-w) - var(--card-right-w)) / 2);
+      transform: translateX(-50%);
+      max-width: calc(100% - var(--card-left-w) - var(--card-right-w) - var(--space-6));
+    }
+  }
+  .card-workspace-screen .card-workspace-body.is-page {
     display: grid;
     grid-template-columns: var(--card-left-w) minmax(0, 1fr) var(--card-right-w);
     grid-template-rows: auto repeat(8, auto) minmax(0, 1fr);
