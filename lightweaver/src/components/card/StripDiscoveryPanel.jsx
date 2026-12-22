@@ -777,23 +777,37 @@ export function StripDiscoveryPanel({
   // reaches it without reordering the file.
   const relightRef = useRef(null);
 
-  // A changed bootId is the card's own report that it restarted. Only watched
-  // while a question is on screen; deliberate restarts (Extend and keep
-  // looking) reset the baseline below so they never raise this notice.
-  const cardBootId = cardLink?.readiness?.bootId || '';
+  // Installation reads playback readiness directly. The shared link needs
+  // two matching reports and can still show the previous boot for seconds.
+  // Remember only this card's verified transition, with no grace period in
+  // which an unrelated restart could slip through.
+  const setupBootRef = useRef(null);
+  const noteSetupPlayback = ready => {
+    setupBootRef.current = ready?.bootId && cardId && ready.cardId === cardId
+      ? { host, cardId, before: bootId, installed: ready.bootId } : null;
+  };
   useEffect(() => {
     if (!lighting) {
       lookBootIdRef.current = '';
+      setupBootRef.current = null;
       setCardRestartedDuringLook(false);
       return;
     }
-    if (!cardBootId) return;
+    if (!bootId) return;
+    const setup = setupBootRef.current;
+    if (setup) {
+      if (setup.cardId === cardId && setup.host === host) {
+        if (bootId === setup.before && bootId !== setup.installed) return;
+        lookBootIdRef.current = setup.installed;
+      }
+      setupBootRef.current = null;
+    }
     if (!lookBootIdRef.current) {
-      lookBootIdRef.current = cardBootId;
+      lookBootIdRef.current = bootId;
       return;
     }
-    if (cardBootId !== lookBootIdRef.current) {
-      lookBootIdRef.current = cardBootId;
+    if (bootId !== lookBootIdRef.current) {
+      lookBootIdRef.current = bootId;
       setCardRestartedDuringLook(true);
       // And then put the light back, without being asked. The notice is right
       // that a strip which went dark mid-question means nothing — but the fix
@@ -808,7 +822,7 @@ export function StripDiscoveryPanel({
       return () => clearTimeout(settle);
     }
     return undefined;
-  }, [lighting, cardBootId]);
+  }, [lighting, bootId, cardId, host]);
 
   // The stream is created once per session and torn down with it. Stopping
   // releases the card's frame-source claim through the existing control path,
@@ -1028,6 +1042,7 @@ export function StripDiscoveryPanel({
       await installBenchConfig({
         host,
         config: selectedBench.config,
+        onPlaybackReady: noteSetupPlayback,
         flowId: flowIdRef.current,
         initial: true,
         transport: cardLink?.transport,
@@ -1128,7 +1143,8 @@ export function StripDiscoveryPanel({
       larger = buildBenchConfig(portRoles, { pixelsPerPort, ...benchOutputOptions });
       // The card restarts to pick up the bigger pixel buffers, so the stream's
       // failure counters from the gap are stale the moment it returns.
-      await installBenchConfig({ host, config: larger.config, flowId: flowIdRef.current, transport: cardLink?.transport });
+      await installBenchConfig({ host, config: larger.config, flowId: flowIdRef.current,
+        transport: cardLink?.transport, onPlaybackReady: noteSetupPlayback });
       setStreamHealth(null);
       // This restart is deliberate; do not report it as the card changing
       // underneath the owner.

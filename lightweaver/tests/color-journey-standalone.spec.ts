@@ -43,7 +43,7 @@ test('a journey exposes a truthful standalone handoff while keeping browser save
   const handoff = page.getByTestId('pattern-lab-use-in-project-promoted');
   await expect(handoff).toBeVisible();
   await expect(handoff).toContainText(/card|project/i);
-  await page.getByRole('button', { name: 'Save private draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByTestId('color-journey-save-state')).toContainText(/saved/i);
 });
 
@@ -70,7 +70,7 @@ test('timing controls preserve one-shot and interpolation choices after reload',
   await page.getByText('Journey timing', { exact: true }).click();
   await page.getByLabel('Interpolation', { exact: true }).selectOption('linear');
   await page.getByLabel('Loop journey', { exact: true }).uncheck();
-  await page.getByRole('button', { name: 'Save private draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByTestId('color-journey-save-state')).toContainText(/saved/i);
   await page.reload();
   await openControls(page);

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCurrentSession } from './cardAccount.js';
 
 // Places and artworks the signed-in account may see, and which artwork the
 // person is working on. A customer with no access gets empty lists, and the
 // Studio then shows nothing about artworks at all.
 
 export const CURRENT_ARTWORK_KEY = 'lightweaver.currentArtwork.v1';
+const EMPTY_LIBRARY = { places: [], artworks: [], loaded: false, failed: false };
 
 function readCurrentArtworkId() {
   try {
@@ -25,28 +27,31 @@ function writeCurrentArtworkId(id) {
 // run(action) is the context's accountAction: it answers { ok, value } or
 // { ok: false, error } and drops answers that belong to an older sign-in.
 export function useArtworks({ client, session, run }) {
-  const [data, setData] = useState({ places: [], artworks: [], loaded: false, failed: false });
+  const [snapshot, setData] = useState(EMPTY_LIBRARY);
   const [currentId, setCurrentId] = useState(readCurrentArtworkId);
   const epochRef = useRef(0);
   const signedIn = session?.status === 'authenticated' && !session.mustChangePassword;
   const person = signedIn ? `${session.username || session.email || ''}:${session.role || ''}` : '';
+  const scope = useCurrentSession(person, client);
+  const data = snapshot.scope === scope ? snapshot : EMPTY_LIBRARY;
 
   const refreshArtworks = useCallback(async () => {
-    if (!signedIn || typeof client?.listArtworks !== 'function') return { ok: false, reason: 'signed-out' };
+    if (!signedIn || !scope.active || typeof client?.listArtworks !== 'function') return { ok: false, reason: 'signed-out' };
     const epoch = epochRef.current;
     const result = await run(() => client.listArtworks());
+    if (!scope.active) return { ok: false, reason: 'stale-session' };
     if (result.ok && epoch === epochRef.current) {
-      setData({ places: result.value.places, artworks: result.value.artworks, loaded: true, failed: false });
+      setData({ scope, places: result.value.places, artworks: result.value.artworks, loaded: true, failed: false });
     } else if (!result.ok && result.error && epoch === epochRef.current) {
       // A real failure, not a stale or signed-out answer: say so, so the screen can offer another go.
-      setData(current => (current.loaded ? current : { ...current, failed: true }));
+      setData(current => (current.scope === scope && current.loaded ? current : { ...EMPTY_LIBRARY, scope, failed: true }));
     }
     return result;
-  }, [client, run, signedIn]);
+  }, [client, run, scope, signedIn]);
 
   useEffect(() => {
     epochRef.current += 1;
-    setData({ places: [], artworks: [], loaded: false, failed: false });
+    setData(EMPTY_LIBRARY);
     if (!signedIn) return undefined;
     refreshArtworks();
     return () => { epochRef.current += 1; };
@@ -56,10 +61,11 @@ export function useArtworks({ client, session, run }) {
 
   // Every write refreshes the lists afterward, so the rows always show what the library holds.
   const mutate = useCallback(async action => {
+    if (!scope.active) return { ok: false, reason: 'stale-session' };
     const result = await run(action);
     if (result.ok) await refreshArtworks();
-    return result;
-  }, [refreshArtworks, run]);
+    return scope.active ? result : { ok: false, reason: 'stale-session' };
+  }, [refreshArtworks, run, scope]);
 
   const createPlace = useCallback(name => mutate(() => client.createPlace({ name })), [client, mutate]);
   const renamePlace = useCallback((id, name) => mutate(() => client.renamePlace(id, { name })), [client, mutate]);
@@ -115,6 +121,15 @@ export function useArtworks({ client, session, run }) {
     () => data.artworks.find(artwork => artwork.id === currentId) || null,
     [currentId, data.artworks],
   );
+  // A confirmed card save may outlive its button. Keep the guard with the
+  // provider so an old retry still sees a changed artwork or account.
+  const latestArtwork = useRef(null);
+  latestArtwork.current = currentArtwork;
+  const isCurrentArtwork = useCallback((artwork, cardId) => {
+    const current = latestArtwork.current;
+    return scope.active && current?.id === artwork.id && current.projectId === artwork.projectId
+      && (!current.cardId || current.cardId === cardId);
+  }, [scope]);
 
   return useMemo(() => ({
     places: data.places,
@@ -122,6 +137,7 @@ export function useArtworks({ client, session, run }) {
     artworksLoaded: data.loaded,
     artworksFailed: data.failed,
     currentArtwork,
+    isCurrentArtwork,
     selectArtwork,
     refreshArtworks,
     createPlace,
@@ -153,7 +169,7 @@ export function useArtworks({ client, session, run }) {
     listReports,
     answerReport,
   }), [
-    addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
+    addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace, isCurrentArtwork,
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
     readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,

@@ -306,6 +306,7 @@ export async function installBenchConfig({
   bridgeRequestImpl = sendCardBridgeRequest,
   rebootImpl = requestCardReboot,
   waitForPlaybackImpl = waitForBenchPlayback,
+  onPlaybackReady,
   ...waitOptions
 } = {}) {
   const hasExplicitDirectPreflight = typeof guardImpl === 'function';
@@ -373,6 +374,9 @@ export async function installBenchConfig({
     }
   }
 
-  await waitForPlaybackImpl({ host, transport, fetchImpl, ...waitOptions });
+  const readiness = await waitForPlaybackImpl({ host, transport, fetchImpl, ...waitOptions });
+  // The shared link can still be verifying this boot when the first
+  // question opens. Pass on the exact playback proof, not the POST reply.
+  onPlaybackReady?.(readiness);
   return response;
 }

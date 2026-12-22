@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
+import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 
 function messageFor(error, fallback) {
   if (error?.code === 'last_owner_required') return 'At least one active owner is required.';
@@ -124,7 +125,18 @@ function ArtworkAccess({ library, account }) {
 
 const EMPTY_ACCOUNT = { username: '', email: '', displayName: '', role: 'worker', temporaryPassword: '' };
 
+const ROLE_NAME = { owner: 'Owner', worker: 'Worker', customer: 'Art Owner' };
+
+function accountName(account) {
+  return account.email || `@${account.username}`;
+}
+
+function grantOwnerAccess(name) {
+  return window.confirm(`Give ${name} full Owner access?\n\nOwners can manage all Studio accounts and projects. Check the address before continuing.`);
+}
+
 function OwnerAccounts({ library, passwordless = false, expanded = false }) {
+  const [visited, setVisited] = useState(!passwordless);
   const [filter, setFilter] = useState('');
   const [accounts, setAccounts] = useState([]);
   const [assignments, setAssignments] = useState({});
@@ -132,49 +144,104 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   const [resetPasswords, setResetPasswords] = useState({});
   const [assignmentProjects, setAssignmentProjects] = useState({});
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState('read');
+  const [pendingCheck, setPendingCheck] = useState(null);
+  const [readFailed, setReadFailed] = useState(false);
+  const readNumber = useRef(0);
+  const locked = Boolean(busy || pendingCheck || readFailed);
 
-  const load = async () => {
+  const load = async (expected = null, success = '', rechecking = false) => {
+    const read = ++readNumber.current;
     const result = await library.listAccounts();
-    if (!result.ok) {
-      setNotice(messageFor(result.error, 'Accounts could not be loaded.'));
-      return;
+    if (read !== readNumber.current) return;
+    setReadFailed(!result.ok);
+    if (result.ok) {
+      setAccounts(result.value);
+      // Assignment details do not hold up confirmation of an account change.
+      void Promise.all(result.value.map(async account => {
+        const assigned = await library.listAssignments(account.id);
+        return [account.id, assigned.ok ? assigned.value : []];
+      })).then(entries => {
+        if (read === readNumber.current) setAssignments(Object.fromEntries(entries));
+      });
     }
-    setAccounts(result.value);
-    const entries = await Promise.all(result.value.map(async account => {
-      const assigned = await library.listAssignments(account.id);
-      return [account.id, assigned.ok ? assigned.value : []];
-    }));
-    setAssignments(Object.fromEntries(entries));
+    if (expected) {
+      const row = result.ok && result.value.find(item => item.id === expected.id);
+      if (!row || row.role !== expected.role || row.status !== expected.status
+        || accountName(row).toLowerCase() !== accountName(expected).toLowerCase()) {
+        const freshList = rechecking && result.ok;
+        setPendingCheck(freshList ? null : expected);
+        setNotice(`Studio could not verify the change for ${accountName(expected)}. ${freshList
+          ? 'Check the current list before making another change.'
+          : 'Refresh accounts before trying again.'}`);
+      } else {
+        setPendingCheck(null);
+        setNotice(`${accountName(row)} · ${ROLE_NAME[row.role]} · ${row.status}`);
+      }
+    } else {
+      setNotice(result.ok ? success : messageFor(result.error, 'Accounts could not be loaded.'));
+    }
+    setBusy('');
   };
 
-  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!visited && passwordless) return;
+    void load();
+    return () => { readNumber.current += 1; };
+  }, [visited, passwordless]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (key, action, success) => {
+  const run = async (key, action, success, check) => {
+    if (locked) return false;
     setBusy(key);
     setNotice('');
     const result = await action();
-    setBusy('');
     if (!result.ok) {
-      setNotice(messageFor(result.error, 'The account action could not be completed.'));
+      if (result.error?.code === 'email_taken') {
+        setFilter('');
+        await load(null, 'That email already has an account. Check its role in All accounts.');
+      } else if (['network_error', 'invalid_response'].includes(result.error?.code) || result.error?.status >= 500) {
+        setReadFailed(true);
+        setFilter('');
+        setBusy('');
+        setNotice('Studio could not confirm the change. Refresh accounts before trying again.');
+      } else {
+        setNotice(messageFor(result.error, 'The account action could not be completed.'));
+        setBusy('');
+      }
       return false;
     }
-    await load();
-    if (success) setNotice(success);
+    await load(check?.(result.value), success);
     return true;
   };
 
   const create = async event => {
     event.preventDefault();
+    if (locked) return;
     const { username, displayName, role, temporaryPassword } = form;
     const email = form.email.trim();
+    if (role === 'owner' && !grantOwnerAccess(email || `@${username}`)) return;
     const input = passwordless ? { email, displayName, role } : { username, displayName, role, temporaryPassword };
     const succeeded = await run('create', () => library.createAccount(input),
-      passwordless ? `Added ${email}. They can now request a sign-in code with this email.` : `Created @${username}.`);
+      `Created @${username}.`, passwordless ? account => ({ id: account.id, email, role, status: 'active' }) : null);
     if (succeeded) {
-      setForm({ ...EMPTY_ACCOUNT, role });
-      if (filter) setFilter(role);
+      setForm({ ...EMPTY_ACCOUNT, role: role === 'owner' ? 'worker' : role });
+      if (filter && filter !== role) setFilter('');
     }
+  };
+
+  const changeRole = async (account, role) => {
+    if (locked || role === account.role) return;
+    if (role === 'owner' && !grantOwnerAccess(accountName(account))) return;
+    const succeeded = await run(`role-${account.id}`, () => library.setAccountRole(account.id, role),
+      '', () => ({ ...account, role }));
+    if (succeeded && filter && filter !== role) setFilter('');
+  };
+
+  const changeStatus = account => {
+    const status = account.status === 'active' ? 'disabled' : 'active';
+    if (status === 'active' && account.role === 'owner' && !grantOwnerAccess(accountName(account))) return;
+    void run(`status-${account.id}`, () => library.setAccountStatus(account.id, status),
+      '', () => ({ ...account, status }));
   };
 
   const reset = async account => {
@@ -189,10 +256,21 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
     await run(`assign-${account.id}`, () => library.assignProject(account.id, projectId), `Assigned a draft to @${account.username}.`);
   };
 
+  const feedback = (
+    <>
+      {notice && <p className="cloud-library-notice" role="status">{notice}</p>}
+      {(pendingCheck || readFailed) && (
+        <button type="button" className="btn" disabled={Boolean(busy)}
+          onClick={() => { setBusy('read'); void load(pendingCheck, '', true); }}>Refresh accounts</button>
+      )}
+    </>
+  );
+
   return (
     // Managing who can sign in is occasional owner work, so it stays folded
     // under the library instead of filling the panel every time it opens.
-    <details className="cloud-account-admin" open={expanded || !passwordless}>
+    <details className="cloud-account-admin" open={!passwordless}
+      onToggle={event => { if (event.currentTarget.open) setVisited(true); }}>
       <summary>
         <h4 id="cloud-account-admin-title">Manage accounts</h4>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
@@ -201,33 +279,34 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
         <>
           <div className="home-account-filters" role="group" aria-label="Filter accounts">
             {[['', 'All accounts'], ['worker', 'Workers'], ['customer', 'Art Owners']].map(([role, label]) => (
-              <button key={role} type="button" className="btn" aria-pressed={filter === role} disabled={busy === 'create'}
+              <button key={role} type="button" className="btn" aria-pressed={filter === role} disabled={Boolean(busy)}
                 onClick={() => {
                   setFilter(role);
                   if (role) setForm(current => ({ ...current, role }));
                 }}>{label}</button>
             ))}
           </div>
-          <p>Workers can edit Studio projects. Art owners get access to the projects, artworks and places you assign.</p>
+          <p>Owners manage Studio accounts and projects. Workers edit projects. Art Owners see only the work you assign.</p>
           <h3>Create account</h3>
-          {passwordless && <p>Add the exact email they’ll use to sign in. They request their own code from Account.</p>}
+          {passwordless && <p>Use the exact email they’ll sign in with.</p>}
         </>
       )}
       <form className={`cloud-account-create${passwordless ? ' is-passwordless' : ''}`} onSubmit={create}>
         {passwordless
-          ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" required maxLength={254}
+          ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" disabled={busy === 'create'} required maxLength={254}
             value={form.email} onChange={event => setForm(current => ({ ...current, email: event.target.value }))} />
           : <input className="pm-input" aria-label="New account username" placeholder="Username" required minLength={3} maxLength={64}
             value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} />}
-        <input className="pm-input" aria-label="New account display name" placeholder="Display name" required maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
-        <select className="pm-input" aria-label="New account role" value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
+        <input className="pm-input" aria-label="New account display name" placeholder="Display name" disabled={busy === 'create'} required maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
+        <select className="pm-input" aria-label="New account role" disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
           <option value="worker">Worker</option>
           <option value="customer">Art Owner</option>
+          {passwordless && <option value="owner">Owner</option>}
         </select>
         {!passwordless && <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" placeholder="Temporary password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />}
-        <button type="submit" className="btn primary" disabled={busy === 'create'}>{passwordless ? 'Add account' : 'Create account'}</button>
+        <button type="submit" className="btn primary" disabled={locked}>{passwordless ? 'Add account' : 'Create account'}</button>
       </form>
-      {expanded && notice && <p className="cloud-library-notice" role="status">{notice}</p>}
+      {expanded && feedback}
       <div className="cloud-account-table-wrap">
         <table className="cloud-account-table">
           <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Access</th></tr></thead>
@@ -240,7 +319,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
               <tr key={account.id} data-testid="account-row">
                 <td><strong>{account.displayName}</strong><span>{passwordless && account.email ? account.email : `@${account.username}`}</span>{account.fromStaffList && <span className="cloud-account-staff-note">From the staff list</span>}</td>
                 <td>
-                  <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || busy === `role-${account.id}`} value={account.role} onChange={event => run(`role-${account.id}`, () => library.setAccountRole(account.id, event.target.value), `Updated @${account.username}’s role.`)}>
+                  <select className="pm-input" aria-label={`Role for ${account.username}`} disabled={isSelf || locked} value={account.role} onChange={event => changeRole(account, event.target.value)}>
                     <option value="owner">Owner</option><option value="worker">Worker</option><option value="customer">Art Owner</option>
                   </select>
                 </td>
@@ -251,7 +330,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
                       <input className="pm-input" aria-label={`Reset password for ${account.username}`} type="password" autoComplete="new-password" minLength={12} maxLength={256} placeholder="New temporary password" value={resetPasswords[account.id] || ''} onChange={event => setResetPasswords(current => ({ ...current, [account.id]: event.target.value }))} />
                       <button type="button" className="btn ghost-sm" disabled={(resetPasswords[account.id] || '').length < 12 || busy === `reset-${account.id}`} onClick={() => reset(account)}>Reset password</button>
                     </>)}
-                    <button type="button" className="btn ghost-sm" disabled={isSelf || busy === `status-${account.id}`} onClick={() => run(`status-${account.id}`, () => library.setAccountStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), `${account.status === 'active' ? 'Disabled' : 'Enabled'} @${account.username}.`)}>{account.status === 'active' ? 'Disable' : 'Enable'}</button>
+                    <button type="button" className="btn ghost-sm" disabled={isSelf || locked} onClick={() => changeStatus(account)}>{account.status === 'active' ? 'Disable' : 'Enable'}</button>
                     {account.fromStaffList && <p className="cloud-account-staff-note" data-testid="staff-list-removal-note">To remove this person, take them off the staff list. Disabling here only pauses this sign-in.</p>}
                     {(account.role === 'customer' || accountAssignments.length > 0) && (
                       <div className="cloud-assignments">
@@ -267,7 +346,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           })}</tbody>
         </table>
       </div>
-      {!expanded && notice && <p className="cloud-library-notice" role="status">{notice}</p>}
+      {!expanded && feedback}
     </details>
   );
 }
@@ -279,6 +358,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [accountPending, setAccountPending] = useState(false);
   const authenticated = library.session.status === 'authenticated';
   const sessionBoundary = `${library.session.status}:${library.session.username || library.session.email || ''}:${library.session.role || ''}:${library.session.mustChangePassword ? 'forced' : 'ready'}`;
   const nativeOwner = authenticated && library.session.role === 'owner' && Boolean(library.session.username);
@@ -312,10 +392,31 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     else setBootstrap({ username: '', displayName: '', temporaryPassword: '' });
   };
 
+  if (library.session.error?.code === 'account_changed') return (
+    <section className="cloud-library-guidance">
+      <strong>{library.session.error.reason === 'sign-in' ? 'Couldn’t confirm sign in'
+        : library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
+        : library.session.error.reason === 'switch' ? 'Couldn’t confirm the switch' : 'Account changed'}</strong>
+      <p>Online saving is paused. Your draft is still here.</p>
+      <button className="btn primary" type="button" onClick={library.retrySession}>Check current account</button>
+    </section>
+  );
+
+  if (library.sessionCheckFailed && !methods?.previewOnly) return (
+    <section className="cloud-library-guidance session-recovery">
+      <strong role="alert">Could not check your sign-in.</strong>
+      <p>You can still work locally. Online saving is paused.</p>
+      <button type="button" className="btn primary" onClick={() => {
+        if (methodsError) retryMethods();
+        void library.retrySession();
+      }}>Check sign-in again</button>
+    </section>
+  );
   if (!authenticated && (methodsError || (methods?.enabled && (
     library.session.status === 'access-required' || (!methods.google && !methods.email)
   )))) return (
     <section className="cloud-library-guidance">
+      {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
       <strong>The online library is unavailable</strong>
       <p>You can still open and save projects in this browser.</p>
       <button type="button" className="btn" onClick={() => {
@@ -331,7 +432,12 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   );
   if ((!methods && !methodsError) || library.session.status === 'loading') return <p role="status">Checking online library access…</p>;
   if (methods?.enabled && !authenticated) {
-    return <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />;
+    return (
+      <>
+        {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
+        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+      </>
+    );
   }
   if (library.session.status === 'password-change') return <PasswordChange key={sessionBoundary} library={library} />;
   if (library.session.status === 'access-required') return (
@@ -366,7 +472,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
 
   const identity = (
     <div className="cloud-account-session" data-testid="cloud-account-session">
-        <div className="cloud-identity">
+        <div className="cloud-identity" aria-live="polite" aria-atomic="true">
           <span className="cloud-identity-kicker">Signed in as</span>
           <strong title={library.session.displayName}>{library.session.displayName}</strong>
           {/* Passwordless accounts never type a username, so it means nothing to them. */}
@@ -378,7 +484,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
         </div>
         <div className="cloud-account-session-actions">
           {methods?.enabled === false && <button type="button" className="btn ghost-sm" onClick={() => setChangingPassword(true)}>Change password</button>}
-          <button type="button" className="btn ghost-sm" onClick={library.logout}>Sign out</button>
+          <button type="button" className="btn ghost-sm" disabled={accountPending} onClick={() => void library.logout()}>Sign out</button>
         </div>
     </div>
   );
@@ -388,7 +494,25 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
       {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>
   );
-  if (part === 'identity') return identity;
+  const projectNotice = library.session.projectListUnavailable && (
+    <section className="cloud-library-guidance" role="status">
+      <strong>The online library is unavailable</strong>
+      <p>You’re still signed in. Try loading your projects again or work in this browser.</p>
+      <button type="button" className="btn" disabled={accountPending}
+        onClick={() => void library.retrySession({ expectedUsername: library.session.username })}>Try again</button>
+    </section>
+  );
+  if (part === 'identity') return <>{identity}{projectNotice}</>;
   if (part === 'admin') return admin;
-  return <>{identity}{admin}</>;
+  return (
+    <>
+      {identity}
+      {projectNotice}
+      {(part === 'account' || part === 'personal') && (
+        <SavedStudioAccounts key={sessionBoundary} methods={methods} googleOutcome={googleOutcome}
+          onPending={setAccountPending} origin={part === 'personal' ? 'personal' : 'account'} />
+      )}
+      {part !== 'personal' && admin}
+    </>
+  );
 }

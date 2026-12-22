@@ -54,6 +54,35 @@ for (const hosted of [true, false]) {
   });
 }
 
+test('a new visitor can edit and open Account on HTTPS without looking for a local card', async ({ page }) => {
+  await page.clock.install();
+  await installHttpsStudio(page, testBaseURL);
+  const fixture = new LibraryFixture(null, 'guest@example.test');
+  fixture.markFrontDoorSeen = false;
+  await fixture.install(page);
+  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  const probes: string[] = [];
+  await page.route(url => url.protocol === 'http:' && url.pathname === '/api/status', route => {
+    probes.push(new URL(route.request().url()).hostname);
+    return route.abort('connectionrefused');
+  });
+  await page.goto(STUDIO_ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('front-door-studio').click();
+  await page.getByRole('button', { name: 'Start a layout' }).click();
+  await page.getByTestId('layout-primitive-picker').getByRole('button', { name: 'Create line' }).click();
+  await page.getByTestId('topbar-account').click();
+  await expect(page.getByTestId('home-account-page')).toBeVisible();
+  // Let a disconnected status poll and a visibility change both run.
+  await page.clock.fastForward(5000);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('projects-panel')).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.clock.fastForward(5000);
+  await expect(page.getByTestId('project-name-edit')).toBeVisible();
+  expect(probes).toEqual([]);
+  expect(fixture.emailCodeRequests).toEqual([]);
+});
+
 test('the welcome page survives reload and opens setup without downloading the editor', async ({ page }) => {
   await page.clock.install();
   let editorDownloads = 0;
@@ -81,6 +110,67 @@ test('the welcome page survives reload and opens setup without downloading the e
 
 // Exercise the public entry at / before any local draft, login, card or
 // permission has been prepared. These are browser checks, not card trials.
+test('Google from a clean welcome opens existing work without replacing an invented draft', async ({ page }) => {
+  const fixture = await strangerAt(page);
+  fixture.addAccount('maker', 'owner', { displayName: 'Test Maker', mustChangePassword: false });
+  fixture.googleSignInAs = 'maker';
+  fixture.seed('Midnight waves');
+  await page.getByTestId('front-door').getByRole('button', { name: 'Continue with Google' }).click();
+  const panel = page.getByTestId('projects-panel');
+  await expect(panel.getByTestId('cloud-account-session')).toContainText('Test Maker');
+  await panel.getByRole('button', { name: 'Open Midnight waves', exact: true }).click();
+  await expect(page.getByText('Replace current project?', { exact: true })).toHaveCount(0);
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Midnight waves');
+  expect(fixture.googleStarts).toHaveLength(1);
+  expect(fixture.projects.size).toBe(1);
+});
+
+test('cancelling Google before entering Studio leaves welcome and its retry without a placeholder draft', async ({ page }) => {
+  await strangerAt(page);
+  await page.route('**/api/account/google/start', route => route.fulfill({
+    status: 302, headers: { location: '/?lwSignIn=error', 'cache-control': 'no-store' },
+  }));
+  const welcome = page.getByTestId('front-door');
+  await welcome.getByRole('button', { name: 'Continue with Google' }).click();
+  await expect(welcome.getByRole('alert')).toContainText('Google sign-in');
+  await expect(welcome.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^lw_(autosave_v3|project_lifecycle_v1)/.test(key)))).toEqual([]);
+});
+
+for (const from of ['welcome', 'editor']) {
+  test('Google from an older ' + from + ' tab cannot overwrite another tab’s newer draft', async ({ page, context }) => {
+    const editor = from === 'editor';
+    await strangerAt(page, editor ? '#screen=layout' : '');
+    if (editor) {
+      await page.getByTestId('topbar-account').click();
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_autosave_v3'))).toBeTruthy();
+    }
+    const signIn = page.getByTestId(editor ? 'home-account-page' : 'front-door');
+    await expect(signIn.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    const newer = await context.newPage();
+    await strangerAt(newer, '#screen=layout');
+    await newer.getByTestId('project-name-edit').click();
+    await newer.getByTestId('project-name-input').fill('Second tab lantern');
+    await newer.getByTestId('project-name-input').press('Enter');
+    const draft = () => newer.evaluate(() => localStorage.getItem('lw_autosave_v3'));
+    await expect.poll(draft).toContain('Second tab lantern');
+    const before = await draft();
+    let redirects = 0;
+    await page.route('**/api/account/google/start', route => {
+      redirects++;
+      return route.fulfill({ contentType: 'text/html', body: '<p>Local identity picker</p>' });
+    });
+    await signIn.getByRole('button', { name: 'Continue with Google' }).click();
+    if (editor) await expect(signIn.getByRole('alert')).toContainText('backup');
+    else await expect(page.getByText('Local identity picker')).toBeVisible();
+    expect(redirects).toBe(editor ? 0 : 1);
+    expect(await draft()).toEqual(before);
+    await newer.reload({ waitUntil: 'domcontentloaded' });
+    await expect(newer.getByTestId('project-name-edit')).toHaveText('Second tab lantern');
+  });
+}
+
 async function delayedEntry(page: Page, endpoint: 'session' | 'methods', customer = false) {
   const fixture = new LibraryFixture(customer ? 'customer' : null, 'guest@example.test');
   fixture.markFrontDoorSeen = false;

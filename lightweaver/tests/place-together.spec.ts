@@ -6,6 +6,7 @@ import { type Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 
 import { LibraryFixture } from './harness/libraryFixture';
+import { installHttpsStudio, STUDIO_ORIGIN } from './harness/bridgeTransport';
 import { createPracticeCard } from './harness/practiceTiming';
 import { cardState } from './harness/cardStates';
 
@@ -65,7 +66,9 @@ async function openPanel(page: Page) {
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
+  const more = dialog.getByRole('combobox', { name: 'More project pages' });
+  if (await more.isVisible()) await more.selectOption({ label: 'Artworks and places' });
+  else await dialog.getByRole('button', { name: 'Artworks and places', exact: true }).click();
   await dialog.getByRole('button', { name: 'All together' }).click();
   const panel = page.getByTestId('place-panel');
   await expect(panel).toBeVisible();
@@ -247,6 +250,9 @@ test('when no piece answers the panel says so plainly and sends nothing', async 
   const panel = await openPanel(page);
   await expect(page.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.', { timeout: 30000 });
   await expect(panel.getByLabel('Look on all')).toHaveCount(0);
+  await expect(panel.getByTestId('place-rows').getByRole('link')).toHaveCount(0);
+  await expect(panel.getByText(/saved addresses/i)).toHaveCount(0);
+  for (const piece of PIECES) await expect(panel.getByTestId('place-rows')).toContainText(piece.name);
   for (const card of cards) expect(controls(card)).toHaveLength(0);
 });
 
@@ -281,6 +287,59 @@ async function openStalePanel(page: Page, role: 'owner' | 'customer') {
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   return openPanel(page);
 }
+
+test('missing pieces give one explanation before Wi-Fi search and readable saved links on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { cards, outsider } = await staleFixture(page);
+  const panel = await openStalePanel(page, 'customer');
+  const search = panel.getByRole('button', { name: 'Search this Wi-Fi' });
+  await expect(search).toBeVisible({ timeout: 30000 });
+  const rows = panel.getByTestId('place-rows');
+  const links = rows.getByRole('link');
+  await expect(links).toHaveCount(3);
+  await expect(panel.getByTestId('place-sentence')).toHaveText('No pieces were found on this network.');
+  await expect(rows).not.toContainText('not found on this network', { timeout: 2000 });
+  await expect(panel.getByText(/saved addresses/i)).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Look again' })).toBeVisible();
+  const statusBox = (await panel.getByTestId('place-sentence').boundingBox())!;
+  const actionBox = (await search.boundingBox())!;
+  expect(actionBox.y).toBeGreaterThanOrEqual(statusBox.y + statusBox.height - 1);
+  expect(actionBox.height).toBeGreaterThanOrEqual(44);
+  for (const [index, piece] of PIECES.entries()) {
+    const link = links.nth(index);
+    await expect(link).toHaveAccessibleName('Open ' + piece.name);
+    await expect(link).toHaveAttribute('href', 'http://' + piece.host + '/');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    const box = (await link.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.y).toBeGreaterThanOrEqual(actionBox.y + actionBox.height);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.y + box.height).toBeLessThanOrEqual(640);
+    expect(await link.evaluate(el => getComputedStyle(el).color)).not.toBe('rgb(0, 0, 238)');
+    expect(cards[index].requests).toHaveLength(0);
+  }
+  expect(outsider.requests).toHaveLength(0);
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test.describe('a browser without direct Wi-Fi search', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile Safari/604.1' });
+
+  test('offers the saved pages without suggesting an unavailable search', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await installHttpsStudio(page, baseURL!);
+    const { cards, outsider } = await staleFixture(page);
+    await page.goto(STUDIO_ORIGIN + '/#screen=pieces', { waitUntil: 'domcontentloaded' });
+    const panel = await openPanelFromYourPieces(page);
+    await expect(panel.getByTestId('place-sentence')).toContainText('Open a saved page on the same Wi-Fi', { timeout: 30000 });
+    await expect(panel.getByRole('button', { name: 'Search this Wi-Fi' })).toHaveCount(0);
+    await expect(panel.getByRole('link')).toHaveCount(3);
+    await expect(panel.getByText(/saved addresses/i)).toBeVisible();
+    await expect(panel.getByTestId('place-rows')).not.toContainText('open it from its own page');
+    await expect(panel.getByLabel('Look on all')).toHaveCount(0);
+    for (const card of [...cards, outsider]) expect(card.requests).toHaveLength(0);
+  });
+});
 
 test('stale addresses read not found, then Search this Wi-Fi finds all three and a look change reaches them', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });

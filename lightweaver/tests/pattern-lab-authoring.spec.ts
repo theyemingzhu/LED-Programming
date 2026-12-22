@@ -70,7 +70,7 @@ test('makes the choose → edit → add workflow explicit without hiding pattern
 
   const actions = page.getByTestId('pattern-lab-primary-actions');
   await expect(actions.getByTestId('pattern-lab-use-in-project-promoted').getByRole('button')).toBeVisible();
-  await expect(actions.getByRole('button', { name: 'Save private draft', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible();
 });
 
 test('Pattern Inspector presents Choose, Sculpt, and Evolve as compact attached step groups', async ({ page }) => {
@@ -332,7 +332,7 @@ test('reveals Long Evolution controls with transform and opacity, then removes m
   expect(await reducedFields.evaluate(element => getComputedStyle(element).transform)).toBe('none');
 });
 
-test('creates, compares, and reopens a long private pattern without changing the project', async ({ page }) => {
+test('creates, compares, and reopens a long pattern without changing the project', async ({ page }) => {
   const projectBefore = await projectBytes(page);
 
   // Autoload seeds the project look; the draft name field is the product
@@ -366,8 +366,9 @@ test('creates, compares, and reopens a long private pattern without changing the
   await page.getByRole('button', { name: 'End', exact: true }).click();
   await expect(page.getByLabel('Preview time')).toHaveValue('600');
 
-  await page.getByRole('button', { name: 'Save private draft' }).click();
-  await expect(page.getByTestId('pattern-lab-save-status')).toContainText('Saved privately');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByTestId('pattern-lab-save-status')).toContainText('Draft saved');
+  await expect(page.getByText('Owners and Workers can see synced drafts.')).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /Open Aurora/ }).click();
   // Reopening a draft lands on Choose, so each step is opened to read back
@@ -619,7 +620,7 @@ test('uses an accessible lower controls drawer on a phone while keeping preview 
   expect(drawerBox?.width).toBe(390);
   expect(Math.round((drawerBox?.y || 0) + (drawerBox?.height || 0))).toBe(844);
 
-  const saveHeight = await page.getByRole('button', { name: 'Save private draft' }).evaluate(element => {
+  const saveHeight = await page.getByRole('button', { name: 'Save draft' }).evaluate(element => {
     return Number.parseFloat(getComputedStyle(element).height);
   });
   expect(saveHeight).toBeGreaterThanOrEqual(MIN_TAP);
@@ -659,7 +660,7 @@ test('keeps all four controls reachable with 44px slider hit areas in the phone 
 // also carried is preserved by 'Play advances one bounded journey clock and
 // Pause preserves it' above.
 
-test('shows storage read and write failures without claiming a private save', async ({ page }) => {
+test('shows storage read and write failures without claiming a successful save', async ({ page }) => {
   await page.addInitScript(() => {
     const originalGet = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
@@ -668,10 +669,10 @@ test('shows storage read and write failures without claiming a private save', as
     };
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByText(/Private draft storage.*unavailable/i)).toBeVisible();
+  await expect(page.getByText(/Draft storage.*unavailable/i)).toBeVisible();
 });
 
-test('does not announce success when a private draft write fails', async ({ page }) => {
+test('does not announce success when a draft write fails', async ({ page }) => {
   await page.addInitScript(() => {
     const originalSet = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -681,9 +682,9 @@ test('does not announce success when a private draft write fails', async ({ page
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await choosePattern(page, 'aurora');
-  await page.getByRole('button', { name: 'Save private draft' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByTestId('pattern-lab-save-status')).toContainText('Private write blocked');
-  await expect(page.getByTestId('pattern-lab-save-status')).not.toContainText('Saved privately');
+  await expect(page.getByTestId('pattern-lab-save-status')).not.toContainText('Draft saved');
 });
 
 // This test covered two things this rebuild deleted outright: the

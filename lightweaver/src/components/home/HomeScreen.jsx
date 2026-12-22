@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
-import { signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { sharedProjectForDraft, signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import {
   AUTOSAVE_STORAGE_LIMITED_EVENT,
   PROJECT_LIBRARY_LIMIT,
@@ -128,6 +128,7 @@ export function HomeScreen({
   }, []);
 
   const signedIn = library.session.status === 'authenticated';
+  const editedDraft = projectLifecycle?.editedRevision > 0 || projectLifecycle?.restored;
   const sessionSettled = library.session.status !== 'loading';
   const isOwner = signedIn && library.session.role === 'owner';
   const showArchived = signedIn && library.session.role !== 'customer';
@@ -163,6 +164,14 @@ export function HomeScreen({
       });
     };
   }, []);
+
+  // Switching people replaces the button or form that had focus. Keep
+  // keyboard navigation inside the panel, without stealing a dialog's focus.
+  useLayoutEffect(() => {
+    if (page === 'account' && document.activeElement === document.body) {
+      backRef.current?.focus({ preventScroll: true });
+    }
+  }, [page, library.session.status, library.session.username]);
 
   // Page changes clear what belongs to the old page.
   useEffect(() => {
@@ -200,6 +209,8 @@ export function HomeScreen({
   };
 
   const project = serializeProject();
+  const shared = signedIn && (page === 'account' || page === 'online') && sharedProjectForDraft(library, project);
+  const sharedItem = shared && items.find(item => item.source === 'online' && !item.archived && item.id === shared.id);
   const partialCardCopy = projectCopyKind(project) === 'card-partial';
   const activeRecordId = readActiveProjectLibraryRecordId();
   const browserRecord = !library.activeRemoteProject && activeRecordId
@@ -214,8 +225,8 @@ export function HomeScreen({
     && !partialCardCopy && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id)
     && !storageLimited && !autosaveStatus?.quarantine
     && (!autosaveStatus?.restoredFrom || autosaveStatus.restoredFrom === 'autosave')
-    && library.session.status === 'unauthenticated';
-  const inlineSignIn = emptyStart && methods?.enabled && !methodsError && (methods.google || methods.email);
+    && (library.session.status === 'unauthenticated' || library.sessionCheckFailed);
+  const inlineSignIn = emptyStart && !library.sessionCheckFailed && methods?.enabled && !methodsError && (methods.google || methods.email);
 
   const isActive = item => {
     if (item.source === 'online') return library.activeRemoteProject?.id === item.id;
@@ -249,6 +260,10 @@ export function HomeScreen({
         : 'No files are remembered in this browser.';
     }
     if (page === 'device') return records.length && narrowed ? 'No browser projects match.' : 'No projects saved in this browser yet.';
+    if (signedIn && !library.librarySettled && !library.session.projectListUnavailable
+      && !library.projects.length && (page === 'online' || page === 'archived')) {
+      return <span role="status">Loading online projects…</span>;
+    }
     if (page === 'archived') return 'No archived projects.';
     if (page === 'online') {
       if (narrowed) return 'No projects match this search.';
@@ -398,11 +413,15 @@ export function HomeScreen({
         ) : (
           <>
             <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
-            <HomeSyncNotices library={library} actions={actions} showSync />
-            {toolbar}
-            {gallery}
-            {notices}
-            <HomeOnlineFooter library={library} actions={actions} />
+            {!library.session.projectListUnavailable && (
+              <>
+                <HomeSyncNotices library={library} actions={actions} showSync />
+                {toolbar}
+                {gallery}
+                {notices}
+                <HomeOnlineFooter library={library} actions={actions} sharedCopy={Boolean(sharedItem && onSave)} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -411,9 +430,7 @@ export function HomeScreen({
     body = (
       <>
         <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} part="identity" />
-        {toolbar}
-        {gallery}
-        {notices}
+        {showArchived && !library.session.projectListUnavailable && <>{toolbar}{gallery}{notices}</>}
       </>
     );
   } else if (page === 'artworks') {
@@ -425,6 +442,8 @@ export function HomeScreen({
         <ArtworksList key={findKey} startForm={findKey ? 'find' : null} onProjectOpened={onOpenOnlineProject}
           onOpenPiece={onOpenPiece} firmwareRelease={firmwareRelease} />
       </div>
+    ) : library.sessionCheckFailed ? (
+      <AccountAccessPanel {...{ googleOutcome, methods, methodsError, retryMethods }} />
     ) : (
       <div className="home-empty">
         <p>Sign in to see your artworks and places.</p>
@@ -441,22 +460,30 @@ export function HomeScreen({
   } else if (page === 'account') {
     body = (
       <section className="home-page home-account" data-testid="home-account-page">
-        {!signedIn && (
+        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
+          retryMethods={retryMethods} part="account" />
+        {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject
+          && (library.differentDraftAccount || (editedDraft && onSave)) && (
+          <div className="home-card-row">
+            <p role="status">{sharedItem
+              ? `Automatic online saving is off. Open “${sharedItem.title}” to continue with this account.`
+              : library.differentDraftAccount
+                ? `Automatic online saving is off. “${projectName || 'Untitled'}” isn’t linked to this account.`
+                : `Save “${projectName || 'Untitled'}” online to open it on another computer.`}</p>
+            {sharedItem ? (
+              <button type="button" className="btn" disabled={Boolean(openingKey)} onClick={() => void openItem(sharedItem)}>
+                {openingKey === sharedItem.key ? 'Opening…' : 'Open shared project'}
+              </button>
+            ) : editedDraft && onSave && <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>}
+            {sharedItem && openErrors[sharedItem.key] && <p role="alert">{openErrors[sharedItem.key]}</p>}
+          </div>
+        )}
+        {!signedIn && library.session.status === 'unauthenticated' && !library.session.error?.reason && (
           <div className="home-section">
-            <h3>Start designing without signing in</h3>
-            <p>Your draft stays in this browser. To sign in later, choose Projects → Save project → Save online.</p>
+            <p>Your draft stays in this browser.</p>
             <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
           </div>
         )}
-        {signedIn && library.session.role !== 'customer' && !library.activeRemoteProject && onSave && (
-          <div className="home-card-row">
-            <p>Save “{projectName || 'Untitled'}” online to open it on another computer.</p>
-            <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>
-          </div>
-        )}
-        <h3>{signedIn ? 'My account' : 'Sign in'}</h3>
-        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
-          retryMethods={retryMethods} part="account" />
       </section>
     );
   } else if (page === 'people') {
@@ -489,7 +516,7 @@ export function HomeScreen({
           {openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={page !== 'online' && page !== 'account'} />
+        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={!['online', 'account', 'artworks'].includes(page)} compactName={methods?.enabled} />
       </aside>
 
       <div className="home-main">
@@ -510,7 +537,7 @@ export function HomeScreen({
               {!savedInBrowser && !library.activeRemoteProject && !signedOutOnlineCopyFor(project?.id) && projectLifecycleLabel && <span className="proj-status">{projectLifecycleLabel}</span>}
             </div>
             <span className="home-open-now-association" data-testid="projects-association">
-              {describeAssociation({
+              {library.differentDraftAccount ? 'This draft stays in this browser. Automatic online saving is off.' : describeAssociation({
                 project,
                 activeRemoteProject: library.activeRemoteProject,
                 browserRecord,

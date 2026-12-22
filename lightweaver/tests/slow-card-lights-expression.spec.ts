@@ -14,7 +14,7 @@ test.describe.configure({ timeout: 120_000 });
 
 const REAL = { timing: 'real' as const, overrides: { spontaneousSilence: null, replyJitter: 0 } };
 
-async function openRehearsal(page: Page) {
+async function openRehearsal(page: Page, { holdFirstReply = false } = {}) {
   const base = cardState('playing');
   const { card, timing } = createPracticeCard({ ...base, ownerNoTouch: true }, {
     previewPlayback: { syncZones: false, zones: [{ id: 'outer', patternId: base.currentId }] },
@@ -61,8 +61,9 @@ async function openRehearsal(page: Page) {
     return envelope.contentHash as string;
   });
   card.state.projectFingerprint = hash;
+  const releaseFrame = holdFirstReply ? card.holdNextReply('/api/stream/frame') : () => {};
   await page.getByTestId('scene-physical-preview').click();
-  return { card, timing, status };
+  return { card, timing, status, releaseFrame };
 }
 
 async function openSceneEditor(page: Page) {
@@ -85,6 +86,39 @@ test('scene rehearsal frames reach the card within 3 s', async ({ page }) => {
   expect(await status()).toMatchObject({ streaming: true });
 });
 
+test('scene rehearsal waits for the first frame reply before claiming live playback', async ({ page }) => {
+  const { card, releaseFrame } = await openRehearsal(page, { holdFirstReply: true });
+  const bar = page.locator('.sexp-preview-bar');
+  try {
+    // The simulator has the pixels. Studio hasn't received any reply yet.
+    await expect.poll(() => card.frames.length, { timeout: 3000, intervals: [50] }).toBeGreaterThan(0);
+    await expect(page.getByTestId('scene-physical-preview')).toHaveText('Stop preview');
+    expect(await bar.innerText()).toContain('Waiting for the card');
+    await expect(page.getByTestId('scene-physical-preview')).toHaveAttribute('data-state', 'waiting');
+  } finally {
+    releaseFrame();
+  }
+  await expect(bar).toContainText('Preview live', { timeout: 3000 });
+});
+
+test('Stop preview works while the first frame reply is still pending', async ({ page }) => {
+  const { card, releaseFrame, status } = await openRehearsal(page, { holdFirstReply: true });
+  const button = page.getByTestId('scene-physical-preview');
+  const stops = card.requests.filter(isStop).length;
+  try {
+    await expect.poll(() => card.frames.length, { timeout: 3000, intervals: [50] }).toBeGreaterThan(0);
+    await expect(button).toHaveAttribute('data-state', 'waiting');
+    await button.click();
+    await expect(button).toHaveAttribute('data-state', 'stopping');
+  } finally {
+    releaseFrame();
+  }
+  await expect(button).toHaveAttribute('data-state', 'idle');
+  expect(card.requests.filter(isStop)).toHaveLength(stops + 1);
+  expect(await status()).toMatchObject({ streaming: false });
+  await expect(page.locator('.sexp-preview-bar')).not.toContainText('Preview live');
+});
+
 test('a card restart says reconnecting, then the frames return without a click', async ({ page }) => {
   const { card, timing, status } = await openRehearsal(page);
   await expect.poll(() => card.frames.length, { timeout: 10_000 }).toBeGreaterThan(3);
@@ -92,8 +126,14 @@ test('a card restart says reconnecting, then the frames return without a click',
   timing.restart();
   await expect(page.locator('.sexp-preview-bar')).toContainText('Reconnecting to the card', { timeout: 20_000 });
   await expect(page.getByTestId('scene-physical-preview')).toHaveText('Stop preview');
-  await expect.poll(() => card.frames.length, { timeout: 70_000 }).toBeGreaterThan(before + 3);
-  await expect(page.locator('.sexp-preview-bar')).not.toContainText('Reconnecting to the card', { timeout: 20_000 });
+  await expect(page.getByTestId('scene-physical-preview')).toHaveAttribute('data-state', 'reconnecting');
+  // During the unsettled spell the simulator can apply a frame after the
+  // browser timed out. Require both sides to agree within one recovery window.
+  await expect.poll(async () => ({
+    framesReturned: card.frames.length > before + 3,
+    confirmed: await page.getByTestId('scene-physical-preview').getAttribute('data-state'),
+  }), { timeout: 70_000, intervals: [250] }).toEqual({ framesReturned: true, confirmed: 'live' });
+  await expect(page.locator('.sexp-preview-bar')).toContainText('Preview live', { timeout: 2000 });
   expect(await status()).toMatchObject({ streaming: true });
 });
 

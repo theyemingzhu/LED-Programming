@@ -51,6 +51,7 @@ import {
 import { downloadJsonFile } from '../lib/downloadFile.js';
 import { projectSummary } from '../lib/projectSummary.js';
 import { clearStudioGoogleSignInReturn, studioGoogleSignInFrom, studioGoogleSignInOutcome, studioGoogleSignInReturnHash, studioGoogleSignInSaveProject } from '../lib/studioPasswordlessClient.js';
+import { BEFORE_ACCOUNT_CHANGE } from '../lib/studioAccountEvents.js';
 import { AccountButton, OPEN_SIGN_IN_EVENT, SignInDialog } from '../components/projects/SignInDialog.jsx';
 import { NoticeLayer } from '../components/NoticeLayer.jsx';
 import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
@@ -1302,18 +1303,19 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Where a Google sign-in started: the Projects panel reopens for one begun
   // there; one begun from the top bar just lands back on the same screen.
   const [googleFrom] = useState(() => googleOutcome ? studioGoogleSignInFrom() : 'studio');
+  const googleFromAccount = googleFrom === 'account' || googleFrom === 'personal';
   const googleReturnsHere = Boolean(googleOutcome && !googleSaveProjectId && !readPendingShareToken());
   // A visitor returning from Google with a share link is taken to their copy, not the Projects panel.
   // The centred sign-in window. A Google return that did not sign in reopens
   // it with the reason, so the next try is one press away.
-  const [signIn, setSignIn] = useState(() => googleReturnsHere && googleOutcome !== 'success'
+  const [signIn, setSignIn] = useState(() => googleReturnsHere && !googleFromAccount && googleOutcome !== 'success'
     ? { from: googleFrom, outcome: googleOutcome } : null);
   useEffect(() => {
     if (!googleOutcome || !studioGoogleSignInOutcome()) return;
     const returnHash = clearStudioGoogleSignInReturn();
     resumeUserNavigated.current = true;
-    // A sign-in begun from Projects comes back to Home's Online library.
-    routeStore.replace(googleReturnsHere && googleFrom === 'projects' ? withHomePage(returnHash, 'online') : withoutHome(returnHash));
+    const backTo = googleFromAccount ? 'account' : googleFrom === 'projects' ? 'online' : null;
+    routeStore.replace(googleReturnsHere && backTo ? withHomePage(returnHash, backTo) : withoutHome(returnHash));
   }, [googleOutcome, routeStore]); // eslint-disable-line react-hooks/exhaustive-deps
   const [saveDialogMode, setSaveDialogMode] = useState(() => googleSaveProjectId ? 'google-return' : null);
   const [projectAssociationSaveBlocked, setProjectAssociationSaveBlockedState] = useState(isProjectLibrarySaveBlocked);
@@ -1725,6 +1727,11 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   const directCardControl = typeof window === 'undefined' ? false : canPushDirectlyToCard(window.location.protocol);
   const cardStatus = useCardStatus({ enabled: directCardControl, restoring: restoringCardConnection });
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
+  // Without a provider, each editor panel starts its own discovery loop.
+  // On the public site give an unpaired visitor the idle status instead.
+  // Connect and startup restoration still own device selection. Once they
+  // have a card identity, the public editor can use its usual status reads.
+  const shareCardStatus = directCardControl || !(cardLink.card?.id || cardLink.expectedCard?.id);
   const [firmwareRecoveryState, setFirmwareRecoveryState] = useState(() => firmwareRecoveryStateFromSession(readFirmwareUpdateSession()));
   useEffect(() => subscribeToUsbFirmwareRecovery(() => {
     const session = readFirmwareUpdateSession();
@@ -2498,6 +2505,14 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     || commissioningActiveRef.current || cardSaveRef.current || expressionPreviewRef.current || getActiveUsbInspection()
     || Boolean(projectNameInputRef.current);
 
+  useEffect(() => {
+    const beforeChange = event => {
+      if (handoffNavigationBusy() || returningOnlineRef.current || projectFileOpeningRef.current) event.preventDefault();
+    };
+    window.addEventListener(BEFORE_ACCOUNT_CHANGE, beforeChange);
+    return () => window.removeEventListener(BEFORE_ACCOUNT_CHANGE, beforeChange);
+  }, []);
+
   // A slow screen is still loading. Never queue a reload that could run after
   // the screen opens or the worker moves elsewhere. Only this click can reload.
   const reloadPendingScreen = () => {
@@ -3193,7 +3208,17 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Home is part of the URL: `home=<page>` on top of the current screen.
   // Opening is a step Back can undo; closing from the screen takes that step
   // back, and closing because a project opened just removes the param.
-  const homePage = customerHome ? '' : homePageFromHash(routeHash);
+  // Account is one history entry across a switch. Your pieces uses the
+  // personal dialog in its place, never a second dialog over a hidden page.
+  const requestedHomePage = homePageFromHash(routeHash);
+  const homePage = customerHome && requestedHomePage !== 'account' ? '' : requestedHomePage;
+  const personalAccount = customerHome && homePage === 'account' && !signIn;
+  const shownAccountOutcome = useRef(false);
+  useEffect(() => {
+    if (!googleOutcome || !googleFromAccount || googleOutcome === 'success') return;
+    if (homePage === 'account' && cloudLibrary.session.status !== 'loading') shownAccountOutcome.current = true;
+    else if (shownAccountOutcome.current) setGoogleOutcome(null);
+  }, [cloudLibrary.session.status, googleFromAccount, googleOutcome, homePage]);
   const homePushedRef = useRef(false);
   const [openingSavedWork, setOpeningSavedWork] = useState(false);
   useEffect(() => {
@@ -3201,7 +3226,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     if (homePage !== 'recent') setOpeningSavedWork(false);
   }, [homePage]);
   const openHome = useCallback((page = 'recent') => {
-    if (customerHomeRef.current) return;
+    if (customerHomeRef.current && page !== 'account') return;
     const current = routeStore.read();
     if (homePageFromHash(current)) { routeStore.replace(withHomePage(current, page)); return; }
     homePushedRef.current = routeStore.push(withHomePage(current, page));
@@ -3567,7 +3592,21 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     onOpenCardControl: openCardControl,
   };
   let persistentNotice = null;
-  if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {
+  if (cloudLibrary.session.error?.code === 'account_changed') {
+    persistentNotice = {
+      key: 'account-changed',
+      kind: 'offline',
+      source: 'account-changed',
+      message: cloudLibrary.session.error.reason === 'sign-in'
+        ? 'Couldn’t confirm sign in. Check before using another code.'
+        : cloudLibrary.session.error.reason === 'sign-out'
+        ? 'Couldn’t confirm sign out. Check before leaving this browser.'
+        : cloudLibrary.session.error.reason === 'switch'
+          ? 'Couldn’t confirm the switch. Online saving is paused.'
+          : 'Account changed. Online saving is paused. Your draft is still here.',
+      persistent: true,
+    };
+  } else if (cloudLibrary.activeRemoteProject && cloudLibrary.syncState.conflict) {
     persistentNotice = {
       key: `conflict:${cloudLibrary.activeRemoteProject.id}:${cloudLibrary.syncState.conflict.error?.requestId || 'active'}`,
       kind: 'conflict',
@@ -3584,6 +3623,15 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       source: 'cloud-sync',
       message: (['payload_too_large', 'project_media_unavailable'].includes(syncError?.code) && syncError.message)
         || 'Online save needs attention.',
+      persistent: true,
+      review: true,
+    };
+  } else if (cloudLibrary.firstSave?.message && !cloudLibrary.firstSave.copyRequired) {
+    persistentNotice = {
+      key: `first-save:${cloudLibrary.firstSave.requestId || cloudLibrary.firstSave.projectId}`,
+      kind: 'error',
+      source: 'cloud-sync',
+      message: cloudLibrary.firstSave.message,
       persistent: true,
       review: true,
     };
@@ -3649,7 +3697,12 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       // Kept verbatim: specs assert on this text with toContainText.
       title: visibleWorkspaceNotice.message,
       source: visibleWorkspaceNotice.source || 'workspace',
-      action: visibleWorkspaceNotice.review
+      action: visibleWorkspaceNotice.source === 'account-changed'
+        ? { label: 'Check account', onSelect: () => {
+          openHome('account');
+          void cloudLibrary.retrySession();
+        } }
+        : visibleWorkspaceNotice.review
         ? { label: 'Review', onSelect: visibleWorkspaceNotice.source?.startsWith('cloud-') ? openOnlineProjects : () => openCardSection('preferences') }
         : null,
       onDismiss: () => {
@@ -3665,6 +3718,8 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     visibleWorkspaceNotice?.review,
     visibleWorkspaceNotice?.source,
     visiblePersistentNotice?.key,
+    cloudLibrary.retrySession,
+    openHome,
     openOnlineProjects,
     openCardSection,
   ]);
@@ -3692,7 +3747,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     // history — THINKING.md 2026-08-07). Its `deps` object is rebuilt per
     // render, but the provider reads it through a ref, so the context VALUE
     // identity stays stable too.
-    <StudioCardStatus.Provider value={directCardControl ? cardStatus : null}>
+    <StudioCardStatus.Provider value={shareCardStatus ? cardStatus : null}>
     <CardActionsProvider
       deps={{
         cardLink,
@@ -3740,7 +3795,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         onOpenSwitcherItem={openHomeItem}
         onOpenFile={onOpenFile}
         onPreferences={() => openCardSection('preferences')}
-        onAccount={() => customerHome || inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
+        onAccount={() => inviteGate ? setSignIn({ from: 'studio', outcome: null }) : openHome('account')}
         onReturnOnline={returnToOnlineStudio ? () => goBackOnline() : undefined}
         returningOnline={returningOnline}
         customerHome={customerHome || inviteGate}
@@ -3984,8 +4039,9 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         />
       )}
       <ShareLanding onOpened={() => showWorkspaceEvent('Your copy is ready')} />
-      <SignInDialog open={Boolean(signIn)} from={signIn?.from} googleOutcome={signIn?.outcome || null}
-        onClose={closeSignIn}
+      <SignInDialog open={personalAccount || Boolean(signIn)} from={personalAccount ? 'personal' : signIn?.from}
+        googleOutcome={personalAccount && googleFromAccount ? googleOutcome : signIn?.outcome || null}
+        onClose={personalAccount ? closeHome : closeSignIn}
         onSignedIn={session => showWorkspaceEvent(`Signed in${session?.displayName ? ` as ${session.displayName}` : ''}`)} />
       <input ref={fileInputRef} data-testid="project-file-input" type="file" accept={PROJECT_IMPORT_ACCEPT} style={{ display: 'none' }} onChange={onFile} />
     </div>

@@ -70,11 +70,22 @@ function oauthCookie(value, maxAge) {
   return `${GOOGLE_STATE_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-function hasOAuthCookie(request, state) {
+export function cancelOAuth(request) {
+  const present = (request.headers.get('cookie') || '').split(';')
+    .some(part => part.trim().startsWith(GOOGLE_STATE_COOKIE + '='));
+  return present ? [oauthCookie('', 0)] : [];
+}
+
+function oauthBinding(request, state) {
   const key = `${GOOGLE_STATE_COOKIE}=`;
   const cookies = (request.headers.get('cookie') || '').split(';')
     .map(part => part.trim()).filter(part => part.startsWith(key));
-  return cookies.length === 1 && cookies[0].slice(key.length) === state;
+  if (cookies.length !== 1) return null;
+  const value = cookies[0].slice(key.length);
+  if (value === state) return { value, selection: null };
+  const [nonce, selection, extra] = value.split('.');
+  return nonce === state && extra === undefined && /^[a-f0-9]{32}$/.test(selection)
+    ? { value, selection } : null;
 }
 
 function redirect(location, ...cookies) {
@@ -87,9 +98,9 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 302, headers });
 }
 
-function studioReturn(success, cookie, outcome = success ? 'success' : 'error') {
+function studioReturn(success, cookies = [], outcome = success ? 'success' : 'error') {
   return redirect(`/?lwSignIn=${outcome}`,
-    oauthCookie('', 0), ...(cookie ? [cookie] : []));
+    oauthCookie('', 0), ...cookies);
 }
 
 function assertHttps(url) {
@@ -541,10 +552,13 @@ function createPasswordlessAuth(env, options) {
     return created ? { ...created, email } : null;
   }
 
-  async function startGoogle(request, requestUrl) {
+  async function startGoogle(request, requestUrl, selection) {
     assertHttps(requestUrl);
     if (!await limit(request, 'google', 20, 10 * 60_000)) return studioReturn(false);
     const state = randomToken();
+    // Strict auth cookies may be absent on the callback. Bind the browser's
+    // non-authorizing selection name to this challenge only, never its URL.
+    const binding = selection ? `${state}.${selection}` : state;
     const useMandala = env.STUDIO_MANDALA_SIGN_IN_ENABLED === 'true';
     const nonce = useMandala ? MANDALA_FLOW : randomToken();
     const verifier = randomToken();
@@ -558,7 +572,7 @@ function createPasswordlessAuth(env, options) {
       db.prepare(`
         INSERT INTO account_google_challenges (state_hash, code_verifier, nonce, expires_at)
         VALUES (?, ?, ?, ?)
-      `).bind(await sha256(state), verifier, nonce, current + GOOGLE_TTL_MS),
+      `).bind(await sha256(binding), verifier, nonce, current + GOOGLE_TTL_MS),
     ]);
     await rememberShare(requestUrl, state, current);
     if (useMandala) {
@@ -567,7 +581,7 @@ function createPasswordlessAuth(env, options) {
       // account, so without it a second sign-in skips Google's chooser and a
       // wrong account can't be switched. Same choice as the direct path below.
       authorize.search = new URLSearchParams({ state, code_challenge: await sha256(verifier), prompt: 'select_account' });
-      return redirect(authorize.href, oauthCookie(state, GOOGLE_TTL_MS / 1000));
+      return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000));
     }
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
@@ -581,7 +595,7 @@ function createPasswordlessAuth(env, options) {
       code_challenge: await sha256(verifier),
       prompt: 'select_account',
     });
-    return redirect(authorize.href, oauthCookie(state, GOOGLE_TTL_MS / 1000));
+    return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000));
   }
 
   // The direct Google twin of the mandala path: the registered keeper of a
@@ -638,17 +652,17 @@ function createPasswordlessAuth(env, options) {
       || NOT_APPROVED;
   }
 
-  async function finishGoogle(request, requestUrl, viaMandala) {
+  async function finishGoogle(request, requestUrl, viaMandala, binding) {
     assertHttps(requestUrl);
     const state = requestUrl.searchParams.get('state');
     const code = requestUrl.searchParams.get('code');
-    if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || !hasOAuthCookie(request, state)
+    if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || !binding
       || !code || code.length > 4096 || requestUrl.searchParams.has('error')) return null;
     const flow = await db.prepare(`
       DELETE FROM account_google_challenges WHERE state_hash = ? AND expires_at > ?
         AND (nonce = ?) = ?
       RETURNING code_verifier, nonce
-    `).bind(await sha256(state), now(), MANDALA_FLOW, viaMandala ? 1 : 0).first();
+    `).bind(await sha256(binding.value), now(), MANDALA_FLOW, viaMandala ? 1 : 0).first();
     if (!flow) return null;
     const shareHash = await takeShare(state, now());
     if (viaMandala) return finishMandalaLogin(request, code, flow.code_verifier, shareHash);
@@ -685,7 +699,7 @@ function createPasswordlessAuth(env, options) {
 
 const PASSWORDLESS_PATHS = new Set(['methods', 'google/start', 'google/callback', 'mandala/callback', 'email/start', 'email/verify']);
 
-export async function handleStudioPasswordless({ context, options, segments, readJson, jsonResponse, errorResponse, openSession }) {
+export async function handleStudioPasswordless({ context, options, segments, readJson, jsonResponse, errorResponse, openSession, addSelection }) {
   const path = segments.join('/');
   if (!PASSWORDLESS_PATHS.has(path)) return null;
   const { request, env } = context;
@@ -701,12 +715,18 @@ export async function handleStudioPasswordless({ context, options, segments, rea
     if (!methods.google || (viaMandala && env.STUDIO_MANDALA_SIGN_IN_ENABLED !== 'true')) return studioReturn(false);
     try {
       const auth = createPasswordlessAuth(env, options);
-      if (path === 'google/start') return await auth.startGoogle(request, requestUrl);
-      const result = await auth.finishGoogle(request, requestUrl, viaMandala);
+      if (path === 'google/start') {
+        const adding = requestUrl.searchParams.get('add') === '1';
+        const selection = adding && await addSelection();
+        if (adding && !selection) return studioReturn(false);
+        return await auth.startGoogle(request, requestUrl, selection);
+      }
+      const binding = oauthBinding(request, requestUrl.searchParams.get('state'));
+      const result = await auth.finishGoogle(request, requestUrl, viaMandala, binding);
       if (!result) return studioReturn(false);
       if (result.notApproved) return studioReturn(false, undefined, 'not-approved');
-      const { cookie } = await openSession(result, result.email);
-      return studioReturn(true, cookie);
+      const { cookies } = await openSession(result, result.email, binding.selection);
+      return studioReturn(true, cookies);
     } catch {
       return studioReturn(false);
     }
@@ -734,6 +754,6 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   }
   const result = await auth.consumeEmailCode(request, email, body.code);
   if (!result) return errorResponse(401, 'invalid_code', 'This code is invalid or has expired.');
-  const { cookie, session } = await openSession(result, email);
-  return jsonResponse({ session }, 200, { 'set-cookie': cookie });
+  const { cookies, session } = await openSession(result, email);
+  return jsonResponse({ session }, 200, cookies);
 }

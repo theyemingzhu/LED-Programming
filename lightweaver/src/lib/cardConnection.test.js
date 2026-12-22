@@ -6,6 +6,21 @@ import { fileURLToPath } from 'node:url';
 
 import * as cardConnection from './cardConnection.js';
 
+test('preview ordering uses only the request time of this exact reading', () => {
+  const slow = Object.freeze({ currentPatternId: 'fire' });
+  const fresh = Object.freeze({ ...slow });
+  cardConnection.recordStatusRead(fresh, 30);
+  // The earlier request finished last and both showed the same pattern.
+  assert.equal(cardConnection.recordStatusRead(slow, 10), slow);
+  assert.equal(cardConnection.statusReadBefore(slow, 20), true);
+  assert.equal(cardConnection.statusReadBefore(fresh, 20), false);
+  assert.equal(cardConnection.statusReadBefore(fresh, 30), false);
+  assert.equal(cardConnection.statusReadBefore(slow, null), false);
+  assert.equal(cardConnection.statusReadBefore({ ...slow }, 20), false);
+  assert.equal(cardConnection.statusReadBefore(null, 20), false);
+  assert.deepEqual(slow, { currentPatternId: 'fire' });
+});
+
 test('an active card operation keeps checking its verified host until the operation ends', async () => {
   const host = 'lightweaver.local';
   const card = { id: 'lw-abc' };

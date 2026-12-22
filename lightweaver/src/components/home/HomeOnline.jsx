@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
+import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
 export function HomeSignedOut({ googleOutcome, methods, methodsError, retryMethods }) {
+  const { sessionCheckFailed } = useCloudLibrary();
   return (
     <div className="home-signed-out">
-      {!methods?.enabled && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
+      {!methods?.enabled && !sessionCheckFailed && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
       <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
     </div>
   );
@@ -16,6 +18,9 @@ export function HomeSyncNotices({ library, actions, showSync }) {
   const { run } = actions;
   return (
     <>
+      {showSync && library.firstSave?.message && library.firstSave.message !== actions.notice && (
+        <p className="cloud-library-notice" role="alert">{library.firstSave.message}</p>
+      )}
       {showSync && library.activeRemoteProject && (
         <div className="cloud-sync-line">
           <div className={`cloud-sync cloud-sync-${library.syncState.status}`} data-testid="cloud-sync-status" role="status">
@@ -43,19 +48,23 @@ export function HomeSyncNotices({ library, actions, showSync }) {
 
 // Below the online gallery: save this artwork online, bring browser projects
 // online, backups.
-export function HomeOnlineFooter({ library, actions }) {
+export function HomeOnlineFooter({ library, actions, sharedCopy = false }) {
   const [newTitle, setNewTitle] = useState('');
+  const [focused, setFocused] = useState(false);
   const projectImportRef = useRef(null);
   const masterRestoreRef = useRef(null);
   const { busy } = actions;
   const maker = library.session.role !== 'customer';
+  const naming = !library.activeRemoteProject && (focused || Boolean(newTitle));
+  useLayoutEffect(() => naming ? library.pauseAutoCreate() : undefined, [naming, library.pauseAutoCreate]);
   const create = async () => {
     const result = await actions.createOnline(newTitle);
     if (result?.ok) setNewTitle('');
   };
   return (
     <section className="project-library-management home-online-footer" aria-label="Manage the online library">
-      {maker && !library.activeRemoteProject && (
+      {library.firstSave?.pending && <p role="status">Saving online…</p>}
+      {maker && (!sharedCopy || naming) && !library.activeRemoteProject && !library.firstSave?.pending && !library.firstSave?.reviewOnly && (
         <div className="cloud-create-row">
           <label htmlFor="cloud-new-project-title">Save this artwork online</label>
           <input
@@ -63,11 +72,15 @@ export function HomeOnlineFooter({ library, actions }) {
             className="pm-input"
             aria-label="Online project title"
             value={newTitle}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onChange={event => setNewTitle(event.target.value)}
             placeholder="Artwork title"
             maxLength={160}
           />
-          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>Create online project</button>
+          <button type="button" className="btn primary" disabled={busy === 'create'} onClick={create}>
+            {library.firstSave?.copyRequired ? 'Save as separate copy' : 'Create online project'}
+          </button>
         </div>
       )}
       {maker && library.browserProjects.length > 0 && (

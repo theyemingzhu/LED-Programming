@@ -48,8 +48,9 @@ export default function OwnerSignIn() {
     setBusy(true);
     setNotice('');
     try {
-      const result = await requestStudioEmailCode(address);
+      const result = await requestStudioEmailCode(address, '-');
       if (result.ok) { setRecipient(address); setCode(''); }
+      else if (result.reason === 'account-changed') library.savedAccounts.verifyFailed('-');
       else setNotice(result.reason === 'rate-limited' ? 'Wait a moment, then try again.' : 'That did not send. Try again.');
     } catch {
       setNotice('That did not send. Check your connection.');
@@ -63,11 +64,12 @@ export default function OwnerSignIn() {
     setBusy(true);
     setNotice('');
     try {
-      const result = await verifyStudioEmailCode(recipient, code.trim());
-      if (result.ok) await library.retrySession();
+      const result = await verifyStudioEmailCode(recipient, code.trim(), '-');
+      if (result.ok) await library.retrySession({ expectedUsername: result.username });
+      else if (!result.reason || result.reason === 'account-changed') library.savedAccounts.verifyFailed('-');
       else setNotice(result.reason === 'rate-limited' ? 'Too many tries. Wait a moment.' : 'That code did not work. Try again.');
     } catch {
-      setNotice('That did not work. Check your connection.');
+      library.savedAccounts.verifyFailed('-');
     } finally { setBusy(false); }
   };
 

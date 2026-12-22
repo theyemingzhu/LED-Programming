@@ -9,9 +9,16 @@ import {
 } from '../lib/artworkSend.js';
 import { artworkLightFrom } from '../lib/artworkLight.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../lib/cardLink.js';
-import { setArtworkSendNotice } from '../lib/artworkSendNotice.js';
+import { getArtworkSendNotice, setArtworkSendNotice } from '../lib/artworkSendNotice.js';
 import { useOptionalCloudLibrary } from './CloudLibraryContext.jsx';
 import { useProject } from './ProjectContext.jsx';
+import { mayRecordConnection } from './cardAccount.js';
+
+function stillOnCard(job) {
+  const link = getCardLinkState();
+  return job.isCurrentArtwork(job.artwork, job.cardId)
+    && link.card?.id === job.cardId && mayRecordConnection(job.session, link);
+}
 
 // After a card save is confirmed, record the version online. Every success path
 // of CardPushControl calls the one function this returns, so the rule lives
@@ -22,12 +29,20 @@ export function useArtworkSend() {
   const { readProjectLifecycle, origin, standaloneController, activePatternId } = useProject();
   const latest = useRef({});
   latest.current = { library, readProjectLifecycle, origin, standaloneController, activePatternId };
+  const isCurrentArtwork = library?.isCurrentArtwork;
 
   const run = useCallback(async job => {
+    if (!stillOnCard(job)) return;
     const { library: lib } = latest.current;
     const { artwork, plan, marker } = job;
-    const fail = (sentence, retry) => setArtworkSendNotice({ sentence, ...(retry ? { retry } : {}) });
-    const retry = () => { setArtworkSendNotice(null); void run(job); };
+    const fail = (sentence, retry) => {
+      if (stillOnCard(job)) setArtworkSendNotice({ sentence, ...(retry ? { retry } : {}) });
+    };
+    const retry = () => {
+      if (getArtworkSendNotice()?.retry !== retry || !stillOnCard(job)) return;
+      setArtworkSendNotice(null);
+      void run(job);
+    };
     try {
       if (plan.kind === 'report') {
         const reported = await lib.reportArtwork(artwork.id, artworkReportBody({
@@ -38,6 +53,7 @@ export function useArtworkSend() {
       }
       if (plan.setCardId) {
         const claimed = await lib.updateArtwork(artwork.id, { cardId: job.cardId });
+        if (!stillOnCard(job)) return;
         if (!claimed.ok) {
           if (claimed.error?.code === 'card_in_use') fail('That card already belongs to another artwork. This version was not recorded.');
           else if (claimed.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
@@ -46,6 +62,7 @@ export function useArtworkSend() {
       }
       // The library must hold exactly what the card was given.
       const saved = await lib.settleOnlineSave({ expectedRemoteId: artwork.projectId, marker });
+      if (!stillOnCard(job)) return;
       if (!saved.ok) {
         if (saved.reason === 'workspace-changed') fail(ARTWORK_CHANGED_SINCE);
         else if (saved.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
@@ -53,6 +70,7 @@ export function useArtworkSend() {
       }
       const revision = saved.project?.revision;
       const sent = await lib.publishArtwork(artwork.id, revision, job.light);
+      if (!stillOnCard(job)) return;
       if (!sent.ok) {
         if (sent.reason !== 'stale-session') fail(ARTWORK_NOT_RECORDED, retry);
         return;
@@ -74,7 +92,7 @@ export function useArtworkSend() {
     } = latest.current;
     if (!lib || lib.session?.status !== 'authenticated') return;
     const artwork = lib.currentArtwork;
-    if (!artwork) return;
+    if (!artwork || !isCurrentArtwork?.(artwork, cardId)) return;
     const plan = planArtworkSend({
       artwork,
       openRemoteProjectId: lib.activeRemoteProject?.id || '',
@@ -92,8 +110,8 @@ export function useArtworkSend() {
     if (plan.kind === 'send' && artwork.registryCode) {
       try { light = artworkLightFrom({ standaloneController: controller, activePatternId: activeId }) || undefined; } catch { light = undefined; }
     }
-    void run({ artwork, plan, marker, cardId, light });
-  }, [run]);
+    void run({ artwork, plan, marker, cardId, light, isCurrentArtwork, session: lib.session });
+  }, [isCurrentArtwork, run]);
 }
 
 // While Studio is connected to a card that belongs to a visible artwork, tell
@@ -108,15 +126,16 @@ export function useArtworkSeenReport() {
   const connected = isCardLinkConnected(cardLink);
   const cardId = String(cardLink?.card?.id || cardLink?.readiness?.cardId || '');
   const readiness = cardLink?.readiness || null;
-  const signedIn = library?.session?.status === 'authenticated';
+  const session = library?.session;
   const artworks = library?.artworks;
+  useEffect(() => () => setArtworkSendNotice(null), [cardId, library?.currentArtwork?.id, library?.isCurrentArtwork]);
   useEffect(() => {
     if (!connected || !cardId) { reportedRef.current = ''; return; }
     // Wait for the card's own answer so the report can carry its firmware.
-    if (!signedIn || !readiness || reportedRef.current === cardId) return;
+    if (!readiness || reportedRef.current === cardId || !mayRecordConnection(session, cardLink)) return;
     const artwork = (artworks || []).find(item => item.cardId === cardId);
     if (!artwork || !reportRef.current) return;
     reportedRef.current = cardId;
     void reportRef.current(artwork.id, artworkReportBody({ readiness, link: cardLink }));
-  }, [artworks, cardId, cardLink, connected, readiness, signedIn]);
+  }, [artworks, cardId, cardLink, connected, readiness, session]);
 }

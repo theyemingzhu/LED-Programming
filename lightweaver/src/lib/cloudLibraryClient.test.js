@@ -45,6 +45,145 @@ function nativeSession(overrides = {}) {
   };
 }
 
+test('only a startup session GET can repeat once on a temporary gateway failure with the original deadline', async () => {
+  for (const status of [502, 503, 504]) {
+    const reads = [];
+    const client = createCloudLibraryClient({
+      async fetchImpl(url, init) {
+        reads.push([url, init.method, init.signal]);
+        if (reads.length === 1) return new Response(null, { status });
+        return Response.json({ session: nativeSession() });
+      },
+    });
+    assert.deepEqual(await client.getAccountSession({ startup: true }), nativeSession());
+    assert.deepEqual(reads.map(([url, method]) => [url, method]), Array(2).fill(['/api/account/session', 'GET']));
+    assert.ok(reads[0][2] instanceof AbortSignal);
+    assert.equal(reads[0][2], reads[1][2]);
+  }
+});
+
+test('no repeat after a denial, backoff request, different account generation or user action', async () => {
+  for (const [status, reason] of [[401], [403], [429], [503, 'backoff'], [503, 'changed'], [503, 'manual'], [503, 'switch']]) {
+    let reads = 0, epoch = 0;
+    const client = createCloudLibraryClient({
+      currentAuthEpoch: () => epoch,
+      async fetchImpl() {
+        reads++;
+        if (reason === 'changed') epoch++;
+        const headers = reason === 'backoff' ? { 'Retry-After': '2' } : {};
+        return new Response(null, { status, headers });
+      },
+    });
+    const result = reason === 'switch' ? client.switchAccount('person') : client.getAccountSession({ startup: reason !== 'manual' });
+    await assert.rejects(result, error => error.status === status);
+    assert.equal(reads, 1, reason || String(status));
+  }
+});
+
+test('saved accounts use the current login for the request and only a public username as the target', async () => {
+  let current = 'studio-owner';
+  const next = nativeSession({ username: 'studio-worker', displayName: 'Studio Worker', role: 'worker' });
+  const requests = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => current,
+    async fetchImpl(url, { headers, method, body, credentials, cache, redirect, signal }) {
+      assert.equal(credentials, 'same-origin');
+      assert.equal(cache, 'no-store');
+      assert.equal(redirect, 'manual');
+      const path = url.split('/').at(-1);
+      assert.ok(signal instanceof AbortSignal, `${path} must let a stalled account operation end`);
+      requests.push([path, method, headers['x-lightweaver-account'], body && JSON.parse(body)]);
+      if (path === 'saved') return Response.json({ accounts: [next], limit: 3 });
+      if (path === 'remember') return Response.json({ remembered: true });
+      if (path === 'switch') return Response.json({ session: next });
+      if (path === 'forget') return Response.json({ removed: true });
+      if (path === 'logout') return Response.json({ loggedOut: true });
+      if (path === 'session') return Response.json({ session: next });
+      return Response.json({ accounts: [] });
+    },
+  });
+  assert.deepEqual(await client.listSavedAccounts(), { accounts: [next], limit: 3 });
+  await client.rememberAccount();
+  assert.deepEqual(await client.switchAccount(next.username), next);
+  current = next.username;
+  await client.getAccountSession();
+  await client.listAccounts();
+  await client.forgetSavedAccount('studio-owner');
+  await client.logout();
+  current = '';
+  await client.switchAccount(next.username);
+  await client.logout({ all: true });
+  assert.deepEqual(requests, [
+    ['saved', 'GET', 'studio-owner', undefined],
+    ['remember', 'POST', 'studio-owner', { trusted: true }],
+    ['switch', 'POST', 'studio-owner', { username: next.username }],
+    ['session', 'GET', undefined, undefined],
+    ['accounts', 'GET', next.username, undefined],
+    ['forget', 'POST', next.username, { username: 'studio-owner' }],
+    ['logout', 'POST', next.username, {}],
+    ['switch', 'POST', '-', { username: next.username }],
+    ['logout', 'POST', '-', { all: true }],
+  ]);
+});
+
+test('project lists and workspace reads have deadlines without cutting off project transfers or writes', async () => {
+  const calls = [];
+  const client = createCloudLibraryClient({
+    async fetchImpl(url, { method, signal }) {
+      calls.push([method, url.split('/api/library/').at(-1), signal instanceof AbortSignal]);
+      return Response.json({ error: { code: 'unavailable' } }, { status: 503 });
+    },
+  });
+  const unavailable = error => error.code === 'unavailable';
+  await assert.rejects(client.listProjects(), unavailable);
+  await assert.rejects(client.listProjects({ state: 'archived' }), unavailable);
+  await assert.rejects(client.readAsset('custom-patterns'), unavailable);
+  await assert.rejects(client.readProject('remote-one'), unavailable);
+  await assert.rejects(client.writeAsset('custom-patterns', { baseRevision: 1, value: [] }), unavailable);
+  await assert.rejects(client.createProject({ title: 'Sky', project: { id: 'artwork', name: 'Sky', version: 3 } }), unavailable);
+  assert.deepEqual(calls, [
+    ['GET', 'projects?state=active', true],
+    ['GET', 'projects?state=archived', true],
+    ['GET', 'assets/custom-patterns', true],
+    ['GET', 'projects/remote-one', false],
+    ['PUT', 'assets/custom-patterns', false],
+    ['POST', 'projects', false],
+  ]);
+});
+
+test('a stale tab cannot send a write as a different account or accept a different switch target', async () => {
+  const changes = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => 'studio-owner',
+    onAccountChanged: name => changes.push(name),
+    async fetchImpl(url, { headers }) {
+      assert.equal(headers['x-lightweaver-account'], 'studio-owner');
+      if (url.endsWith('/switch')) return Response.json({ session: nativeSession() });
+      return Response.json({ error: { code: 'account_changed', message: 'Please review Account.' } }, { status: 409 });
+    },
+  });
+  await assert.rejects(client.setAccountRole('account-two', 'worker'), error => error.code === 'account_changed');
+  assert.deepEqual(changes, ['studio-owner']);
+  await assert.rejects(client.switchAccount('studio-worker'), CloudLibraryError);
+});
+
+test('a late account rejection fails its caller without pausing a newer sign-out', async () => {
+  let epoch = 1;
+  const changes = [];
+  const client = createCloudLibraryClient({
+    currentUsername: () => 'studio-owner',
+    currentAuthEpoch: () => epoch,
+    onAccountChanged: name => changes.push(name),
+    fetchImpl: async () => Response.json({ error: { code: 'account_changed' } }, { status: 409 }),
+  });
+  const loading = client.listSavedAccounts();
+  epoch++;
+  await assert.rejects(loading, error => error.code === 'account_changed');
+  assert.deepEqual(changes, []);
+  await assert.rejects(client.listSavedAccounts(), error => error.code === 'account_changed');
+  assert.deepEqual(changes, ['studio-owner']);
+});
+
 function account(overrides = {}) {
   return {
     id: 'account-one',
@@ -441,8 +580,10 @@ test('uses native account endpoints with same-origin credentials and validates s
     ['/api/account/logout', 'POST'],
   ]);
   assert.ok(requests.every(request => request.options.credentials === 'same-origin'));
+  assert.equal(requests[0].options.signal, undefined);
   assert.ok(requests[1].options.signal instanceof AbortSignal);
-  assert.ok(requests.filter(request => request.options.method === 'POST').every(request => !request.options.signal));
+  assert.equal(requests[2].options.signal, undefined);
+  assert.ok(requests[3].options.signal instanceof AbortSignal);
   assert.deepEqual(JSON.parse(requests[0].options.body), { username: 'studio-owner', password: 'temporary-password' });
   assert.deepEqual(JSON.parse(requests[2].options.body), { password: 'a-personal-password' });
   assert.deepEqual(JSON.parse(requests[3].options.body), {});
@@ -522,6 +663,12 @@ test('sends account administration, assignments, and exact draft promotion paylo
     ['/api/library/projects/official-one/drafts', 'GET'],
     ['/api/library/projects/draft-one/promote', 'POST'],
   ]);
+  for (const request of requests) {
+    if (/\/accounts$|\/(?:role|status)$/.test(request.url) || (request.url.endsWith('/assignments') && request.options.method === 'GET')) {
+      assert.ok(request.options.signal instanceof AbortSignal, request.url);
+    }
+    if (request.url.includes('/projects/')) assert.equal(request.options.signal, undefined);
+  }
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), {
     officialBaseRevision: 2,
     draftBaseRevision: 7,
