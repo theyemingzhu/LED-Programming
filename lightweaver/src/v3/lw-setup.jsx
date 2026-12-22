@@ -29,7 +29,7 @@ import { recoverCardLights } from '../lib/cardLiveControl.js';
 import { cardConnectionOptionsFor, readStoredCardHost } from '../lib/cardConnection.js';
 import { getCardLinkState, isCardLinkConnected, noteCardRestartPlanned, noteCardRestartSettled } from '../lib/cardLink.js';
 import { waitForCardRestart } from '../lib/cardDeployment.js';
-import { resolveCardProject, describeResolvedCardProject } from '../lib/cardProjectResolver.js';
+import { resolveCardProject } from '../lib/cardProjectResolver.js';
 import { studioFingerprintForCard, studioFingerprintsForCard } from '../lib/cardCapabilityEvidence.js';
 import { isBenchProjectEvidence } from '../lib/benchConfig.js';
 import { readCardCommissioningVerification } from '../lib/cardInstallGate.js';
@@ -656,7 +656,7 @@ export function SetupScreen({
     pendingProbe: { current: null },
     probeSignature: { current: '' },
   });
-  const loadResolvedProject = async (match = resolution.resolved) => {
+  const loadResolvedProject = async (match = resolution.resolved, { showPatterns = false } = {}) => {
     if (!match?.project) return;
     setAdoptionError('');
     setAdoptionNotice('');
@@ -669,8 +669,7 @@ export function SetupScreen({
     // it gains the project-switch save barrier and the exact-card drift guards
     // it previously lacked. The current project is saved before the resolved
     // match replaces it, and the machine's verification callback records the
-    // installation — this screen keeps only its error surface, and stays on
-    // Setup with the installed project controls.
+    // installation. Only a deliberate saved-project choice goes to Patterns.
     await cardActions.adoptCardProject({
       strategy: 'resolved',
       selectionKey: resolvedMatchKey(match),
@@ -685,7 +684,7 @@ export function SetupScreen({
         if (ownerAskedToAdoptRef.current) setAdoptionError(state.message);
         else setAdoptionNotice(state.message);
       },
-      openPatterns: () => {},
+      openPatterns: () => { if (showPatterns) go('#screen=pattern'); },
     });
   };
 
@@ -1278,7 +1277,15 @@ export function SetupScreen({
     );
   };
 
-  const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview;
+  // A saved match is a project choice. There is no setup step to act on.
+  // Keep active light checks, installation and recovery in control of their own UI.
+  const chooseSavedProject = savedMatchLoadOffer && !sceneDraftReview
+    && (!installedHome || (installedProjectOpen && !autoPickupKey && !rememberedInstalled))
+    && !startOwnsPrimary && setupTask !== 'install-project' && !testing && !wiringTestActive
+    && !hasResumableCommissioning(commissioningFlow)
+    && (journey.taskId === 'load-matching-project' || journey.setupComplete);
+  const loadSavedProject = () => loadResolvedProject(resolution.resolved, { showPatterns: true });
+  const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject;
   const setupPhases = testing
     ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
     : missingPhases(journey);
@@ -1437,7 +1444,7 @@ export function SetupScreen({
         // Setting up a card is a quiet text action in the Status head, not a
         // banner. It stays on a finished card too: tests/first-action-walk and
         // first-find-wiring-journey rely on it to pair a different card.
-        const boardConnect = !startOwnsPrimary && !installIntentOpen && onOpenInstallerConnection;
+        const boardConnect = !startOwnsPrimary && !installIntentOpen && !chooseSavedProject && onOpenInstallerConnection;
         const body = (
           <>
             <div className="lw-status-grid">
@@ -1567,15 +1574,23 @@ export function SetupScreen({
               )}
               {openingInstalled && <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>}
               <span className={installedHome ? 'm lw-sr' : 'm'} aria-hidden={installedHome || undefined} data-testid="setup-progress">
-                {installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
+                {chooseSavedProject ? 'Saved project found' : installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
                   ? 'Setup complete'
                   : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
               </span>
             </div>
             {startActions}
-            {!openingInstalled && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
+            {!openingInstalled && !chooseSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
             <CheckForNewVersion />
-            {installedHome
+            {chooseSavedProject ? (
+              <div className="lw-saved-choice">
+                <p>{resolution.resolved.source === 'cloud' ? 'Your online project' : 'A project saved in this browser'} matches this card. Load it to open Patterns and choose what plays. Loading leaves the lights unchanged.</p>
+                <button type="button" className={journey.blackout ? 'btn' : 'btn primary'} data-testid="setup-load-matched" disabled={!exactTransport} onClick={byOwner(loadSavedProject)}>
+                  Load {resolution.resolved.project?.name || 'matching project'}
+                </button>
+                <button type="button" className="lw-link" onClick={() => go('#screen=layout&mode=draw')}>Keep editing your draft</button>
+              </div>
+            ) : installedHome
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>
               : <div className="lw-status-body">{body}</div>}
             {renderTodoStrip()}
@@ -1627,15 +1642,6 @@ export function SetupScreen({
         {/* The temporary bench setup is named by the status row's Project cell
             ("Temporary setup — not installed") and by the still-to-do list;
             a banner saying it a third time was cut with the rest. */}
-        {savedMatchLoadOffer && !installedHome && !sceneDraftReview && (
-          <section className="card-support-panel lw-setup-banner">
-            <h2>A saved project matches this exact card</h2>
-            <p>Load the matching project instead of replaying blank-card setup.</p>
-            <button type="button" className="btn primary" data-testid="setup-load-matched" onClick={byOwner(loadResolvedProject)}>
-              {resolution.resolved ? `Load ${describeResolvedCardProject(resolution.resolved)}` : 'Load matching project'}
-            </button>
-          </section>
-        )}
         {/* The connect phase renders these same two actions when its active
             task IS the unresolved card project, so the banner stands down
             rather than showing a second copy of them. */}

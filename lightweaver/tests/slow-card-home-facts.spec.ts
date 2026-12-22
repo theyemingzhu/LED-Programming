@@ -15,6 +15,7 @@ test('Card Home: a colour-order try on a card answering in 3 s ends on the strip
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await waitForCardProject(page);
   await page.evaluate(() => { window.location.hash = '#screen=card'; });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   const keys = page.getByTestId('fact-color-keys');
   await expect(keys).toBeVisible({ timeout: 20000 });
   const current = await keys.locator('[aria-pressed="true"]').innerText().catch(() => 'GRB');

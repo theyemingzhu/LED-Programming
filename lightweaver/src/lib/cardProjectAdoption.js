@@ -766,7 +766,11 @@ async function runResolvedStrategy(deps, {
       const cloudMetadata = activeCloudProjects.filter(project => (
         cardProjectId(project?.embeddedProjectId) === cardProjectId(evidence.projectId)
       ));
-      const cloudProjects = io.readCloudProject
+      // Setup can offer an exact browser copy before cloud documents are
+      // fetched. A later online match must not displace that selection.
+      // Unselected probes still prefer the cloud, and the browser record
+      // must pass both the fresh evidence check and post-save revalidation.
+      const cloudProjects = !selectionKey.startsWith('browser:') && io.readCloudProject
         ? await Promise.all(cloudMetadata.map(async metadata => ({
             ...metadata,
             ...(await io.readCloudProject(metadata.id)),

@@ -2,6 +2,7 @@
 // card, its firmware and the project it plays. Practice card, Fast timing: this
 // is wording, routing and open/close rules, not timing.
 import { test, expect } from '@playwright/test';
+import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { createDefaultProject } from '../src/lib/projectModel.js';
 import { readFile } from 'node:fs/promises';
 import { createCardSimulator, readyInstallProject } from './harness/cardSimulator';
@@ -121,10 +122,12 @@ test('it never opens by itself on Patterns; the chip shows a dot instead', async
   await expect(summary(page)).toBeVisible();
 });
 
-test('an older build shows Update ready as the one primary, and the separate update box stays away', async ({ page }) => {
+test('optional updates wait behind the chip during playback', async ({ page }) => {
   const card = await matchingCard(page, olderRelease);
   await openAt(page, card, '#screen=card');
-  await expect(summary(page)).toBeVisible({ timeout: 40000 });
+  await expect(page.getByTestId('play-patterns')).toBeVisible();
+  await expect(summary(page)).toBeHidden();
+  await chip(page).click();
   await expect(page.getByTestId('card-summary-firmware')).toContainText(`build ${olderRelease.buildNumber}`);
   await expect(page.getByTestId('card-summary-firmware-verdict')).toHaveText(`Update ready: build ${release.buildNumber}`);
   await expect(page.getByTestId('card-summary-update')).toHaveText('Update card');
@@ -164,6 +167,7 @@ test('with an older build and a differing project, the project gets the primary 
 test('Card keeps the specific project difference without a contradictory all-clear', async ({ page }) => {
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-draft-difference')).toContainText(/pixel count|light count|number of lights/i, { timeout: 40000 });
   await expect(page.getByTestId('card-health-line')).toHaveCount(0);
   await expect(page.getByText('Project matches', { exact: true })).toHaveCount(0);
@@ -184,11 +188,13 @@ test('a different project and an older build keep both actions together in the s
 test('Card offers new or existing projects on desktop and phone and protects unsaved edits', async ({ page }) => {
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   const start = page.getByRole('button', { name: 'Start a new project', exact: true });
   const load = page.getByRole('button', { name: 'Load an existing project', exact: true });
   await expect(page.getByTestId('setup-project-name-edit')).toBeVisible({ timeout: 40000 });
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    await load.scrollIntoViewIfNeeded();
     await expect(start).toBeInViewport({ ratio: 1 });
     await expect(load).toBeInViewport({ ratio: 1 });
     if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/card-' + width + '.png' });
@@ -229,7 +235,7 @@ test('Load an existing project opens a saved browser project without writing to 
   }, saved);
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');
-  await page.getByRole('button', { name: 'Load an existing project', exact: true }).click();
+  await page.getByRole('button', { name: 'Load another project', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Projects' });
   await library.getByRole('button', { name: 'Open Gallery Tree', exact: true }).click();
   await expect(library).toBeHidden();
@@ -237,28 +243,28 @@ test('Load an existing project opens a saved browser project without writing to 
   expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
 });
 
-test('Card leads with the current draft and keeps hardware choices out of the first view', async ({ page }) => {
+test('Card leads with playback and keeps the current draft available in Edit layout', async ({ page }) => {
   const card = await matchingCard(page, onRelease);
   await openAt(page, card, '#screen=card');
-  const chooser = page.getByRole('region', { name: 'Choose a project' });
-  const resume = chooser.getByRole('button', { name: 'Continue Matrix piece', exact: true });
-  const settings = chooser.getByRole('button', { name: 'Card setup and settings', exact: true });
+  const chooser = page.getByRole('region', { name: 'Project playback' });
+  const resume = chooser.getByRole('button', { name: 'Edit layout', exact: true });
+  const settings = chooser.getByRole('button', { name: 'Card settings', exact: true });
   const facts = page.getByTestId('card-facts');
-  await expect(facts).toBeVisible({ timeout: 40000 });
+  await expect(resume).toBeVisible({ timeout: 40000 });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(resume).toBeInViewport({ ratio: 1 });
     await expect(facts).not.toBeInViewport({ timeout: 2500 });
     await expect(page.getByTestId('setup-identity-row')).not.toBeInViewport();
     await expect(settings).toBeInViewport({ ratio: 1 });
-    await expect(chooser.getByRole('button').first()).toHaveAccessibleName('Continue Matrix piece');
+    await expect(chooser.getByRole('button').first()).toHaveAccessibleName('Play patterns');
   }
   await page.setViewportSize({ width: 1440, height: 844 });
   await settings.click();
   await expect(facts).toBeInViewport();
   await expect(page.getByTestId('topbar-projects')).toBeInViewport();
   if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/settings.png' });
-  await page.getByRole('button', { name: 'Back to projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to playback', exact: true }).click();
   await expect(resume).toBeInViewport({ ratio: 1 });
   await expect(facts).not.toBeInViewport();
   await resume.click();
@@ -277,4 +283,103 @@ test('Card with no draft starts with a new project and still offers saved work',
   await expect(chooser.getByRole('button', { name: 'Load an existing project' })).toBeInViewport();
   await expect(chooser.getByRole('button', { name: /^Continue / })).toHaveCount(0);
   if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/blank.png' });
+});
+
+for (const route of ['#screen=card', '#screen=card&section=setup&next=patterns']) {
+  test('Tree match opens a playable saved playlist from ' + route, async ({ page }) => {
+    const card = createCardSimulator({ ...cardState('installed-match'), ...onRelease, projectName: 'Tree' }, { cardId: CARD_ID });
+    await card.install(page);
+    const draft = await readyInstallProject(page, project => { project.id = card.state.projectId; project.name = 'Tree'; });
+    draft.devices.standaloneController.playlist = ['fire', 'ocean'].map(patternId => ({
+      id: 'pl-' + patternId, type: 'pattern', patternId, label: patternId, enabled: true,
+    }));
+    card.state.projectFingerprint = cardProjectFingerprint(draft);
+    expect(card.state.projectFingerprint).toBeTruthy();
+    await page.addInitScript(project => {
+      localStorage.setItem('lw_project_library_v1', JSON.stringify({
+        version: 1, records: [{ id: 'project-mxu2dvat-rtuubb', name: project.name, createdAt: 1, updatedAt: 1, projectVersion: project.version, project }],
+      }));
+    }, draft);
+    await openAt(page, card, route);
+    if (route === '#screen=card') await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+    const load = page.getByTestId('setup-load-matched');
+    await expect(load).toHaveText('Load Tree');
+    await expect(page.getByTestId('setup-todo')).toHaveCount(0);
+    for (const width of [1920, 1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await load.scrollIntoViewIfNeeded();
+      await expect(load).toBeInViewport({ ratio: 1 });
+      expect(await load.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/tree-' + width + '.png' });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await load.click();
+    await expect(page).toHaveURL(/screen=patterns?/);
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.lw_autosave_v3).devices.standaloneController.playlist.map((entry: any) => entry.patternId)
+    )).toEqual(['fire', 'ocean']);
+    const canvas = page.getByTestId('pattern-piece-preview').locator('canvas');
+    await expect(canvas).toBeVisible();
+    const frame = () => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+    const first = await frame();
+    await expect.poll(async () => (await frame()) !== first).toBe(true);
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/tree-playing.png' });
+    expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+    for (const id of ['fire', 'ocean']) {
+      const tile = page.locator('.pm-cards .pmcard[data-pattern-id="' + id + '"]');
+      await tile.click();
+      await expect(tile).toHaveClass(/\bon\b/);
+      const selected = await frame();
+      await expect.poll(async () => (await frame()) !== selected).toBe(true);
+    }
+  });
+}
+
+test('Play patterns leads on a connected Tree and changes only the installed playback', async ({ page }) => {
+  const spec = { ...cardState('installed-match'), ...onRelease, projectName: 'Tree', pixels: 553 };
+  const card = createCardSimulator(spec, { cardId: CARD_ID });
+  await card.install(page);
+  await readyInstallProject(page, project => { project.id = spec.projectId; project.name = 'Tree'; });
+  await openAt(page, card, '#screen=card');
+  await expect(page.getByTestId('setup-identity-connection')).toContainText('Connected');
+  const play = page.getByRole('button', { name: 'Play patterns', exact: true });
+  await expect(play).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('heading', { name: 'Tree is connected' })).toBeVisible();
+  await expect(page.getByText(/553 lights/).first()).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('card-facts')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Card settings', exact: true })).toBeInViewport();
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results-play/home-' + width + '.png' });
+  }
+  await play.click();
+  const controls = page.getByRole('dialog', { name: / controls$/ });
+  await expect(controls.getByTestId('card-control-pattern')).toBeEnabled();
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
+  const before = card.playingId();
+  await controls.getByRole('button', { name: 'Next pattern' }).click();
+  await expect.poll(() => card.playingId()).not.toBe(before);
+  await controls.getByRole('button', { name: 'Close card controls' }).click();
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  await expect(page.getByTestId('card-facts')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to playback' }).click();
+  await expect(play).toBeVisible();
+});
+
+test('Playback gives a single retry when the card pattern list cannot be read', async ({ page }) => {
+  const card = await matchingCard(page, onRelease);
+  await openAt(page, card, '#screen=card');
+  const open = page.getByTestId('play-patterns');
+  await expect(open).toBeEnabled();
+  const fail = (route: import('@playwright/test').Route) => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' });
+  await page.route('**/api/patterns*', fail);
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: / controls$/ });
+  await expect(drawer.getByRole('alert')).toContainText('Could not load the patterns', { timeout: 6000 });
+  await page.unroute('**/api/patterns*', fail);
+  await drawer.getByRole('button', { name: 'Try again' }).click();
+  await expect(drawer.getByTestId('card-control-pattern')).toBeEnabled();
+  await expect(drawer.getByRole('alert')).toHaveCount(0);
+  expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
 });

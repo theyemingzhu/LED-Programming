@@ -7,6 +7,15 @@ Prove records belong in their session folders.
 
 Status values: `queued`, `active`, `needs-eyes`, `blocked`, `done`.
 
+## Connected project playback — 2026-12-22
+
+Primary integrating codex/tree-playback. Play patterns opens installed controls
+without saving the draft. Settings holds project choices, setup and recovery.
+Exact browser matches survive a second online match. A return destination alone
+cannot start installation. Chromium practice card covered Tree on phone and
+desktop, pattern selection, blackout, retry after a failed read, saved matches
+and explicit replacement. No hardware writes. Physical Tree playback needs eyes.
+
 ## Card project choice — 2026-12-22
 
 Studio release candidate on codex/ship-card-chooser from build 3433. Continue
