@@ -61,6 +61,31 @@ async function finishHostedCheck(page: Page, card: CardSimulator) {
   await page.unrouteAll({ behavior: 'wait' });
 }
 
+for (const entry of ['Wi-Fi only', 'authorized USB cable', 'installer']) {
+  test('a dropped first status reply restores a paired card without USB on ' + entry, async ({ page }) => {
+    const card = await installCable(page, entry === 'authorized USB cable');
+    await installHttpsStudio(page, testBaseURL);
+    await page.addInitScript(({ cardId, host }) => {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: cardId, address: host, exactWritesRequired: true }));
+      localStorage.setItem('lw_chip_card_host', host);
+    }, { cardId, host });
+    let statusReads = 0;
+    await page.route('http://' + host + '/api/status*', route => {
+      if (route.request().method() === 'GET' && ++statusReads === 1) return route.abort('connectionreset');
+      return route.fallback();
+    });
+    await page.goto(STUDIO_ORIGIN + '/' + (entry === 'installer' ? '#screen=card&section=install' : ''), { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
+    await expect(page.getByTestId(entry === 'installer' ? 'preserving-update-panel' : 'card-installed-home')).toBeVisible();
+    expect(statusReads).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+    await expect(page.getByRole('button', { name: 'Erase card and install Lightweaver' })).toHaveCount(0);
+    expect(card.requests.filter(r => r.method === 'POST' && r.path !== '/api/owner/capability')).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 for (const fault of ['lost', 'slow'] as const) {
   for (const paired of [true, false]) {
     test('one cable session handles a ' + (fault === 'lost' ? 'lost USB reply' : 'slow Windows port open')
