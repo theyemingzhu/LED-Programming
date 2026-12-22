@@ -133,6 +133,7 @@ function makeInitialLayoutState(layout) {
       symmetryOfferDismissed: layout.symmetryOfferDismissed,
       sectionFamilies: layout.sectionFamilies,
       layerOrder: layout.layerOrder,
+      woodStack: layout.woodStack,
       editCounts: layout.editCounts,
       stripCountOverrides: layout.stripCountOverrides,
       stripDensities: layout.stripDensities,
@@ -301,6 +302,7 @@ function layoutRootReducer(state, action) {
         symmetry: null,
         sectionFamilies: [],
         layerOrder: [],
+        woodStack: null,
         patchBoard: action.patchBoard,
         wiring: wholeWiring(action.wiring, action.strips),
         selection: { kind: 'none', ids: [], entries: [], name: '' },
@@ -533,6 +535,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     symmetryOfferDismissed: layoutSymmetryOfferDismissed,
     sectionFamilies,
     layerOrder: layoutLayerOrder,
+    woodStack,
     patchBoard,
     wiring,
     starterPending,
@@ -578,6 +581,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
   ), [setLayoutField]);
   const setLayoutSymmetryOfferDismissed = useCallback(value => setLayoutField('symmetryOfferDismissed', value === true), [setLayoutField]);
   const setSectionFamilies    = useCallback(value => setLayoutField('sectionFamilies', value), [setLayoutField]);
+  const setWoodStack          = useCallback(value => setLayoutField('woodStack', value), [setLayoutField]);
   const setLayoutLayerOrder  = useCallback(value => setLayoutField('layerOrder', value), [setLayoutField]);
   const setPatchBoard        = useCallback(value => setLayoutField('patchBoard', value), [setLayoutField]);
 
@@ -960,6 +964,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
         symmetryOfferDismissed: layout.symmetryOfferDismissed === true,
         sectionFamilies: layout.sectionFamilies || [],
         layerOrder: layout.layerOrder || [],
+        woodStack: layout.woodStack || null,
         patchBoard: normalizePatchBoard(shouldSeedDefaultLayout ? defaults.layout.patchBoard : layout.patchBoard, restoredStrips),
         wiring: migrateWiring(layout.wiring, restoredStrips, layout.patchBoard),
       },
@@ -1129,6 +1134,8 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
         // Layers: only written when they carry a choice (groupingsLayoutFields),
         // so a project without layers saves exactly as it did before.
         ...groupingsLayoutFields(groupingsForProject(layoutGroupings, strips) || null),
+        // Only written once the owner has set it, so other projects save exactly as before.
+        ...(woodStack?.length ? { woodStack } : {}),
       },
       pattern: {
         activePatternId, palette, masterSpeed, masterBrightness, masterSaturation,
@@ -1166,7 +1173,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return embedCustomPatterns(project);
   }, [
     projectId, projectName, origin, cardBinding, expressionScenes, designedLooks, strips, allStrips, starterPending, viewBox, svgText, hidden, projectWarnings, patchBoard, wiring,
-    layoutLayers, layoutDensity, layoutPxPerMm, layoutEditCounts, layoutStripCountOverrides, layoutStripDensities, layoutLayerGroups, layoutGroupings, layoutSymmetry, layoutSymmetryOfferDismissed, sectionFamilies, layoutLayerOrder,
+    layoutLayers, layoutDensity, layoutPxPerMm, layoutEditCounts, layoutStripCountOverrides, layoutStripDensities, layoutLayerGroups, layoutGroupings, layoutSymmetry, layoutSymmetryOfferDismissed, sectionFamilies, layoutLayerOrder, woodStack,
     activePatternId, palette, masterSpeed, masterBrightness, masterSaturation,
     masterHueShift, gammaEnabled, gammaValue, patternParams, bpm, symSettings,
     motionSmoothing, sidesMirrored,
@@ -1450,6 +1457,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       sidesMirrored, setSidesMirrored,
       sectionFamilies, setSectionFamilies,
       layoutLayerOrder,  setLayoutLayerOrder,
+      woodStack, setWoodStack,
       patchBoard,        setPatchBoard,
       updatePatchBoard,
       wiring, updateWiring, compiledWiring, sideReflections, applyRunSectionConversion,

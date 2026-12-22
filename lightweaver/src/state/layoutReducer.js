@@ -56,6 +56,8 @@ export function createLayoutState(init = {}) {
     symmetryOfferDismissed: init.symmetryOfferDismissed === true,
     sectionFamilies: normalizeSectionFamilies(init.sectionFamilies, strips),
     layerOrder: init.layerOrder || [],
+    // Wood sheets and lights, front to back (lib/woodStack.js): null follows the artwork.
+    woodStack: init.woodStack || null,
     editCounts: init.editCounts || {},
     stripCountOverrides: init.stripCountOverrides || {},
     // Per-strip LED density (id → LEDs/m) — the density printed on the reel a
@@ -565,6 +567,7 @@ export function makeLayoutSnapshot(state) {
     symmetry: state.symmetry || null,
     sectionFamilies: state.sectionFamilies,
     layerOrder: state.layerOrder,
+    woodStack: state.woodStack || null,
     editCounts: state.editCounts,
     stripCountOverrides: state.stripCountOverrides,
     stripDensities: state.stripDensities,
@@ -596,6 +599,7 @@ export function applyLayoutSnapshot(state, snap, rebuild = identityRebuild) {
     symmetry: snap.symmetry || null,
     sectionFamilies: snap.sectionFamilies || [],
     layerOrder: snap.layerOrder,
+    woodStack: snap.woodStack || null,
     editCounts: snap.editCounts,
     stripCountOverrides: snap.stripCountOverrides,
     stripDensities: snap.stripDensities || {},

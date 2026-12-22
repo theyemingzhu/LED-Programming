@@ -1,3 +1,4 @@
+import { readWallView, writeWallView } from '../lib/wallView.js';
 import { ARTBOARD_EVENT, readArtboardShown, writeArtboardShown, readWireNumbersShown, writeWireNumbersShown } from '../lib/artboardView.js';
 import { LED_PREVIEW_EVENT, LED_PREVIEW_LEVELS, ledPreviewStep, nextLightStep, readLedPreviewLevel, writeLedPreviewLevel } from '../lib/ledPreviewLevel.js';
 import { THEME_EVENT, currentShade, currentTheme, setStudioTheme } from './Tweaks.jsx';
@@ -21,6 +22,8 @@ import { LayersPanel, LayersLockIcon } from './layout/layers/LayersPanel.jsx';
 import { useSideRail } from './layout/layers/dock/SideRail.jsx';
 import { useDockSecondWidth } from './layout/layers/dock/PanelDock.jsx';
 import { SIDE_WIDTH_EVENT } from './layout/layers/dock/workspaces.js';
+import { BuildPanel } from './layout/build/BuildPanel.jsx';
+import { resolveStack } from '../lib/woodStack.js';
 import { TimelineBar } from './layout/timeline/TimelineBar.jsx';
 import { CompsGrid } from './layout/comps/CompsGrid.jsx';
 import { useTimelineEngagement } from './layout/timeline/timelineEngagement.js';
@@ -516,6 +519,9 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     const own = WIRING_TOOL_IDS.includes(tool);
     if ((wiringTools && !own) || (!wiringTools && own && tool !== 'select' && tool !== 'scissors')) setTool('select');
   }, [wiringTools, tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Build is a third view of the same strips, not a saved mode: it opens over Arrange.
+  const [buildOpen, setBuildOpen] = useState(false);
+  const openBuild = () => { if (layersMode !== 'arrange') changeLayersMode('arrange'); setBuildOpen(true); };
   const changeLayersMode = (nextMode, nextLocked = wiringLocked) => {
     writeMode(projectId, nextMode);
     writeLocked(projectId, nextLocked);
@@ -751,6 +757,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     if (pathSel.length > 0 || (selLayer && !existingStrip)) state.clearLayoutSelection?.();
   };
   const chooseLayersMode = nextMode => {
+    setBuildOpen(false);
     setShapesOpen(false);
     setSpecsOpen(false);
     setSideTab('layers');
@@ -837,7 +844,21 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
   const lightsDown = useLightsDown({ playing: Boolean(previewPlaying) });
   // Desktop canvas chrome: Control bar, rulers and status bar (canvas-chrome.css).
   const canvasChrome = !phone && !installerSetup;
+  // Wall view (Arrange only): the piece as it hangs. Wiring keeps its numbered chips.
+  const [wallView, setWallView] = useState(readWallView);
+  const wallAvailable = Boolean(canvasChrome) && layersMode !== 'wiring';
+  // The Build tab always shows the piece as it hangs; elsewhere it is the View switch.
+  const buildShown = Boolean(canvasChrome) && buildOpen && layersAvailable && showLayers && !specsOpen;
+  const stack = useMemo(() => resolveStack(state.woodStack, layers, strips), [state.woodStack, layers, strips]);
+  const wallOn = strips.length > 0 && (buildShown || (wallAvailable && wallView));
+  const wallLit = useRef(false);
+  useEffect(() => {
+    // It opens lit: a dark wall shows nothing. Turning Light off afterwards is respected.
+    if (wallOn && !wallLit.current && !showLight) toggleShowLight();
+    wallLit.current = wallOn;
+  }, [wallOn, showLight, toggleShowLight]);
   const viewOptions = {
+    wallView, onToggleWallView: wallAvailable ? () => setWallView(writeWallView(!wallView)) : null,
     smartGuides, onToggleGuides: toggleSmartGuides,
     boundingBox, onToggleBoundingBox: () => setBoundingBox(!boundingBox),
     showSelection, onToggleShowSelection: () => setShowSelection(!showSelection),
@@ -904,6 +925,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
     chrome: canvasChrome ? {
       controlBar: showLayers && !specsOpen, onControlSlot: setControlSlot,
       rulers, pxPerMm: state.pxPerMm, projectId,
+      wallView: wallOn, stack, theme: `${theme}-${shade}`,
     } : null,
     liveFrameRef,
     wireMarks: layersMode === 'wiring' && wireNumbersShown,
@@ -1466,6 +1488,7 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
           {showLayers && !specsOpen && <LayersPanel state={state} actionsRef={wiringActionsRef} liveFrameRef={liveFrameRef} liveSlot={liveSlot} exploreSlot={exploreSlot} controlSlot={canvasChrome && !specsOpen ? controlSlot : null} livePhone={phone} onGuideStrip={setGuideStripId} onCutPreview={setCutPreview}
                                                  onPatternDrop={setPatternDrop} onPatternLanded={setPatternLanded}
                                                  mode={layersMode} wiringLocked={wiringLocked}
+                                                 build={canvasChrome ? { open: buildShown, onOpen: openBuild, panel: <BuildPanel state={state} stack={stack} wiringLocked={wiringLocked}/> } : null}
                                                  sideCollapse={!phone && !sideRail.on ? { onToggle: () => sideRail.setCollapsed(true) } : null}
                                                  toolsAvailable={toolStrip}
                                                  onMode={chooseLayersMode}

@@ -291,6 +291,8 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('menu-root').getByRole('menuitem')).toHaveText(['File', 'View', 'Help']);
+    // The menu takes the keyboard a frame after it opens.
+    await expect(page.getByTestId('menu-root').getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('menu-file-list')).toBeVisible();
     await expect(page.getByTestId('menu-item-file-new')).toBeFocused();
@@ -322,4 +324,21 @@ test.describe('round two: selection craft, LED detail, compact panels, menus, fi
     await expect.poll(async () => Number(await page.getByTestId('probe-field').inputValue())).toBeGreaterThan(60);
     await expect(slider).toHaveCount(0);
   });
+});
+
+test('Wall view is a switch in View: it keeps the strips selectable and turning it off brings the LED chips back', async ({ page }) => {
+  await openFence(page);
+  await expect(page.locator('[data-strip-chips]').first()).toBeAttached();
+  await openMenu(page, 'view');
+  await page.getByTestId('menu-item-view-wall').click();
+  await expect(page.getByTestId('layout-wall-view')).toBeVisible();
+  await expect(page.getByTestId('layout-light')).not.toHaveAttribute('data-light-step', '0');
+
+  await page.getByTestId('layer-row-l1').click();
+  await expect(page.getByTestId('control-bar-name')).toHaveText('Left bars');
+
+  await openMenu(page, 'view');
+  await page.getByTestId('menu-item-view-wall').click();
+  await expect(page.getByTestId('layout-wall-view')).toHaveCount(0);
+  await expect(page.locator('[data-strip-chips]').first()).toBeAttached();
 });
