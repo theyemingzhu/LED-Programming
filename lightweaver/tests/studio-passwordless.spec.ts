@@ -179,14 +179,13 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   const requests = await installSignInFixture(page, { owner: true });
   await page.goto('/#screen=layout');
   await page.getByTestId('topbar-projects').click();
-  await page.getByRole('button', { name: 'People and access', exact: true }).click();
-  const library = page.getByTestId('home-people-page');
-  // Account management is folded away until the owner asks for it.
-  await expect(library.getByLabel('New account email')).toBeHidden();
-  await library.getByText('Manage accounts').click();
+  await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
+  const library = page.getByTestId('home-account-page');
+  await library.getByRole('button', { name: 'Art Owners', exact: true }).click();
+  await expect(library.getByLabel('New account email')).toBeVisible();
   await library.getByLabel('New account email').fill('buyer@example.test');
   await library.getByLabel('New account display name').fill('Artwork buyer');
-  await library.getByLabel('New account role').selectOption('customer');
+  await expect(library.getByLabel('New account role')).toHaveValue('customer');
   await library.getByRole('button', { name: 'Add account' }).click();
   const account = library.getByTestId('account-row');
   await expect(account).toContainText('buyer@example.test');
@@ -200,11 +199,15 @@ test('an account that came from the staff list says so and points removal to the
   await installSignInFixture(page, { owner: true, staffAccount: true });
   await page.goto('/#screen=layout');
   await page.getByTestId('topbar-projects').click();
-  await page.getByRole('button', { name: 'People and access', exact: true }).click();
-  const library = page.getByTestId('home-people-page');
-  await library.getByText('Manage accounts').click();
+  await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
+  const library = page.getByTestId('home-account-page');
+  await library.getByRole('button', { name: 'Workers', exact: true }).click();
+  await expect(library.getByLabel('New account role')).toHaveValue('worker');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(library.getByRole('button', { name: 'Add account' })).toBeVisible();
   const rows = library.getByTestId('account-row');
   await expect(rows).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('worker-phone.png') });
   const crew = rows.filter({ hasText: 'crew@example.test' });
   await expect(crew).toContainText('From the staff list');
   await expect(crew.getByTestId('staff-list-removal-note')).toContainText('take them off the staff list');
@@ -213,15 +216,13 @@ test('an account that came from the staff list says so and points removal to the
   await expect(byHand.getByTestId('staff-list-removal-note')).toHaveCount(0);
 });
 
-test('the top bar opens the centred sign-in, and a Google return lands on the same screen', async ({ page }) => {
+test('the top bar opens Account, and a Google return lands on the same screen', async ({ page }) => {
   await installSignInFixture(page);
   await page.goto('/#screen=layout');
   await renameDraft(page, 'Top bar draft');
   await page.getByTestId('topbar-account').click();
-  const signIn = page.getByRole('dialog', { name: 'Sign in' });
-  await expect(signIn).toBeVisible();
-  await expect(signIn.getByText('stays signed in')).toBeVisible();
-  await signIn.getByRole('button', { name: 'Not now' }).click();
+  const signIn = page.getByTestId('home-account-page');
+  await signIn.getByRole('button', { name: 'Continue without signing in' }).click();
   await expect(signIn).toHaveCount(0);
   await page.getByTestId('topbar-account').click();
   await signIn.getByRole('button', { name: 'Continue with Google' }).click();
@@ -231,7 +232,21 @@ test('the top bar opens the centred sign-in, and a Google return lands on the sa
   await expect(page).toHaveURL(/\/#screen=layout$/);
   // Signed in: the same control now names the account and can sign out.
   await page.getByTestId('topbar-account').click();
-  const account = page.getByRole('dialog', { name: 'Your account' });
+  const account = page.getByTestId('home-account-page');
   await expect(account.getByTestId('cloud-account-session')).toContainText('Studio member');
   await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
+test('Account opens directly and explains why a new worker may receive no code', async ({ page }) => {
+  await installSignInFixture(page);
+  await page.goto('/#screen=layout');
+  await expect(page.getByTestId('topbar-account')).toHaveText('Account', { timeout: 4000 });
+  await page.getByTestId('topbar-account').click();
+  const account = page.getByTestId('home-account-page');
+  await expect(account).toContainText('Only approved email addresses');
+  await account.getByLabel('Email address').fill('new-worker@example.test');
+  await account.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(account).toContainText('No code?');
+  await expect(account).toContainText(/owner/i);
+  await expect(account.getByText('Manage accounts')).toHaveCount(0);
 });

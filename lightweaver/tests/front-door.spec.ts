@@ -29,7 +29,7 @@ test('a first visit to the bare address shows the door, and the Studio is one bu
   await strangerAt(page);
   const door = page.getByTestId('front-door');
   await expect(door.getByRole('heading', { name: 'Lightweaver' })).toBeVisible();
-  await expect(door).toContainText('Light for artworks. Sign in to open the lights of a piece you hold, or open the Studio to build one.');
+  await expect(door).toContainText('Start designing without signing in. Sign in later to save online.');
   await expect(door.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(door.getByTestId('owner-help')).toContainText('hello@mandalacodes.com');
   await expect(door.getByTestId('privacy-help-link')).toHaveText('Privacy and help');

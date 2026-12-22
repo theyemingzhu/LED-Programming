@@ -1,13 +1,13 @@
 // The left column's list of places. Each is a button; the open one is pressed.
-export function HomeNav({ page, onChange, showPeople, showArchived }) {
+export function HomeNav({ page, onChange, showArchived }) {
   const entries = [
     ['recent', 'Recent'],
+    ['account', 'Account'],
     ['online', 'Online library'],
     ['device', 'On this device'],
     ['files', 'Files on this computer'],
     ['artworks', 'Artworks and places'],
     ['cards', 'Cards'],
-    ...(showPeople ? [['people', 'People and access']] : []),
     ...(showArchived ? [['archived', 'Archived']] : []),
   ];
   return (
