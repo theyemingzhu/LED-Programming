@@ -1,3 +1,4 @@
+import { drawPreviewGlow, resizePreview, shouldPaintPreview } from '../lib/previewGlow.js';
 import { evolvePace } from '../lib/evolve.js';
 import { useEffect, useRef, useMemo, useState } from 'react';
 import {
@@ -92,7 +93,7 @@ function whiteHighlightAlpha(r, g, b, brightness) {
   return clamp(nearWhite * brightness * 0.18, 0, 0.18);
 }
 
-// Pure canvas draw — no React, no DOM elements per LED, GPU shadowBlur for glow
+// Pure canvas draw — no React, no DOM elements per LED, offscreen glow
 function renderFrame(canvas, t, p) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
@@ -121,6 +122,10 @@ function renderFrame(canvas, t, p) {
 
   // ViewBox → canvas pixel mapping (letterbox, maintain aspect ratio)
   const scale = Math.min(W / vb.w, H / vb.h);
+  // Absolute radii are tuned at native resolution. Shrink those limits
+  // together with the backing store to keep the same apparent LED sizes.
+  const px = canvas._previewScale ?? 1;
+  const clampPx = (value, min, max) => clamp(value, min * px, max * px);
   const offX  = (W - vb.w * scale) / 2 - vb.x * scale;
   const offY  = (H - vb.h * scale) / 2 - vb.y * scale;
   const toX = x => x * scale + offX;
@@ -183,7 +188,7 @@ function renderFrame(canvas, t, p) {
 
   // ── Physical strip paths — visible structure, dim enough for patterns to read ─
   if (stripData.length) {
-    const lineWidth = clamp(medianSpacing * scale * 0.17, 1.0, 3.4);
+    const lineWidth = clampPx(medianSpacing * scale * 0.17, 1.0, 3.4);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -193,7 +198,7 @@ function renderFrame(canvas, t, p) {
       if (leds.length < 2) continue;
       const strokeRail = () => {
         ctx.strokeStyle = 'rgba(70, 132, 164, 0.13)';
-        ctx.lineWidth = lineWidth + 1.2;
+        ctx.lineWidth = lineWidth + 1.2 * px;
         ctx.stroke();
         ctx.strokeStyle = 'rgba(156, 196, 220, 0.18)';
         ctx.lineWidth = lineWidth;
@@ -209,7 +214,7 @@ function renderFrame(canvas, t, p) {
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.strokeStyle = 'rgba(70, 132, 164, 0.13)';
-          ctx.lineWidth = (lineWidth + 1.2) / scale;
+          ctx.lineWidth = (lineWidth + 1.2 * px) / scale;
           ctx.stroke(path);
           ctx.strokeStyle = 'rgba(156, 196, 220, 0.18)';
           ctx.lineWidth = lineWidth / scale;
@@ -236,58 +241,22 @@ function renderFrame(canvas, t, p) {
   // hundred pixels wide. On a canvas the size of Pattern Lab's stage the LEDs
   // sit ~50px apart and every one of these clamps saturates, so the piece
   // renders as specks on black — you cannot judge a pattern from it. `ceil`
-  // scales the ceilings with the canvas the caller actually has. It defaults
-  // to 1, so every existing screen renders byte-identically.
+  // scales the ceilings with the canvas the caller actually has.
   const ceil = Number.isFinite(dotCeiling) && dotCeiling > 0 ? dotCeiling : 1;
   if (glow > 0) {
-    const sp    = clamp(medianSpacing * scale, 2, 18 * ceil);
-    const TAU   = Math.PI * 2;
-    const dotPx = clamp(sp * dotSize * 0.40, 1.8, 6.8 * ceil);
-    const wBlur = clamp(sp * glow * 1.08, 3.0, 22 * ceil).toFixed(1);
-    const tBlur = clamp(sp * glow * 0.36, 1.2, 7.2 * ceil).toFixed(1);
+    const sp    = clampPx(medianSpacing * scale, 2, 18 * ceil);
+    const dotPx = clampPx(sp * dotSize * 0.40, 1.8, 6.8 * ceil);
+    const wBlur = clampPx(sp * glow * 1.08, 3.0, 22 * ceil);
+    const tBlur = clampPx(sp * glow * 0.36, 1.2, 7.2 * ceil);
 
-    // Reuse offscreen canvas across frames
-    if (!canvas._glow || canvas._glow.width !== W || canvas._glow.height !== H) {
-      canvas._glow = document.createElement('canvas');
-      canvas._glow.width  = W;
-      canvas._glow.height = H;
-    }
-    const off  = canvas._glow;
-    const octx = off.getContext('2d');
-
-    octx.clearRect(0, 0, W, H);
-    for (const sd of stripData) {
-      octx.globalAlpha = stripDisplayAlpha(sd, dimmedStripIds);
-      for (const l of sd.leds) {
-        if ((l.r | l.g | l.b) === 0) continue;
-        octx.fillStyle = `rgb(${l.r},${l.g},${l.b})`;
-        octx.beginPath();
-        octx.arc(toX(l.x), toY(l.y), dotPx, 0, TAU);
-        octx.fill();
-      }
-    }
-    octx.globalAlpha = 1;
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
-    // Wide ambient halo
-    ctx.globalAlpha = clamp(glow * 0.14, 0.04, 0.20);
-    ctx.filter = `blur(${wBlur}px)`;
-    ctx.drawImage(off, 0, 0);
-
-    // Tight corona
-    ctx.globalAlpha = clamp(0.24 + glow * 0.14, 0.26, 0.44);
-    ctx.filter = `blur(${tBlur}px)`;
-    ctx.drawImage(off, 0, 0);
-
-    ctx.filter = 'none';
-    ctx.restore();
+    drawPreviewGlow(ctx, {
+      glow, dotPx, wBlur, tBlur, stripData, toX, toY, stripDisplayAlpha, dimmedStripIds,
+    });
   }
 
   // ── Core dots — individual LED colors ────────────────────────────────────
   if (heat) {
-    const heatR = clamp(medianSpacing * scale * Math.max(0.5, dotSize) * 0.95, 3, 18);
+    const heatR = clampPx(medianSpacing * scale * Math.max(0.5, dotSize) * 0.95, 3, 18);
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     for (const sd of stripData) {
@@ -302,11 +271,11 @@ function renderFrame(canvas, t, p) {
     ctx.restore();
   }
 
-  const sp = clamp(medianSpacing * scale, 2, 18 * ceil);
-  const beadR = clamp(sp * dotSize * 0.28, 1.2, 4.3 * ceil);
-  const coronaR = clamp(sp * dotSize * 0.42, 2.2, 7.5 * ceil);
-  const coreR = clamp(sp * dotSize * 0.34, 1.25, 6.5 * ceil);
-  const centerR = clamp(coreR * 0.38, 0.55, 2.1);
+  const sp = clampPx(medianSpacing * scale, 2, 18 * ceil);
+  const beadR = clampPx(sp * dotSize * 0.28, 1.2, 4.3 * ceil);
+  const coronaR = clampPx(sp * dotSize * 0.42, 2.2, 7.5 * ceil);
+  const coreR = clampPx(sp * dotSize * 0.34, 1.25, 6.5 * ceil);
+  const centerR = clampPx(coreR * 0.38, 0.55, 2.1);
   const TAU = Math.PI * 2;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
@@ -363,13 +332,13 @@ function renderFrame(canvas, t, p) {
     const TAU2 = Math.PI * 2;
 
     ctx.save();
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.5 * px;
     ctx.strokeStyle = 'rgba(120, 220, 255, 0.6)';
 
     if (type === 'radial' || type === 'kaleido') {
       const n = Math.max(2, type === 'kaleido' ? (symSettings.slices || 6) : (symSettings.count || 8));
       const base = (symSettings.phase || 0) * TAU2;
-      ctx.setLineDash([5, 5]);
+      ctx.setLineDash([5 * px, 5 * px]);
       for (let k = 0; k < n; k++) {
         const ang = base + k * TAU2 / n;
         ctx.beginPath();
@@ -381,11 +350,11 @@ function renderFrame(canvas, t, p) {
       // Rotate handle at the first seam
       const hx = toX(cvbx + Math.cos(base) * rvb), hy = toY(cvby + Math.sin(base) * rvb);
       ctx.fillStyle = 'rgba(120, 220, 255, 0.95)';
-      ctx.beginPath(); ctx.arc(hx, hy, 6.5, 0, TAU2); ctx.fill();
+      ctx.beginPath(); ctx.arc(hx, hy, 6.5 * px, 0, TAU2); ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-      ctx.beginPath(); ctx.arc(hx, hy, 6.5, 0, TAU2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hx, hy, 6.5 * px, 0, TAU2); ctx.stroke();
     } else if (typeof type === 'string' && type.startsWith('mirror')) {
-      ctx.setLineDash([5, 5]);
+      ctx.setLineDash([5 * px, 5 * px]);
       if (type === 'mirror-v' || type === 'mirror-hv') {
         ctx.beginPath(); ctx.moveTo(cxp, 0); ctx.lineTo(cxp, H); ctx.stroke();
       }
@@ -398,8 +367,8 @@ function renderFrame(canvas, t, p) {
     // Hub
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.fillStyle = 'rgba(120, 220, 255, 0.95)';
-    ctx.beginPath(); ctx.arc(cxp, cyp, 9, 0, TAU2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cxp, cyp, 3.6, 0, TAU2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cxp, cyp, 9 * px, 0, TAU2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cxp, cyp, 3.6 * px, 0, TAU2); ctx.fill();
     ctx.restore();
   }
 
@@ -609,11 +578,9 @@ export function PatternPreview({
     if (!canvas) return;
     const setSize = () => {
       const dprCap = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--preview-dpr')) || 1;
-      const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap));
       const w = canvas.clientWidth  || canvas.offsetWidth  || 800;
       const h = canvas.clientHeight || canvas.offsetHeight || 600;
-      canvas.width  = w * dpr;
-      canvas.height = h * dpr;
+      resizePreview(canvas, w, h, window.devicePixelRatio || 1, dprCap, compactRibbon);
     };
     setSize();
     const ro = new ResizeObserver(setSize);
@@ -623,7 +590,7 @@ export function PatternPreview({
       ro.disconnect();
       window.removeEventListener('lw-preview-settings', setSize);
     };
-  }, []);
+  }, [compactRibbon]);
 
   useEffect(() => {
     generationRef.current++;
@@ -636,6 +603,7 @@ export function PatternPreview({
   // Single persistent RAF loop — never restarts, reads fresh propsRef each tick
   useEffect(() => {
     let last = performance.now();
+    let paintedFn;
     let alive = true, busy = false, failedGeneration = null;
     const service = createPatternFrameService();
     const tick = (now) => {
@@ -683,10 +651,9 @@ export function PatternPreview({
       }
 
       const canvas = canvasRef.current;
-      const minFrameMs = p.targetFps > 0 ? 1000 / p.targetFps : 0;
-      const shouldRender = p.playing
-        ? now - staticRenderRef.current >= minFrameMs
-        : now - staticRenderRef.current > 250;
+      const shouldRender = shouldPaintPreview(
+        p.playing, now - staticRenderRef.current, p.targetFps, p.activeFn, paintedFn,
+      );
       if (canvas?.width && canvas?.height && shouldRender) {
         const renderDt = lastRenderRef.current
           ? Math.min((now - lastRenderRef.current) / 1000, 0.25)
@@ -697,6 +664,7 @@ export function PatternPreview({
             previousPixels: previousPixelsRef.current,
             frameDt: renderDt,
           });
+          paintedFn = p.activeFn;
           previousPixelsRef.current = pixels;
           staticRenderRef.current = now;
           lastRenderRef.current = now;
