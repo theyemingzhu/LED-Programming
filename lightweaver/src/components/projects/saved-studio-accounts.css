@@ -50,6 +50,9 @@
 .saved-accounts .studio-sign-in { min-width: 0; }
 .home-account .cloud-account-session, .home-account .cloud-account-admin:not([open]) { max-width: 560px; }
 .home-account details.cloud-account-admin:not([open]) { display: block; padding-block: var(--space-3); }
+/* Don't show two email forms at once. Leave an unsent Owner form mounted so
+   cancelling the second sign-in restores the fields exactly as they were. */
+.saved-accounts[data-adding] ~ details.cloud-account-admin { display: none; }
 .home-account .cloud-identity { justify-items: start; gap: 2px; }
 .home-account .cloud-identity > strong { font-size: var(--text-body); }
 .home-account .cloud-identity > span { color: var(--text-mid); }

@@ -104,6 +104,29 @@ const identity = (page: Page) => page.getByTestId('cloud-account-session');
 const saved = (page: Page) => page.getByRole('region', { name: 'Accounts on this browser' });
 const writes = (state: Awaited<ReturnType<typeof browserSession>>) => state.calls.filter(call => call.method === 'POST').map(call => call.path);
 
+test('adding a sign-in shows one task and Cancel restores the unsent Owner form', async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 718 });
+  const state = await browserSession(context, baseURL!, first, [second]);
+  await launch(page);
+  const panel = await openAccounts(page);
+  await panel.getByText('Manage accounts', { exact: true }).click();
+  const email = panel.getByLabel('New account email');
+  await email.fill('future@example.test');
+  const use = named(page, 'Use another account');
+  await use.click();
+  await expect(named(page, 'Continue with Google')).toBeInViewport({ ratio: 1 });
+  await expect(email).toBeHidden();
+  await expect(named(page, 'End all sessions here')).toBeHidden();
+  await expect(named(page, 'Switch to Woven Light')).toBeHidden();
+  await expect(saved(page).getByLabel('Email address')).toBeVisible();
+  await saved(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(use).toBeFocused();
+  await expect(email).toBeVisible();
+  await expect(email).toHaveValue('future@example.test');
+  await expect(named(page, 'Switch to Woven Light')).toBeVisible();
+  expect(writes(state)).toEqual([]);
+});
+
 test('a trusted browser can add by Google, switch back and reopen without another login', async ({ page, context, baseURL }) => {
   const state = await browserSession(context, baseURL!);
   await launch(page);

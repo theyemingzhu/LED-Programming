@@ -73,9 +73,11 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
   if (!list || (!signedIn && !list.accounts.length && !notice)) return null;
   const { accounts, limit } = list;
   const full = accounts.length >= limit;
+  const showSignIn = signedIn && canAdd && !full && adding;
   return (
-    <section className="saved-accounts" aria-label="Accounts on this browser" aria-busy={busy}>
-      {accounts.length > 0 && (
+    <section className="saved-accounts" aria-label="Accounts on this browser" aria-busy={busy}
+      data-adding={showSignIn || undefined}>
+      {!showSignIn && accounts.length > 0 && (
         <>
           <strong>Switch account</strong>
           {accounts.map(account => {
@@ -114,7 +116,7 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
           </button>
         )}
         {signedIn && canAdd && full && <span>Remove a saved sign-in to add another.</span>}
-        {accounts.length > 0 && (
+        {!showSignIn && accounts.length > 0 && (
           <button type="button" className="btn ghost-sm" disabled={busy} onClick={() => {
             if (!window.confirm('Sign out of every Lightweaver account on this browser? Local drafts will stay here.')) return;
             void change(async () => {
@@ -124,7 +126,7 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
           }}>End all sessions here</button>
         )}
       </div>
-      {signedIn && canAdd && !full && adding && (
+      {showSignIn && (
         <PasswordlessSignIn methods={methods} variant="another" origin={origin} googleOutcome={returnMessage} onPending={setAuthorizing}
           beforeSignIn={savedAccounts.remember} expectedAccount={session.username} onSignedIn={savedAccounts.afterSignIn} />
       )}
