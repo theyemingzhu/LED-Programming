@@ -443,6 +443,19 @@ export async function probeCardTransport({
   }
 }
 
+// A USB hello gives us one station address to check. A dropped GET may
+// have no reply at all. Allow one more read within the normal four-second
+// probe budget. An HTTP refusal, malformed reply or mismatch stands.
+export async function probeUsbStation(options, stillCurrent, probe = probeCardTransport) {
+  const read = () => probe({ ...options, pinLocalHandoff: true, timeoutMs: 1800 });
+  const first = await read();
+  if (first?.reason !== 'direct-unavailable'
+    || !['TypeError', 'AbortError', 'TimeoutError'].includes(first.cause?.name)
+    || options.signal?.aborted || !stillCurrent()) return first;
+  await new Promise(resolve => setTimeout(resolve, 220));
+  return options.signal?.aborted || !stillCurrent() ? first : read();
+}
+
 export function activateCardTransport(probe, {
   expectedCardId = readPersistedCardIdentity()?.id || '',
   expectedPersistedCardId = readPersistedCardIdentity()?.id || '',

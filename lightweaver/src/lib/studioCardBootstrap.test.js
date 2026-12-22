@@ -40,6 +40,25 @@ test('stale DHCP address heals with one authorized hello and one independent sam
   assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, 'save ' + next]);
 });
 
+test('a dropped verification after DHCP can repeat only the same read while the pairing is current', async () => {
+  for (const scenario of ['lost', 'timeout', 'switched', 'cancelled during pause']) {
+    const { options, calls, paired, next } = changedAddress();
+    const probe = options.probeTransport;
+    let reads = 0;
+    options.probeTransport = async args => {
+      const result = await probe(args);
+      if (args.host !== next || ++reads > 1) return result;
+      if (scenario === 'switched') paired.pickerSelectionId = 'other';
+      if (scenario === 'cancelled during pause') setTimeout(() => { paired.pickerSelectionId = 'other'; }, 25);
+      const cause = scenario === 'timeout' ? new DOMException('Timed out', 'AbortError') : new TypeError('reset');
+      return { connected: false, reason: 'direct-unavailable', cause };
+    };
+    await bootstrapStudioCardConnection(options);
+    const success = scenario === 'lost' || scenario === 'timeout';
+    assert.deepEqual(calls, [paired.address, 'grant', 'hello', next, ...(success ? [next, 'save ' + next] : [])], scenario);
+  }
+});
+
 test('only a top-level secure Studio tab can reuse its website USB grant for a paired card', async t => {
   const previous = globalThis.window;
   t.after(() => {

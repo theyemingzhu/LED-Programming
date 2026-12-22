@@ -174,6 +174,22 @@ test('a verified cable replaces the old network search while both setup addresse
     .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
 });
 
+test('one lost status reply after the USB hello needs neither another click nor another port open', async ({ page }) => {
+  const card = await firstStart(page, true);
+  let reads = 0;
+  await page.route(`http://${host}/api/status*`, route => {
+    if (++reads === 1) return route.abort('connectionreset');
+    return route.fallback();
+  });
+  await page.getByTestId('first-run-card-door').click();
+  await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+  expect(reads).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 1, closes: 1, commands: ['hello'] });
+  expect(card.state.bootId).toBe('boot-matrix-1');
+  await expect(page.getByRole('button', { name: 'Inspect card over USB' })).toHaveCount(0);
+});
+
 test('a restart between USB and Wi-Fi offers recovery without pairing a stale card', async ({ page }) => {
   await firstStart(page, true, 'previous-boot');
   await page.getByTestId('first-run-card-door').click();
