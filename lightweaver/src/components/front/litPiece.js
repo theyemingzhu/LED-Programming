@@ -71,13 +71,19 @@ function build(gl) {
   return program;
 }
 
+// With no graphics chip the drawing holds up the whole page, clicks included.
+function drawsInSoftware(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+}
+
 /**
- * Starts the piece. Returns null when this browser cannot draw it (the page then
+ * Starts the piece. Returns null when this browser cannot draw it well (the page then
  * keeps its still picture). `onPlaced(count)` hears how many lights are placed.
  */
 export function startLitPiece({ canvas, scroller, sections, still = false, onPlaced = () => {}, onFailed = () => {}, onTooSlow = () => {} }) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
-  const program = gl && build(gl);
+  const program = gl && !drawsInSoftware(gl) && build(gl);
   if (!program) return null;
   const at = new Map();
   const u = name => { if (!at.has(name)) at.set(name, gl.getUniformLocation(program, name)); return at.get(name); };
@@ -142,7 +148,7 @@ export function startLitPiece({ canvas, scroller, sections, still = false, onPla
 
     // Keep it smooth: fewer pixels first, then hold still.
     if (++seen > 6) {
-      slow = gap > 26 ? slow + 1 : Math.max(0, slow - 1);
+      slow = gap > 26 ? slow + gap / 26 : Math.max(0, slow - 1);
       if (slow > 12) {
         slow = 0; seen = 0;
         if (quality > 0.55) quality *= 0.72;

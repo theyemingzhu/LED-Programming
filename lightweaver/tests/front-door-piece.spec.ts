@@ -21,7 +21,15 @@ test.beforeEach(async ({ page }) => {
   const fixture = new LibraryFixture(null, 'nobody@example.test');
   fixture.markFrontDoorSeen = false;
   await fixture.install(page);
-  await page.addInitScript(() => { (window as any).__lwFrontDoor = 'on'; });
+  await page.addInitScript(() => {
+    (window as any).__lwFrontDoor = 'on';
+    // The page refuses a software renderer; this spec has nothing else to draw with.
+    (window as any).__drawInSoftware = true;
+    const real = WebGL2RenderingContext.prototype.getExtension as any;
+    (WebGL2RenderingContext.prototype as any).getExtension = function (name: string) {
+      return (window as any).__drawInSoftware && name === 'WEBGL_debug_renderer_info' ? null : real.call(this, name);
+    };
+  });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(door(page)).toBeVisible();
 });
@@ -47,4 +55,10 @@ test('each part of the piece keeps its own pattern', async ({ page }) => {
   // Mixed parts: no one pattern is the whole piece's.
   await part.getByRole('button', { name: 'All' }).click();
   await expect(pattern.locator('[aria-pressed="true"]')).toHaveCount(0);
+});
+
+test('a computer with no graphics chip gets the picture, so the page still answers at once', async ({ page }) => {
+  await page.addInitScript(() => { delete (window as any).__drawInSoftware; });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(door(page)).toHaveClass(/is-picture/);
 });
