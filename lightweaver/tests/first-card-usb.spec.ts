@@ -54,9 +54,9 @@ async function firstStart(page: Page, granted: boolean, bootId = 'boot-matrix-1'
 }
 
 async function finishHostedCheck(page: Page) {
-  // Connection can finish while the website is still loading tools for
-  // other screens. Let the local HTTPS fixture finish those requests.
-  await page.goto('about:blank');
+  // Stop new polling first. Let the last simulated card replies settle
+  // before removing the routes together, with all handler errors visible.
+  await page.goto('about:blank', { waitUntil: 'networkidle' });
   await page.unrouteAll({ behavior: 'wait' });
 }
 
@@ -118,8 +118,10 @@ for (const sameBoot of [true, false]) {
     if (sameBoot) {
       await expect(link).toHaveAttribute('aria-label', /· Connected/i);
       expect(await saved()).toMatchObject({ id: cardId, address: host, exactWritesRequired: true, pickerSelectionId: 'first' });
+      await expect(page.getByTestId('card-installed-home')).toBeVisible();
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(link).toHaveAttribute('aria-label', /· Connected/i);
+      await expect(page.getByTestId('card-installed-home')).toBeVisible();
       expect(await audit()).toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
     } else {
       await expect(page.getByRole('button', { name: 'Find my card', exact: true })).toBeEnabled();
