@@ -168,17 +168,33 @@ for (const phase of ['drop', 'accepted', 'change', 'cancel'] as const) {
     if (phase === 'cancel') await page.getByTestId('restart-preview').getByRole('button', { name: /Cancel/ }).click();
     await page.waitForTimeout(450);
     expect(await page.evaluate(() => (window as any).__opening.posts)).toBe(0);
+    const queued = page.getByTestId('restart-preview');
+    if (phase === 'cancel') await expect(queued).toHaveCount(0);
+    else {
+      await expect(queued).toBeVisible();
+      await expect(queued).toContainText(phase === 'change' ? 'Fire' : 'Plasma');
+    }
     await page.evaluate(() => (window as any).__opening.resume());
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id),
       { timeout: 15000 }).toBe('lwproj-matrix-piece');
     const pattern = phase === 'change' ? 'fire' : 'plasma';
+    const deliveredPatterns = () => card.requests
+      .filter(r => r.method === 'POST' && r.path === '/api/control')
+      .map(r => (r.body as any)?.patternId);
     if (phase !== 'cancel') {
-      await expect(page.getByText('Preview sent to card').first()).toBeVisible({ timeout: 12000 });
+      const status = page.getByTestId('physical-preview-status');
+      try {
+        await expect(status).toHaveText('Preview sent to card', { timeout: 12000 });
+        await expect(status).toBeVisible();
+      } catch (error) {
+        // Keep delivery evidence in the job log even if a retry later passes.
+        console.info('Preview simulator', { phase, delivered: deliveredPatterns(), current: card.state.currentId });
+        throw error;
+      }
       expect(card.state.currentId).toBe(pattern);
     } else await page.waitForTimeout(800);
-    const controls = card.requests.filter(r => r.method === 'POST' && r.path === '/api/control');
-    expect(controls.map(r => (r.body as any)?.patternId)).toEqual(phase === 'cancel' ? [] : [pattern]);
-    await expect(page.getByTestId('restart-preview')).toHaveCount(0);
+    expect(deliveredPatterns()).toEqual(phase === 'cancel' ? [] : [pattern]);
+    await expect(queued).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await openCount(page)).toBe(0);
     await page.goto('about:blank', { waitUntil: 'commit' });
