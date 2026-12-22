@@ -124,14 +124,19 @@ export function useOpenCardProject() {
         cardId: String(link?.card?.id || link?.readiness?.cardId || '').trim(),
       };
     };
-    const applyCardParts = async (parts, status = null) => {
+    const applyCardParts = async (parts, status = null, { canApply } = {}) => {
+      // The card reads can finish after the owner has started editing the
+      // blank project. Check both the live card and the original workspace
+      // again when React is actually ready to install the replacement.
+      const current = () => (!starterCurrent || starterCurrent()) && (!canApply || canApply());
+      if (!current()) return { ok: false, reason: 'cancelled' };
       if (!Array.isArray(parts?.strips) || !parts.strips.length) return { ok: false, reason: 'no-strips' };
       if (asCopy) {
         const replacement = await replaceProject({
           ...recoveredProjectFromCardParts(parts, status),
           id: createProjectId(),
           origin: cardCopyOrigin({ ...copyIdentity(), partial: true }),
-        }, { confirmDiscard: () => true });
+        }, { confirmDiscard: () => true, canApply: current });
         return replacement?.ok ? { ok: true } : { ok: false, reason: replacement?.reason || 'replace-failed' };
       }
       // A piece opened read-only keeps its marker: the card's own parts never
@@ -140,7 +145,7 @@ export function useOpenCardProject() {
       // person is no longer held to the version they were shown.
       if (originRef.current?.kind === ARTWORK_READONLY_KIND) return { ok: false, reason: 'read-only-artwork' };
       const readiness = getCardLinkState()?.readiness || {};
-      const replacement = await replaceProject(projectFromCardParts(serializeProject(), parts, status), { confirmDiscard: () => true });
+      const replacement = await replaceProject(projectFromCardParts(serializeProject(), parts, status), { confirmDiscard: () => true, canApply: current });
       if (!replacement?.ok) return { ok: false, reason: replacement?.reason || 'replace-failed' };
       const marker = replacement.marker || {};
       markProjectInstalled?.({
@@ -185,7 +190,7 @@ export function useOpenCardProject() {
     // Rebuilding straight strips from the card is the fallback, or the explicit
     // "Rebuild from the card" request.
     if (!rebuild && cardActions.openLibraryProject) {
-      const fromLibrary = await cardActions.openLibraryProject({ cloudId });
+      const fromLibrary = await cardActions.openLibraryProject({ cloudId, starterCurrent });
       if (fromLibrary.ok) return { ok: true, source: 'library' };
       if (fromLibrary.reason !== 'not-in-library') {
         report({ status: 'error', message: 'Studio could not save the current project first, so nothing was replaced.' });
@@ -199,7 +204,7 @@ export function useOpenCardProject() {
       if (offline.ok || offline.reason !== 'no-backup') return offline;
     }
     if (starterCurrent && !starterCurrent()) return { ok: false, reason: 'cancelled' };
-    return cardActions.adoptCardProject({ strategy: 'reconstruct', applyCardParts, openPatterns: () => {}, report });
+    return cardActions.adoptCardProject({ strategy: 'reconstruct', applyCardParts, isCurrent: starterCurrent, openPatterns: () => {}, report });
   }, [cardActions, serializeProject, replaceProject, markProjectInstalled]);
 }
 

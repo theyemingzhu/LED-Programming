@@ -396,6 +396,41 @@ test('[C3] a live light test writes a diagnostic line to the connection log, and
   ).toHaveValue(/confirm-visible-lights/, { timeout: CONNECT_BUDGET_MS });
 });
 
+test('a slow card reconstruction cannot replace a project renamed during its final reads', async ({ page }) => {
+  const spec = cardState('installed-match');
+  const card = createCardSimulator(spec);
+  const release = card.holdNextReply('/api/patterns');
+  try {
+    await boot(page, spec, '/#screen=layout', seedKnownCard, card);
+    await expect.poll(() => card.requests.some(r => r.path === '/api/patterns')).toBe(true);
+    await page.getByTestId('project-name-edit').click();
+    const input = page.getByTestId('project-name-input');
+    await input.fill('Keep my sketch');
+    await input.press('Enter');
+  } finally { release(); }
+  await page.waitForTimeout(1200);
+  await expect(page.getByTestId('project-name-edit')).toHaveText('Keep my sketch');
+  expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
+});
+
+test('a first preview during card pickup stays selected and reaches the card once', async ({ page }) => {
+  const spec = cardState('installed-match');
+  const card = createCardSimulator(spec);
+  const release = card.holdNextReply('/api/patterns');
+  try {
+    await boot(page, spec, '/#screen=pattern', seedKnownCard, card);
+    await waitConnectedUnaided(page, 'first preview');
+    await expect.poll(() => card.requests.some(r => r.path === '/api/patterns')).toBe(true);
+    await patternTile(page, 'plasma').click();
+  } finally { release(); }
+  await card.waitForPlaying('plasma', 8000);
+  await page.waitForTimeout(1200);
+  await expect(patternTile(page, 'plasma')).toHaveAttribute('aria-pressed', 'true');
+  expect(card.requests.filter(r => r.method === 'POST' && r.path === '/api/control'
+    && (r.body as Record<string, unknown>)?.patternId === 'plasma')).toHaveLength(1);
+  expect(card.requests.some(r => r.method === 'POST' && r.path === '/api/config')).toBe(false);
+});
+
 // ---------------------------------------------------------------------------
 // J05 — a first reconnect that has to retry, then a reply lost after the card
 // genuinely applied the write. Neither may cost a click, and the lost reply
