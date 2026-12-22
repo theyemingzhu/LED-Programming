@@ -287,10 +287,14 @@ test('Card with no draft starts with a new project and still offers saved work',
 
 for (const route of ['#screen=card', '#screen=card&section=setup&next=patterns']) {
   test('Tree match opens a playable saved playlist from ' + route, async ({ page }) => {
-    const card = createCardSimulator({ ...cardState('installed-match'), ...onRelease, projectName: 'Tree' }, { cardId: CARD_ID });
+    // Keep the installed list in sync with the project. The generic card
+    // does not have Ocean and will keep playing Fire if asked for it.
+    const patterns = [{ id: 'fire', label: 'Fire' }, { id: 'ocean', label: 'Ocean' }];
+    const card = createCardSimulator({ ...cardState('installed-match'), ...onRelease, projectName: 'Tree',
+      patterns, currentIndex: 1, currentId: 'ocean' }, { cardId: CARD_ID });
     await card.install(page);
     const draft = await readyInstallProject(page, project => { project.id = card.state.projectId; project.name = 'Tree'; });
-    draft.devices.standaloneController.playlist = ['fire', 'ocean'].map(patternId => ({
+    draft.devices.standaloneController.playlist = patterns.map(({ id: patternId }) => ({
       id: 'pl-' + patternId, type: 'pattern', patternId, label: patternId, enabled: true,
     }));
     card.state.projectFingerprint = cardProjectFingerprint(draft);
@@ -325,13 +329,17 @@ for (const route of ['#screen=card', '#screen=card&section=setup&next=patterns']
     await expect.poll(async () => (await frame()) !== first).toBe(true);
     if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/tree-playing.png' });
     expect(card.requests.filter(req => req.method === 'POST' && req.path !== '/api/owner/capability')).toEqual([]);
-    for (const id of ['fire', 'ocean']) {
+    for (const { id } of patterns) {
       const tile = page.locator('.pm-cards .pmcard[data-pattern-id="' + id + '"]');
       await tile.click();
       await expect(tile).toHaveClass(/\bon\b/);
       const selected = await frame();
       await expect.poll(async () => (await frame()) !== selected).toBe(true);
     }
+    await expect.poll(() => card.requests.filter(req => req.method === 'POST' && req.path === '/api/control')
+      .map(req => (req.body as { patternId: string }).patternId)).toEqual(['fire', 'ocean']);
+    await expect.poll(() => card.state.currentId).toBe('ocean');
+    await expect(page.getByTestId('pattern-tile-ocean')).toHaveAttribute('aria-pressed', 'true');
   });
 }
 
