@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { IconRefresh, IconTogether } from '../card/CardIcons.jsx';
 import { HandoffCard } from './HandoffCard.jsx';
@@ -11,9 +11,13 @@ import { AddCardForm, FindCards } from './FindCards.jsx';
 import { createPiecesInOrder } from './createPieces.js';
 import { CHECK_OFFLINE_SENTENCE } from '../../lib/versionCheck.js';
 import { NOTHING_SENT_SENTENCE, nothingSentError, sendActionFor } from '../../lib/artworkSend.js';
-import { PRIVATE_LINK_WARNING, artworkPlayerLink } from '../../lib/artworkPlayerLink.js';
-import { pieceOpenPlayerUrl } from '../../lib/pieceLinks.js';
+import { PRIVATE_LINK_WARNING } from '../../lib/artworkPlayerLink.js';
+import { pieceCheckGroups, printedDetail } from '../../lib/pieceChecks.js';
+import { readProjectSummary } from '../../lib/projectSummary.js';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { PieceBar, PiecePicture } from '../pieces/PieceProgress.jsx';
+import { usePieceChecks } from '../pieces/usePieceChecks.js';
+import { usePrivateLink } from '../pieces/usePrivateLink.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 
 // Plain sentences for the refusals an owner or a worker can meet here.
@@ -78,74 +82,13 @@ function CardSelect({ id, label, value, cards, onChange, onProblem }) {
 // The private link for the phone player: the owner of a piece loads a new
 // version from the phone with it, with no account. It is shown once, when made.
 // Read when the editor opens and after a press, never on a timer.
-function PrivateLinkRow({ artwork, cards, placeName }) {
+function PrivateLinkRow({ artwork, cards, placeName, onPrinted }) {
   const library = useCloudLibrary();
-  const [link, setLink] = useState(undefined);
-  const [fresh, setFresh] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [card, setCard] = useState(false);
   const field = useRef(null);
   const role = library.session.role;
   const allowed = role === 'owner' || role === 'worker';
-
-  useEffect(() => {
-    let current = true;
-    setLink(undefined);
-    setFresh(null);
-    setMessage('');
-    if (!allowed) return undefined;
-    library.readArtworkLink(artwork.id).then(result => {
-      if (!current) return;
-      if (result.ok) setLink(result.value);
-      else if (result.reason !== 'stale-session') { setLink(null); setMessage('The private link could not be read. Try again.'); }
-    });
-    return () => { current = false; };
-    // The artwork decides a read. The library object changes with every refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [artwork.id, allowed]);
-
+  const { link, fresh, busy, message, setMessage, make, turnOff, openCard, card, closeCard } = usePrivateLink({ library, artwork, cards, allowed });
   if (!allowed) return null;
-
-  const make = async () => {
-    if (link && !window.confirm('The old link will stop working. Make a new one?')) return null;
-    setBusy(true);
-    setMessage('');
-    const result = await library.makeArtworkLink(artwork.id);
-    setBusy(false);
-    if (!result.ok) {
-      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be made. Try again.'));
-      return null;
-    }
-    setLink(result.value.link);
-    const made = artworkPlayerLink({ artwork, cards, token: result.value.token });
-    setFresh(made);
-    return made;
-  };
-
-  // The code on the card carries the private link, which is only known when it
-  // is made. An existing link is replaced, after the same confirmation.
-  // With no fresh link on screen, a card can still be reprinted when the
-  // player's token-free link is known: it opens the player but cannot load.
-  const reprintLink = fresh ? '' : pieceOpenPlayerUrl(artwork);
-  const openCard = async () => {
-    if (fresh || reprintLink) { setCard(true); return; }
-    const made = await make();
-    if (made) setCard(true);
-  };
-
-  const turnOff = async () => {
-    setBusy(true);
-    setMessage('');
-    const result = await library.turnOffArtworkLink(artwork.id);
-    setBusy(false);
-    if (!result.ok) {
-      if (result.reason !== 'stale-session') setMessage(errorSentence(result.error, 'The link could not be turned off. Try again.'));
-      return;
-    }
-    setLink(result.value);
-    setFresh(null);
-  };
 
   const copy = async () => {
     try {
@@ -185,15 +128,15 @@ function PrivateLinkRow({ artwork, cards, placeName }) {
         </div>
       )}
       <div className="artworks-edit-actions">
-        <button type="button" className="btn ghost-sm" disabled={busy || link === undefined} onClick={openCard}>Handoff card</button>
+        <button type="button" className="btn ghost-sm" disabled={busy || link === undefined} onClick={() => void openCard()}>Handoff card</button>
       </div>
       {message && <p className="artworks-hint" role="status">{message}</p>}
-      {card && (fresh || reprintLink) && <HandoffCard artwork={artwork} placeName={placeName} link={fresh || reprintLink} reprint={!fresh} onClose={() => setCard(false)} />}
+      {card && <HandoffCard artwork={artwork} placeName={placeName} link={card.link} reprint={card.reprint} onPrinted={onPrinted} onClose={closeCard} />}
     </div>
   );
 }
 
-function ArtworkEditor({ search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
+function ArtworkEditor({ onPrinted, search, artwork, siblings, places, cards, projects, busy, onSave, onRemove, onClose }) {
   const [name, setName] = useState(artwork.name);
   const [placeId, setPlaceId] = useState(artwork.placeId);
   const [index, setIndex] = useState(Math.max(0, siblings.findIndex(item => item.id === artwork.id)));
@@ -224,7 +167,7 @@ function ArtworkEditor({ search, artwork, siblings, places, cards, projects, bus
       <CardSelect label="Card" value={cardId} cards={cards} onChange={setCardId} onProblem={setCardBad} />
       <PlatePicker label="Plate code" value={plate} onChange={setPlate} search={search} />
       <p className="artworks-hint">{PLATE_HELP}</p>
-      <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} />
+      <PrivateLinkRow artwork={artwork} cards={cards} placeName={places.find(place => place.id === artwork.placeId)?.name || ''} onPrinted={onPrinted} />
       <div className="artworks-edit-actions">
         <button type="submit" className="btn primary ghost-sm" disabled={busy || !name.trim() || cardBad}>Save</button>
         <button type="button" className="btn ghost-sm" onClick={onClose}>Cancel</button>
@@ -307,7 +250,7 @@ function NewPlaceForm({ projects, defaultProjectId, busy, onSubmit, onClose }) {
   );
 }
 
-export function ArtworksList({ onProjectOpened, startForm = null }) {
+export function ArtworksList({ onProjectOpened, onOpenPiece = null, firmwareRelease = null, startForm = null }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const connectedCardId = isCardLinkConnected(cardLink) ? String(cardLink?.card?.id || cardLink?.readiness?.cardId || '') : '';
@@ -331,6 +274,8 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
   // A worker may add places and pieces; only an owner changes or removes them.
   const canAdd = signedIn && (role === 'owner' || role === 'worker');
   const isCustomer = role === 'customer';
+  // Build, test and hand over: the maker's own view of each piece.
+  const { checks, record } = usePieceChecks(library, canAdd);
   const { places, artworks, currentArtwork } = library;
   const cards = library.cards || [];
   const projects = library.activeProjects || [];
@@ -618,6 +563,7 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
               busy={busy === 'add'} onClose={() => setForm(null)}
               onAdd={artwork => act('add', () => library.createArtwork(artwork))} />
           )}
+          <div className={canAdd ? 'artworks-cards' : undefined}>
           {inPlace.map(artwork => {
             const current = currentArtwork?.id === artwork.id;
             const editingThis = form?.kind === 'artwork' && form.id === artwork.id;
@@ -627,15 +573,20 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
               openHere > (artwork.latestRevision || 0) ? { ...artwork, latestRevision: openHere } : artwork,
               { role, connectedCardId },
             );
+            const summary = readProjectSummary(projects.find(project => project.id === artwork.projectId)?.summary);
+            const groups = canAdd && onOpenPiece && checks
+              ? pieceCheckGroups({ artwork, summary, checks, release: firmwareRelease, now }) : null;
             return (
-              <div className={`artworks-row${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
+              <div className={`artworks-row${canAdd ? ' is-card' : ''}${editingThis ? ' is-editing' : ''}${current ? ' is-current' : ''}`} key={artwork.id} data-testid="artwork-row">
                 <button type="button" className="artworks-pick" aria-current={current ? 'true' : undefined}
                   disabled={busy === `open-${artwork.id}`} onClick={() => void pick(artwork)}>
+                  {canAdd && <PiecePicture summary={summary} />}
                   <strong>{artwork.name}</strong>
                   <span data-testid="artwork-status">{artworkStatus(artwork, now)}</span>
                   {artwork.registryCode && <span data-testid="artwork-plate">{artwork.registryCode}</span>}
                   {current && <em className="artworks-current">Current</em>}
                 </button>
+                {groups && <PieceBar groups={groups} onOpen={() => onOpenPiece(artwork.id)} />}
                 {send && (
                   <button type="button" className="btn ghost-sm" data-testid="artwork-send"
                     disabled={busy === `send-${artwork.id}`} onClick={() => void sendVersion(artwork, send.version)}>{send.label}</button>
@@ -645,13 +596,14 @@ export function ArtworksList({ onProjectOpened, startForm = null }) {
                     title={cardLabel(artwork.cardId, cards)} onClick={() => setForm({ kind: 'artwork', id: artwork.id })}>Edit</button>
                 )}
                 {editingThis && (
-                  <ArtworkEditor search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
+                  <ArtworkEditor onPrinted={() => void record(artwork.id, 'card', true, printedDetail(artwork))} search={library.searchPlates} artwork={artwork} siblings={inPlace} places={places} cards={cards} projects={projects}
                     busy={busy === `edit-${artwork.id}`} onClose={() => setForm(null)}
                     onSave={edit => saveArtwork(artwork, inPlace, edit)} onRemove={() => removeArtwork(artwork)} />
                 )}
               </div>
             );
           })}
+          </div>
         </div>
       ))}
       {notice && <p className="cloud-library-notice" role="alert">{notice}</p>}

@@ -23,7 +23,8 @@ import {
 import { hashLinkToken, makeLinkToken } from './artworkLinks.js';
 import { AccountStoreError } from './accountStore.js';
 import { isShareToken } from './projectShares.js';
-import { keptPlateCodes } from './registryKeepers.js';
+import { validateCheckId, validateCheckResult, validateOwnCheckBody, validateOwnCheckId } from './pieceChecks.js';
+import { heldPlateCodes, keptPlateCodes } from './registryKeepers.js';
 import { writePieceLight } from './registryLight.js';
 import { listRegistryPlates } from './registryPlates.js';
 import {
@@ -50,6 +51,7 @@ const SAFE_STORE_ERRORS = {
   revision_unavailable: [409, 'The project has no such version.'],
   nothing_published: [409, 'No version has been sent for this artwork yet.'],
   project_in_use: [409, 'An artwork still uses this project. Remove the artwork first.'],
+  too_many_checks: [409, 'A piece can have 24 checks of your own.'],
   scene_name_in_use: [409, 'This place already has a mood with that name.'],
   too_many_scenes: [409, 'A place can hold 24 moods.'],
   scene_piece_unknown: [400, 'Every piece in a mood must be an artwork of this place.'],
@@ -196,6 +198,7 @@ export async function handleLibraryRequest({
   accountStore,
   passwordlessAccounts = false,
   firmwareUpdateGrantIssuer,
+  registryHeld,
   registryKeepers,
   registryLight,
   registryPlates,
@@ -504,6 +507,28 @@ export async function handleLibraryRequest({
       return jsonResponse({ plates: await listRegistryPlates(registryPlates, q) });
     }
 
+    // The maker's checks for every piece: build, test and hand over.
+    if (segments[0] === 'piece-checks' && segments.length <= 2) {
+      if (identity.role !== 'owner' && identity.role !== 'worker') {
+        return errorResponse(403, 'forbidden', 'This library operation is not allowed.', requestId);
+      }
+      if (segments.length === 1 && method === 'GET') {
+        const { plates, ...checks } = await store.listPieceChecks({ identity });
+        const held = new Set(await heldPlateCodes(registryHeld, plates.map(plate => plate.code)));
+        return jsonResponse({
+          ...checks, claimed: plates.filter(plate => held.has(plate.code)).map(plate => plate.artworkId),
+        });
+      }
+      if (segments.length === 1 && method === 'POST') {
+        const { label } = validateOwnCheckBody(await readJson(request, 1024));
+        return jsonResponse({ check: await store.addOwnCheck({ label, identity }) }, 201);
+      }
+      if (segments.length === 2 && method === 'DELETE') {
+        return jsonResponse(await store.removeOwnCheck({ id: validateOwnCheckId(segments[1]), identity }));
+      }
+      return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+    }
+
     if (segments[0] === 'artworks') {
       // A customer also sees the artworks whose plate they keep in the art
       // registry. Only customers on these routes pay for the lookup.
@@ -554,6 +579,13 @@ export async function handleLibraryRequest({
         if (method !== 'POST') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
         const report = validateArtworkReport(await readJson(request, 4096));
         return jsonResponse({ artwork: await store.reportArtwork({ id, report, identity }) });
+      }
+      // What a person or a test found for this piece.
+      if (segments.length === 4 && segments[2] === 'checks') {
+        if (method !== 'PUT') return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.', requestId);
+        const checkId = validateCheckId(segments[3]);
+        const result = validateCheckResult(await readJson(request, 2048));
+        return jsonResponse({ result: await store.recordCheck({ id, checkId, result, identity }) });
       }
       // The private link for the phone player. The token is made here, shown
       // once in the answer to POST, and only its hash is stored.

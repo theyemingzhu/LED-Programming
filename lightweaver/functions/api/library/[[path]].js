@@ -4,7 +4,7 @@ import { createD1AccountStore } from './_shared/accountStore.js';
 import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.js';
 import { handleLibraryRequest } from './_shared/router.js';
 import { createD1R2LibraryStore } from './_shared/store.js';
-import { registryKeeperReader } from './_shared/registryKeepers.js';
+import { registryHeldReader, registryKeeperReader } from './_shared/registryKeepers.js';
 import { registryPlateReader } from './_shared/registryPlates.js';
 import { pieceLightWriter } from './_shared/registryLight.js';
 import { studioPasswordlessEnabled } from './_shared/passwordlessAuth.js';
@@ -22,7 +22,7 @@ function configuredPositiveInteger(env, name) {
 }
 
 export async function handleLibraryPagesRequest(context, options = {}) {
-  const { accountStore: injectedAccountStore, registryKeepers: injectedKeepers, registryLight: injectedLight, registryPlates: injectedPlates, ...authOptions } = options;
+  const { accountStore: injectedAccountStore, registryHeld: injectedHeld, registryKeepers: injectedKeepers, registryLight: injectedLight, registryPlates: injectedPlates, ...authOptions } = options;
   const accountStore = injectedAccountStore || createD1AccountStore(context.env);
   const passwordlessAccounts = studioPasswordlessEnabled(context.env);
   let identity = null;
@@ -67,6 +67,7 @@ export async function handleLibraryPagesRequest(context, options = {}) {
     accountStore,
     passwordlessAccounts,
     firmwareUpdateGrantIssuer,
+    registryHeld: registryHeldReader(context.env, injectedHeld),
     registryKeepers: registryKeeperReader(context.env, injectedKeepers),
     registryLight: pieceLightWriter(context.env, injectedLight),
     registryPlates: registryPlateReader(context.env, injectedPlates),

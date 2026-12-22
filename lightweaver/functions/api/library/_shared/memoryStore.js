@@ -1,3 +1,4 @@
+import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { projectSummary, readProjectSummary } from '../../../../src/lib/projectSummary.js';
 import { createLibraryBackup } from './backup.js';
 import { createProjectId } from '../../../../src/lib/projectModel.js';
@@ -126,6 +127,8 @@ export function createMemoryLibraryStore(seed = {}) {
   const artworks = new Map();
   const artworkGrants = new Map();
   const artworkLinks = new Map();
+  const ownChecks = new Map();
+  const artworkChecks = new Map();
   const placeScenes = new Map();
   const shareRedeems = new Map();
   const usedIdempotencyKeys = new Set(seed.idempotencyKeys || []);
@@ -1129,6 +1132,7 @@ export function createMemoryLibraryStore(seed = {}) {
     for (const [linkId, link] of [...artworkLinks]) {
       if (link.artworkId === id) artworkLinks.delete(linkId);
     }
+    artworkChecks.delete(id);
     artworks.delete(id);
     acceptKey(idempotencyKey);
     return { deleted: true };
@@ -1179,6 +1183,44 @@ export function createMemoryLibraryStore(seed = {}) {
     if (report.hostname !== undefined) record.cardHostname = report.hostname;
     if (report.address !== undefined) record.cardAddress = report.address;
     return artworkAnswer(record, identity);
+  }
+
+  // Build, test and hand over checks. Not audited, like reports.
+  async function listPieceChecks({ identity }) {
+    requireSharedRole(identity);
+    return {
+      own: [...ownChecks.values()].map(clone),
+      results: Object.fromEntries([...artworkChecks].map(([id, results]) => [id, Object.fromEntries([...results].map(([key, value]) => [key, clone(value)]))])),
+      plates: [...artworks.values()].filter(artwork => artwork.registryCode)
+        .map(artwork => ({ artworkId: artwork.id, code: artwork.registryCode })),
+    };
+  }
+
+  async function addOwnCheck({ label, identity }) {
+    requireSharedRole(identity);
+    const known = [...ownChecks.values()].find(check => check.label.toLowerCase() === label.toLowerCase());
+    if (known) return clone(known);
+    if (ownChecks.size >= OWN_CHECKS_MAX) throw storeError('too_many_checks', 'A piece can have 24 checks of your own.', 409);
+    const check = { id: `own-${crypto.randomUUID()}`, label };
+    ownChecks.set(check.id, check);
+    return clone(check);
+  }
+
+  async function removeOwnCheck({ id, identity }) {
+    requireOwner(identity);
+    ownChecks.delete(id);
+    for (const results of artworkChecks.values()) results.delete(id);
+    return { deleted: true };
+  }
+
+  async function recordCheck({ id, checkId, result, identity }) {
+    requireSharedRole(identity);
+    visibleArtwork(id, identity);
+    if (isOwnCheckId(checkId) && !ownChecks.has(checkId)) throw notFound();
+    if (!artworkChecks.has(id)) artworkChecks.set(id, new Map());
+    const saved = publicCheckResult({ ...clone(result), updatedAt: timestamp() });
+    artworkChecks.get(id).set(checkId, saved);
+    return clone(saved);
   }
 
   function sortedGrants(accountId) {
@@ -1445,6 +1487,10 @@ export function createMemoryLibraryStore(seed = {}) {
     publishArtwork: args => serializeMutation(() => publishArtwork(args)),
     readPublishedArtwork,
     reportArtwork: args => serializeMutation(() => reportArtwork(args)),
+    listPieceChecks,
+    addOwnCheck: args => serializeMutation(() => addOwnCheck(args)),
+    removeOwnCheck: args => serializeMutation(() => removeOwnCheck(args)),
+    recordCheck: args => serializeMutation(() => recordCheck(args)),
     readArtworkLink,
     createArtworkLink: args => serializeMutation(() => createArtworkLink(args)),
     revokeArtworkLink: args => serializeMutation(() => revokeArtworkLink(args)),

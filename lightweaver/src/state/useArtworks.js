@@ -86,6 +86,12 @@ export function useArtworks({ client, session, run }) {
   const makeArtworkLink = useCallback(id => run(() => client.makeArtworkLink(id)), [client, run]);
   const turnOffArtworkLink = useCallback(id => run(() => client.turnOffArtworkLink(id)), [client, run]);
 
+  // Build, test and hand over checks, for owners and workers. usePieceChecks keeps the answer.
+  const listPieceChecks = useCallback(() => run(() => client.listPieceChecks()), [client, run]);
+  const addOwnCheck = useCallback(label => run(() => client.addOwnCheck(label)), [client, run]);
+  const removeOwnCheck = useCallback(id => run(() => client.removeOwnCheck(id)), [client, run]);
+  const recordCheck = useCallback((id, checkId, result) => run(() => client.recordCheck(id, checkId, result)), [client, run]);
+
   const selectArtwork = useCallback(id => {
     const next = typeof id === 'string' && id ? id : null;
     writeCurrentArtworkId(next);
@@ -130,10 +136,14 @@ export function useArtworks({ client, session, run }) {
     readArtworkLink,
     makeArtworkLink,
     turnOffArtworkLink,
+    listPieceChecks,
+    addOwnCheck,
+    removeOwnCheck,
+    recordCheck,
   }), [
     addArtworkAccess, createArtwork, createPlace, currentArtwork, data, deleteArtwork, deletePlace,
     listArtworkAccess, searchPlates, publishArtwork, refreshArtworks, removeArtworkAccess, renamePlace, reportArtwork,
     selectArtwork, updateArtwork, listPlaceScenes, createPlaceScene, updatePlaceScene, deletePlaceScene,
-    readArtworkLink, makeArtworkLink, turnOffArtworkLink,
+    readArtworkLink, makeArtworkLink, turnOffArtworkLink, listPieceChecks, addOwnCheck, removeOwnCheck, recordCheck,
   ]);
 }
