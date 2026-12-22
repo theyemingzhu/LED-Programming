@@ -12,6 +12,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
     current: active,
     saved: [...other],
     google: 'success',
+    providers: true,
     loseReply: false,
     newerChoice: null as Account | null,
     loseLogout: false,
@@ -37,7 +38,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
     const method = request.method();
     const body = request.postData() && request.postDataJSON();
     state.calls.push({ path, expected, method, query: url.search });
-    if (path === '/api/account/methods') return json({ enabled: true, google: true, email: true });
+    if (path === '/api/account/methods') return json({ enabled: true, google: state.providers, email: state.providers });
     if (path === '/api/account/session') return state.current ? json({ session: state.current }) : error('unauthenticated', 401);
     if (path === '/api/account/google/start') {
       if (state.google === 'success') state.current = second;
@@ -114,6 +115,7 @@ test('a trusted browser can add by Google, switch back and reopen without anothe
   await expect(identity(page)).toContainText(first.displayName);
   await named(page, 'Use another account').click();
   await expect(saved(page)).toContainText('trusted browser');
+  expect(state.calls.some(call => call.path === '/api/library/accounts')).toBe(false);
   expect(writes(state)).toEqual([]);
   await named(page, 'Continue with Google').click();
   await expect(identity(page)).toContainText(second.displayName);
@@ -145,6 +147,13 @@ test('cancelled Google returns to Account with the previous identity and draft i
   await expect(identity(page)).toContainText(first.displayName);
   await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
   expect(writes(state)).toEqual(['/api/account/remember']);
+  await saved(page).getByRole('button', { name: 'Cancel' }).click();
+  await named(page, 'Use another account').click();
+  await expect(saved(page)).not.toContainText('Google sign-in didn’t complete');
+  await page.keyboard.press('Escape');
+  await openAccounts(page);
+  await expect(named(page, 'Use another account')).toBeVisible();
+  await expect(saved(page)).not.toContainText('Google sign-in didn’t complete');
 });
 
 test('email verification is explicit and a rejected remember cannot replace the active account', async ({ page, context, baseURL }) => {
@@ -199,8 +208,6 @@ test('switching in another tab pauses the old tab until its worker checks the ac
   const notice = page.getByTestId('workspace-notice');
   await expect(notice).toContainText('Account changed');
   await notice.getByRole('button', { name: 'Check account' }).click();
-  await expect(page.getByTestId('home-account-page')).toContainText('Online saving is paused');
-  await named(page, 'Check current account').click();
   await expect(identity(page)).toContainText(second.displayName);
   expect(writes(state)).toEqual(['/api/account/switch']);
   await other.close();
@@ -342,4 +349,47 @@ test('during email verification conflicting actions are disabled and a lost repl
   await named(page, 'Check current account').click();
   await expect(identity(page)).toContainText(second.displayName);
   expect(writes(state)).toEqual(['/api/account/email/start', '/api/account/remember', '/api/account/email/verify']);
+});
+
+test('a previously verified account is usable while providers are unavailable', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, null, [second]);
+  state.providers = false;
+  await launch(page, null);
+  await openAccounts(page);
+  await expect(named(page, 'End all sessions here')).toBeVisible();
+  await named(page, 'Switch to Woven Light').click();
+  await expect(identity(page)).toContainText(second.displayName);
+  await expect(named(page, 'Use another account')).toHaveCount(0);
+  expect(writes(state)).toEqual(['/api/account/switch']);
+});
+
+test('an art owner who cancels another sign-in sees the reason in their own dialog', async ({ page, context, baseURL }) => {
+  const customer = { ...second, role: 'customer' };
+  const state = await browserSession(context, baseURL!, customer);
+  state.google = 'error';
+  await page.goto('/#screen=pieces');
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await page.getByTestId('topbar-account').click();
+  await named(page, 'Use another account').click();
+  await named(page, 'Continue with Google').click();
+  const dialog = page.getByTestId('sign-in-dialog');
+  await expect(dialog).toContainText('Google sign-in didn’t complete');
+  await expect(dialog).toContainText(customer.displayName);
+  await expect(page.getByTestId('home-account-page')).toHaveCount(0);
+  expect(writes(state)).toEqual(['/api/account/remember']);
+});
+
+test('an invitation email cannot replace a different account that just signed in', async ({ page, context, baseURL }) => {
+  const state = await browserSession(context, baseURL!, null);
+  await page.goto('/#screen=pieces&plate=AR-ABCD2345');
+  const gate = page.getByTestId('owner-sign-in');
+  await gate.getByRole('textbox', { name: 'Your email' }).fill('woven@example.test');
+  await gate.getByRole('button', { name: 'Send my code' }).click();
+  await gate.getByRole('textbox', { name: 'Six digit code' }).fill('123456');
+  state.current = first;
+  await gate.getByRole('button', { name: 'Open my piece' }).click();
+  await expect(page.getByTestId('pieces-session-problem')).toBeVisible();
+  expect(state.current).toEqual(first);
+  expect(state.calls.filter(call => call.path.includes('/email/')).map(call => call.expected)).toEqual(['-', '-']);
+  expect(page.url()).toContain('plate=AR-ABCD2345');
 });

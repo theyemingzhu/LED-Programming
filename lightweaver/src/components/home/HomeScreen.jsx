@@ -441,22 +441,23 @@ export function HomeScreen({
   } else if (page === 'account') {
     body = (
       <section className="home-page home-account" data-testid="home-account-page">
-        {!signedIn && (
+        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
+          retryMethods={retryMethods} part="account" />
+        {signedIn && library.session.role !== 'customer' && !library.activeRemoteProject && onSave
+          && (projectLifecycle?.editedRevision > 0 || projectLifecycle?.restored) && (
+          <div className="home-card-row">
+            <p>{library.differentDraftAccount
+              ? 'Automatic online saving is off. Choose Save project to keep a copy in this account.'
+              : `Save “${projectName || 'Untitled'}” online to open it on another computer.`}</p>
+            <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>
+          </div>
+        )}
+        {!signedIn && library.session.status === 'unauthenticated' && !library.session.error?.reason && (
           <div className="home-section">
-            <h3>Start designing without signing in</h3>
-            <p>Your draft stays in this browser. To sign in later, choose Projects → Save project → Save online.</p>
+            <p>Your draft stays in this browser.</p>
             <div><button type="button" className="btn" onClick={onClose}>Continue without signing in</button></div>
           </div>
         )}
-        {signedIn && library.session.role !== 'customer' && !library.activeRemoteProject && onSave && (
-          <div className="home-card-row">
-            <p>Save “{projectName || 'Untitled'}” online to open it on another computer.</p>
-            <button type="button" className="btn primary" onClick={() => void onSave()}>Save project</button>
-          </div>
-        )}
-        <h3>{signedIn ? 'My account' : 'Sign in'}</h3>
-        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError}
-          retryMethods={retryMethods} part="account" />
       </section>
     );
   } else if (page === 'people') {
@@ -489,7 +490,7 @@ export function HomeScreen({
           {openFile}
         </div>
         <HomeNav page={page} onChange={onChangePage} showArchived={showArchived} guest={!signedIn} />
-        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={page !== 'online' && page !== 'account'} />
+        <HomeStatus onOpenCards={() => onChangePage('cards')} showSignIn={page !== 'online' && page !== 'account'} compactName={methods?.enabled} />
       </aside>
 
       <div className="home-main">

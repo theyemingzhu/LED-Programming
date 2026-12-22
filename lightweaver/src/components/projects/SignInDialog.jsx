@@ -94,7 +94,7 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
   const dialogRef = useRef(null);
   const focusRef = useRef(null);
   const authenticated = library.session.status === 'authenticated';
-  const startedSignedOut = useRef(!authenticated);
+  const startedSignedOut = useRef(!authenticated && from !== 'personal');
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
 
   useEffect(() => {

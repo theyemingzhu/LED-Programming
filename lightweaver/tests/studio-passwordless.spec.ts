@@ -182,6 +182,7 @@ test('owners add a buyer by email without a temporary password', async ({ page }
   await page.getByTestId('topbar-projects').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
+  await library.getByText('Manage accounts', { exact: true }).click();
   await library.getByRole('button', { name: 'Art Owners', exact: true }).click();
   await expect(library.getByLabel('New account email')).toBeVisible();
   await library.getByLabel('New account email').fill('buyer@example.test');
@@ -201,6 +202,7 @@ async function ownerPage(page: Page) {
   await page.getByTestId('topbar-account').click();
   const panel = page.getByTestId('home-account-page');
   await expect(panel.getByRole('heading', { name: 'Manage accounts' })).toBeVisible();
+  await panel.getByText('Manage accounts', { exact: true }).click();
   return panel;
 }
 
@@ -237,6 +239,7 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   }]);
   await page.reload();
   await page.getByTestId('topbar-account').click();
+  await panel.getByText('Manage accounts', { exact: true }).click();
   await expect(row.getByRole('combobox')).toHaveValue('owner');
 });
 
@@ -339,6 +342,7 @@ test('an account that came from the staff list says so and points removal to the
   await page.getByTestId('topbar-projects').click();
   await page.getByTestId('projects-panel').getByRole('button', { name: 'Account', exact: true }).click();
   const library = page.getByTestId('home-account-page');
+  await library.getByText('Manage accounts', { exact: true }).click();
   await library.getByRole('button', { name: 'Workers', exact: true }).click();
   await expect(library.getByLabel('New account role')).toHaveValue('worker');
   await page.setViewportSize({ width: 390, height: 844 });

@@ -20,6 +20,7 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
   const [list, setList] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [adding, setAdding] = useState(Boolean(signedIn && googleOutcome && googleOutcome !== 'success'));
+  const [returnMessage, setReturnMessage] = useState(googleOutcome);
   const [changing, setChanging] = useState(false);
   const [authorizing, setAuthorizing] = useState(false);
   const busy = changing || authorizing;
@@ -85,8 +86,11 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
               <div className="saved-account" key={account.username}>
                 <button className="saved-account-switch" type="button" disabled={busy} aria-label={'Switch to ' + label}
                   onClick={() => change(() => savedAccounts.activate(account.username))}>
-                  <strong>{name}</strong>
-                  <span>{roles[account.role]}{ambiguous && ' · @' + account.username}</span>
+                  <span className="saved-account-name">
+                    <strong>{name}</strong>
+                    <span>{roles[account.role]}{ambiguous && ' · @' + account.username}</span>
+                  </span>
+                  <span className="saved-account-action" aria-hidden="true">Switch</span>
                 </button>
                 <button className="btn ghost-sm" type="button" disabled={busy} aria-label={'Remove ' + label + ' from this browser'}
                   onClick={() => {
@@ -102,7 +106,10 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
       {notice && <p role="alert" className="cloud-account-error">{notice}</p>}
       <div className="saved-accounts-actions">
         {signedIn && canAdd && !full && (
-          <button type="button" className="btn" disabled={busy} aria-expanded={adding} onClick={() => setAdding(value => !value)}>
+          <button type="button" className="btn" disabled={busy} aria-expanded={adding} onClick={() => {
+            setReturnMessage(null);
+            setAdding(value => !value);
+          }}>
             {adding ? 'Cancel' : 'Use another account'}
           </button>
         )}
@@ -118,7 +125,7 @@ export function SavedStudioAccounts({ methods, googleOutcome, onPending, origin 
         )}
       </div>
       {signedIn && canAdd && !full && adding && (
-        <PasswordlessSignIn methods={methods} variant="another" origin={origin} googleOutcome={googleOutcome} onPending={setAuthorizing}
+        <PasswordlessSignIn methods={methods} variant="another" origin={origin} googleOutcome={returnMessage} onPending={setAuthorizing}
           beforeSignIn={savedAccounts.remember} expectedAccount={session.username} onSignedIn={savedAccounts.afterSignIn} />
       )}
     </section>

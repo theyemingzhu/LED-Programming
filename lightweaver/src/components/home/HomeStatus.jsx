@@ -28,7 +28,7 @@ export function useOnline() {
 
 // The quiet corner, like "Connected" in a design app: who is signed in,
 // whether the network is there, and which card is on the line.
-export function HomeStatus({ onOpenCards, showSignIn = true }) {
+export function HomeStatus({ onOpenCards, showSignIn = true, compactName = false }) {
   const library = useCloudLibrary();
   const cardLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const online = useOnline();
@@ -44,7 +44,7 @@ export function HomeStatus({ onOpenCards, showSignIn = true }) {
         {signedIn ? (
           <>
             <span className="home-status-dot is-on" aria-hidden="true" />
-            <span className="home-status-text">{projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
+            <span className="home-status-text">{(compactName && session.displayName) || projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
           </>
         ) : (
           <>

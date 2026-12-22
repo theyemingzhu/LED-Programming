@@ -25,7 +25,9 @@
 .saved-account-switch {
   flex: 1;
   display: grid;
-  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-3);
   border: 0;
@@ -38,7 +40,27 @@
   cursor: pointer;
 }
 .saved-account-switch:is(:hover, :focus-visible) { background: var(--bg-elev); }
-.saved-account-switch span { font-size: var(--text-caption); color: var(--text-mid); }
+.saved-account-name { display: grid; gap: 2px; }
+.saved-account-name > span { font-size: var(--text-caption); color: var(--text-mid); }
+.saved-account-action { font-weight: 600; color: var(--accent); }
+.saved-account > .btn { background: transparent; border-color: transparent; color: var(--text-mid); }
+.saved-account > .btn:hover { color: var(--text-hi); background: var(--bg-elev); }
 .saved-account-switch:disabled { opacity: .6; cursor: wait; }
 .saved-accounts-actions .btn { max-width: 100%; white-space: normal; }
 .saved-accounts .studio-sign-in { min-width: 0; }
+.home-account .cloud-account-session, .home-account .cloud-account-admin:not([open]) { max-width: 560px; }
+.home-account .cloud-identity { justify-items: start; gap: 2px; }
+.home-account .cloud-identity > strong { font-size: var(--text-body); }
+.home-account .cloud-identity > span { color: var(--text-mid); }
+.home-account .cloud-identity > span:last-child {
+  font: inherit;
+  font-size: var(--text-caption);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.home-account .cloud-account-session { padding: var(--space-3); }
+.home-account .cloud-account-admin[open] > summary { margin-block-end: var(--space-3); }
+.home-account .cloud-account-admin .home-account-filters { margin-block-end: var(--space-2); }
+.home-account .cloud-account-admin h3 { margin-block: var(--space-3) var(--space-1); }
+.home-account .cloud-account-admin .cloud-account-create { margin-block-start: var(--space-2); }
+.home-account .cloud-account-admin .cloud-account-table-wrap { margin-block-start: var(--space-3); }

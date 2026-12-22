@@ -3199,6 +3199,12 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
   // Opening is a step Back can undo; closing from the screen takes that step
   // back, and closing because a project opened just removes the param.
   const homePage = customerHome ? '' : homePageFromHash(routeHash);
+  const shownAccountOutcome = useRef(false);
+  useEffect(() => {
+    if (!googleOutcome || googleFrom !== 'account' || googleOutcome === 'success') return;
+    if (homePage === 'account' && cloudLibrary.session.status !== 'loading') shownAccountOutcome.current = true;
+    else if (shownAccountOutcome.current) setGoogleOutcome(null);
+  }, [cloudLibrary.session.status, googleFrom, googleOutcome, homePage]);
   const homePushedRef = useRef(false);
   const [openingSavedWork, setOpeningSavedWork] = useState(false);
   useEffect(() => {
@@ -3678,7 +3684,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
       title: visibleWorkspaceNotice.message,
       source: visibleWorkspaceNotice.source || 'workspace',
       action: visibleWorkspaceNotice.source === 'account-changed'
-        ? { label: 'Check account', onSelect: () => openHome('account') }
+        ? { label: 'Check account', onSelect: () => {
+          openHome('account');
+          void cloudLibrary.retrySession();
+        } }
         : visibleWorkspaceNotice.review
         ? { label: 'Review', onSelect: visibleWorkspaceNotice.source?.startsWith('cloud-') ? openOnlineProjects : () => openCardSection('preferences') }
         : null,
@@ -3695,6 +3704,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     visibleWorkspaceNotice?.review,
     visibleWorkspaceNotice?.source,
     visiblePersistentNotice?.key,
+    cloudLibrary.retrySession,
     openHome,
     openOnlineProjects,
     openCardSection,

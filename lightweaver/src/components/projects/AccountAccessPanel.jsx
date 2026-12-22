@@ -136,6 +136,7 @@ function grantOwnerAccess(name) {
 }
 
 function OwnerAccounts({ library, passwordless = false, expanded = false }) {
+  const [visited, setVisited] = useState(!passwordless);
   const [filter, setFilter] = useState('');
   const [accounts, setAccounts] = useState([]);
   const [assignments, setAssignments] = useState({});
@@ -184,9 +185,10 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   };
 
   useEffect(() => {
+    if (!visited && passwordless) return;
     void load();
     return () => { readNumber.current += 1; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visited, passwordless]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (key, action, success, check) => {
     if (locked) return false;
@@ -267,7 +269,8 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   return (
     // Managing who can sign in is occasional owner work, so it stays folded
     // under the library instead of filling the panel every time it opens.
-    <details className="cloud-account-admin" open={expanded || !passwordless}>
+    <details className="cloud-account-admin" open={!passwordless}
+      onToggle={event => { if (event.currentTarget.open) setVisited(true); }}>
       <summary>
         <h4 id="cloud-account-admin-title">Manage accounts</h4>
         <span className="cloud-account-admin-count">{accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : ''}</span>
@@ -422,7 +425,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     return (
       <>
         {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
-        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'account' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
       </>
     );
   }
