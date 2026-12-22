@@ -14,6 +14,11 @@ import { DeploymentCheckPanel } from '../components/card/DeploymentCheckPanel.js
 import { ProductionScreen } from './lw-production.jsx';
 import { SettingsScreen } from './lw-settings.jsx';
 import { SetupScreen } from './lw-setup.jsx';
+import { useOnline } from '../components/home/HomeStatus.jsx';
+import { requestProjectsPanel } from '../components/home/homeEvents.js';
+import { requestSignIn } from '../components/projects/SignInDialog.jsx';
+import { projectAccountLabel } from '../lib/projectAccountLabel.js';
+import { useOptionalCloudLibrary } from '../state/CloudLibraryContext.jsx';
 import { useCardActions } from './CardActionsProvider.jsx';
 import { useSetupJourney, useCommissioningFlow } from '../hooks/useSetupJourney.js';
 import { ladderOwnsPrimary as deriveLadderOwnsPrimary, showFreshWorkerStart } from '../lib/setupJourneyInputs.js';
@@ -985,6 +990,61 @@ export function CardScreen(props) {
   return <MakerCardScreen {...props} />;
 }
 
+function CardProjectAccount({ onOpenProjects }) {
+  const online = useOnline();
+  const session = useOptionalCloudLibrary()?.session;
+  const signedIn = session?.status === 'authenticated';
+  const identity = projectAccountLabel(session);
+  const signInForProjects = () => {
+    requestProjectsPanel({ page: 'online' });
+    requestSignIn('projects');
+  };
+  return (
+    <>
+      {onOpenProjects && (
+        <button className="btn" type="button" onClick={onOpenProjects} aria-labelledby="card-load" aria-describedby="card-load-detail card-project-account">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20" /></svg>
+          <span><strong id="card-load">Load an existing project</strong>
+            <small id="card-load-detail">{signedIn && online ? 'Open a project saved online or in this browser.' : 'Open a project saved in this browser.'}</small>
+          </span>
+        </button>
+      )}
+      <div id="card-project-account" data-testid="card-project-account">
+        {!online ? <p role="status">Reconnect to open online projects.</p>
+          : signedIn ? <p>Online projects for <strong>{identity || 'your account'}</strong></p>
+          : session?.status === 'loading' ? <p role="status">Checking your account…</p>
+          : session?.status === 'unauthenticated' ? (
+            <button type="button" className="lw-link" onClick={signInForProjects}>Sign in to load online projects</button>
+          ) : <p role="status">Online projects are unavailable right now.</p>}
+        {!onOpenProjects && !signedIn && <p>Projects saved in this browser open without signing in.</p>}
+      </div>
+    </>
+  );
+}
+
+function CardResetReview({ cardId, onOpenInstaller }) {
+  const dialog = useRef(null);
+  return (
+    <div className="card-reset-review">
+      <button type="button" className="lw-link" aria-haspopup="dialog" aria-describedby="card-reset-warning"
+        onClick={() => dialog.current.showModal()}>Flash card and start fresh</button>
+      <p id="card-reset-warning">Erases projects, Wi-Fi and settings from the card.</p>
+      <dialog ref={dialog} aria-labelledby="card-reset-title" aria-describedby="card-reset-details">
+        <h2 id="card-reset-title">Flash card and start fresh</h2>
+        <div id="card-reset-details">
+          <p>A factory reset permanently erases Wi-Fi, projects, patterns, wiring and settings from the card. Save a backup of your project and record your Wi-Fi settings first.</p>
+          <p>{cardId ? <>Check that the installer identifies card <strong>{cardId}</strong> before you erase it.</> : 'Check the card ID in the installer before you erase anything.'}</p>
+          <p>In the installer, choose <strong>Factory reset and reinstall</strong>. If the option is hidden, open <strong>Need another way?</strong> or <strong>Other recovery options</strong>.</p>
+        </div>
+        <div className="card-reset-actions">
+          <button type="button" className="btn" onClick={() => dialog.current.close()}>Cancel</button>
+          <button type="button" className="btn" onClick={() => { dialog.current.close(); onOpenInstaller(); }}>Open installer</button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
 function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConnectCard, onOpenConnectionCenter, onOpenInstallerConnection = onOpenConnectionCenter, boardSetupEntry, onReturnToBoardSetup, onOpenProjects, onOpenSection, onReturnFromTool, onOpenSetupTask, onFirmwareRecoveryState, pairingInDialog, onVerifyFirmware, onVerificationRegion, verificationEntry, pendingInstallationVerification, firmwareStatus = null, firmwareReleaseManifest = null, firmwareReleasePending = false, onRenameProject = null, go, replaceProject, currentProject, projectGeneration, activeCloudProjects, browserProjects, readBrowserProjects, readCloudProject, openMatchingCardProject, confirmProjectReplacement, saveBeforeCardProjectSwitch, saveProjectToBrowserGuarded, isProjectSwitchSnapshotCurrent, onMatchedProjectLoaded, onMatchedProjectVerified, onStartNewProject, onSaveProject, route = { section: DEFAULT_CARD_SECTION, supportTool: '' } }) {
   const headingRef = useRef(null);
   const homeName = useCardHomeName(cardLink);
@@ -1037,7 +1097,9 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
   // fact both this page and Patterns read off the shared journey
   // (setupJourneyInputs.js), so this banner and the working-screen notice in
   // lw-pattern.jsx say the same thing from the same evidence.
-  const cardBlackedOut = sharedJourney.blackout === true;
+  // A factory card starts dark and has no installed lights to recover.
+  const emptyCard = cardLink?.cardBlank === true && !String(cardLink?.readiness?.projectId || '').trim();
+  const cardBlackedOut = !emptyCard && sharedJourney.blackout === true;
   const [blackoutRecoveryStatus, setBlackoutRecoveryStatus] = useState('idle');
   const [blackoutRecoveryError, setBlackoutRecoveryError] = useState('');
   const recoverCardBlackout = async () => {
@@ -1135,6 +1197,31 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     : new URLSearchParams();
   const installIntentOpen = cardRoute.get('next') === 'patterns';
   const installTaskOpen = cardRoute.get('task') === 'install-project';
+  const projectHeading = useRef(null);
+  const settingsHeading = useRef(null);
+  const showProjectStart = home && !showPublicWorkerStart
+    && (route.section === 'overview' || (!freshWorkspace && !['pair-card', 'configure-wifi', 'update-firmware'].includes(sharedJourney.taskId)))
+    && !installIntentOpen && !cardRoute.get('task') && !wiringTestActive && !cardBlackedOut
+    && !['updating', 'update-recovering', 'wrong-card', 'update-rolled-back', 'wiring-test-restart', 'discovery-setup'].includes(cardLifecycle?.state);
+  const canContinue = !freshWorkspace && Boolean(currentProject?.name);
+  const resetReview = (
+    <CardResetReview
+      cardId={cardLink?.expectedCard?.id || cardLink?.card?.id || cardLink?.readiness?.cardId}
+      onOpenInstaller={() => onOpenSection('install', { keepBack: true })}
+    />
+  );
+  const showSettings = () => {
+    const body = bodyRef.current;
+    const heading = settingsHeading.current;
+    if (!body || !heading) return;
+    heading.focus({ preventScroll: true });
+    // Only scroll Card. The surrounding Studio shell keeps its toolbar and footer.
+    body.scrollTop += heading.parentElement.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  };
+  const backToProjects = () => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    projectHeading.current?.focus({ preventScroll: true });
+  };
   // The welcome guide owns Find on an untouched workspace. When we already
   // found a card, or need an update or Wi-Fi, the actual setup step takes
   // its place. Entering setup from a blank card's guide must also advance.
@@ -1146,7 +1233,9 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
     window.location.hash = `#screen=layout&mode=draw${cardRoute.get('installer') === '1' ? '&installer=1' : ''}&panel=specs`;
   };
   let content;
-  const installAction = installIntentOpen ? (
+  // A destination alone does not request a write. Mount the auto-starting
+  // installer only for an explicit install task, even before the card resolves.
+  const installAction = installIntentOpen && installTaskOpen ? (
     <CardInstallAction
       connected={connected}
       cardHost={cardHost}
@@ -1183,7 +1272,6 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
       <SetupScreen
         {...cardProps}
         firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
-        healthFirmwareStatus={firmwareStatus}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}
@@ -1367,14 +1455,55 @@ function MakerCardScreen({ connected, cardHost, cardLink, cardLifecycle, onConne
             )}
             {workshop && <span className="card-workspace-mode">Manufacturing mode</span>}
           </header>
-          {content}
-          {home && (
-            // The middle of the page. The piece preview is not mounted on Card
-            // yet, so this is a calm canvas that names the project.
-            <div className={`card-page-canvas${connected ? '' : ' is-dim'}`} data-testid="card-page-canvas" aria-hidden="true">
-              <span className="card-page-canvas-name">{currentProject?.name || 'Untitled'}</span>
-            </div>
+          {showProjectStart && (
+            <section className="card-page-canvas" data-testid="card-page-canvas" aria-label="Choose a project">
+              <div className="card-project-start">
+                <h2 tabIndex={-1} ref={projectHeading}>Choose a project</h2>
+                {canContinue && (
+                  <button className="btn primary" type="button" onClick={() => go('layout')} aria-labelledby="card-resume" aria-describedby="card-resume-detail">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+                    <span><strong id="card-resume">Continue {currentProject.name}</strong>
+                      <small id="card-resume-detail">Pick up where you left off in Layout.</small>
+                    </span>
+                  </button>
+                )}
+                <button className={canContinue ? 'btn' : 'btn primary'} type="button" onClick={onStartNewProject} aria-labelledby="card-start" aria-describedby="card-start-detail">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></svg>
+                  <span><strong id="card-start">Start a new project</strong>
+                    <small id="card-start-detail">Start a blank layout. Your card stays as it is.</small>
+                  </span>
+                </button>
+                <CardProjectAccount onOpenProjects={onOpenProjects} />
+                <div className="card-project-hardware">
+                  <button className="btn card-settings-jump" type="button" onClick={showSettings} aria-controls="card-settings">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg>
+                    Card setup and settings
+                  </button>
+                  {cardLifecycle?.label === 'Needs attention' && (
+                    <p className="card-settings-warning" role="status">Check the card settings before saving to the card.</p>
+                  )}
+                  {resetReview}
+                </div>
+              </div>
+            </section>
           )}
+          {home ? (
+            <div id="card-settings" className="card-settings">
+              {showProjectStart && (
+                <div className="card-settings-heading">
+                  <h2 tabIndex={-1} ref={settingsHeading}>Card setup and settings</h2>
+                  <button className="btn" type="button" onClick={backToProjects}>Back to projects</button>
+                </div>
+              )}
+              <div className="card-settings-grid">{content}</div>
+              {showPublicWorkerStart && (
+                <div className="card-first-run-options">
+                  <CardProjectAccount />
+                  {resetReview}
+                </div>
+              )}
+            </div>
+          ) : content}
         </main>
       </div>
     </div>

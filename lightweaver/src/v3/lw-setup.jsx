@@ -52,7 +52,6 @@ import { guardStarterPickup, readInstalledBackup, useOpenCardProject } from './C
 import { CheckForNewVersion } from './CheckForNewVersion.jsx';
 import { AddCardToPlace } from './AddCardToPlace.jsx';
 import { useReadOnlyArtwork } from '../state/useReadOnlyArtwork.js';
-import { CardHealthLine, useCardHealthFacts } from '../components/card/CardHealthLine.jsx';
 import { getCardWiringStatus } from '../lib/cardWiringSafety.js';
 import { STUDIO_HARDWARE_OPERATION_EVENT } from '../lib/studioHardwareOperation.js';
 import { useCardActions } from './CardActionsProvider.jsx';
@@ -152,7 +151,6 @@ export function SetupScreen({
   isProjectSwitchSnapshotCurrent,
   onMatchedProjectLoaded,
   firmwareStatus = null,
-  healthFirmwareStatus = null,
   firmwareReleaseManifest = null,
   onRenameProject = null,
   installDoor = null,
@@ -174,7 +172,6 @@ export function SetupScreen({
   const artworkReadOnly = Boolean(useReadOnlyArtwork());
   const cardActions = useCardActions();
   const openCardProject = useOpenCardProject();
-  const healthFacts = useCardHealthFacts(healthFirmwareStatus);
   const [commissioningFlow, setCommissioningFlow] = useState(() => inspectCardCommissioning().flow);
   const [cardState, setCardState] = useState({ evidence: null, status: null, wiringStatus: null, read: false });
   const reconstructionContextRef = useRef(null);
@@ -1424,7 +1421,7 @@ export function SetupScreen({
           : session.playback.state === 'playing' ? `Playing: ${session.playback.patternId || 'the timeline'}`
             : session.playback.state === 'paused' ? 'Timeline paused'
               : session.playback.state === 'externally-driven' ? 'Playing from an external source'
-                : 'Installed playback available';
+                : null;
         const connectChip = pairingInDialog ? (
           <span className="lw-setup-chip is-static" data-testid="setup-identity-card-found">
             <i className="lw-chip-dot" aria-hidden="true" /><span className="lw-sr">Connection </span>Card found
@@ -1432,7 +1429,9 @@ export function SetupScreen({
         ) : (
           <button type="button" className="lw-setup-chip lw-setup-identity-door" data-testid="setup-identity-connection" onClick={() => onOpenConnectionCenter?.()}>
             <i className={`lw-chip-dot${exactTransport ? ' is-live' : ''}`} aria-hidden="true" />
-            <span className="lw-sr">Connection </span><strong>{identityStatus}</strong>
+            {['Connected', 'Needs attention'].includes(identityStatus)
+              ? <><strong>Connection</strong><span className="lw-sr"> {identityStatus}</span></>
+              : <><span className="lw-sr">Connection </span><strong>{identityStatus}</strong></>}
           </button>
         );
         // Setting up a card is a quiet text action in the Status head, not a
@@ -1470,7 +1469,7 @@ export function SetupScreen({
                       <strong>{projectDisplayName}</strong><em>Rename</em>
                     </button>
                   )}
-                  <small data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>
+                  <small className={installedHome ? 'lw-sr' : undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>
                 </div>
                 <button type="button" className="lw-setup-identity-door" data-testid="setup-identity-lights" onClick={openLightsDoor} title={lightsHint || lightsActionLabel}>
                   <span>Lights</span>
@@ -1484,7 +1483,7 @@ export function SetupScreen({
                 <div className="lw-status-control">
                   <button
                     type="button"
-                    className={cardSavePending ? 'btn' : 'btn primary'}
+                    className={cardSavePending || journey.blackout ? 'btn' : 'btn primary'}
                     data-testid="installed-control-open"
                     title="Opening controls keeps your draft."
                     disabled={!session.capabilities.installedControl}
@@ -1492,7 +1491,7 @@ export function SetupScreen({
                   >
                     Control installed project
                   </button>
-                  <small>{playbackText}</small>
+                  {playbackText && <small>{playbackText}</small>}
                 </div>
               )}
               {/* No Patterns/Layout doors on a blank card: until the lights are
@@ -1532,7 +1531,13 @@ export function SetupScreen({
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
               <div className="lw-status-diff">
-                {displaySession.differenceCopy && <span data-testid="card-draft-difference">{displaySession.differenceCopy}{session.draft.relationship !== 'matches' && ` Your draft: ${projectDisplayName}.`}</span>}
+                {displaySession.differenceCopy && (
+                  <span data-testid="card-draft-difference">
+                    {displaySession.draft.relationship === 'differs' && displaySession.draft.changedDomains.includes('wiring')
+                      ? `The number of lights in your draft “${projectDisplayName}” differs from the card.`
+                      : <>{session.draft.relationship !== 'matches' && <strong>{projectDisplayName} · </strong>}{displaySession.differenceCopy}</>}
+                  </span>
+                )}
                 {session.draft.relationship !== 'matches' && <span className="lw-status-links">
                   {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review and save draft</button>}
                   <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
@@ -1560,12 +1565,8 @@ export function SetupScreen({
               {boardConnect && !openingInstalled && (
                 <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>Set up this card</button>
               )}
-              {openingInstalled
-                ? <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>
-                : <CardHealthLine facts={healthFacts} />}
-              {/* The label stays for screen readers and tests; the health
-                  line takes its place on screen. */}
-              <span className={`m${healthFacts.length ? ' is-replaced' : ''}`} data-testid="setup-progress">
+              {openingInstalled && <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>}
+              <span className={installedHome ? 'm lw-sr' : 'm'} aria-hidden={installedHome || undefined} data-testid="setup-progress">
                 {installedHome ? 'Installed project' : journey.setupComplete && !finishingTest
                   ? 'Setup complete'
                   : `Step ${Math.max(1, SETUP_CHAIN_IDS.indexOf(shownPhase) + 1)} of ${SETUP_CHAIN_IDS.length}`}
@@ -1574,11 +1575,11 @@ export function SetupScreen({
             {startActions}
             {!openingInstalled && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
             <CheckForNewVersion />
-            <AddCardToPlace />
             {installedHome
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>
               : <div className="lw-status-body">{body}</div>}
             {renderTodoStrip()}
+            <AddCardToPlace />
           </section>
         );
       })()}

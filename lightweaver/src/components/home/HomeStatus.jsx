@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../lib/cardLink.js';
+import { projectAccountLabel } from '../../lib/projectAccountLabel.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { requestSignIn } from '../projects/SignInDialog.jsx';
 
@@ -10,7 +11,7 @@ export function connectedCardOf(cardLink) {
   return { id, label: named || id || String(cardLink?.card?.hostname || cardLink?.host || 'Card') };
 }
 
-function useOnline() {
+export function useOnline() {
   return useSyncExternalStore(
     listener => {
       window.addEventListener('online', listener);
@@ -43,7 +44,7 @@ export function HomeStatus({ onOpenCards }) {
         {signedIn ? (
           <>
             <span className="home-status-dot is-on" aria-hidden="true" />
-            <span className="home-status-text">{session.displayName || session.username || 'Signed in'}{role ? ` · ${role}` : ''}</span>
+            <span className="home-status-text">{projectAccountLabel(session) || 'Signed in'}{role ? ` · ${role}` : ''}</span>
           </>
         ) : (
           <>

@@ -1,53 +1,128 @@
-/* ============================================================
-   Card page in Layout's skeleton (stage 4 of the workspace redesign)
-   One page bar, a left column (status, still to do), the piece's
-   place in the middle, the card's facts as a right panel. Only
-   presentation: every control, test id and handler is the one the
-   Card Home already had. Tokens only; Inter, sentence case.
-   Phones and narrow windows keep the stacked page.
-   ============================================================ */
-
+/* Project choices first, then setup and card controls in one scroll area. */
 .card-page-tabs { display: none; }
-.card-page-canvas { display: none; }
+
+.card-page-canvas {
+  display: grid; place-items: center; min-width: 0; container-type: inline-size;
+  padding: var(--space-4) var(--space-2);
+  min-height: calc(100% - var(--control-h) - var(--space-2));
+}
+.card-project-start {
+  width: min(100%, 26rem); min-width: 0; display: grid; gap: var(--space-3);
+  text-align: center; color: var(--text-hi);
+}
+.card-project-start h2 { margin: 0; font-size: var(--text-page-title); font-weight: 600; }
+.card-project-start p { margin: 0; overflow-wrap: anywhere; color: var(--text-mid); font-size: var(--text-small); }
+.card-project-start p strong { font-weight: 600; color: var(--text-hi); }
+.card-workspace-screen .card-project-start .btn {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3);
+  padding: var(--space-4); height: auto; min-width: 0; text-align: left; white-space: normal;
+  font-size: var(--text-section); border-radius: var(--r-lg);
+}
+.card-project-start .btn svg {
+  flex: none; width: var(--space-6); height: var(--space-6);
+  stroke: var(--accent-hi); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+.card-project-start .btn > span { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.card-project-start .btn small { color: var(--text-mid); font-size: var(--text-small); font-weight: 400; }
+.card-project-start .btn.primary small { color: inherit; }
+.card-workspace-screen .card-project-start .card-settings-jump {
+  justify-content: center;
+  padding: var(--space-2) var(--space-3);
+  background: transparent; box-shadow: none; font-size: var(--text-body);
+}
+.card-workspace-screen .card-project-start .card-settings-jump:hover { background: var(--bg-sel); }
+.card-project-start .card-settings-warning { color: var(--warn); }
+.card-project-hardware, .card-first-run-options {
+  display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border-soft);
+}
+.card-first-run-options { margin-top: var(--space-4); text-align: center; }
+.card-first-run-options p { margin: 0; overflow-wrap: anywhere; color: var(--text-mid); font-size: var(--text-small); }
+.card-workspace-screen :is(.card-project-start, .card-first-run-options) .lw-link { min-height: var(--control-h); }
+.card-workspace-screen .card-reset-review .lw-link { color: var(--text-mid); }
+.card-workspace-screen .card-reset-review .lw-link:hover { color: var(--warn); }
+.card-reset-review dialog {
+  width: min(28rem, 94vw); max-height: 90svh; overflow: auto; margin: auto; padding: var(--space-6);
+  text-align: left; border: 1px solid var(--border); border-radius: var(--r-lg);
+  color: var(--text-hi); background: var(--bg-panel);
+}
+.card-reset-review dialog::backdrop { background: color-mix(in srgb, var(--bg-canvas) 75%, transparent); }
+.card-reset-review dialog h2 { margin: 0; font-size: var(--text-title); }
+.card-reset-review dialog p { margin-top: var(--space-3); font-size: var(--text-body); }
+.card-reset-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+.card-workspace-screen .card-reset-actions .btn { padding: var(--space-2) var(--space-3); font-size: var(--text-body); }
+.card-settings { min-width: 0; }
+.card-page-canvas + .card-settings { min-block-size: 100%; }
+.card-settings-heading {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2); margin-bottom: var(--space-3); padding-block: var(--space-2);
+}
+.card-settings-heading h2 { margin: 0; font-size: var(--text-title); }
+@media (max-width: 640px), (height <= 680px) {
+  .card-project-start { gap: var(--space-2); }
+  .card-workspace-screen .card-project-start .btn { padding: var(--space-3); }
+  .card-page-canvas { padding-block: var(--space-2); }
+}
+.card-place-options { padding: var(--space-3); color: var(--text-mid); font-size: var(--text-small); }
+.card-place-options summary { cursor: pointer; }
+.card-place-options .lw-card-check { margin-top: var(--space-2); gap: var(--space-3); }
+.card-place-options .lw-card-check > span { flex-basis: 100%; }
+.card-workspace-screen .lw-mod-status > .lw-mod-head { flex-wrap: wrap; }
+.card-workspace-screen .lw-saved-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start;
+  gap: var(--space-3); padding: var(--space-3); overflow-wrap: anywhere;
+}
+.card-workspace-screen .lw-saved-choice p { margin: 0; }
+.card-workspace-screen .lw-saved-choice button {
+  min-width: 0; max-width: 100%; height: auto; min-height: var(--control-h);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.card-workspace-screen .lw-mod-status > .lw-mod-head .lw-link { white-space: nowrap; }
+.card-workspace-screen .lw-mod-status > :is(.lw-card-link, .lw-card-check) {
+  margin: var(--space-3) var(--space-3) 0;
+  gap: var(--space-2) var(--space-3);
+}
+.card-workspace-screen .lw-mod-status :is(.lw-card-link, .lw-card-check, .lw-status-diff) {
+  overflow-wrap: anywhere;
+}
+.card-workspace-screen .lw-mod-status :is(.lw-card-link, .lw-card-check) .btn {
+  max-width: 100%; white-space: normal; height: auto; min-height: var(--control-h);
+}
+@media (max-width: 640px) {
+  .card-page-canvas { align-items: start; padding-top: clamp(var(--space-3), 4svh, var(--space-8)); }
+}
+@container (max-width: 16rem) {
+  .card-project-start h2 { font-size: var(--text-title); }
+  .card-workspace-screen .card-project-start .btn { padding: var(--space-2); justify-content: center; text-align: center; }
+  .card-project-start .btn svg { display: none; }
+}
 
 @media (min-width: 901px) {
-  .app {
-    --card-left-w: 360px;
-    --card-right-w: 380px;
+  .card-workspace-screen .card-workspace-body.is-page {
+    padding: 0; overflow-y: auto; background: var(--bg-canvas);
   }
-  /* The automatic firmware summary can open before Card Home loads. Let
-     the page place it as soon as the middle column exists so neither
-     Open installed project nor the connection controls are obscured. */
+  .card-workspace-screen .card-workspace-body.is-page > .card-page-canvas {
+    width: 100%; max-width: none; margin: 0;
+  }
+  .card-workspace-screen .card-workspace-body.is-page > .card-settings {
+    width: min(100%, 68rem); margin: 0 auto;
+    padding: var(--space-3) var(--space-4) var(--space-8);
+  }
+  .card-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+    align-items: start;
+  }
+  .card-settings-grid > * { grid-column: 1; min-width: 0; }
+  /* Keep an automatically opened summary alongside the chooser on desktop. */
   @media (min-width: 1024px) {
-    .app:has(.card-workspace-body.is-page) .card-summary[data-auto-open] {
-      left: calc((100% + var(--card-left-w) - var(--card-right-w)) / 2);
-      transform: translateX(-50%);
-      max-width: calc(100% - var(--card-left-w) - var(--card-right-w) - var(--space-6));
+    .app:has(.card-page-canvas) .card-summary[data-auto-open] {
+      left: auto; right: var(--space-3);
+      max-width: calc(50vw - 13rem - var(--space-8));
     }
   }
-  .card-workspace-screen .card-workspace-body.is-page {
-    display: grid;
-    grid-template-columns: var(--card-left-w) minmax(0, 1fr) var(--card-right-w);
-    grid-template-rows: auto repeat(8, auto) minmax(0, 1fr);
-    align-items: start;
-    padding: 0;
-    gap: 0;
-    overflow-y: auto;
-  }
-  .card-workspace-screen .card-workspace-body.is-page > * { width: auto !important; max-width: none !important; margin: 0; }
-  /* The two side columns' grounds run the full height of the page. */
-  .card-workspace-screen .card-workspace-body.is-page {
-    background: linear-gradient(to right,
-      var(--bg-panel) calc(var(--card-left-w) - 1px), var(--border-hair) calc(var(--card-left-w) - 1px) var(--card-left-w),
-      var(--bg-canvas) var(--card-left-w) calc(100% - var(--card-right-w)),
-      var(--border-hair) calc(100% - var(--card-right-w)) calc(100% - var(--card-right-w) + 1px),
-      var(--bg-panel) calc(100% - var(--card-right-w) + 1px));
-  }
-  .card-workspace-screen .card-workspace-body.is-page > :not(.card-workspace-header):not(.card-overview):not(.card-page-canvas) {
-    grid-column: 1;
-  }
   .card-workspace-screen .card-workspace-body.is-page .lw-worker-start { grid-template-columns: minmax(0, 1fr); }
-  /* The left rail is only 360 px wide. The progress row shows the steps.
+  /* Setup shares the available width with the card controls. The progress row shows the steps.
      Give the current action the full row, including when a card has just
      connected and the owner can open its project or play a look. */
   .card-workspace-screen .card-workspace-body.is-page .sh-steps { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -59,7 +134,7 @@
   /* ── page bar ── */
   .card-workspace-screen .card-workspace-header.is-home {
     grid-column: 1 / -1; grid-row: 1; justify-self: stretch; width: 100% !important; max-width: none !important;
-    position: sticky; top: 0; z-index: 3;
+    position: relative; z-index: 3;
     display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-3);
     margin: 0 !important; padding: var(--space-1) var(--space-3);
     min-height: calc(var(--control-h) + var(--space-2));
@@ -117,6 +192,11 @@
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px;
   }
 
+  .card-workspace-screen .card-workspace-body.is-page :is(.lw-status-diff, .lw-status-control, .lw-setup-doors) {
+    padding-inline: var(--space-3);
+    row-gap: var(--space-2);
+  }
+
   /* ── status: the project name and the lights as boxed fields ── */
   .card-workspace-screen .card-workspace-body.is-page .lw-status-grid { display: block; }
   .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity {
@@ -163,17 +243,8 @@
   .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase:not(.is-active) { opacity: .6; }
   .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase-body h2 { font-size: var(--text-small); font-weight: 600; color: var(--text-hi); }
 
-  /* ── the piece's place ── */
-  .card-workspace-screen .card-page-canvas {
-    grid-column: 2; grid-row: 2 / -1; align-self: stretch; display: grid; place-items: center; position: relative;
-    background: transparent; min-height: 0;
-  }
-  .card-workspace-screen .card-page-canvas-name { color: var(--text-lo); font-size: var(--text-section); font-weight: 500; }
-  .card-workspace-screen .card-page-canvas.is-dim { opacity: .55; }
-
-  /* ── the card's facts as a right panel, rows of label and value ── */
   .card-workspace-screen .card-workspace-body.is-page .card-overview {
-    grid-column: 3; grid-row: 2 / span 8; display: block;
+    grid-column: 2; grid-row: 1 / span 8; display: block;
   }
   .card-workspace-screen .card-workspace-body.is-page .card-overview > .lw-mod { margin-top: 0; }
   .card-workspace-screen .card-workspace-body.is-page .lw-facts .lw-facts-grid { display: block; }
