@@ -484,6 +484,72 @@ test('current-card USB setup resumes a saved attempt after reload without anothe
   expect(await page.evaluate(() => (window as any).__usbWifiFixture.flashWrites)).toEqual([]);
 });
 
+for (const next of ['same cable', 'changed hardware', 'changed port', 'changed pairing', 'cancel', 'already paired'] as const) {
+  test('a silent USB card different from the remembered card needs an explicit choice, ' + next, async ({ page, request }) => {
+    const original = 'lw-112233445566';
+    await openFreshInstaller(page, request, 'connected', { skipFind: true });
+    await page.evaluate(id => {
+      localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id, exactWritesRequired: true }));
+    }, original);
+    if (next === 'already paired') await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Find connected card', exact: true }).click();
+    const review = page.getByTestId('different-setup-card');
+    await expect(review).toContainText(original, { timeout: 3500 });
+    await expect(review).toContainText(CARD_ID);
+    const identity = page.getByTestId('install-card-identity');
+    const erase = page.getByRole('checkbox', { name: /I understand this will erase/ });
+    await expect(erase).toHaveCount(0);
+    await expect(identity).toHaveCount(0);
+    await expect(page.getByTestId('usb-wifi-ssid')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__usbWifiFixture.disconnects)).toBe(1);
+    await page.evaluate(next => {
+      const w = window as any;
+      const other = 'lw-223344556677';
+      const original = w.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+      w.__checks = 0;
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+        w.__checks++;
+        const result = await original();
+        if (next === 'changed hardware') result.hardware.cardId = other;
+        if (next === 'changed port') result.connection.transport.device = { ...result.connection.transport.device };
+        return result;
+      };
+      if (next === 'changed pairing') localStorage.setItem('lw_card_identity_v1', JSON.stringify({ version: 1, id: other, exactWritesRequired: true }));
+      (navigator as any).serial.requestPort = async () => {
+        w.__dismissed = true;
+        throw new DOMException('No selection', 'NotFoundError');
+      };
+    }, next);
+    const sameTarget = next === 'same cable' || next === 'already paired';
+    if (next === 'cancel') {
+      await page.getByRole('button', { name: 'Choose another USB port' }).click();
+      await page.waitForFunction(() => (window as any).__dismissed);
+      await expect(review).toBeVisible();
+    } else {
+      await review.getByRole('button', { name: 'Check this card for setup' }).click();
+      if (sameTarget) {
+        await expect(identity).toContainText(CARD_ID);
+        await expect(erase).not.toBeChecked();
+        await expect(page.getByTestId('usb-wifi-ssid')).toHaveValue('');
+      } else {
+        await expect(page.getByTestId('usb-hello-result')).toContainText('changed');
+      }
+    }
+    if (!sameTarget) {
+      await expect(identity).toHaveCount(0);
+      await expect(erase).toHaveCount(0);
+    }
+    const info = await page.evaluate(() => ({
+      checks: (window as any).__checks, state: (window as any).__usbWifiFixture,
+      paired: JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id,
+    }));
+    expect(info.state.flashWrites).toEqual([]);
+    expect(info.state.provisionCount).toBe(0);
+    expect(info.paired).toBe(next === 'changed pairing' ? 'lw-223344556677' : original);
+    expect(info.checks).toBe(['changed pairing', 'cancel'].includes(next) ? 0 : 1);
+  });
+}
+
 test('a new card keeps identification, optional Wi-Fi and the erase warning together on a laptop', async ({ page, request }) => {
   await page.setViewportSize({ width: 1024, height: 720 });
   await openFreshInstaller(page, request, 'connected', { skipFind: true });

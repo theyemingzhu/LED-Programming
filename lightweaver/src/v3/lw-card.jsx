@@ -1191,6 +1191,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
   const firstFind = useRef(null);
   const [checkingCable, setCheckingCable] = useState(false);
   const [firstFindIssue, setFirstFindIssue] = useState(null);
+  const [chooseFirstPort, setChooseFirstPort] = useState(false);
   // Closing a dialog must not let a different cable stand in for this
   // one. Leave the selection behind when leaving the first-card task.
   useEffect(() => () => onFirstFindSelection?.(undefined), [onFirstFindSelection, home, showPublicWorkerStart]);
@@ -1235,19 +1236,25 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
     const controller = new AbortController();
     firstFind.current = controller;
     setCheckingCable(true);
+    // Starting another choice retires the previous inspection. A cancelled
+    // choice may keep the explicit chooser action, never either old port.
+    setFirstFindIssue(null);
     let issue = null;
     let selectedPort = null;
     onFirstFindSelection?.(null);
     const outcome = await findFirstCardOverUsb({
-      choose, signal: controller.signal, chooseAnother: focused && firstFindIssue?.choosePort,
-      onSelectedPort: port => { selectedPort = port; onFirstFindSelection?.(port); },
+      choose, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
+      onSelectedPort: port => { selectedPort = port; },
       onProblem: problem => { issue = problem; },
     });
     if (firstFind.current !== controller) return;
     firstFind.current = null;
     setCheckingCable(false);
+    // Only a completed read can hand a port to the connection panel.
+    if (outcome === 'options') onFirstFindSelection?.(selectedPort);
     if (focused && outcome === 'options') {
       const inlineInspection = selectedPort && canInspectHere(issue);
+      setChooseFirstPort(Boolean(issue?.choosePort));
       setFirstFindIssue(inlineInspection ? { ...issue, selectedPort } : issue);
       if (issue && (!issue.showOptions || inlineInspection)) return;
     }
@@ -1334,6 +1341,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
         <main ref={bodyRef} className="card-workspace-body card-first-connection">
           <FirstCardIntro
             problem={firstFindIssue}
+            choosePort={chooseFirstPort}
             onInspect={!wifiOnly && firstFindIssue?.selectedPort ? inspectFirstPort : null}
             canUseUsb={!wifiOnly} onFindCard={wifiOnly ? openFirstCardOptions : () => findStarter(true)}
             finding={checkingCable} onCancelFind={cancelFirstFind}

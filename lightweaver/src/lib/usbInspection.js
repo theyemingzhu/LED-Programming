@@ -5,9 +5,14 @@ import { singleGrantedEspPort } from './serialPortSelection.js';
 // signed release arrives. It cannot prompt, survive a reload or be reused.
 const INSTALL_ROUTE = '#screen=flash&mode=install';
 let requested = null;
+// A cancelled handoff carries no port or permission. Its only effect is
+// requiring the chooser on this visit, even if the installer mounts late.
+const chooseAgain = Object.freeze({ fromFind: true, cancelled: true });
 
 export function requestGrantedInspection({ selectedPort } = {}) {
-  requested?.cancel();
+  requested?.cancel?.();
+  const fromFind = selectedPort !== undefined;
+  requested = fromFind ? chooseAgain : null;
   if (document.hidden || lanProbesHeld()) return;
   const controller = new AbortController();
   const { signal } = controller;
@@ -15,7 +20,7 @@ export function requestGrantedInspection({ selectedPort } = {}) {
   const cancel = () => {
     clearTimeout(timer);
     controller.abort();
-    if (requested?.signal === signal) requested = null;
+    if (requested?.signal === signal) requested = fromFind && window.location.hash === INSTALL_ROUTE ? chooseAgain : null;
   };
   const timer = setTimeout(cancel, 15000);
   document.addEventListener('visibilitychange', cancel, { signal });
@@ -27,7 +32,6 @@ export function requestGrantedInspection({ selectedPort } = {}) {
   }, { signal });
   // undefined means Inspect was the first action. A Find attempt carries
   // the actual Web Serial object or null if there was no usable selection.
-  const fromFind = selectedPort !== undefined;
   requested = { signal, cancel, fromFind, async port() {
     const port = await first;
     if (!port || signal.aborted || (fromFind && port !== selectedPort)) return null;

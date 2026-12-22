@@ -660,6 +660,70 @@ test('leaving Find before Windows finishes listing ports cancels the pending cho
   await finishHostedCheck(page, card);
 });
 
+for (const end of ['Stop looking', 'Escape', 'chooser dismissed', 'before installer'] as const) {
+  test('a cancelled second USB selection cannot revive a previous inspection, ' + end, async ({ page }) => {
+    const card = await installCable(page, false);
+    await page.addInitScript(() => {
+      (window as any).__lwFrontDoor = 'on';
+      (window as any).__silentFirstCable = true;
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Open the Studio' }).click();
+    await page.evaluate(() => {
+      const usb = (navigator as any).serial;
+      const choose = usb.requestPort;
+      usb.requestPort = async () => { usb.first = await choose(); return usb.first; };
+    });
+    const intro = page.getByTestId('first-run-guide');
+    await intro.getByRole('button', { name: 'Find my card' }).click();
+    const inspect = intro.getByRole('button', { name: 'Inspect card over USB' });
+    await expect(inspect).toBeVisible();
+    await page.evaluate(end => {
+      const usb = (navigator as any).serial;
+      usb.otherOpens = 0;
+      const other = { getInfo: usb.first.getInfo, open: async () => {
+        usb.otherOpens++;
+        await new Promise<void>(resolve => { usb.resumeOpen = resolve; });
+        throw new DOMException('Second cable unplugged', 'NetworkError');
+      } };
+      usb.requestPort = async () => {
+        usb.reselected = true;
+        if (end === 'chooser dismissed') throw new DOMException('Dismissed', 'NotFoundError');
+        return other;
+      };
+      usb.getPorts = async () => [end === 'Escape' || end === 'before installer' ? other : usb.first];
+      if (end === 'before installer') {
+        // A second input after the click but before React mounts the installer.
+        window.addEventListener('click', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })), { once: true });
+      }
+    }, end);
+    if (end === 'before installer') await inspect.click();
+    else {
+      await intro.getByRole('button', { name: 'Choose USB port' }).click();
+      await page.waitForFunction(() => (navigator as any).serial.reselected);
+      if (end !== 'chooser dismissed') {
+        await page.waitForFunction(() => (navigator as any).serial.resumeOpen);
+        if (end === 'Escape') await page.keyboard.press('Escape');
+        else await intro.getByRole('button', { name: 'Stop looking' }).click();
+        await page.evaluate(() => (navigator as any).serial.resumeOpen());
+      }
+      await expect(intro.getByRole('button', { name: 'Choose USB port' })).toBeEnabled();
+      await expect(inspect).toHaveCount(0);
+      await expect(intro.getByTestId('first-run-usb-problem')).toHaveCount(0);
+      if (end === 'Escape') await page.getByTestId('card-link-status').click();
+      else await intro.getByRole('button', { name: 'Wi-Fi or firmware' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Inspect card over USB' }).click();
+    }
+    await expect(page).toHaveURL(/#screen=flash&mode=install$/);
+    await expect(page.getByRole('button', { name: 'Choose USB port', exact: true })).toBeEnabled({ timeout: 4000 });
+    await expect(page.getByTestId('usb-hello-result')).toContainText('same USB port');
+    expect(await page.evaluate(() => (window as any).__firstUsb.opens)).toBe(1);
+    expect(await page.evaluate(() => (navigator as any).serial.otherOpens)).toBe(['Escape', 'Stop looking'].includes(end) ? 1 : 0);
+    expect(card.requests).toEqual([]);
+    await finishHostedCheck(page, card);
+  });
+}
+
 for (const change of ['same', 'replaced', 'missing', 'two ports', 'already granted replaced', 'via Wi-Fi or firmware', 'via status bar'] as const) {
   test('the first USB selection stays bound until Inspect, ' + change, async ({ page }) => {
     const granted = change === 'already granted replaced';

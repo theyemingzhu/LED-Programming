@@ -120,7 +120,7 @@ function Step({ step, children }) {
 }
 
 // Before a card or a project exists, only the first step needs to mount.
-export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCancelFind, onShowControls, problem, children }) {
+export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCancelFind, onShowControls, problem, choosePort, children }) {
   const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
   const firstButton = useRef(null);
   const explanation = useRef(null);
@@ -155,7 +155,7 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCa
         aria-describedby={problem && !finding ? 'first-card-problem first-card-socket' : 'first-card-socket'}
         aria-disabled={finding || undefined} aria-busy={finding || undefined}
         onClick={finding ? undefined : onFindCard}>
-        {finding ? 'Checking the card…' : !canUseUsb ? 'Connect over Wi-Fi' : problem?.choosePort ? 'Choose USB port' : step.door}
+        {finding ? 'Checking the card…' : !canUseUsb ? 'Connect over Wi-Fi' : choosePort ? 'Choose USB port' : step.door}
       </button>
       {children}
       <button type="button" className="sh-intro-more" onClick={finding ? onCancelFind : onShowControls}>
