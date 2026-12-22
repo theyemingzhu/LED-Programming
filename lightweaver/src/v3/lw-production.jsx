@@ -141,7 +141,7 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
   const loaderRef = useRef(null);
   const transportRef = useRef(null);
   const usbOwnershipRef = useRef({ connection: null, releasing: false, ownerRunId: '' });
-  const connectingUsbRef = useRef(false);
+  const connectingUsbRef = useRef(null);
   const restoreStartedRef = useRef(false);
   const savingPassRef = useRef(false);
   const previousStateRef = useRef(run?.state);
@@ -262,13 +262,18 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; void disconnectESP(loaderRef.current, transportRef.current); };
+    return () => {
+      mountedRef.current = false;
+      connectingUsbRef.current?.abort();
+      void disconnectESP(loaderRef.current, transportRef.current);
+    };
   }, []);
   useEffect(() => {
     const syncStoredRun = event => {
       if (event?.key && ![PRODUCTION_RUN_COMMIT_A_KEY, PRODUCTION_RUN_COMMIT_B_KEY, PRODUCTION_RUN_SLOT_A_KEY, PRODUCTION_RUN_SLOT_B_KEY].includes(event.key)) return;
       const stored = readProductionRun();
       if (sameCorrelation(correlation(runRef.current), correlation(stored))) return;
+      connectingUsbRef.current?.abort();
       runRef.current = stored;
       restoreStartedRef.current = false;
       savingPassRef.current = false;
@@ -500,7 +505,9 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
     if (busy || connectingUsbRef.current || release.state !== 'ready' || retained.connection) return;
     const runLease = captureRunLease();
     let activeRunLease = runLease;
-    connectingUsbRef.current = true;
+    const controller = new AbortController();
+    connectingUsbRef.current = controller;
+    const { signal } = controller;
     const finishHardwareOperation = beginStudioHardwareOperation('production-usb-inspect');
     setBusy(true); setError(''); setRecovery(null); setStatus('Select the one Lightweaver card connected by USB.');
     let connection = null;
@@ -510,10 +517,10 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
       if (driver?.connectCard) connection = await driver.connectCard();
       else {
         // An explicit retry must be able to escape a bad remembered grant.
-        port = choosePort ? await navigator.serial.requestPort() : await selectEspSerialPort();
+        port = choosePort ? await navigator.serial.requestPort() : await selectEspSerialPort({ signal });
         assertActiveRunLease(runLease);
         setStatus('Checking the selected USB card. Keep it connected.');
-        connection = await connectESP({ port, onAttempt: ({ mode }) => {
+        connection = await connectESP({ port, signal, onAttempt: ({ mode }) => {
           if (mode !== 'default_reset' && runLeaseIsCurrent(runLease)) {
             setStatus('The card has not answered yet. Studio is retrying the same USB port.');
           }
@@ -566,7 +573,7 @@ export function ProductionScreen({ cardHost, cardLink, onConnectCard, embedded =
         phase: run?.state || 'connect-card', cardChanged: 'no', usbReleased: released ? 'yes' : 'unknown',
       });
     } finally {
-      connectingUsbRef.current = false;
+      if (connectingUsbRef.current === controller) connectingUsbRef.current = null;
       finishHardwareOperation();
       if (runLeaseIsCurrent(activeRunLease)) setBusy(false);
     }

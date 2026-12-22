@@ -920,6 +920,29 @@ test('Workshop offers the regular installer for new artwork before choosing a jo
   ])).toEqual(['1', null, null]);
 });
 
+test('leaving Workshop while ports are loading prevents a late chooser in the installer', async ({ page }) => {
+  await serveJob(page);
+  await installDriver(page);
+  await page.goto('/#screen=card&section=workshop');
+  await page.getByRole('button', { name: /Moon · batch 7/ }).click();
+  await page.evaluate(() => {
+    delete window.__LW_PRODUCTION_DRIVER_FOR_TEST__.connectCard;
+    const state = window as any;
+    state.__workshopPrompts = 0;
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: () => new Promise(resolve => { state.__finishWorkshopList = () => resolve([]); }),
+      requestPort: async () => { state.__workshopPrompts++; throw new DOMException('No port selected', 'NotFoundError'); },
+    } });
+  });
+  await page.getByRole('button', { name: 'Connect one USB card' }).click();
+  await page.waitForFunction(() => Boolean((window as any).__finishWorkshopList));
+  await page.evaluate(() => { location.hash = 'screen=flash&mode=install'; });
+  await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible();
+  await page.evaluate(() => (window as any).__finishWorkshopList());
+  await expect(page.getByRole('button', { name: 'Find connected card' })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__workshopPrompts)).toBe(0);
+});
+
 test('Workshop reports a failed native USB open and lets the worker choose again', async ({ page }) => {
   await serveJob(page);
   await installDriver(page);

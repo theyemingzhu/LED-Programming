@@ -411,6 +411,26 @@ for (const matches of [true, false]) {
   });
 }
 
+test('leaving Find before Windows finishes listing ports cancels the pending chooser', async ({ page }) => {
+  const card = await installCable(page, false);
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  const find = page.getByRole('button', { name: 'Find connected card' });
+  await expect(find).toBeEnabled();
+  await page.evaluate(() => {
+    (navigator as any).serial.getPorts = () => new Promise(resolve => {
+      (window as any).__releaseFind = () => resolve([]);
+    });
+  });
+  await find.click();
+  await page.waitForFunction(() => Boolean((window as any).__releaseFind));
+  await page.evaluate(() => { location.hash = 'screen=card&section=setup'; });
+  await expect(page.getByTestId('first-run-card-door')).toBeVisible();
+  await page.evaluate(() => (window as any).__releaseFind());
+  expect(await page.evaluate(() => (window as any).__firstUsb))
+    .toEqual({ chooser: 0, opens: 0, closes: 0, commands: [] });
+  await finishHostedCheck(page, card);
+});
+
 for (const scenario of ['same', 'changed', 'multiple', 'unapproved', 'leave', 'hide']) {
   test('Inspect over USB uses the explicit click after verification, ' + scenario, async ({ page }) => {
     const card = await firstStart(page, scenario !== 'unapproved');

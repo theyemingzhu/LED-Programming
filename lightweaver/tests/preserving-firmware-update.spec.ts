@@ -244,7 +244,8 @@ async function openPreservingUsbWifiFixture(page: any, { eligible = true, wrongC
       }
       return { ok: true };
     };
-    const state = { opens: 0, closes: 0, requests: [] as any[], provisions: 0, bootstrapRuns: 0, romConnects: 0, samePortConnections: [] as boolean[], resets: 0, portRequests: 0, hellos: 0, scanBusyReplies };
+    const state = { opens: 0, closes: 0, requests: [] as any[], provisions: 0, bootstrapRuns: 0, romConnects: 0, samePortConnections: [] as boolean[], resets: 0, portRequests: 0, hellos: 0, scanBusyReplies,
+      networks: [{ ssid: 'Gallery network', secure: true, rssi: -43 }] };
     (window as any).__preservingUsbWifi = state;
     let appReady = !['sending', 'verification-unknown'].includes(savedPhase);
     let controller: ReadableStreamDefaultController<Uint8Array>;
@@ -286,7 +287,7 @@ async function openPreservingUsbWifiFixture(page: any, { eligible = true, wrongC
               handoffGeneration: generation, joinFailed: Boolean(failedJoinStage && request.command === 'status'),
               ...(failedJoinStage && request.command === 'status' ? { failureReason: 'connection_failed', failureStage: failedJoinStage,
                 driverReason: 0, lastError: 'router did not assign an IP address' } : {}) },
-            ...(request.command === 'scan' ? { scanning: false, networks: [{ ssid: 'Gallery network', secure: true, rssi: -43 }] } : {}),
+            ...(request.command === 'scan' ? { scanning: false, networks: state.networks } : {}),
           };
           controller.enqueue(new TextEncoder().encode(`${JSON.stringify(reply)}\n`));
         } });
@@ -375,6 +376,28 @@ test('[preserving-usb-wifi] a verified preserving USB write continues through fr
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('gallerypass123');
 });
 
+test('leaving USB update recovery discards a late port without restarting the card', async ({ page }) => {
+  await openPreservingUsbWifiFixture(page, { savedPhase: 'sending', emptyPriorBoot: true });
+  await page.evaluate(() => {
+    const serial = (navigator as any).serial;
+    const choose = serial.requestPort;
+    serial.getPorts = async () => [];
+    serial.requestPort = () => new Promise(resolve => {
+      (window as any).__deliverLateRecoveryPort = () => resolve(choose());
+    });
+  });
+  await page.getByTestId('preserving-usb-wifi-resume').click();
+  await page.waitForFunction(() => Boolean((window as any).__deliverLateRecoveryPort));
+  await page.evaluate(() => { location.hash = 'screen=layout'; });
+  await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__deliverLateRecoveryPort());
+  const state = await page.evaluate(() => (window as any).__preservingUsbWifi);
+  expect(state.romConnects).toBe(0);
+  expect(state.hellos).toBe(0);
+  expect(state.provisions).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('lw_firmware_update_session_v1') || 'null')?.phase)).toBe('sending');
+});
+
 test('[preserving-usb-wifi-copy] one Wi-Fi heading keeps help available without repeating the firmware step', async ({ page }) => {
   await openPreservingUsbWifiFixture(page);
   await page.getByTestId('preserving-usb-wifi-resume').click();
@@ -442,6 +465,69 @@ test('[preserving-usb-wifi-scan] busy scan retries the same session and returns 
   expect(scans.every((request: any) => request.refresh === true)).toBe(true);
   expect(state.opens).toBe(1);
   expect(state.provisions).toBe(0);
+});
+
+test('[preserving-usb-wifi-scan] an empty rescan leads straight to manual entry and keeps the password one Tab away', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPreservingUsbWifiFixture(page);
+  await page.getByTestId('preserving-usb-wifi-resume').click();
+  const form = page.getByTestId('usb-wifi-setup');
+  const name = form.getByLabel('Wi-Fi network name');
+  const password = form.getByLabel('Wi-Fi password', { exact: true });
+  const scan = form.getByRole('button', { name: 'Scan nearby networks' });
+  const chooser = form.getByRole('combobox', { name: 'Nearby Wi-Fi networks' });
+  await expect(name).toHaveAttribute('placeholder', /Type/i);
+  await name.press('Tab');
+  await expect(password).toBeFocused();
+  await scan.click();
+  await expect(chooser).toContainText('Gallery network');
+  await expect(form.getByTestId('usb-wifi-status')).toContainText('Choose a network below');
+  await scan.press('Tab');
+  await expect(chooser).toBeFocused();
+  await chooser.selectOption('0');
+  await expect(name).toHaveValue('Gallery network');
+  await name.press('Tab');
+  await expect(password).toBeFocused();
+
+  await page.evaluate(() => { (window as any).__preservingUsbWifi.networks = []; });
+  await scan.press('Enter');
+  await expect(chooser).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/No networks found.*[Tt]ype.*name/);
+  await expect(name).toHaveValue('Gallery network');
+  await name.fill('Hidden room');
+  await name.press('Tab');
+  await expect(password).toBeFocused();
+  await password.fill('sample-pass');
+  await expect(form.getByRole('button', { name: 'Join Wi-Fi over USB' })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.provisions)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test('[preserving-usb-wifi-scan] a pending scan allows typing without stealing focus or submitting credentials', async ({ page }) => {
+  await openPreservingUsbWifiFixture(page, { scanBusyReplies: 100 });
+  await page.getByTestId('preserving-usb-wifi-resume').click();
+  await page.evaluate(() => { (window as any).__preservingUsbWifi.networks = []; });
+  const form = page.getByTestId('usb-wifi-setup');
+  const scan = form.getByRole('button', { name: 'Scan nearby networks' });
+  const name = form.getByLabel('Wi-Fi network name');
+  const password = form.getByLabel('Wi-Fi password', { exact: true });
+  const join = form.getByRole('button', { name: 'Join Wi-Fi over USB' });
+  await scan.click();
+  await expect(scan).toBeDisabled();
+  await name.fill('Hidden room');
+  await name.press('Tab');
+  await expect(password).toBeFocused();
+  await password.fill('sample-pass');
+  await expect(join).toBeDisabled();
+  await password.press('Enter');
+  await page.evaluate(() => { (window as any).__preservingUsbWifi.scanBusyReplies = 0; });
+  await expect(form.getByTestId('usb-wifi-status')).toContainText('No networks found');
+  await expect(password).toBeFocused();
+  await expect(name).toHaveValue('Hidden room');
+  await expect(password).toHaveValue('sample-pass');
+  await expect(join).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__preservingUsbWifi.provisions)).toBe(0);
 });
 
 test('[preserving-usb-wifi-scan] persistent busy ends with a retry action and sends no credentials', async ({ page }) => {
@@ -1463,6 +1549,38 @@ test('preserving update: an already healthy exact card clears stale restart evid
 
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lw_firmware_update_session_v1'))).toBeNull();
   await expect(page.getByTestId('card-link-status')).toHaveAccessibleName(/Connected/);
+});
+
+test('preserving update: a chooser answer after leaving the installer never opens the ROM', async ({ page }) => {
+  await openPreservingFixture(page, 'usb');
+  await page.evaluate(() => {
+    const fixture = window as any;
+    delete fixture.__LW_FIND_INSTALL_CARD_FOR_TEST__;
+    const record = fixture.__lateAdapter = { opens: 0, prompts: 0 };
+    const uart = {
+      getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+      open: async () => {
+        record.opens++;
+        throw new DOMException('Disconnected', 'NotFoundError');
+      },
+    };
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {
+      getPorts: async () => [],
+      requestPort: () => new Promise(resolve => {
+        record.prompts++;
+        record.release = () => resolve(uart);
+      }),
+    } });
+  });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  await page.waitForFunction(() => Boolean((window as any).__lateAdapter.release));
+  await page.evaluate(() => { location.hash = 'screen=layout'; });
+  await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__lateAdapter.release());
+  expect(await page.evaluate(() => {
+    const { opens, prompts } = (window as any).__lateAdapter;
+    return { opens, prompts, session: sessionStorage.getItem('lw_firmware_update_session_v1') };
+  })).toEqual({ opens: 0, prompts: 1, session: null });
 });
 
 test('preserving update: a failed open has one message and retries inside the same panel', async ({ page }) => {

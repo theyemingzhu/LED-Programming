@@ -45,9 +45,10 @@ export function isBareEntry(hash) {
   return String(hash || '').replace(/^#/, '') === '';
 }
 
-// A browser driven by an automated test is never a stranger, unless the test
-// asks to see the door (window.__lwFrontDoor = 'on').
+// Only the development harness may start an isolated screen without going
+// through the welcome flow. A released build always shows the real entry.
 export function isAutomatedBrowser(win) {
+  if (import.meta.env?.PROD) return false;
   if (win?.__lwFrontDoor === 'on') return false;
   return win?.navigator?.webdriver === true;
 }

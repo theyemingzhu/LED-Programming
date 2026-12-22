@@ -196,6 +196,7 @@ export function CardConnectionCenter({
     setConnectionDetailsOpen(false);
     setUsbInspection(getActiveUsbInspection());
     setUsbReleaseState('idle');
+    setUsbLocateBusy(false);
     setUsbLocatedHost('');
     setOfferPortChoice(false);
     setUsbHelloNote('');
@@ -331,20 +332,25 @@ export function CardConnectionCenter({
   };
 
   const locatePairedCardOverUsb = async ({ choose = false } = {}) => {
-    if (usbLocateBusy || !navigator.serial?.requestPort) return;
+    if (connectRun.current || !navigator.serial?.requestPort) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    connectRun.current = controller;
     setFailure('');
     setUsbLocatedHost('');
     setOfferPortChoice(false);
+    setUsbHelloNote('');
+    setUsbHelloHeld(null);
     setUsbLocateBusy(true);
     try {
       const expected = readPersistedCardIdentity();
-      const port = choose ? await navigator.serial.requestPort() : await selectEspSerialPort();
-      setUsbHelloNote('');
-      setUsbHelloHeld(null);
+      const port = choose ? await navigator.serial.requestPort() : await selectEspSerialPort({ signal });
+      if (signal.aborted) return;
       // One live hello is enough. A different card is a reason to stop,
       // not to open the same port a second time.
       const testHello = import.meta.env.DEV ? window.__LW_HELLO_USB_CARD_FOR_TEST__ : null;
-      const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port, requireOpen: true });
+      const hello = typeof testHello === 'function' ? await testHello({ port }) : await helloUsbCard({ port, requireOpen: true, signal });
+      if (signal.aborted) return;
       const saved = readPersistedCardIdentity();
       if (expected?.id !== saved?.id || expected?.pickerSelectionId !== saved?.pickerSelectionId) return;
       if (hello && saved?.id && hello.cardId !== saved.id) {
@@ -354,8 +360,9 @@ export function CardConnectionCenter({
       }
       if (hello) {
         const note = [describeUsbHello(hello, firmwareRelease?.buildNumber)];
+        const joined = await connectHelloCardOverWifi(hello, { signal });
+        if (signal.aborted || joined.reason === 'cancelled') return;
         if (offersWifiChangeOverUsb(hello)) setUsbHelloHeld({ hello, port });
-        const joined = await connectHelloCardOverWifi(hello);
         if (joined.ok) setHost(joined.host);
         else {
           if (joined.message) note.push(joined.message);
@@ -364,16 +371,32 @@ export function CardConnectionCenter({
         setUsbHelloNote(note.join(' '));
         return;
       }
-      const address = await findPairedCardUsbAddress({ port, pairedCard: saved });
+      const address = await findPairedCardUsbAddress({ port, pairedCard: saved, signal });
+      if (signal.aborted) return;
       setHost(address);
       setUsbLocatedHost(address);
     } catch (error) {
+      if (signal.aborted) return;
       setOfferPortChoice(error?.name !== 'NotFoundError' || choose);
       if (error?.name !== 'NotFoundError') setFailure(error?.code === 'identity_mismatch'
         ? 'USB answered with a different card or firmware build. Inspect this exact card over USB to refresh its saved identity.'
         : error?.code && error.code !== 'usb-open-failed' ? usbWifiErrorMessage(error.code)
           : error?.message || 'USB could not read this card’s Wi-Fi address.');
-    } finally { setUsbLocateBusy(false); }
+    } finally {
+      if (connectRun.current === controller) {
+        connectRun.current = null;
+        setUsbLocateBusy(false);
+      }
+    }
+  };
+
+  // A deliberate Wi-Fi action can supersede an outstanding native chooser.
+  // Its late answer belongs to the cancelled lookup.
+  const cancelUsbLookup = () => {
+    if (!usbLocateBusy) return;
+    connectRun.current?.abort();
+    connectRun.current = null;
+    setUsbLocateBusy(false);
   };
 
   // Hands the held hello and its port to the flash screen, which already runs
@@ -385,6 +408,7 @@ export function CardConnectionCenter({
   };
 
   const connect = async (rawHost = '', { bridge = false, exactHost = bridge } = {}) => {
+    cancelUsbLookup();
     if (connectRun.current) return;
     setFailure('');
     const activeUsbInspection = getActiveUsbInspection();
@@ -474,6 +498,7 @@ export function CardConnectionCenter({
   };
 
   const useDiscoveredCard = async () => {
+    cancelUsbLookup();
     if (connectRun.current) return;
     const controller = new AbortController();
     connectRun.current = controller;
@@ -670,7 +695,7 @@ export function CardConnectionCenter({
       defaultCard={exactCardId.test(pickerDefaultCard?.id || '') ? pickerDefaultCard : null}
       activeProject={activeProject}
       onConnected={setDirectAttempt}
-      unavailable={directBusy || pairingBusy || bridgeBusy}
+      unavailable={directBusy || pairingBusy || bridgeBusy || usbLocateBusy}
     />
   );
   const boardCardId = link.card?.id;
@@ -927,10 +952,10 @@ export function CardConnectionCenter({
 
       {!usbInspection && hasKnownCard && capabilities.canWebSerialInstall && !directAttempt?.connected && (
         <div className="card-connection-actions">
-          <button type="button" className="btn" onClick={() => locatePairedCardOverUsb()} disabled={usbLocateBusy}>
+          <button type="button" className="btn" onClick={() => locatePairedCardOverUsb()} disabled={usbLocateBusy || directBusy || pairingBusy}>
             {usbLocateBusy ? 'Reading card over USB…' : 'Find this card over USB'}
           </button>
-          {offerPortChoice && <button type="button" className="btn" onClick={() => locatePairedCardOverUsb({ choose: true })}>
+          {offerPortChoice && <button type="button" className="btn" disabled={directBusy || pairingBusy} onClick={() => locatePairedCardOverUsb({ choose: true })}>
             Choose another USB port
           </button>}
           {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}

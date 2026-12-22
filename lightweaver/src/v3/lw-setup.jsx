@@ -193,6 +193,7 @@ export function SetupScreen({
   const [adoptionNotice, setAdoptionNotice] = useState('');
   const [pairState, setPairState] = useState({ busy: false, message: '' });
   const findRun = useRef(null);
+  const findButton = useRef(null);
   useEffect(() => () => findRun.current?.abort(), []);
   const [wifiPageError, setWifiPageError] = useState('');
   const [ledCountDraft, setLedCountDraft] = useState('');
@@ -890,6 +891,17 @@ export function SetupScreen({
     </form>
   ) : null;
 
+  const stopFindAndOpenOptions = () => {
+    const controller = findRun.current;
+    if (!controller || pairState.pairing) return;
+    findRun.current = null;
+    controller.abort();
+    setPairState({ busy: false, message: '' });
+    // The Stop button goes away. Escape from the panel should return to Find.
+    findButton.current?.focus();
+    onOpenConnectionCenter?.();
+  };
+
   const findMyCard = async ({ pair = false } = {}) => {
     if (findRun.current) return;
     const hasCardEvidence = Boolean(
@@ -904,17 +916,23 @@ export function SetupScreen({
     }
     const controller = new AbortController();
     findRun.current = controller;
-    setPairState({ busy: true, message: '' });
+    const current = () => findRun.current === controller && !controller.signal.aborted;
+    const progress = message => {
+      if (current()) setPairState({ busy: true, pairing: pair, message });
+    };
+    progress('');
     try {
       const result = await findAndConnectCard({
         link: cardLink || {},
         pair,
         signal: controller.signal,
-        onProgress: message => setPairState({ busy: true, message }),
+        onProgress: progress,
       });
-      if (controller.signal.aborted) return;
+      if (!current()) return;
       setPairState({ busy: false, message: result.ok ? '' : (result.message || '') });
       if (result.ok) setRecheckTick(tick => tick + 1);
+    } catch {
+      if (current()) setPairState({ busy: false, message: 'Studio couldn’t finish connecting. Try again or open the connection options.' });
     } finally {
       if (findRun.current === controller) findRun.current = null;
     }
@@ -1159,8 +1177,9 @@ export function SetupScreen({
           ) : (
             <>
               {canFindInPlace ? (
-                <button type="button" className="btn primary" data-testid="setup-connect-card" disabled={pairState.busy} onClick={() => void findMyCard({ pair: taskId === 'pair-card' })}>
-                  {pairState.busy ? 'Looking…' : connectionLabel}
+                <button type="button" ref={findButton} className={pairState.busy ? 'btn' : 'btn primary'} data-testid="setup-connect-card"
+                  aria-disabled={pairState.busy || undefined} onClick={pairState.busy ? undefined : () => void findMyCard({ pair: taskId === 'pair-card' })}>
+                  {pairState.busy ? (pairState.pairing ? 'Connecting…' : 'Looking…') : connectionLabel}
                 </button>
               ) : (
                 <button type="button" className="btn primary" data-testid="setup-connect-card" onClick={() => onOpenConnectionCenter?.()}>{connectionLabel}</button>
@@ -1168,6 +1187,9 @@ export function SetupScreen({
               <CardLoadingStatus className="lw-setup-progress">
                 {pairState.busy ? (pairState.message || 'Looking for the Lightweaver card…') : ''}
               </CardLoadingStatus>
+              {pairState.busy && !pairState.pairing && (
+                <button type="button" className="btn" onClick={stopFindAndOpenOptions}>Stop and open connection options</button>
+              )}
               {!pairState.busy && pairState.message && (
                 <p className="card-connection-failure" role="status" data-testid="setup-pair-failure">{pairState.message}</p>
               )}
