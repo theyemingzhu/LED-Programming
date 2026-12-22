@@ -514,7 +514,11 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     return next;
   }, []);
   const projectFingerprintRef = useRef('');
-  const suppressNextLifecycleEditRef = useRef(true);
+  // A non-edit belongs to the render that applies it. A flag waiting for
+  // the next different document would swallow the user's first edit after
+  // reopening a byte-identical project or committing unchanged metadata.
+  const [baselineRevision, commitBaseline] = useReducer(value => value + 1, 0);
+  const observedBaselineRef = useRef(0);
 
   // Live values read straight off the reducer state.
   const {
@@ -1020,7 +1024,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
           projectId: initialProjectEnvelope.projectId,
           contentHash: initialProjectEnvelope.contentHash,
         };
-        suppressNextLifecycleEditRef.current = true;
+        commitBaseline();
         applyProject(cardDraft?.project || initialProjectEnvelope.project);
         setAutosaveRestoredFrom('card');
         dispatchProjectLifecycle({
@@ -1038,7 +1042,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       const handoff = restoreOnlineCardHandoff ? readOnlineCardHandoffDraft() : null;
       if (handoff) {
         onlineHandoffRef.current = true;
-        suppressNextLifecycleEditRef.current = true;
+        commitBaseline();
         applyProject(handoff);
         setAutosaveRestoredFrom('online-handoff');
         dispatchProjectLifecycle({ type: 'boot', lifecycle: markRestored(createProjectLifecycle()) });
@@ -1079,7 +1083,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
       // B-1: a startup restore is not an edit — suppress the fingerprint
       // change applyProject is about to cause, then set the truthful boot
       // lifecycle explicitly instead of letting it fall out as false-dirty.
-      suppressNextLifecycleEditRef.current = true;
+      commitBaseline();
       applyProject(project);
       setAutosaveRestoredFrom(restoredFrom === 'library' ? null : restoredFrom);
 
@@ -1184,24 +1188,13 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
 
   useEffect(() => {
     const fingerprint = JSON.stringify(serializeProject());
-    // Very first run only records the baseline. It must NOT consume the
-    // suppression flag: the boot effect (declared earlier, same commit) has
-    // already armed it for the applyProject state that lands next commit.
-    if (!projectFingerprintRef.current) {
-      projectFingerprintRef.current = fingerprint;
-      return;
-    }
-    if (projectFingerprintRef.current === fingerprint) return;
+    const previous = projectFingerprintRef.current;
+    const baselineChanged = observedBaselineRef.current !== baselineRevision;
+    observedBaselineRef.current = baselineRevision;
     projectFingerprintRef.current = fingerprint;
-    if (suppressNextLifecycleEditRef.current) {
-      // A suppressed replacement (boot restore / project replace) is not an
-      // edit. The flag stays armed until the replacement actually changes the
-      // fingerprint, then clears.
-      suppressNextLifecycleEditRef.current = false;
-      return;
-    }
+    if (!previous || baselineChanged || previous === fingerprint) return;
     dispatchProjectLifecycle({ type: 'edited' });
-  }, [serializeProject]);
+  }, [baselineRevision, serializeProject]);
 
   // Keep the persisted lifecycle record in sync with the live lifecycle so a
   // reload can distinguish "Saved in browser" from restored-unsaved work. The
@@ -1364,7 +1357,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
         incomingName: validated?.name,
       })),
       apply: validated => {
-        suppressNextLifecycleEditRef.current = true;
+        commitBaseline();
         applyProject(validated);
         const nextLifecycle = dispatchProjectLifecycle({ type: 'replaced' });
         replacementMarker = {
@@ -1422,7 +1415,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
         // Skipped when it already says the same, so it never churns autosave.
         if (binding && !options.project && (cardBinding?.cardId !== binding.cardId
           || cardBinding?.projectRevision !== binding.projectRevision)) {
-          suppressNextLifecycleEditRef.current = true;
+          commitBaseline();
           setCardBinding(binding);
         }
         rememberCardProject(installation.cardId, {
@@ -1448,7 +1441,7 @@ export function ProjectProvider({ children, repository = null, initialProjectEnv
     [],
   );
   const commitProjectStateWithoutEdit = useCallback(commit => {
-    suppressNextLifecycleEditRef.current = true;
+    commitBaseline();
     commit();
   }, []);
   const markCardLookConfirmed = useCallback(look => {

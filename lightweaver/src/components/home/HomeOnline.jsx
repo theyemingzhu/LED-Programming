@@ -46,7 +46,7 @@ export function HomeSyncNotices({ library, actions, showSync }) {
 
 // Below the online gallery: save this artwork online, bring browser projects
 // online, backups.
-export function HomeOnlineFooter({ library, actions }) {
+export function HomeOnlineFooter({ library, actions, sharedCopy = false }) {
   const [newTitle, setNewTitle] = useState('');
   const [focused, setFocused] = useState(false);
   const projectImportRef = useRef(null);
@@ -62,7 +62,7 @@ export function HomeOnlineFooter({ library, actions }) {
   return (
     <section className="project-library-management home-online-footer" aria-label="Manage the online library">
       {library.firstSave?.pending && <p role="status">Saving online…</p>}
-      {maker && !library.activeRemoteProject && !library.firstSave?.pending && !library.firstSave?.reviewOnly && (
+      {maker && (!sharedCopy || naming) && !library.activeRemoteProject && !library.firstSave?.pending && !library.firstSave?.reviewOnly && (
         <div className="cloud-create-row">
           <label htmlFor="cloud-new-project-title">Save this artwork online</label>
           <input

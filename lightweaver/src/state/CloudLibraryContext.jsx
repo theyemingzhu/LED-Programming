@@ -182,6 +182,21 @@ export function signedOutOnlineCopyFor(projectId) {
   return Boolean(projectId && association?.signedOut && association.projectId === projectId);
 }
 
+// Offer an ordinary Open only for the exact saved version this draft came
+// from. A matching title or embedded layout alone can name several copies.
+// The current account's own list determines which records are available.
+export function sharedProjectForDraft(library, project) {
+  if (!library.differentDraftAccount || !library.librarySettled || !library.syncState.online
+    || library.session.projectListUnavailable || library.session.role === 'customer'
+    || library.restoringOnlineProject || hasOnlineCardHandoffDraft()) return null;
+  const link = readActiveRemoteAssociation();
+  if (!link?.id || !link.revision || !link.principal || link.principal === authenticatedPrincipal(library.session)
+    || !project?.id || link.projectId !== project.id) return null;
+  const remote = library.activeProjects.find(item => item.id === link.id && item.embeddedProjectId === project.id
+    && !item.archived && item.revision === link.revision);
+  return remote && link.syncedDigests.at(-1) === documentDigest(project) ? remote : null;
+}
+
 function readClaimedBrowserProjectIds() {
   try {
     const value = JSON.parse(localStorage.getItem(BROWSER_CLAIMS_KEY) || '[]');

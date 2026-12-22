@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
-import { signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
+import { sharedProjectForDraft, signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import {
   AUTOSAVE_STORAGE_LIMITED_EVENT,
   PROJECT_LIBRARY_LIMIT,
@@ -209,6 +209,8 @@ export function HomeScreen({
   };
 
   const project = serializeProject();
+  const shared = signedIn && (page === 'account' || page === 'online') && sharedProjectForDraft(library, project);
+  const sharedItem = shared && items.find(item => item.source === 'online' && !item.archived && item.id === shared.id);
   const partialCardCopy = projectCopyKind(project) === 'card-partial';
   const activeRecordId = readActiveProjectLibraryRecordId();
   const browserRecord = !library.activeRemoteProject && activeRecordId
@@ -417,7 +419,7 @@ export function HomeScreen({
                 {toolbar}
                 {gallery}
                 {notices}
-                <HomeOnlineFooter library={library} actions={actions} />
+                <HomeOnlineFooter library={library} actions={actions} sharedCopy={Boolean(sharedItem && onSave)} />
               </>
             )}
           </>
@@ -461,10 +463,17 @@ export function HomeScreen({
         {signedIn && !library.session.projectListUnavailable && library.session.role !== 'customer' && !library.activeRemoteProject
           && (library.differentDraftAccount || (editedDraft && onSave)) && (
           <div className="home-card-row">
-            <p role="status">{library.differentDraftAccount
-              ? `Automatic online saving is off. “${projectName || 'Untitled'}” isn’t linked to this account.`
-              : `Save “${projectName || 'Untitled'}” online to open it on another computer.`}</p>
-            {editedDraft && onSave && <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>}
+            <p role="status">{sharedItem
+              ? `Automatic online saving is off. Open “${sharedItem.title}” to continue with this account.`
+              : library.differentDraftAccount
+                ? `Automatic online saving is off. “${projectName || 'Untitled'}” isn’t linked to this account.`
+                : `Save “${projectName || 'Untitled'}” online to open it on another computer.`}</p>
+            {sharedItem ? (
+              <button type="button" className="btn" disabled={Boolean(openingKey)} onClick={() => void openItem(sharedItem)}>
+                {openingKey === sharedItem.key ? 'Opening…' : 'Open shared project'}
+              </button>
+            ) : editedDraft && onSave && <button type="button" className="btn" onClick={() => void onSave()}>Save project</button>}
+            {sharedItem && openErrors[sharedItem.key] && <p role="alert">{openErrors[sharedItem.key]}</p>}
           </div>
         )}
         {!signedIn && library.session.status === 'unauthenticated' && !library.session.error?.reason && (
