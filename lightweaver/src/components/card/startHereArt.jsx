@@ -43,17 +43,16 @@ function Piece({ x, y, w, h, lit = false, count = 9, halo = null }) {
   );
 }
 
-// Step 1: a small board, a USB cable running to a plug, and arcs for "answering".
+// Step 1: the two printed labels, with the cable plugged into COM.
 export function PlugArt() {
   return (
-    <Art label="A card with a USB cable plugged in, and signal arcs showing it answers">
-      <rect className="sh-line" x={118} y={62} width={86} height={58} rx="9" />
-      {[0, 1, 2, 3].map(k => <circle key={k} className="sh-led-off" cx={136 + k * 15} cy={104} r="2.6" />)}
-      <rect className="sh-line" x={150} y={74} width={36} height={14} rx="4" />
-      <path className="sh-line" d="M 118 91 H 84 Q 66 91 58 106 Q 50 120 32 120" />
-      <rect className="sh-line sh-acc" x={20} y={111} width={14} height={18} rx="3" />
-      <path className="sh-line sh-acc" d="M 150 42 A 24 24 0 0 1 186 42 M 158 30 A 14 14 0 0 1 178 30" transform="translate(0 6)" />
-      <circle className="sh-led" cx={168} cy={36} r="2.8" />
+    <Art label="A USB data cable plugged into the socket marked COM on a two-socket card">
+      <rect x={72} y={8} width={160} height={144} rx="14" fill="none" stroke="currentColor" strokeWidth="4" />
+      <path d="M 4 46 H 50" stroke="var(--accent)" strokeWidth="8" strokeLinecap="round" />
+      <rect x={46} y={26} width={48} height={40} rx="6" fill="var(--accent)" />
+      <text x={107} y={61} fill="var(--accent)" fontSize="43" fontWeight="700">COM</text>
+      <rect x={57} y={99} width={34} height={30} rx="5" fill="var(--bg-sel)" stroke="currentColor" strokeWidth="4" />
+      <text x={108} y={127} fill="currentColor" fontSize="37" fontWeight="500">USB</text>
     </Art>
   );
 }

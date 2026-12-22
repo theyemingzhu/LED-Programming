@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { I } from './lw-shared.jsx';
 import { connectESP, disconnectESP, espCanReportFirmwareIdentity, flashFirmware, inspectConnectedESP, readConnectedEspFirmwareIdentity, writeApplicationWithoutReset } from '../lib/flash.js';
-import { isCh340Port, selectEspSerialPort, singleGrantedEspPort } from '../lib/serialPortSelection.js';
+import { isCh340Port, selectEspSerialPort, singleGrantedEspPort, USB_SOCKET_HINT } from '../lib/serialPortSelection.js';
 import { helloUsbCard } from '../lib/usbCardHello.js';
 import { hasErasedBootArea } from '../lib/usbFirmwareIdentity.js';
 import { CHANGE_WIFI_OVER_USB_LABEL, canChangeWifiOverUsb, connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep, usbWifiSetupMessage } from '../lib/usbCardHelloFollowUp.js';
@@ -464,7 +464,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         <ol>
           <li>{firstStep}</li>
           <li>Open this project, then choose <strong>Connect this card</strong>. If the card is new, use <strong>Card is new or needs firmware</strong>.</li>
-          <li>Plug the Lightweaver card into that computer by USB.</li>
+          <li>Plug the Lightweaver card into that computer by USB. {USB_SOCKET_HINT}</li>
         </ol>
         {showSecureInstaller && (
           <>
@@ -2274,6 +2274,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       setCardState({ state: 'finding', hardware: null, error: '' });
       setUsbFirmwareRead({ state: 'idle', progress: 0, bytesRead: 0, totalBytes: 0 });
       setEraseConfirmed(false);
+      let inspectingNewCard = false;
       try {
         await stopFirmwareRead();
         if (inspectionReleaseRef.current) await inspectionReleaseRef.current;
@@ -2301,6 +2302,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           && !previous && (!pairedId || !cardLinkIsConnected) && navigator.serial?.requestPort) {
           helloPort = await selectEspSerialPort({ suppliedPort });
           if (!mountedRef.current) return;
+          inspectingNewCard = true;
           const hello = await helloUsbCard({ port: helloPort, requireOpen: true });
           if (!mountedRef.current) return;
           if (readPersistedCardIdentity()?.id !== pairedId) {
@@ -2312,6 +2314,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             throw mismatch;
           }
           if (hello) {
+            inspectingNewCard = false;
             const releaseBuild = releaseState.state === 'ready' ? releaseState.release.manifest.buildNumber : null;
             const note = [describeUsbHello(hello, releaseBuild)];
             const next = usbHelloNextStep(hello);
@@ -2346,6 +2349,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           disconnect: candidate => releaseInspectedConnection(candidate?.loader, candidate?.transport),
         });
         const found = testFindCard ? await testFindCard() : await inspectPort(helloPort, previous);
+        inspectingNewCard = false;
         let { connection, hardware } = found;
         if (!mountedRef.current) {
           await releaseInspectedConnection(connection.loader, connection.transport);
@@ -2488,7 +2492,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
         }
         setCardState({ state: 'error', hardware: null, error: error?.message || String(error),
           openRejected: error?.code === 'usb-open-failed',
-          choosePort: error?.code === 'wrong-usb-card' });
+          // After switching physical sockets the old grant can still be
+          // listed. Let the next click select the COM socket explicitly.
+          choosePort: inspectingNewCard || error?.code === 'wrong-usb-card' });
       } finally {
         findingRef.current = false;
       }
@@ -3489,7 +3495,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
             </div>}
             <div className="install-action-copy">
               <h2>{cardState.state === 'ready' ? 'This card and its firmware' : 'Find your connected card'}</h2>
-              {cardState.state !== 'ready' && <p>Select the USB card to check its identity.</p>}
+              {cardState.state !== 'ready' && <p>{USB_SOCKET_HINT} Select the card’s serial port to check its identity.</p>}
               {usbHelloNote && <p role="status" data-testid="usb-hello-result">{usbHelloNote}</p>}
               {usbHelloCard && cardState.state !== 'finding' && (
                 <button className="btn" type="button" data-testid="usb-hello-change-wifi" onClick={changeWifiOverUsb}>
