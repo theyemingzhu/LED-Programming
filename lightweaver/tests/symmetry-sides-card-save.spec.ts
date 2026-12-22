@@ -220,6 +220,8 @@ test('six sides save to a blank card, are confirmed, and are still the card\'s p
   await expect.poll(() => linkConnected(page), { timeout: SETTLE_MS }).toBe(true);
   await expect(page.getByTestId('setup-identity-installed')).toHaveText('Installed project', { timeout: SETTLE_MS });
   await expect(page.locator('[data-journey-complete]').first()).toHaveAttribute('data-journey-complete', 'true');
+  await expect(page.getByTestId('card-playback-home')).toContainText('168 lights');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByText('Your draft matches the installed project.', { exact: false })).toBeVisible();
   await expect(page.getByText(/differs/i)).toHaveCount(0);
   await expect(page.getByText('This card is blank')).toHaveCount(0);

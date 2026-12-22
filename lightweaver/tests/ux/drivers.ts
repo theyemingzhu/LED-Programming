@@ -153,9 +153,10 @@ export async function finishCardSave(page: Page, j: Journey, { stopBeforeConfirm
 /** Change the LED count on an installed card (to `pixels`) and get it onto the card. */
 export async function driveChangeCount(page: Page, j: Journey, card: { state: { pixels: number; wiringTestActive: boolean } }, pixels = 60) {
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(2000);
+  await expect(page.getByTestId('play-patterns')).toBeVisible({ timeout: 20_000 });
   await j.land('Card Home, connected');
+  await j.press(page.getByRole('button', { name: 'Card settings', exact: true }), 'Card settings');
+  await expect(page.getByTestId('card-installed-home')).toBeVisible();
   const row = page.getByTestId('fact-lights');
   const stepper = row.getByTestId('fact-lights-stepper');
   if (await shown(stepper)) {
@@ -198,6 +199,7 @@ export async function driveCardUpdate(page: Page, j: Journey) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2500);
   await j.land('opens Studio; card connected, firmware older than release');
+  await j.press(page.getByRole('button', { name: 'Card settings', exact: true }), 'Card settings');
   // Card Home's own update door ("Update card" in This card); older builds
   // showed it as a "1392 → 2407" link.
   const door = page.getByRole('button', { name: 'Update card', exact: true })
@@ -216,9 +218,10 @@ export async function driveCardUpdate(page: Page, j: Journey) {
 /** Rename the project from Card Home and save the name to the card. */
 export async function driveRename(page: Page, j: Journey, card: { state: { projectName: string } }, name = 'Gallery north wall') {
   await page.goto('/#screen=card&section=setup', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('card-installed-home')).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(2000);
+  await expect(page.getByTestId('play-patterns')).toBeVisible({ timeout: 20_000 });
   await j.land('Card Home, connected');
+  await j.press(page.getByRole('button', { name: 'Card settings', exact: true }), 'Card settings');
+  await expect(page.getByTestId('card-installed-home')).toBeVisible();
   const edit = page.getByTestId('setup-project-name-edit');
   if (!(await shown(edit))) await j.press(page.getByRole('button', { name: 'Review checks', exact: true }), 'Review checks');
   await j.press(edit, 'Tap the project name');

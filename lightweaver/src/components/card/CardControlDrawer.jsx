@@ -197,14 +197,22 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
           </div>
         </header>
 
-        {!safeControlsReady ? <div className="card-control-error" role="status"><p>Card controls are paused until this exact card and installed project are verified.</p><button type="button" className="btn" onClick={onReconnect}>Reconnect</button></div> : null}
-
-        {loadError ? <div className="card-control-error" role="alert"><p>{loadError}</p><button type="button" className="btn" onClick={() => setReloadKey(key => key + 1)}>Try again</button></div> : null}
-        <CardLoadingStatus className="card-control-loading">{!view && !loadError ? 'Reading the card controls…' : ''}</CardLoadingStatus>
+        {!safeControlsReady ? (
+          <div className="card-control-error" role="status">
+            <p>Reconnect to verify this card and its installed project before playing patterns.</p>
+            <button type="button" className="btn" onClick={onReconnect}>Reconnect</button>
+          </div>
+        ) : loadError ? (
+          <div className="card-control-error" role="alert">
+            <p title={loadError}>Could not load the patterns from this card. Check the card connection and try again.</p>
+            <button type="button" className="btn" onClick={() => setReloadKey(key => key + 1)}>Try again</button>
+          </div>
+        ) : null}
+        <CardLoadingStatus className="card-control-loading">{safeControlsReady && !view && !loadError ? 'Reading the card controls…' : ''}</CardLoadingStatus>
         {view ? <div className="card-control-body">
           <section aria-labelledby="card-pattern-heading">
             <h3 id="card-pattern-heading">Pattern on the card</h3>
-            <p>Changes the running lights; does not save your draft. Selecting a pattern stops the current timeline. Brightness keeps the timeline running.</p>
+            <p>Choose a pattern to play it on the lights. This stops the timeline and leaves your draft unchanged. Adjusting brightness keeps the timeline running.</p>
             <div className="card-pattern-select">
               <button type="button" onClick={() => cyclePattern(-1)} disabled={mutationDisabled} aria-label="Previous pattern">Previous</button>
               <select aria-label="Pattern" data-testid="card-control-pattern" value={view.unsavedPatternId ? '' : view.activePatternId} disabled={mutationDisabled} onChange={event => { if (event.target.value) runControl({ patternId: event.target.value }); }}>
@@ -238,7 +246,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
             </> : null}
           </section> : null}
 
-          {controls.failure ? <div className="card-control-error" role="alert"><p>{controls.failure.message}</p><button type="button" className="btn" onClick={() => setReloadKey(key => key + 1)}>Refresh card controls</button></div> : null}
+          {safeControlsReady && controls.failure ? <div className="card-control-error" role="alert"><p>{controls.failure.message}</p><button type="button" className="btn" onClick={() => setReloadKey(key => key + 1)}>Refresh card controls</button></div> : null}
           {activePattern?.savedControlsRevision && <section aria-label="Saved pattern settings"><h3>Saved pattern settings</h3><p>{Object.entries(activePattern.savedControls || {}).map(([key, value]) => key === 'brightness' ? `Brightness ${Math.round(value * 100)}%` : key === 'speed' ? `Speed ${value}×` : `Hue shift ${value}`).join(' · ') || 'Original pattern settings'}</p><button type="button" className="btn" disabled={mutationDisabled} onClick={() => setReloadKey(key => key + 1)}>Refresh saved settings</button></section>}
           {safeControlsReady && <ClientPlayerLink disabled={mutationDisabled} host={host} cardId={link.card?.id} name={link.card?.name} />}
           <footer className="card-control-actions">

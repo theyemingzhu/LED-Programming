@@ -17,7 +17,8 @@ test.beforeEach(async ({ page }) => {
 // open); the name stays because every test below reads through it.
 async function openChecksPanel(page, loadsProjectId = '') {
   const panel = page.getByTestId('card-checks-recovery');
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  const settings = page.getByRole('button', { name: 'Card settings', exact: true });
+  await expect(panel.or(settings).first()).toBeAttached({ timeout: 15_000 });
   // A card holding a project Studio recognizes reads "ready" at once, while
   // Studio is still loading that project into the open draft and remounting
   // Card Home. Wait until the card's project is the open one and has stopped
@@ -34,6 +35,7 @@ async function openChecksPanel(page, loadsProjectId = '') {
     last = now;
     return settled;
   }, { timeout: 15_000, intervals: [1000] }).toBe(true);
+  if (await settings.isVisible()) await settings.click();
   await expect(panel).toBeVisible();
   return panel;
 }

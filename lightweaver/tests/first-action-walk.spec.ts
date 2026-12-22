@@ -120,12 +120,11 @@ async function pairFromSetup(page: Page, note: string) {
 }
 
 async function expectInstalledPlayback(page: Page, card: CardSimulator) {
-  const settings = page.getByRole('button', { name: 'Card setup and settings', exact: true });
-  if (await settings.isVisible()) await settings.click();
+  const play = page.getByTestId('play-patterns');
   const previousPattern = card.playingId();
   const targetPattern = card.state.patterns.find(pattern => pattern.id !== previousPattern)!;
   const writesBefore = card.requests.filter(request => request.method === 'POST').length;
-  await page.getByRole('button', { name: 'Control installed project', exact: true }).click();
+  await play.click();
   const drawer = page.getByRole('dialog', { name: / controls$/ });
   const pattern = drawer.getByRole('combobox', { name: 'Pattern', exact: true });
   await expect(pattern).toBeEnabled();
@@ -206,9 +205,10 @@ test('[FA-plugged-loaded] a plugged-in loaded card pairs explicitly, then opens 
     .toBe(spec.projectName);
   const after = await captureStep(page, 'fa-plugged-loaded-connected');
   expect(after.firstHeading).not.toMatch(/newer card release|update/i);
-  expectOneFirstAction(after, /^Continue Matrix piece/, 'paired loaded card');
+  expectOneFirstAction(after, /^Play patterns/, 'paired loaded card');
 
   await expectInstalledPlayback(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByTestId('setup-identity-lights').click();
   await expect(page.getByTestId('setup-lights-action')).toBeFocused();
   const back = await captureStep(page, 'fa-plugged-loaded-back-to-lights');
@@ -318,7 +318,7 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
   await expect(page.getByTestId('setup-journey')).toHaveAttribute('data-journey-complete', 'true');
   const report = await captureStep(page, 'fa-wifi-saved');
   expect(report.firstHeading).not.toMatch(/join the|setup network/i);
-  expectOneFirstAction(report, /^Continue Matrix piece/, 'Wi-Fi already saved');
+  expectOneFirstAction(report, /^Play patterns/, 'Wi-Fi already saved');
 
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
   const projects = page.getByRole('dialog', { name: 'Projects' });
@@ -327,6 +327,7 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
   await expect(page.getByTestId('card-installed-home')).toContainText('Your draft matches the installed project.');
   await expectInstalledPlayback(page, card);
 
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByTestId('setup-identity-lights').click();
   await expect(page.getByTestId('setup-lights-action')).toBeFocused();
   const back = await captureStep(page, 'fa-wifi-saved-back-to-lights');
@@ -341,13 +342,14 @@ test('[FA-remembered] a remembered complete install still opens lights as a door
   const report = await captureStep(page, 'fa-remembered-complete');
   expect(report.heading).toMatch(/matrix piece|your lightweaver|lightweaver card/i);
   expect(report.firstHeading).not.toMatch(/newer card release|update/i);
-  expectOneFirstAction(report, /^Continue Matrix piece/, 'remembered complete install');
+  expectOneFirstAction(report, /^Play patterns/, 'remembered complete install');
   await expectInstalledPlayback(page, card);
 });
 
 test('installed control leaves the footer’s pending draft save alone', async ({ page }) => {
   const card = await bootSetUp(page);
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'ready');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByTestId('setup-project-name-edit').click();
   await page.getByRole('textbox', { name: 'Project name', exact: true }).fill('Unsaved matrix draft');
   await page.getByRole('textbox', { name: 'Project name', exact: true }).press('Enter');
@@ -355,6 +357,7 @@ test('installed control leaves the footer’s pending draft save alone', async (
   await expect(footer).toHaveAttribute('data-lifecycle-state', 'content-mismatch');
   await expect(footer).toHaveAccessibleName(/Save to card/);
 
+  await page.getByRole('button', { name: 'Back to playback' }).click();
   await expectInstalledPlayback(page, card);
   await expect(footer).toHaveAccessibleName(/Save to card/);
   await expect(page.getByTestId('setup-project-name-edit')).toContainText('Unsaved matrix draft');

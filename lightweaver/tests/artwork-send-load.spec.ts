@@ -98,6 +98,7 @@ test('an owner saves to the artwork card and the row reads the version that is n
   // Pick the artwork: its project opens from the library and it becomes the current one.
   let dialog = await openProjects(page);
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByRole('button', { name: /Matrix piece\s*Rename/ })).toBeVisible({ timeout: 30000 });
 
   // One edit that the online copy may still be saving when the card save ends.
@@ -143,6 +144,7 @@ test('when the version cannot be recorded online the card save still reads as sa
   await openCardHome(page, card);
   const dialog = await openProjects(page);
   await dialog.getByTestId('artwork-row').getByRole('button', { name: /Lotus/ }).click();
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByRole('button', { name: 'Review and save draft' }).click();
   await expect(page.getByTestId('layout-send-to-card')).toBeEnabled({ timeout: 60000 });
   await page.getByTestId('layout-send-to-card').click();

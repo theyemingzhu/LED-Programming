@@ -542,6 +542,7 @@ test('Card Home offers an owner on an unattached card one row, adds it to a plac
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
@@ -597,6 +598,7 @@ test('Not now hides the Card Home row for that card in this browser', async ({ p
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
@@ -617,6 +619,7 @@ test('Card Home shows no add row for a card already on an artwork, nor for a cus
   await attached.fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-check-version')).toBeVisible({ timeout: 60000 });
   await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
   await expect(page.getByText(HOME_LINE)).toHaveCount(0);
@@ -650,6 +653,7 @@ test('Card names the account supplying online projects next to the load action',
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-add-to-place')).toBeVisible({ timeout: 60000 });
   const chooser = page.getByRole('region', { name: 'Choose a project' });
   await expect(chooser).toBeVisible();
@@ -658,6 +662,7 @@ test('Card names the account supplying online projects next to the load action',
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const account = chooser.getByTestId('card-project-account');
+    await account.scrollIntoViewIfNeeded();
     await expect(account).toBeInViewport({ ratio: 1 });
     expect(await account.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
     if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/account-' + width + '.png' });
@@ -684,8 +689,9 @@ async function signedOutCard(page: Page) {
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   const chooser = page.getByRole('region', { name: 'Choose a project' });
-  await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeVisible();
+  await expect(chooser.getByRole('button', { name: 'Start a new project' })).toBeVisible();
   return { chooser, card };
 }
 
@@ -718,13 +724,15 @@ test('Card puts flashing last and opens a review without login or device access'
     });
   });
   const { chooser, card } = await signedOutCard(page);
-  const flash = chooser.getByRole('button', { name: 'Flash card and start fresh', exact: true });
+  const options = page.locator('.card-first-run-options');
+  const flash = options.getByRole('button', { name: 'Flash card and start fresh', exact: true });
   await expect(flash).toBeVisible({ timeout: 3000 });
-  await expect(chooser.getByRole('button').last()).toHaveAccessibleName('Flash card and start fresh');
-  await expect(chooser).toContainText(/erase/i);
+  await expect(options.getByRole('button').last()).toHaveAccessibleName('Flash card and start fresh');
+  await expect(options).toContainText(/erase/i);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeInViewport({ ratio: 1 });
+    await chooser.getByRole('button', { name: 'Start a new project' }).scrollIntoViewIfNeeded();
+    await expect(chooser.getByRole('button', { name: 'Start a new project' })).toBeInViewport({ ratio: 1 });
     if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/choices-' + width + '.png' });
   }
   await flash.click();
@@ -735,7 +743,7 @@ test('Card puts flashing last and opens a review without login or device access'
   if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: 'test-results/flash-review.png' });
   await review.getByRole('button', { name: 'Cancel' }).click();
   await expect(review).toBeHidden();
-  await expect(chooser.getByRole('button', { name: 'Continue Tree' })).toBeVisible();
+  await expect(chooser.getByRole('button', { name: 'Start a new project' })).toBeVisible();
   await flash.click();
   await review.getByRole('button', { name: 'Open installer' }).click();
   await expect(page).toHaveURL(/section=install/);

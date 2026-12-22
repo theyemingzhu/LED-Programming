@@ -207,6 +207,31 @@ test('resolved strategy runs save barrier, replacement, association, verificatio
   assert.equal(calls.issued.length, 1);
 });
 
+test('loading the selected browser copy still works when cloud metadata resolves to another exact copy', async () => {
+  const { deps, context, calls, reports } = makeDeps();
+  context.activeCloudProjects = [{ id: 'remote', embeddedProjectId: installedProject.id }];
+  deps.io.readCloudProject = async () => ({ document: installedProject, revision: 3 });
+  await guardedResolutionRun(deps, { strategy: 'probe' });
+  assert.equal(reports.at(-1).selectionKey, 'cloud:remote:3');
+  await guardedResolutionRun(deps, { strategy: 'resolved', selectionKey: 'browser:rec-1' });
+  assert.equal(calls.replace, 1, reports.at(-1).message);
+  assert.equal(calls.save, 1);
+  assert.equal(calls.verified, 1);
+  assert.equal(calls.openPatterns, 1);
+});
+
+test('a missing selected browser copy cannot fall back to an exact online copy', async () => {
+  const { deps, context, calls, reports } = makeDeps();
+  context.activeCloudProjects = [{ id: 'remote', embeddedProjectId: installedProject.id }];
+  deps.io.readCloudProject = async () => ({ document: installedProject, revision: 3 });
+  deps.io.readBrowserProjects = () => [];
+  await guardedResolutionRun(deps, { strategy: 'resolved', selectionKey: 'browser:rec-1' });
+  assert.equal(reports.at(-1).status, 'error');
+  assert.equal(calls.save, 0);
+  assert.equal(calls.replace, 0);
+  assert.equal(calls.openPatterns, 0);
+});
+
 test('authorization binds the installed project id from the STATUS envelope, not firmware-info', async () => {
   // The card-link readiness envelope carries `projectId`; the firmware-info
   // evidence carries the same id under `piece`. The issued binding must come
