@@ -94,10 +94,13 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
     let timer;
     const outcome = await Promise.race([
       opening.then(() => 'opened', () => 'failed'),
+      // Before a reader exists only cancellation can settle the result.
+      // A native open cannot be aborted, so its late handle must stay reserved.
+      result.then(() => 'cancelled'),
       new Promise(resolve => { timer = setTimeout(() => resolve('timed-out'), Math.max(0, deadline - Date.now())); }),
     ]);
     clearTimeout(timer);
-    if (outcome === 'timed-out') {
+    if (outcome === 'timed-out' || outcome === 'cancelled') {
       quarantineSerialPort(port, opening.then(() => port.close?.(), () => undefined),
         'USB serial port is still finishing an earlier open. Retry after it clears.');
       closed = true;
@@ -144,12 +147,14 @@ export async function helloUsbCard({ port, timeoutMs = 2500, signal } = {}) {
         }
       } catch { finish(null); }
     };
-    // A card that has just enumerated may not be in its main loop yet, so the
-    // same hello is repeated (fresh id each time) until the deadline.
+    // The paired address check has less than a second. Leave room for
+    // a second, read-only hello if its first reply was lost. Never reopen
+    // the port, reset the card, or extend the deadline to send a retry.
+    const retryDelay = Math.min(RESEND_MS, Math.max(350, (deadline - Date.now()) / 2));
     void (async () => {
       while (!done && !closed && Date.now() < deadline) {
         await send();
-        await delay(RESEND_MS);
+        await delay(retryDelay);
       }
     })();
     let timeoutTimer;

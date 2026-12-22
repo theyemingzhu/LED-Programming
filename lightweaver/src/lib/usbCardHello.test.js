@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { helloUsbCard } from './usbCardHello.js';
+import { serialPortCleanupState } from './flashConnection.js';
 import { connectHelloCardOverWifi, describeUsbHello, usbHelloNextStep } from './usbCardHelloFollowUp.js';
 
 const GOOD = {
@@ -43,6 +44,40 @@ test('cancelling a background hello releases the port and never sends another re
   assert.equal(port.writes.length, 1);
   assert.equal(port.opened, 1);
   assert.equal(port.closed, 1);
+});
+
+test('a short address check can lose the first hello and still finish on the same port', async () => {
+  const port = fakePort(r => port.writes.length === 2 ? [ok(r)] : []);
+  const hello = await helloUsbCard({ port, timeoutMs: 800 });
+  assert.equal(hello?.cardId, GOOD.cardId);
+  assert.equal(port.opened, 1);
+  assert.equal(port.closed, 1);
+  assert.deepEqual(port.writes.map(r => r.command), ['hello', 'hello']);
+  assert.notEqual(port.writes[0].id, port.writes[1].id);
+});
+
+test('cancelling a pending native open returns control and closes its eventual handle once', async () => {
+  const port = fakePort(r => [ok(r)]);
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const open = port.open;
+  port.open = async () => { await waiting; return open(); };
+  const controller = new AbortController();
+  const call = helloUsbCard({ port, timeoutMs: 1800, signal: controller.signal });
+  controller.abort();
+  try {
+    const result = await Promise.race([call, new Promise(resolve => setTimeout(() => resolve('pending'), 300))]);
+    assert.equal(result, null);
+    assert.equal(serialPortCleanupState(port), 'pending');
+    assert.equal(await helloUsbCard({ port, timeoutMs: 100 }), null);
+  } finally {
+    release();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(serialPortCleanupState(port), '');
+  assert.equal(port.closed, 1);
+  assert.equal(port.opened, 1);
+  assert.equal(port.writes.length, 0);
 });
 
 test('valid reply resolves a frozen identity and closes the port', async () => {
