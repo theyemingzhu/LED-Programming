@@ -83,7 +83,7 @@ async function browserSession(context: BrowserContext, baseURL: string, active: 
     if (path === '/api/library/projects' && method === 'GET') return json({ projects: [] });
     if (path === '/api/library/accounts' && method === 'GET') return json({ accounts: [] });
     if (path === '/api/library/cards' && method === 'GET') return json({ cards: [] });
-    if (path === '/api/library/artworks' && method === 'GET') return json({ artworks: [] });
+    if (path === '/api/library/artworks' && method === 'GET') return json({ places: [], artworks: [] });
     return error('not_found', 404);
   });
   return state;
@@ -666,6 +666,51 @@ test('a previously verified account is usable while providers are unavailable', 
   expect(writes(state)).toEqual(['/api/account/switch']);
 });
 
+test('switching through Your pieces keeps one Account view and one way back', async ({ page, context, baseURL }) => {
+  const customer = { ...second, role: 'customer' };
+  const state = await browserSession(context, baseURL!, first, [customer]);
+  await launch(page);
+  await openAccounts(page);
+  await named(page, 'Switch to Woven Light').click();
+  await expect(page.getByTestId('your-pieces')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Your account' })).toBeVisible();
+  await expect(identity(page)).toContainText('Art Owner');
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0);
+  await expect(page.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+  await named(page, 'Switch to Paper Moon').click();
+  await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
+  await expect(identity(page)).toHaveCount(1);
+  await expect(identity(page)).toContainText('Paper Moon');
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(identity(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#screen=layout$/);
+  expect(writes(state)).toEqual(['/api/account/switch', '/api/account/switch']);
+});
+
+test('a narrow Your pieces shows the account and opens the full Owner view after a switch', async ({ page, context, baseURL }) => {
+  const customer = { ...second, role: 'customer', displayName: 'Northern Lights and Handmade Glass Panels Workshop' };
+  const state = await browserSession(context, baseURL!, customer, [first]);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto('/#screen=pieces');
+  const head = page.getByTestId('your-pieces').getByRole('heading', { name: 'Your pieces', exact: true });
+  await expect(head).toBeVisible();
+  const who = page.getByTestId('your-pieces').getByText(customer.displayName, { exact: true });
+  await expect(who).toBeInViewport({ ratio: 1 });
+  expect(await who.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByTestId('topbar-account').click();
+  await expect(identity(page)).toContainText('Art Owner');
+  await named(page, 'Switch to Paper Moon').click();
+  await expect(page.getByText('Manage accounts', { exact: true })).toBeVisible();
+  await expect(identity(page)).toHaveCount(1);
+  await expect(page.getByTestId('sign-in-dialog')).toHaveCount(0);
+  await page.goBack();
+  await expect(identity(page)).toHaveCount(0);
+  await expect(page.getByTestId('your-pieces')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-account')).toHaveAttribute('title', 'Account: Paper Moon');
+  expect(writes(state)).toEqual(['/api/account/switch']);
+});
+
 test('an art owner who cancels another sign-in sees the reason in their own dialog', async ({ page, context, baseURL }) => {
   const customer = { ...second, role: 'customer' };
   const state = await browserSession(context, baseURL!, customer);
@@ -679,6 +724,11 @@ test('an art owner who cancels another sign-in sees the reason in their own dial
   await expect(dialog).toContainText('Google sign-in didn’t complete');
   await expect(dialog).toContainText(customer.displayName);
   await expect(page.getByTestId('home-account-page')).toHaveCount(0);
+  await named(page, 'Done').click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('topbar-account').click();
+  await expect(dialog).toContainText('Use another account');
+  await expect(dialog).not.toContainText('Google sign-in didn’t complete');
   expect(writes(state)).toEqual(['/api/account/remember']);
 });
 
