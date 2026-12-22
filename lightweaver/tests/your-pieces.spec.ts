@@ -705,7 +705,7 @@ test.describe('the control drawer', () => {
 
   test('an owner still sees Manage cards and Advanced editing in the drawer, and they still work', async ({ page }) => {
     await withConnectedCard(page, 'owner');
-    await page.getByTestId('installed-control-open').click();
+    await page.getByTestId('play-patterns').click();
     const drawer = page.getByRole('dialog', { name: /controls/ });
     await expect(drawer.getByRole('button', { name: 'Blackout' })).toBeVisible({ timeout: 30000 });
     await expect(drawer.getByRole('button', { name: 'Advanced editing' })).toBeVisible();

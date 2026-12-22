@@ -542,6 +542,7 @@ test('Card Home offers an owner on an unattached card one row, adds it to a plac
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
@@ -597,6 +598,7 @@ test('Not now hides the Card Home row for that card in this browser', async ({ p
   await fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
 
   const row = page.getByTestId('card-add-to-place');
   await expect(row).toContainText(HOME_LINE, { timeout: 60000 });
@@ -617,6 +619,7 @@ test('Card Home shows no add row for a card already on an artwork, nor for a cus
   await attached.fixture.install(page);
   await card.install(page);
   await openCardHome(page, card);
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('card-check-version')).toBeVisible({ timeout: 60000 });
   await expect(page.getByTestId('card-add-to-place')).toHaveCount(0);
   await expect(page.getByText(HOME_LINE)).toHaveCount(0);

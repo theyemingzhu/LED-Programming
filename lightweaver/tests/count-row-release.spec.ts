@@ -76,6 +76,7 @@ test('a count the card refuses for room leaves the count row usable and names th
   const spec = cardState('installed-match');
   const card = await seedCardAndDraft(page, spec, {}, SECTIONS);
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
   await page.getByRole('button', { name: 'Open installed project' }).click();
   const before = card.state.pixels;
@@ -103,6 +104,7 @@ test('a count the card refuses for room leaves the count row usable and names th
     await expect(page.getByTestId('fact-lights-stepper').getByText(/Setting…|Saving…/)).toHaveCount(0, { timeout: 45000 });
   }
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await expect(page.getByTestId('fact-lights-stepper').getByText(/Setting…|Saving…/)).toHaveCount(0, { timeout: 30000 });
   await expect(page.getByTestId('fact-lights-stepper').getByLabel('Light count')).toBeEnabled();
 });
