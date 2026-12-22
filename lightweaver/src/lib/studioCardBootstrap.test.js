@@ -215,6 +215,27 @@ test('a silent first read from a recently used card gets one fresh status read b
   assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
 });
 
+test('an older Wi-Fi pairing still recovers a silent first read without a cable', { timeout: 4000 }, async () => {
+  await Promise.all(['', '#screen=card&section=install'].map(async locationHash => {
+    const { options, paired, calls } = changedAddress({ locationHash, grantedPort: async () => null });
+    paired.acknowledgedAt = new Date(Date.now() - 86400000).toISOString();
+    let first;
+    options.probeTransport = async ({ host, signal, expectedCardId }) => {
+      calls.push(host);
+      assert.equal(expectedCardId, paired.id);
+      if (first) return { connected: true, host, card: paired, readiness: { bootId: 'same' } };
+      first = signal;
+      return new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ connected: false }), 2500);
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve({ connected: false }); });
+      });
+    };
+    assert.equal((await bootstrapStudioCardConnection(options)).host, paired.address);
+    assert.equal(first.aborted, true);
+    assert.deepEqual(calls, [paired.address, paired.address, 'save ' + paired.address]);
+  }));
+});
+
 test('a refused recent address can use the cable while another lookup is silent', { timeout: 1000 }, async () => {
   const { options, paired, next } = changedAddress();
   paired.acknowledgedAt = new Date().toISOString();

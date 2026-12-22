@@ -69,8 +69,11 @@ async function finishHostedCheck(page: Page, card: CardSimulator) {
   await page.unrouteAll({ behavior: 'wait' });
 }
 
-for (const entry of ['Wi-Fi only', 'authorized USB cable', 'installer']) {
-  test('a dropped first status reply restores a paired card without USB on ' + entry, async ({ page }) => {
+for (const [fault, entry] of [
+  ['dropped', 'Wi-Fi only'], ['dropped', 'authorized USB cable'], ['dropped', 'installer'],
+  ['stalled', 'Wi-Fi only'], ['stalled', 'installer'],
+]) {
+  test('a ' + fault + ' first status reply restores a paired card without USB on ' + entry, async ({ page }) => {
     const card = await installCable(page, entry === 'authorized USB cable');
     await installHttpsStudio(page, testBaseURL);
     await page.addInitScript(({ cardId, host }) => {
@@ -78,12 +81,19 @@ for (const entry of ['Wi-Fi only', 'authorized USB cable', 'installer']) {
       localStorage.setItem('lw_chip_card_host', host);
     }, { cardId, host });
     let statusReads = 0;
-    await page.route('http://' + host + '/api/status*', route => {
-      if (route.request().method() === 'GET' && ++statusReads === 1) return route.abort('connectionreset');
+    let unblock!: () => void;
+    const hold = new Promise<void>(resolve => { unblock = resolve; });
+    await page.route('http://' + host + '/api/status*', async route => {
+      if (route.request().method() === 'GET' && ++statusReads === 1) {
+        if (fault === 'stalled') await hold;
+        return route.abort('connectionreset');
+      }
       return route.fallback();
     });
-    await page.goto(STUDIO_ORIGIN + '/' + (entry === 'installer' ? '#screen=card&section=install' : ''), { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
+    try {
+      await page.goto(STUDIO_ORIGIN + '/' + (entry === 'installer' ? '#screen=card&section=install' : ''), { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i, { timeout: 12000 });
+    } finally { unblock(); }
     await expect(page.getByTestId(entry === 'installer' ? 'preserving-update-panel' : 'card-installed-home')).toBeVisible();
     expect(statusReads).toBeGreaterThanOrEqual(2);
     expect(await page.evaluate(() => (window as any).__firstUsb))

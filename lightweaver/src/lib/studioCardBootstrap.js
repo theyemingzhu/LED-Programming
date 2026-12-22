@@ -25,7 +25,7 @@ import { lanProbesHeld } from './usbInspection.js';
 import { ONLINE_STUDIO_URL } from './runtimeMode.js';
 import { hasStudioHardwareOperation } from './studioHardwareOperation.js';
 
-const RECENT_CARD_RECHECK_MS = 1200;
+const SAVED_CARD_RECHECK_MS = 1200;
 
 // A paired website session can already read its card over the local network.
 // The local HTTP discovery switch is separate from permission to reuse a
@@ -84,12 +84,12 @@ async function probeRememberedCard(hosts, options) {
   };
   const recent = preferred === options.recentAddress;
   const first = probe(preferred, true);
-  // A single lost status connection on Windows can stay pending for several
-  // seconds even though this card just answered. Only then, try one more
-  // read on the same address. A refusal goes straight to the other routes.
+  // Even after a night away the saved card may be reachable while the
+  // first GET stays pending. Retry only its saved address. Older pairings
+  // still let USB and other routes race early in case the address changed.
   let retryTimer;
-  const preferredProbe = !recent ? first : Promise.any([first, new Promise((resolve, reject) => {
-    retryTimer = setTimeout(resolve, RECENT_CARD_RECHECK_MS);
+  const preferredProbe = preferred !== options.pairedAddress ? first : Promise.any([first, new Promise((resolve, reject) => {
+    retryTimer = setTimeout(resolve, SAVED_CARD_RECHECK_MS);
     first.catch(error => { clearTimeout(retryTimer); reject(error); });
   }).then(retryPreferred)]);
   let timer;
@@ -104,7 +104,7 @@ async function probeRememberedCard(hosts, options) {
   // Old pairings and an explicit refusal still fall back promptly.
   const lan = Promise.any([preferredProbe, fallbackProbes]);
   const quick = 2 * CARD_SPECIFIC_DISCOVERY_HEAD_START_MS;
-  const grace = recent ? RECENT_CARD_RECHECK_MS + quick : quick;
+  const grace = recent ? SAVED_CARD_RECHECK_MS + quick : quick;
   let usbTimer, refusalTimer;
   const usb = new Promise(resolve => {
     usbTimer = setTimeout(resolve, grace);
