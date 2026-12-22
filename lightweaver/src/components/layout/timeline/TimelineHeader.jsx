@@ -98,7 +98,8 @@ export function TimelineHeader({
                 title="The canvas shows the Timeline. Press to go back to editing (Escape)." onClick={onLeave}><LwIcon name="eye" size={14}/></button>
       )}
       {cardLabel && (
-        <button type="button" className={`tl-card${cardLabel === 'On the card' ? ' is-on' : ''}`} aria-haspopup="menu" data-testid="timeline-card" onClick={onCardMenu}>
+        <button type="button" className={`tl-card${cardLabel === 'On the card' ? ' is-on' : ''}`} aria-haspopup="menu" data-testid="timeline-card"
+                aria-label={`Timeline: ${cardLabel}${cardWaits > 0 ? '. Some of this waits for the card' : ''}`} onClick={onCardMenu}>
           <i className="tl-dot" aria-hidden="true"/>{cardLabel}
           {cardWaits > 0 && <b className="tl-card-mark" data-testid="timeline-card-mark" title="Some of this waits for the card" aria-label="Some of this waits for the card">!</b>}
         </button>
