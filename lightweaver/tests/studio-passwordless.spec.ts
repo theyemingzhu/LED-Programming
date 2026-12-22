@@ -83,17 +83,15 @@ test('local save is available before email verification opens the private librar
   await page.screenshot({ path: projectPreview });
   await onlineShortcut.click();
   const library = projects.getByTestId('project-library-panel');
-  // The panel only points to sign-in; the ways in live in the centred window.
-  await expect(library.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
-  await library.getByTestId('cloud-sign-in-prompt').getByRole('button', { name: 'Sign in' }).click({ timeout: 3000 });
-  const signIn = page.getByRole('dialog', { name: 'Sign in' });
+  const signIn = library.locator('.studio-sign-in');
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
   await expect(signIn.getByRole('button', { name: 'Continue with Google' })).toBeInViewport();
   await expect(signIn.getByRole('button', { name: 'Create owner account' })).toHaveCount(0);
   await expect(signIn.getByLabel('Password')).toHaveCount(0);
   const signInPreview = testInfo.outputPath('passwordless-390px.png');
   await page.screenshot({ path: signInPreview });
   await testInfo.attach('passwordless phone options', { path: signInPreview, contentType: 'image/png' });
-  // Email sits beside Google in the window, not behind a link.
+  // Email is available directly in the library.
   await signIn.getByLabel('Email address').fill('member@example.test');
   await signIn.getByRole('button', { name: 'Email me a code' }).click();
   await expect(signIn.getByLabel('Sign-in code')).toBeVisible();
@@ -102,7 +100,7 @@ test('local save is available before email verification opens the private librar
   await expect(signIn.getByRole('alert')).toContainText('code');
   await signIn.getByLabel('Sign-in code').fill('123456');
   await signIn.getByRole('button', { name: 'Verify code' }).click();
-  // Signed in: the window closes itself and the library opens behind it.
+  // After sign-in the same library shows the project controls.
   await expect(signIn).toHaveCount(0);
   await expect(library.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.getByTestId('topbar-account')).toContainText('Account');
@@ -119,8 +117,7 @@ test('Google return reopens Projects and restores the edited draft and route', a
   await renameDraft(page, 'Draft before Google');
   await page.getByTestId('topbar-projects').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
-  await page.getByTestId('cloud-sign-in-prompt').getByRole('button', { name: 'Sign in' }).click({ timeout: 3000 });
-  await page.getByRole('dialog', { name: 'Sign in' }).getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   // Begun from Projects, so Projects is where it lands.
   await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Sign in' })).toHaveCount(0);
@@ -138,8 +135,7 @@ test('a cancelled Google sign-in returns to the same draft with another sign-in 
   await renameDraft(page, 'Keep this draft');
   await page.getByTestId('topbar-projects').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
-  await page.getByTestId('cloud-sign-in-prompt').getByRole('button', { name: 'Sign in' }).click({ timeout: 3000 });
-  await page.getByRole('dialog', { name: 'Sign in' }).getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   const signIn = page.getByRole('dialog', { name: 'Sign in' });
   await expect(signIn.getByRole('alert')).toContainText('Google sign-in');
   await expect(signIn.getByRole('button', { name: 'Email me a code' })).toBeVisible();
@@ -152,8 +148,7 @@ test('a Google account that is not set up for Studio is named, and the draft sta
   await renameDraft(page, 'Wrong account draft');
   await page.getByTestId('topbar-projects').click();
   await page.getByRole('button', { name: 'Online library', exact: true }).click();
-  await page.getByTestId('cloud-sign-in-prompt').getByRole('button', { name: 'Sign in' }).click({ timeout: 3000 });
-  await page.getByRole('dialog', { name: 'Sign in' }).getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByTestId('project-library-panel').getByRole('button', { name: 'Continue with Google' }).click();
   const signIn = page.getByRole('dialog', { name: 'Sign in' });
   await expect(signIn.getByRole('alert')).toContainText('isn’t set up for this Studio');
   await expect(signIn.getByRole('button', { name: 'Continue with Google' })).toBeVisible();

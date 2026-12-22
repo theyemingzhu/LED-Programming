@@ -1,22 +1,11 @@
 import { useRef, useState } from 'react';
 import { AccountAccessPanel } from '../projects/AccountAccessPanel.jsx';
-import { requestSignIn } from '../projects/SignInDialog.jsx';
 
-// Signed out: one calm card that opens the sign-in window.
-export function HomeSignedOut({ library, googleOutcome, methods, methodsError, retryMethods }) {
+export function HomeSignedOut({ googleOutcome, methods, methodsError, retryMethods }) {
   return (
     <div className="home-signed-out">
       {!methods?.enabled && <p className="project-library-intro">Sign in to open projects saved online on any computer.</p>}
-      {methods?.enabled && !methodsError && (methods.google || methods.email)
-        && !['loading', 'access-required'].includes(library.session.status) ? (
-        <div className="cloud-sign-in-prompt" data-testid="cloud-sign-in-prompt">
-          <strong>Your online projects</strong>
-          <p>Sign in once to open projects saved online on any computer.</p>
-          <button type="button" className="btn primary" onClick={() => requestSignIn('projects')}>Sign in</button>
-        </div>
-      ) : (
-        <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
-      )}
+      <AccountAccessPanel googleOutcome={googleOutcome} methods={methods} methodsError={methodsError} retryMethods={retryMethods} />
     </div>
   );
 }
