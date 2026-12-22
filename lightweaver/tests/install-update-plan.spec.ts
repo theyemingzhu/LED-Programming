@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { encodeFirmwareVersionStamp } from '../../packages/installer-core/src/firmware-stamp.js';
 
 // The install screen used to state only the firmware it was about to write. This
 // covers the sentence that answers the question an owner is actually asking:
@@ -220,6 +221,47 @@ test('USB flash identity outranks remembered firmware and clearly recommends a p
   await expect(panel).not.toContainText('replaces it with');
   // The destructive plan must not also be on screen offering the erasing path.
   await expect(page.getByTestId('install-update-plan')).toHaveCount(0);
+});
+
+test('a USB version stamp keeps an unavailable update on the preserving path through retry', async ({ page }) => {
+  await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
+  let tickets = 0;
+  await page.route('**/firmware-update-ticket.sig', route => {
+    tickets += 1;
+    return tickets === 1 ? route.fulfill({ status: 503, body: 'Try later' }) : route.continue();
+  });
+  const stamp = encodeFirmwareVersionStamp({ firmwareVersion: '1.1.1', buildId: 'a'.repeat(40), buildNumber: 1198 });
+  await page.addInitScript(record => {
+    localStorage.clear();
+    Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
+    const bytes = new Uint8Array(4096);
+    bytes.set(record, 288);
+    (window as any).__findCalls = 0;
+    (window as any).__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => {
+      (window as any).__findCalls += 1;
+      return {
+        connection: { loader: { readFlash: async () => bytes }, transport: { disconnect: async () => true } },
+        hardware: {
+          cardId: 'lw-b0fe81f61b44', chipName: 'ESP32-S3', chipDescription: 'ESP32-S3',
+          flashSize: '16MB', flashBytes: 16 * 1024 * 1024,
+        },
+      };
+    };
+  }, Array.from(stamp));
+  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Find connected card' }).click();
+  const panel = page.getByTestId('preserving-update-panel');
+  await expect(panel.getByTestId('install-card-identity')).toContainText('1.1.1 · Build 1198');
+  await expect(panel).toContainText('Update unavailable');
+  await expect(page.getByTestId('install-update-plan')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Erase card|Start preserving update/ })).toHaveCount(0);
+  await expect(page.getByText('Factory reset and reinstall', { exact: true })).toBeHidden();
+  await panel.getByRole('button', { name: 'Retry official firmware' }).click();
+  await expect(panel).toContainText('Verified official update');
+  await expect(panel.getByRole('button', { name: 'Start preserving update' })).toBeDisabled();
+  await expect(panel.getByRole('checkbox', { name: /selected USB card/i })).not.toBeChecked();
+  expect(tickets).toBe(2);
+  expect(await page.evaluate(() => (window as any).__findCalls)).toBe(1);
 });
 
 test('stored app0 bytes with an unproven boot slot never become current firmware or a preserving update', async ({ page }) => {

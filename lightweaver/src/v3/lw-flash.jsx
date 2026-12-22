@@ -1546,7 +1546,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
           </div>
         )}
         {onFactoryReset && !recoveryOnly && !wifiWritesBlocked && !usbCheckBusy && !networkCheckBusy && ['idle', 'rolled-back'].includes(phase) && (
-          mode === 'wifi' || showConfirm ? (
+          mode === 'wifi' || usbInspectionReady ? (
             <details className="preserving-update-details preserving-update-alternative">
               <summary>Other recovery options</summary>
               {mode === 'usb' && usbInspectionReady && <button type="button" className="btn" onClick={onChangeUsbCard}>Change connected card</button>}
@@ -1779,7 +1779,9 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       || (uncertainUsbRecovery ? 'usb'
         : preferUsbUpdate && (connectedUpdateCard || usbUpdateCard || selectedUsbUpdateCard) ? 'usb'
         : connectedUpdateCard ? 'wifi'
-          : usbUpdateCard && updateReleaseState.state === 'ready' ? 'usb'
+          // A missing or slow update ticket must not turn a recognized USB
+          // card into an erase prompt. Only the write needs that ticket.
+          : usbUpdateCard ? 'usb'
             : recoveryCard ? (recoverySession.mode === 'usb' ? 'usb' : 'wifi') : '');
     const preservingCard = (recoverySession?.mode === 'usb'
       || (wifiReadbackPending && connectedUpdateCard?.id !== recoverySession?.cardId) ? recoveryCard : null)
