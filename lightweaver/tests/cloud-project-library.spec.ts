@@ -2552,20 +2552,121 @@ test('opens, renames, duplicates, archives, restores history, and unarchives pro
   await expect(page.getByTestId('cloud-project-row').getByText('First draft', { exact: true })).toBeVisible();
 });
 
-test('preserves both sides of a conflict with Open latest and Save as copy', async ({ page }) => {
-  const fixture = new LibraryFixture('worker');
-  fixture.seed('Shared piece');
+async function openConflictingDraft(page: Page, role: 'worker' | 'customer') {
+  const fixture = new LibraryFixture(role, role === 'customer' ? 'client@example.test' : 'worker@example.test');
+  const official = fixture.seed('Shared piece');
+  const project = role === 'customer' ? fixture.assignCustomer('client', official) : official;
   await fixture.install(page);
   await openLibrary(page);
   await page.getByTestId('cloud-project-row').getByRole('button', { name: 'Open' }).click();
   await expect(page.getByTestId('project-online-status')).toHaveText('Saved online');
   await openTopBarOnlineLibrary(page);
-
   fixture.forceNextConflict = true;
   await page.getByLabel('Project name').fill('My unsent version');
   await expect(page.getByTestId('cloud-sync-status')).toHaveText('Online conflict');
+  return { fixture, official, project };
+}
+
+const conflictCopies = (page: Page) => page.evaluate(() =>
+  (JSON.parse(localStorage.getItem('lw_project_library_v1') || '{}').records || [])
+    .map(({ project }: { project: { name: string; id: string } }) => ({ name: project.name, id: project.id })));
+
+test('conflict recovery keeps an Art Owner copy in this browser without creating an official project', async ({ page }) => {
+  const { fixture, official, project } = await openConflictingDraft(page, 'customer');
+  const attempts: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/library/projects') attempts.push(request.method());
+  });
+  await page.getByRole('button', { name: 'Save a browser copy', exact: true }).click();
+  await expect(page.getByText(/Saved “My unsent version copy” under On this device/)).toBeVisible();
+  const copies = await conflictCopies(page);
+  expect(copies).toEqual([{ name: 'My unsent version copy', id: expect.any(String) }]);
+  expect(copies[0].id).not.toBe(project.document.id);
+  expect(attempts).toEqual([]);
+  await expect(page.getByLabel('Project name')).toHaveValue('My unsent version');
   await page.getByRole('button', { name: 'Open latest', exact: true }).click();
   await expect(page.getByLabel('Project name')).toHaveValue('Latest online version');
+  expect(await conflictCopies(page)).toEqual(copies);
+  await page.getByRole('button', { name: 'On this device', exact: true }).click();
+  await page.getByRole('button', { name: 'Open My unsent version copy', exact: true }).click();
+  await expect(page.getByTestId('project-name-edit')).toHaveText('My unsent version copy');
+  expect(fixture.projects.size).toBe(2);
+  expect(official.document.name).toBe('Shared piece');
+  expect(project.document.name).toBe('Latest online version');
+});
+
+for (const failure of ['quota', 'failed readback']) {
+  test(`conflict recovery refuses Open latest without a verified browser copy (${failure})`, async ({ page }) => {
+    const { project } = await openConflictingDraft(page, 'worker');
+    await page.evaluate(failure => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (!key.startsWith('lw_project_library_v1')) return write.call(this, key, value);
+        if (failure === 'quota') throw new DOMException('Out of space', 'QuotaExceededError');
+        // A successful return from setItem alone cannot prove that the copy exists.
+      };
+    }, failure);
+    await page.getByRole('button', { name: 'Open latest', exact: true }).click();
+    await expect(page.getByText(/could not save a browser copy/i)).toBeVisible({ timeout: 3500 });
+    await expect(page.getByLabel('Project name')).toHaveValue('My unsent version');
+    await expect(page.getByTestId('cloud-sync-status')).toHaveText('Online conflict');
+    expect(project.document.name).toBe('Latest online version');
+  });
+}
+
+test('conflict recovery leaves fresh edits in place while Open latest is reading', async ({ page }) => {
+  const { fixture, project } = await openConflictingDraft(page, 'worker');
+  fixture.holdRead(project.id);
+  try {
+    await page.getByRole('button', { name: 'Open latest', exact: true }).click();
+    await fixture.delayedReadStarted;
+    await page.getByLabel('Project name').fill('An even newer edit');
+  } finally {
+    fixture.releaseRead();
+  }
+  await expect(page.getByText(/edits changed/i)).toBeVisible({ timeout: 3500 });
+  await expect(page.getByLabel('Project name')).toHaveValue('An even newer edit');
+  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Online conflict');
+  expect(project.document.name).toBe('Latest online version');
+});
+
+test('conflict recovery never evicts an existing browser project when storage is full', async ({ page }) => {
+  const { project } = await openConflictingDraft(page, 'worker');
+  const records = Array.from({ length: 24 }, (_, index) => ({
+    id: 'existing-' + index, name: 'Existing ' + index, project: portable('Existing ' + index),
+    createdAt: index + 1, updatedAt: index + 1,
+  }));
+  await page.evaluate(records => localStorage.setItem('lw_project_library_v1', JSON.stringify({ version: 1, records })), records);
+  await page.getByRole('button', { name: 'Open latest', exact: true }).click();
+  await expect(page.getByText(/browser library is full/i)).toBeVisible({ timeout: 3500 });
+  await expect(page.getByLabel('Project name')).toHaveValue('My unsent version');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_library_v1')!).records)).toEqual(records);
+  expect(project.document.name).toBe('Latest online version');
+});
+
+test('conflict recovery keeps later edits separate from an in-flight online copy', async ({ page }) => {
+  const { fixture, project } = await openConflictingDraft(page, 'worker');
+  fixture.holdNextCreate();
+  try {
+    await page.getByRole('button', { name: 'Save as copy' }).click();
+    await fixture.delayedCreateStarted;
+    await page.getByLabel('Project name').fill('Further edits');
+  } finally {
+    fixture.releaseCreate();
+  }
+  await expect(page.getByTestId('cloud-project-row').getByText('My unsent version copy', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Project name')).toHaveValue('Further edits');
+  await expect(page.getByTestId('cloud-sync-status')).toHaveText('Online conflict', { timeout: 3000 });
+  await expect(page.getByRole('button', { name: 'Open latest', exact: true })).toBeVisible();
+  expect(fixture.updateCount).toBe(1);
+  expect(project.document.name).toBe('Latest online version');
+});
+
+test('preserves both sides of a conflict with Open latest and Save as copy', async ({ page }) => {
+  const { fixture } = await openConflictingDraft(page, 'worker');
+  await page.getByRole('button', { name: 'Open latest', exact: true }).click();
+  await expect(page.getByLabel('Project name')).toHaveValue('Latest online version');
+  expect(await conflictCopies(page)).toEqual([{ name: 'My unsent version copy', id: expect.any(String) }]);
 
   fixture.forceNextConflict = true;
   await page.getByLabel('Project name').fill('Keep this local version');

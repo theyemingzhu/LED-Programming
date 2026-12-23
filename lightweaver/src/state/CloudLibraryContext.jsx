@@ -15,8 +15,15 @@ import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectRes
 import {
   PROJECT_LIBRARY_BACKUP_STORAGE_KEY,
   PROJECT_LIBRARY_CHANGED_EVENT,
+  PROJECT_LIBRARY_LIMIT,
+  PROJECT_LIBRARY_SAVE_LOCK,
   PROJECT_LIBRARY_STORAGE_KEY,
+  createProjectLibraryRecord,
+  isProjectLibrarySaveBlocked,
   listProjectLibraryRecords,
+  readProjectLibraryRecordSnapshot,
+  sameProjectLibraryRecordSnapshot,
+  saveProjectLibraryRecord,
   hasOnlineCardHandoffDraft,
 } from '../lib/projectStorage.js';
 import {
@@ -584,6 +591,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const documentRef = useRef(null);
   const activeRemoteRef = useRef(activeRemoteProject);
   const conflictRef = useRef(conflict);
+  const conflictCopyRef = useRef(null);
   const saveTimerRef = useRef(null);
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
@@ -691,6 +699,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   }, [resumeAfterSupersededSave]);
 
   const setCurrentConflict = useCallback(next => {
+    conflictCopyRef.current = null;
     conflictRef.current = next;
     setConflict(next);
   }, []);
@@ -2383,8 +2392,63 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const resolveConflict = useCallback(async action => {
     const currentConflict = conflict;
     if (!currentConflict) return { ok: false, reason: 'no-conflict' };
-    if (action === 'open-latest') {
-      return openProject(currentConflict.remoteId, { force: true });
+    // An Art Owner can edit the assigned draft but cannot create a second
+    // online project. Keep an independent browser record for that action
+    // and before replacing anyone's unsent edits with the online version.
+    if (action === 'open-latest' || (action === 'save-copy' && sessionRef.current.role === 'customer')) {
+      const auth = captureAuthenticatedSession();
+      const operation = ++openOperationRef.current;
+      const marker = markerKey(projectMarker(lifecycleRef.current));
+      const current = () => authenticatedSessionIsCurrent(auth) && conflictRef.current === currentConflict
+        && operation === openOperationRef.current && activeRemoteRef.current?.id === currentConflict.remoteId;
+      const unchanged = () => markerKey(projectMarker(lifecycleRef.current)) === marker;
+      const changed = () => ({ ok: false, error: new CloudLibraryError('edits_changed',
+        'Your edits changed while Studio was working. Review them before opening the online version.') });
+      const failed = () => ({ ok: false, error: new CloudLibraryError('copy_failed',
+        'Studio could not save a browser copy. Your edits are still open. Check browser storage and try again.') });
+      let latest;
+      if (action === 'open-latest') {
+        try {
+          latest = await client.readProject(currentConflict.remoteId);
+        } catch (error) {
+          return current() ? { ok: false, error: handleLibraryError(error) } : { ok: false, reason: 'superseded' };
+        }
+        if (latest?.id !== currentConflict.remoteId) return { ok: false, reason: 'superseded' };
+      }
+      if (!current()) return { ok: false, reason: 'superseded' };
+      if (!unchanged()) return changed();
+      try {
+        return await navigator.locks.request(PROJECT_LIBRARY_SAVE_LOCK, { mode: 'exclusive', ifAvailable: true }, lock => {
+          if (!current()) return { ok: false, reason: 'superseded' };
+          if (!unchanged()) return changed();
+          if (!lock || isProjectLibrarySaveBlocked()) return failed();
+          // This copy must never take over the active browser save target.
+          // Reuse a previous copy only after checking its entire saved record.
+          let copy = conflictCopyRef.current;
+          if (copy?.marker !== marker || !sameProjectLibraryRecordSnapshot(copy.snapshot,
+            readProjectLibraryRecordSnapshot(copy.snapshot.recordId))) {
+            const records = listProjectLibraryRecords();
+            if (records.length >= PROJECT_LIBRARY_LIMIT) {
+              return { ok: false, error: new CloudLibraryError('library_full',
+                'The browser library is full. Your edits are still open. Make room for a copy before opening the online version.') };
+            }
+            const local = structuredClone(documentRef.current);
+            local.id = createProjectId();
+            local.name = `${local.name || 'Untitled Project'} copy`;
+            const record = createProjectLibraryRecord(local);
+            if (records.some(item => item.id === record.id)) return failed();
+            saveProjectLibraryRecord(record);
+            const snapshot = readProjectLibraryRecordSnapshot(record.id);
+            if (!sameProjectLibraryRecordSnapshot({ recordId: record.id, record: JSON.parse(JSON.stringify(record)) }, snapshot)) return failed();
+            copy = { marker, snapshot };
+            conflictCopyRef.current = copy;
+          }
+          if (!latest) return { ok: true, copyName: copy.snapshot.record.name };
+          return associateOpenedProject(latest, { force: true, canApply: () => current() && unchanged() });
+        });
+      } catch {
+        return failed();
+      }
     }
     if (action === 'save-copy') {
       const authToken = captureAuthenticatedSession();
@@ -2412,7 +2476,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
       }
     }
     return { ok: false, reason: 'unknown-action' };
-  }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, conflict, handleLibraryError, openProject, projectName, refreshProjects, setCurrentConflict]);
+  }, [associateOpenedProject, authenticatedSessionIsCurrent, captureAuthenticatedSession, client, conflict, handleLibraryError, projectName, refreshProjects, setCurrentConflict]);
 
   const claimedBrowserIds = readClaimedBrowserProjectIds();
   const browserProjects = listProjectLibraryRecords().filter(record => !claimedBrowserIds.has(record.id));
