@@ -8,9 +8,9 @@ const when = value => new Date(value).toLocaleString(undefined, {
 
 // The server returns a key only at creation. Keep it in this Owner panel
 // while the link is active, never in the project, storage or account list.
-export function StudioAccessLinks({ library, disabled }) {
+export function StudioAccessLinks({ library, disabled, startOpen = false }) {
   const panelId = useId();
-  const [open, setOpen] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('give') === 'admin');
+  const [open, setOpen] = useState(startOpen);
   const [links, setLinks] = useState([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');

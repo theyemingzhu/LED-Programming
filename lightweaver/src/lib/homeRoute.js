@@ -21,10 +21,19 @@ export function homePageFromHash(hash) {
   return HOME_PAGES.includes(page) ? page : 'recent';
 }
 
+// This controls how an existing local drawing is treated on entry. Neither
+// shortcut grants a role or identifies a project.
+export function isStudioInvitationRoute(hash) {
+  const params = paramsOf(hash);
+  return (params.get('home') === 'account' && params.get('give') === 'admin')
+    || (params.get('home') === 'online' && params.get('via') === 'invitation');
+}
+
 export function withHomePage(hash, page = 'recent') {
   const params = paramsOf(hash);
   params.delete('of');
   if (page !== 'account') params.delete('give');
+  if (page !== 'online' && params.get('via') === 'invitation') params.delete('via');
   params.set('home', HOME_PAGES.includes(page) ? page : 'recent');
   return hashOf(params);
 }
@@ -36,6 +45,7 @@ export function withoutHome(hash) {
   params.delete('home');
   params.delete('of');
   params.delete('give');
+  if (params.get('via') === 'invitation') params.delete('via');
   return hashOf(params);
 }
 

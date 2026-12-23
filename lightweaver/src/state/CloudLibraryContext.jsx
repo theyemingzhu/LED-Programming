@@ -1,4 +1,4 @@
-import { withoutHome } from '../lib/homeRoute.js';
+import { isStudioInvitationRoute, withoutHome } from '../lib/homeRoute.js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createCloudLibraryClient, CloudLibraryError } from '../lib/cloudLibraryClient.js';
@@ -10,7 +10,7 @@ import { createProjectId, migrateProject } from '../lib/projectModel.js';
 import { makePortableProject } from '../lib/projectTransfer.js';
 import { ARTWORK_READONLY_KIND, readOnlyArtworkOrigin } from '../lib/artworkSend.js';
 import { restoreOnlineProjectMedia } from '../lib/onlineProjectMedia.js';
-import { beginStudioGoogleSignIn, readStudioPasswordlessMethods } from '../lib/studioPasswordlessClient.js';
+import { beginStudioGoogleSignIn, readStudioPasswordlessMethods, studioGoogleSignInOutcome, studioGoogleSignInReturnHash } from '../lib/studioPasswordlessClient.js';
 import { cardProjectId, matchesCardProjectEvidence } from '../lib/cardProjectResolver.js';
 import { needsCardBindingSave, verifyEmptyCardProject } from '../lib/emptyCardProject.js';
 import {
@@ -553,6 +553,10 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const [projectsByState, setProjectsByState] = useState({ active: [], archived: [] });
   const [activeRemoteProject, setActiveRemoteProject] = useState(null);
   const [draftAccount, setDraftAccount] = useState(readActiveRemoteAssociation);
+  const [invitationEntry] = useState(() => typeof window !== 'undefined' && (
+    isStudioInvitationRoute(window.location.hash)
+    || Boolean(studioGoogleSignInOutcome() && isStudioInvitationRoute(studioGoogleSignInReturnHash()))
+  ));
   const [restoringOnlineProject, setRestoringOnlineProject] = useState(false);
   // True once the signed-in library list and any remembered project have
   // loaded, so automatic online saving can tell new work from existing work.
@@ -775,6 +779,16 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     rememberDraftAccount(projectId, principal);
     setDraftAccount(old => old?.projectId === projectId && old.principal ? old : { projectId, principal });
   }, []);
+
+  // An Owner may open the shortcut in an existing Studio tab. Reserve the
+  // current drawing before a sign-in with a different account.
+  useEffect(() => {
+    const onRoute = () => {
+      if (isStudioInvitationRoute(window.location.hash)) protectLocalDraft();
+    };
+    window.addEventListener('hashchange', onRoute);
+    return () => window.removeEventListener('hashchange', onRoute);
+  }, [protectLocalDraft]);
 
   // The other tab has the new cookie. Never adopt its account for this
   // document automatically, even when both accounts can open the same work.
@@ -1718,14 +1732,26 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
   const draftId = documentRef.current?.id || '';
   const principal = authenticatedPrincipal(session);
   const createScope = `${principal}:${projectLifecycle.generation}:${draftId}`;
+  // On a full navigation the editor restores the previous drawing after
+  // the first render. Never adopt that guest drawing for the person who
+  // came to issue or accept an invitation. An existing association always
+  // wins. New projects and normal sign-ins retain automatic first save.
+  const keepGuestLocal = invitationEntry && projectLifecycle.generation === 0
+    && projectLifecycle.restored && draftId && !activeRemoteProject
+    && !(draftAccount?.projectId === draftId && draftAccount.principal);
   const differentDraftAccount = canUseWorkspaceAssets(session) && !activeRemoteProject
-    && Boolean(draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal);
+    && Boolean(keepGuestLocal || (draftId && draftAccount?.projectId === draftId && draftAccount.principal && draftAccount.principal !== principal));
   const recoveredRequestId = !activeRemoteProject && session.status === 'authenticated'
     && draftAccount?.projectId === draftId && draftAccount?.principal === principal && draftAccount.pendingRequestId;
   // Remember attribution before the first timer or network response. A local
   // draft has no remote id and cannot confer a saved status. An explicit
   // create or Open establishes a new association through setActiveRemote.
   useEffect(() => {
+    if (keepGuestLocal && !hasOnlineCardHandoffDraft()) {
+      rememberDraftAccount(draftId, UNASSIGNED_DRAFT);
+      setDraftAccount({ projectId: draftId, principal: UNASSIGNED_DRAFT });
+      return;
+    }
     if (!draftId || !canUseWorkspaceAssets(session) || hasOnlineCardHandoffDraft() || differentDraftAccount) return;
     if (!activeRemoteProject && !projectLifecycle.editedRevision && !projectLifecycle.restored) return;
     if (draftAccount?.projectId === draftId && draftAccount.principal === principal
@@ -1733,7 +1759,7 @@ export function CloudLibraryProvider({ children, client: suppliedClient }) {
     const account = { projectId: draftId, principal };
     setDraftAccount(account);
     if (!activeRemoteProject) rememberDraftAccount(draftId, principal);
-  }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, principal, projectLifecycle.editedRevision,
+  }, [activeRemoteProject, differentDraftAccount, draftAccount, draftId, keepGuestLocal, principal, projectLifecycle.editedRevision,
     projectLifecycle.restored, session]);
   const firstSaveRef = useRef(null);
   const [firstSaveState, setFirstSaveState] = useState(null);

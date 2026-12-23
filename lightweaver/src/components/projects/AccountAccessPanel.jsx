@@ -475,7 +475,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   );
 }
 
-export function AccountAccessPanel({ googleOutcome, methods, methodsError, retryMethods, saveProjectId, part = 'all' }) {
+export function AccountAccessPanel({ googleOutcome, methods, methodsError, retryMethods, saveProjectId, part = 'all', invitingAdmin = false }) {
   const library = useCloudLibrary();
   const [login, setLogin] = useState({ username: '', password: '' });
   const [bootstrap, setBootstrap] = useState({ username: '', displayName: '', temporaryPassword: '' });
@@ -521,7 +521,7 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
       <strong>{library.session.error.reason === 'sign-in' ? 'Couldn’t confirm sign in'
         : library.session.error.reason === 'sign-out' ? 'Couldn’t confirm sign out'
         : library.session.error.reason === 'switch' ? 'Couldn’t confirm the switch' : 'Account changed'}</strong>
-      <p>Online saving is paused. Your draft is still here.</p>
+      <p>Online saving is paused. Your project is still open in this browser.</p>
       <button className="btn primary" type="button" onClick={library.retrySession}>Check current account</button>
     </section>
   );
@@ -559,7 +559,9 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
     return (
       <>
         {part === 'account' && <SavedStudioAccounts key={sessionBoundary} methods={methods} />}
-        <PasswordlessSignIn variant={part === 'account' ? 'account' : 'inline'} origin={part === 'account' ? 'account' : 'projects'} methods={methods} googleOutcome={googleOutcome} onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
+        <PasswordlessSignIn variant={invitingAdmin ? 'give-access' : part === 'account' ? 'account' : 'inline'}
+          origin={invitingAdmin ? 'account' : part === 'account' ? 'studio' : 'projects'} methods={methods} googleOutcome={googleOutcome}
+          onSignedIn={library.retrySession} saveProjectId={saveProjectId} />
       </>
     );
   }
@@ -615,8 +617,14 @@ export function AccountAccessPanel({ googleOutcome, methods, methodsError, retry
   const admin = (
     <>
       {methods?.enabled === false && changingPassword && <PasswordChange key={`personal:${sessionBoundary}`} library={library} onCancel={() => setChangingPassword(false)} onDone={() => setChangingPassword(false)} />}
+      {invitingAdmin && !nativeOwner && (
+        <p role="status">Only a Studio Owner can create an admin link. Use an Owner account or ask the Owner for your invitation.</p>
+      )}
+      {invitingAdmin && nativeOwner && !methods?.google && (
+        <p role="status">Google sign-in is unavailable. Try again later to create an admin link.</p>
+      )}
       {nativeOwner && part === 'account' && methods?.enabled && methods.google && (
-        <StudioAccessLinks key={`links:${sessionBoundary}`} library={library} disabled={accountPending} />
+        <StudioAccessLinks key={`links:${sessionBoundary}`} library={library} disabled={accountPending} startOpen={invitingAdmin} />
       )}
       {nativeOwner && methods && <OwnerAccounts expanded={part === 'account'} key={sessionBoundary} library={library} passwordless={methods.enabled} />}
     </>

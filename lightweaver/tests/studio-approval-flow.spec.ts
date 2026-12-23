@@ -224,6 +224,10 @@ test('one-use Studio Admin link grants only the confirmed recipient access and t
     await expect(worker.getByTestId('cloud-account-session')).toContainText('Studio Admin');
     await expect(button(worker, 'Give access')).toHaveCount(0);
     await expect(worker.getByText('Manage accounts', { exact: true })).toHaveCount(0);
+    await worker.goto(new URL(worker.url()).origin + '/#screen=layout&home=account&give=admin');
+    await expect(worker.getByText(/Only a Studio Owner can create an admin link/)).toBeVisible();
+    await expect(button(worker, 'Create and copy admin link')).toHaveCount(0);
+    expect(workerEvents.some(event => event.includes('/api/library/access-links'))).toBe(false);
     await button(page, 'Refresh links').click();
     await expect(panel.getByText(/Used by/)).toContainText(applicant);
     await expect(button(page, 'Copy again')).toHaveCount(0);
@@ -265,12 +269,25 @@ test('the Owner shortcut waits for a click, offers manual copy, and a later acco
   try {
     const { serve, web } = await studioFixture(mf, baseURL!);
     server = web;
+    const events = await serve(page, '#screen=layout');
+    await page.getByTestId('project-name-edit').click();
+    await page.getByTestId('project-name-input').fill('Local drawing');
+    await page.getByTestId('project-name-input').press('Enter');
+    await expect(page.getByTestId('project-name-edit')).toHaveText('Local drawing');
     await page.setViewportSize({ width: 375, height: 740 });
-    const events = await serve(page, '#screen=layout&home=account&give=admin');
+    await page.goto(new URL(page.url()).origin + '/#screen=layout&home=account&give=admin');
+    await expect(page.getByText('Sign in as the Owner to create a Studio Admin link')).toBeInViewport();
+    await expect(button(page, 'Continue without signing in')).toHaveCount(0);
+    await expect(button(page, 'Create and copy admin link')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('admin-owner-sign-in.png') });
     await google(page, owner);
     const create = button(page, 'Create and copy admin link');
     await expect(create).toBeEnabled();
     expect(events.filter(e => e.includes('access-links'))).toEqual(['GET /api/library/access-links 200']);
+    // Let the normal first-save delay elapse. Inviting a colleague must
+    // leave a previous visitor's local drawing out of the shared library.
+    await page.waitForTimeout(2200);
+    expect(events.filter(e => /^(POST|PUT) \/api\/library\/projects/.test(e))).toEqual([]);
     await page.screenshot({ path: info.outputPath('admin-owner-shortcut.png') });
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async () => { throw new Error('Denied'); } },
@@ -288,6 +305,9 @@ test('the Owner shortcut waits for a click, offers manual copy, and a later acco
     await expect(button(page, 'Turn off link')).toBeEnabled();
     await expect(button(page, 'Copy again')).toHaveCount(0);
     expect(events.filter(e => e === 'POST /api/library/access-links 201')).toHaveLength(1);
+    await expect(page.getByTestId('project-name-edit')).toHaveText('Local drawing');
+    await expect(page.getByTestId('home-account-page')).toContainText('Automatic online saving is off.');
+    expect(events.filter(e => /^(POST|PUT) \/api\/library\/projects/.test(e))).toEqual([]);
 
     // A recipient may have local work and a remembered card in this profile.
     // Even a decorated URL must not select a new address or start an editor.

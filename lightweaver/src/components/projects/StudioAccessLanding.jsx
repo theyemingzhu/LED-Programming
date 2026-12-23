@@ -6,7 +6,7 @@ import { readStudioPasswordlessMethods } from '../../lib/studioPasswordlessClien
 import { GoogleMark } from './PasswordlessSignIn.jsx';
 import './studio-access.css';
 
-const online = '/#screen=layout&home=online';
+const online = '/#screen=layout&home=online&via=invitation';
 const openStudio = () => window.location.replace(online);
 const reasons = {
   incomplete: 'Open the original link in the message you received. Make sure you have the whole link.',

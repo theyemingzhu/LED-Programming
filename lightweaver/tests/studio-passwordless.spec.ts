@@ -417,6 +417,8 @@ test('the top bar opens Account, and a Google return lands on the same screen', 
   await renameDraft(page, 'Top bar draft');
   await openAccount(page);
   const signIn = page.getByTestId('home-account-page');
+  await expect(signIn).toContainText('To open “Top bar draft” on another computer, sign in and save it online.');
+  await expect(signIn).not.toContainText('Your draft stays');
   await signIn.getByRole('button', { name: 'Continue without signing in' }).click();
   await expect(signIn).toHaveCount(0);
   await openAccount(page);
