@@ -212,6 +212,32 @@ async function ownerPage(page: Page) {
   return panel;
 }
 
+test('an owner can preapprove by email and select the public link if clipboard access is unavailable', async ({ page }) => {
+  const calls = await installSignInFixture(page, { owner: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await ownerPage(page);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async () => { throw new Error('unavailable'); } },
+  }));
+  await panel.getByLabel('New account email').fill('crew@example.test');
+  await expect(panel.getByLabel('New account display name')).not.toHaveAttribute('required');
+  await panel.getByRole('button', { name: 'Add account' }).click();
+  const copy = panel.getByRole('button', { name: 'Copy sign-in link' });
+  await expect(copy).toBeVisible();
+  await copy.click();
+  const url = panel.getByLabel('Copy this sign-in link');
+  await expect(url).toHaveValue('https://led.mandalacodes.com/#screen=layout&home=online');
+  await expect(url).not.toBeEditable();
+  await expect(panel).not.toContainText('Link copied');
+  await url.focus();
+  await expect.poll(() => url.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe((await url.inputValue()).length);
+  expect(calls.filter(item => item.body)).toEqual([{
+    path: '/api/library/accounts', body: { email: 'crew@example.test', displayName: 'crew', role: 'worker' },
+  }]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('worker-copy-manually.png') });
+});
+
 test('owner creation checks the exact email, respects Google-only sign-in and resets the next role', async ({ page }) => {
   const calls = await installSignInFixture(page, { owner: true });
   await page.route('**/api/account/methods', route => json(route, { enabled: true, google: true, email: false }));
@@ -240,6 +266,7 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   await expect(row).toContainText('active');
   await expect(role).toHaveValue('worker');
   await expect(panel).toContainText(`${email} · Owner · active`);
+  await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toHaveCount(0);
   expect(calls.filter(item => item.body)).toEqual([{
     path: '/api/library/accounts', body: { email, displayName: 'First member', role: 'owner' },
   }]);
@@ -292,9 +319,11 @@ for (const failure of ['network', 'missing row'] as const) {
     await expect.poll(() => reads).toBe(2);
     await expect(panel).toContainText('could not verify', { timeout: 2500 });
     await expect(panel).not.toContainText('Added helper');
+    await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toHaveCount(0);
     await expect(add).toBeDisabled();
     await panel.getByRole('button', { name: 'Refresh accounts' }).click();
     await expect(panel).toContainText('helper@example.test · Worker · active');
+    await expect(panel.getByRole('button', { name: 'Copy sign-in link' })).toBeVisible();
     await expect(panel.getByTestId('account-row')).toContainText('helper@example.test');
     await expect(add).toBeEnabled();
     expect(calls.filter(item => item.body)).toHaveLength(1);

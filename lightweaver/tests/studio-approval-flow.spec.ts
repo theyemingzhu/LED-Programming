@@ -113,7 +113,7 @@ async function studioFixture(mf: Miniflare, baseURL: string) {
   });
   studio = (await web.ready).origin;
   provider = studio.replace('127.0.0.1', 'localhost');
-  async function serve(page: Page) {
+  async function serve(page: Page, route = '') {
     const events: string[] = [];
     page.setDefaultTimeout(15_000);
     page.on('response', r => {
@@ -133,7 +133,7 @@ async function studioFixture(mf: Miniflare, baseURL: string) {
       if (route.request().method() !== 'GET') return route.abort('blockedbyclient');
       return route.fulfill(await asset(url));
     });
-    await page.goto(studio);
+    await page.goto(studio + '/' + route);
     return events;
   }
   return { serve, web };
@@ -151,6 +151,84 @@ async function account(page: Page, name: string) {
   await expect(panel).toBeVisible();
   return panel;
 }
+
+test('a preapproved worker opens shared projects directly but forwarding the link gives no access', async ({ browser, page, baseURL }, info) => {
+  test.setTimeout(150_000);
+  const mf = new Miniflare({
+    compatibilityDate: '2026-07-15', modules: true,
+    script: 'export default { fetch() { return new Response("ok") } }',
+    d1Databases: ['PROJECTS_DB'], r2Buckets: ['PROJECT_BLOBS'],
+  });
+  const worker = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  const other = await browser.newPage({ serviceWorkers: 'block', ignoreHTTPSErrors: true });
+  let server: Miniflare | undefined;
+  try {
+    const { serve, web } = await studioFixture(mf, baseURL!);
+    server = web;
+    const events = await serve(page);
+    await google(page, owner);
+    const panel = await account(page, 'Founder');
+    await panel.getByText('Manage accounts', { exact: true }).click();
+    const copy = button(page, 'Copy sign-in link');
+    await expect(copy).toHaveCount(0);
+    await expect(panel.getByRole('heading', { name: 'Preapprove a worker' })).toBeVisible();
+    await panel.getByLabel('New account email').fill(applicant);
+    await expect(panel.getByLabel('New account role')).toHaveValue('worker');
+    await button(page, 'Add account').click();
+    const row = panel.getByTestId('account-row').filter({ hasText: applicant });
+    await expect(row.getByRole('combobox')).toHaveValue('worker');
+    await expect(panel.getByText(applicant + ' · Worker · active', { exact: true })).toBeVisible();
+    // Capture only the value offered to the clipboard. Never change a real clipboard.
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { (window as any).__copied = text; } },
+    }));
+    await copy.click();
+    await expect(panel.getByText(/Link copied/)).toBeVisible();
+    const link = await page.evaluate(() => (window as any).__copied);
+    expect(link).toBe('https://led.mandalacodes.com/#screen=layout&home=online');
+    await page.screenshot({ path: info.outputPath('worker-link.png') });
+    const route = new URL(link).hash;
+    const workerEvents = await serve(worker, route);
+    await expect(button(worker, 'Continue with Google')).toBeInViewport();
+    await worker.screenshot({ path: info.outputPath('worker-sign-in.png') });
+    await google(worker, applicant);
+    await expect(button(worker, 'Open Hall')).toBeVisible();
+    await expect(button(worker, 'Open Garden')).toBeVisible();
+    await expect(button(worker, 'Request worker access')).toHaveCount(0);
+    await worker.screenshot({ path: info.outputPath('worker-library.png') });
+    await button(worker, 'Open Hall').click();
+    await expect(worker.getByTestId('project-name-edit')).toHaveText('Hall');
+    const otherEvents = await serve(other, route);
+    await google(other, buyer);
+    await expect(button(other, 'Request worker access')).toBeVisible();
+    await expect(button(other, 'Open Hall')).toHaveCount(0);
+    await expect(button(other, 'Open Garden')).toHaveCount(0);
+    expect(otherEvents.filter(e => /library\/projects.* 200$/.test(e))).toEqual([]);
+    expect(workerEvents.filter(e => e.includes('request-access'))).toHaveLength(0);
+    expect(events.filter(e => e === 'POST /api/library/accounts 201')).toHaveLength(1);
+    expect([...events, ...workerEvents, ...otherEvents].filter(e => / 5\d\d$/.test(e))).toEqual([]);
+    await row.getByRole('button', { name: 'Disable' }).click();
+    await expect(row.getByText('disabled', { exact: true })).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    const revokedAt = workerEvents.length;
+    await worker.reload();
+    // Revocation cuts off the library. The already opened local drawing stays.
+    await expect(worker.getByTestId('project-name-edit')).toHaveText('Hall');
+    await openProjectsPanel(worker);
+    await button(worker, 'Online library').click();
+    await expect(button(worker, 'Continue with Google')).toBeVisible();
+    await expect(button(worker, 'Open Garden')).toHaveCount(0);
+    await expect(button(worker, 'Open Hall')).toHaveCount(0);
+    expect(workerEvents.slice(revokedAt)).toContain('GET /api/account/session 401');
+    expect(workerEvents.slice(revokedAt).filter(e => /library\/projects.* 200$/.test(e))).toEqual([]);
+    await worker.screenshot({ path: info.outputPath('worker-disabled.png') });
+  } finally {
+    await worker.close();
+    await other.close();
+    await server?.dispose();
+    await mf.dispose();
+  }
+});
 
 test('a worker applies in a second browser, the Owner approves, and switching accounts respects each role', async ({ browser, page, baseURL }, info) => {
   test.setTimeout(180_000);
@@ -197,6 +275,7 @@ test('a worker applies in a second browser, the Owner approves, and switching ac
     await expect(entry).toHaveCount(0);
     await expect(rows.filter({ hasText: applicant }).getByRole('combobox')).toHaveValue('worker');
     await expect(panel.getByText(applicant + ' · Worker · active', { exact: true })).toBeVisible();
+    await expect(button(page, 'Copy sign-in link')).toBeVisible();
     await page.screenshot({ path: info.outputPath('03-approved.png') });
     expect(ownerEvents.filter(e => /\/approve 200$/.test(e))).toHaveLength(1);
     await google(worker, applicant);

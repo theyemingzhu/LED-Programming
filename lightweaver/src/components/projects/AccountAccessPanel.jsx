@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { accountRole, studioRoleLabel } from '../../lib/studioAccess.js';
+import { withHomePage } from '../../lib/homeRoute.js';
+import { ONLINE_STUDIO_URL } from '../../lib/runtimeMode.js';
 import { PasswordlessSignIn } from './PasswordlessSignIn.jsx';
 import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
 
@@ -126,6 +128,37 @@ function ArtworkAccess({ library, account }) {
 
 const EMPTY_ACCOUNT = { username: '', email: '', displayName: '', role: 'worker', temporaryPassword: '' };
 
+// Only the verified email has access. Never share this browser's current URL,
+// which may include another project's route or a private sign-in callback.
+const WORKER_SIGN_IN = new URL(withHomePage('#screen=layout', 'online'), ONLINE_STUDIO_URL).href;
+
+function WorkerSignInLink({ email }) {
+  const [result, setResult] = useState('');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(WORKER_SIGN_IN);
+      setResult('copied');
+    } catch {
+      setResult('manual');
+    }
+  };
+  return (
+    <span className="studio-worker-link">
+      <span>
+        <strong>{email} · Worker · active</strong>
+        <span>{result === 'copied' ? 'Link copied. ' : ''}Send them the link to sign in with this email.</span>
+      </span>
+      {result === 'manual' ? (
+        <label>Copy this sign-in link
+          <input className="pm-input" readOnly value={WORKER_SIGN_IN} onFocus={event => event.target.select()} />
+        </label>
+      ) : (
+        <button type="button" className="btn" onClick={copy}>Copy sign-in link</button>
+      )}
+    </span>
+  );
+}
+
 const ROLE_HELP = {
   worker: 'Workers can edit shared library projects.',
   customer: 'Art Owners see only their assigned projects and permitted artworks.',
@@ -160,6 +193,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
   const [readFailed, setReadFailed] = useState(false);
   const readNumber = useRef(0);
   const locked = Boolean(busy || pendingCheck || readFailed);
+  const addingWorker = passwordless && form.role === 'worker';
 
   const unconfirmedDecision = (check, refreshed = false) => {
     setPendingCheck(refreshed ? null : check);
@@ -202,7 +236,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           && accountRole(row) === 'worker' && row.status === 'active'));
       if (verified) {
         setPendingCheck(null);
-        setNotice(declined ? `Declined ${expected.email}.` : `${expected.email} · Worker · active`);
+        setNotice(declined ? `Declined ${expected.email}.` : <WorkerSignInLink email={expected.email} />);
       } else {
         unconfirmedDecision(expected, rechecking && current);
       }
@@ -217,7 +251,9 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           : 'Refresh accounts before trying again.'}`);
       } else {
         setPendingCheck(null);
-        setNotice(`${accountName(row)} · ${studioRoleLabel(row)} · ${row.status}`);
+        setNotice(expected.invite && row.email
+          ? <WorkerSignInLink email={row.email} />
+          : `${accountName(row)} · ${studioRoleLabel(row)} · ${row.status}`);
       }
     } else {
       setNotice(result.ok ? success : messageFor(result.error, 'Accounts could not be loaded.'));
@@ -280,9 +316,11 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
     const { username, displayName, role, temporaryPassword } = form;
     const email = form.email.trim();
     if (!confirmAccess(email || `@${username}`, role)) return;
-    const input = passwordless ? { email, displayName, role } : { username, displayName, role, temporaryPassword };
+    // Match the default name used when an Owner approves a worker request.
+    const name = addingWorker && !displayName.trim() ? email.split('@')[0].slice(0, 80) : displayName;
+    const input = passwordless ? { email, displayName: name, role } : { username, displayName, role, temporaryPassword };
     const succeeded = await run('create', () => library.createAccount(input),
-      `Created @${username}.`, passwordless || role === 'admin' ? account => ({ id: account.id, username, email, role, status: 'active' }) : null);
+      `Created @${username}.`, passwordless || role === 'admin' ? account => ({ id: account.id, username, email, role, status: 'active', invite: addingWorker }) : null);
     if (succeeded) {
       setForm({ ...EMPTY_ACCOUNT, role: role === 'customer' ? role : 'worker' });
       if (filter && filter !== role) setFilter('');
@@ -357,7 +395,6 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           ))}
         </div>
       )}
-      {expanded && feedback}
       {!expanded && !needsRefresh && refresh}
       {expanded && (
         <>
@@ -371,17 +408,19 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
             ))}
             {!needsRefresh && refresh}
           </div>
-          <h3>Create account</h3>
+          <h3>{addingWorker ? 'Preapprove a worker' : 'Create account'}</h3>
         </>
       )}
-      <p id={roleHelpId} aria-live="polite">{ROLE_HELP[form.role]}{passwordless && expanded && ' Use the exact email they’ll sign in with.'}</p>
+      <p id={roleHelpId} aria-live="polite">{addingWorker
+        ? 'Use their exact sign-in email. They can edit every shared project as soon as they sign in.'
+        : ROLE_HELP[form.role] + (passwordless && expanded ? ' Use the exact email they’ll sign in with.' : '')}</p>
       <form className={`cloud-account-create${passwordless ? ' is-passwordless' : ''}`} onSubmit={create}>
         {passwordless
           ? <input className="pm-input" aria-label="New account email" placeholder="Email address" type="email" disabled={busy === 'create'} required maxLength={254}
             value={form.email} onChange={event => setForm(current => ({ ...current, email: event.target.value }))} />
           : <input className="pm-input" aria-label="New account username" placeholder="Username" required minLength={3} maxLength={64}
             value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} />}
-        <input className="pm-input" aria-label="New account display name" placeholder="Display name" disabled={busy === 'create'} required maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
+        <input className="pm-input" aria-label="New account display name" placeholder={addingWorker ? 'Name (optional)' : 'Display name'} disabled={busy === 'create'} required={!addingWorker} maxLength={80} value={form.displayName} onChange={event => setForm(current => ({ ...current, displayName: event.target.value }))} />
         <select className="pm-input" aria-label="New account role" aria-describedby={roleHelpId} disabled={busy === 'create'} value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>
           <option value="worker">Worker</option>
           <option value="customer">Art Owner</option>
@@ -391,6 +430,7 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
         {!passwordless && <input className="pm-input" aria-label="Temporary password" type="password" autoComplete="new-password" placeholder="Temporary password" required minLength={12} maxLength={256} value={form.temporaryPassword} onChange={event => setForm(current => ({ ...current, temporaryPassword: event.target.value }))} />}
         <button type="submit" className="btn primary" disabled={locked}>{passwordless ? 'Add account' : 'Create account'}</button>
       </form>
+      {feedback}
       <div className="cloud-account-table-wrap">
         <table className="cloud-account-table">
           <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Access</th></tr></thead>
@@ -430,7 +470,6 @@ function OwnerAccounts({ library, passwordless = false, expanded = false }) {
           })}</tbody>
         </table>
       </div>
-      {!expanded && feedback}
     </details>
   );
 }
