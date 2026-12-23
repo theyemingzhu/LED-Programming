@@ -760,6 +760,61 @@ test('the Overlays panel shows what plays: select, hide and reorder there, and s
   await expect.poll(async () => (await overlaysSaved(page))[1].effects).toBeUndefined();
 });
 
+// ---- Delete and Backspace
+
+test('Delete or Backspace removes the overlay being worked on, after a click, a slider or mid-drag, and never the strip under it', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  const names = async () => (await overlaysSaved(page)).map((overlay: any) => overlay.name);
+  const strips = async () => (await saved(page)).layout.strips.length;
+  const add = async (id: string, name: string) => {
+    await page.getByTestId(`placed-swatch-${id}`).click();
+    await expect.poll(names).toEqual([name]);
+  };
+  // Right after adding it, with the strip still marked as well.
+  await add('loop-embers', 'Embers');
+  await page.keyboard.press('Backspace');
+  await expect.poll(names).toEqual([]);
+  expect(await strips()).toBe(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(names).toEqual(['Embers']);
+
+  // Selected by pressing it, after its Amount slider was used.
+  await page.getByTestId('overlay-slot-o1').click();
+  await page.getByTestId('overlay-amount').focus();
+  await page.keyboard.press('Delete');
+  await expect.poll(names).toEqual([]);
+
+  // Held on the artwork.
+  await add('loop-embers', 'Embers');
+  const mark = (await page.getByTestId('placed-look-move').boundingBox())!;
+  const [x, y] = [mark.x + mark.width / 2, mark.y + mark.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 20, { steps: 4 });
+  await page.keyboard.press('Delete');
+  await page.mouse.up();
+  await expect.poll(names).toEqual([]);
+
+  // Held as a card from the stack.
+  await add('loop-embers', 'Embers');
+  const card = (await page.locator('[data-testid^="overlay-slot-o"]').first().boundingBox())!;
+  await page.mouse.move(card.x + 60, card.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 20, card.y + 60, { steps: 4 });
+  await expect(page.getByTestId('pattern-drag-ghost')).toBeVisible();
+  await page.keyboard.press('Backspace');
+  await page.mouse.up();
+  await expect.poll(names).toEqual([]);
+  expect(await strips()).toBe(1);
+
+  // A video name being typed keeps its Backspace.
+  await add('loop-embers', 'Embers');
+  await page.getByTestId('overlay-search').fill('lav');
+  await page.getByTestId('overlay-search').press('Backspace');
+  expect(await names()).toEqual(['Embers']);
+});
+
 // ---- the flow on the artwork: try, click, place, colour
 
 const frameSaved = async (page: any) => (await overlaysSaved(page))[0].picture.frame;

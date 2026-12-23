@@ -57,6 +57,20 @@ test('missing run lists are not evidence that an older output is empty', () => {
   assert.deepEqual(summary.gpios, [18]);
 });
 
+test('same titles show a version and a person without changing names, IDs, or the rename target', () => {
+  const onlineProjects = [
+    { id: 'remote-a', title: 'North', revision: 4, createdBy: 'Ada Lee (ada)' },
+    { id: 'remote-b', title: 'North', revision: 2, lastEditor: 'Lin (lin)' },
+    { id: 'remote-c', title: 'South', revision: 1, createdBy: 'Lee (lee)' },
+  ];
+  const rows = buildHomeItems({ onlineProjects });
+  assert.deepEqual(rows.map(item => item.label), ['North · v4 · by Ada Lee', 'North · v2 · edited by Lin', 'South']);
+  assert.equal(rows[0].title, 'North');
+  assert.equal(rows[0].raw, onlineProjects[0]);
+  assert.equal(rows[0].id, 'remote-a');
+  assert.deepEqual(filterHomeItems(rows, { query: 'ada lee' }).map(item => item.id), ['remote-a']);
+});
+
 test('a broken browser record does not throw', () => {
   const [item] = buildHomeItems({ browserRecords: [{ id: 'x', name: 'Bad', updatedAt: 1, project: null }] });
   assert.equal(item.summary?.leds ?? 0, 0);

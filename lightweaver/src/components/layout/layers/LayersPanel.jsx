@@ -468,18 +468,27 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     return () => { timers.forEach(timer => window.clearTimeout(timer)); timers.clear(); };
   }, []);
   useEffect(() => () => swatchPending.current?.hold?.stop(), []);
-  // Escape puts a lifted swatch back.
+  // Escape puts a lifted swatch back. Delete does too, and an overlay in hand is deleted.
   useEffect(() => {
     if (!swatchDragging) return undefined;
     const onKey = event => {
-      if (event.key !== 'Escape') return;
+      const deletes = event.key === 'Delete' || event.key === 'Backspace';
+      if (event.key !== 'Escape' && !deletes) return;
+      event.preventDefault();
       event.stopPropagation();
-      if (swatchPending.current) swatchPending.current.cancelled = true;
+      const pending = swatchPending.current;
+      if (pending) pending.cancelled = true;
       setSwatchDrag(null);
+      if (deletes && pending?.overlayId) deleteOverlayRef.current(pending.overlayId);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [swatchDragging]);
+  const deleteOverlayRef = useRef(null);
+  deleteOverlayRef.current = overlayId => {
+    if (selectedOverlay?.id === overlayId) selectOverlay(null);
+    update(current => removeOverlay(current, grouping.id, overlayId));
+  };
   const seededFor = useRef(new Set());
   const trashRef = useRef(null);
   const overTrash = point => {
@@ -1064,7 +1073,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     { id: 'options', label: 'Options...', run: () => openOverlayOptions(overlay.id) },
     { id: 'hide', label: overlay.hidden ? 'Show' : 'Hide', run: () => update(current => setOverlayHidden(current, grouping.id, overlay.id, !overlay.hidden)) },
     { id: 'lock', label: overlay.locked ? 'Unlock' : 'Lock', run: () => update(current => setOverlayLocked(current, grouping.id, overlay.id, !overlay.locked)) },
-    { id: 'delete', label: 'Delete', run: () => { if (selectedOverlay?.id === overlay.id) selectOverlay(null); update(current => removeOverlay(current, grouping.id, overlay.id)); } },
+    { id: 'delete', label: 'Delete', run: () => deleteOverlayRef.current(overlay.id) },
   ]);
   const clipMenu = (event, swatch) => openMenuAt(event, [
     { id: 'add', label: 'Add to the artwork', run: () => placePlaced(swatch) },
@@ -1588,8 +1597,7 @@ export function LayersPanel({ state, actionsRef, liveFrameRef = null, mode, wiri
     // On the bin: an overlay row is deleted, and so is a swatch of your own.
     if (document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-layer-trash]')) {
       if (current.overlayId) {
-        if (selectedOverlay?.id === current.overlayId) selectOverlay(null);
-        update(state => removeOverlay(state, grouping.id, current.overlayId));
+        deleteOverlayRef.current(current.overlayId);
       } else if (!current.placed && swatchOf(groupings, current.swatchId)?.custom) {
         update(state => removeSwatch(state, current.swatchId));
       }

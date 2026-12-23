@@ -17,6 +17,7 @@ export function HomeCard({
   menuItems, menuOpen, onMenuToggle, onOpen,
 }) {
   const moreRef = useRef(null);
+  const label = item.label || item.title;
   const summaryLine = item.summary ? projectSummaryLine(item.summary) : '';
   const when = relativeTime(item.updatedAt, now);
   const renamingThis = renaming?.key === item.key;
@@ -54,12 +55,12 @@ export function HomeCard({
           <button
             type="button"
             className="proj-card-open"
-            aria-label={`Open ${item.title}`}
+            aria-label={`Open ${label}`}
             disabled={opening}
             onClick={onOpen}
           >
             <span className="proj-card-preview"><ProjectPreview summary={item.summary} /></span>
-            <span className="proj-card-name">{opening ? 'Opening…' : item.title}</span>
+            <span className="proj-card-name">{opening ? 'Opening…' : label}</span>
           </button>
           <div className="proj-card-meta">
             {summaryLine && <span className="proj-card-line">{summaryLine}</span>}
@@ -81,7 +82,7 @@ export function HomeCard({
                 ref={moreRef}
                 type="button"
                 className="home-icon-btn"
-                aria-label={`More for ${item.title}`}
+                aria-label={`More for ${label}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 title="More"
@@ -90,7 +91,7 @@ export function HomeCard({
               <HomeMenu
                 open={menuOpen}
                 anchorRef={moreRef}
-                label={`Actions for ${item.title}`}
+                label={`Actions for ${label}`}
                 items={menuItems}
                 onClose={refocus => {
                   onMenuToggle(false);

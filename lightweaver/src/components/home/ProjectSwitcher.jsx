@@ -11,7 +11,7 @@ export function SwitcherMenu({ anchorRef, onClose, onOpenItem, onOpenHome, onOpe
   const entries = [
     ...recent.map(item => ({
       id: item.key,
-      label: item.title,
+      label: item.label || item.title,
       badge: SOURCE_LABEL[item.source],
       onSelect: () => void onOpenItem(item),
     })),
