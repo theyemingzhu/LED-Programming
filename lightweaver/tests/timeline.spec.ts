@@ -576,3 +576,26 @@ test('the layer rows run across every Moment, name the pattern on every bar, and
   const bar = (await page.getByTestId('timeline-bar-l1').first().boundingBox())!;
   expect(bar.width).toBeGreaterThan(row.width * 0.9);
 });
+
+test('the whole show has its brightness and speed drawn, the zoom goes back to fit, and a short window keeps the Timeline buttons free', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await seed(page);
+  await page.getByTestId('timeline-toggle').click();
+  await page.getByTestId('timeline-empty-add').click();
+  await page.getByTestId('timeline-add').click();
+  await page.getByTestId('timeline-add-comp-g2').click();
+  // Every Moment has a line; the one that is not selected is quiet and a click on it selects it.
+  await page.getByTestId('timeline-moment-comp-g2').click({ position: { x: 200, y: 8 } });
+  const rest = page.getByTestId('timeline-brightness').locator('.tl-curve-rest');
+  await expect(rest).toHaveCount(1);
+  await rest.click();
+  await expect(page.getByTestId('timeline-moment-comp-g1')).toHaveAttribute('aria-selected', 'true');
+  // Fit is one press, and rests when the show already fits.
+  await expect(page.getByTestId('timeline-zoom-fit')).toBeDisabled();
+  await page.getByTestId('timeline-zoom').fill('20');
+  await page.getByTestId('timeline-zoom-fit').click();
+  await expect(page.getByTestId('timeline-zoom')).toHaveValue('0');
+  // The drawing tools reach down here on a short window; the Timeline's own button still answers.
+  await page.getByTestId('timeline-toggle').click();
+  await expect(page.getByTestId('timeline-body')).toHaveCount(0);
+});

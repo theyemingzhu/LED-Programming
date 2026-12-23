@@ -3,19 +3,20 @@ import { parsedVb } from '../../../lib/layoutGeometry.js';
 
 // A small drawing of the piece: its backing (a circle when the piece is round,
 // else a rectangle) and every LED in the colour `frame` gives it. Used by the
-// Comps strip's cards and the All view's boards. Colours of the backing come
+// Comps strip's cards and the All view's boards. `tight` is the thumbnail: only the lights,
+// close in, on whatever ground the CSS gives. Colours of the backing come
 // from the design tokens, read once per draw.
 
 // The drawing frame: a round piece is a circle just around its lights; a
 // rectangular one is the piece's own box, grown to take in any light outside it.
-function frameOf(strips, viewBox, round) {
+function frameOf(strips, viewBox, round, tight) {
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
   for (const strip of strips || []) for (const px of strip.pixels || []) {
     if (!Number.isFinite(px?.x) || !Number.isFinite(px?.y)) continue;
     x0 = Math.min(x0, px.x); y0 = Math.min(y0, px.y); x1 = Math.max(x1, px.x); y1 = Math.max(y1, px.y);
   }
   const has = Number.isFinite(x0);
-  if (round && has) {
+  if ((round || tight) && has) {
     const side = Math.max(x1 - x0, y1 - y0) * 1.1 || 1;
     return { x: (x0 + x1) / 2 - side / 2, y: (y0 + y1) / 2 - side / 2, w: side, h: side };
   }
@@ -31,7 +32,7 @@ function frameOf(strips, viewBox, round) {
 
 const css = (node, name) => getComputedStyle(node).getPropertyValue(name).trim() || 'transparent';
 
-export function PieceCanvas({ strips, frame, viewBox, round = false, ring = false, className = '', testId, label }) {
+export function PieceCanvas({ strips, frame, viewBox, round = false, ring = false, tight = false, className = '', testId, label }) {
   const ref = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -53,23 +54,25 @@ export function PieceCanvas({ strips, frame, viewBox, round = false, ring = fals
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size.w, size.h);
-    const box = frameOf(strips, viewBox, round);
+    const box = frameOf(strips, viewBox, round, tight);
     if (!box) return;
     const fit = Math.min(size.w / box.w, size.h / box.h) * 0.94;
     const ox = (size.w - box.w * fit) / 2 - box.x * fit;
     const oy = (size.h - box.h * fit) / 2 - box.y * fit;
     g.globalCompositeOperation = 'source-over';
-    g.fillStyle = css(node, '--artboard');
-    g.strokeStyle = css(node, '--artboard-edge');
-    g.lineWidth = 1;
-    g.beginPath();
-    if (round) g.ellipse(ox + (box.x + box.w / 2) * fit, oy + (box.y + box.h / 2) * fit, box.w * fit / 2, box.h * fit / 2, 0, 0, Math.PI * 2);
-    else g.rect(ox + box.x * fit, oy + box.y * fit, box.w * fit, box.h * fit);
-    g.fill();
-    g.stroke();
-    if (ring) { g.strokeStyle = css(node, '--live'); g.lineWidth = 2.5; g.stroke(); }
+    if (!tight) {
+      g.fillStyle = css(node, '--artboard');
+      g.strokeStyle = css(node, '--artboard-edge');
+      g.lineWidth = 1;
+      g.beginPath();
+      if (round) g.ellipse(ox + (box.x + box.w / 2) * fit, oy + (box.y + box.h / 2) * fit, box.w * fit / 2, box.h * fit / 2, 0, 0, Math.PI * 2);
+      else g.rect(ox + box.x * fit, oy + box.y * fit, box.w * fit, box.h * fit);
+      g.fill();
+      g.stroke();
+      if (ring) { g.strokeStyle = css(node, '--live'); g.lineWidth = 2.5; g.stroke(); }
+    }
     const total = (strips || []).reduce((sum, strip) => sum + (strip.pixels?.length || 0), 0) || 1;
-    const dot = Math.max(0.9, Math.min(3.4, Math.sqrt((box.w * box.h * fit * fit) / total) * 0.36));
+    const dot = Math.max(0.9, Math.min(3.4, Math.sqrt((box.w * box.h * fit * fit) / total) * (tight ? 0.24 : 0.36)));
     g.globalCompositeOperation = 'lighter';
     for (const strip of strips || []) {
       const leds = frame?.get(strip.id)?.leds || [];
@@ -77,12 +80,12 @@ export function PieceCanvas({ strips, frame, viewBox, round = false, ring = fals
         const led = leds[i];
         if (!led || !(led.r + led.g + led.b > 6)) return;
         const x = ox + px.x * fit; const y = oy + px.y * fit;
-        g.fillStyle = `rgba(${Math.round(led.r)},${Math.round(led.g)},${Math.round(led.b)},0.28)`;
+        g.fillStyle = `rgba(${Math.round(led.r)},${Math.round(led.g)},${Math.round(led.b)},${tight ? 0.16 : 0.28})`;
         g.beginPath(); g.arc(x, y, dot * 2.3, 0, Math.PI * 2); g.fill();
         g.fillStyle = `rgb(${Math.round(led.r)},${Math.round(led.g)},${Math.round(led.b)})`;
         g.beginPath(); g.arc(x, y, dot, 0, Math.PI * 2); g.fill();
       });
     }
-  }, [strips, frame, viewBox, round, ring, size]);
+  }, [strips, frame, viewBox, round, ring, tight, size]);
   return <canvas ref={ref} className={`cg-piece ${className}`} data-testid={testId} role="img" aria-label={label} style={{ width: '100%', height: '100%', display: 'block' }}/>;
 }

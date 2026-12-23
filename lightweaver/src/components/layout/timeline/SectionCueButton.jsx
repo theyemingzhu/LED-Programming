@@ -79,7 +79,7 @@ export function SectionCueButton() {
     <>
       <button type="button" className="tl-btn" aria-haspopup="menu" aria-label="Add a section cue" title="Add a Moment that lights only one section"
               data-testid="timeline-section-cue" onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom }); }}>
-        <LwIcon name="section" size={14}/>
+        <LwIcon name="section" size={16}/>
       </button>
       {menu && (
         <PopMenu at={menu} label="Add a section cue" testId="timeline-section-cue-menu" onClose={() => { setMenu(null); setMessage(''); }}>
