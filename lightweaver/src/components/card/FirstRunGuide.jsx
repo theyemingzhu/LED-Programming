@@ -106,13 +106,15 @@ function useCardLooks({ enabled, link, host }) {
   return { view: controls?.view || null, error, playing, play, retry: () => setReload(count => count + 1) };
 }
 
-function Step({ step, children }) {
+const NETWORK_LINE = 'If your browser asks, choose Allow to reach the card on your local network.';
+
+function Step({ step, children, networkQuestion }) {
   return (
     <li className="sh-step" data-testid={`first-run-${step.id}`} data-done={step.done ? 'true' : 'false'} data-current={step.current ? 'true' : 'false'}>
       <div className="sh-art-wrap"><StartHereArt id={step.art} /></div>
       <div className="sh-copy">
         <h3>{step.done && <span className="sh-tick" aria-hidden="true">✓</span>}{step.headline}</h3>
-        {!step.done && <p>{step.line}</p>}
+        {!step.done && <p aria-live="polite">{networkQuestion ? NETWORK_LINE : step.line}</p>}
       </div>
       {!step.done && children}
     </li>
@@ -120,7 +122,7 @@ function Step({ step, children }) {
 }
 
 // Before a card or a project exists, only the first step needs to mount.
-export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCancelFind, onShowControls, problem, choosePort, children }) {
+export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, networkQuestion, onCancelFind, onShowControls, problem, choosePort, children }) {
   const [step] = deriveFirstRunGuide({ starterPending: true }).steps;
   const firstButton = useRef(null);
   const explanation = useRef(null);
@@ -142,7 +144,7 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCa
         <StartHereArt id={step.art} />
         <div>
           <h1 id="first-card-title">{step.headline}</h1>
-          <p id="first-card-socket">{canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
+          <p id="first-card-socket" aria-live="polite">{networkQuestion ? NETWORK_LINE : canUseUsb ? step.line : 'For USB setup, use Chrome or Edge on a computer.'}</p>
         </div>
       </div>
       {problem && !finding && <p ref={explanation} tabIndex={-1} className="sh-intro-problem" id="first-card-problem" role="alert" data-testid="first-run-usb-problem">{problem.message}</p>}
@@ -165,7 +167,7 @@ export function FirstCardIntro({ canUseUsb, onFindCard, onInspect, finding, onCa
   );
 }
 
-function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
+function GuideBody({ onFindCard, finding, networkQuestion, onCancelFind, onCardStep, connected, cardLink, cardHost, cardLifecycle }) {
   const storeLink = useSyncExternalStore(subscribeCardLink, getCardLinkState, getCardLinkState);
   const liveLink = cardLink || storeLink;
   const library = useLibrarySafely();
@@ -255,7 +257,7 @@ function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, c
       </div>
       <ol className="sh-steps" data-current={guide.currentId}>
         {guide.steps.map(step => (
-          <Step key={step.id} step={step}>
+          <Step key={step.id} step={step} networkQuestion={step.id === 'card' && networkQuestion}>
             {step.id === 'lights' ? (
               canPlay ? (
                 tiles.length ? (
@@ -295,11 +297,11 @@ function GuideBody({ onFindCard, finding, onCancelFind, onCardStep, connected, c
   );
 }
 
-export function FirstRunGuide({ onFindCard = null, finding = false, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
+export function FirstRunGuide({ onFindCard = null, finding = false, networkQuestion = false, onCancelFind, onCardStep, connected = undefined, cardLink = null, cardHost = '', cardLifecycle = null }) {
   const { starterPending } = useProject();
   // Opening the card's project ends the starter state; the session flag keeps
   // the guide for its last step. Outside both, or once put away, nothing mounts.
   if (readFirstRunGuideDone()) return null;
   if (starterPending !== true && !readFirstRunGuideActive()) return null;
-  return <GuideBody onFindCard={onFindCard} finding={finding} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
+  return <GuideBody onFindCard={onFindCard} finding={finding} networkQuestion={networkQuestion} onCancelFind={onCancelFind} onCardStep={onCardStep} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />;
 }

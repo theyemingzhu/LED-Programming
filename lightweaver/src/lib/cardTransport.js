@@ -404,6 +404,7 @@ export async function probeCardTransport({
   signal,
   timeoutMs = 4000,
   pinLocalHandoff = false,
+  permission,
 } = {}) {
   const normalizedHost = normalizeCardHost(host);
   if (!isLocalCardHost(normalizedHost)) throw new TypeError('A valid local Lightweaver card host is required.');
@@ -412,7 +413,20 @@ export async function probeCardTransport({
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, timeoutMs);
+  // The native question blocks the GET itself. Give the person time to
+  // answer, then start the short device timeout as soon as access is granted.
+  // Only the first cable handoff supplies this permission object.
+  const waiting = pinLocalHandoff && permission?.state === 'prompt';
+  const unknown = pinLocalHandoff && permission?.state === 'unknown';
+  let timer = setTimeout(abort, waiting ? 45000 : unknown ? 20000 : timeoutMs);
+  const answered = () => {
+    if (permission.state === 'denied') abort();
+    if (permission.state === 'granted') {
+      clearTimeout(timer);
+      timer = setTimeout(abort, timeoutMs);
+    }
+  };
+  if (waiting) permission.addEventListener?.('change', answered);
   try {
     controller.signal.throwIfAborted();
     const started = Date.now();
@@ -439,6 +453,7 @@ export async function probeCardTransport({
     return failure('direct-unavailable', normalizedHost, { cause });
   } finally {
     clearTimeout(timer);
+    if (waiting) permission.removeEventListener?.('change', answered);
     signal?.removeEventListener('abort', abort);
   }
 }
@@ -454,11 +469,16 @@ export function interruptedStatusRead(result) {
 // have no reply at all. Allow one more read within the normal four-second
 // probe budget. An HTTP refusal, malformed reply or mismatch stands.
 export async function probeKnownStation(options, stillCurrent, probe = probeCardTransport) {
-  const read = () => probe({ ...options, pinLocalHandoff: true, timeoutMs: 1800 });
-  const first = await read();
+  const { permission, ...target } = options;
+  const read = extra => probe({ ...target, ...extra, pinLocalHandoff: true, timeoutMs: 1800 });
+  const first = await read(permission && { permission });
   if (!interruptedStatusRead(first) || options.signal?.aborted || !stillCurrent()) return first;
+  if (permission?.state === 'denied') return first;
+  if (permission?.state === 'prompt' && first.cause?.name === 'AbortError') {
+    return failure('network-prompt-timeout', options.host);
+  }
   await new Promise(resolve => setTimeout(resolve, 220));
-  return options.signal?.aborted || !stillCurrent() ? first : read();
+  return options.signal?.aborted || !stillCurrent() || permission?.state === 'denied' ? first : read();
 }
 
 export function activateCardTransport(probe, {

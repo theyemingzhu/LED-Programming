@@ -1190,7 +1190,8 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
     rememberedCard: Boolean(readPersistedCardIdentity()?.id || cardLink?.expectedCard?.id),
   });
   const firstFind = useRef(null);
-  const [checkingCable, setCheckingCable] = useState(false);
+  const [findStage, setFindStage] = useState('');
+  const checkingCable = Boolean(findStage);
   const [firstFindIssue, setFirstFindIssue] = useState(null);
   const [chooseFirstPort, setChooseFirstPort] = useState(false);
   // Closing a dialog must not let a different cable stand in for this
@@ -1201,7 +1202,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
   const cancelFirstFind = () => {
     firstFind.current?.abort();
     firstFind.current = null;
-    setCheckingCable(false);
+    setFindStage('');
   };
   useEffect(() => {
     if (!firstFindAvailable || !home || !freshWorkspace || pairingInDialog) {
@@ -1236,7 +1237,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
     if (!showPublicWorkerStart) return onOpenInstallerConnection?.();
     const controller = new AbortController();
     firstFind.current = controller;
-    setCheckingCable(true);
+    setFindStage('usb');
     // Starting another choice retires the previous inspection. A cancelled
     // choice may keep the explicit chooser action, never either old port.
     setFirstFindIssue(null);
@@ -1246,11 +1247,12 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
     const outcome = await findFirstCardOverUsb({
       choose, signal: controller.signal, chooseAnother: focused && chooseFirstPort,
       onSelectedPort: port => { selectedPort = port; },
+      onNetworkQuestion: () => { if (firstFind.current === controller) setFindStage('network'); },
       onProblem: problem => { issue = problem; },
     });
     if (firstFind.current !== controller) return;
     firstFind.current = null;
-    setCheckingCable(false);
+    setFindStage('');
     // Only a completed read can hand a port to the connection panel.
     if (outcome === 'options') onFirstFindSelection?.(selectedPort);
     if (focused && outcome === 'options') {
@@ -1341,6 +1343,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
       <div className="card-workspace">
         <main ref={bodyRef} className="card-workspace-body card-first-connection">
           <FirstCardIntro
+            networkQuestion={findStage === 'network'}
             problem={firstFindIssue}
             choosePort={chooseFirstPort}
             onInspect={!wifiOnly && firstFindIssue?.selectedPort ? inspectFirstPort : null}
@@ -1417,7 +1420,7 @@ function MakerCardScreen({ enteredFromWelcome, firstFindAvailable = true, onFirs
       {!showPlayback && blackoutNotice}
       <SetupScreen
         {...cardProps}
-        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
+        firstRunGuide={showWelcome && <FirstRunGuide onFindCard={() => findStarter(true)} finding={checkingCable} networkQuestion={findStage === 'network'} onCancelFind={cancelFirstFind} onCardStep={setShowingFind} connected={connected} cardLink={cardLink} cardHost={cardHost} cardLifecycle={cardLifecycle} />}
         pairingInDialog={pairingInDialog}
         onVerifyFirmware={onVerifyFirmware}
         startOwnsPrimary={showPublicWorkerStart}

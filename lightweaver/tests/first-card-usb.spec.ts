@@ -340,6 +340,75 @@ for (const [action, granted] of [['first-run-card-door', true], ['setup-connect-
   });
 }
 
+// A browser can hold a local GET while the person reads its native question.
+// Model that pause on this cable alone. Never use a real network or chooser.
+for (const answer of ['Allow after five seconds', 'Block', 'Stop looking', 'Escape'] as const) {
+  test('first USB network permission: ' + answer, async ({ page }) => {
+    const card = await installCable(page, false);
+    await page.addInitScript(host => {
+      (window as any).__lwFrontDoor = 'on';
+      const permission = Object.assign(new EventTarget(), { state: 'prompt' });
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = descriptor => String(descriptor.name).startsWith('local-network')
+        ? Promise.resolve(permission as PermissionStatus) : query(descriptor);
+      const reads = (window as any).__networkQuestion = { started: 0, aborted: 0 };
+      const original = window.fetch;
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.hostname === host && url.pathname === '/api/status' && init?.redirect === 'error') {
+          if (permission.state === 'prompt') {
+            reads.started++;
+            await new Promise<void>((resolve, reject) => {
+              permission.addEventListener('change', () => resolve(), { once: true });
+              init.signal?.addEventListener('abort', () => {
+                reads.aborted++;
+                reject(new DOMException('Aborted', 'AbortError'));
+              }, { once: true });
+            });
+          }
+          if (permission.state === 'denied') throw new TypeError('Failed to fetch');
+        }
+        return original.call(window, input, init);
+      };
+      (window as any).__answerQuestion = (state: string) => {
+        permission.state = state;
+        permission.dispatchEvent(new Event('change'));
+      };
+    }, host);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('front-door-studio').click();
+    const find = page.getByTestId('first-run-card-door');
+    await find.click();
+    const count = () => page.evaluate(() => (window as any).__networkQuestion);
+    await expect.poll(count).toEqual({ started: 1, aborted: 0 });
+    if (answer === 'Allow after five seconds') {
+      // Deliberately exceed both old 1.8s reads plus the retry gap.
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 5100)));
+      expect(await count()).toEqual({ started: 1, aborted: 0 });
+    }
+    await expect(page.getByTestId('first-run-guide')).toContainText(/Allow.*network/i);
+    if (answer === 'Stop looking') await page.getByRole('button', { name: answer }).click();
+    if (answer === 'Escape') await find.press('Escape');
+    await page.evaluate(state => (window as any).__answerQuestion(state), answer === 'Block' ? 'denied' : 'granted');
+    if (answer === 'Allow after five seconds') {
+      await expect(page.getByTestId('card-link-status')).toHaveAttribute('aria-label', /· Connected/i);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_card_identity_v1') || '{}').id)).toBe(cardId);
+    } else {
+      if (answer === 'Block') {
+        await expect(page.getByTestId('first-run-usb-problem')).toContainText(/site settings/i);
+      } else {
+        await expect.poll(count).toEqual({ started: 1, aborted: 1 });
+        await expect(page.getByTestId('first-run-usb-problem')).toHaveCount(0);
+      }
+      await expect(find).toBeEnabled();
+      expect(await page.evaluate(() => localStorage.getItem('lw_card_identity_v1'))).toBeNull();
+    }
+    expect(await page.evaluate(() => (window as any).__firstUsb))
+      .toEqual({ chooser: 1, opens: 1, closes: 1, commands: ['hello'] });
+    await finishHostedCheck(page, card);
+  });
+}
+
 test('a verified cable replaces the old network search while both setup addresses are still silent', async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== window.top) return;
