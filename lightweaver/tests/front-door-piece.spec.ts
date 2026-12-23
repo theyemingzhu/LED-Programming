@@ -57,6 +57,34 @@ test('each part of the piece keeps its own pattern', async ({ page }) => {
   await expect(pattern.locator('[aria-pressed="true"]')).toHaveCount(0);
 });
 
+// The page once worked every pixel out again on every frame, and lagged on a good computer.
+test('scrolling slides finished pictures and only the small patch of light is ever drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = { draws: 0, pixels: 0 };
+    (window as any).__drawn = seen;
+    let size = 0;
+    const { viewport, drawArrays } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.viewport = function (x, y, w, h) { size = w * h; return viewport.call(this, x, y, w, h); };
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) { seen.draws += 1; seen.pixels += size; return drawArrays.apply(this, args); };
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const drawn = () => page.evaluate(() => ({ ...(window as any).__drawn }) as { draws: number; pixels: number });
+  await expect.poll(async () => (await drawn()).draws).toBeGreaterThan(2);
+  await expect.poll(async () => { const before = (await drawn()).draws; await page.waitForTimeout(400); return (await drawn()).draws - before; }).toBe(0);
+
+  const rested = await drawn();
+  await scrollToStage(page, 'draw', 0.5);
+  await scrollToStage(page, 'place', 1.1);
+  await expect(door(page).locator('.front-count')).toHaveText('156 of 156 lights placed');
+  expect((await drawn()).draws).toBe(rested.draws);
+
+  await scrollToStage(page, 'color');
+  await door(page).getByRole('group', { name: 'Pattern' }).getByRole('button', { name: 'Ocean' }).click();
+  await expect.poll(async () => (await drawn()).draws).toBeGreaterThan(rested.draws);
+  const lit = await drawn();
+  expect((lit.pixels - rested.pixels) / ((lit.draws - rested.draws) / 2)).toBeLessThan(200_000);
+});
+
 test('a computer with no graphics chip gets the picture, so the page still answers at once', async ({ page }) => {
   await page.addInitScript(() => { delete (window as any).__drawInSoftware; });
   await page.reload({ waitUntil: 'domcontentloaded' });

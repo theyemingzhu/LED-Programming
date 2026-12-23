@@ -121,6 +121,46 @@ test('an overlay frame drags from its middle, and once locked it stays put until
   await expect.poll(async () => (await overlaysSaved(page))[0]?.locked).toBe(true);
 });
 
+// An overlay that is not selected is pressed and dragged on the canvas
+// itself: the press selects it and the same drag moves it. A strip under
+// the pointer still wins, and a locked overlay is left alone.
+test('pressing an overlay\'s picture on the canvas selects it and drags it in one go', async ({ page }) => {
+  await openArrange(page);
+  await overlaysTab(page);
+  await page.getByTestId('placed-swatch-sweep-ember').click();
+  await expect.poll(async () => (await overlaysSaved(page)).length).toBe(1);
+  await page.locator('[data-layer-tail]').click();
+  await expect(page.getByTestId('overlay-row-o1')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByTestId('placed-look-frame')).toHaveCount(0);
+  // A point inside the picture where nothing else (no strip) is on top.
+  const spot = async () => page.getByTestId('overlay-pick-o1').evaluate((node: Element) => {
+    const box = node.getBoundingClientRect();
+    for (let fy = 0.15; fy < 0.9; fy += 0.1) for (let fx = 0.15; fx < 0.9; fx += 0.1) {
+      const x = box.left + box.width * fx;
+      const y = box.top + box.height * fy;
+      if (document.elementFromPoint(x, y) === node) return { x, y };
+    }
+    return null;
+  });
+  const from = (await spot())!;
+  expect(from).not.toBeNull();
+  const before = (await overlaysSaved(page))[0].picture.frame;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y + 20, { steps: 3 });
+  await page.mouse.move(from.x + 60, from.y + 40, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByTestId('overlay-row-o1')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('placed-look-frame')).toBeVisible();
+  await expect.poll(async () => (await overlaysSaved(page))[0].picture.frame.x).toBeGreaterThan(before.x);
+  expect((await overlaysSaved(page))[0].picture.frame.y).toBeGreaterThan(before.y);
+
+  // Locked, it is not offered on the canvas.
+  await page.getByTestId('overlay-lock-o1').click();
+  await page.locator('[data-layer-tail]').click();
+  await expect(page.getByTestId('overlay-pick-o1')).toHaveCount(0);
+});
+
 test('Delete on a selected overlay row, Remove, or the bin takes an overlay out of the project', async ({ page }) => {
   await openArrange(page);
   await overlaysTab(page);

@@ -186,3 +186,45 @@ export function PlacedLookFrame({ look, svgRef, scale, spaceRef, onChange = null
     </g>
   );
 }
+
+// An overlay that is not selected: its picture is also a press target, under
+// the strips (a strip under the pointer still wins). A press selects the
+// overlay and a drag moves it straight away, with no trip to the Layers panel.
+// A locked overlay is not offered.
+export function OverlayPickArea({ overlay, svgRef, spaceRef, onPick, onMove }) {
+  const dragRef = useRef(null);
+  const { x, y, halfWidth, halfHeight } = overlay.picture.frame;
+  const pointAt = event => {
+    const matrix = svgRef.current?.getScreenCTM()?.inverse();
+    return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix) : null;
+  };
+  const down = event => {
+    if (spaceRef?.current || event.button > 0) return;
+    const point = pointAt(event);
+    if (!point) return;
+    event.stopPropagation();
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragRef.current = { dx: point.x - x, dy: point.y - y, look: overlay.picture, moved: false };
+    onPick(overlay.id);
+  };
+  const move = event => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const point = pointAt(event);
+    if (!point) return;
+    drag.moved = true;
+    onMove(overlay.id, normalizePlacedLook({ ...drag.look, frame: { ...drag.look.frame, x: point.x - drag.dx, y: point.y - drag.dy } }));
+  };
+  const end = () => { dragRef.current = null; };
+  const swallow = event => event.stopPropagation();
+  return (
+    <rect className="lw-overlay-pick" data-testid={`overlay-pick-${overlay.id}`} transform={turned(overlay.picture)}
+          x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2}
+          fill="transparent" pointerEvents="all"
+          onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+          onClick={swallow} onDoubleClick={swallow}>
+      <title>{`${overlay.name}: press to select, drag to move`}</title>
+    </rect>
+  );
+}
