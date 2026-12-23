@@ -19,7 +19,7 @@ export function CardDraftDifference({
   if (blocked) {
     return (
       <div className="lw-draftdiff is-blocked" data-testid="card-draft-difference" data-state="blocked">
-        <h3 className="lw-draftdiff-title">Your draft can’t be saved yet</h3>
+        <h3 className="lw-draftdiff-title">Check the wiring before saving to the card</h3>
         <p className="lw-draftdiff-sentence" data-testid="card-draft-problem">
           {difference?.problemSentence || 'Every strip needs a data pin and a place in the wiring order.'}
         </p>
@@ -33,7 +33,7 @@ export function CardDraftDifference({
   return (
     <div className="lw-draftdiff" data-testid="card-draft-difference" data-state={mismatch ? 'mismatch' : 'ready'}>
       <div className="lw-draftdiff-head">
-        <h3 className="lw-draftdiff-title">{mismatch ? 'The card and your draft don’t match' : 'Save this draft to the card'}</h3>
+        <h3 className="lw-draftdiff-title">{mismatch ? 'The sections in Studio and on the card differ' : 'Save this project to the card'}</h3>
         {backToPatterns && <a className="lw-draftdiff-back" href="#screen=pattern">Back to Patterns</a>}
       </div>
       <dl className="lw-draftdiff-rows">
@@ -42,8 +42,8 @@ export function CardDraftDifference({
           <dd>
             {sections?.known
               ? (mismatch
-                ? <><span>Card: <b>{sections.card}</b></span><span>Draft: <b>{sections.draft}</b></span></>
-                : <span>Same on the card and in your draft: <b>{sections.draft}</b></span>)
+                ? <><span>On the card · <b>{sections.card}</b></span><span>In Studio · <b>{sections.draft}</b></span></>
+                : <span><b>{sections.draft}</b> · Unchanged</span>)
               : <span className="is-quiet">Not compared yet</span>}
           </dd>
         </div>

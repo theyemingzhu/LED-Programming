@@ -1958,7 +1958,10 @@ test('Card Home and Support recovery both surface a working connect action for a
 });
 
 test('connected Card Home identifies the installed card without replacing the open draft', async ({ page }) => {
-  const status = readyStatus('lw-gallery-card');
+  const status = readyStatus('lw-gallery-card', {
+    cardNameSupported: true, cardName: 'Gallery card',
+    projectId: 'lwproj-gallery', projectRevision: 1, projectName: 'Gallery piece',
+  });
   await page.addInitScript(identity => {
     localStorage.setItem('lw_card_identity_v1', JSON.stringify(identity));
   }, {
@@ -2022,7 +2025,7 @@ test('Card overview distinguishes checking, blank, and ready evidence', async ({
     runtimePhase: 'factory', knownGoodProject: false, commandReady: false,
     mode: 'factory-flash', source: 'defaults',
   });
-  await expect(page.getByTestId('card-detected-state')).toContainText('This factory card is connected and ready for setup. Continue with the next setup step.');
+  await expect(page.getByTestId('card-detected-state')).toContainText('Connected and ready for setup.');
   // The blank card's next work is the lights phase, active on the one ladder.
   await expect(page.getByTestId('setup-phase-lights')).toHaveAttribute('aria-current', 'step');
   await expect(page.getByTestId('setup-lights-action')).toBeVisible();
@@ -2204,12 +2207,24 @@ test('reachable recovering factory card uses URL IP and offers blank setup witho
     await route.fulfill({ json: { ok: true } });
   });
 
+  // The drawing editor is unrelated to reading a card. Even a stalled
+  // editor download must not stand between a worker and the first check.
+  let editorRequests = 0;
+  const popups: import('@playwright/test').Page[] = [];
+  page.on('popup', popup => popups.push(popup));
+  await page.route('**/src/v3/lw-layout.jsx*', route => {
+    editorRequests++;
+    return route.fallback();
+  });
   await page.goto(`/?cardBridge=1&cardHost=${cardHost}#screen=card&section=overview`, { waitUntil: 'domcontentloaded' });
 
   await expect.poll(() => statusRequests.length).toBeGreaterThan(0);
   expect(statusRequests[0]).toBe(cardHost);
+  expect(editorRequests).toBe(0);
+  expect(popups.length).toBeLessThanOrEqual(1);
+  await expect.poll(() => popups.filter(popup => !popup.isClosed()).length).toBe(0);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lw_chip_card_host'))).toBe(cardHost);
-  await expect(page.getByTestId('card-detected-state')).toContainText('This factory card is connected and ready for setup. Continue with the next setup step.');
+  await expect(page.getByTestId('card-detected-state')).toContainText('Connected and ready for setup.');
   await expect(page.getByTestId('card-setup-steps')).toHaveCount(0);
   // The blank setup path is the lights phase, active inline on Card Home.
   await expect(page.getByTestId('setup-phase-lights')).toHaveAttribute('aria-current', 'step');

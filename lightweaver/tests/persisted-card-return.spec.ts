@@ -1,5 +1,6 @@
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import { prepareCardDeployment } from '../src/lib/cardDeployment.js';
+import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 import { normalizePatchBoard } from '../src/lib/patchBoard.js';
 import { cardState } from './harness/cardStates';
 import type { CardSimulator } from './harness/cardSimulator';
@@ -80,12 +81,17 @@ function cardForDraft(project: Awaited<ReturnType<typeof readDraft>>) {
     projectName: project.name,
     projectRevision: 4,
     strips: project.layout.strips,
-    patchBoard: normalizePatchBoard(project.layout.patchBoard, project.layout.strips),
-    wiring: project.layout.wiring,
-    symmetry: project.layout.symmetry,
-    sidesMirrored: project.pattern.sidesMirrored,
-    standaloneController: project.devices.standaloneController,
+    patchBoard: project.layout.patchBoard
+      ? normalizePatchBoard(project.layout.patchBoard, project.layout.strips)
+      : null,
+    wiring: project.layout.wiring || null,
+    layerGroups: project.layout.layerGroups || [],
+    symmetry: project.layout.symmetry || null,
+    sidesMirrored: project.pattern.sidesMirrored !== false,
+    groupings: project.layout.groupings || null,
+    standaloneController: project.devices.standaloneController || {},
   });
+  expect(config.projectFingerprint, 'the simulated installation must represent the saved project').toBe(cardProjectFingerprint(project));
   // Start with the lights off so the control press must change actual playback.
   return createPracticeCard({
     ...cardState('installed-match'),
@@ -153,9 +159,11 @@ test('returning over saved home Wi-Fi keeps the matching editable project and co
   await connectOverSavedWifi(page, card);
 
   const returned = await reopen(page, card);
+  await returned.getByRole('button', { name: 'Card settings', exact: true }).click();
+  await expect(returned.getByTestId('card-draft-difference')).toBeVisible();
   await expect(returned.getByTestId('setup-identity-connection')).toContainText(/Connected/);
   await expect(returned.getByTestId('installed-control-open')).toBeEnabled();
-  await expect(returned.getByTestId('card-draft-difference')).toContainText('Your draft matches the installed project.');
+  await expect(returned.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
   await expect(returned.getByTestId('installed-project-open')).toHaveCount(0);
   expect(await rememberedCardId(returned)).toBe(card.state.cardId);
   expect((await readDraft(returned)).layout).toEqual(draft.layout);
@@ -185,9 +193,17 @@ test('returning with an edit to the installed project controls the saved looks w
   expect(await page.evaluate(id => localStorage.getItem(`lw_card_resume_place_v1:${id}`), card.state.cardId))
     .toBe('#screen=layout');
   const returned = await reopen(page, card, { clickBeforeVerification: true });
+  await expect(returned.getByTestId('card-playback-home')).toContainText(
+    `${installedPixels} lights on the card · ${installedPixels + 1} in Studio`,
+  );
+  await returned.getByRole('button', { name: 'Card settings', exact: true }).click();
   const difference = returned.getByTestId('card-draft-difference');
-  await expect(difference).toContainText(draft.name);
-  await expect(difference).toContainText(/differs|different/i);
+  await expect(difference).toBeVisible();
+  await expect(returned.getByRole('button', { name: 'Open saved copy', exact: true })).toBeVisible();
+  await expect(returned.getByRole('button', { name: 'Keep editing in Studio', exact: true })).toHaveCount(0);
+  await returned.screenshot({ path: test.info().outputPath('different-counts.png') });
+  await expect(returned.getByTestId('setup-identity-row')).toContainText(draft.name);
+  await expect(difference).toContainText('Light count');
   await expect(returned.getByTestId('installed-control-open')).toBeEnabled();
   await expect(returned).toHaveURL(/#screen=card&section=setup$/);
   expect(cardWrites(card)).toEqual([]);
@@ -196,6 +212,25 @@ test('returning with an edit to the installed project controls the saved looks w
   expect(card.state.pixels).toBe(installedPixels);
   expect(card.state.projectFingerprint).toBe(installedFingerprint);
   expect(await readDraft(returned)).toMatchObject({ id: draft.id, name: draft.name, layout: draft.layout });
+
+  // Editing the count for an unsent layout must leave the installed project
+  // alone. A mismatched installation does not make this a discovery card.
+  const count = returned.getByRole('spinbutton', { name: 'Light count', exact: true });
+  await expect(count).toHaveValue(String(installedPixels + 1));
+  await expect(difference).toContainText(`${installedPixels + 1} in Studio · ${installedPixels} on the card`);
+  await count.fill(String(installedPixels + 2));
+  await expect(returned.getByTestId('fact-lights-set')).toHaveText('Apply in Studio');
+  await count.press('Enter');
+  await expect(returned).toHaveURL(/#screen=layout/, { timeout: 7_000 });
+  await expect(returned.getByRole('spinbutton', { name: 'Total LEDs', exact: true })).toHaveValue(String(installedPixels + 2));
+  expect(draft.layout.svgText).toContain('ring');
+  await expect.poll(async () => (await readDraft(returned)).layout.strips[0].pixelCount).toBe(installedPixels + 2);
+  await returned.getByRole('button', { name: 'Card', exact: true }).click();
+  await expect(returned.getByTestId('card-playback-home')).toContainText(`${installedPixels} lights on the card · ${installedPixels + 2} in Studio`);
+  expect(cardWrites(card)).toEqual(['/api/control']);
+  expect(card.state.pixels).toBe(installedPixels);
+  expect(card.state.projectFingerprint).toBe(installedFingerprint);
+  expect((await readDraft(returned)).layout.svgText).toBe(draft.layout.svgText);
 });
 
 test('returning to a different installation keeps unsaved work until explicit recovery', async ({ page, reopen }) => {

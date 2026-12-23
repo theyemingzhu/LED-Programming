@@ -138,19 +138,27 @@ test('a fresh browser with a practice card reaches "Your lights are on." in at m
   expect(await page.evaluate(() => localStorage.getItem('lw_first_run_guide_v1'))).toBe('done');
 });
 
-test('a blank card does not dead-end: step 2 offers the setup door', async ({ page }) => {
+test('a blank card does not dead-end: setup starts with the lights, without a second setup prompt', async ({ page }, info) => {
   await connectedPracticeCard(page, 'factory-blank');
   await page.goto('/#screen=card', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('first-run-card')).toHaveAttribute('data-done', 'true', { timeout: 30000 });
-  await expect(page.getByTestId('first-run-project-door')).toBeEnabled();
-  await expect(page.getByTestId('first-run-project-door')).toHaveText('Set it up');
-  const step = page.getByTestId('first-run-project');
+  await expect(page.getByTestId('setup-identity-installed')).toHaveText('This card is empty.', { timeout: 30000 });
+  if (process.env.LW_CARD_SHOTS === '1') await page.screenshot({ path: info.outputPath('blank-overview.png') });
+  await page.getByRole('button', { name: 'Card setup and settings', exact: true }).click({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'Card setup and settings', exact: true })).toBeInViewport();
+  const step = page.getByTestId('setup-active-task');
+  const lights = step.getByRole('button', { name: 'Find and count the lights' });
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 760 });
-    await expect(guide(page).locator('.sh-step:visible')).toHaveCount(1);
+    await expect(page.getByTestId('first-run-project-door')).toHaveCount(0);
+    await expect(lights).toBeEnabled();
     await expect(step).toBeVisible();
-    const fits = await step.evaluate(el => el.clientWidth >= 230 && el.scrollWidth <= el.clientWidth + 1);
-    expect(fits).toBe(true);
+    if (process.env.LW_CARD_SHOTS === '1') await page.screenshot({ path: info.outputPath(`blank-settings-${width}.png`) });
+    const phase = page.getByTestId('setup-phase-lights');
+    expect(await phase.evaluate(el => el.clientWidth >= 230 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await step.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect((await lights.boundingBox())?.height).toBeGreaterThanOrEqual(width === 320 ? 44 : 32);
   }
   await expect(guide(page).locator('[data-testid^="first-run-look-"]')).toHaveCount(0);
+  await lights.click();
+  await expect(page).toHaveURL(/#screen=discovery/);
 });

@@ -235,7 +235,7 @@ test('an arrangement saves to a blank card as layer lines and a mirror, and stay
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect.poll(() => linkConnected(page), { timeout: SETTLE_MS }).toBe(true);
   await expect(page.getByTestId('setup-identity-installed')).toHaveText('Installed project', { timeout: SETTLE_MS });
-  await expect(page.getByText('Your draft matches the installed project.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Studio and the card match.', { exact: false })).toBeVisible();
   await expect(page.getByText(/differs/i)).toHaveCount(0);
   expect(projectWrites().length, 'reloading and reconnecting writes nothing to the card').toBe(writesBeforeReload);
   expect(card.unhandled, 'the journey asked the practice card nothing it does not model').toEqual([]);

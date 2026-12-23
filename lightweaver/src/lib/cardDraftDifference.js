@@ -63,7 +63,7 @@ function lightsLine({ installedOutputs, draftOutputs, draftPixels, draftPins, ca
   const comparable = Array.isArray(installedOutputs) && installedOutputs.length > 0
     && installedOutputs.every(output => Number.isInteger(output?.pin) && Number.isInteger(output?.pixels));
   if (!comparable) {
-    return { comparable: false, text: `Not compared yet. Your draft has ${plural(draftPixels, 'light', 'lights')} on ${pinsText(draftPins)}.` };
+    return { comparable: false, text: `Card count unknown. The project in Studio has ${plural(draftPixels, 'light', 'lights')} on ${pinsText(draftPins)}` };
   }
   const installedPixels = installedOutputs.reduce((sum, output) => sum + output.pixels, 0);
   const installedPins = installedOutputs.map(output => output.pin).sort((a, b) => a - b);

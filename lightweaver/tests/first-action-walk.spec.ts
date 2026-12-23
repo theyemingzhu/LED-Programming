@@ -216,7 +216,7 @@ test('[FA-plugged-loaded] a plugged-in loaded card pairs explicitly, then opens 
   expectOneFirstAction(back, /^Control installed project$/, 'lights stay a door');
 
   const boardSetup = page.getByTestId('board-setup-connect');
-  await expect(boardSetup).toHaveAccessibleName('Set up this card');
+  await expect(boardSetup).toHaveAccessibleName('Card connection options');
   await expect(boardSetup).not.toHaveClass(/\bprimary\b/);
   await boardSetup.click();
   const installer = page.getByRole('dialog', { name: 'Connect Lightweaver' });
@@ -324,7 +324,7 @@ test('[FA-wifi-saved] saved home Wi-Fi continues to the next unfinished step', a
   const projects = page.getByRole('dialog', { name: 'Projects' });
   await projects.getByRole('button', { name: `Open ${card.state.projectName}`, exact: true }).click();
   await expect(projects).toBeHidden();
-  await expect(page.getByTestId('card-installed-home')).toContainText('Your draft matches the installed project.');
+  await expect(page.getByTestId('card-installed-home')).toContainText('Studio and the card match.');
   await expectInstalledPlayback(page, card);
 
   await page.getByRole('button', { name: 'Card settings', exact: true }).click();

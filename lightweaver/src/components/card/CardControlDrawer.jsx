@@ -212,7 +212,7 @@ export function CardControlDrawer({ open, link, lifecycle = null, host, onClose,
         {view ? <div className="card-control-body">
           <section aria-labelledby="card-pattern-heading">
             <h3 id="card-pattern-heading">Pattern on the card</h3>
-            <p>Choose a pattern to play it on the lights. This stops the timeline and leaves your draft unchanged. Adjusting brightness keeps the timeline running.</p>
+            <p>Choosing a pattern stops the timeline and plays it on the lights. Your project in Studio stays unchanged. Adjusting brightness keeps the timeline running.</p>
             <div className="card-pattern-select">
               <button type="button" onClick={() => cyclePattern(-1)} disabled={mutationDisabled} aria-label="Previous pattern">Previous</button>
               <select aria-label="Pattern" data-testid="card-control-pattern" value={view.unsavedPatternId ? '' : view.activePatternId} disabled={mutationDisabled} onChange={event => { if (event.target.value) runControl({ patternId: event.target.value }); }}>

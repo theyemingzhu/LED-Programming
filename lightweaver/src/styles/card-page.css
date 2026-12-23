@@ -70,6 +70,11 @@
   gap: var(--space-1) var(--space-3); padding-bottom: var(--space-2);
 }
 .card-workspace-screen :is(.card-project-start, .card-first-run-options) .lw-link { min-height: var(--control-h); }
+.card-project-hardware .card-reset-review {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
 .card-workspace-screen .card-reset-review .lw-link { color: var(--text-mid); }
 .card-workspace-screen .card-reset-review .lw-link:hover { color: var(--warn); }
 .card-reset-review dialog {
@@ -126,6 +131,85 @@
   .card-project-start h2 { font-size: var(--text-title); }
   .card-workspace-screen .card-project-start .btn { padding: var(--space-2); justify-content: center; text-align: center; }
   .card-project-start .btn svg { display: none; }
+}
+
+/* The project and light count are facts. Only an active rename is a field. */
+.card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-phase.is-upcoming {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.card-workspace-screen .lw-mod-status .lw-setup-identity.lw-project-status {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-3);
+  gap: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.card-workspace-screen .lw-mod-status .lw-project-status > :is(div, button),
+.card-workspace-screen .lw-mod-status .lw-project-status .lw-identity-name {
+  display: flex;
+  align-items: center;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  gap: 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--text-hi);
+}
+.card-workspace-screen .lw-mod-status .lw-project-status :is(span, strong, em, small) {
+  font: 400 var(--text-small)/1.45 var(--font-ui);
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  color: var(--text-lo);
+}
+.card-workspace-screen .lw-mod-status .lw-project-status > :is(div, button) > span {
+  min-width: 5.6em;
+}
+.card-workspace-screen .lw-mod-status .lw-project-status > div > small:not(.lw-sr) {
+  flex: 1 0 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  margin-block: 0 var(--space-1);
+}
+.card-workspace-screen .lw-mod-status .lw-project-status button {
+  min-height: 36px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.card-workspace-screen .lw-mod-status .lw-project-status :is(button, div) strong {
+  font-weight: 550;
+  color: var(--text-hi);
+  white-space: normal;
+  overflow: visible;
+  border: none;
+  max-width: 100%;
+}
+.card-workspace-screen .lw-mod-status .lw-project-status button em {
+  margin-left: auto;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--accent);
+}
+.card-workspace-screen .lw-mod-status .lw-project-status button:hover em { color: var(--accent-hi); }
+.card-workspace-screen .lw-mod-status .lw-project-status .lw-identity-name { flex: 1 1 10em; }
+.card-workspace-screen .lw-mod-status .lw-project-status .lw-identity-rename {
+  flex: 1 1 10em;
+  min-width: 0;
+  min-height: var(--control-h-sm);
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .card-workspace-screen .lw-mod-status .lw-project-status button,
+  .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo .lw-setup-task .btn { min-height: 44px; }
 }
 
 @media (min-width: 901px) {
@@ -237,39 +321,7 @@
     row-gap: var(--space-2);
   }
 
-  /* ── status: the project name and the lights as boxed fields ── */
   .card-workspace-screen .card-workspace-body.is-page .lw-status-grid { display: block; }
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
-    padding: var(--space-3); border: 0; border-radius: 0; background: transparent; box-shadow: none;
-  }
-  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-setup-identity > div,
-  .card-workspace-screen .card-workspace-body.is-page .lw-mod-status .lw-setup-identity > button {
-    padding: 0; border: 0; background: transparent; display: grid; gap: var(--space-1); text-align: left;
-  }
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity span,
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-project > span {
-    position: static; clip: auto; inline-size: auto; block-size: auto; margin: 0;
-    font-family: var(--font-ui); font-size: var(--text-caption); letter-spacing: 0; text-transform: none; color: var(--text-lo); font-weight: 400;
-  }
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name,
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-rename,
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity > button.lw-setup-identity-door {
-    box-sizing: border-box; inline-size: 100%; min-height: var(--control-h-sm);
-    padding: 0 var(--space-2); background: var(--bg-canvas); border: 1px solid var(--border-soft); border-radius: var(--r-sm);
-    color: var(--text-hi); font-size: var(--text-small);
-  }
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name { display: inline-flex; align-items: center; }
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name strong,
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door strong { font-size: var(--text-small); font-weight: 500; letter-spacing: 0; }
-  .card-workspace-screen .card-workspace-body.is-page .lw-identity-name em { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  /* Kept for the button's accessible name, out of the eye's way. */
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door small {
-    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px;
-  }
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door { grid-template-columns: minmax(0, 1fr); }
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity-door > span:first-child { display: block; }
-  .card-workspace-screen .card-workspace-body.is-page .lw-setup-identity small { font-size: var(--text-caption); color: var(--text-lo); }
 
   /* ── still to do: unmet gates as cards, no numbers ── */
   .card-workspace-screen .card-workspace-body.is-page .lw-mod-todo { border: 0; }

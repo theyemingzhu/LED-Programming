@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { activeLightTestPhase, getLightTestActivity, subscribeLightTestActivity } from '../lib/lightTestActivity.js';
 import { createPortal } from 'react-dom';
-import { IconChevron, IconLayout } from '../components/card/CardIcons.jsx';
+import { IconLayout } from '../components/card/CardIcons.jsx';
 import { formatGpio } from '../lib/cardPinout.js';
 import { CardLoadingStatus } from '../components/card/CardLoadingStatus.jsx';
 import { CardInstallAction } from '../components/card/CardInstallAction.jsx';
@@ -36,7 +36,7 @@ import { readCardCommissioningVerification } from '../lib/cardInstallGate.js';
 import { isUncountedHeadroomCount, projectSkeletonFromCardStatus } from '../lib/discoveryCommit.js';
 import { readCardPatternsFromCard, readCardZonesFromCard } from '../lib/cardLiveControl.js';
 import { deriveCardSessionView } from '../lib/cardSessionView.js';
-import { deriveCardLifecycle } from '../lib/cardLifecycle.js';
+import { deriveCardLifecycle, cardReportedLedCount, studioTypedLedCount } from '../lib/cardLifecycle.js';
 import { readyBannerFirmwareCopy } from '../lib/readyBannerFirmwareCopy.js';
 import { useProject } from '../state/ProjectContext.jsx';
 import { requestLedTotal } from '../lib/ledCountHandoff.js';
@@ -71,11 +71,16 @@ function exactCardName(cardLink, cardHost) {
     || 'No exact card yet';
 }
 
-function installRelationship(resolution, installedProjectId = '', installationMatch = false, openProjectId = '', provisionalSetup = false, exactProject = false) {
+function installRelationship(session, resolution, installationMatch, openProjectId, provisionalSetup, exactProject) {
+  // Only the current, identified card can say what it holds. A missing or
+  // stale reply does not mean a project was erased.
+  if (session.observation.freshness !== 'current') return '';
+  if (session.installation.state === 'recovery') return 'Could not read the project on this card.';
+  if (session.installation.state === 'empty') return 'This card is empty.';
   // A temporary light-finding setup is not an installation, whatever project
   // id it was written under. Reporting "Installed project matches" for one
   // contradicted the banner beside it.
-  if (provisionalSetup || resolution.kind === 'bench') return 'Temporary setup — not installed';
+  if (provisionalSetup || resolution.kind === 'bench') return 'This card has a temporary light setup.';
   // "Installed project matches" is a claim about a VERIFIED installation, so it
   // needs the same evidence the footer uses (id + fingerprint + revision), not
   // just agreeing ids. Claiming it on ids alone put "Installed project matches"
@@ -87,7 +92,7 @@ function installRelationship(resolution, installedProjectId = '', installationMa
   // The card told us what it holds. Reporting "Project not installed" over the
   // top of that is simply false, and it was the line that made a healthy,
   // correctly installed card look broken.
-  const installed = String(installedProjectId || '').trim();
+  const installed = session.installation.projectId;
   // Same id but no verified binding: calling that "differs from open project"
   // is false and reads as a failure. Name what is actually missing.
   // Both of these used to be errands ("save to card to verify") or raw slugs
@@ -99,8 +104,8 @@ function installRelationship(resolution, installedProjectId = '', installationMa
   if (installed && installed === String(openProjectId || '').trim()) {
     return 'Same project, not yet verified';
   }
-  if (installed) return 'A different project';
-  return 'Project not installed';
+  if (installed) return 'This card has a different project.';
+  return 'The card hasn’t confirmed its project yet.';
 }
 
 // Why a card operation cannot proceed, in the owner's terms. The generic
@@ -540,7 +545,8 @@ export function SetupScreen({
   });
   const openPatterns = () => {
     if (!journey.setupComplete) {
-      go('#screen=card&section=setup&task=install-project&next=patterns');
+      // Preview is navigation. Only an explicit save may start installation.
+      go('#screen=pattern');
       return;
     }
     clearCardReturnIntent();
@@ -730,7 +736,12 @@ export function SetupScreen({
     status: countEvidence,
     project: currentProject,
   });
-  const offerTypedCount = setupOffersTypedLedCount({
+  // A missing match can mean the worker is editing an installed project.
+  // Only a temporary light-finding setup accepts a direct length change.
+  const cardTakesCount = exactTransport && isBenchProjectEvidence(cardLink?.readiness || cardState.status);
+  const canSaveCount = !cardTakesCount && exactTransport && installationMatch
+    && !['length-mismatch', 'content-mismatch'].includes(cardLifecycle?.state);
+  const offerTypedCount = cardTakesCount && setupOffersTypedLedCount({
     status: countEvidence,
     project: currentProject,
   });
@@ -750,25 +761,36 @@ export function SetupScreen({
       setLedCountState({ busy: false, message: 'Find the strip output first, then enter the count.' });
       return;
     }
-    // An installed card's row button is Save to card. Layout owns how a total
-    // is spread across drawn strips, so the count goes to Layout's own setter,
-    // which then opens the same Save to card every other door uses.
-    if (saveToCard) {
-      if (!requestLedTotal(pixels)) {
-        setLedCountState({ busy: false, message: 'Studio could not hand the count to Layout. Change it in Layout.' });
+    // Layout spreads the total over its drawn strips. Enter edits only.
+    // The separate Save to card button can continue to an install.
+    if (!cardTakesCount) {
+      const requested = requestLedTotal(pixels, {
+        projectId: currentProject?.id,
+        lifecycle: readProjectLifecycle?.() || projectLifecycle,
+        saveTo: saveToCard && canSaveCount ? cardLink : null,
+      });
+      if (!requested) {
+        setLedCountState({ busy: false, message: 'The project or card changed. Review the count in Layout.' });
         return;
       }
       setLedCountState({ busy: false, message: '' });
       go('#screen=layout&mode=draw');
       return;
     }
+    // The row can outlive a reboot or a connection change. Check again
+    // before copying the bench setup or sending a length to the card.
+    const stillCounting = () => {
+      const live = getCardLinkState();
+      return isCardLinkConnected(live) && isBenchProjectEvidence(live.readiness)
+        && live.card?.id === cardLink?.card?.id && live.readiness?.bootId === cardLink?.readiness?.bootId
+        && live.host === cardLink?.host && live.disconnectGeneration === cardLink?.disconnectGeneration;
+    };
+    if (!stillCounting()) {
+      setLedCountState({ busy: false, message: 'The card changed. Check the connection before setting the count.' });
+      return;
+    }
     setLedCountState({ busy: true, message: '' });
-    // Only a card holding the temporary bench setup takes a count straight
-    // away (and lights the strip to it). A card holding a real project keeps
-    // that project until the owner installs: the count is written to the
-    // project here, and the status row / Install door carry the difference.
-    const cardTakesCount = resolution.kind === 'bench' || provisionalSetup === true || !installationMatch;
-    const host = cardTakesCount ? (cardLink?.host || cardHost || '') : '';
+    const host = cardLink?.host || cardHost || '';
     try {
       // Inside the try: cardStatusWithPixelCount refuses a count for an output
       // split into more than one run (a wiring change, not a length). Thrown
@@ -778,10 +800,8 @@ export function SetupScreen({
         ? cardStatusWithPixelCount(cardState.status, { pixels, pin })
         : { outputs: [{ pin, pixels, gpio: pin, count: pixels }], led: { pixels } };
       await applyCardParts(projectSkeletonFromCardStatus(nextStatus), nextStatus);
-      if (!cardTakesCount) {
-        setLedCountDraft('');
-        setLedCountState({ busy: false, message: `${pixels} lights set in the project. Save to card to apply it.` });
-        setRecheckTick(tick => tick + 1);
+      if (!stillCounting()) {
+        setLedCountState({ busy: false, message: 'Count saved in Studio. Reconnect to check the card.' });
         return;
       }
       if (host) {
@@ -846,29 +866,22 @@ export function SetupScreen({
     }
   };
 
-  // The facts row's stepper: same write, no form. Offered whenever the
-  // output is known (the typed form only appears mid-setup).
-  // Offered only while the card can take a count straight away (the bench /
-  // discovery states, or a card that does not hold this project). Once a
-  // real project is installed, its strips are Layout's geometry and the row
-  // sends the owner there instead.
-  const cardTakesCount = resolution.kind === 'bench' || provisionalSetup === true || !installationMatch;
+  // Preserve the direct Save to card shortcut on a verified installation.
+  // When the copies differ, the same row edits only the project in Studio.
   useEffect(() => {
     if (!onCountEditor) return undefined;
-    // Every card offers the count in its own row (THINKING 2026-09-11: every
-    // fact stays editable in its row). A card that takes the count straight
-    // away sets it; an installed card keeps its project until the owner saves,
-    // so its row button IS that save (simpler-journeys C3).
     onCountEditor(countPin == null ? null : {
-      apply: cardTakesCount ? applyLedCount : pixels => applyLedCount(pixels, { saveToCard: true }),
-      saves: !cardTakesCount,
+      apply: (pixels, explicitlySave) => applyLedCount(pixels, { saveToCard: explicitlySave === true }),
+      saves: canSaveCount,
+      editOnly: !cardTakesCount && !canSaveCount,
       busy: ledCountState.busy,
       message: ledCountState.message,
       pin: countPin,
     });
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onCountEditor, countPin, cardTakesCount, ledCountState.busy, ledCountState.message, cardState.status, cardLink?.host, cardHost]);
+  }, [onCountEditor, countPin, cardTakesCount, canSaveCount, ledCountState.busy, ledCountState.message,
+    cardState.status, cardLink?.host, cardLink?.validatedBootId, cardLink?.card?.id, cardHost, currentProject?.id, projectLifecycle?.generation]);
 
   const ledCountEntry = offerTypedCount ? (
     <form className="lw-setup-led-count" data-testid="setup-led-count-form" onSubmit={applyTypedLedCount}>
@@ -1088,7 +1101,7 @@ export function SetupScreen({
           <div className="lw-setup-task" data-testid="setup-active-task">
             <p role="status" data-testid="setup-card-project-note">
               {installedId && installedId === String(currentProject?.id || '').trim()
-                ? 'This card holds the same project, but Studio has not confirmed that its contents match your draft. Open the installed project, or review your draft before saving it to the card.'
+                ? 'The same project is on this card, but Studio hasn’t verified the contents. Open the card copy or review the project in Studio before saving to the card.'
                 : installedId
                   ? 'This card holds a different project from the one open in Studio.'
                   : 'Studio has not matched the project this card holds to the project open here.'}
@@ -1206,10 +1219,12 @@ export function SetupScreen({
     if (phase.id === 'lights') {
       return (
         <div className="lw-setup-task" data-testid="setup-active-task">
-          <p>Find every light output, establish color before counting, and confirm the final light with the next position dark.</p>
-          <ul className="lw-setup-subprogress" aria-label="Light discovery progress">
-            {phase.progress.map(item => <li key={item.id} data-status={item.status}>{item.status === 'done' ? '✓' : '·'} {item.id === 'color' ? 'Color order' : item.id === 'count' ? 'Light count' : item.id === 'boundary' ? 'Final and next-dark boundary' : 'Output'}</li>)}
-          </ul>
+          <p>Check the colors on each strip, then confirm where the lights end.</p>
+          {phase.progress.some(item => item.status === 'done') && (
+            <ul className="lw-setup-subprogress" aria-label="Light discovery progress">
+              {phase.progress.map(item => <li key={item.id} data-status={item.status}>{item.status === 'done' ? '✓' : '·'} {item.id === 'color' ? 'Color order' : item.id === 'count' ? 'Light count' : item.id === 'boundary' ? 'Last light' : 'Output'}</li>)}
+            </ul>
+          )}
           {ledCountEntry}
           {/* Way in 1 (Find my strips, combined flow): a blank card and an open
               project whose wiring is known get the project in one save, then a
@@ -1292,7 +1307,8 @@ export function SetupScreen({
             find={(
               <>
                 <p>This sends your project to the card, reads it back to check it arrived exactly, then lights the strip so you can confirm with your own eyes before it becomes permanent.</p>
-                <button type="button" className={journey.setupComplete ? 'btn' : 'btn primary'} data-testid="setup-verify-action" disabled={!exactTransport} onClick={openPatterns}>Save and open Patterns</button>
+                <button type="button" className="btn primary" data-testid="setup-verify-action" disabled={!exactTransport}
+                  onClick={() => go('#screen=card&section=setup&task=install-project&next=patterns')}>Save and open Patterns</button>
               </>
             )}
           />
@@ -1303,13 +1319,25 @@ export function SetupScreen({
 
   // A saved match is a project choice. There is no setup step to act on.
   // Keep active light checks, installation and recovery in control of their own UI.
-  const chooseSavedProject = savedMatchLoadOffer && !sceneDraftReview
+  const offerSavedProject = savedMatchLoadOffer && !sceneDraftReview
     && (!installedHome || (installedProjectOpen && !autoPickupKey && !rememberedInstalled))
     && !startOwnsPrimary && setupTask !== 'install-project' && !testing && !wiringTestActive
     && !hasResumableCommissioning(commissioningFlow)
     && (journey.taskId === 'load-matching-project' || journey.setupComplete);
+  // A previous save can match the installed version while the open project
+  // has newer edits. Keep playback and comparison available without asking
+  // the worker to reload the old version first.
+  const savedCopyInReview = offerSavedProject && installedHome && session.draft.relationship !== 'matches';
+  const chooseSavedProject = offerSavedProject && !savedCopyInReview;
   const loadSavedProject = () => loadResolvedProject(resolution.resolved, { showPatterns: true });
-  const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject;
+  // On an installed card the review already has the change summary, the
+  // replacement warning when needed, and a save control. Keep that control
+  // mounted while the save runs. The setup ladder still owns first installs,
+  // unfinished light checks, and an explicit save-and-open request.
+  const reviewingInstall = setupTask === 'install-project' && !installIntentOpen && installDoor
+    && session.capabilities.installedControl && journey.currentPhaseId === 'verify'
+    && !testing && !wiringTestActive && !hasResumableCommissioning(commissioningFlow);
+  const showSetupPhases = !startOwnsPrimary && !installedHome && !sceneDraftReview && !chooseSavedProject && !reviewingInstall;
   const setupPhases = testing
     ? journey.phases.filter(phase => phase.id === 'verify').map(phase => ({ ...phase, status: 'current' }))
     : missingPhases(journey);
@@ -1364,7 +1392,6 @@ export function SetupScreen({
           missing = [...missing, ...journey.phases.filter(phase => phase.id === 'verify')];
         }
         if (missing.length === 0) return null;
-        const done = SETUP_CHAIN_IDS.length - setupPhases.length;
         return (
           <section className="lw-mod-todo" aria-label="Still to do" data-testid="setup-todo">
             <div className="lw-mod-head lw-todo-head" aria-hidden="true"><span className="t">Still to do</span></div>
@@ -1398,7 +1425,6 @@ export function SetupScreen({
                 );
               })}
             </ol>
-            <span className="lw-todo-count">{done} of {SETUP_CHAIN_IDS.length} done</span>
           </section>
         );
   };
@@ -1430,7 +1456,7 @@ export function SetupScreen({
           and the Review checks button said these things a second time. */}
       {(() => {
         const cardReady = matchesOpenProject && !provisionalSetup && exactTransport && !wiringTestActive && !installIntentOpen;
-        const installedText = installRelationship(resolution, cardState.status?.projectId || cardLink?.readiness?.projectId || '', installationMatch, currentProject?.id, provisionalSetup, cardLifecycle?.exactProject === true);
+        const installedText = installRelationship(session, resolution, installationMatch, currentProject?.id, provisionalSetup, identityLifecycle.exactProject);
         const shownOutputs = offlineReview ? offlineOutputs : installedHome ? displaySession.installation.outputs || [] : null;
         const shownEvidence = shownOutputs ? {
           outputs: shownOutputs,
@@ -1460,27 +1486,33 @@ export function SetupScreen({
         ) : (
           <button type="button" className="lw-setup-chip lw-setup-identity-door" data-testid="setup-identity-connection" onClick={() => onOpenConnectionCenter?.()}>
             <i className={`lw-chip-dot${exactTransport ? ' is-live' : ''}`} aria-hidden="true" />
-            {['Connected', 'Needs attention'].includes(identityStatus)
-              ? <><strong>Connection</strong><span className="lw-sr"> {identityStatus}</span></>
-              : <><span className="lw-sr">Connection </span><strong>{identityStatus}</strong></>}
+            <span className="lw-sr">Connection </span><strong>{identityStatus}</strong>
           </button>
         );
         // Setting up a card is a quiet text action in the Status head, not a
         // banner. It stays on a finished card too: tests/first-action-walk and
         // first-find-wiring-journey rely on it to pair a different card.
         const boardConnect = !startOwnsPrimary && !installIntentOpen && !chooseSavedProject && onOpenInstallerConnection;
+        const showLights = shownEvidence.count > 0 || installedHome || provisionalSetup;
+        // A rename edits the project in Studio. A shared id does not mean
+        // the name on the card has changed, even after an online save.
+        const cardOnly = installedHome && (!installedProjectOpen || rememberedInstalled);
+        const cardTitle = displaySession.installation.name || 'Installed project';
+        const separateTitle = installedHome && !cardOnly && cardTitle !== projectDisplayName;
+        const studioCount = studioTypedLedCount(currentProject);
+        const cardCount = cardReportedLedCount(cardLink?.readiness);
         const body = (
           <>
             <div className="lw-status-grid">
-              <section className="lw-setup-identity" data-testid="setup-identity-row" aria-label="Current project and lights" aria-live="polite">
+              <section className="lw-setup-identity lw-project-status" data-testid="setup-identity-row" aria-label="Current project and lights" aria-live="polite">
                 <div className="lw-identity-project">
-                  <span>{installedHome ? 'On the card' : 'Your draft'}</span>
+                  <span>{cardOnly ? rememberedInstalled ? 'Last on card' : 'On the card' : 'In Studio'}</span>
                   {/* An installed card whose project is the one open here renames in
                       place (simpler-journeys C7); the name reaches the card with
                       Save to card like any other edit. A different open project
                       keeps the card's name read-only, since renaming would rename
                       the draft, not what the card holds. */}
-                  {installedHome && !installedProjectOpen ? <strong>{displaySession.installation.name || 'Installed project'}</strong> : nameDraft !== null ? (
+                  {cardOnly ? <strong>{cardTitle}</strong> : nameDraft !== null ? (
                     <input
                       className="lw-identity-rename"
                       data-testid="setup-project-name-input"
@@ -1497,18 +1529,20 @@ export function SetupScreen({
                     />
                   ) : (
                     <button type="button" className="lw-identity-name" data-testid="setup-project-name-edit" title="Rename project" onClick={startRename} disabled={!onRenameProject}>
-                      <strong>{projectDisplayName}</strong><em>Rename</em>
+                      <strong>{untouchedStarter ? 'New project' : projectDisplayName}</strong><em>Rename</em>
                     </button>
                   )}
-                  <small className={installedHome ? 'lw-sr' : undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>
+                  {(installedHome || installedText) && <small className={installedHome ? 'lw-sr' : undefined} data-testid="setup-identity-installed">{installedHome ? 'Installed project' : installedText}</small>}
                 </div>
-                <button type="button" className="lw-setup-identity-door" data-testid="setup-identity-lights" onClick={openLightsDoor} title={lightsHint || lightsActionLabel}>
+                {separateTitle && (
+                  <div data-testid="setup-card-project-title"><span>On the card</span><strong>{cardTitle}</strong></div>
+                )}
+                {showLights && <button type="button" className="lw-setup-identity-door" data-testid="setup-identity-lights" onClick={openLightsDoor} title={lightsHint || lightsActionLabel}>
                   <span>Lights</span>
                   <strong>{lightsValue}</strong>
-                  {lightsHint && <small>{lightsHint}</small>}
-                  <em className="lw-setup-lights-action-label lw-sr">{lightsActionLabel}</em>
-                  <IconChevron className="lw-door-chevron" />
-                </button>
+                  {lightsHint && <small className="lw-sr">{lightsHint}</small>}
+                  <em>{lightsActionLabel}</em>
+                </button>}
               </section>
               {installedHome && (
                 <div className="lw-status-control">
@@ -1516,7 +1550,7 @@ export function SetupScreen({
                     type="button"
                     className={cardSavePending || journey.blackout ? 'btn' : 'btn primary'}
                     data-testid="installed-control-open"
-                    title="Opening controls keeps your draft."
+                    title="The project open in Studio stays as it is."
                     disabled={!session.capabilities.installedControl}
                     onClick={() => cardActions?.openInstalledCardControl?.()}
                   >
@@ -1562,16 +1596,24 @@ export function SetupScreen({
               // to settle it as inline links. The recoverable copy may lack the
               // original artwork; that caveat is the link's tooltip.
               <div className="lw-status-diff">
-                {displaySession.differenceCopy && (
+                {rememberedInstalled ? <span>Reconnecting to confirm what’s on the card.</span> : displaySession.differenceCopy && (
                   <span data-testid="card-draft-difference">
                     {displaySession.draft.relationship === 'differs' && displaySession.draft.changedDomains.includes('wiring')
-                      ? `The number of lights in your draft “${projectDisplayName}” differs from the card.`
-                      : <>{session.draft.relationship !== 'matches' && <strong>{projectDisplayName} · </strong>}{displaySession.differenceCopy}</>}
+                      ? studioCount && cardCount
+                        ? `Light count · ${studioCount} in Studio · ${cardCount} on the card`
+                        : `“${projectDisplayName}” in Studio has a different light count from this card.`
+                      : <>{cardOnly && session.draft.relationship !== 'matches' && <strong>{projectDisplayName} · </strong>}{displaySession.differenceCopy}</>}
                   </span>
                 )}
                 {session.draft.relationship !== 'matches' && <span className="lw-status-links">
-                  {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review and save draft</button>}
-                  <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
+                  {session.draft.relationship !== 'none' && <button type="button" className="lw-link" data-testid="installed-draft-review" onClick={() => go('#screen=card&section=setup&task=install-project')}>Review before saving to card</button>}
+                  {savedCopyInReview ? (
+                    <button type="button" className="lw-link" data-testid="setup-load-matched" disabled={!exactTransport} onClick={byOwner(loadSavedProject)}>
+                      Open saved copy
+                    </button>
+                  ) : (
+                    <button type="button" className="lw-link" data-testid="installed-project-open" title="The recoverable card copy may not include original artwork or editor assets." disabled={!session.capabilities.installedControl} onClick={byOwner(openInstalledProject)}>Open installed project</button>
+                  )}
                 </span>}
               </div>
             )}
@@ -1594,7 +1636,7 @@ export function SetupScreen({
                 </button>
               )}
               {boardConnect && !openingInstalled && (
-                <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>Set up this card</button>
+                <button type="button" className="lw-link" data-testid="board-setup-connect" onClick={onOpenInstallerConnection}>{exactTransport ? 'Card connection options' : 'Set up this card'}</button>
               )}
               {openingInstalled && <span role="status" data-testid="installed-project-opening">Opening the project on this card…</span>}
               <span className={installedHome ? 'm lw-sr' : 'm'} aria-hidden={installedHome || undefined} data-testid="setup-progress">
@@ -1604,7 +1646,7 @@ export function SetupScreen({
               </span>
             </div>
             {startActions}
-            {!openingInstalled && !chooseSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
+            {!openingInstalled && !offerSavedProject && <CardProjectLinkRow onChangesPending={setCardSavePending} />}
             <CheckForNewVersion />
             {chooseSavedProject ? (
               <div className="lw-saved-choice">
@@ -1612,7 +1654,7 @@ export function SetupScreen({
                 <button type="button" className={journey.blackout ? 'btn' : 'btn primary'} data-testid="setup-load-matched" disabled={!exactTransport} onClick={byOwner(loadSavedProject)}>
                   Load {resolution.resolved.project?.name || 'matching project'}
                 </button>
-                <button type="button" className="lw-link" onClick={() => go('#screen=layout&mode=draw')}>Keep editing your draft</button>
+                <button type="button" className="lw-link" onClick={() => go('#screen=layout&mode=draw')}>Keep editing in Studio</button>
               </div>
             ) : installedHome
               ? <section className="lw-status-body" data-testid="card-installed-home" aria-label="Installed project">{body}</section>

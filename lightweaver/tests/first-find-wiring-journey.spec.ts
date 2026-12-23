@@ -190,8 +190,8 @@ for (const [device, viewport] of [['desktop', { width: 1440, height: 1000 }], ['
           await sampleFocus('after Pair');
         }
         await dismiss(connection, 'Close connection center');
-        if (!phone) await expect(page.locator(':focus')).toHaveAccessibleName('Set up this card');
-        await expect(installed.getByTestId('card-draft-difference')).toContainText('Your draft matches the installed project.');
+        if (!phone) await expect(page.locator(':focus')).toHaveAccessibleName('Card connection options');
+        await expect(installed.getByTestId('card-draft-difference')).toContainText('Studio and the card match.');
         await input(installed.getByRole('button', { name: 'Control installed project', exact: true }));
         const controls = page.getByRole('dialog', { name: /controls$/ });
         await expect(controls).toContainText('Connected on local network');

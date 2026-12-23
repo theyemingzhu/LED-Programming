@@ -7,6 +7,30 @@ test('stale, wrong card, old boot, provisional and safe mode never grant install
 test('missing fingerprints are unknown and readiness is not playing',()=>{const v=deriveCardSessionView({link:{...link,readiness:{...link.readiness,projectFingerprint:''}},project:{id:'art'}}); assert.equal(v.draft.relationship,'unknown'); assert.equal(v.playback.state,'unknown');});
 test('explicit playlist evidence reports playing',()=>assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,playlist:{playing:true,patternId:'sun'}}}}).playback.state,'playing'));
 test('missing boot and stale status never grant authority or playback claims',()=>{assert.equal(deriveCardSessionView({link:{...link,readiness:{...link.readiness,bootId:''}}}).capabilities.installedControl,false); assert.equal(deriveCardSessionView({link,status:{cardId:'lw-other',bootId:'old',playlist:{playing:true}}}).playback.state,'unknown');});
+test('an adapter name, a new local title and a stale card never stand in for the installed name', () => {
+  const project = { id: 'art', name: 'New studio title', revision: 1, fingerprint: 'aaa' };
+  const namedCard = { ...link, card: { ...link.card, name: 'Workshop controller' } };
+  assert.equal(deriveCardSessionView({ link: namedCard, project }).installation.name, 'Installed project');
+  const namedProject = { ...namedCard, readiness: { ...link.readiness, projectName: 'Old card title' } };
+  const renamed = deriveCardSessionView({ link: namedProject, project });
+  assert.equal(renamed.installation.name, 'Old card title');
+  assert.equal(renamed.differenceCopy, 'The project names differ.');
+  assert.equal(deriveCardSessionView({ link: { ...namedProject, state: 'reconnecting' }, project }).differenceCopy, '');
+});
+
+test('a change to the open project takes precedence over the last installed fingerprint', () => {
+  const observed = { ...link, readiness: { ...link.readiness, requestedPixels: 5 } };
+  const snapshot = { id: 'art', revision: 1, fingerprint: 'aaa', totalPixels: 5 };
+  for (const project of [
+    { ...snapshot, totalPixels: 6 },
+    { ...snapshot, syncedFingerprint: 'aaa', liveFingerprint: 'bbb' },
+  ]) {
+    const view = deriveCardSessionView({ link: observed, project });
+    assert.equal(view.capabilities.installedControl, true);
+    assert.equal(view.draft.relationship, 'differs');
+    assert.equal(view.capabilities.draftEdit, false);
+  }
+});
 test('installed facts carry exact observation outputs and never take stale status outputs',()=>{
   const observed = {...link,readiness:{...link.readiness,outputs:[{pin:18,pixels:41}],projectName:'Installed art'}};
   const view = deriveCardSessionView({link:observed,project:{id:'draft',totalPixels:55},status:{cardId:'lw-other',bootId:'old',outputs:[{pin:18,pixels:99}]}});
@@ -42,7 +66,7 @@ test('never says the draft matches while the card\'s look list could not be read
   noteCardLooksUnreadable('lw-one');
   const after = deriveCardSessionView({ link, project });
   assert.notEqual(after.draft.relationship, 'matches');
-  assert.doesNotMatch(after.differenceCopy, /matches the installed project/);
+  assert.doesNotMatch(after.differenceCopy, /Studio and the card match/);
   noteCardLooksReadWhole('lw-one');
   assert.equal(deriveCardSessionView({ link, project }).draft.relationship, 'matches', 'a whole read restores it');
   resetCardLookReadState();

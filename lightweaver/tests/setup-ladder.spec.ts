@@ -130,13 +130,13 @@ test('Setup removes the optional shelf and competing first-run actions', async (
   await expect(page.getByTestId('setup-doors')).not.toBeVisible();
 });
 
-test('Setup identity row names the exact card project and installed match', async ({ page }) => {
+test('Setup identity row names the exact card project and installed match', async ({ page }, info) => {
   // The card's name is the heading and its connection state is the chip
   // beside it; the identity row keeps the project and the lights.
   const identity = page.getByTestId('setup-identity-row');
   const connection = page.getByTestId('setup-identity-connection');
   await expect(identity).toBeVisible();
-  await expect(page.getByTestId('card-workspace-heading')).toContainText(CARD_ID);
+  await expect(page.getByTestId('card-workspace-heading')).toHaveText(`Card ${CARD_ID.slice(-4)}`);
   // A reached factory card is linked but holds nothing, and the row must say
   // which of those two facts it is reporting. 'Not connected' would be the
   // wrong answer here and is asserted against explicitly, because it contains
@@ -147,8 +147,22 @@ test('Setup identity row names the exact card project and installed match', asyn
   // field's answer, on the line below. The row used to print "Needs project"
   // as its connection state, which mixed an errand into a status field.
   await expect(connection).toContainText('Connected');
-  await expect(identity).toContainText(/project not installed/i);
-  await expect(identity).toContainText(/not installed|temporary setup|match/i);
+  if (process.env.LW_CARD_SHOTS === '1') {
+    await page.screenshot({ path: info.outputPath('blank-status.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('blank-status-phone.png') });
+  }
+  await expect(identity).not.toContainText(/your draft|project not installed/i);
+  await expect(identity).toContainText('This card is empty');
+  await expect(identity).toContainText('In Studio');
+  await expect(identity.getByTestId('setup-identity-lights')).toHaveCount(0);
+  await expect(page.getByTestId('first-run-project-door')).toHaveCount(0);
+  await expect(page.getByTestId('setup-lights-action')).toBeVisible();
+  await expect(identity.getByText('Rename', { exact: true })).toBeVisible();
+  await identity.getByTestId('setup-project-name-edit').click();
+  await expect(identity.getByRole('textbox', { name: 'Project name' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(identity.getByRole('textbox')).toHaveCount(0);
 });
 
 test('Setup controls remain touchable in the focused mobile task column', async ({ page }) => {

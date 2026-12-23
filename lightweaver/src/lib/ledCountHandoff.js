@@ -1,34 +1,44 @@
-// Card Home -> Layout hand-off for a new LED count on an installed card
-// (todo/plans/simpler-journeys.md, C3).
-//
-// The count of a drawn project is spread across its strips by Layout's own
-// setter (useLayoutSize.setTotalLedCount: by path length, with the physical
-// scale re-solved). Card Home must not re-implement that, so its Lights row
-// leaves the requested total here and opens Layout, which applies it with the
-// one setter and continues to Save to card. One-shot, and stale after 15 s so
-// a forgotten note never changes a project later.
-const KEY = 'lw_pending_led_total_v1';
+// Layout owns the way a new total is distributed across the drawn strips.
+// Carry the request through this in-page navigation only. A reload, duplicate
+// tab or project switch must not replay the previous user's Save to card.
 const FRESH_MS = 15_000;
+let pending = null;
 
-function store() {
-  try { return globalThis.sessionStorage || null; } catch { return null; }
+function saveTarget(link, projectId) {
+  const live = link?.readiness;
+  if (!live?.cardId || live.cardId !== link.card?.id || live.projectId !== projectId
+    || !live.bootId || live.bootId !== link.validatedBootId || !live.commandReady
+    || live.provisionalSetup || live.safeMode || link.missedPings || link.requiresStableRevalidation
+    || (link.expectedCard?.id && link.expectedCard.id !== live.cardId)
+    || !['connected-direct', 'connected-bridge'].includes(link.state)) return null;
+  return JSON.stringify([live.cardId, live.bootId, live.projectRevision, live.projectFingerprint, link.disconnectGeneration]);
 }
 
-export function requestLedTotal(total, { now = Date.now(), storage = store() } = {}) {
-  const value = Math.trunc(Number(total));
-  if (!storage || !Number.isSafeInteger(value) || value < 1) return false;
-  try { storage.setItem(KEY, JSON.stringify({ total: value, at: now })); return true; } catch { return false; }
+export function requestLedTotal(total, { projectId, lifecycle, saveTo = null, now = Date.now() } = {}) {
+  pending = null;
+  const value = Number(total);
+  if (!Number.isSafeInteger(value) || value < 1 || !projectId
+    || !Number.isSafeInteger(lifecycle?.generation) || !Number.isSafeInteger(lifecycle?.editedRevision)) return false;
+  const target = saveTarget(saveTo, projectId);
+  if (saveTo && !target) return false;
+  pending = { total: value, projectId, generation: lifecycle.generation, revision: lifecycle.editedRevision, target, at: now };
+  return true;
 }
 
-export function takeLedTotal({ now = Date.now(), storage = store() } = {}) {
-  if (!storage) return null;
-  let raw = null;
-  try { raw = storage.getItem(KEY); storage.removeItem(KEY); } catch { return null; }
-  try {
-    const parsed = JSON.parse(raw || 'null');
-    const total = Math.trunc(Number(parsed?.total));
-    if (!Number.isSafeInteger(total) || total < 1) return null;
-    if (!(now - Number(parsed.at) >= 0 && now - Number(parsed.at) <= FRESH_MS)) return null;
-    return total;
-  } catch { return null; }
+function sameProject(request, projectId, lifecycle, now) {
+  return request && request.projectId === projectId && request.generation === lifecycle?.generation
+    && now >= request.at && now - request.at <= FRESH_MS;
+}
+
+export function takeLedTotal({ projectId, lifecycle, now = Date.now() } = {}) {
+  const request = pending;
+  pending = null;
+  return sameProject(request, projectId, lifecycle, now) && request.revision === lifecycle.editedRevision ? request : null;
+}
+
+// Applying a count edits the project. Recheck everything except that revision
+// after Layout has settled, just before entering the existing install flow.
+export function canSaveLedTotal(request, projectId, lifecycle, link, now = Date.now()) {
+  return Boolean(request?.target && sameProject(request, projectId, lifecycle, now)
+    && request.target === saveTarget(link, projectId));
 }

@@ -1,5 +1,5 @@
 // A browser holding only the untouched starter must not offer to save it over
-// a working card. "Review and save draft" there would replace a client's piece
+// a working card. "Review before saving to card" there would replace a client's piece
 // with an empty design.
 import { test, expect } from '@playwright/test';
 import { createCardSimulator } from './harness/cardSimulator';

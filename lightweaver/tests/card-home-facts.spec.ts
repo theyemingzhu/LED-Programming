@@ -84,6 +84,8 @@ test('Card Home recommends a power supply range instead of a limit', async ({ pa
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
   const facts = page.getByTestId('card-facts');
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
+  await expect(facts).toBeVisible();
   await expect(facts.getByTestId('fact-release').locator('.lw-rv')).toHaveText(String(spec.buildNumber));
   await expect(facts.getByTestId('fact-outputs')).toContainText(`GPIO ${spec.pin}`);
   await expect(facts.getByRole('spinbutton', { name: 'Light count' })).toHaveValue('41');
@@ -215,7 +217,7 @@ test('a local look edit keeps the connected same-project card ready for Save', a
     devices: { standaloneController: { playlist: draft.devices.standaloneController.playlist } },
   });
 
-  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  await page.getByRole('button', { name: 'Review before saving to card' }).click();
   await expect(page).toHaveURL(/#screen=card&section=setup&task=install-project$/);
   await expect(page.getByTestId('card-save-summary')).toContainText('unchanged');
   await expect(page.getByRole('button', { name: 'Save to card', exact: true })).toBeEnabled();
@@ -288,6 +290,7 @@ test('an installed, matching project edits its count in the row, and the row but
   await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click();
   await page.getByRole('button', { name: 'Open installed project' }).click();
   await expect(page.getByTestId('card-link-status')).toHaveAttribute('data-lifecycle-state', 'ready');
   const stepper = page.getByTestId('fact-lights-stepper');
@@ -423,13 +426,20 @@ for (const stateId of ['not-ready', 'provisional'] as const) {
   });
 }
 
-test('the project is renamed right in the status row', async ({ page }) => {
+test('the project is renamed right in the status row', async ({ page }, info) => {
   const spec = cardState('installed-match');
-  await seedCardAndDraft(page, spec, {});
+  const card = await seedCardAndDraft(page, spec, {});
   await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Card settings', exact: true }).click({ timeout: 15000 });
   await expect(page.getByTestId('setup-progress')).toHaveText('Installed project', { timeout: 20000 });
 
-  await page.getByRole('button', { name: 'Review and save draft' }).click();
+  // The name in the editor can differ from what the card still holds, even
+  // when both copies have the same project id.
+  const identity = page.getByTestId('setup-identity-row');
+  if (process.env.LW_CARD_SHOTS === '1') await page.screenshot({ path: info.outputPath('installed-status.png') });
+  await expect(identity).toContainText('In Studio');
+  await expect(identity).toContainText('Facts piece');
+  await expect(identity).toContainText(card.state.projectName);
   await page.getByTestId('setup-project-name-edit').click();
   const input = page.getByTestId('setup-project-name-input');
   await expect(input).toBeFocused();
@@ -439,6 +449,9 @@ test('the project is renamed right in the status row', async ({ page }) => {
   // The same rename path as the top bar: both now say the new name, and it
   // is what gets saved.
   await expect(page.getByTestId('setup-project-name-edit')).toContainText('Gallery north wall');
+  await expect(identity).toContainText(card.state.projectName);
+  expect(card.requests.filter(r => r.method === 'POST')).toEqual([]);
+  await page.getByRole('button', { name: 'Review before saving to card' }).click({ timeout: 5000 });
   // The top bar carries no project crumb on the Card screen (the status row
   // is the project there); on Layout it shows the same name.
   await expect(page.getByTestId('project-name-edit')).toHaveCount(0);
