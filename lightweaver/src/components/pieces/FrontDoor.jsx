@@ -25,6 +25,8 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
   const library = useCloudLibrary();
   const [opening, setOpening] = useState(false);
   const checkingAccount = library.session.status === 'loading' && !library.session.signedOutConfirmed;
+  // Only by the page's own link: a signed-in visitor at the bare address goes straight in.
+  const signedIn = library.session.status === 'authenticated';
   const sessionFailed = library.session.status === 'error' || library.session.error?.code === 'account_changed';
   const { methods, methodsError, retryMethods } = useStudioSignInMethods(true);
   const ready = Boolean(methods?.enabled) && (methods.google || methods.email);
@@ -83,7 +85,7 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
       <div ref={stage} className="front-piece" aria-hidden="true" />
       <header className="front-top">
         <b>Lightweaver</b>
-        <button type="button" className="btn" onClick={() => goTo(signIn)}>Sign in</button>
+        {!signedIn && <button type="button" className="btn" onClick={() => goTo(signIn)}>Sign in</button>}
       </header>
 
       <section className="front-stage" data-stage="hero">
@@ -156,9 +158,11 @@ export default function FrontDoor({ googleOutcome = null, onOpenStudio }) {
           <h2 id="front-piece-title">{requestingAccess ? 'Studio access' : 'You have a piece'}</h2>
           {!requestingAccess && <>
             <p>Turn its lights on, choose a look and set how bright it is.</p>
-            <p className="open-lights-account">Sign in to save online or control your artwork.</p>
+            {!signedIn && <p className="open-lights-account">Sign in to save online or control your artwork.</p>}
           </>}
-          {checkingAccount ? (
+          {signedIn ? (
+            <button type="button" className="btn primary" onClick={openStudio}>Continue, you are signed in</button>
+          ) : checkingAccount ? (
             <p className="open-lights-loading" role="status">Checking sign-in…</p>
           ) : sessionFailed ? (
             <div className="open-lights-retry">

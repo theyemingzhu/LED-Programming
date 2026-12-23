@@ -23,7 +23,7 @@ import { CUSTOMER_HOME_VIEW, customerScreenKeys, inviteSignInGate, isCustomerHom
 import PlateHelp from '../components/pieces/PlateHelp.jsx';
 import PrivacyHelp from '../components/pieces/PrivacyHelp.jsx';
 import { readHelpHash } from '../lib/darkPiece.js';
-import { frontDoorSeen, markFrontDoorSeen, namesAbout, wantsFrontDoor } from '../lib/frontDoor.js';
+import { frontDoorSeen, markFrontDoorSeen, namesAbout, namesWelcome, wantsFrontDoor } from '../lib/frontDoor.js';
 import { namesPieces } from '../lib/pieceLinks.js';
 import { readPendingShareToken } from '../lib/projectShareLanding.js';
 import { readStudioAccessVisit } from '../lib/studioAccessLink.js';
@@ -491,6 +491,9 @@ const firstVisit = !accessVisit && typeof window !== 'undefined' && __LIGHTWEAVE
   && wantsFrontDoor({ entryHash: originalStudioEntryHash, storage: safeLocalStorage(), win: window });
 // Only a first visit needs the welcome page, so only a first visit downloads it.
 let FrontDoor = null;
+// Anyone else sees it by its own link, #screen=welcome, and downloads it then.
+const WelcomePage = __LIGHTWEAVER_BUILD_TARGET__ === 'card-local' ? null : lazy(() => import('../components/pieces/FrontDoor.jsx'));
+const openedByWelcomeLink = WelcomePage !== null && !accessVisit && namesWelcome(originalStudioEntryHash);
 // Keep the same simple start when a new maker refreshes before connecting.
 const enteredFromWelcome = __LIGHTWEAVER_BUILD_TARGET__ !== 'card-local'
   && (firstVisit || frontDoorSeen(safeLocalStorage()));
@@ -508,6 +511,7 @@ export async function prepareInitialScreen() {
     FrontDoor = (await import('../components/pieces/FrontDoor.jsx')).default;
     return;
   }
+  if (openedByWelcomeLink) return;
   bootstrapFirstRunSetupRoute();
   // Resolve a returning worker's bare link before choosing what to load.
   // Card can reconnect without downloading the drawing editor. Entering
@@ -4189,6 +4193,17 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
       else window.location.assign(`${window.location.pathname}${window.location.search}`);
     }} />;
   }
+  if (WelcomePage && namesWelcome(hash)) {
+    return (
+      <Suspense fallback={null}>
+        <WelcomePage onOpenStudio={() => {
+          markFrontDoorSeen(safeLocalStorage());
+          // A fresh load of the bare address picks the first screen as usual.
+          window.location.assign(window.location.pathname);
+        }} />
+      </Suspense>
+    );
+  }
   // Someone at the plate of a dark piece, with or without an account.
   const plateHelp = readHelpHash(hash);
   if (plateHelp) return <PlateHelp plate={plateHelp.plate} name={plateHelp.name} />;
@@ -4206,7 +4221,7 @@ function StudioDoor({ offlineUpdateController, returnToOnlineStudio, onRenewCard
 function App({ projectRepository = null, initialProjectEnvelope = null, offlineUpdateController = null, cardDraft = null, returnToOnlineStudio = false, onRenewCardPermission = null }) {
   // Viewing the welcome page must not save an empty project, which would
   // turn an interrupted sign-in into a returning editor on the next visit.
-  const [entered, setEntered] = useState(!firstVisit);
+  const [entered, setEntered] = useState(!firstVisit && !openedByWelcomeLink);
   // Importing main.jsx alone doesn't mean the initial screen loaded. Clear
   // the one-retry limit only when React has replaced the startup page.
   useEffect(() => { window.studioRuntimeLoaded?.(); }, []);
