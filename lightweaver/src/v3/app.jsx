@@ -3150,6 +3150,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     const project = copyOf || state.project;
     const marker = copyOf ? null : state.marker;
     const partialCardCopy = projectCopyKind(project) === 'card-partial';
+    let pickedFileName;
     const remember = async text => pickAndWriteNewProjectFile({
       suggestedName: canonicalProjectFileName(project.name),
       text,
@@ -3167,7 +3168,10 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         download: fileAccessSupported()
           ? async (filename, payload) => {
             const picked = await remember(JSON.stringify(payload, null, 2));
-            if (picked.ok) return true;
+            if (picked.ok) {
+              pickedFileName = picked.fileName;
+              return true;
+            }
             if (picked.reason === 'cancelled') return false;
             return downloadJsonFile(filename, payload);
           }
@@ -3178,7 +3182,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
         return;
       }
       if (marker && isProjectLifecycleMarkerCurrent(marker)) markProjectPersisted('file', marker);
-      const filename = canonicalProjectFileName(project.name);
+      const filename = pickedFileName || canonicalProjectFileName(project.name);
       showWorkspaceEvent(partialCardCopy
         ? `Partial card copy saved: ${filename} (no artwork)`
         : `Backup ready: ${filename}`);

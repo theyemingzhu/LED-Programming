@@ -48,7 +48,9 @@ export function projectSummary(document) {
   const strips = Array.isArray(layout?.strips) ? layout.strips : [];
   const pins = stripPins(layout);
   const outputs = Array.isArray(layout?.wiring?.outputs) ? layout.wiring.outputs : [];
+  // Layout keeps spare pins. Only an explicit empty run list proves a pin is unused.
   const gpios = [...new Set(outputs
+    .filter(output => !Array.isArray(output?.runIds) || output.runIds.length > 0)
     .map(output => finite(output?.pin))
     .filter(pin => pin !== null && pin >= 0))].sort((a, b) => a - b);
   let leds = 0;

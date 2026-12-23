@@ -228,8 +228,9 @@ export async function pickAndWriteNewProjectFile({
   } catch (error) {
     return { ok: false, reason: 'error', error };
   }
-  const entry = await rememberProjectFile(handle, { ...meta, savedAt: Date.now() }, { store }).catch(() => null);
-  return { ok: true, entry, handle };
+  const fileName = handle.name || meta.fileName || suggestedName;
+  const entry = await rememberProjectFile(handle, { ...meta, fileName, savedAt: Date.now() }, { store }).catch(() => null);
+  return { ok: true, entry, handle, fileName };
 }
 
 export async function pickProjectFileToOpen({ win = globalThis } = {}) {
