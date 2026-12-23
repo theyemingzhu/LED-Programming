@@ -14,8 +14,10 @@
 //   Pattern time follows the Moment's speed line (docs/timeline.md, section 3):
 //   tA and tB are the loop time after each Moment's pace has been applied.
 //   A source is { kind: 'comp', groupingId, swatches: { [layerId]: swatchId } },
-//   { kind: 'pattern', patternId, groupingId } or { kind: 'plain' } (a saved
-//   look or a recording, which Studio cannot draw itself: the open arrangement).
+//   { kind: 'pattern', patternId, groupingId }, { kind: 'look', lookId,
+//   groupingId } (a saved look, drawn with its own section patterns) or
+//   { kind: 'plain' } (a recording, which Studio cannot draw itself: the open
+//   arrangement).
 
 import { allLayers, groupingLines, normalizeGroupings, resolveGrouping, setLayerLook, setStripLook } from './groupings.js';
 import { layerTransitionStartMs, lightAmount, momentState, warpedMs } from './timeline.js';
@@ -30,6 +32,8 @@ export function momentSource(moment, swatches = {}) {
   if (!moment) return { kind: 'plain' };
   if (moment.type === 'comp') return { kind: 'comp', groupingId: moment.groupingId, ...(moment.columnId ? { columnId: moment.columnId } : {}), swatches };
   if (moment.type === 'pattern') return { kind: 'pattern', patternId: moment.entry?.patternId, groupingId: moment.entry?.groupingId || null };
+  // A saved look: Studio draws its own section patterns (useTimelineFrame looks it up).
+  if (moment.type === 'combo' && moment.entry?.lookId) return { kind: 'look', lookId: moment.entry.lookId, groupingId: moment.entry?.groupingId || null };
   return { kind: 'plain', groupingId: moment.entry?.groupingId || null };
 }
 

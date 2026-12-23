@@ -24,3 +24,12 @@ export function useTimelineEngagement() {
     readTimelineEngagement, readTimelineEngagement,
   );
 }
+
+// Choosing a comp by hand (a comp chip, an arrangement tab) is the newest
+// thing asked for, so the Timeline lets go and the canvas shows that comp.
+// Playing or scrubbing the Timeline takes the canvas back. A take being
+// recorded keeps it.
+export const TIMELINE_RELEASE_EVENT = 'lw:timeline-release';
+export function releaseTimeline() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(TIMELINE_RELEASE_EVENT));
+}

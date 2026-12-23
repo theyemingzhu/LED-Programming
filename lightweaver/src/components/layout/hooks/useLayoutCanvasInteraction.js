@@ -55,6 +55,7 @@ import { useProject } from '../../../state/ProjectContext.jsx';
 import { useIsolatedLayoutFrame } from './useIsolatedLayoutFrame.js';
 import { REAL_PATTERN_BY_ID } from '../../../v3/v3-data.js';
 import { resolvedActiveGrouping } from '../../../lib/groupings.js';
+import { applySavedLookToPatchBoard, deriveSectionTargets } from '../../../lib/sectionLookModel.js';
 import { getSwatchTrial, subscribeSwatchTrial, withSwatchTrial } from '../../../lib/swatchTrial.js';
 import { PREVIEW_FRAME_MS } from '../../../lib/previewVisuals.js';
 import { layoutFrameInputs, layoutFrameStrips, layoutPerStripPalettes, layoutPreviewSegments, layoutRenderSegments } from '../../../lib/layoutFrameInputs.js';
@@ -1482,15 +1483,25 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   // The Timeline draws the same preview for any arrangement it names (and, for a
   // pattern Moment, any pattern): the inputs for a RESOLVED grouping (or null).
-  const buildFrameInputsFor = useCallback((resolved, { patternId } = {}) => {
-    const segments = layoutRenderSegments(previewSegments, resolved, { paletteForPattern: previewPalette });
+  // A saved look (a Timeline Moment) plays its own patterns per section: the
+  // patch board and section targets it would leave behind, previewed as is.
+  const buildFrameInputsFor = useCallback((resolved, { patternId, savedLook = null } = {}) => {
+    let base = previewSegments;
+    if (savedLook) {
+      try {
+        const board = applySavedLookToPatchBoard({ patchBoard, strips: hardware, savedLook });
+        const targets = deriveSectionTargets({ strips: hardware, patchBoard: board, wiring, compiledWiring, symmetry, sidesMirrored, defaultLook: savedLook.defaultLook });
+        base = layoutPreviewSegments({ strips: hardware, patchBoard: board, wiring, compiledWiring, sectionTargets: targets, hidden, paletteForPattern: previewPalette });
+      } catch { base = previewSegments; }
+    }
+    const segments = layoutRenderSegments(base, resolved, { paletteForPattern: previewPalette });
     const frameStripsFor = layoutFrameStrips(segments, hardware, hidden);
     return layoutFrameInputs({
       strips: hardware, frameStrips: frameStripsFor, renderSegments: segments, perStripPalettes: layoutPerStripPalettes(frameStripsFor),
       paletteNorm, gammaLUT, symmetry, mirrorSides, hidden,
       pattern: { activePatternId: patternId || activePatternId, patternParams, bpm, masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings },
     });
-  }, [previewSegments, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
+  }, [previewSegments, patchBoard, wiring, compiledWiring, sidesMirrored, hardware, hidden, paletteNorm, gammaLUT, symmetry, mirrorSides, activePatternId, patternParams, bpm,
     masterSpeed, masterBrightness, masterSaturation, masterHueShift, symSettings]);
   const { frame: layoutPatternFrame, error: layoutPreviewError, retry: retryLayoutPreview } = useIsolatedLayoutFrame(
     frameInputs, showLight ? previewTime : 8.75, previewTime,
