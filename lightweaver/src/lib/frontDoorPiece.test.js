@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pieceStateAt } from '../components/front/litPiece.js';
+import { LIGHT_COUNT, pieceStateAt } from '../components/front/litPiece.js';
+import { HOLES } from '../components/front/litPieceLines.js';
 
 const VIEW = 1000;
 const SECTIONS = [
@@ -40,5 +41,14 @@ test('the state never jumps between neighbouring scroll positions', () => {
       assert.ok(Math.abs(now[key] - before[key]) < 0.03, `${key} jumps at ${scroll}`);
     }
     before = now;
+  }
+});
+
+test('the laser reaches every hole once, tier by tier from the middle', () => {
+  assert.equal(HOLES.length, LIGHT_COUNT + 48); // the outermost row is small and holds no lights
+  assert.equal(HOLES.filter(hole => !hole.small).length, LIGHT_COUNT);
+  for (let i = 1; i < HOLES.length; i++) assert.ok(HOLES[i].order >= HOLES[i - 1].order);
+  for (const { spot: [x, y], at } of HOLES) {
+    assert.ok(Math.abs(Math.max(Math.abs(x), Math.abs(x) * 0.5 + Math.abs(y) * 0.8660254) - at) < 1e-9);
   }
 });

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { swatchWhere } from '../../../lib/swatchWhere.js';
 import { swatchMotionLine } from '../../../lib/swatchWords.js';
-import { tintPaletteForLook } from '../../../lib/previewColorModifiers.js';
+import { shownStops } from '../../../lib/swatchMotionPrint.js';
 import './swatch-card.css';
 
 // The info card for a swatch the pointer (or keyboard focus) rests on: its name,
@@ -47,7 +47,7 @@ export function SwatchCard({ entry, anchor, groupings }) {
   const cardRef = useRef(null);
   const dotsRef = useRef(null);
   const [place, setPlace] = useState(null);
-  const palette = tintPaletteForLook(entry.pattern.pal, entry);
+  const palette = shownStops({ patternId: entry.pattern.id, palette: entry.pattern.pal, look: entry });
   const gradient = `linear-gradient(90deg, ${palette.join(', ')})`;
   const paletteKey = palette.join(',');
 

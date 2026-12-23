@@ -54,3 +54,25 @@ test('a pattern is sorted by the colours it shows, not only its palette', async 
   assert.equal(swatchFamily(shownColours({ patternId: 'rainbow', palette: ['#ff5500', '#ff2200'] })), 'rainbow');
   assert.deepEqual(shownColours({ patternId: 'no-such-pattern', palette: ['#123456'] }), ['#123456']);
 });
+
+test('pictures follow the look the way the canvas does: hue shift moves even a pattern that draws its own colours', async () => {
+  const { shownStops } = await import('./swatchMotionPrint.js');
+  const { swatchFamily } = await import('./swatchFamilies.js');
+  const plain = shownStops({ patternId: 'fire', palette: ['#330000', '#cc2200', '#ff6600'] });
+  const shifted = shownStops({ patternId: 'fire', palette: ['#330000', '#cc2200', '#ff6600'], look: { hueShift: 85 } });
+  assert.equal(swatchFamily(plain), 'warm');
+  assert.notEqual(swatchFamily(shifted), 'warm');
+  // A print and a gradient for the same look agree.
+  const print = motionPrint({ patternId: 'fire', palette: ['#330000', '#cc2200', '#ff6600'], look: { hueShift: 85 } });
+  let g = 0; let r = 0;
+  for (let at = 0; at < print.data.length; at += 4) { r += print.data[at]; g += print.data[at + 1]; }
+  assert.ok(g > r);
+});
+
+test('a look in other colours shows those colours, even on a bank pattern with its own', async () => {
+  const { shownStops } = await import('./swatchMotionPrint.js');
+  const { swatchFamily } = await import('./swatchFamilies.js');
+  const blue = ['#001133', '#0044ff', '#66aaff'];
+  assert.equal(swatchFamily(shownStops({ patternId: 'jellyfish', palette: ['#ff8800', '#ff0000'], look: { palette: { stops: blue } } })), 'cool');
+});
+
