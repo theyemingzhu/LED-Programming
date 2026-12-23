@@ -48,7 +48,7 @@ test('an older card is told which build it is on and which build it is getting',
   await expect(plan).toBeVisible();
   await expect(plan).toContainText('Last known firmwareBuild 1');
   await expect(plan).toContainText(`Build ${target.buildNumber}`);
-  await expect(plan).toContainText('This will update the card');
+  await expect(plan).not.toContainText('This will update the card');
 });
 
 // The case that matters most: reinstalling the build already on the card still
@@ -58,7 +58,7 @@ test('reinstalling the same build says so instead of implying an upgrade', async
   await openInstall(page, remembered(target.buildNumber));
 
   const plan = page.getByTestId('install-update-plan');
-  await expect(plan).toContainText('This build is already on the card');
+  await expect(plan).toContainText('Matches the last known build. Reinstalling still erases the card.');
   await expect(plan).not.toContainText('updates it to');
 });
 
@@ -87,7 +87,7 @@ test('every setup step is clickable so an already-installed card can skip ahead 
 test('a card running newer firmware is warned it is going backwards', async ({ page }) => {
   await openInstall(page, remembered(999999));
   const plan = page.getByTestId('install-update-plan');
-  await expect(plan).toContainText('older than the firmware on this card');
+  await expect(plan).toContainText('older than the last known build');
   await expect(plan).toHaveClass(/is-downgrade/);
 });
 
@@ -114,7 +114,9 @@ test('a card this browser has never met is reported as unknown', async ({ page, 
   await page.getByRole('button', { name: 'Find connected card' }).click();
   await expect(page.getByTestId('install-card-identity')).toContainText(CARD_ID);
   await expect(plan).toContainText('Current firmwareUnknown');
-  await expect(plan).toContainText('USB confirmed the card, but its current firmware is still unknown.');
+  await expect(plan.getByText(/unknown/i)).toHaveCount(1);
+  await expect(plan).not.toContainText('No boot firmware detected');
+  await expect(page.getByRole('button', { name: 'Set up card', exact: true })).toBeEnabled();
 });
 
 // The live screen printed official 1.1.30, "already on 1.1.30", and then
@@ -151,7 +153,12 @@ test('USB discovery names the card and does not print a second firmware version'
   await expect(identity).not.toContainText('Installed firmware');
   await expect(identity).not.toContainText('Current firmware');
   await expect(page.locator('body')).not.toContainText('9.9.9');
-  await expect(page.getByTestId('install-update-plan')).toContainText('This build is already on the card');
+  // The test loader identified the chip. It did not return a firmware
+  // identity. A matching serial number alone cannot confirm the old build.
+  const plan = page.getByTestId('install-update-plan');
+  await expect(plan).toContainText('Current firmwareUnknown');
+  await expect(plan).not.toContainText(/already on the card|Matches the last known build/);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveAttribute('data-state', 'disconnected');
 });
 
 // Find Connected Card already named the bench firmware. The footer used to keep
@@ -174,14 +181,17 @@ test('after Find Connected Card the footer names the same bench firmware the pan
         chipDescription: 'ESP32-S3',
         flashSize: '16MB',
         flashBytes: 16 * 1024 * 1024,
+        source: 'usb-runtime',
+        buildId: 'dev',
+        buildNumber: 0,
       },
     });
-  }, { card: remembered(0, 'dev') });
+  }, { card: remembered(1729) });
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Find connected card' }).click();
 
-  await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware dev → ${manifest.buildNumber}`);
+  await expect(page.getByTestId('footer-firmware-status')).toHaveText(`Card firmware dev → ${manifest.buildNumber} · USB verified`);
   await expect(page.getByTestId('footer-firmware-status')).not.toContainText('unknown');
 });
 
@@ -272,38 +282,53 @@ test('a rejected USB open never closes an unowned port or blocks the next Find',
   }
 });
 
-test('an erased boot area stays on the inspected USB connection without another reset or port open', async ({ page }) => {
-  await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
-  await page.addInitScript(() => {
-    localStorage.clear();
-    const w = window as any;
-    const log = w.__erased = { reads: [] as number[], disconnects: 0, opens: 0, writes: 0 };
-    const port = { open: async () => { log.opens++; }, close: async () => {} };
-    Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
-    w.__LW_CONNECT_ESP_FOR_TEST__ = async () => { throw new Error('Unexpected second ROM connection'); };
-    w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
-      probeCurrentRuntime: true,
-      connection: {
-        loader: {
-          readFlash: async (address: number, size: number) => {
-            log.reads.push(address);
-            return new Uint8Array(size).fill(0xff);
+for (const previous of ['new', 'remembered']) {
+  test(`an erased boot area stays on the inspected USB connection without another reset or port open (${previous})`, async ({ page }) => {
+    await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
+    await page.addInitScript(saved => {
+      localStorage.clear();
+      if (saved) localStorage.setItem('lw_card_identity_v1', JSON.stringify(saved));
+      const w = window as any;
+      const log = w.__erased = { reads: [] as number[], disconnects: 0, opens: 0, writes: 0 };
+      const port = { open: async () => { log.opens++; }, close: async () => {} };
+      Object.defineProperty(navigator, 'serial', { configurable: true, value: {} });
+      w.__LW_CONNECT_ESP_FOR_TEST__ = async () => { throw new Error('Unexpected second ROM connection'); };
+      w.__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
+        probeCurrentRuntime: true,
+        connection: {
+          loader: {
+            readFlash: async (address: number, size: number) => {
+              log.reads.push(address);
+              return new Uint8Array(size).fill(0xff);
+            },
+            writeFlash: async () => { log.writes++; },
           },
-          writeFlash: async () => { log.writes++; },
+          transport: { device: port, disconnect: async () => { log.disconnects++; } },
         },
-        transport: { device: port, disconnect: async () => { log.disconnects++; } },
-      },
-      hardware: { cardId: 'lw-b0fe81f61b44', chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024 },
-    });
+        hardware: { cardId: 'lw-b0fe81f61b44', chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024 },
+      });
+    }, previous === 'remembered' ? { ...remembered(1729), id: 'lw-b0fe81f61b44' } : null);
+    await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Find connected card' }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__erased), { timeout: 5000 })
+      .toEqual({ reads: [0, 0x8000, 0x10000], disconnects: 0, opens: 0, writes: 0 });
+    await expect(page.getByTestId('install-card-identity')).toContainText('lw-b0fe81f61b44');
+    await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: /Erase card/ })).toBeDisabled();
+    const plan = page.getByTestId('install-update-plan');
+    if (process.env.LW_CARD_SHOTS) await page.screenshot({ path: test.info().outputPath('installer-' + previous + '.png'), fullPage: true });
+    await expect(plan).toContainText('No boot firmware detected', { timeout: 2500 });
+    await expect(plan).not.toContainText(/Unknown|1729|already on the card|This will update/i);
+    await expect(page.getByRole('heading', { name: 'USB card confirmed', level: 2 })).toBeVisible();
+    await expect(page.getByTestId('card-link-status')).toContainText('No Wi-Fi link');
+    await expect(page.getByTestId('footer-firmware-status')).not.toContainText(/unknown|1729/i);
+    await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change connected card' })).toBeEnabled();
+    for (const name of ['Set up card', 'Check lights']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeDisabled({ timeout: 2000 });
+    }
   });
-  await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Find connected card' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__erased), { timeout: 5000 })
-    .toEqual({ reads: [0, 0x8000, 0x10000], disconnects: 0, opens: 0, writes: 0 });
-  await expect(page.getByTestId('install-card-identity')).toContainText('lw-b0fe81f61b44');
-  await expect(page.getByRole('checkbox', { name: /I understand this will erase/ })).not.toBeChecked();
-  await expect(page.getByRole('button', { name: /Erase card/ })).toBeDisabled();
-});
+}
 
 test('a failed ROM recheck after a silent application releases the same port for a clean retry', async ({ page }) => {
   await page.route(/lightweaver\.local|192\.168\.4\.1/, route => route.abort());
@@ -394,6 +419,7 @@ test('a USB version stamp keeps an unavailable update on the preserving path thr
 });
 
 test('stored app0 bytes with an unproven boot slot never become current firmware or a preserving update', async ({ page }) => {
+  const previous = { ...remembered(2070), id: 'lw-301bd5a172e0' };
   await page.addInitScript(card => {
     localStorage.clear();
     localStorage.setItem('lw_card_identity_v1', JSON.stringify(card));
@@ -401,17 +427,31 @@ test('stored app0 bytes with an unproven boot slot never become current firmware
     (window as any).__LW_FIND_INSTALL_CARD_FOR_TEST__ = async () => ({
       connection: { loader: {}, transport: { disconnect: async () => true } },
       hardware: {
-        cardId: 'lw-plan-test', chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024,
+        cardId: card.id, chipName: 'ESP32-S3', flashSize: '16MB', flashBytes: 16 * 1024 * 1024,
         firmwareVersion: '1.1.42', buildId: '64b1f5da6725d472d54e59cfa8352c8b0bf864d9',
         buildNumber: 2070, source: 'usb-app0-image',
       },
     });
-  }, remembered(2070));
+  }, previous);
   await page.goto('/#screen=flash&mode=install', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Find connected card' }).click();
   await expect(page.getByTestId('install-update-plan')).toContainText('Current firmwareUnknown');
   await expect(page.getByTestId('preserving-update-panel')).toHaveCount(0);
-  await expect(page.getByTestId('footer-firmware-status')).toContainText('unknown');
+  const footer = page.getByTestId('footer-firmware-status');
+  await expect(footer).toHaveAttribute('data-state', 'disconnected');
+  await expect(footer).toContainText('Latest firmware');
+  await expect(footer).not.toContainText('2070');
+  // Opening Setup must not silently set a newer target than the board
+  // last ran. Require a fresh exact match before setup can continue.
+  await page.getByRole('button', { name: 'Set up card', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Set up card' })).toBeVisible({ timeout: 3500 });
+  const setup = await page.evaluate(async () => (await import('/src/lib/cardCommissioningFlow.js')).readCardCommissioning());
+  expect(setup).toMatchObject({
+    stage: 'set-up-card',
+    installTarget: { id: previous.id, buildId: previous.buildId, firmwareVersion: previous.firmwareVersion },
+    expectedCard: { id: previous.id, buildId: previous.buildId, firmwareVersion: previous.firmwareVersion },
+    cardAcknowledgedAt: null,
+  });
 });
 
 test('LAN connection explains and releases an active USB inspection before any status probe', async ({ page }) => {
@@ -636,6 +676,8 @@ test('a remembered card headlines Checking card while the link settles, then the
   await page.goto('/#screen=card&section=install', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByTestId('install-checking-card')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checking card…', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('install-checking-card')).toContainText(SETTLING_CARD_ID);
   await expect(page.getByRole('heading', { name: 'Install Lightweaver' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Find connected card' })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText("erases the card's Wi-Fi");

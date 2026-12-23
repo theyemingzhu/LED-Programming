@@ -465,8 +465,8 @@ function usbControlsProblem(hello, status) {
   return '';
 }
 
-export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, signal, fetchImpl = globalThis.fetch } = {}) {
-  if (signal?.aborted) return { ok: false, reason: 'cancelled' };
+export async function selectPickerCard(record, { connect = false, expectedBootId = '', explicitReconnect = false, controlsChoice, signal, firstUse, fetchImpl = globalThis.fetch } = {}) {
+  if (signal?.aborted || (firstUse && !firstUse.current())) return { ok: false, reason: 'cancelled' };
   if (getActiveUsbInspection()) return { ok: false, reason: 'usb-inspection' };
   const id = record?.id;
   const host = normalizePickerAddress(record?.host || record?.address || record?.hostname);
@@ -485,13 +485,14 @@ export async function selectPickerCard(record, { connect = false, expectedBootId
   if (connect && pickerSwitchBusy(link, previousPairing?.id, id)) return { ok: false, reason: 'card-busy' };
 
   const selectionUnchanged = () => {
+    if (firstUse && !firstUse.current()) return false;
     const current = readPersistedCardIdentity();
     return (!controlsChoice || controlsChoice.current()) && current?.id === previousPairing?.id && current?.pickerSelectionId === previousPairing?.pickerSelectionId
       && link.getState().operationGeneration === previousLink.operationGeneration
       && isCardLinkUserDisconnected(link.getState()) === disconnected && !cardIdentityForgotAfter(startedAt);
   };
   const probe = connect && expectedBootId
-    ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal },
+    ? await probeKnownStation({ host, expectedCardId: id, fetchImpl, signal, permission: firstUse?.permission },
       () => selectionUnchanged() && !pickerSwitchBusy(link, previousPairing?.id, id))
     : await probePickerCard(host, { expectedCardId: id, fetchImpl, signal });
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };

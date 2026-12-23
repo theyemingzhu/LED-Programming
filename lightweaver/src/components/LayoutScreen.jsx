@@ -932,7 +932,10 @@ export function LayoutScreen({ connected, cardHost, onConnectCard, onOpenConnect
       effectiveShowLight, effectiveGlowMode: state.effectiveGlowMode === 'dots' ? 'dots' : 'center', glowStdDev: 1.6, directedGlow,
       // Coverage: each LED lights a pool about 30 mm across on the artwork, so
       // overlaps glow hotter and gaps stay dark at the piece's real scale.
-      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+      showHeat, heatRadius: Number(state.pxPerMm) > 0 ? Number(state.pxPerMm) * 30 : 0, showLeds, layoutPatternFrame: timelineFrame || layoutPatternFrame,
+      layoutPreviewError: timelineView.engaged ? timelineView.error : layoutPreviewError,
+      retryLayoutPreview: timelineView.engaged ? timelineView.retry : retryLayoutPreview,
+      stripSamples, stripArrows,
       patternDrop, patternLanded, wiringMarker,
     },
     wire: {

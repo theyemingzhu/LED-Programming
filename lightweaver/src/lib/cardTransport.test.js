@@ -12,6 +12,7 @@ import {
   connectCardTransport,
   getActiveCardTransportAuthority,
   probeCardTransport,
+  probeKnownStation,
   reacquireCardTransportAuthority,
 } from './cardTransport.js';
 import { initialCardLinkState } from './cardLink.js';
@@ -53,6 +54,43 @@ function linkFor(status) {
     replace(next) { state = next; },
   };
 }
+
+test('first USB status has a bounded permission window and resumes the short device timer after Allow', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const state of ['prompt', 'granted', 'unknown', 'ordinary', 'answered']) {
+    let signal;
+    const permission = Object.assign(new EventTarget(), { state: state === 'answered' ? 'prompt' : state });
+    const result = probeCardTransport({
+      host: 'lightweaver.local', pinLocalHandoff: true, timeoutMs: 1800,
+      permission: state === 'ordinary' ? undefined : permission,
+      fetchImpl: (_, init) => new Promise((resolve, reject) => {
+        signal = init.signal;
+        signal.addEventListener('abort', () => reject(signal.reason));
+      }),
+    });
+    if (state === 'answered') {
+      t.mock.timers.tick(5100);
+      assert.equal(signal.aborted, false);
+      permission.state = 'granted';
+      permission.dispatchEvent(new Event('change'));
+    }
+    const limit = state === 'prompt' ? 45000 : state === 'unknown' ? 20000 : 1800;
+    t.mock.timers.tick(limit - 1);
+    assert.equal(signal.aborted, false, state);
+    t.mock.timers.tick(1);
+    assert.equal(signal.aborted, true, state);
+    assert.equal((await result).reason, 'direct-unavailable');
+  }
+});
+
+test('a pending question that times out does not issue another local request', async () => {
+  let reads = 0;
+  const result = await probeKnownStation({ host: 'lightweaver.local', permission: { state: 'prompt' },
+    fetchImpl: async () => { reads++; throw new DOMException('Timed out', 'AbortError'); },
+  }, () => true);
+  assert.equal(result.reason, 'network-prompt-timeout');
+  assert.equal(reads, 1);
+});
 
 test('direct transport is selected only after an exact fresh status probe', async () => {
   const status = readyStatus();

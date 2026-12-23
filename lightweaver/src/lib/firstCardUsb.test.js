@@ -131,6 +131,28 @@ test('a saved identity, inspection, update, disconnect or handoff keeps its own 
   }
 });
 
+test('permission cannot outlive the route, a forgotten card, a LAN hold or a recovery', async t => {
+  const original = globalThis.window;
+  globalThis.window = { location: { href: 'https://localhost/' } };
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original; });
+  for (const reason of ['forget', 'held', 'recovery', 'route']) {
+    const { setup } = bench();
+    let changed = false;
+    setup.readUpdate = () => changed && reason === 'recovery' ? {} : null;
+    setup.held = () => changed && reason === 'held';
+    setup.forgot = () => changed && reason === 'forget';
+    setup.connect = async (_, { firstUse }) => {
+      assert.equal(firstUse.current(), true);
+      changed = true;
+      if (reason === 'route') globalThis.window.location.href += '#screen=layout';
+      assert.equal(firstUse.current(), false, reason);
+      return { ok: false, reason: 'connection-superseded' };
+    };
+    assert.equal(await findFirstCardOverUsb(setup), 'cancelled', reason);
+    assert.equal(changed, true);
+  }
+});
+
 test('leaving the guide, forgetting a card or another pairing cancels a late USB response', async () => {
   for (const reason of ['dismiss', 'disconnect', 'pair', 'forget']) {
     const { setup, link, card, calls } = bench();

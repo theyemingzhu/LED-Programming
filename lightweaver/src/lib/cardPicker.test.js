@@ -103,6 +103,28 @@ test('USB status recovery is limited to one lost reply on the selected cable', a
   }
 });
 
+test('a superseded first USB choice cannot retry a lost reply or save a late exact match', async t => {
+  storageFixture(t);
+  for (const reply of ['lost', 'late exact match']) {
+    let current = true;
+    let reads = 0;
+    const result = await selectPickerCard({ id: cardA, host: hostA }, {
+      connect: true, expectedBootId: 'boot-1',
+      firstUse: { permission: { state: 'prompt' }, current: () => current },
+      fetchImpl: async () => {
+        reads++;
+        current = false;
+        if (reply === 'lost') throw new TypeError('interrupted');
+        return { ok: true, json: async () => status(cardA, { capabilities: { exactWrites: { version: 1 } } }) };
+      },
+    });
+    assert.equal(reads, 1);
+    assert.equal(result.ok, false);
+    if (reply === 'late exact match') assert.equal(result.reason, 'connection-superseded');
+    assert.ok(!readPersistedCardIdentity());
+  }
+});
+
 test('a USB handoff cannot pair a different boot of the same card', async t => {
   storageFixture(t);
   const requests = [];
