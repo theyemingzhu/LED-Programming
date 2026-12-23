@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { activeGrouping, parseRef, stripIdsIn, findLayer } from '../../../lib/groupings.js';
 import { useGroupings } from '../hooks/useGroupings.js';
 import { useProject } from '../../../state/ProjectContext.jsx';
@@ -7,7 +7,7 @@ import { withoutColour } from '../../../lib/overlayColourLooks.js';
 import { fitFrame } from '../../../lib/overlayFrame.js';
 import { overlayStripCurve } from '../../../lib/overlayStripColour.js';
 import {
-  overlayHistoryStep, selectOverlay, selectedOverlayIn, useOverlayBefore, useOverlayTrial, useSelectedOverlay,
+  overlayHistoryStep, selectOverlay, selectedOverlayIn, setOverlayRemover, useOverlayBefore, useOverlayTrial, useSelectedOverlay,
 } from '../layers/overlayStore.js';
 
 // What the Layout canvas needs to draw the open arrangement's overlays: the
@@ -46,6 +46,12 @@ export function useOverlayCanvas({ strips, enabled }) {
     selectOverlay(null);
     update(current => removeOverlay(current, groupingId, selectedId));
   }, [update, groupingId, selectedId]);
+  const selectedName = selected?.name || 'the overlay';
+  useEffect(() => {
+    if (!enabled || !selectedId) return undefined;
+    setOverlayRemover(() => { onRemove(); return selectedName; });
+    return () => setOverlayRemover(null);
+  }, [enabled, selectedId, selectedName, onRemove]);
   // Fit: the frame goes round a layer or a strip and the overlay plays there
   // only; `null` is the whole artwork, `undefined` what it plays on already.
   const onFit = useCallback(ref => {
