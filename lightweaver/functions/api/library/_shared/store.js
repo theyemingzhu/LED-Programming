@@ -1,3 +1,4 @@
+import { canManageStudio } from '../../../../src/lib/studioAccess.js';
 import { isOwnCheckId, OWN_CHECKS_MAX, publicCheckResult } from './pieceChecks.js';
 import { createLibraryBackup } from './backup.js';
 import { publicLinkFromRow } from './artworkLinks.js';
@@ -165,6 +166,22 @@ export function createD1R2LibraryStore(env, options = {}) {
     }
   }
 
+  function requireStudioManager(identity) {
+    if (!canManageStudio(identity)) {
+      fail('forbidden', 'Only an Owner or Studio Admin may perform this operation.', 403);
+    }
+  }
+
+  // Removing or moving a shared record can also revoke an assignment. Check
+  // before the operation and again inside the atomic mutation, in case the
+  // Owner granted access between the read and the write.
+  async function protectAccess(actor, condition, values) {
+    if (actor.role === 'owner') return { sql: '', values: [] };
+    const allowed = await db.prepare(`SELECT 1 WHERE ${condition}`).bind(...values).first();
+    if (!allowed) fail('owner_access_required', 'Only an Owner may change access.', 403);
+    return { sql: ` AND (${condition})`, values };
+  }
+
   function requireOwner(identity, { native = false } = {}) {
     if (identity?.role !== 'owner' || (native && typeof identity?.accountId !== 'string')) {
       fail('forbidden', 'Only a native owner may perform this operation.', 403);
@@ -299,13 +316,13 @@ export function createD1R2LibraryStore(env, options = {}) {
       if (identity?.role === 'owner' || identity?.role === 'worker') return row;
       fail('not_found', 'The requested project was not found.', 404);
     }
-    if (identity?.role === 'owner'
+    if (canManageStudio(identity)
       && (capability === 'read' || capability === 'history' || capability === 'delete')) return row;
     const assigned = await customerHasAssignment(row, identity);
     if (assigned && (capability === 'read' || capability === 'history' || capability === 'update')) {
       return row;
     }
-    if (identity?.role === 'owner' || assigned) {
+    if (canManageStudio(identity) || assigned) {
       fail('forbidden', 'This project operation is not allowed.', 403);
     }
     fail('not_found', 'The requested project was not found.', 404);
@@ -551,7 +568,7 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function deleteProject({ id, baseRevision, actor, idempotencyKey }) {
-    requireOwner(actor);
+    requireStudioManager(actor);
     validateBaseRevision(baseRevision);
     if (typeof idempotencyKey !== 'string' || !idempotencyKey) {
       fail('invalid_request', 'An idempotency key is required.', 400);
@@ -577,13 +594,18 @@ export function createD1R2LibraryStore(env, options = {}) {
         fail('project_in_use', 'An artwork still uses this project.', 409);
       }
       const deletedAt = timestamp();
+      const guard = await protectAccess(actor, `
+        NOT EXISTS (SELECT 1 FROM projects WHERE (id = ? AND draft_of_project_id IS NOT NULL) OR draft_of_project_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM project_assignments WHERE project_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM project_shares WHERE project_id = ? AND revoked_at IS NULL AND expires_at > ?)
+      `, [id, id, id, id, deletedAt]);
       const attemptId = crypto.randomUUID();
       const tombstone = [
         mutationStatement(db, {
           actor,
           attemptId,
-          conditionSql: 'EXISTS (SELECT 1 FROM projects WHERE id = ? AND current_revision = ? AND deleted_at IS NULL)',
-          conditionValues: [id, baseRevision],
+          conditionSql: 'EXISTS (SELECT 1 FROM projects WHERE id = ? AND current_revision = ? AND deleted_at IS NULL)' + guard.sql,
+          conditionValues: [id, baseRevision, ...guard.values],
           idempotencyKey,
           kind: 'delete-project',
           timestamp: deletedAt,
@@ -1329,16 +1351,21 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function listProjectDrafts({ officialId, identity }) {
-    requireOwner(identity);
+    requireStudioManager(identity);
     const official = await rawProjectRow(officialId);
     if (official.draft_of_project_id) fail('not_found', 'The requested project was not found.', 404);
     const { results } = await db.prepare(`
-      SELECT draft.*, official.title AS official_title
+      SELECT draft.*, official.title AS official_title, customer.display_name AS customer_display_name
       FROM projects draft JOIN projects official ON official.id = draft.draft_of_project_id
+      LEFT JOIN accounts customer ON customer.id = draft.draft_owner_account_id
       WHERE draft.draft_of_project_id = ? AND draft.deleted_at IS NULL AND draft.share_id IS NULL
       ORDER BY draft.created_at, draft.id
     `).bind(official.id).all();
-    return results.map(publicProject);
+    // Managers need a name to distinguish drafts, never a directory of users.
+    return results.map(row => ({
+      ...publicProject(row),
+      ...(row.customer_display_name ? { customerDisplayName: row.customer_display_name } : {}),
+    }));
   }
 
   async function promoteDraft({
@@ -1348,7 +1375,7 @@ export function createD1R2LibraryStore(env, options = {}) {
     actor,
     idempotencyKey,
   }) {
-    requireOwner(actor);
+    requireStudioManager(actor);
     await unusedKey(idempotencyKey);
     validateBaseRevision(officialBaseRevision);
     validateBaseRevision(draftBaseRevision);
@@ -1826,7 +1853,7 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function updatePlace({ id, place, actor, idempotencyKey }) {
     await visiblePlaceRow(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     await unusedKey(idempotencyKey);
     const updatedAt = timestamp();
     const attemptId = crypto.randomUUID();
@@ -1847,7 +1874,7 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function deletePlace({ id, actor, idempotencyKey }) {
     await visiblePlaceRow(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     await unusedKey(idempotencyKey);
     const occupied = async () => {
       if (await db.prepare('SELECT 1 AS found FROM artworks WHERE place_id = ?').bind(id).first()) {
@@ -1855,14 +1882,15 @@ export function createD1R2LibraryStore(env, options = {}) {
       }
     };
     await occupied();
+    const guard = await protectAccess(actor, 'NOT EXISTS (SELECT 1 FROM artwork_access WHERE place_id = ?)', [id]);
     const removedAt = timestamp();
     const attemptId = crypto.randomUUID();
     await artworkBatch([
       mutationStatement(db, {
         actor,
         attemptId,
-        conditionSql: 'NOT EXISTS (SELECT 1 FROM artworks WHERE place_id = ?)',
-        conditionValues: [id],
+        conditionSql: 'NOT EXISTS (SELECT 1 FROM artworks WHERE place_id = ?)' + guard.sql,
+        conditionValues: [id, ...guard.values],
         idempotencyKey,
         kind: 'delete-place',
         timestamp: removedAt,
@@ -1915,7 +1943,7 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function updateArtwork({ id, changes, actor, idempotencyKey }) {
     const current = await visibleArtworkRow(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     await unusedKey(idempotencyKey);
     const next = {
       name: changes.name ?? current.name,
@@ -1926,6 +1954,13 @@ export function createD1R2LibraryStore(env, options = {}) {
       registryCode: changes.registryCode === undefined ? current.registry_code ?? null : changes.registryCode,
       plugNote: changes.plugNote === undefined ? current.plug_note ?? null : changes.plugNote,
     };
+    if (next.registryCode !== (current.registry_code ?? null) && actor.role !== 'owner') {
+      fail('owner_access_required', 'Only an Owner may change the plate code.', 403);
+    }
+    const guard = await protectAccess(actor, `
+      EXISTS (SELECT 1 FROM artworks WHERE id = ? AND place_id = ? AND registry_code IS ?)
+      AND (? = ? OR NOT EXISTS (SELECT 1 FROM artwork_access WHERE place_id IN (?, ?)))
+    `, [id, current.place_id, current.registry_code ?? null, next.placeId, current.place_id, next.placeId, current.place_id]);
     if (next.placeId !== current.place_id) await requirePlaceExists(next.placeId);
     if (next.projectId !== current.project_id) await officialProjectRow(next.projectId);
     if (next.cardId !== current.card_id) await requireCardFree(next.cardId, id);
@@ -1935,6 +1970,15 @@ export function createD1R2LibraryStore(env, options = {}) {
     const updatedAt = timestamp();
     const attemptId = crypto.randomUUID();
     await artworkBatch([
+      mutationStatement(db, {
+        actor,
+        attemptId,
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)' + guard.sql,
+        conditionValues: [id, ...guard.values],
+        idempotencyKey,
+        kind: 'update-artwork',
+        timestamp: updatedAt,
+      }),
       db.prepare(`
         UPDATE artworks SET
           name = ?, place_id = ?, project_id = ?, card_id = ?, position = ?, registry_code = ?, plug_note = ?,
@@ -1955,15 +1999,6 @@ export function createD1R2LibraryStore(env, options = {}) {
         projectChanged ? 1 : 0, projectChanged ? 1 : 0,
         updatedAt, id,
       ),
-      mutationStatement(db, {
-        actor,
-        attemptId,
-        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
-        conditionValues: [id],
-        idempotencyKey,
-        kind: 'update-artwork',
-        timestamp: updatedAt,
-      }),
     ], { attemptId, idempotencyKey, recheck: async () => {
       await requireCardFree(next.cardId, id);
       await requirePlateFree(next.registryCode, id);
@@ -1973,8 +2008,13 @@ export function createD1R2LibraryStore(env, options = {}) {
 
   async function deleteArtwork({ id, actor, idempotencyKey }) {
     await visibleArtworkRow(id, actor);
-    requireOwner(actor);
+    requireStudioManager(actor);
     await unusedKey(idempotencyKey);
+    const guard = await protectAccess(actor, `
+      EXISTS (SELECT 1 FROM artworks WHERE id = ? AND registry_code IS NULL
+        AND NOT EXISTS (SELECT 1 FROM artwork_access WHERE artwork_id = artworks.id OR place_id = artworks.place_id))
+      AND NOT EXISTS (SELECT 1 FROM artwork_links WHERE artwork_id = ? AND revoked_at IS NULL)
+    `, [id, id]);
     const removedAt = timestamp();
     const attemptId = crypto.randomUUID();
     const { results: photos } = await db.prepare(
@@ -1984,8 +2024,8 @@ export function createD1R2LibraryStore(env, options = {}) {
       mutationStatement(db, {
         actor,
         attemptId,
-        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)',
-        conditionValues: [id],
+        conditionSql: 'EXISTS (SELECT 1 FROM artworks WHERE id = ?)' + guard.sql,
+        conditionValues: [id, ...guard.values],
         idempotencyKey,
         kind: 'delete-artwork',
         timestamp: removedAt,
@@ -2227,7 +2267,7 @@ export function createD1R2LibraryStore(env, options = {}) {
   }
 
   async function removeOwnCheck({ id, identity }) {
-    requireOwner(identity);
+    requireStudioManager(identity);
     await db.batch([
       db.prepare('DELETE FROM artwork_checks WHERE check_id = ?').bind(id),
       db.prepare('DELETE FROM piece_checks WHERE id = ?').bind(id),

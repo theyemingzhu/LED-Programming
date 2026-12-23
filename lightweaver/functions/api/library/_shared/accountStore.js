@@ -72,9 +72,16 @@ function cleanDisplayName(displayName) {
   return value;
 }
 
-function cleanRole(role) {
-  if (!ROLES.has(role)) fail('invalid_role', 'Role must be owner, worker, or customer.', 400);
-  return role;
+function roleColumns(role) {
+  if (role === 'admin') return { role: 'worker', studio_admin: 1 };
+  if (!ROLES.has(role)) fail('invalid_role', 'Role must be owner, admin, worker, or customer.', 400);
+  return { role };
+}
+
+function publicRole(row) {
+  return row.role === 'worker' && row.studio_admin === 1
+    ? { role: 'worker', studioAdmin: true }
+    : { role: row.role };
 }
 
 function cleanStatus(status) {
@@ -91,7 +98,7 @@ function publicAccount(row, { viewerRole = null } = {}) {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
-    role: row.role,
+    ...publicRole(row),
     status: row.status,
     mustChangePassword: row.must_change_password === 1,
     createdAt: row.created_at,
@@ -106,7 +113,7 @@ function accountIdentity(row) {
     accountId: row.id,
     username: row.username,
     displayName: row.display_name,
-    role: row.role,
+    ...publicRole(row),
     mustChangePassword: row.must_change_password === 1,
     subject: `account:${row.id}`,
   };
@@ -196,7 +203,7 @@ export function createAccountStore(repository, options = {}) {
       username: normalizedUsername,
       normalized_username: normalizedUsername,
       display_name: cleanDisplayName(displayName),
-      role: cleanRole(role),
+      ...roleColumns(role),
       status: 'active',
       password_hash: await passwordHash(temporaryPassword),
       must_change_password: 1,
@@ -234,7 +241,7 @@ export function createAccountStore(repository, options = {}) {
       username,
       normalized_username: username,
       display_name: cleanDisplayName(displayName),
-      role: cleanRole(role),
+      ...roleColumns(role),
       status: 'active',
       // An invalid encoding deliberately has no usable password.
       password_hash: 'passwordless',
@@ -327,9 +334,12 @@ export function createAccountStore(repository, options = {}) {
 
   async function setAccountRole({ id, role }) {
     const account = await requireAccount(id);
-    const nextRole = cleanRole(role);
+    const next = roleColumns(role);
     const updatedAt = timestamp();
-    const updated = await repository.updateRoleAndRevokeSessions(account.id, nextRole, updatedAt);
+    // Pre-migration stores still support ordinary roles. Elevation always needs
+    // the new column, and a role change must also clear any old elevation.
+    const admin = next.studio_admin ?? (Object.hasOwn(account, 'studio_admin') ? 0 : undefined);
+    const updated = await repository.updateRoleAndRevokeSessions(account.id, next.role, updatedAt, admin);
     if (!updated) {
       fail('last_owner_required', 'At least one active owner is required.', 409);
     }
@@ -538,8 +548,8 @@ export function createD1AccountRepository(db, { passwordless = false } = {}) {
       await db.batch([
         db.prepare(`
           INSERT INTO accounts (id, username, normalized_username, display_name, role, status,
-            password_hash, must_change_password, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            password_hash, must_change_password, created_at, updated_at${row.studio_admin ? ', studio_admin' : ''})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?${row.studio_admin ? ', 1' : ''})
         `).bind(row.id, row.username, row.normalized_username, row.display_name, row.role, row.status,
           row.password_hash, row.must_change_password, row.created_at, row.updated_at),
         db.prepare('INSERT INTO account_sign_in_emails (email, account_id) VALUES (?, ?)').bind(email, row.id),
@@ -550,8 +560,8 @@ export function createD1AccountRepository(db, { passwordless = false } = {}) {
         INSERT INTO accounts (
           id, username, normalized_username, display_name, role, status, password_hash,
           must_change_password, failed_login_attempts, last_failed_login_at, locked_until,
-          session_generation, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          session_generation, created_at, updated_at${row.studio_admin ? ', studio_admin' : ''}
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${row.studio_admin ? ', 1' : ''})
       `).bind(
         row.id,
         row.username,
@@ -689,10 +699,11 @@ export function createD1AccountRepository(db, { passwordless = false } = {}) {
       ]);
       return (updated?.meta?.changes || 0) > 0;
     },
-    async updateRoleAndRevokeSessions(id, role, updatedAt) {
+    async updateRoleAndRevokeSessions(id, role, updatedAt, admin) {
       const [updated] = await db.batch([
         db.prepare(`
-          UPDATE accounts SET role = ?, session_generation = session_generation + 1,
+          UPDATE accounts SET role = ?, ${admin === undefined ? '' : 'studio_admin = ?,'}
+            session_generation = session_generation + 1,
             updated_at = ? WHERE id = ? AND (
               ? = 'owner'
               OR role <> 'owner'
@@ -704,7 +715,7 @@ export function createD1AccountRepository(db, { passwordless = false } = {}) {
               )
             )
         `)
-          .bind(role, updatedAt, id, role, id),
+          .bind(role, ...(admin === undefined ? [] : [admin]), updatedAt, id, role, id),
         db.prepare(`
           UPDATE account_sessions SET revoked_at = ?
           WHERE account_id = ? AND revoked_at IS NULL AND EXISTS (
@@ -924,7 +935,7 @@ export function createMemoryAccountRepository(seed = {}) {
       revokeAccountSessions(id, updatedAt);
       return true;
     },
-    async updateRoleAndRevokeSessions(id, role, updatedAt) {
+    async updateRoleAndRevokeSessions(id, role, updatedAt, admin = 0) {
       const row = account(id);
       if (row.role === 'owner'
         && row.status === 'active'
@@ -932,7 +943,7 @@ export function createMemoryAccountRepository(seed = {}) {
         && ![...accounts.values()].some(value => (
           value.id !== id && value.role === 'owner' && value.status === 'active'
         ))) return false;
-      Object.assign(row, { role, updated_at: updatedAt });
+      Object.assign(row, { role, studio_admin: admin, updated_at: updatedAt });
       row.session_generation += 1;
       revokeAccountSessions(id, updatedAt);
       return true;

@@ -98,7 +98,7 @@ async function fixture(t) {
       }),
     }, { accountStore, ...options });
   }
-  return { env, db, owner, mail, request, library, staff, accountStore, migrateAndLink, advance: ms => { time += ms; },
+  return { env, db, owner, mail, request, library, staff, accountStore, migrateAndLink, now: () => time, advance: ms => { time += ms; },
     setExchange: handler => { exchange = handler; } };
 }
 
@@ -915,7 +915,7 @@ async function shareFixture(t, { mandala = false } = {}) {
   return { f, owner, official, share, token };
 }
 
-async function googleVisitor(f, { email, subject, share, hd, addFrom, options = {} }) {
+async function googleVisitor(f, { email, subject, share, hd, addFrom, verified = true, onStart, options = {} }) {
   const keys = await generateKeyPair('RS256', { extractable: true });
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'tests' };
   const googleJwks = createLocalJWKSet({ keys: [jwk] });
@@ -923,13 +923,14 @@ async function googleVisitor(f, { email, subject, share, hd, addFrom, options = 
     ? await f.request('google/start?add=1', { headers: { cookie: addFrom } })
     : await f.request(`google/start${share ? `?share=${share}` : ''}`);
   assert.equal(started.status, 302);
+  onStart?.(started);
   const authorization = new URL(started.headers.get('location'));
   assert.equal(authorization.searchParams.has('share'), false, 'the share token never goes to Google');
   const state = authorization.searchParams.get('state');
   const nonce = authorization.searchParams.get('nonce');
   const cookie = started.headers.getSetCookie()[0].split(';')[0];
   f.setExchange(async () => Response.json({
-    id_token: await new SignJWT({ nonce, email, email_verified: true, hd })
+    id_token: await new SignJWT({ nonce, email, email_verified: verified, hd })
       .setProtectedHeader({ alg: 'RS256', kid: 'tests' })
       .setSubject(subject).setIssuer('https://accounts.google.com').setAudience(credentials.STUDIO_GOOGLE_CLIENT_ID)
       .setIssuedAt(clockStart / 1000).setExpirationTime(clockStart / 1000 + 60).sign(keys.privateKey),
@@ -940,6 +941,353 @@ async function googleVisitor(f, { email, subject, share, hd, addFrom, options = 
 async function accountCount(f) {
   return (await f.db.prepare('SELECT COUNT(*) AS count FROM accounts').first()).count;
 }
+
+const APPLICANT = { email: 'applicant@example.test', subject: 'verified-applicant', hd: 'example.test' };
+const PROOF_COOKIE = '__Host-lightweaver_access_proof';
+
+async function accessFixture(t) {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  for (const name of ['0005_mandala_account_link', '0018_studio_access_requests']) {
+    const sql = await readFile(new URL(`../../../migrations/${name}.sql`, import.meta.url), 'utf8');
+    for (const statement of sql.split(';').map(value => value.trim()).filter(Boolean)) await f.db.prepare(statement).run();
+  }
+  const session = async (id, email) => {
+    const value = await f.accountStore.createSession(id, { expectedGeneration: 0, passwordlessEmail: email });
+    return '__Host-lightweaver_session=' + value.token;
+  };
+  const owner = await session(f.owner.id, EMAIL);
+  const review = (suffix = '', body, cookie = owner, headers = {}, options = {}) =>
+    f.library('access-requests' + suffix, cookie, body, body ? 'POST' : 'GET', { now: f.now, ...options },
+      { 'sec-fetch-site': 'same-origin', ...expected('founder'), ...headers });
+  const offer = cookie => f.request('request-access', { headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  const submit = (cookie, id, body = {}, sameOrigin = true) => f.request('request-access', {
+    headers: { cookie, 'X-Lightweaver-Offer': id }, body, sameOrigin,
+  });
+  let marker;
+  function onStart(start) {
+    const proof = start.headers.getSetCookie().find(value => value.startsWith(PROOF_COOKIE + '='));
+    assert.ok(proof && /=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=600$/.test(proof));
+    marker = proof.split(';')[0];
+    assert.equal(start.headers.get('location').includes(marker.split('=')[1]), false);
+  }
+  const google = (claims = {}) => googleVisitor(f, { ...APPLICANT, ...claims, onStart });
+  const mandala = async (claims = {}, cookie = '') => {
+    f.env.STUDIO_MANDALA_SIGN_IN_ENABLED = 'true';
+    const start = await f.request('google/start', { headers: { cookie } });
+    onStart(start);
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const binding = start.headers.getSetCookie().find(item => item.startsWith('__Host-lightweaver_oauth=')).split(';')[0];
+    return f.request('mandala/callback?code=grant&state=' + state, {
+      headers: { cookie: binding },
+      options: { providerFetch: async () => Response.json({
+        subject: 'verified-mandala', email: APPLICANT.email, email_verified: true, google_subject: null, ...claims,
+      }) },
+    });
+  };
+  async function application(callback) {
+    const response = await callback;
+    assert.equal(response.headers.get('location'), '/?lwSignIn=not-approved');
+    const credentials = response.headers.getSetCookie();
+    assert.equal(credentials.some(value => value.startsWith(PROOF_COOKIE + '=')), false);
+    assert.equal(credentials.some(value => /_session=|_active_|_choice=/.test(value)), false);
+    const cookie = marker;
+    const status = await offer(cookie);
+    assert.equal(status.headers.get('cache-control'), 'no-store');
+    const invitation = await status.json();
+    assert.deepEqual(Object.keys(invitation).sort(), ['canRequest', 'email', 'offerId']);
+    assert.equal(invitation.canRequest, true);
+    assert.match(invitation.offerId, /^[a-f0-9-]{36}$/);
+    return { cookie, ...invitation };
+  }
+  async function confirmedWorker(email) {
+    const listing = await f.library('accounts', owner, undefined, 'GET', {}, expected('founder'));
+    assert.equal(listing.status, 200);
+    const matches = (await listing.json()).accounts.filter(row => row.email === email);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].role, 'worker');
+    assert.equal(matches[0].status, 'active');
+    assert.equal(matches[0].studioAdmin, undefined);
+    return matches[0].username;
+  }
+  async function noOffer() {
+    assert.deepEqual(await (await offer(marker)).json(), { canRequest: false });
+  }
+  return { ...f, review, offer, submit, application, google, mandala, noOffer, session, ownerCookie: owner, confirmedWorker };
+}
+
+test('worker application requires two explicit steps and creates a normal Worker only on native Owner approval', async t => {
+  const f = await accessFixture(t);
+  const invalid = await f.google({ verified: false });
+  assert.equal(invalid.headers.get('location'), '/?lwSignIn=error');
+  await f.noOffer();
+  const a = await f.application(f.google());
+  assert.equal(a.email, APPLICANT.email);
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  assert.equal(await accountCount(f), 1);
+  await failure(await f.request('session', { headers: { cookie: a.cookie } }), 401, 'unauthenticated');
+  const sent = await f.submit(a.cookie, a.offerId);
+  assert.deepEqual(await sent.json(), { requested: true });
+  assert.equal(sent.headers.getSetCookie().some(item => item.startsWith(PROOF_COOKIE + '=;') && item.endsWith('Max-Age=0')), true);
+  await failure(await f.submit(a.cookie, a.offerId), 409, 'access_request_unavailable');
+  assert.deepEqual(await (await f.offer(a.cookie)).json(), { canRequest: false });
+  const { requests } = await (await f.review()).json();
+  assert.equal(requests.length, 1);
+  const [{ id }] = requests;
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(requests, [{ id, email: a.email, createdAt: new Date(f.now()).toISOString() }]);
+  assert.equal(await accountCount(f), 1);
+  await failure(await f.review('/' + id + '/approve', { role: 'owner' }), 400, 'invalid_request');
+  const decisions = await Promise.all([f.review('/' + id + '/approve', {}), f.review('/' + id + '/approve', {})]);
+  assert.deepEqual(decisions.map(r => r.status).sort(), [200, 409]);
+  assert.deepEqual(await decisions.find(r => r.ok).json(), { approved: true });
+  assert.equal(await accountCount(f), 2);
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  const worker = await googleVisitor(f, APPLICANT);
+  assert.equal(worker.headers.get('location'), '/?lwSignIn=success');
+  const verified = await f.request('session', { headers: { cookie: cookieFrom(worker) } });
+  const { session } = await verified.json();
+  assert.equal(session.role, 'worker');
+  assert.equal(session.username, await f.confirmedWorker(a.email));
+  assert.equal(f.mail.length, 0);
+});
+
+test('worker application accepts a verified Mandala identity, rejects unverified or known accounts, and decline grants nothing', async t => {
+  const f = await accessFixture(t);
+  const invalid = await f.mandala({ email_verified: false });
+  assert.equal(invalid.headers.get('location'), '/?lwSignIn=error');
+  await f.noOffer();
+  const a = await f.application(f.mandala({ role: 'owner' }));
+  assert.deepEqual(await (await f.submit(a.cookie, a.offerId)).json(), { requested: true });
+  const [{ id }] = (await (await f.review()).json()).requests;
+  const duplicate = await f.mandala();
+  assert.equal(duplicate.headers.get('location'), '/?lwSignIn=not-approved');
+  await f.noOffer();
+  assert.deepEqual(await (await f.review('/' + id + '/decline', {})).json(), { declined: true });
+  await failure(await f.review('/' + id + '/approve', {}), 409, 'access_request_unavailable');
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  assert.equal(await accountCount(f), 1);
+  const b = await f.application(f.mandala());
+  assert.equal((await f.submit(b.cookie, b.offerId)).status, 200);
+  const [next] = (await (await f.review()).json()).requests;
+  assert.equal((await f.review('/' + next.id + '/approve', {})).status, 200);
+  const signedIn = await f.mandala();
+  const status = await f.request('session', { headers: { cookie: cookieFrom(signedIn) } });
+  const { session } = await status.json();
+  assert.equal(session.role, 'worker');
+  assert.equal(session.username, await f.confirmedWorker(b.email));
+  const changed = await f.mandala({ subject: 'different-subject' });
+  assert.equal(changed.headers.get('location'), '/?lwSignIn=not-approved');
+  await f.noOffer();
+});
+
+test('worker application requires a same-origin explicit click for the verified offer in this tab', async t => {
+  const f = await accessFixture(t);
+  const a = await f.application(f.mandala({}, f.ownerCookie));
+  const other = await f.application(f.mandala({ subject: 'another-person', email: 'second@example.test' }));
+  const cookies = f.ownerCookie + '; ' + a.cookie;
+  assert.deepEqual(await (await f.offer('')).json(), { canRequest: false });
+  assert.deepEqual(await (await f.offer(a.cookie + '; ' + other.cookie)).json(), { canRequest: false });
+  await failure(await f.request('request-access', { headers: { cookie: cookies, 'sec-fetch-site': 'cross-site' } }),
+    403, 'invalid_origin');
+  await failure(await f.submit(cookies, a.offerId, {}, false), 403, 'invalid_origin');
+  await failure(await f.submit(cookies, a.offerId, { email: other.email }), 400, 'invalid_request');
+  await failure(await f.submit(cookies, a.offerId, { role: 'owner' }), 400, 'invalid_request');
+  await failure(await f.submit('', a.offerId), 409, 'access_request_unavailable');
+  await failure(await f.submit(other.cookie, a.offerId), 409, 'access_request_unavailable');
+  await failure(await f.request('request-access', { headers: { cookie: cookies }, body: {} }), 409, 'access_request_unavailable');
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  const replies = await Promise.all([f.submit(cookies, a.offerId), f.submit(cookies, a.offerId)]);
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await (await f.request('session', { headers: { cookie: cookies } })).json()).session.username, 'founder');
+  const [pending] = (await (await f.review()).json()).requests;
+  assert.equal(pending.email, a.email);
+  assert.notEqual(pending.id, a.offerId);
+  assert.deepEqual(await f.db.prepare('SELECT proof_hash FROM studio_access_requests WHERE id = ?').bind(pending.id).first(),
+    { proof_hash: null });
+  assert.equal((await f.submit(other.cookie, other.offerId)).status, 200);
+  assert.equal((await (await f.review()).json()).requests.length, 2);
+});
+
+test('worker application invalidates an earlier proof on provider cancellation, failed sign-in and saved account switch', async t => {
+  const f = await accessFixture(t);
+  const a = await f.application(f.mandala());
+  const start = await f.request('google/start', { headers: { cookie: a.cookie } });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const binding = start.headers.getSetCookie()[0].split(';')[0];
+  const canceled = await f.request('mandala/callback?error=access_denied&state=' + state, { headers: { cookie: binding } });
+  assert.equal(canceled.headers.get('location'), '/?lwSignIn=error');
+  await failure(await f.submit(a.cookie, a.offerId), 409, 'access_request_unavailable');
+  const b = await f.application(f.mandala());
+  const failed = await f.request('email/verify', { headers: { cookie: b.cookie }, body: { email: b.email, code: '123456' } });
+  assert.equal(failed.status, 401);
+  assert.ok(failed.headers.getSetCookie().some(item => item.startsWith(PROOF_COOKIE + '=;')));
+  await failure(await f.submit(b.cookie, b.offerId), 409, 'access_request_unavailable');
+  const worker = await f.accountStore.createPasswordlessAccount({
+    email: 'saved@example.test', displayName: 'Saved worker', role: 'worker',
+  });
+  const saved = (await f.session(worker.id, 'saved@example.test')).replace('_session=', '_saved_0=');
+  const c = await f.application(f.mandala());
+  const switched = await f.request('switch', {
+    headers: { cookie: [f.ownerCookie, saved, c.cookie].join('; '), ...expected('founder') },
+    body: { username: worker.username },
+  });
+  assert.equal(switched.status, 200);
+  assert.ok(switched.headers.getSetCookie().some(item => item.startsWith(PROOF_COOKIE + '=;')));
+  await failure(await f.submit(c.cookie, c.offerId), 409, 'access_request_unavailable');
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  assert.equal(f.mail.length, 0);
+});
+
+test('worker application requires a native Owner and rechecks that session during approval', async t => {
+  const f = await accessFixture(t);
+  const migration = await readFile(new URL('../../../migrations/0019_studio_admin.sql', import.meta.url), 'utf8');
+  await f.db.prepare(migration).run();
+  const a = await f.application(f.mandala());
+  assert.equal((await f.submit(a.cookie, a.offerId)).status, 200);
+  const [{ id }] = (await (await f.review()).json()).requests;
+  const approve = '/' + id + '/approve';
+  await failure(await f.review('', undefined, ''), 401, 'unauthenticated');
+  await failure(await f.review('', undefined, f.ownerCookie, { 'sec-fetch-site': 'cross-site' }), 403, 'invalid_origin');
+  await failure(await f.review(approve, {}, f.ownerCookie, { 'sec-fetch-site': 'cross-site' }), 403, 'invalid_origin');
+  await failure(await f.review(approve, {}, f.ownerCookie, expected('wrong-user')), 409, 'account_changed');
+  for (const role of ['worker', 'admin', 'customer']) {
+    const email = role + '@example.test';
+    const account = await f.accountStore.createPasswordlessAccount({ role, email, displayName: role });
+    const cookie = await f.session(account.id, email);
+    const headers = expected(account.username);
+    await failure(await f.review('', undefined, cookie, headers), 403, 'forbidden');
+    await failure(await f.review(approve, {}, cookie, headers), 403, 'forbidden');
+    await failure(await f.review('/' + id + '/decline', {}, cookie, headers), 403, 'forbidden');
+  }
+  const before = await accountCount(f);
+  const revoked = await f.review(approve, {}, f.ownerCookie, {}, {
+    accountStore: {
+      async authenticateSession(token) {
+        const identity = await f.accountStore.authenticateSession(token);
+        await f.db.prepare('UPDATE account_sessions SET revoked_at = ? WHERE account_id = ?')
+          .bind(new Date(f.now()).toISOString(), identity.accountId).run();
+        return identity;
+      },
+    },
+  });
+  await failure(revoked, 409, 'access_request_unavailable');
+  assert.equal(await accountCount(f), before);
+  const fresh = await f.session(f.owner.id, EMAIL);
+  assert.equal((await (await f.review('', undefined, fresh)).json()).requests.length, 1);
+});
+
+test('worker application cannot approve a changed provider identity or promote an existing disabled account', async t => {
+  const f = await accessFixture(t);
+  const original = await f.application(f.mandala({ google_subject: 'first-google-binding' }));
+  assert.equal((await f.submit(original.cookie, original.offerId)).status, 200);
+  const [old] = (await (await f.review()).json()).requests;
+  // A new verified response for the same person no longer has the Google binding.
+  await f.mandala();
+  await failure(await f.review('/' + old.id + '/approve', {}), 409, 'access_request_unavailable');
+  assert.equal(await accountCount(f), 1);
+  const a = await f.application(f.mandala());
+  assert.equal((await f.submit(a.cookie, a.offerId)).status, 200);
+  const [{ id }] = (await (await f.review()).json()).requests;
+  const existing = await f.accountStore.createPasswordlessAccount({
+    email: a.email, role: 'customer', displayName: 'Existing art owner',
+  });
+  await f.db.prepare("UPDATE accounts SET status = 'disabled' WHERE id = ?").bind(existing.id).run();
+  await failure(await f.review('/' + id + '/approve', {}), 409, 'access_request_unavailable');
+  assert.deepEqual(await f.db.prepare('SELECT role, status FROM accounts WHERE id = ?').bind(existing.id).first(),
+    { role: 'customer', status: 'disabled' });
+  const declined = await f.mandala();
+  assert.equal(declined.headers.get('location'), '/?lwSignIn=not-approved');
+  await f.noOffer();
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  const other = await f.application(f.mandala({ subject: 'new-person', email: 'other@example.test' }));
+  await f.db.prepare('UPDATE account_sign_in_emails SET mandala_subject = ? WHERE account_id = ?')
+    .bind('new-person', existing.id).run();
+  await failure(await f.submit(other.cookie, other.offerId), 409, 'access_request_unavailable');
+  assert.equal(await accountCount(f), 2);
+});
+
+test('worker application expires unsubmitted and pending offers, limits repeated submissions and prunes expired records', async t => {
+  const f = await accessFixture(t);
+  const a = await f.application(f.mandala());
+  f.advance(600_000);
+  assert.deepEqual(await (await f.offer(a.cookie)).json(), { canRequest: false });
+  await failure(await f.submit(a.cookie, a.offerId), 409, 'access_request_unavailable');
+  for (let index = 0; index < 3; index++) {
+    const offer = await f.application(f.mandala());
+    assert.equal((await f.submit(offer.cookie, offer.offerId)).status, 200);
+    const [{ id }] = (await (await f.review()).json()).requests;
+    assert.equal((await f.review('/' + id + '/decline', {})).status, 200);
+  }
+  const limited = await f.application(f.mandala());
+  await failure(await f.submit(limited.cookie, limited.offerId), 429, 'rate_limited');
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  f.advance(DAY);
+  const allowed = await f.application(f.mandala());
+  assert.equal((await f.submit(allowed.cookie, allowed.offerId)).status, 200);
+  const [{ id }] = (await (await f.review()).json()).requests;
+  f.advance(14 * DAY);
+  await failure(await f.review('/' + id + '/approve', {}), 409, 'access_request_unavailable');
+  assert.deepEqual(await (await f.review()).json(), { requests: [] });
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM studio_access_requests').first()).count, 0);
+  assert.equal(await accountCount(f), 1);
+});
+
+test('worker application cannot revive a late provider response after the browser switched accounts', async t => {
+  const f = await accessFixture(t);
+  f.env.STUDIO_MANDALA_SIGN_IN_ENABLED = 'true';
+  const worker = await f.accountStore.createPasswordlessAccount({
+    email: 'late@example.test', role: 'worker', displayName: 'Later sign-in',
+  });
+  const saved = (await f.session(worker.id, 'late@example.test')).replace('_session=', '_saved_0=');
+  const jar = new Map([f.ownerCookie, saved].map(cookie => cookie.split('=')));
+  const cookies = () => [...jar].map(([key, value]) => key + '=' + value).join('; ');
+  function accept(response) {
+    for (const value of response.headers.getSetCookie()) {
+      const [key, token] = value.split(';')[0].split('=');
+      if (token) jar.set(key, token);
+      else jar.delete(key);
+    }
+  }
+  const start = await f.request('google/start', { headers: { cookie: cookies() } });
+  accept(start);
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  assert.deepEqual(await (await f.offer(cookies())).json(), { canRequest: false });
+  // Hold the provider's response while another tab completes a normal switch.
+  const late = await f.request('mandala/callback?code=grant&state=' + state, {
+    headers: { cookie: '__Host-lightweaver_oauth=' + jar.get('__Host-lightweaver_oauth') },
+    options: { providerFetch: async () => Response.json({
+      subject: 'late-applicant', email: APPLICANT.email, email_verified: true, google_subject: null,
+    }) },
+  });
+  assert.equal(late.headers.get('location'), '/?lwSignIn=not-approved');
+  const switched = await f.request('switch', {
+    headers: { cookie: cookies(), ...expected('founder') }, body: { username: worker.username },
+  });
+  assert.equal(switched.status, 200);
+  accept(switched);
+  accept(late);
+  assert.deepEqual(await (await f.offer(cookies())).json(), { canRequest: false });
+  const session = await f.request('session', { headers: { cookie: cookies() } });
+  assert.equal((await session.json()).session.username, worker.username);
+});
+
+test('worker application stays optional during a staged queue migration', async t => {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  let cookie;
+  const result = await googleVisitor(f, {
+    ...APPLICANT,
+    onStart(start) {
+      cookie = start.headers.getSetCookie().find(value => value.startsWith(PROOF_COOKIE + '=')).split(';')[0];
+    },
+  });
+  assert.equal(result.headers.get('location'), '/?lwSignIn=not-approved');
+  const status = await f.request('request-access', { headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  assert.equal(status.status, 200);
+  assert.deepEqual(await status.json(), { canRequest: false });
+  assert.equal(await accountCount(f), 1);
+});
 
 test('a Google sign-in that begins from a valid share link creates a customer account and a private copy', async t => {
   const { f, owner, official, token } = await shareFixture(t);
@@ -1598,4 +1946,135 @@ test('removing a listed worker before code verification prevents login', async t
   const response = await f.request('email/verify', { body: { email, code: codeFrom(f.mail[0]) } });
   assert.equal(response.status, 401);
   assert.equal(response.headers.get('set-cookie'), null);
+});
+
+async function studioRoles(t) {
+  const f = await fixture(t);
+  await f.migrateAndLink();
+  for (const file of ['0013_place_scenes', '0014_artwork_links', '0017_piece_checks', '0019_studio_admin']) {
+    const sql = await readFile(new URL(`../../../migrations/${file}.sql`, import.meta.url), 'utf8');
+    for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) {
+      await f.db.prepare(statement).run();
+    }
+  }
+  async function signIn(email) {
+    const previous = f.mail.length;
+    await f.request('email/start', { body: { email } });
+    assert.equal(f.mail.length, previous + 1);
+    assert.equal(f.mail.at(-1).to, email);
+    return cookieFrom(await f.request('email/verify', { body: { email, code: codeFrom(f.mail.at(-1)) } }));
+  }
+  const owner = await signIn(EMAIL);
+  async function api(cookie, path, body, method = body ? 'POST' : 'GET', status = 200) {
+    const response = await f.library(path, cookie, body, method, {}, { origin: ROOT });
+    const json = await response.json();
+    assert.equal(response.status, status, `${method} ${path}: ${response.status} ${json.error?.code || ''}`);
+    return json;
+  }
+  async function add(role) {
+    const email = `${role}@example.test`;
+    const { account } = await api(owner, 'accounts', { email, displayName: role, role, studioAdmin: true }, 'POST', 201);
+    assert.equal(account.studioAdmin, role === 'admin' ? true : undefined);
+    return { ...account, cookie: await signIn(email) };
+  }
+  return { f, owner, api, add, signIn };
+}
+
+test('Studio Admin handles studio work while only an Owner can grant access, change credentials or approve workers', async t => {
+  const { f, owner, api, add, signIn } = await studioRoles(t);
+  const admin = await add('admin');
+  const worker = await add('worker');
+  assert.equal(admin.role, 'worker');
+  const session = (await api(admin.cookie, 'session')).session;
+  assert.equal(session.studioAdmin, true);
+  assert.deepEqual((await (await f.request('session', { headers: { cookie: admin.cookie } })).json()).session, session);
+  const list = (await api(owner, 'accounts')).accounts;
+  assert.deepEqual(list.filter(row => row.studioAdmin).map(row => row.id), [admin.id]);
+  const { place } = await api(worker.cookie, 'places', { name: 'Workshop' }, 'POST', 201);
+  await api(worker.cookie, `places/${place.id}`, { name: 'Showroom' }, 'PUT', 403);
+  await api(admin.cookie, `places/${place.id}`, { name: 'Showroom' }, 'PUT');
+  for (const cookie of [admin.cookie, worker.cookie]) {
+    await api(cookie, 'accounts', undefined, 'GET', 403);
+    for (const [path, body] of [
+      ['accounts', { role: 'owner', displayName: 'Other', email: 'other@example.test' }],
+      [`accounts/${admin.id}/role`, { role: 'owner' }],
+      [`accounts/${f.owner.id}/status`, { status: 'disabled' }],
+      [`accounts/${worker.id}/reset`, { temporaryPassword: 'not-a-real-password' }],
+      [`accounts/${worker.id}/assignments`, { projectId: 'some-project' }],
+      [`accounts/${worker.id}/artwork-access`, { placeId: place.id }],
+      ['access-requests/pending/approve', {}],
+    ]) await api(cookie, path, body, 'POST', 403);
+  }
+  await api(owner, `accounts/${f.owner.id}/role`, { role: 'admin' }, 'POST', 409);
+  const path = `accounts/${admin.id}/role`;
+  const demoted = await api(owner, path, { role: 'worker', studioAdmin: true });
+  assert.equal(demoted.account.studioAdmin, undefined);
+  await api(admin.cookie, 'projects', undefined, 'GET', 401);
+  f.advance(60_001);
+  const ordinary = await signIn(admin.email);
+  await api(ordinary, `places/${place.id}`, { name: 'Denied' }, 'PUT', 403);
+  assert.equal((await api(owner, path, { role: 'admin' })).account.studioAdmin, true);
+  await api(ordinary, 'projects', undefined, 'GET', 401);
+  f.advance(60_001);
+  const restored = await signIn(admin.email);
+  await api(restored, `places/${place.id}`, { name: 'Workshop' }, 'PUT');
+  await api(owner, `accounts/${admin.id}/status`, { status: 'disabled' });
+  await api(restored, 'projects', undefined, 'GET', 401);
+});
+
+test('Studio Admin reviews an isolated buyer draft without controlling the buyer’s edit or playback access', async t => {
+  const { owner, api, add } = await studioRoles(t);
+  const { cookie: admin } = await add('admin');
+  const buyer = await add('customer');
+  const { place } = await api(owner, 'places', { name: 'Gallery' }, 'POST', 201);
+  async function piece(name) {
+    const document = { version: 3, id: name, name, layout: { strips: [] }, pattern: {}, show: {}, live: {}, devices: {} };
+    const { project } = await api(owner, 'projects', { title: name, project: document }, 'POST', 201);
+    const { artwork } = await api(admin, 'artworks', { name, placeId: place.id, projectId: project.id }, 'POST', 201);
+    await api(admin, `artworks/${artwork.id}/publish`, { revision: 1 });
+    return { projectId: project.id, artworkId: artwork.id };
+  }
+  const first = await piece('Garden');
+  const other = await piece('Hall');
+  const edit = `accounts/${buyer.id}/assignments`;
+  const play = `accounts/${buyer.id}/artwork-access`;
+  const sent = `artworks/${first.artworkId}/published`;
+  assert.deepEqual((await api(buyer.cookie, 'projects')).projects, []);
+  assert.deepEqual((await api(buyer.cookie, 'artworks')).artworks, []);
+  const { grant } = await api(owner, play, { artworkId: first.artworkId }, 'POST', 201);
+  assert.equal((await api(buyer.cookie, sent)).project.name, 'Garden');
+  assert.deepEqual((await api(buyer.cookie, 'projects')).projects, []);
+  await api(buyer.cookie, `artworks/${other.artworkId}/published`, undefined, 'GET', 404);
+  await api(buyer.cookie, `artworks/${first.artworkId}/publish`, { revision: 1 }, 'POST', 403);
+  const { assignment } = await api(owner, edit, { projectId: first.projectId }, 'POST', 201);
+  const draft = `projects/${assignment.draftProjectId}`;
+  const main = `projects/${first.projectId}`;
+  assert.deepEqual((await api(buyer.cookie, 'projects')).projects.map(p => p.id), [assignment.draftProjectId]);
+  await api(buyer.cookie, main, undefined, 'GET', 404);
+  await api(buyer.cookie, `projects/${other.projectId}`, undefined, 'GET', 404);
+  const { project } = await api(buyer.cookie, draft);
+  const revision = { baseRevision: 1, project: { ...project.document, pattern: { masterBrightness: 0.3 } } };
+  await api(buyer.cookie, draft, revision, 'PUT');
+  assert.equal((await api(buyer.cookie, draft)).project.document.pattern.masterBrightness, 0.3);
+  assert.equal((await api(owner, main)).project.revision, 1);
+  assert.deepEqual((await api(admin, main + '/drafts')).drafts.map(d => d.id), [assignment.draftProjectId]);
+  await api(admin, draft, { ...revision, baseRevision: 2 }, 'PUT', 403);
+  const promote = { officialBaseRevision: 1, draftBaseRevision: 2 };
+  await api(buyer.cookie, draft + '/promote', promote, 'POST', 403);
+  await api(admin, draft + '/promote', promote);
+  assert.equal((await api(owner, main)).project.document.pattern.masterBrightness, 0.3);
+  assert.equal((await api(buyer.cookie, sent)).artwork.publishedRevision, 1);
+  await api(admin, `artworks/${first.artworkId}/publish`, { revision: 2 });
+  assert.equal((await api(buyer.cookie, sent)).artwork.publishedRevision, 2);
+  await api(admin, `${play}/${grant.id}`, undefined, 'DELETE', 403);
+  await api(admin, `${edit}/${first.projectId}`, undefined, 'DELETE', 403);
+  // Removal of an assigned resource would also silently revoke the buyer's access.
+  await api(admin, draft, { baseRevision: 2, confirmation: 'DELETE' }, 'DELETE', 403);
+  await api(admin, `artworks/${first.artworkId}`, undefined, 'DELETE', 403);
+  await api(owner, `${edit}/${first.projectId}`, undefined, 'DELETE');
+  await api(buyer.cookie, draft, undefined, 'GET', 404);
+  assert.equal((await api(buyer.cookie, sent)).artwork.publishedRevision, 2);
+  await api(owner, `${play}/${grant.id}`, undefined, 'DELETE');
+  await api(buyer.cookie, sent, undefined, 'GET', 404);
+  assert.deepEqual((await api(buyer.cookie, 'artworks')).artworks, []);
 });

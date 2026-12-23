@@ -1,6 +1,7 @@
 import { authenticateAccessRequest } from './_shared/auth.js';
 import { readSessionCookie } from './_shared/accountAuth.js';
 import { createD1AccountStore } from './_shared/accountStore.js';
+import { createAccessRequests } from './_shared/accessRequests.js';
 import { createFirmwareUpdateGrantIssuer } from './_shared/firmwareUpdateGrant.js';
 import { handleLibraryRequest, librarySessionUnavailable } from './_shared/router.js';
 import { createDarkReports } from './_shared/darkReports.js';
@@ -70,6 +71,7 @@ export async function handleLibraryPagesRequest(context, options = {}) {
     identity,
     accountStore,
     passwordlessAccounts,
+    accessRequests: passwordlessAccounts ? createAccessRequests(context.env, options) : null,
     firmwareUpdateGrantIssuer,
     registryHeld: registryHeldReader(context.env, injectedHeld),
     registryKeepers: registryKeeperReader(context.env, injectedKeepers),

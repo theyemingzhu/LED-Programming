@@ -449,6 +449,8 @@ async function localBindings() {
     '0015_artwork_card_place.sql',
     '0016_artwork_reports.sql',
     '0017_piece_checks.sql',
+    '0018_studio_access_requests.sql',
+    '0019_studio_admin.sql',
   ]) {
     const migration = await readFile(new URL(`../migrations/${migrationName}`, import.meta.url), 'utf8');
     for (const statement of migration.split(';').map(value => value.trim()).filter(Boolean)) {

@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { normalizeSignInEmail } from './accountStore.js';
+import { accessProof, accessProofCookie, accessRequestOrigin, clearAccessProof, createAccessRequests } from './accessRequests.js';
 import { emailSender } from './emailSender.js';
 import { hashShareToken, isShareToken } from './projectShares.js';
 import {
@@ -23,7 +24,6 @@ const MANDALA_FLOW = 'mandala'; // Direct Google nonces are random 43-character 
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const encoder = new TextEncoder();
-const NOT_APPROVED = Object.freeze({ notApproved: true });
 
 export function studioPasswordlessEnabled(env) {
   return env?.STUDIO_PASSWORDLESS_AUTH_ENABLED === 'true';
@@ -73,7 +73,9 @@ function oauthCookie(value, maxAge) {
 export function cancelOAuth(request) {
   const present = (request.headers.get('cookie') || '').split(';')
     .some(part => part.trim().startsWith(GOOGLE_STATE_COOKIE + '='));
-  return present ? [oauthCookie('', 0)] : [];
+  const cookies = present ? [oauthCookie('', 0)] : [];
+  if (accessProof(request)) cookies.push(clearAccessProof());
+  return cookies;
 }
 
 function oauthBinding(request, state) {
@@ -552,6 +554,11 @@ function createPasswordlessAuth(env, options) {
     return created ? { ...created, email } : null;
   }
 
+  // Issue the inert browser marker before leaving Studio. The callback can
+  // reconstruct it from its verified OAuth binding without receiving Strict
+  // cookies. A delayed response cannot restore a marker lost on switch/logout.
+  const applicationMarker = binding => keyedDigest(JSON.stringify(['worker-offer', binding]));
+
   async function startGoogle(request, requestUrl, selection) {
     assertHttps(requestUrl);
     if (!await limit(request, 'google', 20, 10 * 60_000)) return studioReturn(false);
@@ -575,13 +582,14 @@ function createPasswordlessAuth(env, options) {
       `).bind(await sha256(binding), verifier, nonce, current + GOOGLE_TTL_MS),
     ]);
     await rememberShare(requestUrl, state, current);
+    const marker = accessProofCookie(await applicationMarker(binding));
     if (useMandala) {
       const authorize = new URL('authorize', MANDALA_PROVIDER);
       // prompt=select_account: mandalacodes.com remembers the last Google
       // account, so without it a second sign-in skips Google's chooser and a
       // wrong account can't be switched. Same choice as the direct path below.
       authorize.search = new URLSearchParams({ state, code_challenge: await sha256(verifier), prompt: 'select_account' });
-      return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000));
+      return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000), marker);
     }
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
@@ -595,7 +603,7 @@ function createPasswordlessAuth(env, options) {
       code_challenge: await sha256(verifier),
       prompt: 'select_account',
     });
-    return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000));
+    return redirect(authorize.href, oauthCookie(binding, GOOGLE_TTL_MS / 1000), marker);
   }
 
   // The direct Google twin of the mandala path: the registered keeper of a
@@ -649,7 +657,7 @@ function createPasswordlessAuth(env, options) {
       && await createShareCustomer(request, { email, googleSubject, mandalaSubject: subject, shareHash }))
       || await createStaffWorker(request, { email, googleSubject, mandalaSubject: subject })
       || await createKeeperCustomer(request, { email, googleSubject, mandalaSubject: subject })
-      || NOT_APPROVED;
+      || { notApproved: true, email, googleSubject, mandalaSubject: subject };
   }
 
   async function finishGoogle(request, requestUrl, viaMandala, binding) {
@@ -691,18 +699,62 @@ function createPasswordlessAuth(env, options) {
       && await createShareCustomer(request, { email, googleSubject: subject, shareHash }))
       || await createStaffWorker(request, { email, googleSubject: subject })
       || await createDirectKeeperCustomer(request, { email, googleSubject: subject })
-      || NOT_APPROVED;
+      || { notApproved: true, email, googleSubject: subject, mandalaSubject: null };
   }
 
-  return { requestEmailCode, consumeEmailCode, startGoogle, finishGoogle };
+  async function allowApplication(request, email) {
+    return await limit(request, 'worker-request', 10, 10 * 60_000)
+      && await limitEmail('worker-request-address', email, [['day', 3, 24 * HOUR_MS]]);
+  }
+
+  return { requestEmailCode, consumeEmailCode, startGoogle, finishGoogle, allowApplication, applicationMarker };
 }
 
 const PASSWORDLESS_PATHS = new Set(['methods', 'google/start', 'google/callback', 'mandala/callback', 'email/start', 'email/verify']);
+const RESET_PROOF_POST = new Set(['login', 'email/start', 'email/verify', 'logout', 'switch', 'remember', 'forget', 'password']);
+const RESET_PROOF_GET = new Set(['google/start', 'google/callback', 'mandala/callback']);
+
+async function requestAccess({ request, env }, options, readJson, jsonResponse, errorResponse) {
+  if (!['GET', 'POST'].includes(request.method)) {
+    return errorResponse(405, 'method_not_allowed', 'The method is not allowed for this route.');
+  }
+  if (!accessRequestOrigin(request)) {
+    return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.');
+  }
+  if (request.method === 'POST' && Object.keys(await readJson(request)).length) {
+    return errorResponse(400, 'invalid_request', 'No account details are accepted.');
+  }
+  const token = accessProof(request);
+  const access = token && (await signInMethods(env)).google && createAccessRequests(env, options);
+  const offer = access && await access.offer(token).catch(() => null);
+  if (request.method === 'GET') {
+    return jsonResponse(offer ? { canRequest: true, email: offer.email, offerId: offer.id } : { canRequest: false });
+  }
+  const unavailable = () => errorResponse(409, 'access_request_unavailable', 'Sign in again to request access.');
+  if (!offer || offer.id !== request.headers.get('X-Lightweaver-Offer')) return unavailable();
+  if (!await createPasswordlessAuth(env, options).allowApplication(request, offer.email)) {
+    return errorResponse(429, 'rate_limited', 'Please wait before requesting access again.');
+  }
+  if (!await access.submit(token, offer.id)) return unavailable();
+  return jsonResponse({ requested: true }, 200, [clearAccessProof()]);
+}
 
 export async function handleStudioPasswordless({ context, options, segments, readJson, jsonResponse, errorResponse, openSession, addSelection }) {
   const path = segments.join('/');
-  if (!PASSWORDLESS_PATHS.has(path)) return null;
   const { request, env } = context;
+  if (path === 'request-access') return requestAccess(context, options, readJson, jsonResponse, errorResponse);
+  // Strict cookies can be absent at a provider callback. Revoke at the start
+  // too, including when the chooser is later dismissed or sign-in fails.
+  if ((request.method === 'GET' && RESET_PROOF_GET.has(path))
+    || (request.method === 'POST' && RESET_PROOF_POST.has(path) && accessRequestOrigin(request))) {
+    const token = accessProof(request);
+    if (token) {
+      // Account changes clear/replace the cookie too. A staged migration must
+      // never prevent a sign-out or a new provider selection.
+      await createAccessRequests(env, options)?.revoke(token).catch(() => {});
+    }
+  }
+  if (!PASSWORDLESS_PATHS.has(path)) return null;
   const requestUrl = new URL(request.url);
   const requiredMethod = path.startsWith('email/') ? 'POST' : 'GET';
   if (request.method !== requiredMethod) {
@@ -724,7 +776,12 @@ export async function handleStudioPasswordless({ context, options, segments, rea
       const binding = oauthBinding(request, requestUrl.searchParams.get('state'));
       const result = await auth.finishGoogle(request, requestUrl, viaMandala, binding);
       if (!result) return studioReturn(false);
-      if (result.notApproved) return studioReturn(false, undefined, 'not-approved');
+      if (result.notApproved) {
+        // Do not make existing sign-in depend on a newly staged queue migration.
+        const marker = await auth.applicationMarker(binding.value);
+        await createAccessRequests(env, options).issue(result, marker).catch(() => {});
+        return studioReturn(false, [], 'not-approved');
+      }
       const { cookies } = await openSession(result, result.email, binding.selection);
       return studioReturn(true, cookies);
     } catch {
@@ -734,10 +791,16 @@ export async function handleStudioPasswordless({ context, options, segments, rea
   if (request.headers.get('origin') !== requestUrl.origin) {
     return errorResponse(403, 'invalid_origin', 'The request origin is not allowed.');
   }
-  if (!methods.email) return errorResponse(503, 'sign_in_unavailable', 'Email sign-in is unavailable.');
+  // Even if a pending provider exchange has not written a proof yet, starting
+  // or failing another sign-in must retire its browser marker.
+  const endOffer = response => {
+    if (accessProof(request)) response.headers.append('set-cookie', clearAccessProof());
+    return response;
+  };
+  if (!methods.email) return endOffer(errorResponse(503, 'sign_in_unavailable', 'Email sign-in is unavailable.'));
   const body = await readJson(request);
   const email = normalizeSignInEmail(body.email);
-  if (!email) return errorResponse(400, 'invalid_email', 'Enter a valid email address.');
+  if (!email) return endOffer(errorResponse(400, 'invalid_email', 'Enter a valid email address.'));
   const auth = createPasswordlessAuth(env, options);
   if (path === 'email/start') {
     // The answer must not wait on anything that depends on the email. An email
@@ -747,13 +810,13 @@ export async function handleStudioPasswordless({ context, options, segments, rea
     const waitUntil = context.waitUntil?.bind(context);
     if (waitUntil) waitUntil(auth.requestEmailCode(request, email).catch(() => {}));
     else await auth.requestEmailCode(request, email);
-    return jsonResponse({ accepted: true }, 202);
+    return endOffer(jsonResponse({ accepted: true }, 202));
   }
   if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
-    return errorResponse(400, 'invalid_code', 'Enter the six-digit code.');
+    return endOffer(errorResponse(400, 'invalid_code', 'Enter the six-digit code.'));
   }
   const result = await auth.consumeEmailCode(request, email, body.code);
-  if (!result) return errorResponse(401, 'invalid_code', 'This code is invalid or has expired.');
+  if (!result) return endOffer(errorResponse(401, 'invalid_code', 'This code is invalid or has expired.'));
   const { cookies, session } = await openSession(result, email);
   return jsonResponse({ session }, 200, cookies);
 }

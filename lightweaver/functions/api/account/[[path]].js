@@ -41,6 +41,7 @@ function publicSession(identity) {
     username: identity.username,
     displayName: identity.displayName,
     role: identity.role,
+    ...(identity.role === 'worker' && identity.studioAdmin === true ? { studioAdmin: true } : {}),
     mustChangePassword: identity.mustChangePassword,
   };
 }
