@@ -398,6 +398,47 @@ The deployed fallback URL will be:
 https://lightweaver-edw.pages.dev
 ```
 
+### Invite one Studio Admin
+
+Deploy migration `0020_studio_access_links.sql` with the Studio sign-in
+handlers. The existing Google sign-in and native account settings apply.
+There is no new provider credential. Switching off the invitation UI does
+not remove access people already accepted.
+
+1. Sign in as an Owner and open [Account → Give access](https://led.mandalacodes.com/#screen=layout&home=account&give=admin).
+   Opening this page only shows the controls. **Create and copy admin link**
+   creates the actual invitation. Send it privately to one person. A browser
+   that cannot copy automatically shows a selectable link. The secret is
+   available only while this panel remains open.
+2. The recipient follows that invitation, chooses **Continue with Google**,
+   checks the address, then chooses **Accept Studio Admin access**. The
+   first successful acceptance uses up the link. An unused link expires in
+   24 hours. Forwarding it before acceptance lets someone else take it.
+3. **Refresh links** shows active invitations and the most recent ten
+   acceptances from the past seven days. Keep at most ten active invitations.
+   **Turn off link** cancels an unused invitation. Once accepted, choose
+   **Manage accounts** and change that person's role or disable the account.
+   If a response is lost, refresh before creating another invitation.
+
+A new Google user or an active Worker can accept. Existing Art Owners keep
+their assigned work. Existing Studio Admins, Owners and disabled accounts
+cannot accept. Staff-list checks still apply to staff-backed accounts.
+Studio Admins can edit all shared projects, review drafts and manage artworks.
+Only Owners manage accounts, permissions, ownership and credentials.
+
+For a known worker who only needs shared projects, preapprove their exact
+email as **Worker** in **Manage accounts**, then copy the sign-in link.
+That link cannot promote anyone. For a buyer, assign individual projects
+and artwork permissions to an **Art Owner**. **Share a copy** hands out a
+separate editable copy without changing the original or granting card control.
+
+Keep invitations out of support records, screenshots and logs. The key is in
+the URL fragment, is cleared when Studio opens and travels only to Studio's
+same-origin inspection and acceptance endpoints. Google never receives it.
+Use the disposable sign-in fixture in `tests/studio-approval-flow.spec.ts`
+and the D1 cases in `functions/api/account/passwordless.test.js` for release
+checks. Never claim a real invitation to verify a deployment.
+
 ## Custom domain
 
 Cloudflare's Pages custom-domain flow must associate the domain with the Pages project. If the domain is under Cloudflare DNS, Cloudflare can usually create the DNS record during that flow. If not, create a CNAME manually.
