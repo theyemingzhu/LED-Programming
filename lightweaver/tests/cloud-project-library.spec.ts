@@ -7,9 +7,10 @@ import path from 'node:path';
 import { LibraryFixture, json, portable } from './harness/libraryFixture';
 import { MIN_TAP } from './harness/tapSize';
 import { chooseProjectAction, projectAction, projectActionsOf } from './harness/projectActions';
+import { openPreferences } from './harness/canvasView';
 
 async function openTopBarOnlineLibrary(page: Page) {
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await dialog.getByRole('button', { name: 'Online library', exact: true }).click();
   return dialog;
@@ -138,7 +139,7 @@ test('top-bar Load imports a project from the computer through replacement flow'
   await fixture.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   const chooserPromise = page.waitForEvent('filechooser');
   await dialog.getByRole('button', { name: 'Open file…' }).click();
@@ -198,12 +199,12 @@ test('top-bar Load keeps browser saves recoverable after New while signed out', 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
   await projectAction(page, 'New project');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog.getByText('Browser recovery piece', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Open Browser recovery piece' }).click();
 
-  await page.getByRole('button', { name: 'Preferences' }).first().click();
+  await openPreferences(page);
   await expect(page.getByLabel('Project name')).toHaveValue('Browser recovery piece');
   await expect.poll(() => page.evaluate(() => ({
     activeRecordId: localStorage.getItem('lw_project_active_record_v1'),
@@ -246,7 +247,7 @@ test('saved starter project stays visibly unplaced through New and Load until it
   await page.getByRole('button', { name: 'Save in browser', exact: true }).click();
   await expect(page.getByTestId('workspace-notice')).toContainText('saved in browser library');
   await projectAction(page, 'New project');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('dialog', { name: 'Projects' })
     .getByRole('button', { name: 'Open Unplaced starter project' }).click();
 
@@ -273,7 +274,7 @@ test('Projects panel renames, duplicates, and deletes browser records and shows 
   await fixture.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await dialog.getByRole('button', { name: 'On this device', exact: true }).click();
   await expect(dialog.getByTestId('browser-library-cap')).toHaveText('20 of 24 saved');
@@ -320,7 +321,7 @@ test('save-block banner offers Retry that re-establishes a safe destination and 
   await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Project name').fill('Unsaved before banner');
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('dialog', { name: 'Projects' })
     .getByRole('button', { name: 'Open Banner retry target' }).click();
   const confirmation = page.getByRole('dialog', { name: 'Replace current project?' });
@@ -392,7 +393,7 @@ test('claimed browser records remain available to signed-out Save, New, and Load
   ))).toBe('Claimed browser piece revised');
 
   await projectAction(page, 'New project');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog.getByText('Claimed browser piece revised', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Open Claimed browser piece revised' }).click();
@@ -422,7 +423,7 @@ test('browser Load keeps Save fail-closed when its guarded association goes stal
   await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Project name').fill('Unsaved current work');
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('dialog', { name: 'Projects' })
     .getByRole('button', { name: 'Open Stale association target' }).click();
   const confirmation = page.getByRole('dialog', { name: 'Replace current project?' });
@@ -479,7 +480,7 @@ test('association failure remains fail-closed after reload and cannot overwrite 
   await page.goto('/#screen=card&section=preferences', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Project name').fill('Unsaved workspace before recovery');
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('dialog', { name: 'Projects' })
     .getByRole('button', { name: 'Open Recovery before association' }).click();
   const confirmation = page.getByRole('dialog', { name: 'Replace current project?' });
@@ -548,7 +549,7 @@ test('late browser association cannot attach to a superseding New workspace', as
   });
   await expect.poll(() => page.evaluate(() => (window as any).__heldProjectLockReady)).toBe(true);
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   await page.getByRole('dialog', { name: 'Projects' })
     .getByRole('button', { name: 'Open Held association target' }).click();
   await expect(page.locator('.crumb .proj')).toHaveText('Held association target');
@@ -571,7 +572,7 @@ test('Projects panel closes with Escape and restores focus to the top-bar action
   await fixture.install(page);
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-  const load = page.getByRole('button', { name: 'Projects', exact: true });
+  const load = page.getByTestId('topbar-brand');
   await load.click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   // Home puts the cursor in its search box, so typing finds a project at once.
@@ -729,7 +730,7 @@ test('saves a browser draft online, syncs an offline edit, and reopens it after 
       return route.fulfill({ status: 302, headers: { location: '/?lwSignIn=success' } });
     });
     await secondPage.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-    await secondPage.getByRole('button', { name: 'Projects', exact: true }).click();
+    await secondPage.getByTestId('topbar-brand').click();
     const dialog = secondPage.getByRole('dialog', { name: 'Projects' });
     const onlineLibrary = dialog.getByRole('button', { name: 'Online library', exact: true });
     await expect(onlineLibrary).toHaveAttribute('aria-pressed', 'false');
@@ -865,7 +866,7 @@ test('top-bar Save writes an associated authenticated project through the online
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Associated Project' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Associated Project Revised');
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save online', exact: true }).click();
@@ -883,7 +884,7 @@ test('associated Save error dismissal and recovery do not reveal a stale workspa
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Recoverable Save' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Recoverable Save Revised');
   fixture.updateFailures.push(400);
 
@@ -908,7 +909,7 @@ test('associated Save reports a queued transient failure until its automatic ret
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Transient Save' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Transient Save Revised');
   fixture.updateFailures.push(503);
 
@@ -929,7 +930,7 @@ test('associated Save authentication rejection reports a persistent sign-in erro
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Expired Save' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Expired Save Revised');
   fixture.updateFailures.push(401);
 
@@ -984,7 +985,7 @@ test('reloaded browser project keeps its exact save association instead of creat
   });
   expect(restoredAssociation.activeRecordId).toBe(restoredAssociation.records[0]?.id);
   expect(restoredAssociation.autosaveProjectId).toBe(restoredAssociation.records[0]?.projectId);
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Reloaded browser project');
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save in browser', exact: true }).click();
@@ -1016,7 +1017,7 @@ test('customer top-bar Save keeps unassociated work in browser and saves only an
 
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Official Installation' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   await page.getByLabel('Project name').fill('Customer Draft Revision');
   await projectAction(page, 'Save project');
   await page.getByRole('button', { name: 'Save online', exact: true }).click();
@@ -1074,7 +1075,7 @@ test('conflict notice persists until dismissed and opens the online library for 
   await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
   const projectsDialog = await openTopBarOnlineLibrary(page);
   await projectsDialog.getByRole('button', { name: 'Open Conflict Notice Project' }).click();
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   fixture.forceNextConflict = true;
   await page.getByLabel('Project name').fill('Conflicting local revision');
   await projectAction(page, 'Save project');
@@ -1110,7 +1111,7 @@ test('offline and error notices persist, remember dismissal, and reappear after 
   await expect(notice).toContainText('Offline');
   await context.setOffline(false);
 
-  await page.getByLabel('Preferences').first().click();
+  await openPreferences(page);
   fixture.updateFailures.push(400);
   await page.getByLabel('Project name').fill('Save error notice');
   await projectAction(page, 'Save project');
@@ -1121,16 +1122,16 @@ test('offline and error notices persist, remember dismissal, and reappear after 
 });
 
 for (const width of [320, 390]) {
-  test(`${width}px keeps five top actions and compact dialogs inside the viewport`, async ({ page }) => {
+  test(`${width}px keeps the top actions and compact dialogs inside the viewport`, async ({ page }) => {
     const fixture = new LibraryFixture(null);
     await fixture.install(page);
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-    const actions = ['Projects', 'Preferences'];
+    const actions = ['menu-button', 'topbar-account'];
     const boxes = [];
-    for (const name of actions) {
-      const action = page.getByRole('button', { name, exact: true });
+    for (const id of actions) {
+      const action = page.getByTestId(id);
       await expect(action).toBeVisible();
       const box = await action.boundingBox();
       expect(box).not.toBeNull();
@@ -1143,7 +1144,7 @@ for (const width of [320, 390]) {
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+    await page.getByTestId('topbar-brand').click();
     const dialog = page.getByRole('dialog', { name: 'Projects' });
     const dialogBox = await dialog.boundingBox();
     expect(dialogBox).not.toBeNull();
@@ -2973,7 +2974,7 @@ for (const comeBack of ['returns to the tab', 'reloads'] as const) test(`a brows
     const second = await secondComputer.newPage();
     await fixture.install(second);
     await second.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-    await second.getByRole('button', { name: 'Projects', exact: true }).click();
+    await second.getByTestId('topbar-brand').click();
     const dialog = second.getByRole('dialog', { name: 'Projects' });
     await dialog.getByRole('button', { name: 'Online library', exact: true }).click();
     await dialog.getByRole('button', { name: `Open ${draft.name}` }).click();
@@ -3029,7 +3030,7 @@ test('a browser with its own unsaved edits still gets a conflict when another br
     const second = await secondComputer.newPage();
     await fixture.install(second);
     await second.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
-    await second.getByRole('button', { name: 'Projects', exact: true }).click();
+    await second.getByTestId('topbar-brand').click();
     const dialog = second.getByRole('dialog', { name: 'Projects' });
     await dialog.getByRole('button', { name: 'Online library', exact: true }).click();
     await dialog.getByRole('button', { name: `Open ${draft.name}` }).click();

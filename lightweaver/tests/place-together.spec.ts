@@ -63,7 +63,7 @@ async function openPanelFromYourPieces(page: Page) {
 }
 
 async function openPanel(page: Page) {
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const dialog = page.getByRole('dialog', { name: 'Projects' });
   await expect(dialog).toBeVisible();
   const more = dialog.getByRole('combobox', { name: 'More project pages' });

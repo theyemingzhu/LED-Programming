@@ -322,7 +322,7 @@ for (const edit of ['committed draft', 'open rename'] as const) {
 
     try {
       await page.goto(`${studioOrigin}/#screen=layout`, { waitUntil: 'domcontentloaded' });
-      await expect(page.getByTestId('topbar-projects')).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByTestId('topbar-brand')).toBeVisible({ timeout: 45_000 });
       const status = page.getByTestId('offline-update-status');
       await expect(status).toHaveText('Reload for the newest Studio');
       await status.click();

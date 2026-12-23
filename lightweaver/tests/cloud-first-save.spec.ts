@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './studioTest';
 import { LibraryFixture, json } from './harness/libraryFixture';
 import { openProjectsPanel, projectAction } from './harness/projectActions';
+import { openAccount } from './harness/canvasView';
 
 // A fresh fictional worker. Only the local test bundle and in-memory routes
 // may answer this page. No sign-in, real library, network card or file access.
@@ -247,7 +248,7 @@ function projectWrites(fixture: LibraryFixture) {
 // fixture. No credential forms, redirects or verification codes.
 async function switchWorker(page: Page, next: LibraryFixture) {
   await page.route('**/api/account/methods', route => json(route, { enabled: true, google: false, email: false }));
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const account = page.getByTestId('home-account-page');
   await account.getByRole('button', { name: 'Sign out' }).click();
   const recheck = account.getByRole('button', { name: 'Try again' });
@@ -350,7 +351,7 @@ async function pausedProject(page: Page, variation = '') {
   await switchWorker(page, second);
   if (variation === 'unsaved edit') await rename(page, 'Local change');
   await page.clock.runFor(2300);
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const account = page.getByTestId('home-account-page');
   await expect(account.getByText(/Automatic online saving is off\./)).toBeVisible({ timeout: 3000 });
   expect(projectWrites(second)).toEqual([]);
@@ -439,7 +440,7 @@ test('worker switch on reload does not auto-link a matching shared project or ed
   await expect(page.getByTestId('project-name-edit')).toHaveText('Paper Lantern');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-assets-ready', 'true');
   await page.clock.runFor(2000);
-  await page.getByTestId('topbar-account').click();
+  await openAccount(page);
   const account = page.getByTestId('home-account-page');
   await expect(account).toContainText(second.email);
   await expect(account.getByText(/Automatic online saving is off\./)).toBeVisible({ timeout: 3000 });

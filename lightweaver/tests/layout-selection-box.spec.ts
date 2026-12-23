@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { zoomOut } from './harness/canvasView';
 
 // The selection box: a thin box with corner handles around the selected strips,
 // and a turn from just outside a corner.
@@ -70,7 +71,7 @@ test('Selection box: appears around two selected strips, keeps its size when zoo
   const before = await handleWidth();
   expect(before).toBeGreaterThan(6);
   expect(before).toBeLessThan(11);
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  for (let i = 0; i < 3; i++) await zoomOut(page);
   await page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } }); // the box shows while the pointer is over the canvas
   await expect.poll(async () => Math.abs((await handleWidth()) - before), { timeout: 5000 }).toBeLessThan(0.6);
   // A strip body still moves the group.

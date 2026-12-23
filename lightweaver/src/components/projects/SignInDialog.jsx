@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { handleMenuKey } from '../../lib/menuNav.js';
 import { useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
 import { AccountAccessPanel } from './AccountAccessPanel.jsx';
 import { SavedStudioAccounts } from './SavedStudioAccounts.jsx';
@@ -166,25 +167,57 @@ function SignInDialogBody({ onClose, onSignedIn, googleOutcome, from }) {
 
 // The top bar's account control: a person outline when signed out, the
 // account's initial in a small ring when signed in.
-export function AccountButton({ onOpen }) {
+export function AccountButton({ onOpen, onPreferences = null }) {
   const library = useCloudLibrary();
   const session = library.session;
   const signedIn = session.status === 'authenticated';
   const name = session.displayName || session.email || session.username || '';
   const initial = name.trim().charAt(0).toUpperCase();
   const label = signedIn ? `Account: ${name || 'signed in'}` : library.sessionCheckFailed ? 'Could not check your sign-in' : 'Sign in';
+  // Signed in, the initial opens a small menu; signed out, the button goes straight to signing in.
+  const hasMenu = signedIn && Boolean(onPreferences);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const buttonRef = useRef(null);
+  const typed = useRef({});
+  const close = (refocus = true) => { setOpen(false); if (refocus) buttonRef.current?.focus(); };
+  useEffect(() => { if (!hasMenu) setOpen(false); }, [hasMenu]);
+  useEffect(() => {
+    if (!open) return undefined;
+    rootRef.current?.querySelector('[role="menuitem"]')?.focus();
+    const away = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [open]);
+  const onMenuKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+    if (event.key === 'Tab') { close(false); return; }
+    handleMenuKey(event, event.currentTarget, typed.current);
+  };
+  const choose = run => { close(); run?.(); };
   return (
-    <button type="button" className={`link-btn top-action top-account${signedIn ? ' is-signed-in' : ''}`}
-      aria-label="Account" aria-description={label} title={label} data-tooltip={signedIn ? (name || 'Account') : label}
-      data-tooltip-align="end" data-testid="topbar-account" onClick={onOpen}>
-      <span className={`top-action-icon top-account-mark${library.sessionCheckFailed ? ' is-warning' : ''}`} aria-hidden="true">
+    <div className="top-account-wrap" ref={rootRef}>
+      <button ref={buttonRef} type="button" className={`link-btn top-action top-account${signedIn ? ' is-signed-in' : ''}`}
+        aria-label="Account" aria-description={label} title={label} data-testid="topbar-account"
+        aria-haspopup={hasMenu ? 'menu' : undefined} aria-expanded={hasMenu ? open : undefined}
+        onClick={() => { if (hasMenu) setOpen(value => !value); else onOpen?.(); }}>
         {library.sessionCheckFailed ? (
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></svg>
-        ) : signedIn && initial ? <span className="top-account-initial">{initial}</span> : (
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6" /></svg>
-        )}
-      </span>
-      <span className="top-action-label">Account</span>
-    </button>
+          <span className="top-action-icon top-account-mark is-warning" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></svg>
+          </span>
+        ) : signedIn ? (
+          <span className="top-action-icon top-account-mark" aria-hidden="true">
+            {initial ? <span className="top-account-initial">{initial}</span> : <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6" /></svg>}
+          </span>
+        ) : <span className="top-account-words" aria-hidden="true">Sign in</span>}
+      </button>
+      {open && (
+        <div className="top-account-menu" role="menu" aria-label="Account" data-testid="account-menu" onKeyDown={onMenuKey}>
+          {name && <span className="top-account-name" role="presentation">{name}</span>}
+          <button type="button" role="menuitem" tabIndex={-1} data-testid="account-menu-account" onClick={() => choose(onOpen)}>Account</button>
+          <button type="button" role="menuitem" tabIndex={-1} data-testid="account-menu-preferences" onClick={() => choose(onPreferences)}>Preferences</button>
+        </div>
+      )}
+    </div>
   );
 }

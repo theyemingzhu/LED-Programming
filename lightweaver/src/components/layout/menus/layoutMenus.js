@@ -10,6 +10,45 @@ const press = (key, init = {}) => {
 };
 const mod = () => (/mac|iphone|ipad/i.test(globalThis.navigator?.platform || '') ? { metaKey: true } : { ctrlKey: true });
 
+// The View list, once: the header's View menu and the zoom readout at the bottom of
+// the canvas (canvas/ZoomMenu.jsx) both show exactly these items.
+export function viewMenuItems(c) {
+  const some = (c.selectedStripIds || []).length > 0;
+  return [
+    { id: 'view-zoom-in', label: 'Zoom in', shortcut: 'zoom-in', run: () => c.zoomBy?.(1.25) },
+    { id: 'view-zoom-out', label: 'Zoom out', shortcut: 'zoom-out', run: () => c.zoomBy?.(0.8) },
+    { id: 'view-fit', label: 'Fit all', shortcut: 'zoom-fit', run: c.fit },
+    { id: 'view-actual', label: 'Actual size (100%)', run: c.actual },
+    { id: 'view-selection', label: 'Zoom to selection', disabled: !some, run: c.zoomSelection },
+    { sep: true },
+    ...(c.onToggleWallView ? [{ id: 'view-wall', label: 'Wall view', checked: c.wallView, run: c.onToggleWallView }] : []),
+    { id: 'view-light', label: 'Light', checked: c.showLight, run: c.toggleLight },
+    { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
+    ...(c.onToggleLightsDown ? [{ id: 'view-lights-down', label: 'Lights down while playing', checked: c.lightsDown, run: c.onToggleLightsDown }] : []),
+    { sep: true },
+    ...(c.onToggleWireNumbers ? [{ id: 'view-wire-numbers', label: 'Wire numbers', checked: c.wireNumbers, run: c.onToggleWireNumbers }] : []),
+    ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
+    ...(c.onToggleFromBehind ? [{ id: 'view-from-behind', label: 'From behind', checked: c.fromBehind, run: c.onToggleFromBehind }] : []),
+    ...(c.onToggleRulers ? [{ id: 'view-rulers', label: 'Rulers', checked: c.rulers, run: c.onToggleRulers }] : []),
+    ...(c.onClearGuides ? [{ id: 'view-clear-guides', label: 'Clear guides', run: c.onClearGuides }] : []),
+    { id: 'view-smart-guides', label: 'Smart guides', checked: c.smartGuides, run: c.onToggleGuides },
+    { id: 'view-bounding-box', label: 'Bounding box', checked: c.boundingBox, run: c.onToggleBoundingBox },
+    { id: 'view-show-selection', label: 'Selection on canvas', checked: c.showSelection, run: c.onToggleShowSelection },
+    { sep: true },
+    { id: 'view-panels', label: 'Hide panels', checked: Boolean(c.panelsHidden), run: c.onTogglePanels },
+    ...(c.onToggleRail ? [{ id: 'view-rail', label: 'Collapse panels to icons', checked: c.railCollapsed, run: c.onToggleRail }] : []),
+    { id: 'view-show-all', label: 'Show everything', disabled: !c.anyHidden, run: c.showAll },
+    ...(c.setTheme ? [
+      { sep: true },
+      { heading: 'Interface brightness' },
+      { id: 'view-theme-dark', label: 'Dark', radio: true, checked: c.theme !== 'daylight' && c.shade !== 'medium', run: () => c.setTheme('studio', 'full') },
+      { id: 'view-theme-medium-dark', label: 'Medium dark', radio: true, checked: c.theme !== 'daylight' && c.shade === 'medium', run: () => c.setTheme('studio', 'medium') },
+      { id: 'view-theme-medium-light', label: 'Medium light', radio: true, checked: c.theme === 'daylight' && c.shade === 'medium', run: () => c.setTheme('daylight', 'medium') },
+      { id: 'view-theme-light', label: 'Light', radio: true, checked: c.theme === 'daylight' && c.shade !== 'medium', run: () => c.setTheme('daylight', 'full') },
+    ] : []),
+  ];
+}
+
 export function layoutMenus(c) {
   const selected = c.selectedStripIds || [];
   const some = selected.length > 0;
@@ -23,7 +62,9 @@ export function layoutMenus(c) {
       { id: 'file-import', label: 'Place artwork (SVG)…', run: c.importArtwork },
       { sep: true },
       { id: 'file-install', label: 'Save to card…', disabled: !c.canInstall, run: c.install },
-      { id: 'file-info', label: 'Installation info', disabled: !c.canInfo, run: c.info },
+      { id: 'file-info', label: 'Installation info', attention: c.infoAttention, disabled: !c.canInfo, run: c.info },
+      { sep: true },
+      { id: 'file-preferences', label: 'Preferences…', run: c.openPreferences },
       ...(c.openWorkshop ? [{ sep: true }, { id: 'file-workshop', label: 'Workshop…', run: c.openWorkshop }] : []),
     ] },
     { id: 'edit', label: 'Edit', items: [
@@ -50,34 +91,7 @@ export function layoutMenus(c) {
       { id: 'select-inverse', label: 'Inverse', disabled: !visible.length,
         run: () => c.selectStrips?.(visible.map(strip => strip.id).filter(id => !selected.includes(id))) },
     ] },
-    { id: 'view', label: 'View', items: [
-      { id: 'view-zoom-in', label: 'Zoom in', shortcut: 'zoom-in', run: () => c.zoomBy?.(1.25) },
-      { id: 'view-zoom-out', label: 'Zoom out', shortcut: 'zoom-out', run: () => c.zoomBy?.(0.8) },
-      { id: 'view-fit', label: 'Fit artboard in window', shortcut: 'zoom-fit', run: c.fit },
-      { id: 'view-actual', label: 'Actual size', run: c.actual },
-      { id: 'view-selection', label: 'Zoom to selection', disabled: !some, run: c.zoomSelection },
-      { sep: true },
-      ...(c.onToggleWallView ? [{ id: 'view-wall', label: 'Wall view', checked: c.wallView, run: c.onToggleWallView }] : []),
-      { id: 'view-light', label: 'Light', checked: c.showLight, run: c.toggleLight },
-      { id: 'view-leds', label: 'LEDs', checked: c.showLeds, run: c.toggleLeds },
-      { sep: true },
-      ...(c.onToggleWireNumbers ? [{ id: 'view-wire-numbers', label: 'Wire numbers', checked: c.wireNumbers, run: c.onToggleWireNumbers }] : []),
-      ...(c.onToggleArtboard ? [{ id: 'view-artboard', label: 'Show artboard', checked: c.artboard, run: c.onToggleArtboard }] : []),
-      ...(c.onToggleFromBehind ? [{ id: 'view-from-behind', label: 'From behind', checked: c.fromBehind, run: c.onToggleFromBehind }] : []),
-      ...(c.onToggleRulers ? [{ id: 'view-rulers', label: 'Rulers', checked: c.rulers, run: c.onToggleRulers }] : []),
-      ...(c.onClearGuides ? [{ id: 'view-clear-guides', label: 'Clear guides', run: c.onClearGuides }] : []),
-      { id: 'view-smart-guides', label: 'Smart guides', checked: c.smartGuides, run: c.onToggleGuides },
-      { id: 'view-bounding-box', label: 'Bounding box', checked: c.boundingBox, run: c.onToggleBoundingBox },
-      { id: 'view-show-selection', label: 'Selection on canvas', checked: c.showSelection, run: c.onToggleShowSelection },
-      ...(c.setTheme ? [
-        { sep: true },
-        { heading: 'Interface brightness' },
-        { id: 'view-theme-dark', label: 'Dark', radio: true, checked: c.theme !== 'daylight' && c.shade !== 'medium', run: () => c.setTheme('studio', 'full') },
-        { id: 'view-theme-medium-dark', label: 'Medium dark', radio: true, checked: c.theme !== 'daylight' && c.shade === 'medium', run: () => c.setTheme('studio', 'medium') },
-        { id: 'view-theme-medium-light', label: 'Medium light', radio: true, checked: c.theme === 'daylight' && c.shade === 'medium', run: () => c.setTheme('daylight', 'medium') },
-        { id: 'view-theme-light', label: 'Light', radio: true, checked: c.theme === 'daylight' && c.shade !== 'medium', run: () => c.setTheme('daylight', 'full') },
-      ] : []),
-    ] },
+    { id: 'view', label: 'View', items: viewMenuItems(c) },
     { id: 'window', label: 'Window', items: [
       { id: 'window-tools', label: 'Tools', checked: c.toolsOpen, run: () => c.setToolsOpen?.(!c.toolsOpen) },
       ...(c.toolsOpen ? [

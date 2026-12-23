@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { toggleSpecs } from './harness/canvasView';
 
 // Wire keeps every strip tool. Test & Install is the check + install, not a
 // second copy of the strip list.
@@ -63,7 +64,7 @@ async function openLayoutTools(page: any, fixture: object) {
   }, fixture);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('layout-check-and-install')).toBeVisible();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
 }
 
 test('Wire keeps strip tools visible and drops the always-true first-to-last label', async ({ page }) => {
@@ -120,7 +121,7 @@ test('old Test & Install URL is a Card checklist, not a second strip editor', as
 
   await page.goto('/#screen=layout&mode=draw', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('layout-check-and-install')).toBeVisible();
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await expect(page.getByTestId('wire-plan')).toHaveCount(0);
   await expect(page.getByTestId('sheet-total')).toContainText('44 LEDs');
   const advanced = page.getByTestId('advanced-installation-tools');

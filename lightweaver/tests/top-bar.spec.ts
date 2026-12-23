@@ -1,0 +1,138 @@
+import { expect, test, type Page } from '@playwright/test';
+import { cardState } from './harness/cardStates';
+import { bootConnected } from './harness/interruptions';
+import { createPracticeCard } from './harness/practiceTiming';
+
+// The top bar, one row (Adrian, 2026-12-23): pages on the left, then the project;
+// on the right the preview controls, the card (name, Live, Save to card) and the account.
+
+const SHOTS = process.env.LW_TOP_BAR_SHOTS;
+const shot = async (page: Page, name: string) => { if (SHOTS) { await page.mouse.move(600, 600); await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
+const SESSION = { username: 'member', displayName: 'Studio member', role: 'owner', mustChangePassword: false };
+
+async function open(page: Page, { hash = '#screen=layout', width = 1440, signedIn = false } = {}) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('lw_layout_lights_down_v1', 'off'));
+  if (signedIn) await page.route('**/api/account/methods*', route => route.fulfill({ json: { enabled: true, google: true, email: true } }));
+  if (signedIn) await page.route('**/api/library/projects*', route => route.fulfill({ json: { projects: [] } }));
+  if (signedIn) await page.route('**/api/account/session*', route => route.fulfill({ json: { session: SESSION } }));
+  await bootConnected(page, createPracticeCard(cardState('playing'), { timing: 'fast' }), { hash });
+}
+const left = async (page: Page, id: string) => Math.round((await page.getByTestId(id).first().boundingBox())!.x);
+
+for (const width of [1440, 1240]) {
+  test(`Layout's bar is one row at ${width}px, in reading order, with the card's controls together`, async ({ page }) => {
+    await open(page, { width });
+    await expect(page.getByTestId('topbar-card-chip')).toBeVisible({ timeout: 30_000 });
+    const ids = ['topbar-brand', 'menu-button', 'room-switch', 'project-name-edit', 'layout-preview-play', 'layout-light', 'topbar-card-chip', 'layout-check-and-install', 'topbar-account'];
+    const xs = [];
+    for (const id of ids) xs.push(await left(page, id));
+    expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    const bar = await page.locator('header.topbar').evaluate(node => ({ scroll: node.scrollWidth, client: node.clientWidth, height: node.offsetHeight }));
+    expect(bar.scroll).toBeLessThanOrEqual(bar.client);
+    expect(bar.height).toBe(44);
+    await expect(page.getByTestId('room-switch')).toContainText('CardLayoutPatterns');
+    await expect(page.getByTestId('topbar-account')).toHaveText('Sign in');
+    await shot(page, `layout-${width}`);
+  });
+}
+
+test('Save to card holds one place on Layout and Patterns, and goes green only when the work differs', async ({ page }) => {
+  await open(page);
+  const layoutSave = page.getByTestId('layout-check-and-install');
+  await expect(layoutSave).toHaveAttribute('data-save-state', 'on-card', { timeout: 30_000 });
+  await expect(layoutSave).toHaveText('On the card');
+  const before = (await layoutSave.boundingBox())!;
+  await shot(page, 'layout-on-the-card');
+
+  await page.getByTestId('project-name-edit').click();
+  await page.getByTestId('project-name-input').fill('Changed');
+  await page.getByTestId('project-name-input').press('Enter');
+  await expect(layoutSave).toHaveAttribute('data-save-state', 'differs');
+  await expect(layoutSave).toHaveText('Save to card');
+  expect(await layoutSave.boundingBox()).toEqual(before);
+  await shot(page, 'layout-differs');
+
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Patterns' }).click();
+  const patternSave = page.locator('header').getByTestId('pattern-install-on-card');
+  await expect(patternSave).toHaveText('Save to card');
+  await expect(patternSave).toHaveAttribute('data-save-state', 'differs');
+  await expect(layoutSave).toHaveCount(0);
+  expect(await patternSave.boundingBox()).toEqual(before);
+  await shot(page, 'patterns-differs');
+
+  await page.getByTestId('room-switch').getByRole('button', { name: 'Card' }).click();
+  await expect(page.locator('header .lw-save-card')).toHaveCount(0);
+});
+
+test('Wiring, Arrange and Build stay where they are whichever is open', async ({ page }) => {
+  await open(page);
+  const tabs = page.getByTestId('layers-modes').getByRole('tab');
+  await page.getByTestId('mode-arrange').dispatchEvent('click');
+  await expect(tabs).toHaveCount(3);
+  const boxes = async () => Promise.all((await tabs.all()).map(async tab => { const box = (await tab.boundingBox())!; return [box.x, box.width]; }));
+  const arrange = await boxes();
+  await tabs.nth(0).click();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  expect(await boxes()).toEqual(arrange);
+  await tabs.nth(2).click();
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+  expect(await boxes()).toEqual(arrange);
+});
+
+test('Facing is set on the strip, shows by itself, and is still set after a reload', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('mode-arrange').dispatchEvent('click');
+  await expect(page.getByTestId('layout-preview-facing')).toHaveCount(0);
+  await expect(page.getByTestId('layout-preview-coverage')).toHaveCount(0);
+  await page.locator('[data-layer-ref^="strip"]').first().click();
+  const light = page.getByTestId('layout-light');
+  if (await light.getAttribute('aria-pressed') !== 'true') await light.click();
+  await expect(page.getByTestId('layout-light-wash').locator('circle').first()).toBeAttached();
+  await expect(page.getByTestId('layout-light-directed')).toHaveCount(0);
+
+  const angle = page.getByTestId('sadv-facing-angle');
+  await angle.fill('90');
+  await angle.press('Enter');
+  await expect(page.getByTestId('layout-light-directed')).toBeAttached();
+  await expect(page.getByTestId('layout-light-wash').locator('circle')).toHaveCount(0);
+  await angle.fill('0');
+  await angle.press('Enter');
+  await expect(page.getByTestId('layout-light-directed'), 'straight up is a direction too').toBeAttached();
+  await shot(page, 'facing');
+
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').layout?.strips?.[0]?.facingSet);
+  await expect.poll(saved).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('layout-light')).toBeVisible();
+  if (await light.getAttribute('aria-pressed') !== 'true') await light.click();
+  await expect(page.getByTestId('layout-light-directed')).toBeAttached();
+});
+
+test('the View menu and the zoom readout show the same list', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-view').click();
+  const labels = await page.getByTestId('menu-view-list').locator('.lw-menubar-label').allTextContents();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('layout-canvas-zoom').click();
+  const zoom = await page.getByRole('menu', { name: 'Zoom' }).locator('[role^="menuitem"] > span:first-child').allTextContents();
+  expect(zoom).toEqual(labels);
+  await shot(page, 'view-list');
+});
+
+test('signed in, the initial opens Account and Preferences', async ({ page }) => {
+  await open(page, { signedIn: true });
+  const account = page.getByTestId('topbar-account');
+  await expect(account).toHaveText('S', { timeout: 15_000 });
+  await account.click();
+  const menu = page.getByTestId('account-menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Account', 'Preferences']);
+  await shot(page, 'account-menu');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(account).toBeFocused();
+  await account.click();
+  await page.getByTestId('account-menu-preferences').click();
+  await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
+});

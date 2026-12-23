@@ -18,7 +18,7 @@ import {
   ledCssColor,
   restingLedAlpha,
 } from '../../../lib/previewVisuals.js';
-import { LightCone, OmniHalo } from '../shared/InspectorPrimitives.jsx';
+import { LightCone } from '../shared/InspectorPrimitives.jsx';
 import { WiringCordOverlay } from '../wire/WiringCordOverlay.jsx';
 import { WireBar } from '../wire/WireBar.jsx';
 import { WireJumperLayer } from '../wire/WireJumperLayer.jsx';
@@ -54,6 +54,7 @@ import './symmetry-offer.css';
 import './canvas-polish.css';
 import { tip } from '../../../lib/shortcuts.js';
 import { ZoomMenu } from './ZoomMenu.jsx';
+import { stripFacingAngle } from '../../../lib/stripFacing.js';
 import { offsetOutlinePath } from './selectionOutline.js';
 import { selectionTint } from '../layers/layerTints.js';
 import { PivotMark, SelectionBox, StripEndHandles, ROTATE_CURSOR_VALUE } from './SelectionBox.jsx';
@@ -194,8 +195,8 @@ export function LayoutCanvas({
   const hardware = useMemo(() => physicalStrips(strips), [strips]);
   const axisLine = useMemo(() => symmetryAxisLine(symmetry, hardware.filter(strip => !hidden[strip.id])), [symmetry, hardware, hidden]);
   const {
-    effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev, directedGlow,
-    showHeat, heatRadius = 0, showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
+    effectiveShowLight: lightShown, effectiveGlowMode, glowStdDev,
+    showLeds: ledsShown, layoutPatternFrame: patternFrame, layoutPreviewError, retryLayoutPreview, stripSamples, stripArrows,
     patternDrop = null, patternLanded = null, wiringMarker = null,
   } = lightPreview;
   // A pattern that just landed shows for LANDED_RUN_MS, then its token is spent.
@@ -380,7 +381,7 @@ export function LayoutCanvas({
     handleDragOver, handleDragLeave, handleDrop,
     startStripMove, startSelectionRotate, startSelectionScale, startStripEndDrag, chopStripAtEvent, toggleStripSel, selectStrip,
     togglePathSelection, setHoveredLayerId, setHoveredSubPathId,
-    onFitBoard, onFitGlide, onZoomActual, onZoomSelection, onNoteUndo, viewOptions,
+    onFitBoard, onNoteUndo, viewOptions, viewItems,
   } = interactionHandlers;
   // Status bar readouts: the cursor in millimetres from the artboard's corner, and the selection in words.
   const cursorMm = useMemo(() => {
@@ -769,10 +770,6 @@ export function LayoutCanvas({
               <filter id="lw-light-wash" x="-300%" y="-300%" width="700%" height="700%">
                 <feGaussianBlur stdDeviation={lightPx * 14}/>
               </filter>
-              <radialGradient id="heat-grad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="oklch(80% 0.2 30)" stopOpacity="1"/>
-                <stop offset="100%" stopColor="oklch(80% 0.2 30)" stopOpacity="0"/>
-              </radialGradient>
             </defs>
 
             {mode === 'wire' && compiledWiring && (
@@ -818,20 +815,6 @@ export function LayoutCanvas({
             )}
             {showSvgWiring && svgWireGeometry?.jumpers.length > 0 &&
               <SvgJumperLines jumpers={svgWireGeometry.jumpers} selected={selStripId} runColors={gpioColors.runColors}/>}
-
-            {/* ── Coverage heat map ── */}
-            {showHeat && (
-              <g style={{ pointerEvents: 'none' }}>
-                {strips.filter(s => !hidden[s.id]).flatMap(s =>
-                  s.pixels.map((px, i) => (
-                    <circle key={`${s.id}-heat-${i}`} cx={px.x} cy={px.y}
-                            r={heatRadius > 0 ? heatRadius : vbScale * 18}
-                            fill="url(#heat-grad)" opacity={0.22}
-                            style={{ mixBlendMode: 'screen' }}/>
-                  ))
-                )}
-              </g>
-            )}
 
             {/* ── Selected layer glow (only when selected from panel, not canvas path-click) ── */}
             {selLayer && !selStripId && pathSel.length === 0 && (() => {
@@ -931,37 +914,42 @@ export function LayoutCanvas({
             ))}
 
             {/* ── Light visualization ── */}
-            {effectiveShowLight && !litActive && !directedGlow && !wallView && (
+            {effectiveShowLight && !litActive && !wallView && (
               <g filter="url(#lw-light-wash)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-wash">
-                {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
+                {strips.map(s => !hidden[s.id] && stripFacingAngle(s) === null && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
                   return <circle key={`${s.id}-w${i}`} cx={pt.x} cy={pt.y} r={lightPx * 30} fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} opacity={Math.min(1, 0.11 * ledGlow)}/>;
                 }))}
               </g>
             )}
             {effectiveShowLight && !litActive && !wallView && (
-              <g filter={directedGlow ? undefined : 'url(#lw-light-glow)'} style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
-                {strips.map(s => !hidden[s.id] && (stripSamples[s.id] || []).map((pt, i) => {
+              <g filter="url(#lw-light-glow)" style={{ mixBlendMode: 'screen', pointerEvents: 'none' }}>
+                {strips.map(s => !hidden[s.id] && stripFacingAngle(s) === null && (stripSamples[s.id] || []).map((pt, i) => {
                   const stripFrame = layoutPatternFrame.get(s.id);
-                  const lightColor = rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color);
-                  const reach = lightPx * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
-                  const intensity = Math.min(1, (s.id === selStripId ? 0.42 : 0.28) * ledGlow);
-                  if (directedGlow) {
-                    const isOmni = s.emit === 'omni';
-                    const tangentAngle = Math.atan2(pt.ty || 0, pt.tx || 1) * 180 / Math.PI + 90;
-                    const angle = Number.isFinite(Number(s.angle)) ? Number(s.angle) : tangentAngle;
-                    return isOmni
-                      ? <OmniHalo key={`${s.id}-${i}`} uid={`${s.id}-${i}`} cx={pt.x} cy={pt.y} color={lightColor} reach={reach * 0.72} intensity={intensity}/>
-                      : <LightCone key={`${s.id}-${i}`} uid={`${s.id}-${i}`} cx={pt.x} cy={pt.y} angle={angle} color={lightColor} reach={reach} intensity={intensity}/>;
-                  }
                   return (
                     <circle key={`${s.id}-${i}`}
                             cx={pt.x} cy={pt.y}
                             r={lightPx * 13}
-                            fill={lightColor}
+                            fill={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)}
                             opacity={Math.min(1, 0.2 * ledGlow)}/>
                   );
                 }))}
+              </g>
+            )}
+            {/* A strip aimed one way (Facing, in its Advanced settings) throws its light that way. */}
+            {effectiveShowLight && !litActive && !wallView && strips.some(s => !hidden[s.id] && stripFacingAngle(s) !== null) && (
+              <g style={{ mixBlendMode: 'screen', pointerEvents: 'none' }} data-testid="layout-light-directed">
+                {strips.map(s => {
+                  const facing = hidden[s.id] ? null : stripFacingAngle(s);
+                  if (facing === null) return null;
+                  const stripFrame = layoutPatternFrame.get(s.id);
+                  const reach = lightPx * (effectiveGlowMode === 'inward' ? 24 : effectiveGlowMode === 'outward' ? 50 : 38);
+                  const intensity = Math.min(1, (s.id === selStripId ? 0.42 : 0.28) * ledGlow);
+                  return (stripSamples[s.id] || []).map((pt, i) => (
+                    <LightCone key={`${s.id}-${i}`} uid={`${s.id}-${i}`} cx={pt.x} cy={pt.y} angle={facing}
+                               color={rgbCss(stripFrame?.leds?.[i] || stripFrame, s.color)} reach={reach} intensity={intensity}/>
+                  ));
+                })}
               </g>
             )}
 
@@ -1840,7 +1828,7 @@ export function LayoutCanvas({
              the old chip: hovering or focusing it opens the full readouts upward. ── */}
         {chrome ? (
           <div className="lw-status-bar" data-testid="canvas-status-bar" role="group" aria-label="Canvas status">
-            <span className="sb-seg sb-zoom"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span>
+            <span className="sb-seg sb-zoom"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" items={viewItems}/></span>
             <span className="sb-seg sb-cursor" data-testid="canvas-status-cursor">{cursorMm ? <>X <b>{cursorMm.x}</b> Y <b>{cursorMm.y}</b> mm</> : <span className="sb-dim">X – Y – mm</span>}</span>
             <span className="sb-seg sb-selection" data-testid="canvas-status-selection">{selectionSummary}</span>
             {wireHint && <span className="sb-seg sb-hint" data-testid="canvas-status-hint">{wireHint}</span>}
@@ -1855,7 +1843,7 @@ export function LayoutCanvas({
                     <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
                   </div>
                   <div className="la-overlay br">
-                    <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'all around' : `${existingStrip.angle || 0}°`) : '—'}</span></div>
+                    <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (stripFacingAngle(existingStrip) === null ? 'all around' : `${stripFacingAngle(existingStrip)}°`) : '—'}</span></div>
                   </div>
                 </div>
               </div>
@@ -1875,11 +1863,11 @@ export function LayoutCanvas({
                 <div><span className="k">leds</span><span className="v">{totalLeds.toLocaleString()}</span></div>
               </div>
               <div className="la-overlay br">
-                <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (existingStrip.emit === 'omni' ? 'all around' : `${existingStrip.angle || 0}°`) : '—'}</span></div>
+                <div title="Emit: which way the LEDs point"><span className="k">facing</span><span className="v">{existingStrip ? (stripFacingAngle(existingStrip) === null ? 'all around' : `${stripFacingAngle(existingStrip)}°`) : '—'}</span></div>
                 {cursorSvgPt && (
                   <div className="la-canvas-cursor"><span className="k">cursor</span><span className="v">{cursorSvgPt.x.toFixed(0)} · {cursorSvgPt.y.toFixed(0)}</span></div>
                 )}
-                <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" onFit={onFitGlide} onActual={onZoomActual} onSelection={onZoomSelection} view={viewOptions}/></span></div>
+                <div><span className="k">zoom</span><span className="v"><ZoomMenu zoom={zoom} above testId="layout-canvas-zoom" items={viewItems}/></span></div>
               </div>
             </div>
           </div>

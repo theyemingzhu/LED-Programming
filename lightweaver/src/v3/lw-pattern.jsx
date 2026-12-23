@@ -84,7 +84,7 @@ import { markCardEditIntentAbandoned } from '../lib/cardEditIntent.js';
 import { openCardFlow } from '../lib/cardFlowEntry.js';
 import { deriveCardAccess } from '../lib/cardAccess.js';
 import { evaluateCardInstallGate, STAGED_WIRING_CONFLICT_MESSAGE } from '../lib/cardInstallGate.js';
-import { currentInstallation, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
+import { currentInstallation, lifecycleLabel, structurallyInstalledRecord } from '../lib/projectLifecycle.js';
 import { mergeCardLooksIntoController, noteLooksRemovedByOwner, readCardLooksController } from '../lib/lookLossGuard.js';
 import { clearPendingCardSave, pendingSaveHeldByCard, readPendingCardSave, writePendingCardSave } from '../lib/pendingCardSave.js';
 import {
@@ -188,6 +188,7 @@ import { SwatchFilter } from '../components/layout/layers/SwatchFilter.jsx';
 import { matchesFilters, matchesSearch, swatchFacets } from '../lib/swatchFilter.js';
 import { STUDIO_ROUTE_EVENT } from '../lib/studioRoute.js';
 import { RoomSlot } from '../components/RoomSlot.jsx';
+import { SaveToCardButton } from '../components/topbar/SaveToCardButton.jsx';
 
 // Opening a saved look writes its section looks onto the patch board. A side is
 // not a patch, so its look is written through the symmetry, the way the look
@@ -4124,20 +4125,25 @@ function writeSectionDisplayOrder(projectId, ids) {
                 )}
               </div>
               </RoomSlot>
-              <RoomSlot name="primary" active={active}>
-              <div className="pm-actions">
-                <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
-                <button
-                  className={`btn${cardBlackedOut ? '' : ' primary'}`}
+              {/* Save to card sits in the top bar, in the place Layout has it. */}
+              <RoomSlot name="save" active={active}>
+                <SaveToCardButton
+                  connected={connected}
+                  onCard={!hasUnsavedLookChanges && lifecycleLabel(projectLifecycle) === 'Installed on card'}
+                  quiet={cardBlackedOut || editingProjectOnly}
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
                   title={editingProjectOnly
                     ? 'This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.'
-                    : 'Install the current look on the card'}
+                    : 'Save to card: install the current look and this project on the card'}
                   onClick={savePreviewToCard}
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}
                   data-testid="pattern-install-on-card"
-                >{I.bolt}{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : 'Save project to card'}</button>
+                >{editingProjectOnly ? 'Studio only' : cardSave.status === 'pending' ? (saveRestarting ? 'Restarting card…' : 'Sending…') : savingLayoutCopy ? 'Saving layout…' : installPreparing ? 'Checking card…' : currentSave ? 'Saved to card' : cardSave.status === 'failed' ? 'Retry card save' : null}</SaveToCardButton>
+              </RoomSlot>
+              <RoomSlot name="primary" active={active}>
+              <div className="pm-actions">
+                <ListenToggle pattern={sel} compReacts={compReacts} connected={connected} cardLink={cardLink} cardHost={cardHost} />
                 {/* Renders whenever a card is paired, not only while
                     `connected` — the uncertain states (reassociating,
                     booting, a mismatch resolving) are exactly when an owner

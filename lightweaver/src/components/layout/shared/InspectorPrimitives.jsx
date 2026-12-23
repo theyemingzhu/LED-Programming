@@ -71,8 +71,6 @@ export const TbIcon = {
   pause: <svg viewBox="0 0 16 16">{LW.pause}</svg>,
   bulb: <svg viewBox="0 0 16 16">{LW.bulb}</svg>,
   grid: <svg viewBox="0 0 16 16">{LW.leds}</svg>,
-  facing: <svg viewBox="0 0 16 16">{LW.facing}</svg>,
-  heat: <svg viewBox="0 0 16 16">{LW.heat}</svg>,
   strip: <svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="2"/><path d="M7 9v6M11 9v6M15 9v6"/></svg>,
   check: <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 6"/></svg>,
   eye: <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>,
@@ -208,22 +206,6 @@ export function LightCone({ uid, cx, cy, angle, color, reach = 90, intensity = 0
         opacity={0.9}
         style={{ mixBlendMode: 'screen' }}
       />
-    </>
-  );
-}
-
-export function OmniHalo({ uid, cx, cy, color, reach = 90, intensity = 0.5 }) {
-  const gid = `ohg-${uid}`;
-  return (
-    <>
-      <defs>
-        <radialGradient id={gid} cx={cx} cy={cy} r={reach} gradientUnits="userSpaceOnUse">
-          <stop offset="0%"   stopColor={color} stopOpacity={0.8 * intensity}/>
-          <stop offset="60%"  stopColor={color} stopOpacity={0.2 * intensity}/>
-          <stop offset="100%" stopColor={color} stopOpacity="0"/>
-        </radialGradient>
-      </defs>
-      <circle cx={cx} cy={cy} r={reach} fill={`url(#${gid})`} style={{ mixBlendMode: 'screen' }}/>
     </>
   );
 }

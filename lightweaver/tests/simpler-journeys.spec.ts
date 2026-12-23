@@ -279,14 +279,14 @@ test('[C8] "Yes, and add another strip" keeps the first strip and opens the port
 });
 
 
-test('[G1] the top bar has no primary action, so each screen keeps one primary', async ({ page }) => {
+test('[G1] the top bar has no primary of its own: only Save to card may be one, so each screen keeps one', async ({ page }) => {
   test.setTimeout(90_000);
   await bootSetUp(page);
   for (const hash of ['#screen=card&section=setup', '#screen=pattern', '#screen=layout&mode=draw', '#screen=playlist']) {
     await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
-    const projects = page.locator('header').getByRole('button', { name: 'Projects', exact: true });
+    const projects = page.getByTestId('topbar-brand');
     await expect(projects).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('header .top-right .primary'), `${hash}: the top bar has no primary`).toHaveCount(0);
+    await expect(page.locator('header .primary:not(.lw-save-card)'), `${hash}: the top bar has no primary`).toHaveCount(0);
     await expect(projects).toBeEnabled();
   }
 });

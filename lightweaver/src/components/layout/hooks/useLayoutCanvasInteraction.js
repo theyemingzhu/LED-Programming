@@ -173,8 +173,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
   const [showLight, setShowLight]   = useState(false);
   const [showLeds, setShowLeds]     = useState(true);
   const [glowMode, setGlowMode]     = useState('dots');
-  const [directedGlow, setDirectedGlow] = useState(false);
-  const [showHeat, setShowHeat]     = useState(false);
   const [lightMenuOpen, setLightMenuOpen] = useState(false);   // Light disclosure popover
   const [previewTime, setPreviewTime] = useState(0);
   // Play / Pause is the clock of the Light preview, not a second preview:
@@ -1843,8 +1841,6 @@ export function useLayoutCanvasInteraction(ctx, deps) {
     previewPlaying, togglePreviewPlaying,
     showLeds, setShowLeds,
     glowMode, setGlowMode,
-    directedGlow, setDirectedGlow,
-    showHeat, setShowHeat,
     lightMenuOpen, setLightMenuOpen,
     enableLightPreview,
     effectiveGlowMode, effectiveShowLight, glowStdDev,

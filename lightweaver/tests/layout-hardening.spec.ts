@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { DESKTOP_TAP, MIN_TAP } from './harness/tapSize';
+import { toggleSpecs } from './harness/canvasView';
 
 async function gotoLayout(page: any) {
   await page.addInitScript(() => localStorage.clear());
@@ -213,7 +214,7 @@ test('Layout touch targets follow the 36px phone and 44px tablet contract', asyn
   expect(box?.height).toBeGreaterThanOrEqual(MIN_TAP);
   await page.evaluate(() => { window.location.hash = '#screen=layout&mode=draw'; });
   // Specialist tools stay behind the top-level Advanced disclosure.
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   const advanced = page.getByTestId('advanced-installation-tools');
   box = await advanced.locator('summary').first().boundingBox();
   expect(box?.height).toBeGreaterThanOrEqual(MIN_TAP);
@@ -269,7 +270,7 @@ test('mode toolbar only presents tools that apply while keeping secondary groups
 
   await expect(page.getByTitle('Split one physical strip where the wire jumps to a new spot.')).toHaveCount(0);
   await expect(page.getByTitle('Join two strips into one continuous run.')).toHaveCount(0);
-  await page.getByTestId('layout-specs-trigger').click();
+  await toggleSpecs(page);
   await page.getByText('Wiring & hardware', { exact: true }).click();
   await page.getByText('Advanced mapping', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Split a strip mid-wire' })).toBeVisible();

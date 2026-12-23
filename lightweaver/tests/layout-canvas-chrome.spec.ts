@@ -103,12 +103,12 @@ test('a guide is dragged out of the ruler, moved, and cleared from the View menu
   await page.mouse.up();
   await expect(page.getByTestId('canvas-guide')).toHaveCount(1);
   await page.getByTestId('layout-canvas-zoom').click();
-  await page.getByTestId('view-menu-clear-guides').click();
+  await page.getByTestId('zoom-menu-view-clear-guides').click();
   await expect(page.getByTestId('canvas-guide')).toHaveCount(0);
 
   // Rulers can be turned off from the View menu, and stay off.
   await page.getByTestId('layout-canvas-zoom').click();
-  await page.getByTestId('view-menu-rulers').click();
+  await page.getByTestId('zoom-menu-view-rulers').click();
   await expect(page.getByTestId('canvas-ruler-top')).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('control-bar')).toBeVisible();

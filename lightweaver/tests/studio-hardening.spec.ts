@@ -4,6 +4,7 @@ import { buildCardRuntimePackageFromProject } from '../src/lib/cardRuntimeProjec
 import { compileWiring } from '../src/lib/wiringCompiler.js';
 import { projectAction } from './harness/projectActions';
 import { openStudioPlace } from './harness/rooms';
+import { openPreferences } from './harness/canvasView';
 
 const DEFAULT_PROJECT = migrateProject(createDefaultProject());
 const DEFAULT_RUNTIME = buildCardRuntimePackageFromProject({
@@ -306,7 +307,7 @@ async function importSeededProjectFileThroughTopBar(page: any, recordId: string)
     const records = JSON.parse(localStorage.getItem('lw_project_library_v1') || '{}').records || [];
     return records.find((record: any) => record.id === id)?.project;
   }, recordId);
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByTestId('topbar-brand').click();
   const loadDialog = page.getByRole('dialog', { name: 'Projects' });
   // Headless Chromium has the open picker it cannot answer; use the file input path.
   await page.evaluate(() => { (window as any).showOpenFilePicker = undefined; });
@@ -461,7 +462,7 @@ test('Settings installs the exact requested revision when an edit happens during
     // project (the redundant-install gate would truthfully send nothing).
     seedStaleInstall: true,
   });
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await openPreferences(page);
   const name = page.locator('.set-row', { hasText: 'Project name' }).locator('input');
   await name.fill('Revision one');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
@@ -491,7 +492,7 @@ test('Settings records a current install only after exact card read-back', async
   // A card that already holds this exact project would make Install a
   // truthful no-op (redundant-install gate); this test is about the write.
   await mockConnectedCard(page, 'lw-studio-hardening', { seedStaleInstall: true });
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await openPreferences(page);
   const name = page.locator('.set-row', { hasText: 'Project name' }).locator('input');
   await name.fill('Exact settings install');
   await clickInstallOnCard(page);
@@ -512,7 +513,7 @@ test('a stale revision-zero install acknowledgement cannot label a replacement p
     // hold this exact project or there is genuinely nothing to send.
     seedStaleInstall: true,
   });
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await openPreferences(page);
   await clickInstallOnCard(page);
   await expect.poll(() => configRequested).toBe(true);
 
@@ -974,7 +975,7 @@ test('Settings controls expose stable accessible names', async ({ page }) => {
 });
 
 test('Daylight is a complete supported theme', async ({ page }) => {
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await openPreferences(page);
   await page.getByRole('button', { name: 'Daylight', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'daylight');
   const oklch = (value: string) => {
@@ -1100,7 +1101,7 @@ test('top-bar file import Escape preserves the active browser-library record', a
 test('replacement dialog traps keyboard focus and restores its trigger', async ({ page }) => {
   await openPreferences(page);
   await page.getByRole('textbox', { name: 'Project name' }).fill('Current Mandala');
-  await page.getByTestId('topbar-projects').click();
+  await page.getByTestId('topbar-brand').click();
   const trigger = page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'New project', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Replace current project?' });

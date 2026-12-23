@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openMenu } from './harness/menus';
 
 // The Layout canvas follows Illustrator: scroll zooms at the pointer, V/H/Z are
 // tools, Cmd +/- and F move the camera, and strips copy, snap and delete the
@@ -180,7 +181,7 @@ test('the Zoom tool doubles at the click and Alt-click halves it again', async (
 
 test('Cmd/Ctrl with + and - step the zoom; Cmd/Ctrl+1 is left to the browser', async ({ page }) => {
   await openTwoLines(page);
-  const readout = page.getByTestId('layout-zoom-percentage');
+  const readout = page.getByTestId('layout-canvas-zoom');
   const percent = async () => Number((await readout.textContent())!.replace('%', ''));
   const start = await percent();
   await page.keyboard.press('Control+=');
@@ -208,41 +209,39 @@ test('F fits everything and the View menu zooms to the selected strip', async ({
   await page.waitForTimeout(300);
   const fitAll = await view(page);
   await clickStrip(page, 'strip-2');
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('zoom-menu-selection').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('zoom-menu-view-selection').click();
   await expect.poll(async () => (await view(page)).w).toBeLessThan(fitAll.w);
   // Nothing selected: Zoom to selection frames everything, as F does.
   await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('zoom-menu-selection').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('zoom-menu-view-selection').click();
   await expect.poll(async () => (await view(page)).w).toBeCloseTo(fitAll.w, 1);
 });
 
-test('the zoom percentage opens a menu of Fit all, 100% and Zoom to selection', async ({ page }) => {
+test('the zoom percentage opens the View list', async ({ page }) => {
   await openTwoLines(page);
-  const trigger = page.getByTestId('layout-zoom-percentage');
+  const trigger = page.getByTestId('layout-canvas-zoom');
   await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
   await trigger.click();
   const menu = page.getByRole('menu', { name: 'Zoom' }).first();
   await expect(menu).toBeVisible();
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveCount(5);
-  await expect(items.nth(0)).toContainText('Fit all');
-  await expect(items.nth(0).locator('kbd')).toHaveText('F');
-  await expect(items.nth(1).locator('kbd')).toHaveCount(0);
+  for (const name of ['Zoom in', 'Zoom out', 'Fit all', 'Actual size (100%)', 'Zoom to selection']) await expect(items.filter({ hasText: name })).toHaveCount(1);
+  await expect(items.filter({ hasText: 'Fit all' }).locator('kbd')).not.toBeEmpty();
   await expect(items.nth(0)).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByTestId('view-menu-shortcuts')).toBeFocused();
+  await expect(page.getByTestId('zoom-menu-view-theme-light')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
   await trigger.click();
-  await page.getByRole('menuitem', { name: /^100%/ }).click();
+  await page.getByRole('menuitem', { name: /^Actual size/ }).click();
   await expect(trigger).toHaveText('100%');
 });
 
@@ -333,9 +332,9 @@ test('H is the Hand, not hide; the View menu shows everything again', async ({ p
   await page.keyboard.press('h');
   expect(await opacityOf('strip-2')).not.toBe('0.25');
   await page.keyboard.press('v');
-  const trigger = page.getByTestId('layout-zoom-percentage');
+  const trigger = page.getByTestId('layout-canvas-zoom');
   await trigger.click();
-  await expect(page.getByTestId('view-menu-show-all')).toBeDisabled();
+  await expect(page.getByTestId('zoom-menu-view-show-all')).toBeDisabled();
   await page.keyboard.press('Escape');
   await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', { key: '3', code: 'Digit3', ctrlKey: true, bubbles: true, cancelable: true });
@@ -384,8 +383,8 @@ test('the View menu hides the panels, and Tab is always the way through the page
   await page.keyboard.press('Tab');
   await expect(la).not.toHaveClass(/la--panels-hidden|la--side-hidden/);
 
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('view-menu-panels').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('zoom-menu-view-panels').click();
   await expect(la).toHaveClass(/la--panels-hidden/);
   await page.getByTestId('layout-show-panels').click();
   await expect(la).not.toHaveClass(/la--panels-hidden/);
@@ -394,14 +393,14 @@ test('the View menu hides the panels, and Tab is always the way through the page
 test('the View menu turns smart guides on and off and remembers it', async ({ page }) => {
   await openTwoLines(page);
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBeNull();
-  const trigger = page.getByTestId('layout-zoom-percentage');
+  const trigger = page.getByTestId('layout-canvas-zoom');
   await trigger.click();
-  await expect(page.getByTestId('view-menu-guides')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('view-menu-guides').click();
+  await expect(page.getByTestId('zoom-menu-view-smart-guides')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('zoom-menu-view-smart-guides').click();
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBe('off');
   await trigger.click();
-  await expect(page.getByTestId('view-menu-guides')).toHaveAttribute('aria-checked', 'false');
-  await page.getByTestId('view-menu-guides').click();
+  await expect(page.getByTestId('zoom-menu-view-smart-guides')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('zoom-menu-view-smart-guides').click();
   expect(await page.evaluate(() => localStorage.getItem('lw_smart_guides_v1'))).toBe('on');
 });
 test('dragging a strip near another snaps it and draws a thin guide', async ({ page }) => {
@@ -422,8 +421,8 @@ test('dragging a strip near another snaps it and draws a thin guide', async ({ p
 
   // With guides off the same drag lands where the pointer put it.
   await page.keyboard.press('Control+z');
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('view-menu-guides').click();
+  await page.getByTestId('layout-canvas-zoom').click();
+  await page.getByTestId('zoom-menu-view-smart-guides').click();
   await clickStrip(page, 'strip-2');
   const again = await centreOf(page, 'strip-2');
   await page.mouse.move(again.x, again.y);
@@ -472,10 +471,10 @@ test('hovering a row in the Layers panel lights its strip on the artwork', async
   await expect(page.getByTestId('row-hover-halo-strip-1')).toHaveCount(0);
 });
 
-test('the View menu opens the keyboard shortcuts sheet', async ({ page }) => {
+test('the Help menu opens the keyboard shortcuts sheet', async ({ page }) => {
   await openTwoLines(page);
-  await page.getByTestId('layout-zoom-percentage').click();
-  await page.getByTestId('view-menu-shortcuts').click();
+  await openMenu(page, 'help');
+  await page.getByTestId('menu-item-help-keys').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

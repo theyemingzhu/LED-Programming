@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { fitAll, zoomIn, zoomOut } from './harness/canvasView';
 
 // The selection is drawn in full only while the pointer is over the canvas (a side panel or the top bar is not).
 const overCanvas = (page: any) => page.getByTestId('layout-stage').hover({ position: { x: 40, y: 200 } });
@@ -36,13 +37,13 @@ test('selected identity stays compact and its overlays leave the strip grabbable
   await expect(label).toHaveCSS('pointer-events', 'all');
   await expect(hit).toHaveCSS('cursor', 'grab');
   for (const zoomedOut of [false, true]) {
-    if (zoomedOut) for (let i = 0; i < 8; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    if (zoomedOut) for (let i = 0; i < 8; i++) await zoomOut(page);
     await overCanvas(page);
     expect(await screenSize(halo, 'stroke-width')).toBeCloseTo(4.5, 1);
     expect(await screenSize(core, 'stroke-width')).toBeCloseTo(2.25, 1);
     expect(await screenSize(label.locator('text').first(), 'font-size')).toBeCloseTo(11, 1);
   }
-  await page.getByRole('button', { name: 'Fit all', exact: true }).click();
+  await fitAll(page);
   await overCanvas(page);
   const box = await hit.boundingBox();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
@@ -110,10 +111,9 @@ for (const viewport of [
 
 async function zoomToTerminal(page: any, controlTitle: string) {
   const svg = page.locator('.lw-viewport svg');
-  const zoomControl = page.getByRole('button', { name: controlTitle, exact: true });
   for (let index = 0; index < 80; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
-    await zoomControl.click();
+    await (controlTitle === 'Zoom in' ? zoomIn(page) : zoomOut(page));
     await overCanvas(page);
     try {
       await expect.poll(() => svg.getAttribute('viewBox'), {
@@ -131,16 +131,15 @@ async function zoomToTerminal(page: any, controlTitle: string) {
     }
   }
   const lastViewBox = await svg.getAttribute('viewBox');
-  const zoomPercentage = await page.getByTestId('layout-zoom-percentage').textContent();
+  const zoomPercentage = await page.getByTestId('layout-canvas-zoom').textContent();
   throw new Error(`${controlTitle} did not reach its terminal clamp within 80 clicks (zoom ${zoomPercentage}, viewBox ${lastViewBox}).`);
 }
 
 async function fitSelectionView(page: any) {
   const svg = page.locator('.lw-viewport svg');
-  const fitAll = page.getByRole('button', { name: 'Fit all' });
   for (let index = 0; index < 10; index += 1) {
     const previousViewBox = await svg.getAttribute('viewBox');
-    await fitAll.click();
+    await fitAll(page);
     await overCanvas(page);
     try {
       await expect.poll(() => svg.getAttribute('viewBox'), {

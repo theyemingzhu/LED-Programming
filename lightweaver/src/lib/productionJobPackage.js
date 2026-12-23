@@ -72,7 +72,7 @@ const SNAPSHOT_KEYS = ['devices', 'id', 'layout', 'name', 'version'];
 const SNAPSHOT_LAYOUT_KEYS = ['patchBoard', 'strips', 'wiring'];
 const SNAPSHOT_DEVICES_KEYS = ['standaloneController'];
 const STRIP_REQUIRED_KEYS = ['id', 'name', 'pixelCount'];
-const STRIP_OPTIONAL_KEYS = ['angle', 'brightness', 'closed', 'color', 'emit', 'generatedLayout', 'hueShift', 'kaleidoscope', 'layoutRole', 'pathData', 'patternId', 'pixels', 'reflectionPointDraft', 'reversed', 'sourceLayerId', 'sourcePathId', 'speed', 'svgLength', 'visible', 'x', 'y'];
+const STRIP_OPTIONAL_KEYS = ['angle', 'brightness', 'closed', 'color', 'emit', 'facingSet', 'generatedLayout', 'hueShift', 'kaleidoscope', 'layoutRole', 'pathData', 'patternId', 'pixels', 'reflectionPointDraft', 'reversed', 'sourceLayerId', 'sourcePathId', 'speed', 'svgLength', 'visible', 'x', 'y'];
 const STANDALONE_KEYS = ['activeLookId', 'controls', 'defaultLook', 'led', 'looks', 'outputs', 'playlist', 'runtimeMode'];
 const STANDALONE_OPTIONAL_KEYS = ['activeLookId', 'looks', 'runtimeMode'];
 const STANDALONE_REQUIRED_KEYS = STANDALONE_KEYS.filter(key => !STANDALONE_OPTIONAL_KEYS.includes(key));
