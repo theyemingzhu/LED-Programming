@@ -30,6 +30,13 @@ export function selectedOverlayIn(grouping, selection) {
   return (grouping.overlays || []).find(overlay => overlay.id === selection.overlayId) || null;
 }
 
+// Delete and Backspace anywhere on the artwork: the canvas says how to remove the
+// overlay it is working on, and the Layout keys ask for it before any strip.
+let remover = null;
+export const setOverlayRemover = remove => { remover = remove; };
+/** Removes the selected overlay and returns its name, or null when none is selected. */
+export const removeSelectedOverlay = () => remover?.() ?? null;
+
 // A drag or a dial writes many times a second. They become one Undo step: a
 // write counts as a new step only when the last write to the same overlay was
 // a while ago.
