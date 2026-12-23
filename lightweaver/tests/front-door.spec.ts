@@ -948,3 +948,23 @@ test('the Privacy and help address opens straight away for a signed-out visitor'
   await expect(page.getByTestId('privacy-help')).toBeVisible();
   await expect(page.locator('aside.rail')).toHaveCount(0);
 });
+
+test('someone already signed in can open the welcome page by its own link and go on to the Studio', async ({ page }) => {
+  await strangerAt(page, '#screen=welcome', { role: 'owner', storage: { lw_setup_skip_v1: '1' } });
+  const door = page.getByTestId('front-door');
+  await expect(door).toBeVisible();
+  await expect(door.getByRole('button', { name: 'Continue, you are signed in' })).toBeVisible();
+  await expect(door.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+  await expect(door.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+  await door.getByTestId('front-door-studio').click();
+  await expect(page.getByTestId('room-switch')).toBeVisible();
+  await expect(door).toHaveCount(0);
+});
+
+test('looking at the welcome page by its link does not use up a first visit', async ({ page }) => {
+  await strangerAt(page, '#screen=welcome');
+  await expect(page.getByTestId('front-door').getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await page.goto('about:blank');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('front-door')).toBeVisible();
+});

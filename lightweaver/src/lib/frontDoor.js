@@ -60,11 +60,21 @@ export function wantsFrontDoor({ entryHash, storage, win }) {
     && !isAutomatedBrowser(win);
 }
 
+function namedScreen(hash) {
+  const body = String(hash || '').replace(/^#/, '');
+  if (!body.includes('=')) return null;
+  return new URLSearchParams(body).get('screen')?.toLowerCase() ?? null;
+}
+
 // The privacy and help screen: #screen=about. Reachable by anyone.
 export function namesAbout(hash) {
-  const body = String(hash || '').replace(/^#/, '');
-  if (!body.includes('=')) return false;
-  return new URLSearchParams(body).get('screen')?.toLowerCase() === 'about';
+  return namedScreen(hash) === 'about';
 }
 
 export const ABOUT_HASH = '#screen=about';
+
+// The welcome page by name: #screen=welcome. The bare address only shows it on
+// a first visit, so this is how anyone who already uses the Studio sees it.
+export function namesWelcome(hash) {
+  return namedScreen(hash) === 'welcome';
+}
