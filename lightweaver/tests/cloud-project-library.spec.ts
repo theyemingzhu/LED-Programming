@@ -1128,7 +1128,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
 
-    const actions = ['menu-button', 'topbar-account'];
+    const actions = ['topbar-project-switcher', 'topbar-account'];
     const boxes = [];
     for (const id of actions) {
       const action = page.getByTestId(id);

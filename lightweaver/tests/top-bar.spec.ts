@@ -136,3 +136,12 @@ test('signed in, the initial opens Account and Preferences', async ({ page }) =>
   await page.getByTestId('account-menu-preferences').click();
   await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
 });
+
+test('on a phone, signed out, Preferences is in Home under More', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#screen=layout', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('topbar-brand').click();
+  await page.getByLabel('More project pages').selectOption('preferences');
+  await expect(page.getByRole('heading', { name: 'Preferences', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('projects-panel')).toHaveCount(0);
+});

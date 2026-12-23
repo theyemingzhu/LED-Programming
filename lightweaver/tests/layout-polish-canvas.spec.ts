@@ -212,11 +212,12 @@ test('F fits everything and the View menu zooms to the selected strip', async ({
   await page.getByTestId('layout-canvas-zoom').click();
   await page.getByTestId('zoom-menu-view-selection').click();
   await expect.poll(async () => (await view(page)).w).toBeLessThan(fitAll.w);
-  // Nothing selected: Zoom to selection frames everything, as F does.
+  // Nothing selected: Zoom to selection has nothing to zoom to; Fit all frames everything, as F does.
   await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
   await page.getByTestId('layout-canvas-zoom').click();
-  await page.getByTestId('zoom-menu-view-selection').click();
+  await expect(page.getByTestId('zoom-menu-view-selection')).toBeDisabled();
+  await page.getByTestId('zoom-menu-view-fit').click();
   await expect.poll(async () => (await view(page)).w).toBeCloseTo(fitAll.w, 1);
 });
 

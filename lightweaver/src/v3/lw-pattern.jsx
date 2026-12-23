@@ -4134,7 +4134,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   aria-describedby={stackInstallBlockerIds?.length ? 'pattern-install-blockers' : undefined}
                   title={editingProjectOnly
                     ? 'This Lab design stays in Studio and Patterns. It cannot be installed on the card yet.'
-                    : 'Save to card: install the current look and this project on the card'}
+                    : 'Install the current look on the card'}
                   onClick={savePreviewToCard}
                   disabled={handoffInvalid || editingProjectOnly || !installGate.allowed || installPreparing}
                   aria-busy={installPreparing || cardSave.status === 'pending' ? 'true' : undefined}

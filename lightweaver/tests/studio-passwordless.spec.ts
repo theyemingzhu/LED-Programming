@@ -238,8 +238,8 @@ test('owner creation checks the exact email, respects Google-only sign-in and re
   expect(calls.filter(item => item.body)).toEqual([{
     path: '/api/library/accounts', body: { email, displayName: 'First member', role: 'owner' },
   }]);
+  // Home stays open on the account page through a reload.
   await page.reload();
-  await openAccount(page);
   await panel.getByText('Manage accounts', { exact: true }).click();
   await expect(row.getByRole('combobox')).toHaveValue('owner');
 });

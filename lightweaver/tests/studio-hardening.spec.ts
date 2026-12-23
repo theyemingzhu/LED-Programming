@@ -4,7 +4,6 @@ import { buildCardRuntimePackageFromProject } from '../src/lib/cardRuntimeProjec
 import { compileWiring } from '../src/lib/wiringCompiler.js';
 import { projectAction } from './harness/projectActions';
 import { openStudioPlace } from './harness/rooms';
-import { openPreferences } from './harness/canvasView';
 
 const DEFAULT_PROJECT = migrateProject(createDefaultProject());
 const DEFAULT_RUNTIME = buildCardRuntimePackageFromProject({
