@@ -526,7 +526,7 @@ const I = {
 };
 
 /* ---------- Top bar (wired to real project state via props) ---------- */
-function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false }) {
+function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycleLabel, onlineStatus, hasUnsavedChanges, onRenameProject, onOpenHome, onOpenSwitcherItem, onOpenFile, onPreferences, onAccount, showProject = true, customerHome = false, cardLink = null, onOpenCard = null, onReturnOnline = null, returningOnline = false, loadingLayout = false }) {
   // In-place project rename: click the breadcrumb name → input; Enter/blur
   // commit through the SAME state path as the Preferences editor
   // (setProjectName); Escape cancels. The blur that follows an Enter/Escape
@@ -591,7 +591,7 @@ function TopBar({ roomSwitch = null, projectName, projectNameInputRef, lifecycle
       )}
       {/* One Menu button on every page. Layout fills the slot with its full menus (a portal);
           the other pages carry the app menus (File, View, Help) from here. */}
-      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
+      {!customerHome && <div className="top-menus" data-topbar-menus="">{!layoutMenusActive && <MenuBar pending={loadingLayout} menus={appMenus({ openHome: onOpenHome, theme, shade, setTheme: (value, tone) => setTheme(setStudioTheme(value, tone)) })}/>}</div>}
       {/* Card, Layout, Patterns: always right after the Menu button, so the pages sit in
           the same place whatever the page puts in the bar after them. */}
       {roomSwitch}
@@ -1081,8 +1081,15 @@ function StatusBar({ link, lifecycle, footerSurface, atFirmwareVerification, con
 
 // The Lightweaver mark, its two strokes lighting in turn. Same drawing as the
 // page's own startup loader in index.html, so opening reads as one moment.
-function PendingScreen({ onReload }) {
+function PendingScreen({ onReload, onLayoutLoading }) {
   const [message, setMessage] = useState('');
+  // Keep the menu in place while the editor loads. Opening the shorter
+  // Card menu in this gap loses the user's selection when Layout mounts.
+  useLayoutEffect(() => {
+    if (!onLayoutLoading) return undefined;
+    onLayoutLoading(true);
+    return () => onLayoutLoading(false);
+  }, [onLayoutLoading]);
   useEffect(() => {
     const timer = setTimeout(() => setMessage('This screen is taking longer to open. You can wait or reload.'), 12_000);
     return () => clearTimeout(timer);
@@ -3530,6 +3537,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
 
   const cardSetupOpen = view === 'discovery' || cardSetupPersistent;
   const isPhone = useIsPhone();
+  const [loadingLayout, setLoadingLayout] = useState(false);
   const underlyingView = view === 'discovery'
     ? studioViewFromHash(cardSetupReturnHashRef.current, viewOpts())
     : view;
@@ -3815,6 +3823,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
     >
     <div className="app" data-no-rail={!customerHome && !inviteGate && !isPhone ? '' : undefined} data-customer-home={customerHome || inviteGate ? '' : undefined} data-invite-gate={inviteGate ? '' : undefined} onClickCapture={rememberCardSetupOpener}>
       <TopBar
+        loadingLayout={loadingLayout}
         roomSwitch={!customerHome && !inviteGate && !isPhone ? <RoomSwitch view={underlyingView} navigate={navigateStudio} openCard={openCardSection} readOnly={artworkReadOnly} /> : null}
         projectName={projectName || 'Untitled'}
         projectNameInputRef={projectNameInputRef}
@@ -3846,7 +3855,7 @@ function Shell({ offlineUpdateController = null, returnToOnlineStudio = false, o
             const PaneScreen = SCREEN_BY_ID[paneView];
             return (
               <ScreenErrorBoundary key={paneView} active={active} onBeforeReload={saveBeforeStudioReload} onRecover={() => navigateStudio('layout')}>
-                <Suspense fallback={active && <PendingScreen key={routeHash} onReload={reloadPendingScreen} />}>
+                <Suspense fallback={active && <PendingScreen key={routeHash} onReload={reloadPendingScreen} onLayoutLoading={paneView === 'layout' ? setLoadingLayout : null} />}>
                   {PaneScreen ? <>
                     <PaneScreen
                       {...screenProps}

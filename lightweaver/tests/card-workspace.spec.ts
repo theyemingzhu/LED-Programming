@@ -3,6 +3,8 @@ import { testBaseURL } from './testPort.mjs';
 import { installHttpsStudio } from './harness/bridgeTransport';
 import { MIN_TAP } from './harness/tapSize';
 import { openPreferences } from './harness/canvasView';
+import { createDefaultProject } from '../src/lib/projectModel.js';
+import { cardProjectFingerprint } from '../src/lib/cardProjectResolver.js';
 
 test.beforeEach(async ({ page }) => {
   await page.route('http://lightweaver.local/**', route => route.abort());
@@ -1723,27 +1725,21 @@ test('Hardware refuses a published job when the card digest does not match its v
 });
 
 test('Hardware offers an exact current project without intent and auto-opens only with preserved edit intent', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
-    const { createDefaultProject } = await import('/src/lib/projectModel.js');
-    const current = createDefaultProject();
-    current.id = 'ordinary-gallery-piece';
-    current.name = 'Ordinary gallery piece';
-    current.layout.starterPending = false;
+  const project = createDefaultProject();
+  project.id = 'ordinary-gallery-piece';
+  project.name = 'Ordinary gallery piece';
+  project.layout.starterPending = false;
+  const fingerprint = cardProjectFingerprint(project);
+  // Seed once before Studio reads its recovery copy. Writing into a running
+  // blank session races its autosave. The second visit must use what survived.
+  await page.addInitScript(current => {
+    if (location.search || window !== window.top) return;
     localStorage.setItem('lw_autosave_v3', JSON.stringify(current));
     localStorage.setItem('lw_autosave_v3_backup', JSON.stringify(current));
     localStorage.setItem('lw_card_identity_v1', JSON.stringify({
       version: 1, id: 'lw-ordinary-card', firmwareVersion: '1.0.0', buildId: 'a'.repeat(40),
     }));
-  });
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(650);
-  const fingerprint = await page.evaluate(async () => {
-    const resolver = await import('/src/lib/cardProjectResolver.js');
-    const { migrateProject } = await import('/src/lib/projectModel.js');
-    const normalized = JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}');
-    return resolver.cardProjectFingerprint(migrateProject(normalized));
-  });
+  }, project);
   const cardStatus = readyStatus('lw-ordinary-card', {
     projectRevision: 3,
     projectFingerprint: fingerprint,
@@ -1759,15 +1755,17 @@ test('Hardware offers an exact current project without intent and auto-opens onl
     projectFingerprint: fingerprint,
     piece: { id: 'ordinary-gallery-piece', name: 'Ordinary gallery piece' },
   } }));
-  await page.evaluate(() => { window.location.hash = '#screen=card&section=overview'; });
+  await page.goto('/#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await dispatchCardLink(page, [{
     type: 'direct-status', connected: true, host: 'lightweaver.local',
     card: { id: cardStatus.cardId, firmwareVersion: cardStatus.firmwareVersion, buildId: cardStatus.buildId },
     expectedCard: { id: cardStatus.cardId, firmwareVersion: cardStatus.firmwareVersion, buildId: cardStatus.buildId },
     readiness: cardStatus,
   }]);
+  await expect(page.getByRole('heading', { name: 'Ordinary gallery piece is connected' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Matching card project' })).toHaveCount(0);
   await expect(page).toHaveURL(/#screen=card&section=overview$/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lw_autosave_v3') || '{}').id)).toBe(project.id);
 
   await page.goto('/?editPattern=aurora#screen=card&section=overview', { waitUntil: 'domcontentloaded' });
   await dispatchCardLink(page, [{
