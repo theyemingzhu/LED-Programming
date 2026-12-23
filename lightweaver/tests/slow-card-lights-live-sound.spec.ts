@@ -39,7 +39,7 @@ const director = (page: Page) => page.evaluate(async () => {
 
 async function playDemoOnLights(page: Page) {
   await page.getByTestId('show-demo-ember').click();
-  await expect(page.getByText(/hearing /).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Hearing /).first()).toBeVisible({ timeout: 15_000 });
   const play = page.getByRole('button', { name: 'Play on the lights' });
   await expect(play).toBeEnabled({ timeout: 20_000 });
   await play.click();

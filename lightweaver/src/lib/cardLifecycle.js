@@ -9,7 +9,7 @@ const LABELS = Object.freeze({
   connecting: 'Connecting',
   recovering: 'Recovering',
   reconnecting: 'Card stopped responding',
-  verifying: 'Card restarted — verifying',
+  verifying: 'Card restarted, verifying',
   'found-unpaired': 'Found, pair',
   updating: 'Updating card',
   'update-recovering': 'Restarting card',
@@ -99,7 +99,7 @@ const CONNECTION_LABELS = Object.freeze({
 function verifyingLabel(state, reason) {
   if (state !== 'verifying') return '';
   if (reason === 'card-restarting') return 'Restarting card';
-  if (reason === 'card-restarted') return 'Card restarted — verifying';
+  if (reason === 'card-restarted') return 'Card restarted, verifying';
   return 'Checking card';
 }
 

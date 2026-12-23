@@ -265,37 +265,37 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
 
         <section className="pb-section" aria-labelledby="pb-colour">
           <div className="pb-section-head">
-            <span id="pb-colour" className="pb-kicker">Colour</span>
+            <span id="pb-colour" className="pb-kicker">Color</span>
             <span className="pb-hint">{recipe.palette.length} of {BUILT_LIMITS.paletteMax} stops</span>
           </div>
           <div className="pb-gradient" style={{ background: `linear-gradient(90deg, ${recipe.palette.join(', ')})` }} aria-hidden="true"/>
-          <div className="pb-stops" role="group" aria-label="Colour stops. Drag one to move it.">
+          <div className="pb-stops" role="group" aria-label="Color stops. Drag one to move it.">
             {recipe.palette.map((hex, index) => (
               // eslint-disable-next-line react/no-array-index-key
               <span key={index} className="pb-stop-wrap" {...reorderStops(index)}>
                 <button type="button" className="pb-stop" style={{ background: hex }} aria-pressed={stop === index}
-                        data-testid={`builder-stop-${index}`} aria-label={`Colour ${index + 1}, ${hex}`}
+                        data-testid={`builder-stop-${index}`} aria-label={`Color ${index + 1}, ${hex}`}
                         title="Click to change. Drag to move. Right-click to remove."
                         onClick={() => { setStop(index); requestAnimationFrame(() => colourInput.current?.click()); }}
                         onContextMenu={event => { event.preventDefault(); removeStop(index); }}/>
                 {stop === index && recipe.palette.length > BUILT_LIMITS.paletteMin && (
-                  <button type="button" className="pb-stop-x" aria-label={`Remove colour ${index + 1}`} data-testid="builder-stop-remove"
+                  <button type="button" className="pb-stop-x" aria-label={`Remove color ${index + 1}`} data-testid="builder-stop-remove"
                           onClick={() => removeStop(index)}>{Icon.close}</button>
                 )}
               </span>
             ))}
             {recipe.palette.length < BUILT_LIMITS.paletteMax && (
-              <button type="button" className="pb-icon pb-stop-add" aria-label="Add a colour" title="Add a colour" data-testid="builder-stop-add"
+              <button type="button" className="pb-icon pb-stop-add" aria-label="Add a color" title="Add a color" data-testid="builder-stop-add"
                       onClick={addStop}>{Icon.plus}</button>
             )}
             <input ref={colourInput} type="color" className="pb-colour-input" tabIndex={-1} aria-hidden="true"
                    value={recipe.palette[stop ?? 0] || recipe.palette[0]} data-testid="builder-colour-input"
                    onChange={event => { pendingStop.current = null; if (stop !== null) setColour(stop, event.target.value); }}/>
           </div>
-          <div className="pb-gradients" role="group" aria-label="Colour sets">
+          <div className="pb-gradients" role="group" aria-label="Color sets">
             {GRADIENTS.map(gradient => (
               <button key={gradient.id} type="button" className="pb-gradient-chip" data-testid={`builder-gradient-${gradient.id}`}
-                      title={gradient.name} aria-label={`${gradient.name} colours`}
+                      title={gradient.name} aria-label={`${gradient.name} colors`}
                       style={{ background: `linear-gradient(90deg, ${gradient.palette.join(', ')})` }}
                       onClick={() => { change(withPalette(recipe, gradient.palette)); setStop(null); }}/>
             ))}
@@ -358,12 +358,12 @@ export function PatternBuilder({ groupings, update, swatchId, onSwitch, onClose,
             {kind === 'solid'
               ? (
                 <div className="pb-slider">
-                  <span className="pb-label">Colour</span>
-                  <div className="pb-solid" role="group" aria-label="Which colour">
+                  <span className="pb-label">Color</span>
+                  <div className="pb-solid" role="group" aria-label="Which color">
                     {recipe.palette.map((hex, index) => (
                       // eslint-disable-next-line react/no-array-index-key
                       <button key={index} type="button" className="pb-stop" style={{ background: hex }} aria-pressed={controls.colorIndex === index}
-                              aria-label={`Colour ${index + 1}`} onClick={() => change(updateLayer(recipe, selected, { colorIndex: index }))}/>
+                              aria-label={`Color ${index + 1}`} onClick={() => change(updateLayer(recipe, selected, { colorIndex: index }))}/>
                     ))}
                   </div>
                   <span className="pb-value"/>

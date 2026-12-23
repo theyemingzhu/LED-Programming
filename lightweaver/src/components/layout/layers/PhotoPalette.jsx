@@ -20,7 +20,7 @@ async function readPhoto(file) {
     const context = canvas.getContext('2d', { willReadFrequently: true });
     context.drawImage(image, 0, 0, width, height);
     const colours = coloursFromPixels(context.getImageData(0, 0, width, height).data, { count: PHOTO_COLOURS });
-    if (colours.length < 2) throw new Error('No colours were found in that picture.');
+    if (colours.length < 2) throw new Error('No colors were found in that picture.');
     // A small copy of the photo for the thumbnail; the original is dropped right away.
     return { colours, thumb: canvas.toDataURL('image/jpeg', 0.7) };
   } finally {
@@ -59,10 +59,10 @@ export function PhotoPalette({ onMake, onUse = null, onClose }) {
   const act = (run, message) => { run(result.colours); setDone(message); };
 
   return (
-    <div className="phc" role="dialog" aria-label="Colours from a photo" data-testid="photo-palette">
+    <div className="phc" role="dialog" aria-label="Colors from a photo" data-testid="photo-palette">
       <input ref={input} className="phc-file" type="file" accept="image/*" capture="environment" data-testid="photo-palette-input"
              aria-label="Choose a photo" onChange={choose}/>
-      <div className="phc-head">Colours from a photo</div>
+      <div className="phc-head">Colors from a photo</div>
       {busy && <p className="phc-note" role="status">Looking at your photo...</p>}
       {error && <p className="phc-note phc-error" role="alert" data-testid="photo-palette-error">{error}</p>}
       {!result && !busy && !error && <p className="phc-note">Choose a photo of a sunset, a painting or a piece of fabric.</p>}

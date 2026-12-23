@@ -423,7 +423,7 @@ export function discoveryWarnings(session) {
         pin: port.pin,
         kind: 'frame-rate',
         blocking: false,
-        message: `GPIO ${port.pin} has ${port.count} LEDs. Past about ${DISCOVERY_FRAME_RATE_WARN_PIXELS} LEDs on one output the strip refreshes slower than 30 frames a second. It still works — split the run across outputs if you want the extra speed.`,
+        message: `GPIO ${port.pin} has ${port.count} LEDs. Past about ${DISCOVERY_FRAME_RATE_WARN_PIXELS} LEDs on one output the strip refreshes slower than 30 frames a second. It still works. Split the run across outputs if you want the extra speed.`,
       });
     }
     if (port.needsLargerBench) {

@@ -592,14 +592,14 @@ export function PatternPanel({ groupings, groupingId, target, update, recent = [
                     title={`Swatch view: ${viewLabel}. Click for ${nextViewLabel}`} onClick={cycleView}>{Icon[`view-${view}`]}</button>
             {onEditSwatch && (
               <button type="button" className="ptn-tool" data-testid="pattern-new" aria-label="New pattern"
-                      title="New pattern: build your own with layers and colours" onClick={newPattern}>{Icon.new}</button>
+                      title="New pattern: build your own with layers and colors" onClick={newPattern}>{Icon.new}</button>
             )}
             {onExplore && (
               <button type="button" className="ptn-tool" data-testid="pattern-explore" aria-label="Explore patterns"
                       title="Explore: a wall of generated variations to try" onClick={onExplore}>{Icon.explore}</button>
             )}
-            <button type="button" className="ptn-tool" data-testid="pattern-photo" aria-label="Colours from a photo"
-                    title="Colours from a photo: a palette from a sunset, a painting or fabric" onClick={() => setPhotoOpen(true)}>{Icon.photo}</button>
+            <button type="button" className="ptn-tool" data-testid="pattern-photo" aria-label="Colors from a photo"
+                    title="Colors from a photo: a palette from a sunset, a painting or fabric" onClick={() => setPhotoOpen(true)}>{Icon.photo}</button>
             {swatchActions && (
               <>
                 <button type="button" className="ptn-tool" data-testid="pattern-edit" aria-label="Edit the selected swatch" disabled={!editing}

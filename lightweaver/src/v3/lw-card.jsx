@@ -1,3 +1,4 @@
+import { BackChevron } from '../components/ui/BackChevron.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AutomaticInstallScreen, TechnicianFlashScreen } from './lw-flash.jsx';
 import { InstallerScreen } from './lw-installer.jsx';
@@ -71,7 +72,7 @@ import {
 // A planned restart is still running, or the link is re-reading the card
 // right after one: the card is not ready, and that is expected.
 function cardRestartingOrRereading(link, lifecycleState = '') {
-  // The same states Card Home already shows as "Card restarted — verifying" /
+  // The same states Card Home already shows as "Card restarted, verifying" /
   // "Checking card…": the card is being re-read, not broken.
   if (['verifying', 'connecting', 'confirming'].includes(lifecycleState)) return true;
   if (!link) return false;
@@ -279,7 +280,7 @@ function CardHomePanels({
     }),
     cardRestarted: () => ({
       tone: 'connecting',
-      message: 'Card restarted — verifying the exact card, firmware, and project before commands resume.',
+      message: 'Card restarted, verifying the exact card, firmware, and project before commands resume.',
     }),
     // A save restarts the card on purpose; this is that restart, not a fault.
     restartingAfterSave: () => ({
@@ -310,11 +311,11 @@ function CardHomePanels({
       tone: factoryCardAwaitingSetup ? 'connected' : 'failure',
       message: factoryCardAwaitingSetup
         ? 'Connected and ready for setup.'
-        : 'Blank — load a project, or find this card’s strips first.',
+        : 'Blank. Load a project, or find this card’s strips first.',
     }),
     bench: () => ({
       tone: 'connecting',
-      message: `${identity || 'A Lightweaver card'} is connected, but it is running the temporary Find-my-strips setup — not one of your projects. Install your project to replace it, run Find my strips again, or use Clear temporary setup under Checks & recovery below.`,
+      message: `${identity || 'A Lightweaver card'} is connected, but it is running the temporary Find-my-strips setup, not one of your projects. Install your project to replace it, run Find my strips again, or use Clear temporary setup under Checks & recovery below.`,
     }),
     // `redundant` means: the Setup identity row and the phase ladder directly
     // above already carry this verdict AND its action, so printing it again
@@ -352,10 +353,10 @@ function CardHomePanels({
       return {
         tone: 'disconnected',
         message: foundIsProvisional
-          ? 'Lightweaver found — it is holding an unfinished Find my strips setup, not one of your projects. Tap Connect to pair, then finish setup or install your project.'
+          ? 'Lightweaver found. It is holding an unfinished Find my strips setup, not one of your projects. Tap Connect to pair, then finish setup or install your project.'
           : foundProjectId
-            ? 'Lightweaver found, holding a project — tap Connect to pair.'
-            : 'Lightweaver found — tap Connect to pair.',
+            ? 'Lightweaver found, holding a project. Tap Connect to pair.'
+            : 'Lightweaver found. Tap Connect to pair.',
       };
     },
     updateNeeded: failureReason => ({
@@ -443,7 +444,7 @@ function CardHomePanels({
         // Identity row says Connection / Installed; the ladder's active task
         // says save it to the card. Same fact, same words, third place.
         redundant: true,
-        message: `${identity || 'This Lightweaver'} is connected. The project open in Studio has changed since it was installed — save it to the card to bring them back into step.`,
+        message: `${identity || 'This Lightweaver'} is connected. The project open in Studio has changed since it was installed. Save it to the card to bring them back into step.`,
       };
       break;
     case 'discovery-setup':
@@ -551,7 +552,7 @@ function CardHomePanels({
       await clearCardProject(cardConnectionOptions());
       setHardwareActionState({
         status: 'ok',
-        message: 'The temporary setup was cleared. The card kept its WiFi and is restarting blank — reconnect in a few seconds, then install your project or run Find my strips.',
+        message: 'The temporary setup was cleared. The card kept its WiFi and is restarting blank. Reconnect in a few seconds, then install your project or run Find my strips.',
       });
     } catch (error) {
       setHardwareActionState({ status: 'error', message: error?.message || 'The card did not confirm the clear. Keep it powered, reconnect, and try again.' });
@@ -829,7 +830,7 @@ function CardHomePanels({
             : !ready && !wiringTestActive && cardRestartingOrRereading(cardLink, lifecycleState)
             ? 'The card is restarting to apply the change. Studio is re-reading it; checks are ready once it answers.'
             : !ready && !wiringTestActive
-            ? 'This card is answering but is not reporting a ready runtime. Recover lights is the check to run first — the card accepts it in this state.'
+            ? 'This card is answering but is not reporting a ready runtime. Recover lights is the check to run first: the card accepts it in this state.'
             : '',
           // Card Home already shows the setup ladder, so opening the setup
           // section changed nothing on screen: the button looked dead. It now
@@ -871,7 +872,7 @@ function ConnectionLogPanel() {
       setCopied('Copied. Paste it into a message.');
     } catch {
       // Clipboard access is not guaranteed; the text is on screen either way.
-      setCopied('Could not copy — select the log below and copy it by hand.');
+      setCopied('Could not copy. Select the log below and copy it by hand.');
     }
   };
   return (
@@ -884,7 +885,7 @@ function ConnectionLogPanel() {
       </p>
       <p data-testid="connection-log-summary">
         {entries.length === 0
-          ? 'Nothing recorded yet — the connection has not changed since this browser last cleared its data.'
+          ? 'Nothing recorded yet: the connection has not changed since this browser last cleared its data.'
           : `${summary.drops} drop${summary.drops === 1 ? '' : 's'} across ${entries.length} change${entries.length === 1 ? '' : 's'}${summary.spanHours >= 0.05 ? ` over ${summary.spanHours.toFixed(1)} hours` : ''}${summary.lastReason ? ` · most recent reason: ${summary.lastReason}` : ''}`}
       </p>
       <div className="set-actions">
@@ -1637,14 +1638,14 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
               </div>
             )}
             {showToolBack && (
-              <button type="button" className="btn card-workspace-back" onClick={() => onReturnFromTool(toolBackSection)}>
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <button type="button" className="card-workspace-back lw-back" onClick={() => onReturnFromTool(toolBackSection)}>
+                <BackChevron />
                 {toolBackLabel}
               </button>
             )}
             {boards && (
-              <button type="button" className="btn card-workspace-back" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <button type="button" className="card-workspace-back lw-back" onClick={boardSetupEntry ? onReturnToBoardSetup : () => onOpenSection('overview')}>
+                <BackChevron />
                 {boardSetupEntry ? 'Back to Connect' : 'Back to Card'}
               </button>
             )}
@@ -1745,13 +1746,13 @@ function MakerCardScreen({ enteredFromWelcome, restoringCardHome = false, firstF
               {playbackHome && !showPlayback && (
                 <div className="card-settings-heading">
                   <h2 tabIndex={-1} ref={settingsHeading}>Card settings</h2>
-                  <button className="btn" type="button" onClick={() => toggleSettings(false)}>Back to playback</button>
+                  <button className="lw-back" type="button" onClick={() => toggleSettings(false)}><BackChevron />Back to playback</button>
                 </div>
               )}
               {showProjectStart && (
                 <div className="card-settings-heading">
                   <h2 tabIndex={-1} ref={settingsHeading}>Card setup and settings</h2>
-                  <button className="btn" type="button" onClick={backToProjects}>Back to projects</button>
+                  <button className="lw-back" type="button" onClick={backToProjects}><BackChevron />Back to projects</button>
                 </div>
               )}
               <div className="card-settings-grid">{content}</div>

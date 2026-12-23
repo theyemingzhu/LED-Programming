@@ -327,7 +327,7 @@ export function createPatternLabPreviewSession({
       if (!isOwner()) throw superseded('Another preview took control of the lights.');
       await restorePlayback(result, stillOwns);
     } else if (!outputMatches(snapshot, result)) {
-      throw new Error('The output resumed, but the card did not confirm its previous colour calibration.');
+      throw new Error('The output resumed, but the card did not confirm its previous color calibration.');
     }
   }
 

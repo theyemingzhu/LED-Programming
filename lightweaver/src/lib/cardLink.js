@@ -301,7 +301,7 @@ function applyStatusEnvelope(prev, event, transport, host) {
       // will never answer again. Two envelopes in a row from the same newer
       // boot are not a stray reply but the card's current life, so that boot
       // becomes the candidate and still has to pass its own matching pair.
-      // Without this the link sat on "Card restarted — verifying" until the
+      // Without this the link sat on "Card restarted, verifying" until the
       // revalidation deadline disconnected it.
       if (incomingBootId === prev.validatedBootId) return prev;
       if (prev.rivalBootId !== incomingBootId) return { ...prev, rivalBootId: incomingBootId };
@@ -951,10 +951,10 @@ export function cardLinkReasonText(reason = '') {
     case 'card-page-closed': return 'The card page was closed.';
     case 'card-stopped-answering': return 'The card stopped answering.';
     case 'bridge-missing': return 'The card page is not open.';
-    case 'popup-blocked': return 'The browser blocked the card page window — allow popups and try again.';
+    case 'popup-blocked': return 'The browser blocked the card page window. Allow popups and try again.';
     case 'no-answer': return 'Could not reach the card.';
     case 'card-unreachable': return 'No card found on this network.';
-    case 'found-unpaired': return 'Lightweaver found — tap Connect to pair.';
+    case 'found-unpaired': return 'Lightweaver found. Tap Connect to pair.';
     case 'identity-missing': return 'This card needs a firmware update before Studio can verify it.';
     case 'wrong-card': return 'This is a different Lightweaver card.';
     case 'wrong-firmware-version': return 'This card has a different firmware version.';
@@ -969,14 +969,14 @@ export function cardLinkReasonText(reason = '') {
 export function cardLinkStatusText(state = {}) {
   switch (state.state) {
     case 'connected-bridge':
-      if (state.cardBlank === true) return 'Blank — load a project';
+      if (state.cardBlank === true) return 'Blank. Load a project';
       return isCardLinkConnected(state) ? 'Live via card page' : 'Checking card';
     case 'connected-direct':
-      if (state.cardBlank === true) return 'Blank — load a project';
+      if (state.cardBlank === true) return 'Blank. Load a project';
       return isCardLinkConnected(state) ? 'Live direct' : 'Checking card';
-    case 'reconnecting': return 'Card stopped responding — reconnecting…';
-    case 'reconnecting-bridge': return 'Card stopped responding — reconnecting…';
-    case 'revalidating': return state.reason === 'card-restarted' ? 'Card restarted — verifying' : 'Checking card';
+    case 'reconnecting': return 'Card stopped responding. Reconnecting…';
+    case 'reconnecting-bridge': return 'Card stopped responding. Reconnecting…';
+    case 'revalidating': return state.reason === 'card-restarted' ? 'Card restarted, verifying' : 'Checking card';
     case 'connecting': return 'Looking for the card…';
     default: return cardLinkReasonText(state.reason);
   }

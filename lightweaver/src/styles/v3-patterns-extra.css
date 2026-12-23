@@ -31,7 +31,7 @@
 .pmx-advanced { margin-top: var(--space-4); border-top: 1px solid var(--border-hair); padding-top: var(--space-3); }
 .pmx-advanced > summary {
   list-style: none; cursor: pointer; user-select: none;
-  font-size: var(--text-micro); letter-spacing: 0.09em; text-transform: uppercase;
+  font-size: var(--text-micro);
   color: var(--text-faint); font-weight: 600;
   display: flex; align-items: center; gap: var(--space-2);
 }

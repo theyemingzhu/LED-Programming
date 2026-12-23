@@ -77,7 +77,7 @@ test('loop-breaker: every lifecycle-owned state renders a route-out, never a pan
 test('the blank-card and uncertain-recovery verdicts are route-outs too', () => {
   const blank = connectPanelRouteOut('card-needs-project');
   assert.equal(blank.destination, 'setup-task');
-  assert.equal(blank.line, 'Connected — this card has no project. Set one up from Card Home.');
+  assert.equal(blank.line, 'Connected. This card has no project. Set one up from Card Home.');
   const recovery = connectPanelRouteOut('needs-safe-recovery');
   assert.equal(recovery.destination, 'recover-operation');
   // The route-out line reuses the shared task copy, not a new remedy string.

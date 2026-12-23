@@ -14,7 +14,7 @@ test('projectCopyLabel describes a complete copy in each real destination', () =
 
 test('projectCopyLabel never calls a card reconstruction a complete backup', () => {
   const label = projectCopyLabel('card-partial');
-  assert.equal(label, 'Card copy (partial — no artwork)');
+  assert.equal(label, 'Card copy (partial, no artwork)');
   // The whole point of this kind: it must read differently from every label
   // that claims a complete, safely archived copy — "Backup" and "Saved
   // project" style wording included.

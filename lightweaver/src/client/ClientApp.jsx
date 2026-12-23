@@ -1,3 +1,4 @@
+import { BrandMark } from '../components/ui/BrandMark.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeClientPattern, normalizeLookTuning, normalizeSavedLookTuning, sameTuningValues, verifySavedPattern } from './clientPattern.js';
 import { connectClient } from './clientTransport.js';
@@ -443,7 +444,7 @@ export default function ClientApp() {
   const recordUrl = targetRef.current.link ? pieceRecordUrl(pieceWho.registryCode) : '';
 
   return <div className="cl-shell">
-    <header className="cl-header"><a className="cl-brand" href={window.location.pathname + window.location.hash} aria-label="Lightweaver player"><span className="cl-brand-mark">✳</span> lightweaver<span className="cl-brand-sub">PLAYER</span></a><span className={`cl-connection ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Lights connected' : connecting ? 'Connecting…' : 'Lights unavailable'}</span></header>
+    <header className="cl-header"><a className="cl-brand" href={window.location.pathname + window.location.hash} aria-label="Lightweaver player"><BrandMark className="cl-brand-mark" /> Lightweaver<span className="cl-brand-sub">Player</span></a><span className={`cl-connection ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Lights connected' : connecting ? 'Connecting…' : 'Lights unavailable'}</span></header>
     <main className="cl-main">
       {!connected && <section className="cl-connect" aria-labelledby="connect-title"><span className="cl-eyebrow">{targetRef.current.name}</span><h1 id="connect-title">{connecting ? 'Connecting to your lights' : 'Lights unavailable'}</h1><p>{connecting ? 'Reading the looks installed on your card.' : 'Join the same Wi-Fi as your lights, then try again.'}</p>{!connecting && !initialTarget.error && <button className="cl-button cl-primary cl-reconnect" onClick={() => connect(useBridge)}>{useBridge ? 'Connect to lights' : 'Reconnect'}</button>}{!connecting && <a className="cl-text-button cl-away" href={`https://led.mandalacodes.com/${yourPiecesHash({ artworkId: pieceWho.artworkId })}`}>Not near the piece? Open Your pieces</a>}</section>}
       {error && <div className="cl-message cl-error" role="alert"><span>{error}</span>{connected && <button onClick={() => connect(session.mode === 'Card page')} disabled={busy || connecting}>Reconnect</button>}</div>}

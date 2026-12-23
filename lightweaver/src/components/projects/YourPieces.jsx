@@ -6,6 +6,7 @@ import { getCardLinkState, isCardLinkConnected, subscribeCardLink } from '../../
 import { IconChevron, IconTogether } from '../card/CardIcons.jsx';
 import { createStudioRouteStore } from '../../lib/studioRoute.js';
 import { pieceOpenPlayerUrl, pieceRecordUrl, readPiecesHash } from '../../lib/pieceLinks.js';
+import { PiecePicture } from '../pieces/PieceProgress.jsx';
 import { PlacePanel } from './PlacePanel.jsx';
 import { OwnerGuide } from '../pieces/OwnerGuide.jsx';
 import { GuidePointer } from '../pieces/GuidePointer.jsx';
@@ -53,6 +54,19 @@ export default function YourPieces() {
   );
   if (session.status === 'unauthenticated') return <OwnerSignIn />;
   return <PiecesList />;
+}
+
+// The piece's own lights beside its name. Until they are read, and if they
+// cannot be, the same dark wood stands in, so the row never changes size.
+function RowPicture({ artwork, read }) {
+  const [summary, setSummary] = useState(null);
+  useEffect(() => {
+    let current = true;
+    void read?.(artwork).then(value => { if (current) setSummary(value); });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artwork.id, artwork.publishedRevision]);
+  return <PiecePicture summary={summary} />;
 }
 
 // The home of someone who lives with a piece: the pieces they can open, and
@@ -207,6 +221,7 @@ function PiecesList() {
                   <button type="button" className="your-pieces-open" aria-label={`Open ${artwork.name}`}
                     data-testid={`your-pieces-open-${artwork.id}`}
                     disabled={busy === artwork.id} onClick={() => void open(artwork)}>
+                    <RowPicture artwork={artwork} read={library.readArtworkPicture} />
                     <span className="your-pieces-name">
                       <strong>{artwork.name}</strong>
                       <span>{pieceVersionLine(artwork)}</span>

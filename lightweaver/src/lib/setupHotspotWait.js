@@ -67,7 +67,7 @@ export function describeSetupHotspotWait({ startedAt, now = Date.now(), label = 
     return {
       phase,
       secondsRemaining,
-      headline: `Give the card about ${secondsRemaining} more ${secondsRemaining === 1 ? 'second' : 'seconds'} — ${network} may not be in this device’s Wi-Fi list yet.`,
+      headline: `Give the card about ${secondsRemaining} more ${secondsRemaining === 1 ? 'second' : 'seconds'}: ${network} may not be in this device’s Wi-Fi list yet.`,
       detail: 'The card starts broadcasting within a couple of seconds of powering up, but phones and laptops only rescan for new networks every so often. Not seeing it the instant you look is normal.',
     };
   }
@@ -83,6 +83,6 @@ export function describeSetupHotspotWait({ startedAt, now = Date.now(), label = 
     phase,
     secondsRemaining,
     headline: `Still cannot see ${network}?`,
-    detail: 'Turn this device’s Wi-Fi off and back on — that forces a fresh scan, and a stale list is the usual reason a network that is broadcasting does not appear. If it is still missing, the card most likely kept the Wi-Fi it already had, so there is no hotspot to join and it is already on your network.',
+    detail: 'Turn this device’s Wi-Fi off and back on. That forces a fresh scan, and a stale list is the usual reason a network that is broadcasting does not appear. If it is still missing, the card most likely kept the Wi-Fi it already had, so there is no hotspot to join and it is already on your network.',
   };
 }

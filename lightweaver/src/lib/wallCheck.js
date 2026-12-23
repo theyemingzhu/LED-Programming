@@ -171,7 +171,7 @@ export function checkStaticColours(pixels, zones = [], expected = {}, tolerance 
     if (!want || zone.sourceOnly === true) continue;
     const got = meanColour(pixels, zone);
     if (got.some((value, c) => Math.abs(value - want[c]) > tolerance)) {
-      return { ok: false, checked, problem: `${zone.label || zone.id} shows the wrong colour` };
+      return { ok: false, checked, problem: `${zone.label || zone.id} shows the wrong color` };
     }
     checked += 1;
   }
@@ -299,7 +299,7 @@ export async function runWallCheck({
       const drawn = expected.filter(zone => zone.sourceOnly !== true).length;
       const parts = [`${plural(drawn, 'part')} in the right place`];
       if (mirrors.checked) parts.push(`${plural(mirrors.checked, 'mirror')} copying pixel for pixel`);
-      if (colours.checked) parts.push(`${plural(colours.checked, 'part')} showing the right colour`);
+      if (colours.checked) parts.push(`${plural(colours.checked, 'part')} showing the right color`);
       const lead = wiring.known ? `${wiring.sentence} ` : '';
       return { ok: true, sentence: `${lead}The wall matches Studio: ${parts.join(', ')}.`, wiring, structure, mirrors, colours, tries: attempt };
     }

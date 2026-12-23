@@ -33,7 +33,7 @@ const UNIVERSAL_CONTROLS = [
 ];
 const MOVEMENT_CONTROL = [
   'movement', 'macros', 'Movement',
-  'How the light travels — drifting, flowing, pulsing, or surging. Built-in patterns only.',
+  'How the light travels: drifting, flowing, pulsing, or surging. Built-in patterns only.',
   0, 100,
 ];
 const GENERATOR_ONLY_CONTROLS = [
@@ -199,7 +199,7 @@ export default function PatternLabControls({
                 style={{ '--plab-hue-thumb': `hsl(${hue}, 70%, 55%)` }}
                 onChange={event => onPieceColorChange?.(Number(event.target.value))}
               />
-              <small>The exact color your physical piece plays, always — not just a preview tint.</small>
+              <small>The exact color your physical piece plays, always, not just a preview tint.</small>
             </label>
             {showFullPalette && (
               <div className="plab-piece-palette">

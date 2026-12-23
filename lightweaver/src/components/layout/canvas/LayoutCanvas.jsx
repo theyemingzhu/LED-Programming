@@ -1557,18 +1557,18 @@ export function LayoutCanvas({
                        transform={`translate(${chipX} ${chipY}) scale(${annotationScale})`}
                        pointerEvents="none">
                       <rect width={chipWidth} height="20" rx="4"
-                            fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.5 : 0.7}/>
+                            fill="var(--bg-panel)" stroke={tint} strokeWidth={s.id === selStripId ? 1.5 : 0.7}/>
                       <text className="lw-strip-label-name" x="7" y="14" fontFamily="var(--font-ui, sans-serif)" fontSize="11"
-                            fontWeight={s.id === selStripId ? 600 : 400} fill={tint}>{chipName}</text>
+                            fontWeight={s.id === selStripId ? 600 : 400} fill="var(--text-hi)">{chipName}</text>
                     </g>
                   )}
                   {(wireMarks || place) && <g className="lw-strip-dot" data-testid={place ? `flow-mark-${s.id}` : `strip-dot-${s.id}`}
                      data-flow-position={place ? place.position : undefined}
                      pointerEvents={!place && stripDotsOverLeds.has(s.id) ? 'none' : undefined}
                      transform={`translate(${dot.x} ${dot.y}) scale(${annotationScale})`}>
-                    <circle r="9" fill="oklch(0.18 0.018 60 / 0.92)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
+                    <circle r="9" fill="var(--bg-panel)" stroke={tint} strokeWidth={s.id === selStripId ? 1.6 : 1}/>
                     <text textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="600" fontFamily="var(--font-mono, monospace)"
-                          fill={tint} style={{ userSelect: 'none' }}>{number}</text>
+                          fill="var(--text-hi)" style={{ userSelect: 'none' }}>{number}</text>
                   </g>}
                 </g>
               );

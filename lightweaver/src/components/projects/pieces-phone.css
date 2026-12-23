@@ -3,16 +3,17 @@
 .your-pieces, .place-panel { --pp-tall: calc(var(--space-12) + var(--space-2)); }
 .your-pieces-row { display: block; padding: 0; }
 .your-pieces-open {
-  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--pp-tall); padding: var(--space-2) var(--space-1);
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--pp-tall); padding: var(--space-2) var(--space-2);
   border: 0; background: none; color: var(--text-lo); font: inherit; text-align: left; cursor: pointer;
 }
 .your-pieces-open:hover:not(:disabled) { background: var(--bg-elev); }
 .your-pieces-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .your-pieces-open:disabled { opacity: .6; cursor: progress; }
 .your-pieces-open .your-pieces-name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.your-pieces-open .your-pieces-name strong { color: var(--text-hi); font-size: var(--text-small); font-weight: 500; }
+.your-pieces-open .your-pieces-name strong { color: var(--text-hi); font-size: var(--text-section); font-weight: 500; }
 .your-pieces-open .your-pieces-name span { color: var(--text-lo); font-size: var(--text-caption); }
 .your-pieces-open > svg { flex: none; }
+.your-pieces-open > .piece-picture { flex: none; inline-size: calc(var(--space-12) * 2); }
 .your-pieces-links { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1) var(--space-2); }
 .place-transport { display: contents; }
 

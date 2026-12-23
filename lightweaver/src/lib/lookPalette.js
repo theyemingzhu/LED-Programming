@@ -17,8 +17,8 @@ import { bank2PreviewId, isBank2PatternId } from './cardPatternBank2.js';
 export const PALETTE_MIN_STOPS = 2;
 export const PALETTE_MAX_STOPS = 6;
 export const CARD_MAX_PALETTES = 8;
-export const LOOK_PALETTE_WAITS = 'These colours wait for the next card update. Until then the card plays the original colours.';
-export const LOOK_PALETTE_FIXED = 'This pattern keeps its own colours.';
+export const LOOK_PALETTE_WAITS = 'These colors wait for the next card update. Until then the card plays the original colors.';
+export const LOOK_PALETTE_FIXED = 'This pattern keeps its own colors.';
 
 export const LOOK_PALETTES = Object.freeze([
   { id: 'ember', name: 'Ember', stops: ['#1c0703', '#6e1a06', '#c94a0c', '#ff9a2e', '#ffd8a0'] },
@@ -87,7 +87,7 @@ export function planCardPalettes({ zones, looks, timeline = undefined, capabilit
     let at = keys.indexOf(key);
     if (at < 0) {
       if (keys.length >= CARD_MAX_PALETTES) {
-        throw new RangeError(`This project uses more than ${CARD_MAX_PALETTES} colour sets. A card holds ${CARD_MAX_PALETTES}.`);
+        throw new RangeError(`This project uses more than ${CARD_MAX_PALETTES} color sets. A card holds ${CARD_MAX_PALETTES}.`);
       }
       at = keys.push(key) - 1;
       palettes.push(palette.slice(0, PALETTE_MAX_STOPS).map(hexToRgb));

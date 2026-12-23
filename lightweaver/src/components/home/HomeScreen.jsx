@@ -1,3 +1,4 @@
+import { BackChevron } from '../ui/BackChevron.jsx';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useProject } from '../../state/ProjectContext.jsx';
 import { sharedProjectForDraft, signedOutOnlineCopyFor, useCloudLibrary } from '../../state/CloudLibraryContext.jsx';
@@ -375,8 +376,8 @@ export function HomeScreen({
   const workerLayout = page === 'online' && backLabel === 'Layout'
     && (googleOutcome === 'not-approved' || googleOutcome === 'worker-pending');
   const back = (
-    <button ref={backRef} type="button" className="home-back" aria-label={workerLayout ? 'Work in Layout' : 'Close Projects'} onClick={onClose}>
-      <span aria-hidden="true">‹</span> {workerLayout ? 'Work in Layout' : `Back to ${backLabel}`}
+    <button ref={backRef} type="button" className="home-back lw-back" aria-label={workerLayout ? 'Work in Layout' : 'Close Projects'} onClick={onClose}>
+      <BackChevron /> {workerLayout ? 'Work in Layout' : `Back to ${backLabel}`}
     </button>
   );
   const openFile = (

@@ -2310,7 +2310,7 @@ for (const cardState of [
       { type: 'card-verified', via: 'direct', host: 'lightweaver.local', card: { id: 'lw-gallery', name: 'Gallery card' }, readiness: readyStatus('lw-gallery') },
       { type: 'card-verified', via: 'direct', host: 'lightweaver.local', card: { id: 'lw-gallery', name: 'Gallery card' }, readiness: readyStatus('lw-gallery', { bootId: 'boot-2' }) },
     ],
-    status: 'Card restarted — verifying',
+    status: 'Card restarted, verifying',
     action: 'Reconnect this card',
     // A restarted card is still answering, so the connected-state evidence
     // panel reports the revalidation instead of standing down.

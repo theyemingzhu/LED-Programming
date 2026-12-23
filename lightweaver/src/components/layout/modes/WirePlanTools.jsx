@@ -306,7 +306,7 @@ export function WirePlanTools({ state, cardHost, onAttentionChange, openOnEntry 
       </p>}
       {wiring.locked && (
         <div className="lww-unlock">
-          <span>Wiring locked after the check — unlocking clears the verification.</span>
+          <span>Wiring locked after the check. Unlocking clears the verification.</span>
           <button type="button" className="btn" data-testid="unlock-wiring" title="Reopen wiring edits and clear the completed verification before changing connections." data-tooltip="Reopen wiring edits and clear the completed verification before changing connections." onClick={unlockWiring}>Unlock to edit</button>
         </div>
       )}

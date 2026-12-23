@@ -8,7 +8,7 @@ const COLOUR_OFF = Object.freeze({ hue: 0, tint: null, ...OVERLAY_TONES_OFF });
 const COLOUR_KEYS = Object.keys(COLOUR_OFF);
 
 export const OVERLAY_COLOUR_LOOKS = Object.freeze([
-  { id: 'plain', name: 'As it is', title: 'The colours of the picture itself', effects: {} },
+  { id: 'plain', name: 'As it is', title: 'The colors of the picture itself', effects: {} },
   { id: 'warm', name: 'Warm', title: 'Towards amber', effects: { warmth: 0.55, colour: 0.15 } },
   { id: 'deep', name: 'Deep', title: 'No white, richer and darker', effects: { lessWhite: 0.7, colour: 0.35, contrast: 0.25 } },
   { id: 'gold', name: 'Gold', title: 'Everything in golds', effects: { tint: [[190, 85, 10], [255, 195, 80]] } },

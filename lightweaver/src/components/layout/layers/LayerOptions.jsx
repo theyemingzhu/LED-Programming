@@ -91,7 +91,7 @@ function ColorField({ stripIds, stripById, pinOf, gpioColors, actions, disabled,
   return (
     <span className="lopt-color">
       <span className="lopt-chip" style={{ background: chip }} aria-hidden="true"/>
-      <select id="lopt-gpio" className="lopt-input" data-testid="lopt-gpio" aria-label="Colour (GPIO)" value={value} disabled={disabled} onChange={apply}>
+      <select id="lopt-gpio" className="lopt-input" data-testid="lopt-gpio" aria-label="Color (GPIO)" value={value} disabled={disabled} onChange={apply}>
         {!stripIds.length && <option value="none" disabled>No strips</option>}
         {mixed && <option value="mixed" disabled>Mixed</option>}
         {stripIds.length > 0 && !mixed && shared == null && <option value="" disabled>No output yet</option>}
@@ -287,7 +287,7 @@ export function LayerOptions({
           <label className="lopt-label" htmlFor="lopt-name">Name</label>
           <TextField id="lopt-name" value={layer.name} label="Name" onCommit={name => update(current => renameLayer(current, groupingId, layer.id, name))}/>
 
-          <label className="lopt-label" htmlFor="lopt-gpio">Colour (GPIO)</label>
+          <label className="lopt-label" htmlFor="lopt-gpio">Color (GPIO)</label>
           <ColorField stripIds={ids} stripById={stripById} pinOf={pinOf} gpioColors={gpioColors} actions={actions} disabled={wiringLocked} onError={setError} onApplied={refresh}/>
 
           <label className="lopt-label" htmlFor="lopt-show">Show</label>

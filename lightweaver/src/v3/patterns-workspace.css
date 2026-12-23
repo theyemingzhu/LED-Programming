@@ -52,17 +52,7 @@
   font-size: var(--text-caption);
   font-weight: 500;
 }
-.pm.pm-workspace .pm-preview-nav .pm-piece-toggle.on { color: var(--accent); font-weight: 600; }
-.pm.pm-workspace .pm-preview-nav .pm-piece-toggle.on::after {
-  content: '';
-  position: absolute;
-  right: 10px;
-  bottom: 6px;
-  left: 10px;
-  height: 2px;
-  border-radius: var(--r-sm);
-  background: var(--accent);
-}
+.pm.pm-workspace .pm-preview-nav .pm-piece-toggle.on { background: var(--control-selected); color: var(--control-selected-ink); }
 .pm.pm-workspace .pm-preview-nav .pm-piece-toggle,
 .pm.pm-workspace .pm-preview-nav .pm-preview-step,
 .pm.pm-workspace .pm-preview-nav .pm-preview-select { background-image: linear-gradient(var(--border-hair), var(--border-hair)); background-repeat: no-repeat; background-position: right center; background-size: 1px 18px; }
@@ -71,8 +61,7 @@
 .pm.pm-workspace .pm-preview-nav .pm-preview-step svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .pm.pm-workspace .pm-preview-nav .pm-preview-step:disabled { opacity: .3; }
 .pm.pm-workspace .pm-preview-nav .pm-preview-select { position: relative; display: block; min-width: 0; height: var(--lw-tap, 44px); }
-.pm.pm-workspace .pm-preview-nav .pm-preview-select::after { content: ''; position: absolute; right: 12px; top: 18px; width: 5px; height: 5px; border-right: 1px solid var(--text-lo); border-bottom: 1px solid var(--text-lo); transform: rotate(45deg); pointer-events: none; }
-.pm.pm-workspace .pm-preview-nav .pm-preview-select select { appearance: none; width: 100%; padding: 0 var(--space-6) 0 var(--space-2); font: 500 var(--text-caption)/1 var(--font-ui); text-overflow: ellipsis; }
+.pm.pm-workspace .pm-preview-nav .pm-preview-select select { width: 100%; padding: 0 var(--space-6) 0 var(--space-2); font: 500 var(--text-caption)/1 var(--font-ui); text-overflow: ellipsis; }
 .pm.pm-workspace .pm-preview-nav button:hover:not(:disabled),
 .pm.pm-workspace .pm-preview-nav select:hover { color: var(--text-hi); }
 .pm.pm-workspace .pm-preview-nav button:focus-visible,
@@ -294,7 +283,6 @@
   .pm.pm-workspace .pm-target .pm-piece-toggle,
   .pm.pm-workspace .pm-target .pm-preview-select select,
   .pm.pm-workspace .pm-preview-nav .pm-preview-select { min-height: var(--control-h); height: var(--control-h); }
-  .pm.pm-workspace .pm-preview-nav .pm-preview-select::after { top: 11px; }
   .pm.pm-workspace .pm-actions > .btn.primary:not([data-testid="recover-lights"]),
   .pm.pm-workspace .pm-actions .pm-menu > .btn,
   .pm.pm-workspace .project-stack-save-controls > .btn.primary,
@@ -327,7 +315,6 @@
   }
   .pm.pm-workspace .pm-preview-nav .pm-preview-step { width: var(--lw-tap, 44px); }
   .pm.pm-workspace .pm-preview-nav .pm-preview-select select { padding-inline: var(--space-1) var(--space-3); }
-  .pm.pm-workspace .pm-preview-nav .pm-preview-select::after { right: 6px; }
 }
 
 @media (max-width: 360px) {

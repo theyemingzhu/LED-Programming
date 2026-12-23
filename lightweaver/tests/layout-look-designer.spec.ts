@@ -141,7 +141,7 @@ test('each Bend slider changes the LEDs; the colour journey changes them once a 
   }
   // Every shape starts on a real pattern, so the colour row has nothing to colour and says so.
   await expect(page.getByTestId('look-designer-journey-tide')).toBeDisabled();
-  await expect(page.getByTestId('look-designer-journey-note')).toContainText("The look's colours");
+  await expect(page.getByTestId('look-designer-journey-note')).toContainText("The look's colors");
   // Put one shape on the look's colours: now the row is live and changes the picture.
   await page.getByTestId('look-designer-tune').locator('summary').click();
   colours = await changed(page, ids, colours, () => page.getByTestId('look-designer-pattern-none').click());

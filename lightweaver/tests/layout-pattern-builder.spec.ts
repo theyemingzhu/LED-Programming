@@ -49,7 +49,7 @@ test('New pattern puts a built pattern on the layer and every edit keeps the sam
   await expect(builder.getByTestId('builder-softness')).toBeVisible();
 
   // Colours: add a stop and pick a colour set.
-  const stops = builder.locator('[data-testid^="builder-stop-"][aria-label^="Colour"]');
+  const stops = builder.locator('[data-testid^="builder-stop-"][aria-label^="Color"]');
   const count = await stops.count();
   await builder.getByTestId('builder-stop-add').click();
   await expect(stops).toHaveCount(count + 1);
@@ -164,7 +164,7 @@ test('cancelling the colour picker after + takes the copied colour away again', 
   await page.getByTestId('pattern-new').click();
   const builder = page.getByTestId('pattern-builder');
   await expect(builder).toBeVisible();
-  const stops = builder.locator('[data-testid^="builder-stop-"][aria-label^="Colour"]');
+  const stops = builder.locator('[data-testid^="builder-stop-"][aria-label^="Color"]');
   const count = await stops.count();
 
   await builder.getByTestId('builder-stop-add').click();

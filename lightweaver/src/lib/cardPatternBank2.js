@@ -88,7 +88,7 @@ function pattern(id, fallback, palette, layers, pace, meta = null) {
   });
 }
 const drift = seconds => ({ kind: 'wave', cycle: seconds, noun: 'drift' });
-const colour = seconds => ({ kind: 'colour', cycle: seconds, noun: 'colour turn' });
+const colour = seconds => ({ kind: 'colour', cycle: seconds, noun: 'color turn' });
 const twinkle = seconds => ({ kind: 'sparkle', cycle: seconds, noun: 'twinkle' });
 const flicker = seconds => ({ kind: 'sparkle', cycle: seconds, noun: 'flicker' });
 

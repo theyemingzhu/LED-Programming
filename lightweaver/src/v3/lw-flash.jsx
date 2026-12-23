@@ -293,7 +293,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
       }
       setFlashing(true); setProgress(0); setStatus(erase ? "Erasing flash…" : "Flashing…"); setKind("");
       append(`Flashing ${fmtSize(fw.size)} @ 0x${address.toString(16).toUpperCase()}${erase ? "  [erase all]" : ""}…`);
-      if (erase) append("Erasing flash — this takes ~15 s…");
+      if (erase) append("Erasing flash. This takes ~15 s…");
       try {
         await flashFirmwareAndRelease({
           loader: loaderRef.current,
@@ -377,7 +377,7 @@ import { dismissNoticeKey, publishNotice } from '../lib/noticeLayer.js';
                 <label className="ex-check" style={{ margin: 0 }}>
                   <input type="checkbox" checked={erase} onChange={() => { setErase((x) => !x); setEraseConfirmed(false); }} />
                   <span className={"ex-toggle" + (erase ? " on" : "")} />
-                  <span className="hint">Wipes the chip first — takes ~15 s. Factory firmware flashes at {DEFAULT_LIGHTWEAVER_FACTORY_FLASH_ADDRESS}; app-only replacements usually flash at {DEFAULT_WLED_APP_FLASH_ADDRESS} with this off.</span>
+                  <span className="hint">Wipes the chip first. Takes ~15 s. Factory firmware flashes at {DEFAULT_LIGHTWEAVER_FACTORY_FLASH_ADDRESS}; app-only replacements usually flash at {DEFAULT_WLED_APP_FLASH_ADDRESS} with this off.</span>
                 </label>
                 {erase && (
                   <label className="ex-check" style={{ margin: 0, gridColumn: '1 / -1' }}>

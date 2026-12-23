@@ -193,7 +193,7 @@ const finalNotReady = reduceCardLink(wifiAcked, {
 assert.equal(isCardLinkConnected(finalNotReady), false, 'final transition without command readiness stays blocked');
 assert.equal(finalNotReady.state, 'connected-bridge');
 assert.equal(finalNotReady.cardBlank, true);
-assert.equal(cardLinkStatusText(finalNotReady), 'Blank — load a project');
+assert.equal(cardLinkStatusText(finalNotReady), 'Blank. Load a project');
 const wifiFinal = reduceCardLink(wifiAcked, {
   type: 'wifi-handoff-status', host: wifiCorrelation.host,
   correlation: wifiCorrelation, bridgeLifecycle: 11,
@@ -523,7 +523,7 @@ for (let i = 0; i < CARD_LINK_PING_MISS_LIMIT; i += 1) {
 }
 assert.equal(dropped.state, 'reconnecting-bridge');
 assert.equal(dropped.reason, 'card-stopped-answering');
-assert.equal(cardLinkStatusText(dropped), 'Card stopped responding — reconnecting…');
+assert.equal(cardLinkStatusText(dropped), 'Card stopped responding. Reconnecting…');
 const returnedAfterReboot = reduceCardLink(dropped, { type: 'bridge-ping-ok' });
 assert.notEqual(returnedAfterReboot.state, 'connected-bridge', 'transport-only ping cannot restore green');
 assert.equal(isCardLinkConnected(returnedAfterReboot), false);
@@ -854,7 +854,7 @@ assert.equal(
   'Checking card',
   'transport alone never reports Live',
 );
-assert.equal(cardLinkStatusText(bridgedBlank), 'Blank — load a project');
+assert.equal(cardLinkStatusText(bridgedBlank), 'Blank. Load a project');
 assert.equal(cardLinkStatusText(connecting), 'Looking for the card…');
 assert.equal(cardLinkStatusText(closed), cardLinkReasonText('card-page-closed'));
 
@@ -1530,7 +1530,7 @@ await waitFor(
   1000,
   'direct silent-drop detected'
 );
-assert.equal(cardLinkStatusText(dropLink.getState()), 'Card stopped responding — reconnecting…');
+assert.equal(cardLinkStatusText(dropLink.getState()), 'Card stopped responding. Reconnecting…');
 dropLink.destroy();
 
 // A correlated bridge timeout is still a transport loss. The bridge-change

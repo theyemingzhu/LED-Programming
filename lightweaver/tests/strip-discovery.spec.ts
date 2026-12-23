@@ -478,7 +478,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
       await page.getByTestId('card-setup-minimize').click();
       await expect(setup).toHaveAttribute('role', 'dialog');
       await expect(setup).toHaveAttribute('aria-modal', 'true');
-      await expect(setup).toContainText('Light check active — restore to continue');
+      await expect(setup).toContainText('Light check active. Restore to continue');
       await expect(page.getByTestId('strip-discovery')).toHaveCount(1);
       await expect(page.getByTestId('strip-discovery')).not.toBeVisible();
       await expect(page.getByTestId('card-setup-stop-lights')).toBeVisible();
@@ -533,7 +533,7 @@ test.describe('a blank card whose firmware applies its first config', () => {
     const setup = page.getByTestId('card-setup-overlay');
     await expect(setup).toHaveAttribute('role', 'dialog');
     await expect(setup).toHaveAttribute('aria-modal', 'true');
-    await expect(setup).toContainText('Light check active — restore to continue');
+    await expect(setup).toContainText('Light check active. Restore to continue');
     await expect(page.getByTestId('card-setup-stop-lights')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Layout', exact: true })
       .click({ trial: true, timeout: 1000 })).rejects.toThrow();

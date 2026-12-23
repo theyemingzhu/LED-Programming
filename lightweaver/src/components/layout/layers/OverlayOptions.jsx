@@ -283,7 +283,7 @@ function LiveTab({ overlay, picture, set }) {
             </span>
           ) : (
             <button type="button" className="oopt-chip" aria-pressed={isLive} data-testid="overlay-opt-live-share" disabled={tab.asking}
-                    title="Share a browser tab: Strudel, Hydra, a visualiser, a video. Each LED takes the tab's colour at its spot."
+                    title="Share a browser tab: Strudel, Hydra, a visualiser, a video. Each LED takes the tab's color at its spot."
                     onClick={share}>{tab.asking ? 'Choosing...' : isLive ? 'Share a tab...' : 'Live tab...'}</button>
           )}
         </span>
@@ -429,11 +429,11 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
                 ))}
               </span>
             </Row>
-            <Row label="Colours">
+            <Row label="Colors">
               <span className="oopt-colours">
                 {[0, 1].map(index => (
                   <input key={index} type="color" className="oopt-well" value={toHex(picture.colours[index])} data-testid={`overlay-opt-colour-${index}`}
-                         aria-label={index === 0 ? `First colour of ${name}` : `Second colour of ${name}`}
+                         aria-label={index === 0 ? `First color of ${name}` : `Second color of ${name}`}
                          onChange={event => {
                            const colour = fromHex(event.target.value);
                            if (colour) setPicture({ colours: picture.colours.map((current, at) => (at === index ? colour : [...current])) }, true);
@@ -481,7 +481,7 @@ export function OverlayOptions({ overlay, grouping, groupings, update, choices =
         </section>
 
         <section className="oopt-section" aria-labelledby="oopt-tones">
-          <h3 id="oopt-tones" className="oopt-head">Colour tones</h3>
+          <h3 id="oopt-tones" className="oopt-head">Color tones</h3>
           <div className="oopt-grid">
             {OVERLAY_TONES.map(({ id, label }) => (
               <Slider key={id} id={id} label={label} name={name} min={L[id][0] * 100} max={L[id][1] * 100} value={Math.round(look[id] * 100)} text={toneText(id, look[id])}

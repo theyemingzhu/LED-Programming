@@ -1032,7 +1032,7 @@ export function CardCommissioningPanel({
         timeoutMs: 3000,
       });
       if (link.validatedBootId && freshStatus?.bootId !== link.validatedBootId) {
-        throw new Error('Card restarted — verifying. Wait for Studio to finish checking it before restoring the project.');
+        throw new Error('Card restarted, verifying. Wait for Studio to finish checking it before restoring the project.');
       }
       const initialConfigAuthority = commissioningInitialConfigAuthority(flow, {
         ...link,
@@ -1559,7 +1559,7 @@ export function CardCommissioningPanel({
           )}
           {!flow.cardAcknowledgedAt && detection.state === 'found' && (
             <div className="card-commissioning-network">
-              <p aria-live="polite"><strong>Card is back on your network — continuing…</strong></p>
+              <p aria-live="polite"><strong>Card is back on your network. Continuing…</strong></p>
             </div>
           )}
           {!flow.cardAcknowledgedAt && !['found', 'return-to-gallery'].includes(detection.state) && stationDetected && (
@@ -1577,7 +1577,7 @@ export function CardCommissioningPanel({
                 : detection.state === 'failed' || autoReconnect.state === 'exhausted'
                   ? 'Studio did not find this exact card within the bounded search. Use Reconnect installed card after confirming this device is on the same Wi-Fi.'
                   : 'Studio continues automatically once this exact card answers.'}</p>
-              <button type="button" className="btn" onClick={useSetupNetworkPathInstead}>{setupSsid ? `No — the card is showing ${setupSsid}` : 'No — the card is showing its setup hotspot'}</button>
+              <button type="button" className="btn" onClick={useSetupNetworkPathInstead}>{setupSsid ? `No: the card is showing ${setupSsid}` : 'No: the card is showing its setup hotspot'}</button>
             </div>
           )}
           {!flow.cardAcknowledgedAt && !['found', 'return-to-gallery'].includes(detection.state) && inspectedCardNetworkUnconfirmed && flow.networkState === 'setup-required' && (
@@ -1612,7 +1612,7 @@ export function CardCommissioningPanel({
               <button type="button" className="btn primary" onClick={confirmSetupNetwork}>{setupSsid ? `I’ve joined ${setupSsid}` : 'I’ve joined the setup network'}</button>
               {hotspotWait.phase === 'overdue' && (
                 <button type="button" className="btn" onClick={reconnectInstalledCard} disabled={reconnecting} data-testid="setup-hotspot-no-network">
-                  {reconnecting ? 'Reconnecting…' : 'There is no such network — look for the card on my Wi-Fi'}
+                  {reconnecting ? 'Reconnecting…' : 'There is no such network. Look for the card on my Wi-Fi'}
                 </button>
               )}
               {detection.state === 'searching' && <p role="status">Looking for {flow.expectedCard.id} on your network…</p>}
@@ -1671,7 +1671,7 @@ export function CardCommissioningPanel({
             </div>
           ) : (
             <>
-              <p>This is the right card, on the right firmware. Put your saved project back on it — its outputs, light map, zones, patterns, playlist and controls.</p>
+              <p>This is the right card, on the right firmware. Put your saved project back on it: its outputs, light map, zones, patterns, playlist and controls.</p>
               {!restorePreflight.ok && <p role="status">Checking card. Restore stays locked until the exact installed card and firmware are command-ready.</p>}
               <button type="button" className="btn primary" onClick={restore} disabled={restoreState === 'working' || !restorePreflight.ok}>{restoreState === 'working' ? 'Restoring saved project…' : 'Restore saved project'}</button>
             </>

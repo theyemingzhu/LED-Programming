@@ -1,3 +1,4 @@
+import { BackChevron } from '../components/ui/BackChevron.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadJsonFile } from '../lib/downloadFile.js';
 import { PATTERN_LAB_BLEND_MODES } from '../lib/patternLabCompositor.js';
@@ -108,15 +109,15 @@ const COMPATIBILITY_OUTCOMES = [
 const COMPATIBILITY_BADGES = {
   'live-on-card': 'Plays on the piece as-is',
   'bake-to-card': 'Can be recorded to the piece',
-  'simplify-for-card': 'Too complex for the piece as designed — simplify it to continue',
-  'studio-only': "Can't reach the piece yet — plays only in Studio",
+  'simplify-for-card': 'Too complex for the piece as designed. Simplify it to continue',
+  'studio-only': "Can't reach the piece yet. Plays only in Studio",
 };
 // What tapping the promoted button actually does per classification. Kept
 // next to the badge copy so the two can never drift out of sync with each
 // other or with createPatternLabHandoff's real behavior.
 const PROMOTED_ACTION_HINTS = {
   'live-on-card': 'Adds a new saved look to your project right now.',
-  'bake-to-card': 'Opens the recording step below — it renders a video of light the card can replay.',
+  'bake-to-card': 'Opens the recording step below. It renders a video of light the card can replay.',
   'simplify-for-card': 'Opens a simplified copy you can create below. Your current design stays unchanged.',
   'studio-only': 'This design can’t reach the piece yet. See Card compatibility & diagnostics below for why.',
 };
@@ -1625,7 +1626,7 @@ export default function PatternLabScreen({
     if (!draft || !Array.isArray(removals) || !removals.length) return;
     const variant = createPatternLabSimplificationVariant(draft, removals, {
       id: `${draft.id}-cleanup`,
-      name: `${draft.name} — Cleanup variant`,
+      name: `${draft.name}, cleanup variant`,
     });
     useDraftVariant(variant, 'Created');
   }
@@ -1751,12 +1752,12 @@ export default function PatternLabScreen({
     if (saveOptions?.canReplace) {
       const copy = createSavedCopy(draft, drafts);
       setUndoEntry(null);
-      persistDraft(copy, saved => `Saved as a new design — ${saved.name}. ${saveOptions.savedName} is untouched.`);
+      persistDraft(copy, saved => `Saved as a new design: ${saved.name}. ${saveOptions.savedName} is untouched.`);
       return;
     }
     const named = { ...draft, name: uniqueDraftName(sanitizeDraftName(draft.name, sourceRecipe?.name || 'Untitled design'), drafts, { exceptId: draft.id }) };
     setUndoEntry(null);
-    persistDraft(named, saved => `Draft saved — ${saved.name}`);
+    persistDraft(named, saved => `Draft saved: ${saved.name}`);
   }
 
   function replaceSavedDraft() {
@@ -1940,7 +1941,7 @@ export default function PatternLabScreen({
       };
     }
     const successMessage = result.kind === 'project-look'
-      ? `Added ${result.look.label} to Patterns. Studio only — card setup was not changed.`
+      ? `Added ${result.look.label} to Patterns. Studio only. Card setup was not changed.`
       : `Added and selected ${result.look.label} in the project.`;
     return new Promise(resolve => {
       setPendingProjectSave({ message: successMessage, navigateAfter, resolve });
@@ -2092,11 +2093,11 @@ export default function PatternLabScreen({
               the Lab is entered from Patterns and had no marked exit. */}
           <button
             type="button"
-            className="plab-back"
+            className="plab-back lw-back"
             data-testid="pattern-lab-back"
             onClick={() => { window.location.hash = '#screen=pattern'; }}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+            <BackChevron />
             Back to Patterns
           </button>
           <button

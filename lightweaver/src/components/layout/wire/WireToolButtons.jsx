@@ -23,7 +23,7 @@ const TOOLS = {
   find: { label: 'Find on the wall', icon: 'findWall', tool: true },
   test: { label: 'Test lights', icon: 'testDots' },
   behind: { label: 'From behind', icon: 'fromBehind' },
-  colour: { label: 'Colour order', icon: 'colourOrder' },
+  colour: { label: 'Color order', icon: 'colourOrder' },
   export: { label: 'Export', icon: 'exportOut' },
 };
 
@@ -72,7 +72,7 @@ export function WireToolButtons({ tool, onTool, onOpenSpecs, cardHost }) {
                   <LwIcon name={item.icon}/>
                 </button>
                 {id === 'colour' && open === 'colour' && (
-                  <div className="la-tool-popout wt-pop" role="dialog" aria-label="Colour order" data-testid="wire-colour-pop">
+                  <div className="la-tool-popout wt-pop" role="dialog" aria-label="Color order" data-testid="wire-colour-pop">
                     <StripColorOrderCheck quick cardHost={cardHost} cardLink={cardLink} controller={standaloneController} setController={setStandaloneController}/>
                   </div>
                 )}

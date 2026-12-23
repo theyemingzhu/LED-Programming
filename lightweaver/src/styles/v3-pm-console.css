@@ -47,12 +47,10 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 500;
-  letter-spacing: 0.2em;
   color: var(--text-lo);
 }
 .pm .sec-h .m {
   font-size: var(--text-caption);
-  letter-spacing: 0.06em;
   color: var(--text-faint);
 }
 .pm .sec-h .line { background: var(--border-hair); }
@@ -66,11 +64,6 @@
   border-color: var(--border-hair);
   box-shadow: none;
   background-color: var(--bg-panel);
-  background-image:
-    linear-gradient(var(--lw-graph) 1px, transparent 1px),
-    linear-gradient(90deg, var(--lw-graph) 1px, transparent 1px);
-  background-size: var(--lw-graph-step) var(--lw-graph-step);
-  background-position: 12px 12px;
 }
 
 /* ── LED windows ─────────────────────────────────────────── */
@@ -93,30 +86,6 @@
 
 /* ── controls ────────────────────────────────────────────── */
 
-/* faders: a sunken track with a square grip. Round grips read as a
-   toy; the flat blade is what a value control looks like on a desk. */
-.pm input[type=range].lw {
-  height: 6px;
-  border-radius: var(--r-sm);
-  background: var(--lw-well);
-  box-shadow: var(--lw-inset-deep);
-}
-.pm input[type=range].lw::-webkit-slider-thumb {
-  width: 11px;
-  height: 20px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(var(--bg-elev-2), var(--bg-elev));
-  border: 1px solid var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
-}
-.pm input[type=range].lw::-moz-range-thumb {
-  width: 11px;
-  height: 20px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(var(--bg-elev-2), var(--bg-elev));
-  border: 1px solid var(--border);
-  box-shadow: var(--lw-raise), var(--lw-lift);
-}
 .pm .slider-row .lab .k { font-size: var(--text-small); }
 .pm .slider-row .lab .v { font-size: var(--text-caption); color: var(--text-mid); }
 .pm .chip {
@@ -125,9 +94,9 @@
   font-size: var(--text-caption);
 }
 .pm .chip.on {
-  background: transparent;
-  border-color: var(--lw-live-ink);
-  color: var(--lw-live-ink);
+  border-color: var(--control-selected-edge);
+  background: var(--control-selected);
+  color: var(--control-selected-ink);
 }
 
 /* fields */
@@ -159,8 +128,7 @@
   color: var(--action-ink);
   background: var(--action-fill);
   border-color: var(--action-edge);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22),
-    0 3px 12px color-mix(in srgb, var(--accent) 34%, transparent);
+  box-shadow: none;
 }
 .pm.pm-workspace .pm-actions > .btn.primary:not([data-testid="recover-lights"]),
 .pm.pm-workspace .project-stack-save-controls > .btn.primary {
@@ -217,8 +185,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-weight: 500;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
   color: var(--text-lo);
 }
 

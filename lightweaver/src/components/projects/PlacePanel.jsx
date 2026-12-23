@@ -394,7 +394,7 @@ export function PlacePanel({ place, artworks, cards = [], connected = null, onCl
                 {choices.map(choice => <option key={choice.key} value={choice.name}>{lookChoiceLabel(choice)}</option>)}
               </select>
               <input ref={sliderRef} type="range" className="lw place-slider" min="0" max="100" step="1"
-                aria-label="Brightness on all" disabled={sending}
+                aria-label="Brightness on all" disabled={sending} style={{ '--fill': `${slider === null ? 0 : percent(slider)}%` }}
                 value={slider === null ? 0 : percent(slider)}
                 onChange={event => setSlider(Number(event.target.value) / 100)} />
               <span className="place-transport">

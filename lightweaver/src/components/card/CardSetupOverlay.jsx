@@ -209,7 +209,7 @@ export function CardSetupOverlay({
           <div className="card-setup-dock" data-testid="card-setup-dock">
             <div className="card-setup-dock-copy">
               <strong>Count your lights</strong>
-              <span>{protectedWork ? 'Light check active — restore to continue' : 'Ready when you are'}</span>
+              <span>{protectedWork ? 'Light check active. Restore to continue' : 'Ready when you are'}</span>
             </div>
             <div className="card-setup-dock-actions">
               <button ref={restoreButtonRef} type="button" className="btn primary" data-testid="card-setup-restore" onClick={restore}>

@@ -34,7 +34,7 @@ export function StepRail({ steps = [], activeId, onSelect }) {
               isActive ? ' lwui-rail-active' : ''
             }`}
             aria-current={isActive ? 'step' : undefined}
-            aria-label={`${step.label} — ${STATE_TEXT[state] || STATE_TEXT.todo}`}
+            aria-label={`${step.label}, ${STATE_TEXT[state] || STATE_TEXT.todo}`}
             onClick={onSelect ? () => onSelect(step.id) : undefined}
           >
             <span className="lwui-rail-seg" aria-hidden="true" />

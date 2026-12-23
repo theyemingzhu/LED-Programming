@@ -8,8 +8,8 @@ import { paceOf } from './patternPace.js';
 const FEEL_WORDS = {
   breathe: 'breathes gently',
   'deep-breathe': 'breathes deeply',
-  wander: 'colours drift round the wheel',
-  'breathe-wander': 'breathes as the colours drift',
+  wander: 'colors drift round the wheel',
+  'breathe-wander': 'breathes as the colors drift',
   evolve: 'slowly changes and never repeats',
 };
 

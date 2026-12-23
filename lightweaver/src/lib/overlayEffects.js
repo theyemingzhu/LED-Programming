@@ -46,7 +46,7 @@ export const OVERLAY_TONES = Object.freeze([
   Object.freeze({ id: 'contrast', label: 'Contrast', title: 'More or less difference between dark and bright' }),
   Object.freeze({ id: 'colour', label: 'Saturation', title: 'From grey to vivid' }),
   Object.freeze({ id: 'warmth', label: 'Warmth', title: 'Towards blue, or towards amber' }),
-  Object.freeze({ id: 'lessWhite', label: 'Less white', title: 'Takes the white out: pale colours deepen, white fades' }),
+  Object.freeze({ id: 'lessWhite', label: 'Less white', title: 'Takes the white out: pale colors deepen, white fades' }),
 ]);
 export const OVERLAY_TONES_OFF = Object.freeze({ bright: 0, contrast: 0, colour: 0, warmth: 0, lessWhite: 0 });
 export const OVERLAY_EFFECT_DEFAULTS = Object.freeze({ slow: 1, trails: 0, soften: 0, hue: 0, tint: null, ...OVERLAY_TONES_OFF });

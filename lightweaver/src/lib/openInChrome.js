@@ -1,4 +1,4 @@
-export const CHROME_OPEN_FALLBACK_MESSAGE = 'Link copied — paste it into Chrome.';
+export const CHROME_OPEN_FALLBACK_MESSAGE = 'Link copied. Paste it into Chrome.';
 export const CHROME_OPEN_FALLBACK_DELAY_MS = 1400;
 
 export function buildChromeLaunchUrl(currentUrl) {

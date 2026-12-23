@@ -576,7 +576,7 @@ test('candidate test locks conflicting saves, recovers an ambiguous activation, 
     expect.objectContaining({ pin: 17, pixels: 26 }),
   ]);
 
-  await expect(page.getByText('Last look — do the lights still look right?')).toBeVisible();
+  await expect(page.getByText('Last look. Do the lights still look right?')).toBeVisible();
   await expect(page.getByRole('button', { name: /The lights look correct/ })).toBeVisible();
   expect(card.operations).toContain('status');
   await expect(page.getByTestId('layout-send-to-card')).toHaveCount(0);

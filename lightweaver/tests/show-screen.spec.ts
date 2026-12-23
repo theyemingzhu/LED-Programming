@@ -328,7 +328,7 @@ async function loadSong(page: any, name = 'fixture.wav') {
     mimeType: 'audio/wav',
     buffer: Buffer.from('RIFFfixture'),
   });
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
 }
 
 test('uses a connected layout by default and switches the active template', async ({ page }) => {
@@ -404,12 +404,12 @@ test('pausing a loaded song freezes analysis and preview frames, then resumes in
   await loadSong(page);
 
   await expect(page.getByTestId('show-pause')).toHaveText('Pause song');
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
   await expect.poll(async () => page.evaluate(() => (window as any).__audioReads)).toBeGreaterThan(2);
 
   await page.getByTestId('show-pause').click();
   await expect(page.getByTestId('show-pause')).toHaveText('Resume song');
-  await expect(page.getByTestId('show-transport-state')).toHaveText('paused');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Paused');
   const paused = await page.getByTestId('show-stage').evaluate((node: HTMLElement) => ({
     frame: node.dataset.frameVersion,
     reads: (window as any).__audioReads,
@@ -419,7 +419,7 @@ test('pausing a loaded song freezes analysis and preview frames, then resumes in
   expect(await page.evaluate(() => (window as any).__audioReads)).toBe(paused.reads);
 
   await page.getByTestId('show-pause').click();
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
   await expect.poll(async () => page.getByTestId('show-stage').getAttribute('data-frame-version')).not.toBe(paused.frame);
   await expect.poll(async () => page.evaluate(() => (window as any).__audioReads)).toBeGreaterThan(paused.reads);
 });
@@ -428,12 +428,12 @@ test('a rejected microphone request preserves a paused song and its selected sou
   await openShow(page);
   await loadSong(page, 'still-playing.wav');
   await page.getByTestId('show-pause').click();
-  await expect(page.getByTestId('show-transport-state')).toHaveText('paused');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Paused');
 
   await page.getByRole('button', { name: 'Microphone' }).click();
   await expect.poll(async () => page.evaluate(() => (window as any).__micRequests.length)).toBe(1);
   await expect(page.getByTestId('show-pause')).toHaveText('Resume song');
-  await expect(page.getByTestId('show-transport-state')).toHaveText('paused');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Paused');
 
   await page.evaluate(() => (window as any).__rejectMic('permission denied'));
   await expect(page.getByText(/couldn't use the microphone: permission denied/i)).toBeVisible();
@@ -450,7 +450,7 @@ test('a late microphone result cannot replace a newer song selection', async ({ 
   await page.evaluate(() => (window as any).__resolveMic());
 
   await expect(page.getByText(/hearing newer\.wav/i)).toBeVisible();
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
   await expect.poll(async () => page.evaluate(() => (window as any).__stoppedMicTracks)).toBe(1);
 });
 
@@ -510,7 +510,7 @@ test('switching templates stops the old stream and requires an explicit restart 
   await page.waitForTimeout(250);
   expect(await page.evaluate(() => (window as any).__distinctFrames().length)).toBe(before.frames);
   await page.getByTestId('show-pause').click();
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
   await expect.poll(async () => page.evaluate(() => (window as any).__distinctFrames().length)).toBeGreaterThan(before.frames);
   const latest = await page.evaluate(() => (window as any).__distinctFrames().at(-1));
   expect(latest, 'the restarted stream reassembles the new rendering contract').toHaveLength(675);
@@ -744,7 +744,7 @@ test('a song stops when the owner leaves Sound for Layout', async ({ page }) => 
   await openShow(page);
   await loadSong(page);
   await expect(page.getByTestId('room-tab-scenes')).toHaveCount(0);
-  await expect(page.getByTestId('show-transport-state')).toHaveText('playing');
+  await expect(page.getByTestId('show-transport-state')).toHaveText('Playing');
 
   // Sound is Patterns' last tab now (Play left the pages). Going to Layout leaves
   // that room, which unmounts Show and closes the sound exactly as leaving always did.

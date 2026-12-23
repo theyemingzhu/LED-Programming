@@ -43,9 +43,9 @@ test('too few colours fall back to the default palette', () => {
 test('loss sentences are plain', () => {
   assert.equal(lossSentence([]), '');
   assert.equal(lossSentence(['movement', 'shape']),
-    'This keeps the colours. The movement is new, because that pattern is a program.');
+    'This keeps the colors. The movement is new, because that pattern is a program.');
   const lab = lossSentence(['evolution', 'layers', 'journey']);
-  assert.match(lab, /slow evolution over time, the extra Lab layers and the colour journey/);
+  assert.match(lab, /slow evolution over time, the extra Lab layers and the color journey/);
   assert.ok(!/\u2014|\u2013/.test(lab));
 });
 
@@ -97,8 +97,8 @@ test('short hex colours are kept, not dropped', () => {
 test('an unreadable palette says the colours are new too', () => {
   const out = toBuiltRecipe({ kind: 'coded', patternId: 'aurora', palette: ['rgb(1,2,3)', 'tomato', '#12'] });
   assert.deepEqual(out.lost, ['colours', 'movement', 'shape']);
-  assert.match(lossSentence(out.lost), /colours could not be read/);
-  assert.doesNotMatch(lossSentence(out.lost), /This keeps the colours/);
+  assert.match(lossSentence(out.lost), /colors could not be read/);
+  assert.doesNotMatch(lossSentence(out.lost), /This keeps the colors/);
 });
 
 test('Lab base settings and mixed looks are reported as lost', () => {

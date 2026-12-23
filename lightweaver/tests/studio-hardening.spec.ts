@@ -409,9 +409,9 @@ test('pattern cards are native selected buttons and load in exact batches of 24'
 
 test('search uses the full catalog, resets the batch, and the 600px sentinel loads 24 more', async ({ page }) => {
   const cards = page.locator('.pm-cards .pmcard');
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await expect(page.locator('[data-pattern-id="ocean"]')).toBeVisible();
-  await page.getByPlaceholder('Search chip patterns').fill('');
+  await page.getByPlaceholder('Search patterns').fill('');
   await expect(cards).toHaveCount(24);
   await page.getByTestId('patterns-sentinel').scrollIntoViewIfNeeded();
   await expect(cards).toHaveCount(48);
@@ -550,7 +550,7 @@ test('Pattern confirms the exact draft revision installed on the card', async ({
   await mockConnectedCard(page, 'lw-studio-hardening', {
     onConfigRequest: (config: any) => { installedConfig = config; },
   });
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.getByRole('button', { name: 'All sections' }).click();
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
@@ -575,7 +575,7 @@ test('Pattern acknowledgement does not install an unrelated edit made while pend
     await new Promise(resolve => setTimeout(resolve, 1200));
     await route.fulfill({ json: { ok: true, requiresReboot: false } });
   });
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
   const acknowledged = page.waitForResponse(response => response.url().endsWith('/api/config'));
   await page.getByTitle('Install the current look on the card').click();
@@ -594,7 +594,7 @@ test('staged light test restores the last Studio-confirmed look after a lost act
   const options = { forceStagedConfig: false, ambiguousActivate: true, activationDropped: false, matchingStudioWiring: true };
   const card = await mockConnectedCard(page, cardId, options);
 
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').press('Enter');
   await page.getByTitle('Install the current look on the card').press('Enter');
   await waitForOceanOnCard(card);
@@ -644,7 +644,7 @@ test('bounded marker failure releases the stream back to the last Studio-confirm
     await route.fulfill({ json: { ok: true, cardId, patternId: body.patternId, revision: body.revision } });
   });
 
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
   await page.getByTitle('Install the current look on the card').click();
   await waitForOceanOnCard({ installedConfig: () => installedConfig });
@@ -915,7 +915,7 @@ test('installer invalidates signoff when the installed revision changes', async 
   await openStudioPlace(page, 'Patterns');
   // An edit, so the save installs a NEW revision: re-saving the unchanged
   // revision the signoff was taken against rightly leaves it valid.
-  await page.getByPlaceholder('Search chip patterns').fill('ocean');
+  await page.getByPlaceholder('Search patterns').fill('ocean');
   await page.locator('[data-pattern-id="ocean"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lw_project_lifecycle_v1') || '{}').dirty)).toBe(true);
   await page.getByTitle('Install the current look on the card').click();

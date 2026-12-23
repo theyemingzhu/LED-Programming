@@ -245,8 +245,10 @@ function writeSectionDisplayOrder(projectId, ids) {
   try { window.localStorage.setItem(sectionOrderKey(projectId), JSON.stringify(ids)); } catch { /* Optional UI preference. */ }
 }
 
-  // Mockup geometry id -> live symSettings.
-  const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.8 6.6 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>;
+// How fast a pattern is, in words.
+const SPEED_WORDS = { SLOW: 'Slow', MED: 'Medium', FAST: 'Fast' };
+// Mockup geometry id -> live symSettings.
+const STAR_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.4 4.1 1.2 6L12 16.8 6.6 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>;
   const PLUS_ICON = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
   const GEOMETRY_SETTINGS = {
     none: { enabled: false, type: 'none' },
@@ -271,7 +273,7 @@ function writeSectionDisplayOrder(projectId, ids) {
       <div className="slider-row">
         <div className="lab"><span className="k">{k}</span>{hint ? <span className="hint">{hint}</span> : null}</div>
         <div className="sl-bar">
-          <input className="lw" type="range" min={min} max={max} step={step} value={value} data-testid={testId ? `${testId}-slider` : undefined} onChange={(e) => onChange(parseFloat(e.target.value))} />
+          <input className="lw" type="range" aria-label={k} style={{ '--fill': `${Math.round(((value - min) / ((max - min) || 1)) * 100)}%` }} min={min} max={max} step={step} value={value} data-testid={testId ? `${testId}-slider` : undefined} onChange={(e) => onChange(parseFloat(e.target.value))} />
           <span className="v" data-testid={testId ? `${testId}-readout` : undefined}>{v}</span>
         </div>
       </div>);
@@ -3641,7 +3643,7 @@ function writeSectionDisplayOrder(projectId, ids) {
           // The write guard refuses an unpaired/wrong card. Surface it as the
           // one-tap pair affordance instead of a tiny reach-failure line.
           openConnectionCenter();
-          setStatus('Pair this Lightweaver card before sending lights — tap Connect in the card panel.');
+          setStatus('Pair this Lightweaver card before sending lights. Tap Connect in the card panel.');
         } else {
           setStatus(error?.message || `LED repair could not reach ${cardHostToUrl(cardHost)}. Check power and WiFi, then try again.`);
         }
@@ -3709,7 +3711,7 @@ function writeSectionDisplayOrder(projectId, ids) {
         } else if (error?.reason === 'identity-missing' || error?.reason === 'wrong-card') {
           openConnectionCenter();
           setStatusKind('err');
-          setStatus('Pair this Lightweaver card before sending lights — tap Connect in the card panel.');
+          setStatus('Pair this Lightweaver card before sending lights. Tap Connect in the card panel.');
         } else {
           setStatusKind('err');
           setStatus(error?.message || `Could not apply split preview to the card at ${cardHostToUrl(cardHost)}.`);
@@ -4617,7 +4619,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                   </div>
                   <div className="pm-bank-filters">
                   <div className="pl-searchrow">
-                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chip patterns" aria-label="Search patterns" /></div>
+                  <div className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patterns" aria-label="Search patterns" /></div>
                   <button type="button" className={`pl-icon-btn${starOnly ? ' on' : ''}`} aria-pressed={starOnly} data-testid="patterns-star-filter" title="Only patterns in the Timeline" aria-label="Only patterns in the Timeline" onClick={() => setStarOnly(on => !on)}>{STAR_ICON}</button>
                   <SwatchFilter className="pl-icon-btn" testId="patterns-feel-filter" selected={feelFilters} onChange={setFeelFilters} facetsList={() => ALL.map(tileFacets)} />
                   {newLookButton()}
@@ -4755,7 +4757,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                     <input className="lw pm-huerange" type="range" min="0" max="255" step="1" value={look.customHue} style={{ '--pm-hue-thumb': colorHex }} data-testid="look-hue-slider" aria-label="Hue" onChange={(e) => updatePreviewLook({ customHue: parseInt(e.target.value) })} />
                     <input type="color" value={colorHex} data-testid="look-color-picker" aria-label="Pick color" onChange={(e) => updatePreviewLook(hexToCardColor(e.target.value, look))} style={{ position: 'absolute', inset: '0 auto auto 0', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} />
                   </div>
-                  <Slider k="Saturation" hint="How much colour" v={`${satPct}%`} value={look.customSaturation} min={0} max={255} step={1} testId="look-saturation" onChange={(customSaturation) => updatePreviewLook({ customSaturation })} />
+                  <Slider k="Saturation" hint="How much color" v={`${satPct}%`} value={look.customSaturation} min={0} max={255} step={1} testId="look-saturation" onChange={(customSaturation) => updatePreviewLook({ customSaturation })} />
                   <Slider k="Brightness" hint="Overall output level" v={`${briPct}%`} value={look.brightness} min={0.05} max={1} step={0.01} testId="look-brightness" onChange={(brightness) => updatePreviewLook({ brightness })} />
                   <Slider k="Speed" hint="How fast it moves" v={`${spd.toFixed(2)}×`} value={speedSlider} min={LOOK_SPEED_SLIDER_MIN} max={LOOK_SPEED_SLIDER_MAX} step={1} testId="look-speed" onChange={(position) => updatePreviewLook({ speed: sliderValueToLookSpeed(position) })} />
                   <PaceLine prefix="comp" look={look} testIds={false} onChange={updatePreviewLook} />
@@ -4780,7 +4782,7 @@ function writeSectionDisplayOrder(projectId, ids) {
                       const cc = px[0];
                       return <span key={i} style={{ background: `rgb(${cc.r},${cc.g},${cc.b})` }} />;
                     })}</span>
-                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{sel.sp} · {sel.cat.toUpperCase()}</span></div>
+                    <div className="pm-palmeta"><strong>{selectedDisplayLabel}</strong><span>{SPEED_WORDS[sel.sp] || sel.sp} · {sel.cat}</span></div>
                   </div>
 
                   {/* Advanced: Breathe / Drift + Hue-shift, tucked in the mockup idiom */}

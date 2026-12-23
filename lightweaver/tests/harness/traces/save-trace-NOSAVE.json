@@ -634,7 +634,7 @@
   {
    "t": 9996,
    "text": "Retry install",
-   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted — verifying | Card restarted — verifying | Checking card firmware · latest 2464"
+   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted, verifying | Card restarted, verifying | Checking card firmware · latest 2464"
   },
   {
    "t": 13064,
@@ -649,7 +649,7 @@
   {
    "t": 41746,
    "text": "Retry install",
-   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted — verifying | Card restarted — verifying | Checking card firmware · latest 2464"
+   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted, verifying | Card restarted, verifying | Checking card firmware · latest 2464"
   },
   {
    "t": 47134,
@@ -659,7 +659,7 @@
   {
    "t": 52013,
    "text": "Retry install",
-   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted — verifying | Card restarted — verifying | Checking card firmware · latest 2464"
+   "alert": "Installed on card | Previewing in Studio | That tap was not sent to the card.This card is not ready for pattern commands. Recover and verify it before sending lights.Recover and verify card | LightweaverCard restarted, verifying | Card restarted, verifying | Checking card firmware · latest 2464"
   },
   {
    "t": 57196,
